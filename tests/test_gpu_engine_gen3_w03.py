@@ -1,8 +1,9 @@
 """Gen 3 batch W03 (M11a wire, FIVE moves; Psywave deferred): Eruption, Water Spout, Endeavor, Super Fang and False Swipe
 through the real step.
 
-These five admissions do NOT complete M11a: Psywave is deferred to a later Psywave batch (docs/gen3/WIRE-RULINGS.md,
-"W03 (five moves; Psywave deferred)") and stays refused.
+These five admissions alone do NOT complete M11a (docs/gen3/WIRE-RULINGS.md, "W03 (five moves; Psywave deferred)"). W03
+admitted these five moves only; W03b separately owns Psywave (gpu_engine/ported/m11a_psywave.json, batch W03b) and
+completes M11a. The Psywave checks here keep W03's historical five-member scope and assert W03b's exact addition.
 
 Engine changes under test (the module gpu_engine/formula_moves.py is batch M11a-mod's, tested in
 tests/test_gpu_engine_gen3_formula_moves.py):
@@ -29,8 +30,9 @@ Simulator (Showdown 24c80eef, Gen 3 view):
   relay (sim/battle.ts:929-937); a Substitute hit runs no Damage event (data/mods/gen4/moves.ts:1309-1340).
 
 Checks:
-- the ported fragment gpu_engine/ported/m11a.json (the five, the Focus Band / King's Rock refusals, no Psywave), and the
-  step source (no Psywave dispatch, no random_power stream);
+- the ported fragment gpu_engine/ported/m11a.json (the five, the Focus Band / King's Rock refusals, no Psywave) next to
+  W03b's own m11a_psywave.json (exactly Psywave), and the step source (every Psywave dispatch and random_power read is
+  exactly W03b's addition);
 - table rows: MoveTable.formula_moves from tables_from_metadata against literals with the simulator file:line;
 - behaviour: jitted step_with_chance on authored 8-lane states (the W01 / W02 harness), side 0 (faster) uses its slot-0
   move, side 1 Splash unless stated;
@@ -106,13 +108,25 @@ class FragmentTests(unittest.TestCase):
         self.assertEqual({c['id']: (c['kind'], c['invalid_with']) for c in d['conditional']},
                          {m: ('move', {'items': REFUSED_ITEMS}) for m in BATCH_MOVES})
 
-    def test_psywave_is_no_subject_and_stays_refused(self):
+    def test_psywave_is_no_subject_here_and_w03b_alone_admits_it(self):
+        """W03's historical scope: m11a.json names no Psywave, and the list without W03b's own fragment refuses it.
+        W03b's exact addition: m11a_psywave.json (batch W03b) admits exactly Psywave, under its own two item refusals."""
         from gpu_engine import ported
         named = {e['id'] for e in self.doc['moves']} | {c['id'] for c in self.doc['conditional']}
         named |= {i for c in self.doc['conditional'] for ids in c['invalid_with'].values() for i in ids}
         self.assertNotIn('psywave', named)
         plist = ported.load()
-        self.assertNotIn('psywave', plist.moves)
+        folder = ROOT / 'gpu_engine' / 'ported'
+        w03_only = ported.build([(p.name, ported.loads_fragment(p.read_text(encoding='utf-8')))
+                                 for p in sorted(folder.glob('*.json')) if p.name != 'm11a_psywave.json'])
+        self.assertNotIn('psywave', w03_only.moves)
+        self.assertEqual(plist.moves - w03_only.moves, {'psywave'})
+        w03b = fragment_doc('m11a_psywave.json')
+        self.assertEqual(w03b['batch'], 'W03b')
+        self.assertEqual([e['id'] for e in w03b['moves']], ['psywave'])
+        self.assertEqual({c['id']: (c['kind'], c['invalid_with']) for c in w03b['conditional']},
+                         {'psywave': ('move', {'items': REFUSED_ITEMS})})
+        self.assertEqual(w03b['retires'], [])
         self.assertLessEqual(set(BATCH_MOVES), plist.moves)
         vocabulary = dict(moves=['_none', *BATCH_MOVES, 'psywave', 'fly', 'tackle'], abilities=['_none', 'thickfat'],
                           items=['_none', *REFUSED_ITEMS], species=['_none', 'a'], types=TYPES)
@@ -121,10 +135,18 @@ class FragmentTests(unittest.TestCase):
         def member(team, moves, item=0):
             ids = tuple(mv(x) for x in moves) + (0,) * (4 - len(moves))
             return ported.Member(team, 0, 1, (NORMAL, 0), ids, item, 1)
-        self.assertEqual(ported.unported([member(0, ('psywave',))], vocabulary, ported=plist),
+        # W03 alone (historical): Psywave unported, alone and next to Endeavor.
+        self.assertEqual(ported.unported([member(0, ('psywave',))], vocabulary, ported=w03_only),
                          (ported.Finding(0, 0, 'move', 'psywave', 'unported'),))
-        self.assertEqual(ported.unported([member(0, ('endeavor', 'psywave'))], vocabulary, ported=plist),
+        self.assertEqual(ported.unported([member(0, ('endeavor', 'psywave'))], vocabulary, ported=w03_only),
                          (ported.Finding(0, 0, 'move', 'psywave', 'unported'),))
+        # With W03b: admitted alone and next to Endeavor; refused with either item under the W03b rule id.
+        self.assertEqual(ported.unported([member(0, ('psywave',))], vocabulary, ported=plist), ())
+        self.assertEqual(ported.unported([member(0, ('endeavor', 'psywave'))], vocabulary, ported=plist), ())
+        for item in REFUSED_ITEMS:
+            found = ported.unported([member(0, ('psywave',)), member(1, ('tackle',), vocabulary['items'].index(item))],
+                                    vocabulary, ported=plist)
+            self.assertIn(ported.Finding(0, 0, 'move', 'psywave', f'W03b:psywave:invalid_with:item:{item}'), found)
         # A Focus Band or King's Rock anywhere in the pool refuses each of the five (condition 4).
         for move in BATCH_MOVES:
             for item in REFUSED_ITEMS:
@@ -139,29 +161,53 @@ class FragmentTests(unittest.TestCase):
 
 
 class StepSourceTests(unittest.TestCase):
-    """WIRE-RULINGS W03 conditions 1 and 2 on gpu_engine/transition.py's code (comments excluded): no Psywave dispatch,
-    none of the module's Psywave-including helpers, no random_power stream (no JAX needed)."""
+    """WIRE-RULINGS W03 conditions 1 and 2 on gpu_engine/transition.py's code (comments excluded). W03 (historical
+    scope) dispatched no Psywave, called none of the module's Psywave-including helpers and drew no random_power; every
+    Psywave / random_power read in the step is now exactly W03b's addition (no JAX needed)."""
     @classmethod
     def setUpClass(cls):
         cls.tree = ast.parse((ROOT / 'gpu_engine' / 'transition.py').read_text(encoding='utf-8'))
 
-    def test_no_psywave_dispatch_and_no_random_power(self):
+    def test_psywave_dispatch_and_random_power_are_exactly_w03bs_addition(self):
+        """W03b adds exactly: one table.formula_moves.psywave read; formula_rules.psywave_exact (no other
+        Psywave-including module helper) and formula_rules.PSYWAVE_DENOMINATOR; the names _w03b_psywave and
+        _w03b_psywave_hit (so no W03 `_w03_` name involves Psywave); and the random_power stream (the ChanceInputs field,
+        chance_inputs.random_power, formula_rules.random_power_chance, the random_power_draws local and the state's
+        saved copy). No 'psywave' string constant."""
         forbidden_module = {'damage', 'critical', 'fixed_damage', 'psywave_damage', 'psywave_exact', 'psywave_percent',
                             'substitute_hit_exact', 'substitute_units', 'SHARED_RANDOM_POWER'}
+        psywave_attrs, power_attrs, psywave_names, power_names, module_reads = set(), set(), set(), set(), set()
+        psywave_owners = []
         for node in ast.walk(self.tree):
             if isinstance(node, ast.Attribute):
-                self.assertNotEqual(node.attr, 'psywave')
-                self.assertNotIn('random_power', node.attr)
-                if isinstance(node.value, ast.Name) and node.value.id == 'formula_rules':
-                    self.assertNotIn(node.attr, forbidden_module)
+                if 'psywave' in node.attr.lower():
+                    psywave_attrs.add(node.attr)
+                if node.attr == 'psywave':
+                    psywave_owners.append(ast.unparse(node.value))
+                if 'random_power' in node.attr:
+                    power_attrs.add(node.attr)
+                if isinstance(node.value, ast.Name) and node.value.id == 'formula_rules' and node.attr in forbidden_module:
+                    module_reads.add(node.attr)
             if isinstance(node, ast.Name):
-                self.assertNotIn('psywave', node.id.lower())
-                self.assertNotIn('random_power', node.id)
+                if 'psywave' in node.id.lower():
+                    psywave_names.add(node.id)
+                if 'random_power' in node.id:
+                    power_names.add(node.id)
             if isinstance(node, ast.Constant) and isinstance(node.value, str):
                 self.assertNotEqual(node.value, 'psywave')
+        self.assertEqual(psywave_attrs, {'psywave', 'psywave_exact', 'PSYWAVE_DENOMINATOR'})
+        self.assertEqual(psywave_owners, ['table.formula_moves'])
+        self.assertEqual(module_reads, {'psywave_exact'})
+        self.assertEqual(psywave_names, {'_w03b_psywave', '_w03b_psywave_hit'})
+        self.assertEqual(power_attrs, {'random_power', 'random_power_chance', 'random_power_draws'})
+        self.assertEqual(power_names, {'random_power', 'random_power_draws'})
         chance = next(n for n in ast.walk(self.tree) if isinstance(n, ast.ClassDef) and n.name == 'ChanceInputs')
         fields = [s.target.id for s in chance.body if isinstance(s, ast.AnnAssign)]
-        self.assertNotIn('random_power', fields)
+        # W03b appends exactly one stream, last, after shed_skin, with a None default.
+        self.assertEqual(fields.count('random_power'), 1)
+        self.assertEqual(fields[-2:], ['shed_skin', 'random_power'])
+        last = [s for s in chance.body if isinstance(s, ast.AnnAssign)][-1]
+        self.assertIsInstance(last.value, ast.Constant);self.assertIsNone(last.value.value)
 
     def test_the_formula_table_is_appended_last_with_default_none(self):
         table = next(n for n in ast.walk(self.tree) if isinstance(n, ast.ClassDef) and n.name == 'MoveTable')
@@ -200,7 +246,7 @@ def transition_metadata():
             row('protect', 0, NORMAL, 'Status', True, {}, priority=3),
             row('endure', 0, NORMAL, 'Status', True, {}, priority=3),
             row('counter', 0, FIGHTING, 'Physical', 100, dict(pm, contact=1), priority=-5),
-            row('psywave', 0, PSYCHIC, 'Special', 80, pm, pp=15)]                         # refused; not dispatched
+            row('psywave', 0, PSYCHIC, 'Special', 80, pm, pp=15)]                         # W03b's (not W03's)
     chart = np.ones((17, 17))   # [attacking type - 1][defending type - 1]
     chart[NORMAL - 1, GHOST - 1] = 0;chart[FIGHTING - 1, GHOST - 1] = 0
     return {'vocabulary': dict(moves=TRANSITION_MOVES, abilities=T_ABILITIES, items=['_none', 'leftovers'],
@@ -224,7 +270,7 @@ class TableRowTests(unittest.TestCase):
         f = self.table.formula_moves
         want = {'hp_scaled': {'eruption', 'waterspout'}, 'endeavor': {'endeavor'}, 'half_hp': {'superfang'},
                 'false_swipe': {'falseswipe'},
-                # The module's table keeps its Psywave row; the step never reads it (StepSourceTests).
+                # The module's table keeps its Psywave row; only W03b's dispatch reads it (StepSourceTests).
                 'psywave': {'psywave'}}
         for field, names in want.items():
             with self.subTest(field=field):
@@ -458,14 +504,24 @@ class FalseSwipeTests(StepHarness, unittest.TestCase):
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
 class UnchangedTests(StepHarness, unittest.TestCase):
-    def test_psywave_is_not_dispatched(self):
-        """Psywave (refused by the list) is a basePower-0 row the step does not wire: no ordinary damage and no constant
-        roll is substituted, at any accuracy roll and damage roll (WIRE-RULINGS W03 condition 1)."""
+    def test_psywave_is_dispatched_exactly_as_w03b_adds_it(self):
+        """W03 (historical scope) did not wire Psywave's basePower-0 row. W03b's exact addition: at level 100 a hit removes
+        r = 50 + v % 101 from the side's random_power draw v (data/moves.ts:14301-14303; v 0, 50, 100, 57 -> 50, 100,
+        150, 107), at least 1 (a 1-HP target faints), the same at every crit and damage-roll column (no crit, no ordinary
+        roll), and a miss at accuracy roll 99 (accuracy 80) deals nothing."""
+        import jax.numpy as j
         lanes = [(PSYWAVE, {})] * 4 + [(PSYWAVE, {'hp': [((1, 0), 1)]})] * 4
-        for roll in (0, 15):
-            s = self.play(self.build(lanes), self.chance(N, accuracy=0, roll=roll))
-            self.assertEqual(self.at(s, 'hp', 1).tolist(), [320] * 4 + [1] * 4)
-        self.assertNotIn('random_power', self.t.ChanceInputs._fields)
+        power = np.zeros((N, 2), np.int32);power[:, 0] = [0, 50, 100, 57] * 2
+        for crit, roll in ((15, 0), (15, 15), (0, 15)):
+            with self.subTest(crit=crit, roll=roll):
+                chance = self.chance(N, accuracy=0, crit=crit, roll=roll)._replace(random_power=j.asarray(power))
+                s = self.play(self.build(lanes), chance)
+                self.assertEqual(self.at(s, 'hp', 1).tolist(), [270, 220, 170, 213] + [0] * 4)
+        chance = self.chance(N, accuracy=99)._replace(random_power=j.asarray(power))
+        s = self.play(self.build(lanes), chance)
+        self.assertEqual(self.at(s, 'hp', 1).tolist(), [320] * 4 + [1] * 4)
+        self.assertEqual(self.t.ChanceInputs._fields.count('random_power'), 1)
+        self.assertEqual(self.t.ChanceInputs._fields[-1], 'random_power')
 
     def test_ordinary_moves_are_unchanged_by_the_wiring(self):
         """Without formula rows in the lanes the step is bitwise the same with and without MoveTable.formula_moves: Tackle

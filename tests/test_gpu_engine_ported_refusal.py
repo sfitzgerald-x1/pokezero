@@ -666,9 +666,11 @@ FRAGMENT_DELTAS = {
         ()),
     'm02.json': ('W02', _ids('move', 'fissure guillotine horndrill sheercold') | _ids('ability', 'sturdy'),
                  ('B00:sturdy',)),
-    # Gen 3 batch W03: five of M11a's six moves (WIRE-RULINGS "W03 (five moves; Psywave deferred)"); batch W03b (X24) adds
-    # exactly _ids('move', 'psywave') to the same fragment, completing M11a, and retires nothing.
-    'm11a.json': ('W03', _ids('move', 'eruption waterspout endeavor superfang falseswipe') | _ids('move', 'psywave'), ()),
+    # Gen 3 batch W03: five of M11a's six moves (WIRE-RULINGS "W03 (five moves; Psywave deferred)"); its scope is
+    # historical and stays exactly these five.
+    'm11a.json': ('W03', _ids('move', 'eruption waterspout endeavor superfang falseswipe'), ()),
+    # Gen 3 batch W03b (X24 literal delta): its own fragment admits exactly Psywave, completing M11a, and retires nothing.
+    'm11a_psywave.json': ('W03b', _ids('move', 'psywave'), ()),
     # Gen 3 batch W04 (M05): the four side-condition setters; Brick Break's B00 conditional is retired (its id stays admitted).
     'm05.json': ('W04', _ids('move', 'reflect lightscreen mist safeguard'), ('B00:brickbreak',)),
     'm16.json': ('M16', _ids('move', 'helpinghand followme'), ()),
@@ -759,10 +761,10 @@ W03_REFUSED_ITEMS = ('focusband', 'kingsrock')
 
 
 class W03FragmentTests(unittest.TestCase):
-    """gpu_engine/ported/m11a.json (WIRE-RULINGS W03 conditions 1, 4 and 5): the five moves are admitted, each refused
-    in a pool holding Focus Band or King's Rock (pool-level invalid_with on the MOVE subjects), and an unrelated existing
-    pool is unaffected. Batch W03b (WIRE-RULINGS "W03b: Psywave") adds Psywave to the same fragment with the same two
-    refusals; it is admitted alone and next to an admitted move, and still refused under the list without m11a.json."""
+    """gpu_engine/ported/m11a.json (WIRE-RULINGS W03 conditions 1, 4 and 5), W03 alone: the five moves are admitted,
+    each refused in a pool holding Focus Band or King's Rock (pool-level invalid_with on the MOVE subjects), and an
+    unrelated existing pool is unaffected. W03 admitted these five moves only: Psywave is no subject or operand of this
+    fragment, and the list without W03b's own fragment (m11a_psywave.json, W03bFragmentTests) still refuses it."""
 
     @classmethod
     def setUpClass(cls):
@@ -776,25 +778,28 @@ class W03FragmentTests(unittest.TestCase):
     def m(self, team, slot, **kw):
         return self.pool.member(team, slot, **kw)
 
-    def test_psywave_is_admitted_by_w03b_and_named_only_as_its_own_subject(self):
-        # Batch W03b (WIRE-RULINGS "W03b: Psywave", X24): Psywave is now a listed subject of this fragment with its own
-        # conditional; it is not an operand of any rule.
-        self.assertIn('psywave', self.plist.moves)
-        self.assertIn(('move', 'psywave'), fragment_admissions(self.doc))
-        self.assertEqual([row['id'] for row in self.doc['moves']].count('psywave'), 1)
-        self.assertEqual([rule['id'] for rule in self.doc['conditional']].count('psywave'), 1)
-        operands = {i for rule in self.doc['conditional'] for ids in rule['invalid_with'].values() for i in ids}
-        self.assertNotIn('psywave', operands)
-        self.assertNotIn('psywave', self.doc['noop']['moves'])
+    def test_psywave_is_no_subject_or_operand_of_this_fragment(self):
+        # W03's historical scope: Psywave is neither listed, nor a conditional subject, nor an operand here.
+        named = {row['id'] for row in self.doc['moves']} | {rule['id'] for rule in self.doc['conditional']}
+        named |= {i for rule in self.doc['conditional'] for ids in rule['invalid_with'].values() for i in ids}
+        named |= set(self.doc['noop']['moves'])
+        self.assertNotIn('psywave', named)
+        self.assertNotIn(('move', 'psywave'), fragment_admissions(self.doc))
 
-    def test_the_fragment_admits_exactly_the_five_and_psywave_and_retires_nothing(self):
+    def test_the_fragment_admits_exactly_the_five_and_retires_nothing(self):
         self.assertEqual(self.doc['batch'], 'W03')
-        self.assertEqual(fragment_admissions(self.doc),
-                         _ids('move', 'eruption waterspout endeavor superfang falseswipe') | _ids('move', 'psywave'))
+        self.assertEqual(fragment_admissions(self.doc), _ids('move', 'eruption waterspout endeavor superfang falseswipe'))
         self.assertEqual(self.doc.get('retires', []), [])
         self.assertEqual({r['id']: (r['kind'], r['invalid_with']) for r in self.doc['conditional']},
-                         {m: ('move', {'items': list(W03_REFUSED_ITEMS)}) for m in (*W03_MOVES, 'psywave')})
+                         {m: ('move', {'items': list(W03_REFUSED_ITEMS)}) for m in W03_MOVES})
         self.assertLessEqual(set(W03_MOVES), self.plist.moves)
+        # The notes keep the historical five-member statement (TOP 6 wording).
+        for row in self.doc['moves']:
+            with self.subTest(move=row['id']):
+                self.assertIn('W03 admitted these five moves only; W03b separately owns Psywave and completes M11a.',
+                              row['note'])
+                self.assertIn('do NOT complete M11a', row['note'])
+                self.assertNotIn('stays refused', row['note'])
 
     def test_each_accepted_move_is_admitted_alone(self):
         for move in W03_MOVES:
@@ -814,8 +819,90 @@ class W03FragmentTests(unittest.TestCase):
                         # Both items stay unported on their own as well (I4 is not admitted by W03).
                         self.assertIn(item, {f.id for f in found if f.kind == 'item' and f.rule == 'unported'})
 
+    def test_w03_alone_does_not_admit_psywave(self):
+        # W03's historical scope, as a negative control: under the list WITHOUT W03b's fragment (m11a_psywave.json) but
+        # with m11a.json, Psywave is refused as unported, alone and next to each W03 move.
+        without_w03b = _list_without('m11a_psywave.json')
+        found = ported.unported([self.m(0, 0, moves=('psywave', 'tackle'))], self.vocabulary, ported=without_w03b)
+        self.assertEqual(found, (ported.Finding(0, 0, 'move', 'psywave', 'unported'),))
+        for move in W03_MOVES:
+            with self.subTest(move=move):
+                found = ported.unported([self.m(0, 0, moves=(move, 'psywave'))], self.vocabulary, ported=without_w03b)
+                self.assertEqual(found, (ported.Finding(0, 0, 'move', 'psywave', 'unported'),))
+        # No W03 rule names Psywave in the full list either (its only rule is W03b's).
+        self.assertEqual([r for r in self.plist.rules if r.batch == 'W03' and r.id == 'psywave'], [])
+
+    def test_an_unrelated_existing_pool_is_unaffected(self):
+        # Ordinary admitted moves and items, including Leftovers and Choice Band, with no W03 move: nothing refused, and
+        # the same as under the list without m11a.json.
+        pool = [self.m(0, 0, moves=('tackle', 'surf'), item='leftovers'),
+                self.m(1, 0, moves=('earthquake', 'fissure'), item='choiceband', ability='intimidate')]
+        self.assertEqual(ported.unported(pool, self.vocabulary, ported=self.plist), ())
+        without = _list_without('m11a.json')
+        self.assertEqual(ported.unported(pool, self.vocabulary, ported=without), ())
+        # m11a.json contributes exactly the five (Psywave stays admitted by W03b's own fragment).
+        self.assertEqual(self.plist.moves - without.moves, frozenset(W03_MOVES))
+        self.assertEqual((self.plist.abilities, self.plist.items), (without.abilities, without.items))
+
+
+def _fragments(exclude=()):
+    folder = ROOT / 'gpu_engine' / 'ported'
+    return [(p.name, ported.loads_fragment(p.read_text(encoding='utf-8')))
+            for p in sorted(folder.glob('*.json')) if p.name not in exclude]
+
+
+def _list_without(name):
+    return ported.build(_fragments(exclude=(name,)))
+
+
+# Gen 3 move callers (they execute another move): W03b admits none of them (WIRE-RULINGS W03b condition 1; W25).
+CALLER_MOVES = ('assist', 'metronome', 'mirrormove', 'naturepower', 'sleeptalk')
+
+
+class W03bFragmentTests(unittest.TestCase):
+    """gpu_engine/ported/m11a_psywave.json (WIRE-RULINGS "W03b: Psywave", X24), batch W03b in its own fragment: it admits
+    exactly Psywave, retires nothing, refuses Focus Band and King's Rock against the psywave MOVE subject under the rule
+    ids W03b:psywave:invalid_with:item:<x> (W21 later retires W03b:psywave), admits no caller, and a second fragment
+    declaring batch W03b is still refused."""
+
+    FILE = 'm11a_psywave.json'
+
+    @classmethod
+    def setUpClass(cls):
+        folder = ROOT / 'gpu_engine' / 'ported'
+        cls.doc = ported.loads_fragment((folder / cls.FILE).read_text(encoding='utf-8'))
+        cls.plist = ported.load()
+        cls.without = _list_without(cls.FILE)
+        cls.vocabulary = vocabulary_for(cls.plist, *EXTRA, ('moves', 'psywave'))
+        cls.pool = Pool(cls.plist)
+        cls.pool.vocabulary = cls.vocabulary
+
+    def m(self, team, slot, **kw):
+        return self.pool.member(team, slot, **kw)
+
+    def test_the_fragment_admits_exactly_psywave_and_retires_nothing(self):
+        d = self.doc
+        self.assertEqual((d['schema'], d['batch']), (ported.SCHEMA, 'W03b'))
+        self.assertIn('W03b', self.plist.batches)
+        self.assertEqual(fragment_admissions(d), _ids('move', 'psywave'))
+        self.assertEqual([row['id'] for row in d['moves']], ['psywave'])
+        self.assertEqual((d['abilities'], d['items']), ([], []))
+        self.assertEqual(d['noop'], {'moves': [], 'abilities': [], 'items': []})
+        self.assertEqual(d.get('retires', []), [])
+        self.assertEqual({r['id']: (r['kind'], r['invalid_with']) for r in d['conditional']},
+                         {'psywave': ('move', {'items': list(W03_REFUSED_ITEMS)})})
+        # The loaded list differs from the list without this fragment by exactly Psywave and its one rule, and this
+        # fragment retires no rule of any batch.
+        self.assertEqual(self.plist.moves - self.without.moves, frozenset({'psywave'}))
+        self.assertEqual(self.without.moves - self.plist.moves, frozenset())
+        self.assertEqual((self.plist.abilities, self.plist.items), (self.without.abilities, self.without.items))
+        self.assertEqual(set(self.plist.retired), set(self.without.retired))
+        self.assertEqual({(r.batch, r.id) for r in self.plist.rules} - {(r.batch, r.id) for r in self.without.rules},
+                         {('W03b', 'psywave')})
+        self.assertEqual({(r.batch, r.id) for r in self.without.rules} - {(r.batch, r.id) for r in self.plist.rules},
+                         set())
+
     def test_psywave_is_admitted_alone_and_next_to_an_admitted_move(self):
-        # Batch W03b: Psywave alone, and next to each W03 move, is admitted (it was refused as unported before W03b).
         alone = ported.unported([self.m(0, 0, moves=('psywave', 'tackle'))], self.vocabulary, ported=self.plist)
         self.assertEqual(alone, ())
         for move in W03_MOVES:
@@ -824,41 +911,59 @@ class W03FragmentTests(unittest.TestCase):
                                         self.vocabulary, ported=self.plist)
                 self.assertEqual(found, ())
 
-    def test_psywave_item_refusals_name_the_move_and_the_item(self):
-        # W03b condition 3: Focus Band and King's Rock refused against the psywave MOVE subject (same pool-level form as
-        # the five W03 restrictions, which stay in place: test_each_item_refusal_names_the_move_and_the_item).
+    def test_both_item_restrictions_name_the_move_the_item_and_batch_w03b(self):
         for item in W03_REFUSED_ITEMS:
             with self.subTest(item=item):
                 for pool in ([self.m(0, 0, moves=('psywave',)), self.m(1, 0, moves=('tackle',), item=item)],
                              [self.m(0, 0, moves=('psywave',), item=item)]):
                     found = ported.unported(pool, self.vocabulary, ported=self.plist)
-                    self.assertIn(ported.Finding(0, 0, 'move', 'psywave', f'W03:psywave:invalid_with:item:{item}'), found)
+                    self.assertIn(ported.Finding(0, 0, 'move', 'psywave', f'W03b:psywave:invalid_with:item:{item}'),
+                                  found)
+                    self.assertNotIn(ported.Finding(0, 0, 'move', 'psywave', f'W03:psywave:invalid_with:item:{item}'),
+                                     found)
                     self.assertIn(item, {f.id for f in found if f.kind == 'item' and f.rule == 'unported'})
         # Control: the same pool with Leftovers instead raises no Psywave finding.
         found = ported.unported([self.m(0, 0, moves=('psywave',)), self.m(1, 0, moves=('tackle',), item='leftovers')],
                                 self.vocabulary, ported=self.plist)
         self.assertEqual(found, ())
+        # The five W03 restrictions stay in place beside it.
+        for move in W03_MOVES:
+            with self.subTest(move=move):
+                found = ported.unported([self.m(0, 0, moves=(move,), item='focusband')], self.vocabulary,
+                                        ported=self.plist)
+                self.assertIn(ported.Finding(0, 0, 'move', move, f'W03:{move}:invalid_with:item:focusband'), found)
 
-    def test_psywave_is_refused_under_the_list_without_its_entry(self):
-        # Negative control: the same pool under the list built WITHOUT m11a.json still refuses Psywave as unported.
-        folder = ROOT / 'gpu_engine' / 'ported'
-        without = ported.build([(p.name, ported.loads_fragment(p.read_text(encoding='utf-8')))
-                                for p in sorted(folder.glob('*.json')) if p.name != 'm11a.json'])
-        found = ported.unported([self.m(0, 0, moves=('psywave', 'tackle'))], self.vocabulary, ported=without)
+    def test_psywave_is_refused_under_the_list_without_this_fragment(self):
+        found = ported.unported([self.m(0, 0, moves=('psywave', 'tackle'))], self.vocabulary, ported=self.without)
         self.assertEqual(found, (ported.Finding(0, 0, 'move', 'psywave', 'unported'),))
 
-    def test_an_unrelated_existing_pool_is_unaffected(self):
-        # Ordinary admitted moves and items, including Leftovers and Choice Band, with no W03 move: nothing refused, and
-        # the same as under the list without m11a.json.
-        pool = [self.m(0, 0, moves=('tackle', 'surf'), item='leftovers'),
-                self.m(1, 0, moves=('earthquake', 'fissure'), item='choiceband', ability='intimidate')]
-        self.assertEqual(ported.unported(pool, self.vocabulary, ported=self.plist), ())
-        folder = ROOT / 'gpu_engine' / 'ported'
-        without = ported.build([(p.name, ported.loads_fragment(p.read_text(encoding='utf-8')))
-                                for p in sorted(folder.glob('*.json')) if p.name != 'm11a.json'])
-        self.assertEqual(ported.unported(pool, self.vocabulary, ported=without), ())
-        self.assertEqual(self.plist.moves - without.moves, frozenset(W03_MOVES) | {'psywave'})
-        self.assertEqual((self.plist.abilities, self.plist.items), (without.abilities, without.items))
+    def test_no_caller_is_admitted(self):
+        admitted = fragment_admissions(self.doc)
+        named = {i for rule in self.doc['conditional'] for ids in rule['invalid_with'].values() for i in ids}
+        for caller in CALLER_MOVES:
+            with self.subTest(caller=caller):
+                self.assertNotIn(('move', caller), admitted)
+                self.assertNotIn(caller, named)
+                # Whatever status a caller has comes from other fragments: this fragment does not change it.
+                self.assertEqual(caller in self.plist.moves, caller in self.without.moves)
+
+    def test_a_second_w03b_batch_is_refused_and_w21_retires_w03b_psywave(self):
+        fragments = _fragments()
+        # Duplicate-batch refusal still enforced for a second fragment declaring W03b, empty or a copy.
+        for extra in (fragment('W03b'), dict(self.doc)):
+            with self.subTest(extra=sorted(extra)):
+                with self.assertRaisesRegex(ported.PortedFragmentError, "batch 'W03b' is declared by two fragments"):
+                    ported.build(fragments + [('zz_second_w03b.json', extra)])
+        # A distinct batch name loads (the loader refuses duplicate names, not a new one).
+        self.assertIn('W03c', ported.build(fragments + [('zz_w03c.json', fragment('W03c'))]).batches)
+        # The rule is retired as W03b:psywave (W21's obligation); a W03:psywave retirement names no conditional.
+        retired = ported.build(fragments + [('zz_w21.json', fragment('W21', retires=['W03b:psywave']))])
+        self.assertIn(('W03b', 'psywave'), retired.retired)
+        self.assertIn('psywave', retired.moves)
+        found = ported.unported([self.m(0, 0, moves=('psywave',), item='focusband')], self.vocabulary, ported=retired)
+        self.assertNotIn('psywave', {f.id for f in found})
+        with self.assertRaisesRegex(ported.PortedFragmentError, r'retires W03:psywave, which names 0 conditionals'):
+            ported.build(fragments + [('zz_w21.json', fragment('W21', retires=['W03:psywave']))])
 
 
 # Gen 3 batch W04 (M05): the four admitted setters, the retired B00 rule, and every pool-level refusal, literal.

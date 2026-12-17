@@ -3,17 +3,15 @@
   "batch": "W03",
   "moves": [
     {"id": "eruption", "family": "S17", "source": "data/moves.ts:4894", "test": "tests/test_gpu_engine_gen3_w03.py",
-     "note": "W03 wires FIVE of M11a's six moves; Psywave is deferred to a later Psywave batch and stays refused. These five admissions do NOT complete M11a."},
+     "note": "W03 wires FIVE of M11a's six moves. W03 admitted these five moves only; W03b separately owns Psywave and completes M11a. These five admissions alone do NOT complete M11a."},
     {"id": "waterspout", "family": "S17", "source": "data/moves.ts:20668", "test": "tests/test_gpu_engine_gen3_w03.py",
-     "note": "W03 wires FIVE of M11a's six moves; Psywave is deferred to a later Psywave batch and stays refused. These five admissions do NOT complete M11a."},
+     "note": "W03 wires FIVE of M11a's six moves. W03 admitted these five moves only; W03b separately owns Psywave and completes M11a. These five admissions alone do NOT complete M11a."},
     {"id": "endeavor", "family": "single", "source": "data/mods/gen4/moves.ts:421", "test": "tests/test_gpu_engine_gen3_w03.py",
-     "note": "W03 wires FIVE of M11a's six moves; Psywave is deferred to a later Psywave batch and stays refused. These five admissions do NOT complete M11a."},
+     "note": "W03 wires FIVE of M11a's six moves. W03 admitted these five moves only; W03b separately owns Psywave and completes M11a. These five admissions alone do NOT complete M11a."},
     {"id": "superfang", "family": "single", "source": "data/moves.ts:18468", "test": "tests/test_gpu_engine_gen3_w03.py",
-     "note": "W03 wires FIVE of M11a's six moves; Psywave is deferred to a later Psywave batch and stays refused. These five admissions do NOT complete M11a."},
+     "note": "W03 wires FIVE of M11a's six moves. W03 admitted these five moves only; W03b separately owns Psywave and completes M11a. These five admissions alone do NOT complete M11a."},
     {"id": "falseswipe", "family": "single", "source": "data/moves.ts:5145", "test": "tests/test_gpu_engine_gen3_w03.py",
-     "note": "W03 wires FIVE of M11a's six moves; Psywave is deferred to a later Psywave batch and stays refused. These five admissions do NOT complete M11a."},
-    {"id": "psywave", "family": "single", "source": "data/moves.ts:14297", "test": "tests/test_gpu_engine_gen3_w03b.py",
-     "note": "W03b wires Psywave alone and completes M11a: accuracy 80, floor(random(50,151) * level / 100) with a minimum of 1 from the random_power stream (WIRE-RULINGS X10), no crit and no ordinary damage roll; against a Substitute the truncate rule of X23 (no minimum of 1, named difference G3-PSYWAVE-INTEGER-SUBSTITUTE). The five W03 notes above describe the W03 batch as it was admitted."}
+     "note": "W03 wires FIVE of M11a's six moves. W03 admitted these five moves only; W03b separately owns Psywave and completes M11a. These five admissions alone do NOT complete M11a."}
   ],
   "abilities": [],
   "items": [],
@@ -33,10 +31,7 @@
      "reason": "As eruption: Focus Band (data/items.ts:2271-2277) is not wired before I4 (W21). King's Rock's Gen 3 list (data/mods/gen3/items.ts:142) does not name superfang; it is refused here as the conservative common restriction of W03 condition 4."},
     {"id": "falseswipe", "kind": "move", "source": "data/moves.ts:5154",
      "invalid_with": {"items": ["focusband", "kingsrock"]},
-     "reason": "As eruption: King's Rock's Gen 3 list names falseswipe (data/mods/gen3/items.ts:142); False Swipe's cap (priority -20, data/moves.ts:5154-5157) runs before Focus Band's activation decision (-40, data/items.ts:2271-2277), which is not wired before I4 (W21)."},
-    {"id": "psywave", "kind": "move", "source": "data/mods/gen3/items.ts:142",
-     "invalid_with": {"items": ["focusband", "kingsrock"]},
-     "reason": "W03b condition 3: King's Rock's Gen 3 ModifyMove list names psywave (data/mods/gen3/items.ts:141-150) and Focus Band's Damage handler (priority -40, data/items.ts:2271-2277) can meet a Psywave hit; neither is wired before I4 (W21), which retires this. The five W03 restrictions above stay in place."}
+     "reason": "As eruption: King's Rock's Gen 3 list names falseswipe (data/mods/gen3/items.ts:142); False Swipe's cap (priority -20, data/moves.ts:5154-5157) runs before Focus Band's activation decision (-40, data/items.ts:2271-2277), which is not wired before I4 (W21)."}
   ],
   "retires": []
 }

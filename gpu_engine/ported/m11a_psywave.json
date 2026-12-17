@@ -1,0 +1,17 @@
+{
+  "schema": "pokezero.ported.fragment.v1",
+  "batch": "W03b",
+  "moves": [
+    {"id": "psywave", "family": "single", "source": "data/moves.ts:14297", "test": "tests/test_gpu_engine_gen3_w03b.py",
+     "note": "W03b wires Psywave alone and completes M11a (W03 admitted the other five moves only, in m11a.json): accuracy 80, floor(random(50,151) * level / 100) with a minimum of 1 from the random_power stream (WIRE-RULINGS X10), no crit and no ordinary damage roll; against a Substitute the truncate rule of X23 (no minimum of 1, named difference G3-PSYWAVE-INTEGER-SUBSTITUTE)."}
+  ],
+  "abilities": [],
+  "items": [],
+  "noop": {"moves": [], "abilities": [], "items": []},
+  "conditional": [
+    {"id": "psywave", "kind": "move", "source": "data/mods/gen3/items.ts:142",
+     "invalid_with": {"items": ["focusband", "kingsrock"]},
+     "reason": "W03b condition 4: King's Rock's Gen 3 ModifyMove list names psywave (data/mods/gen3/items.ts:141-150) and Focus Band's Damage handler (priority -40, data/items.ts:2271-2277) can meet a Psywave hit; neither is wired before I4 (W21), which retires this rule as W03b:psywave. The five W03 restrictions in m11a.json stay in place."}
+  ],
+  "retires": []
+}
