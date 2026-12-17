@@ -4,8 +4,8 @@ Covers the integration TASK's item 7:
 - the pre-W13 ChanceInputs streams stay bit-identical to the predecessor (34576d9e8c) for fixed keys, against the same
   independent reference tests/test_gpu_engine_gen3_w13.py pastes (PREDECESSOR_STREAM_REFERENCE);
 - every stream salt is distinct (the sampled streams' literal salts and every module-level *_SALT constant);
-- the new stream's exact reference samples: a clearly named FAILING placeholder (no independent values exist yet; they
-  cannot be derived by reading the code), with the runner snippet that produces them;
+- the new stream's exact reference samples against the frozen, reviewer-accepted RESIDUAL_TIES_REFERENCE (produced
+  independently on unmodified source by the runner in the test's docstring), beside an independent law copy;
 - a mixed suspension (saved random_power_draws AND saved residual_tie_draws differ from the fresh inputs) resumes from the
   saved copies, and a mutation restoring from the fresh input is detected; a repeated suspension keeps the original
   blocks;
@@ -119,13 +119,18 @@ class SaltTests(unittest.TestCase):
 
 
 class NewStreamReferenceTests(unittest.TestCase):
-    def test_residual_ties_exact_reference_samples_PLACEHOLDER_FAILING(self):
-        """FAILING by design: threefry outputs cannot be derived by reading. Produce them independently on a cluster CPU
-        job at this revision and paste them into RESIDUAL_TIES_REFERENCE below (do not regenerate them in this test):
+    def test_residual_ties_reference_literal_is_frozen(self):
+        """The accepted literal itself (no JAX): four lanes of eight 0/1 ties, exactly as the reviewer accepted it."""
+        self.assertEqual(len(RESIDUAL_TIES_REFERENCE), 4)
+        self.assertTrue(all(len(row) == 8 and set(row) <= {0, 1} for row in RESIDUAL_TIES_REFERENCE))
+        self.assertEqual(RESIDUAL_TIES_REFERENCE[0], [0, 1, 0, 0, 1, 1, 1, 0])
+        self.assertEqual(RESIDUAL_TIES_REFERENCE[3], [1, 1, 1, 1, 1, 0, 1, 0])
+
+    def test_residual_ties_exact_reference_samples(self):
+        """The sampled stream against the accepted independent reference RESIDUAL_TIES_REFERENCE (below; produced on a
+        cluster CPU job from unmodified source by the reviewer-accepted command, never regenerated here):
             python -B -c "from gpu_engine import transition; from gpu_engine.state import empty_state; import jax.numpy as j, json; s = empty_state(4, seed=1313); s = s._replace(replacement_count=j.arange(4, dtype=s.replacement_count.dtype)); print(json.dumps(transition.sample_chance_inputs(s).residual_ties.tolist()))"
         """
-        if RESIDUAL_TIES_REFERENCE is None:
-            self.fail('PLACEHOLDER: RESIDUAL_TIES_REFERENCE is unset; produce it with the runner in this docstring')
         if not HAS_JAX:
             self.skipTest('requires JAX (the reference itself is present)')
         import jax.numpy as j
@@ -149,7 +154,14 @@ class NewStreamReferenceTests(unittest.TestCase):
         np.testing.assert_array_equal(got, np.asarray(copy))
 
 
-RESIDUAL_TIES_REFERENCE = None   # [4][8] ints from the runner above (independent; never produced by this test)
+# Accepted by the wave-1 closure verdict (section 2): the literal printed by the command in
+# test_residual_ties_exact_reference_samples' docstring on unmodified source. Frozen: never produced by this test.
+RESIDUAL_TIES_REFERENCE = [
+    [0, 1, 0, 0, 1, 1, 1, 0],
+    [0, 0, 0, 1, 0, 1, 1, 1],
+    [1, 1, 1, 0, 0, 0, 1, 1],
+    [1, 1, 1, 1, 1, 0, 1, 0],
+]
 
 
 # ---------------------------------------------------------------------------------------------------------------------
