@@ -30,6 +30,9 @@ Base `data/items.ts` heals 1/3 (READ Aguav `:176-181`, Figy `:2074-2079`). Gen 6
   - Priority still comes first. Quick Claw changes only the speed key.
   - Two holders in the same lucky turn both get 65535 and tie, which goes to the existing tie coin.
   - The roll happens every turn, held or not.
+- Lead entry has no roll (READ): battle start queues `start` (`sim/battle.ts:2000-2002`), and `turnLoop` runs it, switching the leads in, before the first `endTurn` (`:3013-3030`). `quickClawRoll` is still its initial false then (`:273`). Turn 1 has a roll, made at the end of that first `endTurn` (`:1831-1832`).
+- One draw per turn, kept until the next `endTurn` (READ `sim/battle.ts:1831-1834`). Mid-turn resumptions (replacement choices, suspended actions), the residual and the replacement switch-ins all run before that next `endTurn`, so they reuse the same draw (INFERRED from the single assignment site).
+- No activation message: Gen 3 `getActionSpeed` writes nothing (READ `data/mods/gen3/scripts.ts:36-47`). Do not publish a Quick Claw line.
 
 ---
 
@@ -38,20 +41,34 @@ Base `data/items.ts` heals 1/3 (READ Aguav `:176-181`, Figy `:2074-2079`). Gen 6
 | Leaf | Shape / dtype | Default | Meaning | Reset |
 |---|---|---|---|---|
 | `nature` | [B,2,6] int32 | 0 | the pool's nature vocabulary id, loaded by `state_from_pool` | never; a constructor field. The pool already carries `nature` with shape (6,) uint8 per team (READ `gpu_engine/team_pool.py:21`), but `state_from_pool` does not load it (READ `gpu_engine/transition.py:134-136`) |
-| `quick_claw_draw` | [B] int32 | 0 | the saved `quick_claw` roll for this turn (a suspended turn's replacements and residual sorts reuse it) | overwritten each ordinary turn |
+| `quick_claw_draw` | [B] int32 | **-1** (`held_extra.NO_QUICK_CLAW_ROLL`) | the saved `quick_claw` roll for this turn: 0 is a lucky turn, 1-4 not, -1 is "no roll yet". Resumed actions, the residual and replacement sorts reuse it | set to the fresh draw on each step that answers a move request (`held_extra.turn_quick_claw_draw`); kept on resumed steps; -1 at battle construction. **NEEDS ALLOCATION IN g07 / G01** |
+
+The default was 0 in the first draft. 0 is the *lucky* value (`draw == 0` activates), so a 0 default would give every holder 65535 on lead entry, which Showdown never does (`quickClawRoll` starts false, `sim/battle.ts:273`). The I4 review adopted -1.
+
+**Chance layout `held_extra_draws` [B,2,15] int32** (ChanceInputs `held_extra`, salt **4242640**, drawn per step and not saved; **NEEDS ALLOCATION IN g07 / G01**). Row s belongs to side s. N = 15:
+
+| Column | Bound | Meaning |
+|---|---|---|
+| 0-5 | 100 | King's Rock secondary roll for hits 1-6 of side s's move |
+| 6-11 | 10 | Focus Band of side s's **target**, hits 1-6 of side s's move (also Pursuit interception and Bide's release, as hit 1) |
+| 12 | 10 | Focus Band of side s's active, a Future Sight / Doom Desire impact landing on side s |
+| 13 | 10 | Focus Band of side s's active, its own confusion self-hit (Move damage, `data/mods/gen4/conditions.ts:77-84`) |
+| 14 | 10 | Focus Band of side s's active, its own Jump Kick / High Jump Kick crash (`data/mods/gen3/moves.ts:360-365, :375-380`) |
+
+Columns 13 and 14 have at most one consumer per side per turn. A self-hit stops the move, so it cannot crash the same turn. Width added over the first draft: 2 columns (13 to 15). Activation is `draw == 0` for every Focus Band column and `draw < chance` (10, or 20 with Serene Grace) for King's Rock.
 
 **Why `nature` and not a precomputed "dislikes" field.** A nature id costs one leaf. The minus-stat table (25 natures, `data/natures.ts`) lives in `berries.py` and is checked against the `natures` vocabulary at table build, which raises if a name is unknown. Storing the id keeps the leaf useful for any later nature reader. A precomputed minus-stat leaf would need the same table at pool load anyway.
 
 Information state: own nature is private, the opponent's nature is hidden (a belief target) (GEN3-PLAN section 5, G13). Nature becomes public only when a berry confuses.
 
-**Chance:** `quick_claw` [B], bound 5, salt **3464101**; activation is `draw == 0` (`g01_multi_hit.md` 3.3). It is drawn with the ordinary turn's chance block and saved in `quick_claw_draw`.
+**Chance:** `quick_claw` [B], bound 5, salt **3464101**; activation is `draw == 0` (`g01_multi_hit.md` 3.3). It is drawn with the ordinary turn's chance block and saved in `quick_claw_draw`. A resumed step does not replace it.
 
 ---
 
 ## 3. Rules the step must apply
 
 1. **I2 (W19):** at the berry's residual eat, heal `max_hp // 8`. The Gen 3 rounding follows the existing `heal` path; open question 2. If `minus(nature) == stat`, start confusion through the existing confusion start, with its duration column per G2.
-2. **I4 Quick Claw:** in every speed comparison derived from `getActionSpeed`, replace the holder's speed with 65535 when `quick_claw_draw == 0`. The sites (READ):
+2. **I4 Quick Claw:** in every speed comparison derived from `getActionSpeed`, replace the holder's speed with 65535 when `quick_claw_draw == 0`; -1 never activates. The holder's speed is also 65535 when it has fainted: `getActionSpeed` has no HP check, and Gen 3 `hasItem` ignores no item (`sim/pokemon.ts:900-907, :1918-1925`). The residual guards that accept only speeds up to 10000 (`transition.py:2677`, `:2691`) must admit 65535 and tied lucky holders. The sites (READ):
    - the move order (`transition.py:1050-1051`);
    - the switch order (`:888-889`);
    - instaswitch (`:892`);
@@ -83,5 +100,5 @@ Information state: own nature is private, the opponent's nature is hidden (a bel
 
 1. Wiki, Mago and Iapapa's Gen 6 blocks were not opened. W19 reads them (`data/mods/gen6/items.ts`).
 2. The heal rounding for `baseMaxhp/8`: `this.heal` truncation was not read.
-3. Does Quick Claw also reorder residual and switch-in event sorts? That goes through `pokemon.speed`, and I did not read when `updateSpeed` runs. If it runs only at action resolution, the residual order is unaffected. The I4 batch must trace `updateSpeed` callers before touching `end_speed`.
-4. Turn 1: is `quickClawRoll` rolled before the first move request? The roll sits in `nextTurn` (READ `sim/battle.ts:1831-1832`). I did not confirm that the battle start calls `nextTurn` before turn 1's request.
+3. **Resolved by I4 (citations from the I4 author's module docstring in `gpu_engine/held_extra.py`; the I4 amendment did not re-read these simulator lines):** yes. `pokemon.speed` is refreshed at commitChoices (`sim/battle.ts:3074`), insertChoice (`sim/battle-queue.ts:384-386`) and the residual action (`sim/battle.ts:2871`), and it is the speed of every event handler (`sim/battle.ts:1018-1020`). So the residual order uses Quick Claw too.
+4. **Resolved:** yes for turn 1, no for lead entry. See 1.2: battle start runs `endTurn` before turn 1's request (`sim/battle.ts:2000-2002`, `:3013-3030`), after the leads have switched in with the roll still false.

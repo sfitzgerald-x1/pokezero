@@ -11,8 +11,10 @@ Four kinds of check:
 - simulator data (needs node and a built Showdown): the literals against gpu_engine/move_proof.load_facts (the Gen 3
   item handlers, and King's Rock's move list parsed from its handler);
 - behaviour: the accuracy law with an accuracy item (binary64 product, then the integer test for the Q12 modifier),
-  the one-modifier ModifySpe chain with Macho Brace, Quick Claw's 65535, Focus Band's cap and its Endure /
-  Substitute exclusions, King's Rock's chance and gates, Shell Bell's heal, and the two chance streams.
+  the one-modifier ModifySpe chain with Macho Brace, Quick Claw's 65535 and its -1 'no roll' sentinel, Focus Band's
+  cap, draw-versus-activation, confusion self-hit and kick-crash events and its Endure / False Swipe / Substitute
+  exclusions, King's Rock's chance, gates and draws (Twineedle, Bide), Shell Bell's heal, the hit selectors from
+  Python ints and arrays, and the two chance streams.
 """
 import importlib.util
 import os
@@ -29,9 +31,9 @@ BATCH_ITEMS = ('brightpowder', 'laxincense', 'machobrace', 'quickclaw', 'focusba
 OTHER_ITEMS = ('leftovers', 'choiceband', 'lumberry', 'scopelens')
 ITEMS = ['_none', *OTHER_ITEMS, *BATCH_ITEMS]
 # Moves: listed King's Rock moves, Hidden Power (base id and a typed alias) and unlisted moves (Bite, Headbutt,
-# Thunderbolt and Tickle are not in the Gen 3 list).
+# Thunderbolt, Tickle and Twineedle are not in the Gen 3 list, data/mods/gen3/items.ts:142).
 KR_MOVES_HERE = ('tackle', 'twister', 'surf', 'feintattack', 'struggle', 'hiddenpower', 'hiddenpowerfire')
-OTHER_MOVES = ('bite', 'headbutt', 'thunderbolt', 'tickle', 'splash')
+OTHER_MOVES = ('bite', 'headbutt', 'thunderbolt', 'tickle', 'splash', 'twineedle')
 MOVES = ['_none', *OTHER_MOVES, *KR_MOVES_HERE]
 
 # The simulator's Gen 3 view of each member.
@@ -145,11 +147,16 @@ class RowTests(unittest.TestCase):
         self.assertEqual(h.QUICK_CLAW_SALT, QUICK_CLAW_SALT)
         self.assertEqual(h.HELD_EXTRA_SALT, HELD_EXTRA_SALT)
         self.assertFalse({h.QUICK_CLAW_SALT, h.HELD_EXTRA_SALT} & set(OTHER_SALTS))
-        self.assertEqual(h.HELD_EXTRA_BOUNDS, (100,) * 6 + (10,) * 6 + (10,))
+        # Final layout [B, 2, 15]: King's Rock hits 1-6 (random(100), sim/battle-actions.ts:1403), Focus Band hits 1-6,
+        # delayed, confusion self-hit, kick crash (randomChance(1, 10), data/items.ts:2273).
+        self.assertEqual(h.HELD_EXTRA_WIDTH, 15)
+        self.assertEqual(h.HELD_EXTRA_BOUNDS, (100, 100, 100, 100, 100, 100, 10, 10, 10, 10, 10, 10, 10, 10, 10))
         self.assertEqual(h.KINGS_ROCK_COLUMNS, (0, 1, 2, 3, 4, 5))
         self.assertEqual(h.FOCUS_BAND_COLUMNS, (6, 7, 8, 9, 10, 11))
         self.assertEqual(h.FOCUS_BAND_DELAYED_COLUMN, 12)
-        self.assertNotEqual(h.NO_QUICK_CLAW_ROLL, 0)                        # sim/battle.ts:273 starts false
+        self.assertEqual(h.FOCUS_BAND_CONFUSION_COLUMN, 13)
+        self.assertEqual(h.FOCUS_BAND_CRASH_COLUMN, 14)
+        self.assertEqual(h.NO_QUICK_CLAW_ROLL, -1)                          # sim/battle.ts:273 starts false
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
@@ -315,21 +322,34 @@ class AccuracyTests(unittest.TestCase):
                                    compound_eyes=j.asarray(ce), sand_veil=j.asarray(sv))
         self.assertEqual(np.asarray(got).tolist(), np.asarray(want).tolist())
 
-    def test_lane_function_equals_the_host_law_for_holders(self):
+    def test_lane_function_literal_boundaries_for_holders(self):
+        """Literal hit counts worked by hand in binary64 (data/mods/gen3/scripts.ts:342-386, sim/battle.ts:946-950),
+        not taken from the module:
+        - 100, evasion +1, Hustle, Bright Powder: 100 / (4/3) = 75.0; * 0.9 = 67.5, not an integer, so no Q12
+          modifier; ceil -> 68.
+        - 70, Compound Eyes, Bright Powder: 70 * 0.9 = 63.0 (an integer); (63*5324 + 2047) // 4096 = 82.
+        - 85, accuracy +2, evasion -1, Sand Veil, Lax Incense: 85 * 5/3 * 4/3 = 188.9; * 0.95 = 179.4, not an
+          integer; ceil 180, clamped to 100.
+        - 55, accuracy -3, evasion +2, Hustle + Sand Veil, Lax Incense: 55 / 2 = 27.5; / (5/3) = 16.5; * 0.95 =
+          15.675, not an integer; ceil -> 16.
+        - 100, Hustle, Lax Incense: 100 * 0.95 = 95.0 (an integer); (95*3277 + 2047) // 4096 = 76.
+        Roll count - 1 hits and roll count misses (random(100) < count)."""
         j = self.j
-        cases = [(100, 0, 1, True, False, False, 'brightpowder'), (70, 0, 0, False, True, False, 'brightpowder'),
-                 (85, 2, -1, False, False, True, 'laxincense'), (55, -3, 2, True, False, True, 'laxincense')]
-        for acc, a, e, hu, ce, sv, item in cases:
+        cases = [(100, 0, 1, True, False, False, 'brightpowder', 68),
+                 (70, 0, 0, False, True, False, 'brightpowder', 82),
+                 (85, 2, -1, False, False, True, 'laxincense', 100),
+                 (55, -3, 2, True, False, True, 'laxincense', 16),
+                 (100, 0, 0, True, False, False, 'laxincense', 76)]
+        for acc, a, e, hu, ce, sv, item, count in cases:
             code = 1 if item == 'brightpowder' else 2
-            count = self.h.accuracy_count(acc, a, e, evasion_item=code, hustle=hu, compound_eyes=ce, sand_veil=sv)
-            rolls = [max(0, count - 1), count]
-            got = self.h.accuracy_hit(self.t, j.asarray([ITEMS.index(item)] * 2), j.asarray([acc] * 2),
-                                      j.asarray([a] * 2), j.asarray([e] * 2), j.asarray(rolls),
-                                      hustle=j.asarray([hu] * 2), compound_eyes=j.asarray([ce] * 2),
-                                      sand_veil=j.asarray([sv] * 2))
             with self.subTest(case=(acc, a, e, hu, ce, sv, item)):
-                # roll count - 1 hits (when count > 0); roll == count never hits (random(100) < count).
-                self.assertEqual(np.asarray(got).tolist(), [count > 0, False])
+                self.assertEqual(self.h.accuracy_count(acc, a, e, evasion_item=code, hustle=hu, compound_eyes=ce,
+                                                       sand_veil=sv), count)
+                got = self.h.accuracy_hit(self.t, j.asarray([ITEMS.index(item)] * 2), j.asarray([acc] * 2),
+                                          j.asarray([a] * 2), j.asarray([e] * 2), j.asarray([count - 1, count]),
+                                          hustle=j.asarray([hu] * 2), compound_eyes=j.asarray([ce] * 2),
+                                          sand_veil=j.asarray([sv] * 2))
+                self.assertEqual(np.asarray(got).tolist(), [True, False])
 
     def test_jit(self):
         import jax
@@ -386,6 +406,23 @@ class SpeedTests(unittest.TestCase):
                          paralyzed=[False, False, False, False, False, True])
         self.assertEqual(got, [65535, 100, 100, 100, 100, 65535])        # paralysis does not undo it (scripts.ts:43-45)
 
+    def test_no_roll_sentinel(self):
+        """quickClawRoll starts false (sim/battle.ts:273) and the leads switch in before the first endTurn roll
+        (sim/battle.ts:2000-2002, :3013-3030, :1831-1832). The sentinel is -1, not 0: with the default (no
+        quick_claw_draw passed) and with -1 a holder keeps its speed; a draw of 0 would be a lucky turn."""
+        self.assertEqual(self.h.NO_QUICK_CLAW_ROLL, -1)
+        self.assertEqual(self.speed(['quickclaw'], [100]), [100])
+        self.assertEqual(self.speed(['quickclaw', 'quickclaw'], [100, 100], quick_claw_draw=[-1, 0]), [100, 65535])
+
+    def test_draw_kept_through_resumed_steps(self):
+        """The draw changes only when a move request is answered (endTurn rolled before it, sim/battle.ts:1831-1834);
+        resumed steps (replacements, suspended actions, the residual) keep the saved value. Lead entry keeps -1."""
+        j = self.j
+        got = self.h.turn_quick_claw_draw(j.asarray([-1, -1, 0, 0, 3]), j.asarray([4, 0, 2, 2, 0]),
+                                          ordinary_turn=j.asarray([False, True, False, True, True]))
+        self.assertEqual(np.asarray(got).tolist(), [-1, 0, 0, 2, 0])
+        self.assertEqual(np.asarray(got).dtype, np.int32)
+
     def test_both_holders_tie(self):
         self.assertEqual(self.speed(['quickclaw', 'quickclaw'], [300, 20], quick_claw_draw=[0, 0]), [65535, 65535])
 
@@ -430,17 +467,84 @@ class FocusBandTests(unittest.TestCase):
         damage = [100, 250, 99, 100, 100, 40, 100, 300, 50]
         roll = [0, 0, 0, 1, 9, 0, 0, 0, 0]
         enduring = [False] * 6 + [True, False, False]
-        got = self.h.focus_band_activates(self.t, self.arr(items), self.arr(hp), self.arr(damage), self.arr(roll),
-                                          enduring=self.arr(enduring))
+        got = self.h.focus_band_event(self.t, self.arr(items), self.arr(hp), self.arr(damage), self.arr(roll),
+                                      enduring=self.arr(enduring))
         # damage >= hp needed (row 2 is 99 < 100); roll 0 only; Endure first (row 6); a non-holder (row 7);
         # a fainted target (row 8).
-        self.assertEqual(np.asarray(got).tolist(), [True, True, False, False, False, True, False, False, False])
+        self.assertEqual(np.asarray(got.activated).tolist(),
+                         [True, True, False, False, False, True, False, False, False])
+        # The bool interface the existing callers use returns the same activation.
+        plain = self.h.focus_band_activates(self.t, self.arr(items), self.arr(hp), self.arr(damage), self.arr(roll),
+                                            enduring=self.arr(enduring))
+        self.assertEqual(np.asarray(plain).tolist(), [True, True, False, False, False, True, False, False, False])
+        # The roll is the first operand (data/items.ts:2273): every holder row with HP draws, lethal or not; Endure at
+        # 100 HP leaves a truthy 99, so the handler still runs (row 6). No draw for a non-holder or at 0 HP
+        # (sim/battle.ts:2139).
+        self.assertEqual(np.asarray(got.drawn).tolist(), [True, True, True, True, True, True, True, False, False])
 
     def test_substitute_hit_never_activates(self):
-        got = self.h.focus_band_activates(self.t, self.arr([ITEMS.index('focusband')] * 2), self.arr([50, 50]),
-                                          self.arr([80, 80]), self.arr([0, 0]),
-                                          substitute_hit=self.arr([True, False]))
-        self.assertEqual(np.asarray(got).tolist(), [False, True])
+        got = self.h.focus_band_event(self.t, self.arr([ITEMS.index('focusband')] * 2), self.arr([50, 50]),
+                                      self.arr([80, 80]), self.arr([0, 0]), substitute_hit=self.arr([True, False]))
+        self.assertEqual(np.asarray(got.activated).tolist(), [False, True])
+        self.assertEqual(np.asarray(got.drawn).tolist(), [False, True])     # no Damage event on the Pokemon
+
+    def test_non_lethal_hit_draws_without_activating(self):
+        """randomChance(1, 10) runs before `damage >= target.hp` (data/items.ts:2273): a 40-damage hit on 100 HP
+        with draw 0 consumes the roll and does not activate. A lethal recoil / residual (not a Move effect) also
+        draws and does not activate."""
+        fb = ITEMS.index('focusband')
+        got = self.h.focus_band_event(self.t, self.arr([fb, fb, fb]), self.arr([100, 100, 30]),
+                                      self.arr([40, 100, 45]), self.arr([0, 0, 0]),
+                                      move_effect=self.arr([True, True, False]))
+        self.assertEqual(np.asarray(got.drawn).tolist(), [True, True, True])
+        self.assertEqual(np.asarray(got.activated).tolist(), [False, True, False])
+
+    def test_zero_relay_at_one_hp_stops_the_handler(self):
+        """Endure (priority -10, data/mods/gen4/moves.ts:434-438) returns hp - 1 before Focus Band (-40). At 1 HP
+        that is 0, which stops the event (sim/battle.ts:929-937): no draw (row 0). At 50 HP it is 49: the roll is
+        drawn and Focus Band sees 49 < 50, so no activation (row 1). Row 2: damage 0 into 1 HP is not lethal, so
+        Endure returns nothing and the roll is drawn (a 0 initial relay does not stop the loop: only a handler's
+        return does, sim/battle.ts:929). Row 3: not a Move effect, so Endure ignores it; the lethal residual at 1 HP
+        draws and does not activate."""
+        fb = ITEMS.index('focusband')
+        got = self.h.focus_band_event(self.t, self.arr([fb, fb, fb, fb]), self.arr([1, 50, 1, 1]),
+                                      self.arr([30, 80, 0, 30]), self.arr([0, 0, 0, 0]),
+                                      enduring=self.arr([True, True, True, True]),
+                                      move_effect=self.arr([True, True, True, False]))
+        self.assertEqual(np.asarray(got.drawn).tolist(), [False, True, True, True])
+        self.assertEqual(np.asarray(got.activated).tolist(), [False, False, False, False])
+
+    def test_confusion_self_hit_survival(self):
+        """Gen 3 confusion damage has effectType 'Move' (data/mods/gen4/conditions.ts:77-84; sim/battle.ts:2131,
+        :2155, :2229-2238), so a confused holder at 30 HP taking a 45-damage self-hit survives at 1 HP when its own
+        side's confusion column (13) is 0. Column 13 is read, not the hit-1 column 6 (set to 7 here)."""
+        j = self.j
+        row = j.asarray([[0, 0, 0, 0, 0, 0, 7, 7, 7, 7, 7, 7, 7, 0, 7],
+                         [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0]], j.int32)
+        roll = self.h.focus_band_confusion_roll(row)
+        self.assertEqual(np.asarray(roll).tolist(), [0, 3])
+        fb = ITEMS.index('focusband')
+        hp = self.arr([30, 30])
+        got = self.h.focus_band_event(self.t, self.arr([fb, fb]), hp, self.arr([45, 45]), roll)
+        self.assertEqual(np.asarray(got.activated).tolist(), [True, False])
+        self.assertEqual(np.asarray(got.drawn).tolist(), [True, True])
+        cap = self.h.capacity(hp, focus_band=got.activated)
+        self.assertEqual(np.asarray(cap).tolist(), [29, 30])
+        self.assertEqual(np.asarray(hp - j.minimum(cap, 45)).tolist(), [1, 0])
+
+    def test_kick_crash_event(self):
+        """The Jump Kick / High Jump Kick crash is this.damage(..., source, source, move) (data/mods/gen3/moves.ts:
+        360-365, :375-380): Move damage on the user, read from its own side's crash column 14, independent of the
+        hit-1 column 6 and of the confusion column 13."""
+        j = self.j
+        row = j.asarray([[0, 0, 0, 0, 0, 0, 5, 5, 5, 5, 5, 5, 5, 5, 0],
+                         [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9]], j.int32)
+        roll = self.h.focus_band_crash_roll(row)
+        self.assertEqual(np.asarray(roll).tolist(), [0, 9])
+        fb = ITEMS.index('focusband')
+        got = self.h.focus_band_event(self.t, self.arr([fb, fb]), self.arr([20, 20]), self.arr([50, 50]), roll)
+        self.assertEqual(np.asarray(got.activated).tolist(), [True, False])
+        self.assertEqual(np.asarray(got.drawn).tolist(), [True, True])
 
     def test_capacity(self):
         """transition.py:1596 with `enduring | focus_band`: hp - 1 (0 at 1 HP), the Substitute's HP on a sub hit."""
@@ -451,16 +555,39 @@ class FocusBandTests(unittest.TestCase):
         self.assertEqual(np.asarray(got).tolist(), [99, 99, 0, 25, 100])
 
     def test_rolls_by_hit(self):
-        row = self.j.arange(13)[None, :] + self.j.zeros((2, 1), self.j.int32)
+        row = self.j.arange(15)[None, :] + self.j.zeros((2, 1), self.j.int32)
+        want_fb = {1: 6, 2: 7, 3: 8, 4: 9, 5: 10, 6: 11}
+        want_kr = {1: 0, 2: 1, 3: 2, 4: 3, 5: 4, 6: 5}
         for hit in range(1, 7):
-            self.assertEqual(np.asarray(self.h.focus_band_roll(hit, row)).tolist(), [5 + hit] * 2)
-            self.assertEqual(np.asarray(self.h.kings_rock_roll(hit, row)).tolist(), [hit - 1] * 2)
+            self.assertEqual(np.asarray(self.h.focus_band_roll(hit, row)).tolist(), [want_fb[hit]] * 2)
+            self.assertEqual(np.asarray(self.h.kings_rock_roll(hit, row)).tolist(), [want_kr[hit]] * 2)
         self.assertEqual(np.asarray(self.h.focus_band_delayed_roll(row)).tolist(), [12, 12])
-        for bad in (0, 7, 1.0):
+        self.assertEqual(np.asarray(self.h.focus_band_confusion_roll(row)).tolist(), [13, 13])
+        self.assertEqual(np.asarray(self.h.focus_band_crash_roll(row)).tolist(), [14, 14])
+        for bad in (0, 7, 1.0, True):
             with self.assertRaises(ValueError):
                 self.h.focus_band_roll(bad, row)
             with self.assertRaises(ValueError):
                 self.h.kings_rock_roll(bad, row)
+
+    def test_hit_selector_from_arrays(self):
+        """The caller table's first row: the selector works from a traced loop index and from per-lane array
+        indexing. An out-of-range array hit gives an inert roll (10 for Focus Band, 100 for King's Rock)."""
+        import jax
+        j = self.j
+        row = j.arange(15)[None, :] + j.zeros((4, 1), j.int32)
+        fb = jax.jit(lambda h, r: self.h.focus_band_roll(h, r))
+        kr = jax.jit(lambda h, r: self.h.kings_rock_roll(h, r))
+        self.assertEqual(np.asarray(fb(j.int32(3), row)).tolist(), [8] * 4)
+        self.assertEqual(np.asarray(kr(j.int32(3), row)).tolist(), [2] * 4)
+        hits = j.asarray([1, 6, 0, 7], j.int32)
+        self.assertEqual(np.asarray(fb(hits, row)).tolist(), [6, 11, 10, 10])
+        self.assertEqual(np.asarray(kr(hits, row)).tolist(), [0, 5, 100, 100])
+        # Inside a traced loop: sum of the Focus Band columns for hits 1..6 is 6 + 7 + ... + 11 = 51.
+        total = jax.lax.fori_loop(1, 7, lambda h, acc: acc + self.h.focus_band_roll(h, row), j.zeros(4, j.int32))
+        self.assertEqual(np.asarray(total).tolist(), [51] * 4)
+        with self.assertRaises(ValueError):
+            self.h.focus_band_roll(j.asarray([1.0, 2.0]), row)
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
@@ -488,24 +615,56 @@ class KingsRockTests(unittest.TestCase):
 
     def test_roll_boundary_and_serene_grace(self):
         """random(100) < chance (sim/battle-actions.ts:1403-1407): 9 flinches, 10 does not; 19 with Serene Grace."""
-        got = self.h.kings_rock_flinch(self.t, self.it(*['kingsrock'] * 4), self.mv(*['tackle'] * 4),
-                                       self.j.asarray([9, 10, 19, 20]),
-                                       serene_grace=self.j.asarray([False, False, True, True]))
-        self.assertEqual(np.asarray(got).tolist(), [True, False, True, False])
+        got = self.h.kings_rock_event(self.t, self.it(*['kingsrock'] * 4), self.mv(*['tackle'] * 4),
+                                      self.j.asarray([9, 10, 19, 20]),
+                                      serene_grace=self.j.asarray([False, False, True, True]))
+        self.assertEqual(np.asarray(got.flinched).tolist(), [True, False, True, False])
+        self.assertEqual(np.asarray(got.drawn).tolist(), [True, True, True, True])
+        plain = self.h.kings_rock_flinch(self.t, self.it(*['kingsrock'] * 4), self.mv(*['tackle'] * 4),
+                                         self.j.asarray([9, 10, 19, 20]),
+                                         serene_grace=self.j.asarray([False, False, True, True]))
+        self.assertEqual(np.asarray(plain).tolist(), [True, False, True, False])
 
     def test_gates(self):
+        """Rows: plain, ineligible hit, fainted target, Shield Dust, Substitute, Inner Focus, Focus Punch."""
         n = 7
         flags = lambda i: self.j.asarray([k == i for k in range(n)])
-        got = self.h.kings_rock_flinch(self.t, self.it(*['kingsrock'] * n), self.mv(*['tackle'] * n),
-                                       self.j.zeros(n, self.j.int32), eligible=~flags(1), target_alive=~flags(2),
-                                       shield_dust=flags(3), substitute_hit=flags(4), inner_focus=flags(5),
-                                       focus_punch=flags(6))
-        self.assertEqual(np.asarray(got).tolist(), [True] + [False] * 6)
+        got = self.h.kings_rock_event(self.t, self.it(*['kingsrock'] * n), self.mv(*['tackle'] * n),
+                                      self.j.zeros(n, self.j.int32), eligible=~flags(1), target_alive=~flags(2),
+                                      shield_dust=flags(3), substitute_hit=flags(4), inner_focus=flags(5),
+                                      focus_punch=flags(6))
+        self.assertEqual(np.asarray(got.flinched).tolist(), [True] + [False] * 6)
+        # The roll is consumed in secondaries() for every target that is not `false` (sim/battle-actions.ts:1399):
+        # a fainted target, a Substitute (null target, :1123-1126), Inner Focus and Focus Punch all draw; Shield Dust
+        # filters the secondary out first (data/abilities.ts:4229-4233); an ineligible hit never reaches it.
+        self.assertEqual(np.asarray(got.drawn).tolist(), [True, False, True, False, True, True, True])
+
+    def test_substitute_draw_ignores_shield_dust(self):
+        """Against a Substitute, ModifySecondaries runs on a null target (sim/battle.ts:791, :1077, :1094), so the
+        substitute holder's Shield Dust does not filter the roll: drawn, no flinch."""
+        got = self.h.kings_rock_event(self.t, self.it('kingsrock'), self.mv('tackle'), self.j.zeros(1, self.j.int32),
+                                      shield_dust=self.j.asarray([True]), substitute_hit=self.j.asarray([True]))
+        self.assertEqual((np.asarray(got.drawn).tolist(), np.asarray(got.flinched).tolist()), ([True], [False]))
 
     def test_unlisted_moves_and_other_items(self):
-        got = self.h.kings_rock_flinch(self.t, self.it('kingsrock', 'kingsrock', 'leftovers', '_none'),
-                                       self.mv('bite', 'headbutt', 'tackle', 'tackle'), self.j.zeros(4, self.j.int32))
-        self.assertEqual(np.asarray(got).tolist(), [False] * 4)
+        got = self.h.kings_rock_event(self.t, self.it('kingsrock', 'kingsrock', 'leftovers', '_none'),
+                                      self.mv('bite', 'headbutt', 'tackle', 'tackle'), self.j.zeros(4, self.j.int32))
+        self.assertEqual(np.asarray(got.flinched).tolist(), [False] * 4)
+        self.assertEqual(np.asarray(got.drawn).tolist(), [False] * 4)       # no secondary was appended
+
+    def test_twineedle_gets_no_kings_rock_secondary(self):
+        """data/mods/gen3/items.ts:142 does not list Twineedle: chance 0, no roll, no flinch."""
+        got = self.h.kings_rock_event(self.t, self.it('kingsrock'), self.mv('twineedle'), self.j.zeros(1, self.j.int32))
+        chance = self.h.kings_rock_chance(self.t, self.it('kingsrock'), self.mv('twineedle'))
+        self.assertEqual(np.asarray(chance).tolist(), [0])
+        self.assertEqual((np.asarray(got.drawn).tolist(), np.asarray(got.flinched).tolist()), ([False], [False]))
+
+    def test_bide_release_has_no_kings_rock_secondary(self):
+        """Bide's release goes straight to tryMoveHit (data/mods/gen3/moves.ts:84-95): no ModifyMove, no secondary,
+        although 'bide' is in the list."""
+        got = self.h.kings_rock_chance(self.t, self.it('kingsrock', 'kingsrock'), self.mv('tackle', 'tackle'),
+                                       bide_release=self.j.asarray([True, False]))
+        self.assertEqual(np.asarray(got).tolist(), [0, 10])
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
@@ -536,6 +695,14 @@ class ShellBellTests(unittest.TestCase):
                                 j.asarray([100]), eligible=j.asarray([False]))
         self.assertEqual((np.asarray(out.hp).tolist(), np.asarray(out.healed).tolist()), ([10], [False]))
 
+    def test_bide_release_does_not_heal(self):
+        """Bide's BeforeMove returns false after its release (data/mods/gen3/moves.ts:95-97): no
+        AfterMoveSecondarySelf, so 80 damage at 10/100 HP heals nothing; the ordinary row heals 80 // 8 = 10."""
+        j = self.j
+        out = self.h.shell_bell(self.t, j.asarray([ITEMS.index('shellbell')] * 2), j.asarray([80, 80]),
+                                j.asarray([10, 10]), j.asarray([100, 100]), bide_release=j.asarray([True, False]))
+        self.assertEqual((np.asarray(out.hp).tolist(), np.asarray(out.healed).tolist()), ([10, 20], [False, True]))
+
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
 class ChanceStreamTests(unittest.TestCase):
@@ -555,9 +722,9 @@ class ChanceStreamTests(unittest.TestCase):
 
     def test_held_extra_stream(self):
         v = np.asarray(self.h.held_extra_chance(self.keys))
-        self.assertEqual(v.shape, (2048, 2, 13))
+        self.assertEqual(v.shape, (2048, 2, 15))
         self.assertTrue((v >= 0).all())
-        for col, bound in enumerate(self.h.HELD_EXTRA_BOUNDS):
+        for col, bound in enumerate((100, 100, 100, 100, 100, 100, 10, 10, 10, 10, 10, 10, 10, 10, 10)):
             with self.subTest(col=col):
                 self.assertEqual(int(v[..., col].max()), bound - 1)
 
