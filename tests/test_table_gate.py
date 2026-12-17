@@ -14,7 +14,9 @@ Without a Showdown checkout (ComparatorTests, CommandLineTests, RuleTests, Origi
 - the command line's diagnose (a diagnostic: exit 4 or 5, never 0) refuses, through main(), absent arrays, a missing channel or field, a row count that
   differs from the state count, duplicate or malformed decision coordinates, zero states and headers that do not name
   the same states and actor parameters;
-- the leaf manifest records every leaf's rank, dtype and whole shape, and nothing else;
+- the leaf manifest records every leaf's rank, dtype and whole shape, and nothing else; version 2 keeps version 1's 305
+  leaves and adds the four Gen 3 held-item leaves by name, rank, dtype and shape, and a dump missing one of them,
+  carrying an extra leaf, or holding one of another dtype or shape refuses;
 - the report check (RuleTests) admits a report as the gate produces it and refuses every inconsistency, whatever its
   types: an unknown or missing field (a decision field among them), a malformed id, a shape of another rank or other
   dimensions than the manifest's, bytes other than the manifest's, the K1 differing-byte total among the totals, and a
@@ -88,8 +90,21 @@ PINNED_OBSERVATION_DISCRETE_SHA256 = '91e503f89f115532d3c707b693087674580efb9382
 PINNED_TABLES_DISCRETE_SHA256 = '2d881f26273204c0f429395ca5b528213ff456fc236f4608e8c6eadd0fe7ed24'
 # What the fixture's states contain (table_gate_world.coverage), as docs/table_gate.md states it.
 # The committed leaf manifest's version and its leaves per family (gpu_engine/table_gate_manifest.json).
-MANIFEST_VERSION = 1
-MANIFEST_COUNTS = {'binding': 1, 'calculator': 129, 'observation': 175}
+MANIFEST_VERSION = 2
+MANIFEST_COUNTS = {'binding': 1, 'calculator': 129, 'observation': 179}
+# Version 2's mapping from version 1 (docs/table_gate.md, "A layout change changes the manifest in its diff"): every
+# version-1 leaf is kept unchanged (175 observation, 129 calculator, 1 binding: 305), and the Gen 3 batch R4 held-item
+# table adds these four observation leaves (gpu_engine/items.py:33-37,91-92,103-106). None is on the 221-row source
+# species axis: the [421] mask is indexed by engine species. The species axis keeps its 80 leaves; 27 leaves are rank 0.
+MANIFEST_V1_COUNTS = {'binding': 1, 'calculator': 129, 'observation': 175}
+MANIFEST_V2_ADDED = {
+    '.belief.law_strike.posterior.items.boost_q12': dict(rank=1, dtype='int32', shape=[130]),
+    '.belief.law_strike.posterior.items.deep_sea_scale': dict(rank=1, dtype='bool', shape=[130]),
+    '.belief.law_strike.posterior.items.deep_sea_tooth': dict(rank=1, dtype='bool', shape=[130]),
+    '.belief.law_strike.posterior.items.sea_species': dict(rank=1, dtype='bool', shape=[421]),
+}
+MANIFEST_SPECIES_AXIS_LEAVES = 80
+MANIFEST_RANK0_LEAVES = 27
 PINNED_COVERAGE = {'abilities': 71, 'abilities_shown': 27, 'decision_states': 657, 'evidence': {'ability_shown': 346, 'belief_conflicts': 0, 'belief_pin': 0, 'damage_dealt': 390, 'damage_taken': 423, 'excluded_abilities': 0, 'excluded_items': 401, 'item_removed': 203, 'item_shown': 424, 'law_conflict': 0, 'law_evidence': 480, 'law_stay_move': 441, 'move_revealed': 443, 'nonproc_item': 189, 'port_known': 2, 'visible_pin': 0}, 'evidence_decision': {'ability_shown': 219, 'belief_conflicts': 0, 'belief_pin': 0, 'damage_dealt': 258, 'damage_taken': 283, 'excluded_abilities': 0, 'excluded_items': 261, 'item_removed': 101, 'item_shown': 284, 'law_conflict': 0, 'law_evidence': 340, 'law_stay_move': 301, 'move_revealed': 303, 'nonproc_item': 53, 'port_known': 2, 'visible_pin': 0}, 'features': {'charge': 1, 'encore': 1, 'fainted': 346, 'hp_at_most_half': 268, 'hp_at_most_quarter': 166, 'hp_at_most_third': 226, 'hp_below_max': 404, 'recharge': 1, 'spikes': 109, 'status': 307, 'substitute': 24, 'transformed': 0, 'weather': 64, 'wish': 12}, 'features_decision': {'charge': 1, 'encore': 1, 'fainted': 206, 'hp_at_most_half': 190, 'hp_at_most_quarter': 117, 'hp_at_most_third': 158, 'hp_below_max': 293, 'recharge': 1, 'spikes': 55, 'status': 217, 'substitute': 18, 'transformed': 0, 'weather': 39, 'wish': 1}, 'items': 13, 'items_shown': 6, 'moves': 117, 'moves_revealed': 96, 'source_species': 220, 'source_species_active': 208, 'source_species_total': 220, 'species': 221, 'stored_rows': 480, 'weather_values': [0, 1, 2, 3], 'weather_values_decision': [0, 1, 2, 3]}
 
 
@@ -563,6 +578,73 @@ class RuleTests(unittest.TestCase):
         bad['leaves']['binding']['.binding']['note'] = 'x'
         with self.assertRaises(tt.Refused):
             tt._manifest(bad, 'a manifest entry with another field')
+
+    def test_version_2_maps_version_1_entry_for_entry(self):
+        """Version 2's mapping from version 1: the four Gen 3 held-item leaves are added under
+        .belief.law_strike.posterior.items, each by name at its exact rank, dtype and shape; every other leaf is a
+        version-1 leaf (175 observation, 129 calculator, 1 binding: 305); none of the four is on the 221-row source species
+        axis (the [421] mask is indexed by engine species), which keeps its 80 leaves; the rank-0 leaves stay 27; and the
+        manifest's own mapping text names the four. The version-1 leaf list itself is not frozen in this file (no such
+        fixture pattern here); the runner checks the retained 305 entry for entry against version 1 when it regenerates
+        the manifest."""
+        from gpu_engine import table_gate_tables as tt
+        manifest = tt.load_manifest()
+        observation = manifest['leaves']['observation']
+        for path, entry in MANIFEST_V2_ADDED.items():
+            self.assertIn(path, observation)
+            self.assertEqual(observation[path], entry, path)
+            self.assertNotIn(f'observation:{path}', manifest['species_axis']['leaves'])
+            self.assertIn(path, manifest['mapping'])
+        retained = {f: {k: e for k, e in g.items() if not (f == 'observation' and k in MANIFEST_V2_ADDED)}
+                    for f, g in manifest['leaves'].items()}
+        self.assertEqual({f: len(g) for f, g in retained.items()}, MANIFEST_V1_COUNTS)
+        self.assertEqual(sum(len(g) for g in retained.values()), 305)
+        self.assertEqual(sum(MANIFEST_COUNTS.values()), 305 + len(MANIFEST_V2_ADDED))
+        self.assertEqual(len(manifest['species_axis']['leaves']), MANIFEST_SPECIES_AXIS_LEAVES)
+        self.assertTrue(all(key.partition(':')[2] not in MANIFEST_V2_ADDED for key in manifest['species_axis']['leaves']))
+        self.assertEqual(sum(1 for g in manifest['leaves'].values() for e in g.values() if e['rank'] == 0),
+                         MANIFEST_RANK0_LEAVES)
+        # The neighbouring item leaves of version 1 keep their shapes (the namespace the four were added to).
+        for path, shape in (('.belief.law_strike.posterior.items.type_boost', [130]),
+                            ('.belief.law_strike.posterior.items.pinch_stat', [130]),
+                            ('.belief.law_strike.posterior.items.ball_species', [421])):
+            self.assertEqual(observation[path]['shape'], shape, path)
+
+    def test_a_dump_without_or_beyond_version_2_refuses(self):
+        """Negative controls under version 2, on tables made from the manifest: a dump missing one of the four added
+        leaves, a dump carrying an extra leaf (version 1's leaves plus a fifth), an added leaf of another dtype and an added
+        leaf of another shape each refuse, on either side; version 1's leaf set (the four removed) refuses too."""
+        from gpu_engine import table_gate_tables as tt
+        manifest = tt.load_manifest()
+        good = synthetic_tables(manifest)
+        tt.compare(good, {f: dict(g) for f, g in good.items()}, manifest=manifest)    # the control admits
+
+        def copy():
+            return {f: {k: v.copy() for k, v in g.items()} for f, g in good.items()}
+        boost, sea = '.belief.law_strike.posterior.items.boost_q12', '.belief.law_strike.posterior.items.sea_species'
+        missing = copy()
+        del missing['observation'][sea]
+        version1 = copy()
+        for path in MANIFEST_V2_ADDED:
+            del version1['observation'][path]
+        extra = copy()
+        extra['observation']['.belief.law_strike.posterior.items.not_a_leaf'] = np.ones(130, bool)
+        retyped = copy()
+        retyped['observation'][boost] = retyped['observation'][boost].astype(np.int64)
+        reshaped = copy()
+        reshaped['observation'][sea] = reshaped['observation'][sea][:221]
+        for name, bad, message in (
+                ('missing', missing, f'observation: 1 manifest leaves missing ({sea})'),
+                ('version 1', version1, 'observation: 4 manifest leaves missing'),
+                ('extra', extra, 'observation: 1 leaves not in the manifest'),
+                ('retyped', retyped, f'{boost} is int64 of rank 1 [130], the manifest says int32'),
+                ('reshaped', reshaped, f'observation:{sea} is [221], the manifest says [421]')):
+            for side, pair in (('head', (good, bad)), ('base', (bad, good))):
+                with self.subTest(name, side=side):
+                    with self.assertRaises(tt.Refused) as caught:
+                        tt.compare(*pair, manifest=manifest)
+                    self.assertIn(f'{side}:', str(caught.exception))
+                    self.assertIn(message, str(caught.exception))
 
 
 # ------------------------------------------------------------------------------------------------ the build child's imports

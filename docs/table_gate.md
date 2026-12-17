@@ -43,8 +43,8 @@ law_valid, law_logp, law_p1 and law_count and the calculator's K1 class tables),
 are reported as their own family.
 
 Before any comparison, each side on its own must match the committed **leaf manifest**
-(`gpu_engine/table_gate_manifest.json`, version 1): exactly its leaf paths per family (version 1: 175 observation leaves,
-129 calculator leaves and 1 binding leaf; 27 of the 305 are rank 0), each of its rank, dtype and whole shape (every
+(`gpu_engine/table_gate_manifest.json`, version 2): exactly its leaf paths per family (version 2: 179 observation leaves,
+129 calculator leaves and 1 binding leaf, 309 in all; 27 are rank 0), each of its rank, dtype and whole shape (every
 dimension). A leaf missing on both sides is refused there, as is any extra leaf. Every leaf must be nonempty (a
 zero-byte leaf refuses, and so does a comparison of zero bytes), and the 80 leaves the manifest puts on the source
 species axis must have its 221 rows (padding row 0 and the 220 species), so a zero-length species axis refuses. A
@@ -56,6 +56,18 @@ axis, a lane map) writes the next manifest version (`python -m gpu_engine.table_
 N --mapping TEXT`) and states in its `mapping` what each leaf of the previous version became. That diff is what the
 reviewer reads. The profile compares two trees under one manifest; a base whose own manifest lists other leaves is
 refused, so a layout change also adds the entry-for-entry proof of its mapping.
+
+**Version 2** is such a change. Its `mapping` states that every leaf of version 1 was kept unchanged (175 observation,
+129 calculator and 1 binding leaf: 305, at the same rank, dtype and shape) and that the Gen 3 held-item table
+(`gpu_engine/items.py`, `ItemTable` and `from_metadata`) added four observation leaves under
+`.belief.law_strike.posterior.items`: `.boost_q12` (int32, rank 1, `[130]`, one entry per item), `.deep_sea_scale` and
+`.deep_sea_tooth` (bool, rank 1, `[130]`, per item) and `.sea_species` (bool, rank 1, `[421]`, per engine species). The
+`[421]` mask is indexed by engine species, not by the 221-row source species axis, so the 80 species-axis leaves and
+the 27 rank-0 leaves are unchanged. `tests/test_table_gate.py` checks the four by name with their rank, dtype and shape,
+that the other 305 are version 1's counts per family, and that a dump missing one of the four, carrying an extra leaf,
+or holding one of another dtype or shape still refuses. A base tree that still carries version 1 is refused by the
+identity profile (it lists other leaves); that refusal is kept, and the comparison across the two versions is the
+mapping, not an identity run.
 
 ## The gate command: a comparison and nothing else
 
