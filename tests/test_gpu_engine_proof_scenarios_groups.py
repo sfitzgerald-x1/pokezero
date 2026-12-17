@@ -9,6 +9,7 @@ from __future__ import annotations
 import ast
 import copy
 import json
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -159,6 +160,80 @@ def test_meta_inside_a_family_is_moved_without_touching_lanes():
     ps.validate(doc)
     assert doc["family_meta"]["FAM4"] == META
     assert doc["families"]["FAM4"] == {"tackle.S.first": LANE}
+
+
+# ---- In-family meta versus lanes (gen3-PV10) ------------------------------------------------------------------------------
+
+def test_in_family_meta_kind_tells_the_impossible_list_from_the_impossible_lane():
+    assert psg.in_family_meta_kind(META) == "meta"                         # impossible: [ {...} ] is the meta list
+    assert psg.in_family_meta_kind({"impossible": []}) == "meta"
+    assert psg.in_family_meta_kind({}) == "meta"
+    assert psg.in_family_meta_kind(IMPOSSIBLE) == "lane"                   # impossible: "<rule>" is a lane
+    assert psg.in_family_meta_kind(LANE) == "lane"
+    assert psg.in_family_meta_kind({"reason": "r"}) == "lane"
+    assert psg.in_family_meta_kind(dict(META, sc="tackle.scripted")) == "ambiguous"
+    assert psg.in_family_meta_kind({"impossible": "protect_precedes", "lane_branches": ["S"]}) == "ambiguous"
+    assert psg.in_family_meta_kind({"impossible": [], "reason": "r"}) == "ambiguous"
+    assert psg.in_family_meta_kind({"impossible": {"branch": "P"}}) == "ambiguous"
+    assert psg.in_family_meta_kind({"impossible": None}) == "ambiguous"
+    assert psg.in_family_meta_kind("text") == "not_object"
+
+
+def test_meta_only_keys_exclude_every_lane_and_impossible_key():
+    assert not psg.META_ONLY_KEYS & ps.LANE_KEYS
+    assert not psg.META_ONLY_KEYS & ps.IMPOSSIBLE_KEYS
+    assert {"shape", "lane_branches", "mixed_order"} <= psg.META_ONLY_KEYS
+
+
+@pytest.mark.parametrize("key", psg.IN_FAMILY_META_KEYS)
+@pytest.mark.parametrize("value", [dict(META, sc="tackle.scripted"),
+                                   {"impossible": "protect_precedes", "lane_branches": ["S", "P"]},
+                                   {"impossible": [], "reason": "synthetic"},
+                                   {"impossible": {"branch": "P"}, "shape": "x"},
+                                   dict(META, plan=["STRIKE0@1:95"])])
+def test_ambiguous_in_family_meta_is_refused(key, value):
+    group = {"FAM4": {key: copy.deepcopy(value), "tackle.S.first": copy.deepcopy(LANE)}}
+    errors = _refusal(_base(), group)
+    assert any(e.startswith(f"GROUP_META_AMBIGUOUS: families.FAM4.{key}:") for e in errors), errors
+
+
+def test_meta_under_family_meta_key_inside_a_family_is_moved():
+    group = {"FAM4": {"family_meta": copy.deepcopy(META), "tackle.S.first": copy.deepcopy(LANE),
+                      "tackle.P.first": copy.deepcopy(IMPOSSIBLE)}}
+    doc = psg.assemble(_base(), group)
+    ps.validate(doc)
+    assert doc["family_meta"]["FAM4"] == META
+    assert doc["families"]["FAM4"] == {"tackle.S.first": LANE, "tackle.P.first": IMPOSSIBLE}
+
+
+def test_lane_shaped_object_under_a_meta_key_stays_in_the_family():
+    group = {"FAM4": {"_meta": copy.deepcopy(IMPOSSIBLE), "tackle.S.first": copy.deepcopy(LANE)}}
+    doc = psg.assemble(_base(), group)
+    assert doc["families"]["FAM4"] == {"_meta": IMPOSSIBLE, "tackle.S.first": LANE}   # nothing dropped or moved
+    assert "FAM4" not in doc["family_meta"]
+    found = psg.assembly_findings(doc)
+    assert any(f.startswith("GROUP_IN_FAMILY_META_IS_LANE: families.FAM4._meta:") for f in found)
+    assert any(f.startswith("FAMILY_META_MISSING: families.FAM4") for f in found)
+    errs = ps.schema_errors(doc)
+    assert "LANE_NAME_MALFORMED: families.FAM4._meta" in errs
+    assert "META_MISSING: families.FAM4 has no family_meta entry" in errs
+
+
+def test_in_family_meta_conflicting_with_another_meta_is_refused():
+    group = {"family_meta": {"FAM4": {"shape": "other"}},
+             "FAM4": {"_meta": copy.deepcopy(META), "tackle.S.first": copy.deepcopy(LANE)}}
+    assert any(e.startswith("GROUP_META_CONFLICT: FAM4") for e in _refusal(_base(), group))
+    group = {"FAM4": {"_meta": copy.deepcopy(META), "family_meta": {"shape": "other"},
+                      "tackle.S.first": copy.deepcopy(LANE)}}
+    assert any(e.startswith("GROUP_META_CONFLICT: FAM4") for e in _refusal(_base(), group))
+
+
+def test_in_family_meta_equal_to_another_meta_is_accepted():
+    group = {"family_meta": {"FAM4": copy.deepcopy(META)},
+             "FAM4": {"_meta": copy.deepcopy(META), "tackle.S.first": copy.deepcopy(LANE)}}
+    doc = psg.assemble(_base(), group)
+    ps.validate(doc)
+    assert doc["family_meta"]["FAM4"] == META and doc["families"]["FAM4"] == {"tackle.S.first": LANE}
 
 
 def test_top_level_families_map_is_merged():
@@ -377,6 +452,107 @@ def test_resolved_away_keeps_the_losing_text():
     away = doc["note"]["resolved_away"]["shapes.S_HIT"]
     assert away["kept"] == "base" and away["group"]["sim"] == ["group:1"] and away["base"] == _base()["shapes"]["S_HIT"]
     assert doc["shapes"]["S_HIT"] == _base()["shapes"]["S_HIT"]
+
+
+def _referenced_names_present(doc):
+    """Every bench, shape and plain lead a lane (or the defaults) names is still in its library."""
+    refs = psg.library_references(doc["families"], doc["defaults"])
+    for lib in ("team_library", "shapes"):
+        assert refs[lib] <= set(doc[lib]), (lib, refs[lib] - set(doc[lib]))
+    plain_leads = {r for r in refs["lead_library"] if ":" not in r}           # J:tackle etc. are aliases
+    assert plain_leads <= set(doc["lead_library"])
+
+
+@pytest.mark.parametrize("choice", psg.RESOLUTION_CHOICES)
+def test_resolved_away_does_not_drop_or_rename_a_lane(choice):
+    group = _bare()
+    group["_meta"]["shapes_added"]["S_HIT"] = {"witness": {"damaged": True}, "sim": ["group:1"]}   # FAM1 uses S_HIT
+    doc = psg.assemble(_base(), group, resolutions={"shapes.S_HIT": choice})
+    ps.validate(doc)
+    assert "shapes.S_HIT" in doc["note"]["resolved_away"]
+    assert _lanes(doc) == {"FAM1": group["FAM1"], "FAM2": group["FAM2"]}
+    assert doc["families"]["FAM1"]["tackle.S.first"]["sh"] == "S_HIT"
+    kept = _base()["shapes"]["S_HIT"] if choice == "base" else group["_meta"]["shapes_added"]["S_HIT"]
+    assert doc["shapes"]["S_HIT"] == kept
+    _referenced_names_present(doc)
+
+
+def test_library_note_move_does_not_drop_or_rename_a_lane():
+    group = _bare()
+    group["_meta"]["lead_library"] = {"stats_note": "stat text", "tackle.S.first": "a note named like a lane"}
+    group["_meta"]["team_library_additions"]["B9_note"] = "bench text"
+    group["_meta"]["shapes_added"]["FAM1"] = "a note named like a family"
+    doc = psg.assemble(_base(), group)
+    ps.validate(doc)
+    moved = [f for f in psg.assembly_findings(doc) if f.startswith("GROUP_LIBRARY_NOTE_MOVED:")]
+    assert len(moved) == 4, moved
+    assert _lanes(doc) == {"FAM1": group["FAM1"], "FAM2": group["FAM2"]}
+    assert doc["team_library"]["B9"] == B1                                  # FAM2's referenced bench stays
+    _referenced_names_present(doc)
+
+
+# ---- Assembled-output invariant (gen3-PV10) ---------------------------------------------------------------------------------
+
+# (family, lane name, lane body) as authored. FAM5 repeats FAM1's names and bodies: the pair must stay apart.
+AUTHORED = (
+    ("FAM1", "tackle.S.first", LANE),
+    ("FAM1", "tackle.P.first", IMPOSSIBLE),
+    ("FAM1", "tackle.S.second", dict(LANE, ord="second", note="lane note")),
+    ("FAM2", "tackle.N.first", dict(LANE, sh="NEWSHAPE", b1="B9")),
+    ("FAM5", "tackle.S.first", LANE),
+    ("FAM5", "tackle.P.first", IMPOSSIBLE),
+)
+
+
+def _key(fid, name, body):
+    return fid, name, json.dumps(body, sort_keys=True)
+
+
+def _group_from(authored):
+    """FAM1 bare with its meta (an impossible LIST) inside the family; FAM2 bare with its meta in _meta; FAM5 under a
+    top-level families map with its meta at the top level. A resolvable shape conflict and two note-like entries."""
+    group = {
+        "_meta": {"group": 97,
+                  "shapes_added": {"NEWSHAPE": {"witness": {"crit": True}},
+                                   "S_HIT": {"witness": {"damaged": True}, "sim": ["group:1"]},
+                                   "S_NOTE": "as the pilot"},
+                  "team_library_additions": {"B9": copy.deepcopy(B1), "B9_note": "bench text"},
+                  "family_meta": {"FAM2": {"shape": "two"}}},
+        "family_meta": {"FAM5": {"shape": "five"}},
+        "families": {},
+    }
+    for fid, name, body in authored:
+        holder = group["families"] if fid == "FAM5" else group
+        holder.setdefault(fid, {})[name] = copy.deepcopy(body)
+    group["FAM1"]["_meta"] = copy.deepcopy(META)
+    return group
+
+
+@pytest.mark.parametrize("choice", psg.RESOLUTION_CHOICES)
+def test_assembled_lanes_equal_the_authored_lanes_exactly(choice):
+    group = _group_from(AUTHORED)
+    doc = psg.assemble(_base(), group, resolutions={"shapes.S_HIT": choice})
+    out = Counter(_key(fid, name, body) for fid, lanes in doc["families"].items() if fid not in ps.SENTINEL_KEYS
+                  for name, body in lanes.items())
+    assert out == Counter(_key(*row) for row in AUTHORED)                 # nothing dropped, duplicated or relabelled
+    assert set(doc["families"]) == {"FAM1", "FAM2", "FAM5"}
+    assert doc["family_meta"] == {"FAM1": META, "FAM2": {"shape": "two"}, "FAM5": {"shape": "five"}}
+    # the rules that move text did fire, and still left every lane as authored
+    assert "shapes.S_HIT" in doc["note"]["resolved_away"]
+    found = psg.assembly_findings(doc)
+    assert any(f.startswith("GROUP_LIBRARY_NOTE_MOVED: shapes.S_NOTE:") for f in found)
+    assert any(f.startswith("GROUP_LIBRARY_NOTE_MOVED: team_library.B9_note:") for f in found)
+    _referenced_names_present(doc)
+
+
+def test_invariant_counter_detects_a_dropped_duplicated_or_relabelled_lane():
+    """The comparison above is not vacuous: each kind of damage changes the multiset."""
+    good = Counter(_key(*row) for row in AUTHORED)
+    dropped = Counter(_key(*row) for row in AUTHORED[1:])
+    duplicated = Counter(_key(*row) for row in AUTHORED + AUTHORED[:1])
+    relabelled = Counter(_key(*row) for row in (("FAM2",) + AUTHORED[0][1:],) + AUTHORED[1:])
+    renamed = Counter(_key(*row) for row in ((AUTHORED[0][0], "tackle.X.first", AUTHORED[0][2]),) + AUTHORED[1:])
+    assert all(bad != good for bad in (dropped, duplicated, relabelled, renamed))
 
 
 # ---- Purity, determinism, lanes unchanged ---------------------------------------------------------------------------------

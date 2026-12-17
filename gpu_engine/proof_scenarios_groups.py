@@ -35,8 +35,12 @@ Rules. Each refusal raises :class:`GroupAssemblyError`, which lists every findin
    under ``families`` unchanged. Any other such key is carried in the note (``GROUP_TOP_KEY_NOT_FAMILY``). A
    top-level ``families`` object is merged in; an id present in both places is refused (``GROUP_FAMILY_DUPLICATE``).
 4. ``family_meta`` is collected from the top level, from ``_meta.family_meta``, and from a ``_meta`` /
-   ``family_meta`` object inside a family. That object is removed from the family; no lane is touched. Two different
-   metas for one id are refused (``GROUP_META_CONFLICT``). A meta key that starts with ``_`` and is not a converter
+   ``family_meta`` object inside a family. That object is removed from the family; no lane is touched. Which objects
+   under those reserved keys are metas is decided by :func:`in_family_meta_kind` (gen3-PV10): a family-meta
+   ``impossible`` LIST is a meta marker, an ``impossible`` STR (the impossible-lane entry) a lane marker. A lane-shaped
+   object stays in the family (``GROUP_IN_FAMILY_META_IS_LANE``); one with both lane and meta markers is refused
+   (``GROUP_META_AMBIGUOUS``). Two different metas for one id are refused (``GROUP_META_CONFLICT``).
+   A meta key that starts with ``_`` and is not a converter
    sentinel goes to the note. A family with no meta is NOT given one: ``FAMILY_META_MISSING`` is recorded, and the
    converter reports META_MISSING. A meta whose id is not a family goes to the note (``FAMILY_META_ORPHAN``).
 5. ``_meta`` and ``_findings`` are kept in ``note``. The converter's schema allows a ``note`` that is a str or an object
@@ -68,6 +72,9 @@ LIBRARY_ADDITION_KEYS = {
 ADDITION_KEYS = frozenset(k for keys in LIBRARY_ADDITION_KEYS.values() for k in keys)
 NOT_FAMILY_KEYS = frozenset(ENVELOPE_KEYS) | {'note', 'family_meta', 'families'} | ADDITION_KEYS
 IN_FAMILY_META_KEYS = ('_meta', 'family_meta')                 # meta kept inside a family body
+# Keys only a family meta can hold (never a lane or impossible-lane key): their presence marks a meta (gen3-PV10).
+META_ONLY_KEYS = frozenset((set(ps.META_KEYS) | set(ps.META_ANNOTATION_KEYS) | set(ps.META_KEYS_UNSUPPORTED))
+                           - set(ps.LANE_KEYS) - set(ps.IMPOSSIBLE_KEYS))
 NOTE_SOURCE_KEYS = ('_meta', '_findings')
 RESOLUTION_CHOICES = ('base', 'group')
 
@@ -95,8 +102,27 @@ def _is_family(value) -> bool:
     return type(value) is dict and all(type(v) is dict for k, v in value.items() if not _underscore(k))
 
 
-def _looks_like_lane(value) -> bool:
-    return type(value) is dict and ('sc' in value or 'impossible' in value)
+def in_family_meta_kind(value) -> str:
+    """What an object under a reserved in-family meta key (IN_FAMILY_META_KEYS) is (gen3-PV10):
+
+    * ``'not_object'``: not a dict; left in the family for the converter to name.
+    * ``'lane'``: lane-shaped and not meta-shaped: a lane marker (any of ``proof_scenarios.LANE_REQUIRED``, a
+      ``reason``, or an ``impossible`` that is a str: the impossible-LANE entry) and no meta marker. Left in the family
+      untouched (GROUP_IN_FAMILY_META_IS_LANE); the converter names the reserved name.
+    * ``'meta'``: no lane marker. Moved to ``family_meta``. An ``impossible`` that is a list is the family-meta
+      ``impossible`` list (order cells recorded unreachable), a meta marker, never a lane.
+    * ``'ambiguous'``: both a lane marker and a meta marker (a META_ONLY_KEYS key or an ``impossible`` list), or an
+      ``impossible`` that is neither a str nor a list. Refused (GROUP_META_AMBIGUOUS)."""
+    if type(value) is not dict:
+        return 'not_object'
+    imp_type = type(value['impossible']) if 'impossible' in value else None
+    if imp_type is not None and imp_type not in (str, list):
+        return 'ambiguous'
+    lane_marker = imp_type is str or 'reason' in value or any(k in value for k in ps.LANE_REQUIRED)
+    meta_marker = imp_type is list or any(k in META_ONLY_KEYS for k in value)
+    if lane_marker and meta_marker:
+        return 'ambiguous'
+    return 'lane' if lane_marker else 'meta'
 
 
 def _group_value(group: dict, meta: dict, key: str, errors: list) -> tuple:
@@ -312,8 +338,17 @@ def assemble(base: dict, group: dict, *, resolutions: dict | None = None) -> dic
         if type(body) is not dict:
             continue
         for key in IN_FAMILY_META_KEYS:
-            if key in body and type(body[key]) is dict and not _looks_like_lane(body[key]):
+            if key not in body:
+                continue
+            kind = in_family_meta_kind(body[key])
+            if kind == 'meta':
                 put(fid, body.pop(key), f'families.{fid}.{key}')
+            elif kind == 'ambiguous':
+                errors.append(f'GROUP_META_AMBIGUOUS: families.{fid}.{key}: holds both lane and family-meta markers '
+                              '(or an impossible that is neither a lane str nor a meta list)')
+            elif kind == 'lane':
+                found.append(f'GROUP_IN_FAMILY_META_IS_LANE: families.{fid}.{key}: lane-shaped; left in the family '
+                             'untouched for the converter to name')
 
     family_meta, meta_notes, orphans = {}, {}, {}
     for fid, value in metas.items():
