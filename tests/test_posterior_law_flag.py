@@ -78,9 +78,22 @@ class ContractTests(unittest.TestCase):
         from pokezero.live_protocol_actor import ActorContract, _canonical, _sha
         champion = ActorContract.champion()
         self.assertIsNone(champion.set_posterior_law)
-        legacy = {k: v for k, v in champion.__dict__.items() if k not in ('self_moves', 'set_posterior_law', 'set_source', 'mechanics_revision')}
+        # The optional contract fields, each omitted from the identity at its off/default value so the champion's
+        # (April) identity stays the pre-option document byte for byte. switch_legality joined them with the player-view
+        # switch legality convention (live_protocol_actor.ActorContract: 'execution' is the April default and is
+        # omitted; declared December contracts carry 'request'). A new contract field must be added here deliberately.
+        optional = {'self_moves': False, 'set_posterior_law': None, 'set_source': None, 'mechanics_revision': None,
+                    'switch_legality': 'execution'}
+        self.assertEqual({k: champion.__dict__[k] for k in optional}, optional)
+        legacy = {k: v for k, v in champion.__dict__.items() if k not in optional}
         self.assertEqual(champion.identity(), legacy)
         self.assertEqual(champion.namespace, _sha(_canonical(legacy)))
+        self.assertNotIn('switch_legality', champion.identity())
+        self.assertNotIn('switch_legality', champion.encoder_masks())
+        # Negative control: an identity that recorded any optional field at its off value would be a different
+        # namespace, so the equalities above catch a real drift of the off identity.
+        for key, value in optional.items():
+            self.assertNotEqual(_sha(_canonical(dict(legacy, **{key: value}))), champion.namespace, key)
         self.assertNotIn('set_posterior_law', champion.encoder_masks())
         on = replace(champion, set_posterior_law=3)
         self.assertEqual(on.identity(), dict(legacy, set_posterior_law=3))
