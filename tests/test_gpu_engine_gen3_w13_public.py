@@ -108,15 +108,46 @@ class DeviceHarness(w13.StepHarness):
 
     def bag(self, out, views, side, name):
         """The 'name' column of side `side`'s active: the carry, the foe observer's view and the owner's view (all three
-        must agree; returns the carry's [B] bool)."""
+        must agree; returns the carry's [B] bool).
+
+        public_volatiles is [B,2,6,V] in PUBLIC-slot coordinates (engine_device_public_hooks._write maps a physical
+        index through physical_to_public). The active's public slot is trackers.active_slot, which is 0 only for the
+        lead: after a Baton Pass or a replacement the newcomer holds a later slot (engine_device_trackers._install
+        assigns next_slot), and slot 0 is the departed member's, emptied by withdraw / faint_clear. The carry is read at
+        the active's own slot, and that slot is checked to be the current physical active's."""
         col = self.col[name]
-        carry = self.a(out.trackers.public_volatiles)[:, side, 0, col]
+        t = out.trackers
+        rows = np.arange(len(self.a(t.error)))
+        physical = self.a(out.step.state.active)[:, side]
+        active_slot = self.a(t.active_slot)[:, side]
+        self.assertTrue((active_slot >= 0).all(), active_slot)
+        np.testing.assert_array_equal(self.a(t.physical_to_public)[rows, side, physical], active_slot)
+        carry = self.a(t.public_volatiles)[rows, side, active_slot, col]
         foe_view = views[1 - side]
         slot = self.a(foe_view.active).argmax(axis=1)
-        seen_by_foe = self.a(foe_view.volatiles)[np.arange(len(slot)), slot, col]
+        np.testing.assert_array_equal(slot, active_slot)
+        seen_by_foe = self.a(foe_view.volatiles)[rows, slot, col]
         own_view = views[side]
-        own_index = (self.a(own_view.own_order) == self.a(out.step.state.active)[:, side, None]).argmax(axis=1)
-        seen_by_owner = self.a(own_view.own_volatiles)[np.arange(len(slot)), own_index, col]
+        own_index = (self.a(own_view.own_order) == physical[:, None]).argmax(axis=1)
+        seen_by_owner = self.a(own_view.own_volatiles)[rows, own_index, col]
+        np.testing.assert_array_equal(seen_by_foe, carry)
+        np.testing.assert_array_equal(seen_by_owner, carry)
+        return carry.tolist()
+
+    def departed_bag(self, out, views, side, physical, name):
+        """The 'name' column of side `side`'s BENCHED physical member `physical` (e.g. a Baton passer): the carry at its
+        public slot, the foe observer's view of that slot and the owner's view of that member (all three must agree;
+        returns the carry's [B] bool)."""
+        col = self.col[name]
+        t = out.trackers
+        rows = np.arange(len(self.a(t.error)))
+        slot = self.a(t.physical_to_public)[rows, side, physical]
+        self.assertTrue((slot >= 0).all(), slot)
+        self.assertFalse((slot == self.a(t.active_slot)[:, side]).any(), 'the member is the active, not departed')
+        carry = self.a(t.public_volatiles)[rows, side, slot, col]
+        seen_by_foe = self.a(views[1 - side].volatiles)[rows, slot, col]
+        own_index = (self.a(views[side].own_order) == physical).argmax(axis=1)
+        seen_by_owner = self.a(views[side].own_volatiles)[rows, own_index, col]
         np.testing.assert_array_equal(seen_by_foe, carry)
         np.testing.assert_array_equal(seen_by_owner, carry)
         return carry.tolist()
@@ -201,6 +232,9 @@ class BatonPublicTests(DeviceHarness, unittest.TestCase):
         self.assertEqual(self.a(out.step.state.active)[:, 0].tolist(), [1, 1])
         self.assertEqual(self.bag(out, views, 0, 'ingrain'), [True, False])
         self.assertEqual(self.bag(out, views, 0, 'curse'), [False, False])
+        # The other half: the passer (physical 0, now benched) keeps nothing for either observer (withdraw).
+        self.assertEqual(self.departed_bag(out, views, 0, 0, 'ingrain'), [False, False])
+        self.assertEqual(self.departed_bag(out, views, 0, 0, 'curse'), [False, False])
 
 
 class SeatOrderPublicTests(DeviceHarness, unittest.TestCase):
@@ -374,6 +408,9 @@ class BatonCarryPublicTests(DeviceHarness, unittest.TestCase):
         self.assertEqual(self.bag(out, views, 0, 'curse'), [True, False, False])
         self.assertEqual(self.bag(out, views, 0, 'ingrain'), [False, True, False])
         self.assertEqual(self.bag(out, views, 0, 'nightmare'), [False, False, False])
+        # The other half: the passer (physical 0, now benched) keeps nothing for either observer (withdraw).
+        for name in ('curse', 'ingrain', 'nightmare'):
+            self.assertEqual(self.departed_bag(out, views, 0, 0, name), [False, False, False], name)
         got = self.a(state.volatile)[:, 0, 1].astype(np.uint64)
         self.assertEqual([bool(v & CURSED) for v in got], [True, False, True])
         self.assertEqual([bool(v & w13.ROOTED) for v in got], [False, True, True])
