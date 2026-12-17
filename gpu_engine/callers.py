@@ -12,6 +12,26 @@ Simulator (Showdown 24c80eef, Gen 3 view = data/mods/gen3 over the inherited mod
   itself); onHit data/mods/gen4/moves.ts:862-877: every dex move with (!isNonstandard || 'Unobtainable') and
   flags.metronome; the "user does not know it" filter is only for gens 2 and 4 (:866), so Gen 3 can call a move the
   user knows; gravity and heal block do not exist in Gen 3; sort by num, then sample (:872-873); none -> false.
+  ORDER: the candidates are sorted by `num` ascending (:872; Array.prototype.sort is stable, so ties would keep the
+  moves.all() data-key order, sim/dex-moves.ts:670-678), and sample(items) = items[random(items.length)]
+  (sim/battle.ts:366-367, sim/prng.ts:132-137). So draw d picks the candidate of num-rank d % N. The table refuses two
+  candidates with the same num instead of guessing that tie order.
+- Hidden Power under Metronome: base 'hiddenpower' (data/moves.ts:8634-8650, num 237 :8635, flags.metronome :8643; no
+  gen3-gen8 mod changes its flags; data/mods/gen7/moves.ts:376-379 clears isNonstandard) is ONE candidate. The typed
+  'hiddenpower<type>' entries (data/moves.ts:8651 on) have flags {protect, mirror} (e.g. :8661, :8736) and
+  placeholderFor 'Hidden Power', so the Move constructor gives every one of them the id 'hiddenpower'
+  (sim/dex-moves.ts:479): none is a candidate of its own. useMove('hiddenpower', user) then takes the USER's hpType
+  (data/mods/gen3/moves.ts:351-354) and hpPower (data/mods/gen5/moves.ts:382-389), both from the user's IVs
+  (sim/pokemon.ts:430-432). The engine holds a Pokemon's Hidden Power as its typed id and resolves the type/power of
+  every hiddenpower* id from the actor's hidden_power_type / hidden_power_power (variable_moves.py:25,40-43), so the
+  module resolves a picked Hidden Power to the calling user's own typed id (`own_hidden_power`).
+  Because of the same id collapse, a vocabulary row named 'hiddenpower' can carry a placeholder's data (a loader
+  keyed by m.id keeps whichever of the 17 entries comes last): the module therefore takes the Hidden Power candidate
+  from HIDDEN_POWER_METRONOME / HIDDEN_POWER_NUM and the presence of any hiddenpower* id, never from that row's flags.
+- In a battle every Hidden Power move slot has the id 'hiddenpower' (sim/pokemon.ts:376-381 with dex-moves.ts:479),
+  so Assist's candidates (data/mods/gen4/moves.ts:52-61) and Mirror Move's record (gotAttacked stores move.id,
+  sim/pokemon.ts:940-944) both see 'hiddenpower', and useMove resolves it with the CALLER's hpType. The module maps a
+  picked hiddenpower* id to the caller's own typed id in Assist and Mirror Move too.
 - Assist: data/moves.ts:608-642 (accuracy true :610, pp 20 :615, target self :639); flags data/mods/gen3/moves.ts:25
   {metronome, noassist, nosleeptalk}; onHit data/mods/gen4/moves.ts:47-70: every move slot of every OTHER member of
   the user's side (fainted members included, duplicates included) whose move lacks flags.noassist; sample; none ->
@@ -75,6 +95,8 @@ MIRROR_MOVE = "mirrormove"      # data/mods/gen3/moves.ts:428-446
 NATURE_POWER = "naturepower"    # data/mods/gen3/moves.ts:447-453
 SWIFT = "swift"                 # data/moves.ts:18638 (Nature Power's Gen 3 callee, data/mods/gen3/moves.ts:451)
 HIDDEN_POWER = "hiddenpower"    # sim/pokemon.ts:1639 hasMove folds every hiddenpower* id onto this id
+HIDDEN_POWER_NUM = 237          # data/moves.ts:8635 (each typed placeholder has the same num, e.g. :8652)
+HIDDEN_POWER_METRONOME = True   # base Hidden Power has flags.metronome (data/moves.ts:8643); the typed ones do not
 
 # Caller kinds in CallerTable.kind (0: not a caller handled here).
 KIND_NONE, KIND_METRONOME, KIND_ASSIST, KIND_MIRROR_MOVE, KIND_NATURE_POWER = 0, 1, 2, 3, 4
@@ -109,13 +131,19 @@ MAX_CALL_DEPTH = 3
 
 class CallerTable(NamedTuple):
     kind: jax.Array                 # [M] int32 caller kind (KIND_*), 0 for every other move
-    metronome_moves: jax.Array      # [max(N,1)] int32 Metronome candidates in vocabulary order (index 0 when N == 0)
+    metronome_moves: jax.Array      # [max(N,1)] int32 Metronome candidates in the simulator's order, num ascending
+                                    # (Hidden Power: its canonical id, resolved per user at pick time; 0 when N == 0)
     metronome_count: jax.Array      # [] int32 N
-    metronome_rank: jax.Array       # [M] int32 a candidate's index in metronome_moves, -1 otherwise
+    metronome_rank: jax.Array       # [M] int32 a candidate's index in metronome_moves (every hiddenpower* id: Hidden
+                                    # Power's index), -1 otherwise
     assist_callable: jax.Array      # [M] bool: a real move without flags.noassist
     no_mirror: jax.Array            # [M] bool: on the Gen 3 noMirror list
     family: jax.Array               # [M] int32 hasMove identity: every hiddenpower* id -> the 'hiddenpower' id
     swift: jax.Array                # [] int32 Swift's id (0 when the vocabulary has neither Swift nor Nature Power)
+    hidden_power: jax.Array         # [M] bool: a hiddenpower* id (sim/pokemon.ts:1639)
+    hidden_power_by_type: jax.Array  # [max(T,1)] int32 the typed Hidden Power id of a user whose hidden_power_type is
+                                     # that type index ('_none' -> Dark, data/mods/gen3/moves.ts:352; a type without a
+                                     # typed id -> the canonical Hidden Power id)
 
 
 class Resolution(NamedTuple):
@@ -164,20 +192,73 @@ def max_call_depth(names, kinds, metronome, assist, no_mirror, swift_name=SWIFT)
     return max((depth(name) for name in callers), default=0)
 
 
-def from_metadata(metadata, *, metronome_count=None):
+def _metronome_order(names, rows, candidates, canonical, order):
+    """The candidates (vocabulary indices) in the simulator's draw order: num ascending (data/mods/gen4/moves.ts:872).
+
+    `order`, when given, is the simulator's own list of move ids in that order (any hiddenpower* id stands for Hidden
+    Power); it must name exactly the candidates, once each. Otherwise every candidate row must carry `num` (Hidden
+    Power falls back to HIDDEN_POWER_NUM), and no two candidates may share a num.
+    """
+    if order is not None:
+        index = {(HIDDEN_POWER if i == canonical else names[i]): i for i in candidates}
+        wanted = [HIDDEN_POWER if str(n).startswith(HIDDEN_POWER) else str(n) for n in order]
+        if len(wanted) != len(set(wanted)) or set(wanted) != set(index):
+            raise ValueError(f"METRONOME_ORDER: the given order names {sorted(set(wanted) ^ set(index))} "
+                             f"differently from the vocabulary's candidates (or names a move twice)")
+        return [index[n] for n in wanted]
+    nums = []
+    for i in candidates:
+        num = (rows[i] or {}).get("num")
+        if num is None and i == canonical:
+            num = HIDDEN_POWER_NUM
+        if num is None:
+            raise ValueError(f"METRONOME_ORDER: no num for the candidate {names[i]}; the draw order is num order "
+                             f"(data/mods/gen4/moves.ts:872): give row nums or metronome_order")
+        nums.append(int(num))
+    if len(set(nums)) != len(nums):
+        raise ValueError("METRONOME_ORDER: two candidates share a num; give metronome_order")
+    return [i for _, i in sorted(zip(nums, candidates))]
+
+
+def _hidden_power_by_type(names, types, canonical, hidden_ids):
+    """[max(T,1)] vocabulary id of the typed Hidden Power for each type index (see CallerTable.hidden_power_by_type)."""
+    if canonical is None:
+        return [0] * max(len(types or ()), 1)
+    if types is None:
+        if any(i != canonical for i in hidden_ids):
+            raise ValueError("HIDDEN_POWER_TYPES: typed Hidden Power ids need vocabulary['types'] to resolve a user's")
+        return [canonical]
+    position = {name: i for i, name in enumerate(names)}
+    dark = position.get(HIDDEN_POWER + "dark", canonical)
+    return [dark if str(t).lower() == "_none" else position.get(HIDDEN_POWER + str(t).lower(), canonical)
+            for t in types] or [canonical]
+
+
+def from_metadata(metadata, *, metronome_count=None, metronome_order=None):
     """Caller table from the vocabulary and the emitted Gen 3 flags (generate_teams.cjs:75-82 emits dex.moves flags).
 
-    `metronome_count`: when given (the wire batch pins the simulator's Gen 3 count), the table refuses a vocabulary
-    whose flags give a different candidate count. The table also refuses Nature Power without Swift, and a flag set
-    whose caller chains are cyclic or deeper than MAX_CALL_DEPTH.
+    `metronome_count`: when given (the wire batch pins the simulator's Gen 3 count, 336), the table refuses a
+    vocabulary whose flags give a different candidate count. `metronome_order`: the simulator's num-ordered candidate
+    ids; without it every candidate row must carry `num`. The table also refuses Nature Power without Swift, and a
+    flag set whose caller chains are cyclic or deeper than MAX_CALL_DEPTH.
+
+    Hidden Power is one candidate whenever the vocabulary holds any hiddenpower* id (module docstring); typed ids
+    are never candidates of their own, whatever their rows' flags say.
     """
-    names = list(metadata["vocabulary"]["moves"])
+    vocab = metadata["vocabulary"]
+    names = list(vocab["moves"])
     rows = metadata["moves"]
     if len(rows) != len(names):
         raise ValueError("move metadata/vocabulary mismatch")
     flags = [_flags(row) for row in rows]
     real = [name != "_none" and row is not None for name, row in zip(names, rows)]
-    metronome = [ok and bool(f.get("metronome")) for ok, f in zip(real, flags)]
+    hidden = [name.startswith(HIDDEN_POWER) for name in names]
+    hidden_ids = [i for i, (ok, h) in enumerate(zip(real, hidden)) if ok and h]
+    canonical = (names.index(HIDDEN_POWER) if HIDDEN_POWER in names and real[names.index(HIDDEN_POWER)]
+                 else (hidden_ids[0] if hidden_ids else None))
+    metronome = [ok and not h and bool(f.get("metronome")) for ok, h, f in zip(real, hidden, flags)]
+    if canonical is not None and HIDDEN_POWER_METRONOME:
+        metronome[canonical] = True
     assist = [ok and not f.get("noassist") for ok, f in zip(real, flags)]
     no_mirror = [name in NO_MIRROR for name in names]
     kinds = {name: CALLER_KINDS[name] for name in names if name in CALLER_KINDS}
@@ -191,11 +272,17 @@ def from_metadata(metadata, *, metronome_count=None):
     if metronome_count is not None and len(candidates) != metronome_count:
         raise ValueError(f"METRONOME_COUNT: the vocabulary gives {len(candidates)} Metronome candidates, "
                          f"the simulator {metronome_count}")
+    candidates = _metronome_order(names, rows, candidates, canonical, metronome_order)
     rank = [-1] * len(names)
     for r, i in enumerate(candidates):
         rank[i] = r
-    hidden = names.index(HIDDEN_POWER) if HIDDEN_POWER in names else None
-    family = [hidden if hidden is not None and name.startswith(HIDDEN_POWER) else i for i, name in enumerate(names)]
+    if canonical is not None:
+        for i, h in enumerate(hidden):
+            if h:
+                rank[i] = rank[canonical]
+    # hasMove folds every hiddenpower* id together (sim/pokemon.ts:1639), also when the base id is not in the vocabulary.
+    family = [canonical if h and canonical is not None else i for i, h in enumerate(hidden)]
+    by_type = _hidden_power_by_type(names, vocab.get("types"), canonical, hidden_ids)
     return CallerTable(
         jnp.asarray([kinds.get(name, KIND_NONE) for name in names], jnp.int32),
         jnp.asarray(candidates or [0], jnp.int32),
@@ -204,7 +291,9 @@ def from_metadata(metadata, *, metronome_count=None):
         jnp.asarray(assist, bool),
         jnp.asarray(no_mirror, bool),
         jnp.asarray(family, jnp.int32),
-        jnp.asarray(names.index(SWIFT) if SWIFT in names else 0, jnp.int32))
+        jnp.asarray(names.index(SWIFT) if SWIFT in names else 0, jnp.int32),
+        jnp.asarray(hidden, bool),
+        jnp.asarray(by_type, jnp.int32))
 
 
 def metronome_bound(table):
@@ -229,16 +318,27 @@ def metronome_chance(keys, bound):
         jax.random.fold_in(key, METRONOME_SALT), (2,), 0, bound))(keys)
 
 
-def metronome_pick(table, draw):
+def own_hidden_power(table, move, hp_type):
+    """[B] int32: a hiddenpower* `move` replaced by the typed Hidden Power id of a user whose hidden_power_type is
+    `hp_type` [B] (useMove('hiddenpower', user) takes the user's hpType, data/mods/gen3/moves.ts:351-354); any other
+    move unchanged."""
+    move = jnp.asarray(move, jnp.int32)
+    last = table.hidden_power_by_type.shape[0] - 1
+    typed = table.hidden_power_by_type[jnp.clip(jnp.asarray(hp_type, jnp.int32), 0, last)]
+    return jnp.where(table.hidden_power[move], typed, move)
+
+
+def metronome_pick(table, draw, hp_type):
     """[B] (move, ok): sample(candidates) = candidates[draw % N] (data/mods/gen4/moves.ts:871-875).
 
-    Showdown samples from the num-sorted list; this indexes the vocabulary-ordered list. Both are uniform over the
-    same set, which is what the law needs; a proof maps the simulator's pick to its draw with `metronome_rank`.
+    The candidates are in the simulator's num order (from_metadata), so a draw picks the same move as the simulator's
+    random(N). Hidden Power resolves to the user's own typed id (`hp_type` [B]: the user's hidden_power_type).
     The candidate set ignores the user's own moves in Gen 3 (:866).
     """
     count = table.metronome_count
     index = jnp.asarray(draw, jnp.int32) % jnp.maximum(1, count)
-    return table.metronome_moves[index], jnp.broadcast_to(count > 0, index.shape)
+    move = own_hidden_power(table, table.metronome_moves[index], hp_type)
+    return move, jnp.broadcast_to(count > 0, index.shape)
 
 
 def assist_candidates(table, party_moves, user):
@@ -249,11 +349,13 @@ def assist_candidates(table, party_moves, user):
     return other[:, :, None] & table.assist_callable[party_moves] & (party_moves > 0)
 
 
-def assist_pick(table, party_moves, user, draw):
+def assist_pick(table, party_moves, user, draw, hp_type):
     """[B] (move, ok): sample(moves) over the candidate list, duplicates counted (data/mods/gen4/moves.ts:64-68).
 
     `party_moves` [B,6,4] is the user's side's moves (state.moves[rows, side]); `user` [B] its active index; `draw` the
-    acting side's ChanceInputs.caller_pick. The count is at most 20, which divides CALLER_PICK_BOUND.
+    acting side's ChanceInputs.caller_pick. The count is at most 20, which divides CALLER_PICK_BOUND. A teammate's
+    Hidden Power is 'hiddenpower' to the simulator (module docstring), so a picked hiddenpower* id resolves to the
+    Assist user's own typed id (`hp_type` [B]: the user's hidden_power_type).
     """
     eligible = assist_candidates(table, party_moves, user).reshape((-1, PARTY_SIZE * MOVE_SLOTS))
     flat = jnp.asarray(party_moves, jnp.int32).reshape((-1, PARTY_SIZE * MOVE_SLOTS))
@@ -261,7 +363,8 @@ def assist_pick(table, party_moves, user, draw):
     ranks = jnp.cumsum(eligible, axis=1) - 1
     target = jnp.asarray(draw, jnp.int32) % jnp.maximum(1, count)
     slot = jnp.argmax(eligible & (ranks == target[:, None]), axis=1)
-    return jnp.take_along_axis(flat, slot[:, None], axis=1)[:, 0], count > 0
+    move = jnp.take_along_axis(flat, slot[:, None], axis=1)[:, 0]
+    return own_hidden_power(table, move, hp_type), count > 0
 
 
 def has_move(table, moves, move):
@@ -271,13 +374,16 @@ def has_move(table, moves, move):
     return jnp.any((table.family[moves] == want[:, None]) & (moves > 0), axis=1)
 
 
-def mirror_move_pick(table, last_attacked_move, last_attacker, foe_last_move, foe_moves):
+def mirror_move_pick(table, last_attacked_move, last_attacker, foe_last_move, foe_moves, hp_type):
     """[B] (move, ok) for the Gen 3 Mirror Move (data/mods/gen3/moves.ts:432-444).
 
     `last_attacked_move` / `last_attacker` [B]: the user's record (leaves last_attacked_move / last_attacker of the
     acting active; attacker = an opposing party index, -1 none). `foe_last_move` [B,6]: Showdown's lastMove of each
     opposing member (0 = null; the engine leaf that carries it is the wire batch's decision, README "last_move
-    semantics"). `foe_moves` [B,6,4]: the opposing members' current move slots.
+    semantics"). `foe_moves` [B,6,4]: the opposing members' current move slots. `hp_type` [B]: the Mirror Move user's
+    hidden_power_type; a recorded Hidden Power is 'hiddenpower' to the simulator (gotAttacked stores move.id,
+    sim/pokemon.ts:940-944), and useMove resolves it with the Mirror Move user's hpType, so the replay is the user's
+    own typed id.
     """
     move = jnp.asarray(last_attacked_move, jnp.int32)
     source = jnp.asarray(last_attacker, jnp.int32)
@@ -286,7 +392,7 @@ def mirror_move_pick(table, last_attacked_move, last_attacker, foe_last_move, fo
     source_moves = jnp.take_along_axis(jnp.asarray(foe_moves, jnp.int32), index[:, None, None], axis=1)[:, 0]
     ok = ((source >= 0) & (move > 0) & (source_last != 0) & ~table.no_mirror[move]
           & has_move(table, source_moves, move))
-    return move, ok
+    return own_hidden_power(table, move, hp_type), ok
 
 
 def nature_power_hit(accuracy_stage, evasion_stage, roll, *, hustle=False, compound_eyes=False, sand_veil=False):
@@ -302,18 +408,19 @@ def nature_power_hit(accuracy_stage, evasion_stage, roll, *, hustle=False, compo
 
 
 def resolve(table, move, *, metronome_draw, caller_pick_draw, party_moves, user, last_attacked_move, last_attacker,
-            foe_last_move, foe_moves, nature_power_hit):
+            foe_last_move, foe_moves, nature_power_hit, hp_type):
     """Resolve the caller chain of the move about to execute, unrolled MAX_CALL_DEPTH times.
 
     `move` [B]: the dispatched move after Sleep Talk's choice (Sleep Talk can call Nature Power). `nature_power_hit`
-    [B]: `nature_power_hit(...)` for the acting user. Each caller's own pick depends only on its inputs, which nothing
+    [B]: `nature_power_hit(...)` for the acting user. `hp_type` [B]: the acting user's hidden_power_type (a called
+    Hidden Power becomes the user's own typed id). Each caller's own pick depends only on its inputs, which nothing
     in the chain changes (every caller is target self: no record, no damage), and each caller appears at most once per
     chain, so the picks are computed once and selected per level.
     """
     move = jnp.asarray(move, jnp.int32)
-    met_move, met_ok = metronome_pick(table, metronome_draw)
-    ass_move, ass_ok = assist_pick(table, party_moves, user, caller_pick_draw)
-    mir_move, mir_ok = mirror_move_pick(table, last_attacked_move, last_attacker, foe_last_move, foe_moves)
+    met_move, met_ok = metronome_pick(table, metronome_draw, hp_type)
+    ass_move, ass_ok = assist_pick(table, party_moves, user, caller_pick_draw, hp_type)
+    mir_move, mir_ok = mirror_move_pick(table, last_attacked_move, last_attacker, foe_last_move, foe_moves, hp_type)
     np_ok = jnp.asarray(nature_power_hit, bool)
     swift = jnp.broadcast_to(table.swift, move.shape)
     current, ok = move, jnp.ones(move.shape, bool)

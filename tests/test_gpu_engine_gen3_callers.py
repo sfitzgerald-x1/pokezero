@@ -30,8 +30,17 @@ HAS_JAX = bool(importlib.util.find_spec('jax'))
 BATCH_MOVES = ('metronome', 'assist', 'mirrormove', 'naturepower')
 TYPES = ['_none', 'normal', 'fire', 'water', 'electric', 'grass', 'ice', 'fighting', 'poison', 'ground', 'flying',
          'psychic', 'bug', 'rock', 'ghost', 'dragon', 'dark', 'steel']
-MOVES = ['_none', 'assist', 'curse', 'hiddenpower', 'hiddenpowerbug', 'metronome', 'mirrormove', 'naturepower',
-         'sleeptalk', 'spikes', 'struggle', 'swift', 'fixturea', 'fixtureb']
+MOVES = ['_none', 'assist', 'curse', 'hiddenpower', 'hiddenpowerbug', 'hiddenpowerfire', 'metronome', 'mirrormove',
+         'naturepower', 'sleeptalk', 'spikes', 'struggle', 'swift', 'fixturea', 'fixtureb']
+# Move nums (data/moves.ts: assist :609, curse :3270, hiddenpower :8635, hiddenpowerbug :8652, hiddenpowerfire :8727,
+# metronome :11795, mirrormove :12038, naturepower :12609, sleeptalk :16871, spikes :17508, struggle :18219,
+# swift :18639). The fixture moves get fixture nums above every Gen 3 num.
+NUMS = {'assist': 274, 'curse': 174, 'hiddenpower': 237, 'hiddenpowerbug': 237, 'hiddenpowerfire': 237,
+        'metronome': 118, 'mirrormove': 119, 'naturepower': 267, 'sleeptalk': 214, 'spikes': 191, 'struggle': 165,
+        'swift': 129, 'fixturea': 1001, 'fixtureb': 1002}
+# The Gen 3 Metronome candidate count of the pinned simulator, measured by a cluster run of SimulatorDataTests'
+# diagnostic (simulator 336; the load_facts vocabulary 335, missing only 'hiddenpower').
+METRONOME_COUNT = 336
 
 # The simulator's Gen 3 view (Dex.forGen(3)) of each member and of the moves whose flags decide the chains.
 SIMULATOR = {
@@ -63,6 +72,8 @@ SIMULATOR = {
     'hiddenpower': dict(flags={'protect': 1, 'mirror': 1, 'metronome': 1}),
     # data/moves.ts:8661.
     'hiddenpowerbug': dict(flags={'protect': 1, 'mirror': 1}),
+    # data/moves.ts:8736.
+    'hiddenpowerfire': dict(flags={'protect': 1, 'mirror': 1}),
 }
 FIXTURE_FLAGS = {'curse': {'metronome': 1}, 'spikes': {'metronome': 1},
                  'fixturea': {'protect': 1, 'mirror': 1, 'metronome': 1},
@@ -78,17 +89,33 @@ CALLER_PICK_BOUND = 232792560
 METRONOME_SALT = 3316624
 OTHER_SALTS = (271828, 1618033, 1414213, 314159, 982451653, 1732050, 2236067, 2449489, 2645751, 2828427, 3464101,
                3605551, 3741657, 3872983, 4123105, 4242640, 4358898)
-# Metronome candidates of the fixture vocabulary, in vocabulary order (flags.metronome set, real move).
-FIXTURE_METRONOME = ['assist', 'curse', 'hiddenpower', 'mirrormove', 'naturepower', 'spikes', 'swift', 'fixturea',
+# Metronome candidates of the fixture vocabulary in the simulator's draw order, num ascending
+# (data/mods/gen4/moves.ts:872): mirrormove 119, swift 129, curse 174, spikes 191, hiddenpower 237 (ONE candidate for
+# the whole family), naturepower 267, assist 274, fixturea 1001, fixtureb 1002.
+FIXTURE_METRONOME = ['mirrormove', 'swift', 'curse', 'spikes', 'hiddenpower', 'naturepower', 'assist', 'fixturea',
                      'fixtureb']
-FIXTURE_ASSIST = ['curse', 'hiddenpower', 'hiddenpowerbug', 'naturepower', 'spikes', 'swift', 'fixturea', 'fixtureb']
+FIXTURE_ASSIST = ['curse', 'hiddenpower', 'hiddenpowerbug', 'hiddenpowerfire', 'naturepower', 'spikes', 'swift',
+                  'fixturea', 'fixtureb']
+HP = FIXTURE_METRONOME.index('hiddenpower')     # the draw that picks Hidden Power in the fixture table (4)
 
+# The simulator's own Gen 3 Metronome list: the filter of data/mods/gen4/moves.ts:863-869, then its sort by num (:872),
+# so `order` is the draw order. `nums` maps every gen <= 3 id to its num (the typed Hidden Powers all have the id
+# 'hiddenpower', sim/dex-moves.ts:479). `hp` is each Hidden Power entry as getByID gives it.
 METRONOME_SCRIPT = r"""
 const {Dex} = require(process.argv[1] + '/dist/sim');
 const gen3 = Dex.forGen(3);
-const ids = gen3.moves.all().filter(m => (!m.isNonstandard || m.isNonstandard === 'Unobtainable') &&
-  m.flags['metronome']).map(m => m.id).sort();
-console.log(JSON.stringify(ids));
+const pool = gen3.moves.all().filter(m => (!m.isNonstandard || m.isNonstandard === 'Unobtainable') &&
+  m.flags['metronome']);
+pool.sort((a, b) => a.num - b.num);
+const nums = {};
+for (const m of gen3.moves.all()) if (m.exists && m.gen <= 3) nums[m.id] = m.num;
+const hp = {};
+for (const id of ['hiddenpower', 'hiddenpowerbug', 'hiddenpowerfire']) {
+  const m = gen3.moves.getByID(id);
+  hp[id] = {id: m.id, num: m.num, type: m.type, flags: m.flags};
+}
+const collapsed = gen3.moves.all().filter(m => m.id === 'hiddenpower').length;
+console.log(JSON.stringify({order: pool.map(m => m.id), nums, hp, collapsed}));
 """
 
 
@@ -98,10 +125,12 @@ def flags_of(name):
     return dict(FIXTURE_FLAGS.get(name, {}))
 
 
-def metadata(moves, flags=None):
+def metadata(moves, flags=None, nums=None):
     flags = flags or {}
+    nums = NUMS if nums is None else nums
     rows = [None] + [dict(id=name, base_power=0, type=1, source_type='Normal', category='Status', pp=10,
-                          accuracy=True, priority=0, flags=flags.get(name, flags_of(name))) for name in moves[1:]]
+                          accuracy=True, priority=0, flags=flags.get(name, flags_of(name)), num=nums.get(name))
+                     for name in moves[1:]]
     return {'vocabulary': dict(moves=list(moves), abilities=['_none', 'hustle'], items=['_none'],
                                species=['_none', 'a'], types=TYPES), 'moves': rows,
             'type_chart': np.ones((17, 17)).tolist()}
@@ -114,6 +143,10 @@ def showdown_root():
 
 def ix(name):
     return MOVES.index(name)
+
+
+def tx(name):
+    return TYPES.index(name)
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
@@ -156,17 +189,61 @@ class RowTests(unittest.TestCase):
         self.assertEqual(len(set(want.values()) | {0}), 5)
 
     def test_metronome_rows(self):
-        """Candidates: a real move with flags.metronome. Metronome itself (gen4 :861), Sleep Talk (gen6 :115), Struggle
-        (gen3 :613) and the Hidden Power aliases (data/moves.ts:8661) have none; Assist, Mirror Move, Nature Power,
-        Swift and the base Hidden Power do."""
+        """Candidates: a real move with flags.metronome, in num order. Metronome itself (gen4 :861), Sleep Talk (gen6
+        :115) and Struggle (gen3 :613) have none; Assist, Mirror Move, Nature Power, Swift and the base Hidden Power do.
+        The typed Hidden Powers (data/moves.ts:8661, :8736) are not candidates of their own: their rank is Hidden
+        Power's, so a proof inverts a pick that resolved to a user's typed id."""
         names = [MOVES[i] for i in np.asarray(self.t.metronome_moves).tolist()]
         self.assertEqual(names, FIXTURE_METRONOME)
         self.assertEqual(int(self.t.metronome_count), len(FIXTURE_METRONOME))
         self.assertEqual(self.c.metronome_bound(self.t), len(FIXTURE_METRONOME))
         rank = np.asarray(self.t.metronome_rank).tolist()
-        self.assertEqual(rank, [FIXTURE_METRONOME.index(n) if n in FIXTURE_METRONOME else -1 for n in MOVES])
-        for name in ('metronome', 'sleeptalk', 'struggle', 'hiddenpowerbug', '_none'):
+        want = [HP if n.startswith('hiddenpower') else FIXTURE_METRONOME.index(n) if n in FIXTURE_METRONOME else -1
+                for n in MOVES]
+        self.assertEqual(rank, want)
+        for name in ('metronome', 'sleeptalk', 'struggle', '_none'):
             self.assertEqual(rank[ix(name)], -1, name)
+        for name in ('hiddenpower', 'hiddenpowerbug', 'hiddenpowerfire'):
+            self.assertEqual(rank[ix(name)], HP, name)
+        self.assertEqual(names.count('hiddenpower'), 1)
+        self.assertNotIn('hiddenpowerbug', names)
+        self.assertNotIn('hiddenpowerfire', names)
+
+    def test_hidden_power_rows(self):
+        """hidden_power marks the family; hidden_power_by_type gives each type's typed id ('_none' -> Dark,
+        data/mods/gen3/moves.ts:352: the fixture has no hiddenpowerdark, so the canonical id; likewise a type with no
+        typed id in the vocabulary)."""
+        self.assertEqual(np.asarray(self.t.hidden_power).tolist(), [n.startswith('hiddenpower') for n in MOVES])
+        by_type = np.asarray(self.t.hidden_power_by_type).tolist()
+        self.assertEqual(len(by_type), len(TYPES))
+        want = [ix('hiddenpower' + t) if 'hiddenpower' + t in MOVES else ix('hiddenpower') for t in TYPES]
+        self.assertEqual(by_type, want)
+        self.assertEqual(by_type[tx('bug')], ix('hiddenpowerbug'))
+        self.assertEqual(by_type[tx('fire')], ix('hiddenpowerfire'))
+        self.assertEqual(by_type[tx('water')], ix('hiddenpower'))
+        self.assertEqual(by_type[tx('_none')], ix('hiddenpower'))
+
+    def test_hidden_power_is_one_candidate_whatever_the_rows_say(self):
+        """sim/dex-moves.ts:479 gives every typed Hidden Power the id 'hiddenpower', so a loader keyed by id can hold a
+        placeholder's flags under 'hiddenpower' (the load_facts vocabulary does). The module takes the candidate from
+        the base Hidden Power's simulator facts, so: (a) a 'hiddenpower' row without flags.metronome, (b) typed rows
+        wrongly flagged, and (c) a vocabulary with typed ids but no base id all give exactly ONE candidate at num 237."""
+        c = self.c
+        placeholder = {'hiddenpower': {'protect': 1, 'mirror': 1}}
+        flagged = {'hiddenpowerbug': {'protect': 1, 'mirror': 1, 'metronome': 1},
+                   'hiddenpowerfire': {'protect': 1, 'mirror': 1, 'metronome': 1}}
+        for flags in (placeholder, flagged):
+            t = c.from_metadata(metadata(MOVES, flags), metronome_count=len(FIXTURE_METRONOME))
+            self.assertEqual([MOVES[i] for i in np.asarray(t.metronome_moves).tolist()], FIXTURE_METRONOME)
+        typed_only = [m for m in MOVES if m != 'hiddenpower']
+        t = c.from_metadata(metadata(typed_only), metronome_count=len(FIXTURE_METRONOME))
+        names = [typed_only[i] for i in np.asarray(t.metronome_moves).tolist()]
+        self.assertEqual(names, [('hiddenpowerbug' if n == 'hiddenpower' else n) for n in FIXTURE_METRONOME])
+        family = np.asarray(t.family).tolist()
+        self.assertEqual(family[typed_only.index('hiddenpowerfire')], typed_only.index('hiddenpowerbug'))
+        move, ok = c.metronome_pick(t, np.asarray([HP, HP]), np.asarray([tx('fire'), tx('bug')]))
+        self.assertEqual([typed_only[i] for i in np.asarray(move).tolist()], ['hiddenpowerfire', 'hiddenpowerbug'])
+        self.assertTrue(np.asarray(ok).all())
 
     def test_assist_rows(self):
         """Callable: a real move without flags.noassist. Nature Power has none in Gen 3 (gen4 :982)."""
@@ -213,6 +290,33 @@ class RowTests(unittest.TestCase):
             md['moves'] = md['moves'][:-1]
             c.from_metadata(md)
 
+    def test_order_sources_and_refusals(self):
+        """The draw order is num order (data/mods/gen4/moves.ts:872): from the rows' nums or the simulator's list."""
+        c = self.c
+        no_nums = metadata(MOVES, nums={})
+        with self.assertRaisesRegex(ValueError, 'METRONOME_ORDER'):
+            c.from_metadata(no_nums)
+        t = c.from_metadata(no_nums, metronome_order=FIXTURE_METRONOME)
+        self.assertEqual(np.asarray(t.metronome_moves).tolist(), [ix(n) for n in FIXTURE_METRONOME])
+        # Any hiddenpower* id in the given order stands for the one Hidden Power candidate.
+        alias = ['hiddenpowerfire' if n == 'hiddenpower' else n for n in FIXTURE_METRONOME]
+        t = c.from_metadata(no_nums, metronome_order=alias)
+        self.assertEqual(np.asarray(t.metronome_moves).tolist(), [ix(n) for n in FIXTURE_METRONOME])
+        for bad in (FIXTURE_METRONOME[:-1], FIXTURE_METRONOME + ['fixtureb'], FIXTURE_METRONOME[:-1] + ['metronome']):
+            with self.assertRaisesRegex(ValueError, 'METRONOME_ORDER'):
+                c.from_metadata(no_nums, metronome_order=bad)
+        with self.assertRaisesRegex(ValueError, 'METRONOME_ORDER'):
+            c.from_metadata(metadata(MOVES, nums=dict(NUMS, fixtureb=NUMS['fixturea'])))
+        # Hidden Power needs no row num: HIDDEN_POWER_NUM (data/moves.ts:8635).
+        self.assertEqual(c.HIDDEN_POWER_NUM, 237)
+        t = c.from_metadata(metadata(MOVES, nums={k: v for k, v in NUMS.items() if not k.startswith('hiddenpower')}))
+        self.assertEqual(np.asarray(t.metronome_moves).tolist(), [ix(n) for n in FIXTURE_METRONOME])
+        # Typed ids without vocabulary types cannot be resolved per user.
+        md = metadata(MOVES)
+        del md['vocabulary']['types']
+        with self.assertRaisesRegex(ValueError, 'HIDDEN_POWER_TYPES'):
+            c.from_metadata(md)
+
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
 class IdentityTests(unittest.TestCase):
@@ -221,7 +325,9 @@ class IdentityTests(unittest.TestCase):
         named = callers.from_metadata(metadata(MOVES))
         renamed = [m if m not in BATCH_MOVES else f'unknown{i}' for i, m in enumerate(MOVES)]
         other = callers.from_metadata(metadata(renamed, {f'unknown{i}': flags_of(m)
-                                                        for i, m in enumerate(MOVES) if m in BATCH_MOVES}))
+                                                        for i, m in enumerate(MOVES) if m in BATCH_MOVES},
+                                               dict(NUMS, **{f'unknown{i}': NUMS[m]
+                                                             for i, m in enumerate(MOVES) if m in BATCH_MOVES})))
         members = {ix(m) for m in BATCH_MOVES}
         allowed = {'kind': members, 'no_mirror': members}
         for field in named._fields:
@@ -241,19 +347,51 @@ class SimulatorDataTests(unittest.TestCase):
         cls.c = callers
         cls.facts = move_proof.load_facts(shutil.which('node'), showdown_root())['moves']
         cls.moves = ['_none'] + sorted(cls.facts)
-        rows = [None] + [dict(id=n, flags=cls.facts[n]['flags']) for n in cls.moves[1:]]
-        cls.md = {'vocabulary': dict(moves=cls.moves), 'moves': rows}
         out = subprocess.run([shutil.which('node'), '-e', METRONOME_SCRIPT, str(showdown_root())], check=True,
                              capture_output=True, text=True, timeout=600)
-        cls.simulator_metronome = json.loads(out.stdout)
-        cls.all = callers.from_metadata(cls.md, metronome_count=len(cls.simulator_metronome))
+        sim = json.loads(out.stdout)
+        cls.simulator_order = sim['order']                    # the simulator's draw order (num ascending)
+        cls.simulator_metronome = sorted(sim['order'])
+        cls.nums, cls.hp, cls.collapsed = sim['nums'], sim['hp'], sim['collapsed']
+        # Rows carry the simulator's num, so the module derives the order itself (no metronome_order given).
+        rows = [None] + [dict(id=n, flags=cls.facts[n]['flags'], num=cls.nums.get(n)) for n in cls.moves[1:]]
+        cls.md = {'vocabulary': dict(moves=cls.moves, types=TYPES), 'moves': rows}
+        try:
+            cls.all = callers.from_metadata(cls.md, metronome_count=len(cls.simulator_metronome))
+        except ValueError as error:
+            # Diagnostic only: name the moves behind a count mismatch (the two lists come from different filters:
+            # load_facts keeps exists && gen <= 3, the simulator's Metronome keeps !isNonstandard || Unobtainable).
+            sim = cls.simulator_metronome
+            vocab = [n for n in cls.moves[1:] if (cls.facts[n]['flags'] or {}).get('metronome')]
+            raise ValueError(f'{error}; simulator only {sorted(set(sim) - set(vocab))}; vocabulary only '
+                             f'{sorted(set(vocab) - set(sim))}; simulator duplicates '
+                             f'{sorted({n for n in sim if sim.count(n) > 1})}') from error
 
     def test_literals_equal_the_simulator(self):
         for move, want in SIMULATOR.items():
+            if move.startswith('hiddenpower'):
+                continue        # load_facts keys by m.id, which folds them (test_hidden_power_entries)
             with self.subTest(move=move):
                 f = self.facts[move]
                 for key, value in want.items():
                     self.assertEqual(f[key], value, key)
+
+    def test_hidden_power_entries(self):
+        """Every typed Hidden Power has the id 'hiddenpower' (sim/dex-moves.ts:479), num 237 and no metronome flag; only
+        the base entry has flags.metronome (data/moves.ts:8643). So load_facts holds ONE 'hiddenpower' key, and the
+        simulator's Metronome list holds 'hiddenpower' once."""
+        self.assertGreater(self.collapsed, 1)
+        for move in ('hiddenpower', 'hiddenpowerbug', 'hiddenpowerfire'):
+            with self.subTest(move=move):
+                self.assertEqual(self.hp[move]['id'], 'hiddenpower')
+                self.assertEqual(self.hp[move]['num'], 237)
+                self.assertEqual(self.hp[move]['flags'], SIMULATOR[move]['flags'])
+        self.assertEqual((self.hp['hiddenpowerbug']['type'], self.hp['hiddenpowerfire']['type']), ('Bug', 'Fire'))
+        self.assertEqual(self.c.HIDDEN_POWER_NUM, self.hp['hiddenpower']['num'])
+        self.assertIn('hiddenpower', self.facts)
+        self.assertNotIn('hiddenpowerbug', self.facts)
+        self.assertEqual(self.simulator_order.count('hiddenpower'), 1)
+        self.assertFalse([n for n in self.simulator_order if n.startswith('hiddenpower') and n != 'hiddenpower'])
 
     def test_handlers(self):
         """Each caller acts in onHit; the base onTryHit of Mirror Move and Nature Power is removed in Gen 3."""
@@ -264,15 +402,43 @@ class SimulatorDataTests(unittest.TestCase):
                 self.assertNotIn('onTryHit', fns)
 
     def test_metronome_candidates_equal_the_simulator_filter(self):
-        """data/mods/gen4/moves.ts:863-869 run by the simulator itself, against the table built from load_facts."""
-        got = sorted(self.moves[i] for i in np.asarray(self.all.metronome_moves).tolist())
-        self.assertEqual(got, self.simulator_metronome)
-        self.assertEqual(int(self.all.metronome_count), len(self.simulator_metronome))
-        self.assertEqual(self.c.metronome_bound(self.all), len(self.simulator_metronome))
+        """data/mods/gen4/moves.ts:863-872 run by the simulator itself, against the table built from load_facts: the
+        same 336 moves in the same (num) order, so every draw picks the simulator's move."""
+        got = [self.moves[i] for i in np.asarray(self.all.metronome_moves).tolist()]
+        self.assertEqual(got, self.simulator_order)
+        self.assertEqual(sorted(got), self.simulator_metronome)
+        self.assertEqual(len(self.simulator_order), METRONOME_COUNT)
+        self.assertEqual(int(self.all.metronome_count), METRONOME_COUNT)
+        self.assertEqual(self.c.metronome_bound(self.all), METRONOME_COUNT)
+        self.c.from_metadata(self.md, metronome_count=METRONOME_COUNT)
+        # The simulator's own list given as the order builds the same table.
+        again = self.c.from_metadata(self.md, metronome_count=METRONOME_COUNT, metronome_order=self.simulator_order)
+        self.assertEqual(np.asarray(again.metronome_moves).tolist(), np.asarray(self.all.metronome_moves).tolist())
         for move in ('assist', 'mirrormove', 'naturepower'):
             self.assertIn(move, self.simulator_metronome)
         for move in ('metronome', 'sleeptalk', 'struggle'):
             self.assertNotIn(move, self.simulator_metronome)
+
+    def test_three_literal_positions(self):
+        """Draw d picks the candidate of num-rank d % 336. Pound (num 1, data/moves.ts:13652, flags.metronome :13659),
+        Karate Chop (num 2, :9880, flags :9888; isNonstandard cleared by data/mods/gen7/moves.ts:492-494) and Psycho
+        Boost (num 354, the last Gen 3 num, :14161, flags :14168; cleared by data/mods/gen7/moves.ts:723-725) sit at
+        positions 0, 1 and 335."""
+        import jax.numpy as j
+        order = self.simulator_order
+        self.assertEqual((order[0], order[1], order[METRONOME_COUNT - 1]), ('pound', 'karatechop', 'psychoboost'))
+        draws = [0, 1, METRONOME_COUNT - 1, METRONOME_COUNT, METRONOME_COUNT + 1]
+        move, ok = self.c.metronome_pick(self.all, j.asarray(draws, j.int32), j.zeros(len(draws), j.int32))
+        self.assertEqual([self.moves[i] for i in np.asarray(move).tolist()],
+                         ['pound', 'karatechop', 'psychoboost', 'pound', 'karatechop'])
+        self.assertTrue(np.asarray(ok).all())
+        # Hidden Power sits between the candidates of lower and higher num.
+        h = order.index('hiddenpower')
+        self.assertLess(self.nums[order[h - 1]], 237)
+        self.assertGreater(self.nums[order[h + 1]], 237)
+        move, _ = self.c.metronome_pick(self.all, j.asarray([h], j.int32), j.asarray([tx('fire')], j.int32))
+        # This vocabulary (load_facts) has no typed ids, so the user's Hidden Power is the 'hiddenpower' id itself.
+        self.assertEqual(self.moves[int(np.asarray(move)[0])], 'hiddenpower')
 
     def test_assist_and_mirror_rows_over_the_whole_gen3_move_list(self):
         got = np.asarray(self.all.assist_callable).tolist()
@@ -291,7 +457,7 @@ class SimulatorDataTests(unittest.TestCase):
 
 def lane(**over):
     base = dict(move='fixtureb', met=0, pick=0, party=[[0] * 4 for _ in range(6)], user=0, last=0, attacker=-1,
-                foe_last=[0] * 6, foe_moves=[[0] * 4 for _ in range(6)], np_hit=True)
+                foe_last=[0] * 6, foe_moves=[[0] * 4 for _ in range(6)], np_hit=True, hp=0)
     base.update(over)
     return base
 
@@ -325,25 +491,50 @@ class BehaviourTests(unittest.TestCase):
             caller_pick_draw=a([x['pick'] for x in lanes]), party_moves=a([x['party'] for x in lanes]),
             user=a([x['user'] for x in lanes]), last_attacked_move=a([x['last'] for x in lanes]),
             last_attacker=a([x['attacker'] for x in lanes]), foe_last_move=a([x['foe_last'] for x in lanes]),
-            foe_moves=a([x['foe_moves'] for x in lanes]), nature_power_hit=a([x['np_hit'] for x in lanes], bool))
+            foe_moves=a([x['foe_moves'] for x in lanes]), nature_power_hit=a([x['np_hit'] for x in lanes], bool),
+            hp_type=a([x['hp'] for x in lanes]))
 
     # ---- Metronome
     def test_metronome_exact_law(self):
-        """Each candidate exactly once over one period of the bound; the draw wraps modulo N."""
+        """Each candidate exactly once over one period of the bound, in num order; the draw wraps modulo N. Hidden
+        Power resolves to the user's own typed id (here a Fire Hidden Power user)."""
         n = len(FIXTURE_METRONOME)
-        move, ok = self.c.metronome_pick(self.t, self.arr(list(range(2 * n))))
+        move, ok = self.c.metronome_pick(self.t, self.arr(list(range(2 * n))), self.arr([tx('fire')] * (2 * n)))
         names = [MOVES[i] for i in np.asarray(move).tolist()]
-        self.assertEqual(names, FIXTURE_METRONOME * 2)
+        resolved = ['hiddenpowerfire' if x == 'hiddenpower' else x for x in FIXTURE_METRONOME]
+        self.assertEqual(names, resolved * 2)
         self.assertTrue(np.asarray(ok).all())
         rank = np.asarray(self.t.metronome_rank)
         self.assertEqual(rank[np.asarray(move)].tolist(), list(range(n)) * 2)  # the proof mapping inverts the pick
+        # Three literal positions of the fixture order: draw 0 Mirror Move (num 119), 4 Hidden Power (237), 8 fixtureb.
+        move, _ = self.c.metronome_pick(self.t, self.arr([0, 4, 8]), self.arr([tx('bug')] * 3))
+        self.assertEqual(np.asarray(move).tolist(), [ix('mirrormove'), ix('hiddenpowerbug'), ix('fixtureb')])
+
+    def test_metronome_hidden_power_resolves_per_user(self):
+        """Two users draw Hidden Power: each gets its own typed id (useMove('hiddenpower', user) reads the user's hpType,
+        data/mods/gen3/moves.ts:351-354). A user with no typed id in the vocabulary, or type 0 ('Dark' default, :352,
+        no hiddenpowerdark here), gets the canonical id; the step resolves its type and power from the user's
+        hidden_power_type/power either way (variable_moves.py:40-43)."""
+        move, ok = self.c.metronome_pick(self.t, self.arr([HP, HP, HP, HP + len(FIXTURE_METRONOME), HP]),
+                                         self.arr([tx('bug'), tx('fire'), tx('water'), tx('fire'), 0]))
+        self.assertEqual([MOVES[i] for i in np.asarray(move).tolist()],
+                         ['hiddenpowerbug', 'hiddenpowerfire', 'hiddenpower', 'hiddenpowerfire', 'hiddenpower'])
+        self.assertTrue(np.asarray(ok).all())
+        # Non-Hidden-Power picks ignore hp_type.
+        move, _ = self.c.metronome_pick(self.t, self.arr([0, 0]), self.arr([tx('bug'), tx('fire')]))
+        self.assertEqual(np.asarray(move).tolist(), [ix('mirrormove')] * 2)
 
     def test_metronome_with_no_candidates_fails(self):
-        md = metadata(MOVES, {n: {} for n in MOVES[1:]})
+        # Every move keeps its flags except `metronome`. The simulator's noassist on Assist, Metronome and Mirror Move
+        # (data/mods/gen3/moves.ts:25, data/mods/gen4/moves.ts:861, data/mods/gen3/moves.ts:430) stays, so the caller
+        # graph stays acyclic (empty flags would let Assist call itself: CALLER_CYCLE). The Hidden Power ids are left
+        # out: the module makes Hidden Power a candidate from the base entry's simulator facts, not from row flags.
+        moves = [m for m in MOVES if not m.startswith('hiddenpower')]
+        md = metadata(moves, {n: {k: v for k, v in flags_of(n).items() if k != 'metronome'} for n in moves[1:]})
         t = self.c.from_metadata(md)
         self.assertEqual(int(t.metronome_count), 0)
         self.assertEqual(self.c.metronome_bound(t), 1)
-        _, ok = self.c.metronome_pick(t, self.arr([0, 5]))
+        _, ok = self.c.metronome_pick(t, self.arr([0, 5]), self.arr([0, 0]))
         self.assertEqual(np.asarray(ok).tolist(), [False, False])
 
     # ---- Assist
@@ -364,9 +555,23 @@ class BehaviourTests(unittest.TestCase):
         """sample() over the candidate list, duplicates counted: fixturea twice, swift once -> 2/3 and 1/3."""
         party = self.party(['assist'], ['fixturea'], ['fixturea', 'swift'])
         draws = list(range(6))
-        move, ok = self.c.assist_pick(self.t, self.arr([party] * 6), self.arr([0] * 6), self.arr(draws))
+        move, ok = self.c.assist_pick(self.t, self.arr([party] * 6), self.arr([0] * 6), self.arr(draws),
+                                      self.arr([0] * 6))
         names = [MOVES[i] for i in np.asarray(move).tolist()]
         self.assertEqual(names, ['fixturea', 'fixturea', 'swift'] * 2)
+        self.assertTrue(np.asarray(ok).all())
+
+    def test_assist_hidden_power_is_the_users_own(self):
+        """Teammates hold Hidden Power Bug and Hidden Power Fire. To the simulator both slots are 'hiddenpower'
+        (sim/pokemon.ts:376-381, sim/dex-moves.ts:479), each one candidate (data/mods/gen4/moves.ts:52-61), and the
+        call takes the Assist USER's hpType (data/mods/gen3/moves.ts:351-354): every Hidden Power pick is the user's
+        own typed id, with the 2-of-3 weight of two slots."""
+        party = self.party(['assist'], ['hiddenpowerbug'], ['hiddenpowerfire', 'swift'])
+        draws = [0, 1, 2] * 2
+        hp = [tx('fire')] * 3 + [tx('bug')] * 3
+        move, ok = self.c.assist_pick(self.t, self.arr([party] * 6), self.arr([0] * 6), self.arr(draws), self.arr(hp))
+        self.assertEqual([MOVES[i] for i in np.asarray(move).tolist()],
+                         ['hiddenpowerfire', 'hiddenpowerfire', 'swift', 'hiddenpowerbug', 'hiddenpowerbug', 'swift'])
         self.assertTrue(np.asarray(ok).all())
 
     def test_assist_twenty_candidates_uniform_over_the_bound(self):
@@ -374,7 +579,7 @@ class BehaviourTests(unittest.TestCase):
         party = self.party(['assist'], *([['fixturea', 'fixtureb', 'swift', 'curse']] * 5))
         draws = list(range(40)) + [CALLER_PICK_BOUND - 1]
         move, ok = self.c.assist_pick(self.t, self.arr([party] * len(draws)), self.arr([0] * len(draws)),
-                                      self.arr(draws))
+                                      self.arr(draws), self.arr([0] * len(draws)))
         cycle = ['fixturea', 'fixtureb', 'swift', 'curse'] * 5
         names = [MOVES[i] for i in np.asarray(move).tolist()]
         self.assertEqual(names[:40], cycle * 2)
@@ -383,14 +588,15 @@ class BehaviourTests(unittest.TestCase):
 
     def test_assist_without_candidates_fails(self):
         party = self.party(['assist', 'fixturea'], ['metronome', 'sleeptalk'], ['mirrormove'])
-        _, ok = self.c.assist_pick(self.t, self.arr([party]), self.arr([0]), self.arr([7]))
+        _, ok = self.c.assist_pick(self.t, self.arr([party]), self.arr([0]), self.arr([7]), self.arr([0]))
         self.assertEqual(np.asarray(ok).tolist(), [False])
 
     # ---- Mirror Move
-    def mirror(self, cases):
+    def mirror(self, cases, hp=None):
         a = self.arr
         return self.c.mirror_move_pick(self.t, a([ix(x[0]) if x[0] else 0 for x in cases]), a([x[1] for x in cases]),
-                                       a([x[2] for x in cases]), a([x[3] for x in cases]))
+                                       a([x[2] for x in cases]), a([x[3] for x in cases]),
+                                       a(hp if hp is not None else [0] * len(cases)))
 
     def test_mirror_move_rules(self):
         """data/mods/gen3/moves.ts:436-443: a record, a source with a lastMove, not noMirror, the source has it."""
@@ -412,6 +618,20 @@ class BehaviourTests(unittest.TestCase):
         self.assertEqual(np.asarray(ok).tolist(), [True, False, False, False, False, False, False, True, False])
         self.assertEqual(np.asarray(move).tolist()[0], ix('fixturea'))
         self.assertEqual(np.asarray(move).tolist()[7], ix('hiddenpower'))
+
+    def test_mirror_move_hidden_power_is_the_users_own(self):
+        """The foe (Hidden Power Bug) hit the user. The simulator records 'hiddenpower' (sim/pokemon.ts:940-944), the
+        foe hasMove it (:1639), and useMove takes the Mirror Move USER's hpType (data/mods/gen3/moves.ts:351-354):
+        a Fire user replays Hidden Power Fire, a Bug user Hidden Power Bug, whichever typed id was recorded."""
+        foe_moves = [[0] * 4 for _ in range(6)]
+        foe_moves[2] = [ix('hiddenpowerbug'), 0, 0, 0]
+        live = [0, 0, ix('hiddenpowerbug'), 0, 0, 0]
+        cases = [('hiddenpowerbug', 2, live, foe_moves), ('hiddenpowerbug', 2, live, foe_moves),
+                 ('hiddenpowerfire', 2, live, foe_moves)]
+        move, ok = self.mirror(cases, hp=[tx('fire'), tx('bug'), tx('bug')])
+        self.assertEqual(np.asarray(ok).tolist(), [True, True, True])
+        self.assertEqual([MOVES[i] for i in np.asarray(move).tolist()],
+                         ['hiddenpowerfire', 'hiddenpowerbug', 'hiddenpowerbug'])
 
     def test_has_move_hidden_power_fold(self):
         moves = self.arr([[ix('hiddenpowerbug'), 0, 0, 0], [ix('hiddenpower'), 0, 0, 0], [0, 0, 0, 0]])
@@ -479,6 +699,28 @@ class BehaviourTests(unittest.TestCase):
         kinds = np.asarray(self.t.kind)[np.asarray(out.move)]
         self.assertFalse((kinds[np.asarray(out.ok)] > 0).any())
 
+    def test_resolve_hidden_power(self):
+        """Through the chain: Metronome -> Hidden Power for a Bug and a Fire user; Metronome -> Assist -> a teammate's
+        Hidden Power Bug for a Fire user; Mirror Move replaying Hidden Power Bug for a Fire user."""
+        foe_moves = [[0] * 4 for _ in range(6)]
+        foe_moves[2] = [ix('hiddenpowerbug'), 0, 0, 0]
+        foe_last = [0, 0, ix('hiddenpowerbug'), 0, 0, 0]
+        lanes = [
+            lane(move='metronome', met=HP, hp=tx('bug')),
+            lane(move='metronome', met=HP, hp=tx('fire')),
+            lane(move='metronome', met=FIXTURE_METRONOME.index('assist'), hp=tx('fire'),
+                 party=self.party(['assist'], ['hiddenpowerbug'])),
+            lane(move='mirrormove', last=ix('hiddenpowerbug'), attacker=2, foe_last=foe_last, foe_moves=foe_moves,
+                 hp=tx('fire')),
+        ]
+        out = self.run_lanes(lanes)
+        self.assertEqual([MOVES[i] for i in np.asarray(out.move).tolist()],
+                         ['hiddenpowerbug', 'hiddenpowerfire', 'hiddenpowerfire', 'hiddenpowerfire'])
+        self.assertEqual(np.asarray(out.ok).tolist(), [True] * 4)
+        self.assertEqual(np.asarray(out.depth).tolist(), [1, 1, 2, 1])
+        self.assertEqual(np.asarray(out.chain).tolist()[2],
+                         [ix('metronome'), ix('assist'), ix('hiddenpowerfire'), 0])
+
     def test_immediate_caller_and_pressure_slot(self):
         lanes = [lane(), lane(move='naturepower'),
                  lane(move='metronome', met=FIXTURE_METRONOME.index('assist'),
@@ -545,7 +787,7 @@ class BehaviourTests(unittest.TestCase):
         fn = jax.jit(lambda mv, md, pd, hit: self.c.resolve(
             self.t, mv, metronome_draw=md, caller_pick_draw=pd, party_moves=a([x['party'] for x in lanes]),
             user=a([0, 0]), last_attacked_move=a([0, 0]), last_attacker=a([-1, -1]), foe_last_move=a([[0] * 6] * 2),
-            foe_moves=a([x['foe_moves'] for x in lanes]), nature_power_hit=hit))
+            foe_moves=a([x['foe_moves'] for x in lanes]), nature_power_hit=hit, hp_type=a([0, 0])))
         out = fn(self.mv('naturepower', 'metronome'), a([0, FIXTURE_METRONOME.index('swift')]), a([0, 0]),
                  a([True, True], bool))
         self.assertEqual(np.asarray(out.move).tolist(), [ix('swift'), ix('swift')])
