@@ -1097,11 +1097,40 @@ class _Replay:
 
 
 def _run_scenario(ep, engine, showdown, metadata, scenario, move, contract, blockers, device=None, *, replay=None,
-                 record=None, stop_on_mismatch=False, control=None):
-    """One scenario's lanes through both engines. Returns the scenario result with its coverage."""
+                 record=None, stop_on_mismatch=False, control=None, capture=None):
+    """One scenario's lanes through both engines. Returns the scenario result with its coverage.
+
+    ``capture`` (optional, keyword-only; None executes exactly the statements this function executed before the hook
+    existed) is an observational callback for the proof-capture producer (gpu_engine/proof_capture.py). It needs the
+    device leg. It is called once per real
+    lane (never a padding lane) with one fresh event dict: boundary 'initial' after the initial comparison, 'step'
+    after every request step the lane was compared at, 'lane_closed' when a lane live at a step was not compared there,
+    and 'scenario_end' with the lane's final record. Every call is made whatever B2's diagnostic status is. Each event
+    carries deep copies of the device public state and trackers (the whole host batch; ``lane`` is the row), the
+    simulator reply piece of that lane (including the capture bridge's owning streams), the choices, actions and tape,
+    and read-only bindings to the engine and belief tables and the B2 catalog. Its mutations cannot reach the run. The
+    callback must return exactly True; anything else, or an exception, fails the run."""
     lanes = scenario['lanes']
     if lanes > engine.lanes:raise ValueError('scenario lanes exceed the engine batch')
     vocab = metadata['vocabulary']
+    if capture is not None:
+        if device is None:raise ValueError('capture requires the device leg (device=...)')
+        if not callable(capture):raise TypeError('capture must be callable')
+        cap_jax = engine.inner.jax
+        cap_sim0 = [None] * lanes
+        cap_bindings = MappingProxyType(dict(table=engine.inner.table, belief_tables=device.belief_tables,
+                                             catalog=device.catalog,
+                                             vocabulary_sha256=hashlib.sha256(json.dumps(vocab, sort_keys=True).encode()).hexdigest()))
+        def cap_copy(tree):
+            return None if tree is None else cap_jax.tree_util.tree_map(lambda x: np.array(x, copy=True), tree)
+        def cap_emit(boundary, i, rec, step, state=None, trackers=None, **extra):
+            event = dict(schema='pokezero.move_proof.capture_event.v1', boundary=boundary, scenario=scenario['name'],
+                         move=scenario['move'], lane=i, lanes=lanes, engine_lanes=engine.lanes, step=step,
+                         case=rec['case'], case_id=rec['case_id'], lane_status=rec['status'], live=bool(rec.get('live')),
+                         lane_record=copy.deepcopy({k: v for k, v in rec.items() if k not in ('last', 'tail')}),
+                         bindings=cap_bindings, state=cap_copy(state), trackers=cap_copy(trackers), **copy.deepcopy(extra))
+            if capture(event) is not True:
+                raise RuntimeError(f"capture callback did not acknowledge {boundary} {scenario['name']}:{i}:{step}")
     move_name = move['name']
     control_name = None if control is None else control['name']
     rec_calls = record.calls.setdefault(scenario['name'], []) if record is not None else None
@@ -1136,6 +1165,10 @@ def _run_scenario(ep, engine, showdown, metadata, scenario, move, contract, bloc
         for j, l in enumerate(members):
             snaps[l] = started['snapshots'][j];audits[l] = started['audit']
             if device is not None:channels0[l] = started['channels'][j]
+            if capture is not None:
+                cap_sim0[l] = dict(snapshot=started['snapshots'][j], audit=started['audit'], channels=started['channels'][j],
+                                   owning=started['owning'][j] if 'owning' in started else None,
+                                   standing=started['standing'][j] if 'standing' in started else None)
         bridges.append((bridge, members))
     lane_ties = ties + [ties[0]] * (engine.lanes - lanes)
     state = engine.start_rows(rows, initial_ties=lane_ties)
@@ -1162,6 +1195,9 @@ def _run_scenario(ep, engine, showdown, metadata, scenario, move, contract, bloc
         if device is not None:
             rec['device'] = dict(status=None, state_equal=initial_equal, steps_compared=0, steps=[], refusal=None, numeric=0)
             if rec['live']:device.compare(scenario, rec, 'initial', host_trackers, host_b2, i, vocab, channels0[i], state=host_state)
+        if capture is not None:
+            cap_emit('initial', i, rec, 'initial', state=host_state, trackers=host_trackers, state_equal=bool(initial_equal),
+                     simulator=cap_sim0[i], b2_status=rec['device']['status'])
         recs.append(rec)
     truncated = 0
     mixed_order_steps = 0     # device leg: compared steps whose lanes differ in which side moved first
@@ -1286,6 +1322,13 @@ def _run_scenario(ep, engine, showdown, metadata, scenario, move, contract, bloc
                 rec['device']['state_equal'] &= step_equal
                 if i in compared and rec['device']['status'] is None:
                     device.compare(scenario, rec, step, host_trackers, host_b2, i, vocab, results[i]['channels'])
+        if capture is not None:
+            cap_state = cap_jax.device_get(pstate)
+            for i, rec in enumerate(recs):
+                if not live[i]:continue
+                cap_emit('step' if i in compared else 'lane_closed', i, rec, step, state=cap_state, trackers=host_trackers,
+                         state_equal=bool(step_equal), simulator=results[i], choices=choices[i], actions=actions[i],
+                         tape=tapes[i], request_ok=request_ok[i], b2_status=rec['device']['status'])
     for bridge, _ in bridges[1:]:
         if bridge is not None:bridge.close()
     for rec in recs:
@@ -1301,6 +1344,8 @@ def _run_scenario(ep, engine, showdown, metadata, scenario, move, contract, bloc
             elif d['status'] == 'B2_LIMIT' and any(x['diffs'] for x in d['steps']):d['status'] = 'MISMATCH'
             d['discrepancies'] = [x for x in d['steps'] if x['diffs']]     # complete: every step, field and channel
             d['steps'] = len(d['steps'])
+    if capture is not None:
+        for i, rec in enumerate(recs):cap_emit('scenario_end', i, rec, None, b2_status=rec['device']['status'])
     # Coverage only from lanes compared exactly to their end: a DEFERRED (CC-FAINT, TRACE-FAINT), unresolved, errored
     # or failed lane contributes nothing toward a requirement.
     cov = exact_lane_coverage(lane_cov, [r['status'] for r in recs])
