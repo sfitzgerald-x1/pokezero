@@ -10,7 +10,45 @@ from gpu_engine import engine_full_v4_event_device as full,engine_source_frame_w
 from gpu_engine import engine_retained_encoder_driver as driver,phazing,state,public_wire,v4_encoder as v4
 import test_gpu_engine_before_move_hidden_power_alias as fixture
 from _showdown_root import engine_showdown_root
+from test_gpu_engine_runswitch_speed_transition_delta import undo as undo_text_delta
 BASE='e481228626c9cfdfe2a2989871672392aa3e5859'
+
+# (current text, previous text): the reviewed Gen 3 batch W01 as amended (Roar's Soundproof block by the pinned
+# flags.sound with the name term kept, moved into soundproof_blocks for the blocked-Roar reveal), the only Gen 3 batch
+# that edits phazing.py, in file order, each with leading context. undo_text_delta requires each current text exactly once.
+GEN3_PHAZING_DELTA=(
+ ("    suction_cups: jax.Array\n"
+  "    # Gen 3 batch W01 (appended, default None): the move's pinned flags.sound from the metadata rows.\n"
+  "    sound: jax.Array | None = None\n",
+  "    suction_cups: jax.Array\n"),
+ ('    moves=metadata["vocabulary"]["moves"];abilities=metadata["vocabulary"]["abilities"]\n'
+  '    rows=metadata.get("moves")\n'
+  '    if rows is not None and len(rows)!=len(moves):\n'
+  '        raise ValueError("move metadata/vocabulary mismatch")\n'
+  '    sound=jnp.asarray([bool(row and row.get("flags",{}).get("sound")) for row in rows]) if rows is not None else None\n',
+  '    moves=metadata["vocabulary"]["moves"];abilities=metadata["vocabulary"]["abilities"]\n'),
+ ('        jnp.asarray([x=="suctioncups" for x in abilities]),sound)\n',
+  '        jnp.asarray([x=="suctioncups" for x in abilities]))\n'),
+ ("    return chosen.astype(jnp.int32),count>0\n"
+  "\n"
+  "\n"
+  "def soundproof_blocks(table,move,ability):\n"
+  "    \"\"\"[B] Soundproof's onTryHit blocks a flags.sound move (data/mods/gen7/abilities.ts:98-106, the Gen 3 view): Roar's\n"
+  "    flags.sound (data/mods/gen4/moves.ts:1166-1169), none on Whirlwind. W01 reads the pinned flag; the roar name term is\n"
+  "    kept so authored tables whose rows omit flags (tests/test_gpu_engine_phazing.py:25-26) keep their pinned result.\n"
+  "    drag blocks these lanes, and transition.py reveals the holder's ability on them (W01 amended).\"\"\"\n"
+  "    sound=table.roar[move] if table.sound is None else (table.sound[move] | table.roar[move])\n"
+  "    return sound & table.soundproof[ability]\n"
+  "\n"
+  "\n"
+  "def drag(",
+  "    return chosen.astype(jnp.int32),count>0\n"
+  "\n"
+  "\n"
+  "def drag("),
+ ("    blocked=table.suction_cups[ability] | soundproof_blocks(table,move,ability)\n",
+  "    blocked=table.suction_cups[ability] | (table.roar[move] & table.soundproof[ability])\n"),
+)
 
 class WhirlwindOwningTests(unittest.TestCase):
  @classmethod
@@ -118,7 +156,8 @@ console.log(JSON.stringify(out));"""
   historical=subprocess.check_output(['git','show',BASE+':gpu_engine/phazing.py'],text=True)
   self.assertEqual(historical.count('entry.restore_sleep('),1)
   old=ast.parse(historical.replace('entry.restore_sleep(','entry.switch_in_status('))
-  new=ast.parse(Path('gpu_engine/phazing.py').read_text())
+  # The reviewed Gen 3 batch after BASE (W01 as amended) is undone first by its exact declared text delta.
+  new=ast.parse(undo_text_delta(Path('gpu_engine/phazing.py').read_text(),GEN3_PHAZING_DELTA))
   class Strip(ast.NodeTransformer):
    def visit_If(self,n):
     if ast.unparse(n.test)=='_public_trace is not None':return n.orelse
