@@ -1,0 +1,12 @@
+{
+  "schema": "pokezero.ported.fragment.v1",
+  "batch": "A3",
+  "moves": [],
+  "abilities": [
+    {"id": "trace", "family": "A3", "source": "data/mods/gen3/abilities.ts:232", "test": "tests/test_gpu_engine_gen3_trace.py"}
+  ],
+  "items": [],
+  "noop": {"moves": [], "abilities": [], "items": []},
+  "conditional": [],
+  "retires": []
+}

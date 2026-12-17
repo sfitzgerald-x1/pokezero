@@ -91,8 +91,13 @@ class BatonStartDiagnosticsTests(unittest.TestCase):
   self.assertEqual(dump(old),dump(RemoveCensus().visit(new)))
   # transition.py is certified against CURRENT_TRANSITION (full AST plus mutations) by terminal_closeout and seismic_toss_components.
   # state.py and baton.py are byte-certified against the reviewed SOURCE_PINS below and by transition_observer_wiring.
+  # The FULL writer is bound to its reviewed Focus Punch anchor (CURRENT_FULL_EVENT_DEVICE) plus its declared deltas
+  # (gpu_engine_pin_move_deltas: Gen 3 batch A3's Trace copy schemas); the raw b8092a85 FULL bytes predate that anchor.
+  from gpu_engine_transition_certification import CURRENT_FULL_EVENT_DEVICE
+  from gpu_engine_pin_move_deltas import anchored
   for name in('engine_execution_completeness.py','engine_kernel_frame_risk.py','engine_retained_encoder_driver.py','engine_full_v4_event_device.py'):
-   self.assertEqual(Path('gpu_engine',name).read_bytes(),subprocess.check_output(['git','show','b8092a85:gpu_engine/'+name]),name)
+   expected=anchored(CURRENT_FULL_EVENT_DEVICE,'gpu_engine/'+name) if name=='engine_full_v4_event_device.py' else subprocess.check_output(['git','show','b8092a85:gpu_engine/'+name])
+   self.assertEqual(Path('gpu_engine',name).read_bytes(),expected,name)
   for f,key in [('engine_source_frame_witness.py','SOURCE_PINS'),('chance_consumers_pins.py','SOURCE_PINS'),('ordinary_law.py','MAPPING_PINS'),('conditional_law.py','MAPPING_PINS')]:
    t=ast.parse(Path('gpu_engine',f).read_text());pins=ast.literal_eval(next(n.value for n in t.body if isinstance(n,ast.Assign)and any(isinstance(x,ast.Name)and x.id==key for x in n.targets)))
    for name,v in pins.items():self.assertEqual(hashlib.sha256(Path('gpu_engine',name).read_bytes()).hexdigest(),v)

@@ -310,10 +310,10 @@ def compile_projector(metadata, projector, *, species_catalog, source, context_t
     trace_engine=next((i for i,n in enumerate(ability_names) if normalize_id(n)=='trace'),0)
     sturdy_engine=next((i for i,n in enumerate(ability_names) if normalize_id(n)=='sturdy'),0)
     sturdy_public=0 if weather_catalog is None else weather_catalog.abilities.ids.get('sturdy',0)
-    # Closed source-specific copy vocabulary, indexed in the ORIGINAL engine
-    # ability namespace. Never infer support from arbitrary copied IDs.
+    # Gen 3 batch A3: every Gen 3 ability (engine_trace_callbacks.GEN3_TRACE_NAMES), indexed in the ORIGINAL engine
+    # ability namespace; a row with no public id stays 0 (unsupported). Never infer support from other copied IDs.
     trace_public=np.array([weather_catalog.abilities.ids.get(normalize_id(n),0)
-        if weather_catalog is not None and normalize_id(n) in ('sturdy','naturalcure','oblivious','levitate','pressure') else 0
+        if weather_catalog is not None and normalize_id(n) in trace_callbacks.GEN3_TRACE_NAMES else 0
         for n in ability_names],np.int32)
     substitute_move=next((i for i,n in enumerate(metadata['vocabulary']['moves']) if normalize_id(n)=='substitute'),0)
     toxic_move=next((i for i,n in enumerate(metadata['vocabulary']['moves']) if normalize_id(n)=='toxic'),0)

@@ -16,6 +16,10 @@ evaluation, or search program is constructed or cached:
    ``gpu_engine/ported/*.json`` (``gpu_engine.ported``) with ``UnportedMechanics``; ``ported_findings`` is the
    non-raising form for live play. The diagnostic harnesses (``move_proof``, ``effect_probe``) build their own
    battles and stay able to run unported moves.
+4. Gen 3 batch A3: ``compile_admitted_tables`` replaces the engine entry table's Trace copy mask with the admitted rule
+   (``engine_trace_callbacks.with_admitted_trace_copy``) right after ``transition.tables_from_metadata``, before any
+   digest, registration or public-event binding; ``compile_admitted_observation_tables`` refuses a catalog whose rule
+   gives a different mask.
 
 Dependency-free at import time (stdlib only): JAX and Torch are never imported here.
 All mechanics-revision reads delegate exclusively to the declared accessors:
@@ -671,6 +675,39 @@ def require_ported_pool(pool: Any, metadata: Any, *, context: str) -> str:
     return ported_list.digest
 
 
+def _admit_trace_copy(engine_tables: Any, metadata: Any, catalog: Any, *, context: str):
+    """Gen 3 batch A3: ``engine_tables`` with the entry table's Trace copy mask replaced by the admitted rule
+    (``engine_trace_callbacks.with_admitted_trace_copy``: a normalized Gen 3 ability, numbers 1 to 76, with a positive
+    id in this catalog's public ability namespace). A new table is returned; an already bound table is never mutated.
+    A table without an entry table (or without its copy mask) is returned unchanged."""
+    entry = getattr(engine_tables, 'entry', None)
+    if entry is None or getattr(entry, 'trace_copy', None) is None:
+        return engine_tables
+    from . import engine_trace_callbacks
+    vocabulary = metadata.get('vocabulary') if isinstance(metadata, (dict, MappingProxyType)) else None
+    names = vocabulary.get('abilities') if isinstance(vocabulary, (dict, MappingProxyType)) else None
+    public_ids = getattr(getattr(catalog, 'abilities', None), 'ids', None)
+    try:
+        return engine_trace_callbacks.with_admitted_trace_copy(engine_tables, names, public_ids)
+    except ValueError as exc:
+        raise EngineMechanicsMismatch(f'{context}: {exc}') from None
+
+
+def _require_trace_copy_pairing(engine_tables: Any, metadata: Any, catalog: Any, *, context: str) -> None:
+    """Gen 3 batch A3: a later catalog paired with admitted ``engine_tables`` must give the same Trace copy mask."""
+    import numpy as np
+    entry = getattr(engine_tables, 'entry', None)
+    if entry is None:
+        return
+    expected = getattr(getattr(_admit_trace_copy(engine_tables, metadata, catalog, context=context), 'entry', None),
+                       'trace_copy', None)
+    actual = getattr(entry, 'trace_copy', None)
+    if (expected is None) != (actual is None) or (
+            actual is not None and not _exact_array_bytes_equal(np.asarray(actual), np.asarray(expected), jax_mod=None)):
+        raise EngineMechanicsMismatch(
+            f'{context}: engine_tables Trace copy mask differs from the one this catalog admits')
+
+
 def compile_admitted_tables(metadata: Any, catalog: Any, *, context: str, source: Any = None,
                             declared: Any = None):
     """Sole authorized builder of ordinary operational ``(engine_tables, observation_tables)``.
@@ -691,6 +728,8 @@ def compile_admitted_tables(metadata: Any, catalog: Any, *, context: str, source
     _require_december_catalog_switch_legality(catalog, context=context)
     from . import engine_device_observation, transition
     engine_tables = transition.tables_from_metadata(metadata)
+    # Gen 3 batch A3: the Trace copy mask is fixed here, before the table is digested, registered or bound.
+    engine_tables = _admit_trace_copy(engine_tables, metadata, catalog, context=context)
     observation_tables = engine_device_observation.compile_tables(metadata, catalog=catalog)
     _require_december_tables_switch_legality(observation_tables, context=context)
     metadata_sha = _canonical_sha256(metadata)
@@ -727,6 +766,8 @@ def compile_admitted_observation_tables(metadata: Any, catalog: Any, *, engine_t
         raise EngineMechanicsMismatch(
             f'{context}: engine_tables lack ordinary December admission for this metadata')
     _require_december_catalog_switch_legality(catalog, context=context)
+    # Gen 3 batch A3: this catalog must admit the same Trace copy mask the engine table was admitted with.
+    _require_trace_copy_pairing(engine_tables, metadata, catalog, context=context)
     from . import engine_device_observation
     observation_tables = engine_device_observation.compile_tables(metadata, catalog=catalog)
     _require_december_tables_switch_legality(observation_tables, context=context)

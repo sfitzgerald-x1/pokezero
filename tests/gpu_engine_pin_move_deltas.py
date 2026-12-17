@@ -71,6 +71,24 @@ DECLARED = {
         # now share (SleepTables.rules); the check itself is unchanged.
         (b"        # The move ledger's static simulator revision (MoveTables, and so ContextTables): one exact registered str;\n        # a forged or look-alike record refuses.\n",
          b"        # The replayed world's compiled rules, held by the move ledger (MoveTables) and the sleep fold (SleepTables),\n        # and so ContextTables: exactly one of the registry's interned records; a forged or look-alike record refuses.\n", 1),
+        # Gen 3 batch A3 (Trace public writer): the lifecycle Trace copy ids cover every Gen 3 ability with a public id
+        # (engine_trace_callbacks.GEN3_TRACE_NAMES, data/abilities.ts nums 1-76; data/mods/gen3/abilities.ts:232-243),
+        # not only the five measured copies. Same line count.
+        (b"    # Closed source-specific copy vocabulary, indexed in the ORIGINAL engine\n"
+         b"    # ability namespace. Never infer support from arbitrary copied IDs.\n",
+         b"    # Gen 3 batch A3: every Gen 3 ability (engine_trace_callbacks.GEN3_TRACE_NAMES), indexed in the ORIGINAL engine\n"
+         b"    # ability namespace; a row with no public id stays 0 (unsupported). Never infer support from other copied IDs.\n", 1),
+        (b"        if weather_catalog is not None and normalize_id(n) in ('sturdy','naturalcure','oblivious','levitate','pressure') else 0\n",
+         b"        if weather_catalog is not None and normalize_id(n) in trace_callbacks.GEN3_TRACE_NAMES else 0\n", 1),
+    ),
+    'gpu_engine/engine_full_v4_event_device.py': (
+        # Gen 3 batch A3 (Trace public writer): the FULL writer compiles one Trace copy schema per Gen 3 ability with a
+        # public id, with the display names of engine_trace_callbacks.GEN3_TRACE_NAMES (sim/pokemon.ts:1957 prints
+        # ability.name), not only the five measured copies. A mapped row whose schema fails still raises. Same line count.
+        (b"    trace_names={'sturdy':'Sturdy','naturalcure':'Natural Cure','oblivious':'Oblivious',\n"
+         b"        'levitate':'Levitate','pressure':'Pressure'}\n",
+         b"    # Gen 3 batch A3: every Gen 3 ability and its display name (engine_trace_callbacks.GEN3_TRACE_NAMES).\n"
+         b"    trace_names=trace_callbacks.GEN3_TRACE_NAMES\n", 1),
     ),
     'gpu_engine/public_sleep.py': (
         # Part-2 (217e75def) sleep-refund delta over 0c8cc9fa/b8092a85: compiled-rules binding, departure refund

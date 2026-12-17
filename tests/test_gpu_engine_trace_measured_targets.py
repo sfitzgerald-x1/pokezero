@@ -70,11 +70,19 @@ class TraceMeasuredTargetsTests(unittest.TestCase):
   streams=j.array([99101,99102],j.int32)
   return life.register(streams,catalog=self.producer,expected_binding=self.producer.binding,expected_engine_binding=np.array(self.producer.engine_binding,np.uint32))
  def test_exact_new_targets_and_original_three_keep_closed_masks(self):
+  # The metadata-only legacy table keeps its closed masks (entry.py is unchanged).
   self.assertEqual(self.table.trace_copy.tolist(),[False,False,False,False,True,True,True,False,False])
   self.assertEqual((self.table.trace_copy|self.table.levitate|self.table.pressure).tolist(),[False,False,True,True,True,True,True,False,False])
-  for idx in (2,3):
+  # Gen 3 batch A3: the device rows are every Gen 3 ability with a public id in this catalog: Trace, Levitate,
+  # Pressure and Natural Cure. Sturdy, Oblivious and Forecast have no public id here; unmappedfixture is not Gen 3.
+  mapped=(1,2,3,5)
+  for idx in mapped:
    self.assertGreater(int(self.adapter.device.trace_copy[idx]),0,msg=ABILITIES[idx]);self.assertGreater(int(self.adapter.device.causal.trace_public_ability[idx]),0,msg=ABILITIES[idx])
-  for idx in (0,1,7,8):self.assertEqual(int(self.adapter.device.trace_copy[idx]),0)
+  for idx in (0,4,6,7,8):
+   self.assertEqual(int(self.adapter.device.trace_copy[idx]),0,msg=ABILITIES[idx]);self.assertEqual(int(self.adapter.device.causal.trace_public_ability[idx]),0,msg=ABILITIES[idx])
+  # The host rule gives the admitted engine table exactly the same rows.
+  admitted=trace.with_admitted_trace_copy(self.engine,self.metadata['vocabulary']['abilities'],self.catalog.abilities.ids).entry.trace_copy
+  self.assertEqual(admitted.tolist(),[i in mapped for i in range(len(ABILITIES))])
  def test_actual_constructor_measured_two_same_numerics_and_both_original_full_drains(self):
   state=self.state();cursor=self.fresh(state)
   actual=life.initialize_with_lifecycle(state,self.engine,cursor=cursor,catalog=self.producer,expected_binding=self.producer.binding,

@@ -126,11 +126,12 @@ class MeasuredCopies(unittest.TestCase):
  def test_closed_compiler_vocabulary_default_math_and_pinned_callback(self):
   self.assertEqual(self.table.trace_copy.tolist(),[False,False,False,True,True,True,False])
   mapping=np.asarray(self.adapter.device.causal.trace_public_ability)
-  # The generic Trace mask stays at three targets. Pressure and Levitate
-  # use the separate measured masks exercised in the mixed-row test above.
-  self.assertEqual(np.nonzero(mapping)[0].tolist(),[1,3,4,5,6])
-  for engine_id,name in ((1,'pressure'),(3,'sturdy'),(4,'naturalcure'),(5,'oblivious'),(6,'levitate')):self.assertEqual(int(mapping[engine_id]),self.catalog.abilities.ids[name])
-  self.assertEqual(np.nonzero(np.asarray(self.adapter.device.trace_copy))[0].tolist(),[1,3,4,5,6])
+  # The metadata-only legacy Trace mask stays at three targets; Pressure and Levitate use the separate measured
+  # masks exercised in the mixed-row test above. Gen 3 batch A3: the device rows are every Gen 3 ability with a
+  # public id in this catalog, Trace itself included (data/mods/gen3/abilities.ts:232-243, sim/pokemon.ts:1957).
+  self.assertEqual(np.nonzero(mapping)[0].tolist(),[1,2,3,4,5,6])
+  for engine_id,name in ((1,'pressure'),(2,'trace'),(3,'sturdy'),(4,'naturalcure'),(5,'oblivious'),(6,'levitate')):self.assertEqual(int(mapping[engine_id]),self.catalog.abilities.ids[name])
+  self.assertEqual(np.nonzero(np.asarray(self.adapter.device.trace_copy))[0].tolist(),[1,2,3,4,5,6])
   for file in ('mechanics.py','engine_weather_speed_profile.py'):
    self.assertEqual(subprocess.check_output(['git','show','d7300cc4:gpu_engine/'+file]),subprocess.check_output(['git','show','dc981dd8:gpu_engine/'+file]))
   # mechanics and engine_weather_speed_profile: byte-exact against reviewed SOURCE_PINS in transition_observer_wiring's source-binding subtests.

@@ -35,12 +35,17 @@ class DeclaredDeltaTests(unittest.TestCase):
     def test_public_sleep_is_base_plus_declared_replacements(self):
         self.check('gpu_engine/public_sleep.py')
 
+    def test_full_v4_event_device_is_base_plus_declared_replacements(self):
+        # Gen 3 batch A3: the FULL writer's Trace copy schemas over every Gen 3 ability with a public id.
+        self.check('gpu_engine/engine_full_v4_event_device.py')
+
     def test_every_declared_file_is_checked_here(self):
         checked = {
             'gpu_engine/engine_status_residual_callbacks.py',
             'gpu_engine/engine_lifecycle_event_device.py',
             'gpu_engine/benchmark_capture_gap_census.py',
             'gpu_engine/public_sleep.py',
+            'gpu_engine/engine_full_v4_event_device.py',
         }
         self.assertEqual(set(DECLARED), checked)
 
@@ -94,6 +99,19 @@ class DeclaredDeltaTests(unittest.TestCase):
             'invalid_row_restores_state_not_original',
             b'output=jax.tree.map(lambda new,old:jnp.where(use.reshape((b,)+(1,)*(old.ndim-1)),new,old),output,original)',
             b'output=jax.tree.map(lambda new,old:jnp.where(use.reshape((b,)+(1,)*(old.ndim-1)),new,old),output,state)',
+        )
+        # Gen 3 batch A3: emptying either Trace copy vocabulary is an undeclared change.
+        self._assert_targeted_mutation_fails(
+            'gpu_engine/engine_lifecycle_event_device.py',
+            'trace_public_vocabulary_emptied',
+            b'normalize_id(n) in trace_callbacks.GEN3_TRACE_NAMES else 0',
+            b'normalize_id(n) in () else 0',
+        )
+        self._assert_targeted_mutation_fails(
+            'gpu_engine/engine_full_v4_event_device.py',
+            'trace_names_emptied',
+            b'trace_names=trace_callbacks.GEN3_TRACE_NAMES',
+            b'trace_names={}',
         )
 
 

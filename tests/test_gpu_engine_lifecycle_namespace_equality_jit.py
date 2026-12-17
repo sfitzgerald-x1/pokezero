@@ -76,8 +76,11 @@ class NamespaceEqualityTests(unittest.TestCase):
   self.assertEqual(ast.dump(current),ast.dump(old))
   # transition.py is certified against CURRENT_TRANSITION (full AST plus mutations) by terminal_closeout and seismic_toss_components.
   pins = {'engine_full_v4_event_device.py': CURRENT_FULL_EVENT_DEVICE}
+  # The FULL writer keeps its reviewed anchor; its declared deltas (gpu_engine_pin_move_deltas: Gen 3 batch A3's Trace
+  # copy schemas) are applied to that anchor and nothing else may differ. The other three stay raw byte pins.
   for name in ('engine_retained_encoder_driver.py','engine_kernel_frame_risk.py','engine_execution_completeness.py','engine_full_v4_event_device.py'):
-   self.assertEqual(Path('gpu_engine',name).read_bytes(),subprocess.check_output(['git','show',pins.get(name, 'b8092a85')+':gpu_engine/'+name]))
+   expected=anchored(pins[name],'gpu_engine/'+name) if name in pins else subprocess.check_output(['git','show','b8092a85:gpu_engine/'+name])
+   self.assertEqual(Path('gpu_engine',name).read_bytes(),expected,name)
   witness._source()
 
 class GenuineLifecycleGuardTests(unittest.TestCase):
