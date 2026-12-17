@@ -1,6 +1,6 @@
 # G7: marker volatiles, the volatile-bit allocation, and G8 counters
 
-Design note for batches M09a, M09b, M09c, M09d, M11d (Fury Cutter), F-CRIT (Focus Energy), I3 (Lansat), M03 (Defense Curl), M08 (Torment, Imprison, Grudge) and M15 (Snatch, Magic Coat). **Section 1 is the one allocation table.** Every later batch uses it unchanged. A batch that needs a bit or a counter that is not in it must amend this note in its own review first. It must not take a spare bit silently.
+Design note for batches M09a, M09b, M09c, M09d, M11b (`active_move_actions`, 1.3), M11d (Fury Cutter; `party_order`, 1.3), F-CRIT (Focus Energy), I3 (Lansat), M03 (Defense Curl), M08 (Torment, Imprison, Grudge) and M15 (Snatch, Magic Coat). **Section 1 is the one allocation table.** Every later batch uses it unchanged. A batch that needs a bit or a counter that is not in it must amend this note in its own review first. It must not take a spare bit silently.
 
 Conventions:
 - `file:line` paths starting `data/` or `sim/` are in the pinned Showdown export. Paths starting `gpu_engine/` are in this repository.
@@ -76,9 +76,37 @@ Append each leaf at the end of `BattleState` with a default in `empty_state`. Th
 | `last_attacked_move` | [B,2,6] int32 | 0 | M12 (G10) | move id of `getLastAttackedBy()` (READ `sim/pokemon.ts:951-954`) | 0 | 0 | no |
 | `last_attacker` | [B,2,6] int32 | -1 | M12 (G10) | that entry's `source` as an opposing party index | -1 | -1 | no |
 
-Side-level and slot-level leaves (G4, G5) are listed in their own notes. They are not volatiles.
+Side-level and slot-level leaves (G4, G5) are listed in their own notes. They are not volatiles. The exceptions are the two leaves in 1.3, which the module review requires to be registered here. G9's `last_item` (`[B,2]` by active position) is registered in `g09_item_state.md` section 2.
 
 "Switch-out 0" means the wire batch writes the reset in `entry.depart` (`gpu_engine/entry.py:66`, READ) for the departing active. "Faint 0" means the faint block at `transition.py:3135-3148` (READ). For the Baton column, the wire batch extends `baton.copy_to_recipient`'s field loop (READ `gpu_engine/baton.py:37-48`) or its appended-leaf block (READ `:49-53`).
+
+### 1.3 Active-position and side-level leaves registered by the module review (M11b, M11d)
+
+Registered by amendment after the module review (verdict B, M11b item 2 and M11d item 2; see `WIRE-RULINGS.md` M11b.R2 and M11d.R2). Append each one at the end of `BattleState` with its default in `empty_state` and `state_from_pool`, like the leaves in 1.2.
+
+| Leaf | Shape / dtype | Default | Owner (wire) | Meaning (simulator field) | Switch-in / switch-out | Faint | Baton |
+|---|---|---|---|---|---|---|---|
+| `active_move_actions` | [B,2] int32, by active position | 0 | M11b (W12, INFERRED id) | `pokemon.activeMoveActions` of the active Pokémon in that position. It is incremented once at the top of every `runMove` (READ `sim/battle-actions.ts:274`), including immobilized turns and switch-time Pursuit, and never by an inner `useMove`, a Snatch steal or a Magic Coat bounce. Read by Fake Out (`gated_moves.py:139-158`) | set to 0 on **every** switch-in, including faint replacement, phazing and Baton Pass (READ `sim/battle-actions.ts:158`) | the replacement's switch-in sets 0 | **not copied**: the Baton recipient's switch-in sets 0 (same line) |
+| `party_order` | [B,2,6] int32 | the identity permutation `0..5` for present members, -1 for absent slots | M11d (W17) | the current order of Showdown's `side.pokemon`, as engine physical party indices. `party_order[b,s,0]` is the active Pokémon. On every installed switch, the incoming member and position 0 swap places (READ `sim/battle-actions.ts:145-153`). Read by Beat Up's ally iteration | on every installed switch (ordinary, forced, Baton, drag): swap position 0 and the incoming index's position, exactly as `engine_request_order.install_switch` does (READ `gpu_engine/engine_request_order.py:147-156`) | no change on faint. The replacement's installation swaps | positions follow the installation; nothing is copied |
+
+**`party_order`: reuse question OPEN.** What the code shows (READ):
+- `engine_request_order.Order.request_to_physical` is already an authoritative installed-switch permutation with exactly these semantics. Its docstring says it models Showdown's `switchIn` position swap (`gpu_engine/engine_request_order.py:1-8`). Its update is the swap at `:147-156`. Its initial value is the identity (`:88`).
+- It is already given to some callbacks: `engine_execution_completeness.Context.party_orders` (`gpu_engine/engine_execution_completeness.py:199`), used by `engine_heal_bell_callbacks._prefix_order` (`gpu_engine/engine_heal_bell_callbacks.py:87-101`) and `engine_whirlwind_callbacks` (`:116-118`).
+- But `gpu_engine/transition.py` does not reference it (grep for `party_order`, `engine_request_order` and `request_to_physical` in `transition.py`: no matches).
+- It is per owner, carries stream identity and binding attestations, is optional (`party_orders` may be `None`), and its module calls itself "NOT ... rollout integration" (`engine_request_order.py:14-19`).
+
+The code does not settle whether W17 should thread that ledger into the step or keep a `BattleState` leaf. So the leaf is **registered** here, and W17 chooses one of:
+- (a) append `party_order` as above and add a cross-check test that it equals `request_to_physical` after the same installations; or
+- (b) thread the two-owner `Order` into the step as Beat Up's authoritative source, and then not append `party_order`.
+
+Either way, verify the initial lead order and every installation (M11d.R2).
+
+**Collision check (READ of 1.1, 1.2 and this section).**
+- No volatile bit is added, moved or renumbered. Bits 25-30 stay spare and bit 31 stays reserved.
+- No existing counter or leaf is moved, renamed or renumbered.
+- The new names `active_move_actions` and `party_order` are not used by any existing row in 1.1 or 1.2.
+- A grep of `gpu_engine/state.py` for both names found no match, so neither is an existing `BattleState` field. A grep of `gpu_engine/` for `active_move_actions` or whole-word `party_order` matched only `gated_moves.py` and `special_damage.py`, the module contract text that asks for these leaves. The plural `party_orders` is a different, existing name: the execution-context field and the benchmark-census attribute.
+- `active_move_actions` is distinct from the existing `active_turns` and must not be merged with it (WIRE-RULINGS M11b.R2).
 
 ---
 

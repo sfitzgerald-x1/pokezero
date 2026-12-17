@@ -17,6 +17,9 @@ The simulator is the source of truth: Pokemon Showdown at the engine's pinned co
 |---|---|
 | Volatile bits 9-24 (bits 25-30 spare, bit 31 reserved) and every new per-mon counter leaf | `g07_volatile_bits.md` section 1 |
 | New `ChanceInputs` streams, their shapes, bounds and salts, and which existing columns are reused | `g01_multi_hit.md` section 3 |
+| Leaves registered by the module review: `active_move_actions` [B,2] (M11b) and `party_order` [B,2,6] (M11d; reuse of `engine_request_order`'s permutation is OPEN) | `g07_volatile_bits.md` section 1.3 |
+| `last_item` [B,2] by active position, and the frozen item vocabulary (0 none, 1 shared no-effect item, Mail, 60 effect items) | `g09_item_state.md` sections 2-3 (amended) |
+| Wire-time rulings every WIRE batch must read, including hook order, shared streams and the executed-move identity rule | `WIRE-RULINGS.md` |
 
 ## Index
 
@@ -28,8 +31,8 @@ The simulator is the source of truth: Pokemon Showdown at the engine's pinned co
 | `g04_side_conditions.md` | G4 side conditions | Reflect, Light Screen, Safeguard, Mist, Brick Break | M05-mod, W04 | `reflect_counter`, `light_screen_counter`, `safeguard_counter`, `mist_counter` [B,2] |
 | `g05_delayed_attack.md` | G5 delayed attack | Future Sight, Doom Desire | M07-mod, W08 | `future_counter`, `future_move`, `future_damage`, `future_source` [B,2]; `delayed_accuracy_draws` |
 | `g06_move_restriction.md` | G6 restriction | Taunt, Torment, Disable, Imprison, Spite, Grudge | M08-mod and wire | `taunt_counter`, `disable_counter`; existing `disabled`; bits 20-22 |
-| `g07_volatile_bits.md` | G7 markers + G8 counters | Lock-On, Mind Reader, Foresight, Odor Sleuth, Minimize; Ingrain, Nightmare, Curse, Memento; Charge, Mud Sport, Water Sport, Rage; Stockpile, Spit Up, Swallow; Fury Cutter; Focus Energy; Defense Curl | M09a-d, M11d, F-CRIT, I3, M03, M08, M15 | the allocation table |
-| `g09_item_state.md` | G9 item state | Thief, Covet, Recycle, Mail; the shared no-op item id | M10-mod, W24 (I7), I1/I2/I3 consumption sites | `last_item`; new stdlib `item_ids.py` mapping at the model boundary |
+| `g07_volatile_bits.md` | G7 markers + G8 counters | Lock-On, Mind Reader, Foresight, Odor Sleuth, Minimize; Ingrain, Nightmare, Curse, Memento; Charge, Mud Sport, Water Sport, Rage; Stockpile, Spit Up, Swallow; Fury Cutter; Focus Energy; Defense Curl | M09a-d, M11b, M11d, F-CRIT, I3, M03, M08, M15 | the allocation table; 1.3 `active_move_actions` [B,2], `party_order` [B,2,6] |
+| `g09_item_state.md` | G9 item state | Thief, Covet, Recycle, Mail; the shared no-op item id | M10-mod, W24 (I7), I1/I2/I3 consumption sites | `last_item` [B,2] by active position; frozen engine item vocabulary (the earlier `item_ids.py` model-boundary mapping is withdrawn) |
 | `g10_callers_copy.md` | G10 callers / copy | Metronome, Assist, Mirror Move, Nature Power; Mimic, Sketch, Role Play, Skill Swap, Conversion, Conversion 2, Camouflage, Psych Up; Snatch, Magic Coat; Helping Hand, Follow Me | M12, M13, M15, M16 | `last_attacked_move`, `last_attacker`, `mimic_slot`, `mimic_pp`; bits 23-24 |
 | `g11_low_kick_weight.md` | G11 (Low Kick only) | Low Kick | M11d | none: generated `WEIGHT_HG` table in `special_damage.py` |
 | `g13_nature_quick_claw.md` | G13 nature + Quick Claw | Figy, Wiki, Mago, Aguav, Iapapa; Quick Claw | W19-I2, I4 | `nature`, `quick_claw_draw` |
