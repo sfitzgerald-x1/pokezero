@@ -234,7 +234,11 @@ class LayoutDecodeTests(unittest.TestCase):
         self.assertEqual(g.STATE_FIELDS, frozenset(BattleState._fields))
         self.assertEqual(g.STATE_SCHEMAS[:4], (g.STATE_FIELDS, g.PRE_RESIDUAL_TIES_FIELDS, g.PRE_RANDOM_POWER_FIELDS,
                                                g.PRE_SIDE_CONDITION_FIELDS))
-        for schema in g.STATE_SCHEMAS[1:]:
+        # The complete W03b layout plus the leaf IS the current layout (finite_gameplay_comparison.py:73 defines
+        # STATE_FIELDS as exactly that union), so it is checked by equality, not excluded.
+        self.assertEqual(g.STATE_SCHEMAS[1] | frozenset(g.RESIDUAL_TIES_FIELDS), g.STATE_FIELDS)
+        # The leaf on any layout OLDER than W03b is not an accepted schema.
+        for schema in g.STATE_SCHEMAS[2:]:
             self.assertNotIn(schema | frozenset(g.RESIDUAL_TIES_FIELDS), g.STATE_SCHEMAS)
 
     def test_the_w03b_layout_and_older_zero_fill(self):

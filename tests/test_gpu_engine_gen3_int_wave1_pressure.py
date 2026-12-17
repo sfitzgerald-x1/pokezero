@@ -344,17 +344,53 @@ class ConstructorWorldsTests(unittest.TestCase):
 
 @unittest.skipUnless(HAS_JAX, 'requires isolated JAX')
 class PublicMovesLedgerTests(unittest.TestCase):
-    """gpu_engine.public_moves.record_move: the device public PP ledger."""
+    """gpu_engine.public_moves.record_move: the device public PP ledger.
+
+    The catalog is compiled over this class's own set source and dex: the shared fixture of
+    tests/test_gpu_engine_public_moves.py has no Curse in its dex or sets and no Gengar or Kecleon species, so its
+    catalog's move namespace and species rows cannot express these cases (compile_moves' namespace is the dex moves plus
+    the source's set moves plus the callers, public_moves.py:215-217). Its dex rows and vocabulary are reused.
+
+    Every per-row input is passed as a [B] array (B = 1), the shapes both production callers pass:
+    public_context.consume passes move_id=data[:, 1], caller=data[:, 2], has_from=data[:, 3] == 1 and the [B]
+    user_is_ghost of declared_user_ghost; public_belief_refresh.record_move broadcasts move_id and caller to (batch,)."""
 
     @classmethod
     def setUpClass(cls):
+        import dataclasses
         import jax.numpy as j
         import test_gpu_engine_public_moves as fixture
         from gpu_engine import public_moves as p, public_belief as b, public_mon_state as m
+        from pokezero.dex import ShowdownDex
+        from pokezero.randbat import (Gen3RandbatSource, Gen3RandbatSpeciesUniverse, Gen3RandbatVariant,
+                                      RandbatSourceMetadata)
         fixture.PublicMovesTests.setUpClass()
         f = fixture.PublicMovesTests
-        cls.j, cls.p, cls.b, cls.m, cls.host = j, p, b, m, f.host
-        cls.catalogs = {r: p.compile_moves(f.host, f.dex, f.vocab, simulator_revision=r) for r in (APRIL, DECEMBER)}
+
+        def universe(species, moves, ability):
+            return Gen3RandbatSpeciesUniverse(species, 80, (Gen3RandbatVariant(
+                f'{species.lower()}-0', 'fixture', species, 'fixture', 80, moves, ability, 'Leftovers'),))
+        # Snorlax and Gengar: no type-changing ability or move (their species typing decides the fallback); Kecleon:
+        # Color Change (type-mutable); Absol: the Pressure holder.
+        source = Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle', 3, None, None, None, 'pressure-curse-fixture'), {
+            'snorlax': universe('Snorlax', ('Curse', 'Sleep Talk', 'Rest', 'Body Slam'), 'Immunity'),
+            'gengar': universe('Gengar', ('Curse', 'Sleep Talk', 'Shadow Ball', 'Rest'), 'Levitate'),
+            'kecleon': universe('Kecleon', ('Curse', 'Shadow Ball', 'Sleep Talk', 'Body Slam'), 'Color Change'),
+            'absol': universe('Absol', ('Shadow Ball', 'Rest', 'Protect', 'Body Slam'), 'Pressure')})
+        moves = dict(f.dex.moves)
+        for key, name, pp_ in (('curse', 'Curse', 10), ('tackle', 'Tackle', 35)):
+            moves[key] = dataclasses.replace(moves['rest'], id=key, name=name, pp=pp_)
+        dex = ShowdownDex(moves, {}, {})
+        host = b.compile_source(source)
+        cls.j, cls.p, cls.b, cls.m, cls.host = j, p, b, m, host
+        cls.catalogs = {r: p.compile_moves(host, dex, f.vocab, simulator_revision=r) for r in (APRIL, DECEMBER)}
+
+    def test_the_fixture_names_every_move_and_species_it_uses(self):
+        for revision, catalog in self.catalogs.items():
+            for move in ('curse', 'sleeptalk', 'tackle'):
+                self.assertGreater(catalog.move_id(move), 0, (revision[:8], move))
+        for species in ('Snorlax', 'Gengar', 'Kecleon', 'Absol'):
+            self.assertGreater(self.host.species_id(species), 0, species)
 
     def initial(self, tables, actor, foe='Absol'):
         j, p, b, m = self.j, self.p, self.b, self.m
@@ -379,8 +415,10 @@ class PublicMovesLedgerTests(unittest.TestCase):
         admitted, charges = [], []
         for move, caller, pressure, ghost, transformed in steps:
             extra = {} if ghost is None else {'user_is_ghost': j.asarray([ghost])}
+            # [B] per-row inputs, as public_context.consume passes them (data[:, 1], data[:, 2], data[:, 3] == 1).
             result = self.p.record_move(state, beliefs, mons, tables, self.host.device, side=0, slot=0, encounter=1,
-                move_id=catalog.move_id(move), caller=caller, has_from=caller != self.p.NONE,
+                move_id=j.asarray([catalog.move_id(move)], j.int32), caller=j.asarray([caller], j.int32),
+                has_from=j.asarray([caller != self.p.NONE]),
                 transformed=j.asarray([transformed]), opposing_pressure=j.asarray([pressure]), wire_target_side=-1, **extra)
             admitted.append(bool(result.admitted[0])); charges.append(int(result.charge[0]))
             if admitted[-1]:

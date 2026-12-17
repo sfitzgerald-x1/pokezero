@@ -294,12 +294,22 @@ class NeverPressuredSetMatchesThePoolTest(unittest.TestCase):
             "the pool implies a never-pressured move the hardcoded set lacks; it would lose its Pressure double SILENTLY",
         )
         # The set may keep moves of another pool (the April and December random-battle pools differ: Tail Glow is in
-        # the April pool only), but never one that some move layer targets at a foe.
+        # the April pool only), but never one that some move layer targets at a foe. The set is the full Gen 3
+        # self/ally rule (gpu_engine/pressure.NON_FOE_MOVES plus Curse), so besides `self` and `allyTeam` its members
+        # carry exactly these two non-foe target classes in the pinned simulator (showdown 24c80eef; no mod layer
+        # re-declares a target for these five):
+        #   allySide:     lightscreen data/moves.ts:10358, mist :12118, reflect :14883, safeguard :15631
+        #   adjacentAlly: helpinghand data/moves.ts:8608
+        # (howl's base target `allies`, data/moves.ts:9027, is overridden by data/mods/gen7/moves.ts:450 `self`, which
+        # effective_target resolves first.) Any foe target (normal, any, allAdjacentFoes, foeSide, randomNormal, ...)
+        # still fails.
+        non_foe_targets = ("self", "allyTeam", "allySide", "adjacentAlly")
         extra = set(_NEVER_PRESSURED_POOL_MOVES) - derived - {"curse"}
         self.assertEqual(
-            sorted(m for m in extra if effective_target(m) not in ("self", "allyTeam")),
+            sorted((m, effective_target(m)) for m in extra if effective_target(m) not in non_foe_targets),
             [],
-            "a hardcoded never-pressured move outside this pool is not self- or allyTeam-targeted here",
+            "a hardcoded never-pressured move outside this pool is not self-, allyTeam-, allySide- or "
+            "adjacentAlly-targeted here",
         )
 
     def test_every_pool_curse_carrier_is_still_non_ghost(self) -> None:
