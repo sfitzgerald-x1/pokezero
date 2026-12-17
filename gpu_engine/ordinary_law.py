@@ -44,7 +44,7 @@ DOMAIN_PINS = {
     'mechanics.py': 'fa63643594e8e01cae573c324fbd442fd82ddf63e4514bc23c2e3a4c337e3444',
     'phazing.py': '8004d4880991a074480b6a7e9be6f6cb980577a61d2388c4c8c56d9a1ab2f26a',
     'pressure.py': '73eefb16678fedf1885a4e11cbc8954d15706592742caa6b0b673fb4d63d698c',
-    'pursuit.py': '31a6805d9a6b0032c849877efcb2b5a2447b9abc29fbe5170e687b0abe1fbb55',
+    'pursuit.py': 'a02ea791495a3dc9653a4bb7b24b497e80f5f4fed9bbf1407272dd81e808ee75',
     'request_law.py': '9174bc93843dbd0b928d11b676f5039c17951192602b06a5343bd36d1d02ba67',
     'residual_order.py': 'd49fbd0f47ffe4fa1c98bba49eeaacfb5e16518c2ef938aa7ff311d996a0df94',
     'secondary.py': '7a5138f09b853fa749d5dc32c8becbbdc7a631663d09b2d2e0282a4437b3f087',
