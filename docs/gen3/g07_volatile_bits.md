@@ -2,7 +2,7 @@
 
 Design note for batches M09a, M09b, M09c, M09d, M11b (`active_move_actions`, 1.3), M11d (Fury Cutter; `party_order`, 1.3), F-CRIT (Focus Energy), I3 (Lansat), M03 (Defense Curl), M08 (Torment, Imprison, Grudge) and M15 (Snatch, Magic Coat). **Section 1 is the one allocation table.** Every later batch uses it unchanged. A batch that needs a bit or a counter that is not in it must amend this note in its own review first. It must not take a spare bit silently.
 
-**Section 5 ("PROPOSED, NOT APPROVED") is not part of the allocation.** It lists leaves, counters and chance coordinates that fix sessions proposed after the module reviews, with a collision check. Nothing in section 5 may be appended to `BattleState` or drawn until a reviewer moves it into section 1. The exception is section **5.0**, "ACCEPTED BY THE MODULE REVIEWER, to be allocated by its wire batch" (`disable_move`, `multihit_draws`): the module closure reviewer accepted those two, and the named wire batch appends each one (and moves it into section 1) when it lands.
+**Section 5 ("PROPOSED, NOT APPROVED") is not part of the allocation.** It lists leaves, counters and chance coordinates that fix sessions proposed after the module reviews, with a collision check. Nothing in section 5 may be appended to `BattleState` or drawn until a reviewer moves it into section 1. The exception is section **5.0**, "ACCEPTED BY THE MODULE REVIEWER, to be allocated by its wire batch" (`disable_move`, `multihit_draws`): the module closure reviewer accepted those two, and the named wire batch appends each one (and moves it into section 1) when it lands. *(fifth pass)* Section 5.0 now also holds **P1-P9**, which the module reviewer has since ACCEPTED (M03's P1-P4, M13's P5/P6/P7a/P7b with corrections, I4's P8 and P9 at 15 columns). The same rule applies: only the named wire batch appends each one. M12's new history leaves (**P14**) are PROPOSED in 5.1. The existing `bide_source` (1.2) gains the value 6.
 
 Conventions:
 - `file:line` paths starting `data/` or `sim/` are in the pinned Showdown export. Paths starting `gpu_engine/` are in this repository.
@@ -72,7 +72,7 @@ Append each leaf at the end of `BattleState` with a default in `empty_state`. Th
 | `locked_counter` | [B,2,6] int32 | 0 | M03 (G2) | that volatile's `duration` | 0 | 0 | see G2 |
 | `locked_aux` | [B,2,6] int32 | 0 | M03 (G2) | `trueDuration` (Thrash family) or `hitCount` (Rollout family); 0 for Uproar and Bide | 0 | 0 | see G2 |
 | `bide_damage` | [B,2,6] int32 | 0 | M03 (G2) | bide `totalDamage` | 0 | 0 | see G2 |
-| `bide_source` | [B,2,6] int32 | -1 | M03 (G2) | bide `lastDamageSource` as an opposing party index | -1 | -1 | see G2 |
+| `bide_source` | [B,2,6] int32 | -1 | M03 (G2) | bide `lastDamageSource` as an opposing party index. *(fifth pass)* **Domain registered as `{-1, 0..5, 6}`**: −1 = no source (`BIDE_SOURCE_NONE`); 0..5 = an opposing party index; **6 = `BIDE_SOURCE_SELF`, the holder itself** (`gpu_engine/locked_moves.py:154,156`, READ by grep). No other value is ever written (`bide_accumulate` ignores values outside 0..6, M03 amend 2 report). Same leaf, shape and dtype; no new leaf. A kick crash during a nonfinal Bide turn stores the holder as its own source, and the release then hits the holder (`WIRE-RULINGS.md` X25; the reviewer cited this row's earlier text, then at `:73`, as allowing only −1 and 0..5). *Static inference: needs a forced comparison.* | -1 | -1 | see G2 |
 | `mimic_slot` | [B,2,6] int32 | -1 | M13 (G10) | Mimic's overwritten slot index | -1 | -1 | no |
 | `mimic_pp` | [B,2,6] int32 | 0 | M13 (G10) | Mimic's own PP, saved for the revert | 0 | 0 | no |
 | `last_attacked_move` | [B,2,6] int32 | 0 | M12 (G10) | move id of `getLastAttackedBy()` (READ `sim/pokemon.ts:951-954`) | 0 | 0 | no |
@@ -119,7 +119,7 @@ Either way, verify the initial lead order and every installation (M11d.R2).
   - It fails if the user already has lockon (`:10410-10412`).
   - On hit, the user gets lockon with source = the target (`:10413-10416`). Duration is 2 (`:10419`).
   - While it lasts, the user's moves against that target ignore Invulnerability (`onSourceInvulnerability` returns 0, `:10420-10423`) and Accuracy (returns true, `:10424-10426`).
-  - Gen 3 `tryMoveHit` applies both events (READ `data/mods/gen3/scripts.ts:322-327`, `:384`). For OHKO moves, `alwaysHit` is not set by Lock-On. The Accuracy event still runs after the OHKO level check (`:368-385`). So the OHKO level-fail branch still applies (INFERRED from `:371-376` running before `:384`).
+  - Gen 3 `tryMoveHit` applies both events (READ `data/mods/gen3/scripts.ts:322-327`, `:384`). For OHKO moves, `alwaysHit` is not set by Lock-On. The Accuracy event still runs after the OHKO level check (`:368-385`). So the OHKO level-fail branch still applies (INFERRED from `:371-376` running before `:384`). *(final read; superseded: `WIRE-RULINGS.md` X6. The OHKO block is skipped for a semi-invulnerable target, `:369`, so a lower-level user locked onto a Fly/Dig target is not level-failed.)*
 - **Mind Reader** (`data/moves.ts:11905-11926`; Gen 3 accuracy 100, `data/mods/gen3/moves.ts:399-402`) (READ): identical to Lock-On (adds `'lockon'`).
 - **Foresight** (`data/moves.ts:6098-6130`; Gen 3 accuracy 100, `data/mods/gen3/moves.ts:321-324`; Gen 4 flags, `data/mods/gen4/moves.ts:536-539`) (READ):
   - It sets volatile foresight on the target.
@@ -230,7 +230,7 @@ Torment, Imprison and Grudge: `g06_move_restriction.md`. Snatch and Magic Coat: 
 
 ## 5. PROPOSED, NOT APPROVED
 
-> **Nothing in this section is allocated yet.** Section 5.0 is accepted by the module closure reviewer but is appended only by its named wire batch. The rest of the section consists of proposals from the fix sessions that followed the module reviews (M03, M13, I4, M11a, M08, M01). A reviewer rules on them next, from the table in `WIRE-RULINGS.md` "Open design questions" (same P-numbers). Until a proposal is moved into section 1 by that ruling, no batch appends it to `BattleState`, draws it, or treats it as binding. Sections 1.1-1.3 above are unchanged: no existing bit, counter or leaf is moved, renamed or renumbered by this section.
+> **Nothing in this section is allocated yet.** Section 5.0 is accepted by the module closure reviewer but is appended only by its named wire batch. *(fifth pass)* P1-P9 have moved to 5.0 (ACCEPTED). In 5.1 and 5.2 their rows are kept for the record and marked as moved. P14 (M12) is new in 5.1, PROPOSED. The rest of the section consists of proposals from the fix sessions that followed the module reviews (M03, M13, I4, M11a, M08, M01). A reviewer rules on them next, from the table in `WIRE-RULINGS.md` "Open design questions" (same P-numbers). Until a proposal is moved into section 1 by that ruling, no batch appends it to `BattleState`, draws it, or treats it as binding. Sections 1.1-1.3 above are unchanged: no existing bit, counter or leaf is moved, renamed or renumbered by this section.
 
 Sources are the fix sessions' design tables. Each source names the design note that carries the details: `g02_locked_moves.md` section 2, `g10_callers_copy.md` sections 2.1-2.4, `g13_nature_quick_claw.md` section 2, `g06_move_restriction.md` section 2, `g01_multi_hit.md` section 3.3, and, for P10, the M11a fix session's proposal (`gpu_engine/formula_moves.py` `substitute_hit_exact`).
 
@@ -242,6 +242,21 @@ The module closure reviewer accepted these two (`WIRE-RULINGS.md` "Open design q
 |---|---|---|---|---|---|---|---|---|---|
 | P11 | `disable_move` | [B,2,6] int32 | 0 (neutral) | W10-M08-wire | Disable's `effectState.move`, canonical id (Hidden Power ids fold to one) | 0 | 0 | no (`noCopy`) | Also reset to 0 at Disable's expiry. The existing `disabled` [B,2,6,4] (`state.py:50`) becomes derived from it and the existing `disable_counter` (1.2) |
 | P12 | `multihit_draws` (saved copy of `multihit` cols 0-19) | [B,2,20] int32 | 0 (INFERRED: no default is stated by the reviewer or the proposal; W05 states it) | W05-M01-wire | the `multihit` stream `[B,2,20]` (salt 2645751) saved for a queued actor whose move runs in a resumed step; per-hit coordinate table in `WIRE-RULINGS.md` X22 | n/a (overwritten at suspension, read on resume) | n/a | n/a | G01 3.3 already shows this layout and names the leaf. Draw width: the whole `multihit` stream adds +40 coordinates per turn to the currently wired baseline (+16 over the prior 12-column proposal) |
+
+*(fifth pass)* **ACCEPTED BY THE MODULE REVIEWER, allocated by its wire batch** (the reviewer's W03-split / amendment-closure verdict, section B; `WIRE-RULINGS.md` M03.R8, M13.R8, I4.R5). Same rule as above: not yet in `BattleState`; the named batch appends each one and moves its row into section 1 (or, for saved draw leaves, into G01 3.3, which already lists them).
+
+| P | Leaf / coordinate | Shape / dtype | Default | Allocated by (wire) | Meaning | Switch-out | Faint | Baton | Reviewer's corrections / relation to existing allocations |
+|---|---|---|---|---|---|---|---|---|---|
+| P1 | `locked_move`, `locked_counter`, `locked_aux` (**reshape**) | [B,2,6,5] int32 | 0 | W06-M03-wire | per lock volatile slot (0 lockedmove, 1 rollout, 2 iceball, 3 uproar, 4 bide) | 0 (all slots) | 0 (all slots) | **copied**: live non-`noCopy` locks, with ordering and payload; the departing holder is cleared (`sim/pokemon.ts:1267-1288`, READ in this pass) | Slots ruled sound. Reshapes the 1.2 rows of the same names; their "at most one is active" and "see G2" Baton entries are superseded when W06 allocates |
+| P2 | `locked_stamp`; `lock_clock` | [B,2,6,5] int32; [B,2,6] int32 | 0 | W06-M03-wire | insertion order of each lock volatile; the clock | 0 | 0 | copied (ordering) | Insertion stamps ruled sound; oldest-answerer order confirmed statically, simulator comparison still owed |
+| P3 | `charge_stamp`, `recharge_stamp` | [B,2,6] int32 | 0 | W06-M03-wire (W07 reuses) | insertion stamps of the existing charge / recharge | zeroed with `charge_move` / `recharge_counter` | same | **not stated by the ruling** (OPEN) | Preserve the actual external recharge answer even though `LockedChoice.move = 0` is its transport representation |
+| P4 | `lock_fatigue` coordinate; saved leaf **`lock_fatigue_draws`** | one per side; [B,2] int32 | n/a (overwritten at suspension) | W06-M03-wire; **registered before W06** | independent fatigue confusion length (2 + draw), bound 4, salt **4358898** | n/a | n/a | n/a | Completed by the ruling (salt and leaf named). Same suspension rules as the residual block. G01 3.3 row added |
+| P5 | `mimic_restore` | [B,2,6,4] **int8** | -1 | W26-M13-wire | per slot: -1, or the PP the slot returns to Mimic with (0..16) | revert after `transform.revert`, then -1 | same | no | **int8 standardised**; writes explicitly cast; dtype tested. Replaces `mimic_slot` + `mimic_pp` (96 bytes per row) with 48: **net −48 bytes** |
+| P6 | `pp_ups` | [B,2,6,4] int8, values {0,3} | from the set at team build | W26-M13-wire (W09 earlier if it needs it) | immutable constructor PP Ups | never | never | n/a | **Immutable through Sketch, Transform and switch.** `berries.py:155-168` is not a valid substitute; W09 consumes the contract or keeps those histories refused |
+| P7a | `last_used_move`; `last_used_type` | [B,2,6] int32; [B,2,6] int8 | 0; 0 (= '???') | W26-M13-wire | Showdown `lastMoveUsed.id` and its type after ModifyMove | 0 | 0 | no | **Kept separate from W10's `lastMove` identity** (`last_move`, `state.py:52`) and from `last_attacked_move` |
+| P7b | `conversion_type`; saved leaf `conversion_type_draws` | [B,2]; [B,2] int32 | n/a | W26-M13-wire | Conversion / Conversion 2 type pick, bound 12252240, salt 4472135 | n/a | n/a | n/a | **Conversion removed from G01's `caller_pick` before W26**; its own named suspended copy |
+| P8 | `quick_claw_draw` | [B] int32 | **-1** | W21-I4-wire | saved `quick_claw` roll; -1 = no roll | n/a | n/a | n/a | Default changes 0 → -1 (G01 3.3 already names the leaf) |
+| P9 | `held_extra` coordinate; saved leaf **`held_extra_draws`** | [B,2,15]; [B,2,15] **int32** | 0 (INFERRED; not stated by the ruling. W21 states the construction default and reset sites, `WIRE-RULINGS.md` X28) | W21-I4-wire, or the first earlier batch that enables a held branch (W05, W08, W17; W03 refuses instead) | King's Rock hits 1-6, Focus Band hits 1-6, delayed, confusion, crash; salt 4242640 | n/a | n/a | n/a | **15 columns** (as `held_extra.py` implements); saved and restored through suspension; "not saved" rejected. 30 int32 per row; 70 combined per-turn M01/I4 coordinates |
 
 ### 5.1 Proposed per-mon and per-side leaves and counters
 
@@ -257,6 +272,10 @@ The module closure reviewer accepted these two (`WIRE-RULINGS.md` "Open design q
 | P7a | `last_used_type` | [B,2,6] int8 | 0 (= '???') | M13 (W26) | `lastMoveUsed.type` after ModifyMove | 0 | 0 | no | new name |
 | P8 | `quick_claw_draw` | [B] int32 | **-1** | I4 (W21) | saved `quick_claw` roll for the turn; -1 = no roll | n/a | n/a | n/a | already named in G01 3.3 as `quick_claw`'s saved leaf. Only the default changes (0 → -1) |
 | P10 | `substitute_deficit` | [B,2,6] int32, 0..99 | 0 | M11a (W03) | 100·ceil(R) − 100·R for the exact remaining Substitute HP R | 0 (wherever `substitute_hp` is cleared) | 0 | copied with `substitute_hp` | **SUPERSEDED: OWNER DECISION PENDING** (`WIRE-RULINGS.md` X23). The module reviewer found it inexact against binary64 at arbitrary levels and gave an exact rule (an integer ceiling plus a private exact binary64 remainder). The owner is choosing between that rule, a two-decimal representation with one registered named difference, and excepting Psywave. Nothing here is allocated. All three keep `substitute_hp` (`state.py:66`) as ceil(R), unchanged for integer histories |
+| P14 *(fifth pass)* | `prev_attacked_move` | [B,2,6] int32 | 0 | M12 (W25) | the move of the newest `attackedBy` entry whose source differs from `last_attacker`'s | 0, at the owner's switch-out (Baton Pass included), wherever `last_attacked_move` is cleared (`callers.clear_record`) | 0 | **not copied** | new name; pairs the 1.2 rows `last_attacked_move` / `last_attacker`. Also 0 at team build, and 0 for every mon at each **actual** turn start (`callers.turn_start_trim`), not at a request resume. Persistent state, no chance content, no saved stream. **PROPOSED** (M12 amend report; not yet re-reviewed) |
+| P14 *(fifth pass)* | `prev_attacker` | [B,2,6] int32 | -1 (otherwise an opposing party index) | M12 (W25) | that entry's source | -1, same resets as `prev_attacked_move` | -1 | **not copied** | new name. Same resets and status as the row above. Together the two rows add 2 × 12 int32 = 96 bytes per battle row (the report's arithmetic, INFERRED) |
+
+*(fifth pass)* Rows P1, P2, P3, P5, P6, P7a and P8 above (and P4, P7b, P9 in 5.2) are **ACCEPTED** and **moved to 5.0**. Where 5.0 records a correction, 5.0 governs: P5 int8 with net −48 bytes; P6 immutable; P7b out of `caller_pick`; P4's salt and leaf; P9 at 15 columns, saved.
 
 ### 5.2 Proposed chance coordinates and saved draw leaves (allocation belongs in G01 3.3)
 
@@ -264,9 +283,11 @@ The module closure reviewer accepted these two (`WIRE-RULINGS.md` "Open design q
 |---|---|---|---|---|---|---|---|
 | P4 | `lock_fatigue_draw` | one per side | 4 | **none proposed** | yes, "with the residual block" (leaf not named; INFERRED [B,2]) | +2 | overlaps in meaning `draws[s][7]` (confusion length 2 + d), which the proposal keeps for start draws only |
 | P7b | `conversion_type` / `conversion_type_draws` | [B,2] / [B,2] int32 | 12252240 | 4472135 | yes | +2 | G01's `caller_pick` row still lists Conversion and Conversion 2. They must be removed if P7b is approved |
-| P9 | `held_extra` | [B,2,15] int32 | cols 0-5: 100; 6-14: 10 | 4242640 (already reserved in G01) | no | +30 for the stream (G01 had it TBD); +4 over the 13-wide draft | fills G01's reserved row. The module reviewer's Design 2 ruling counts I4's **13-column** row (+26; 66 combined with `multihit`); the 15-column width stays PROPOSED |
+| P9 | `held_extra` | [B,2,15] int32 | cols 0-5: 100; 6-14: 10 | 4242640 (already reserved in G01) | *(final read: corrected from "no")* **yes**: whichever width is approved has a named saved `[B,2,N]` row restored on resume (`WIRE-RULINGS.md` X17, M01.R5, X22; `g01_multi_hit.md` 1.1b, 3.3). The proposal's "not saved" is rejected. At 15 wide the saved row adds **30 int32 per battle row** | +30 for the stream; +4 over the 13-wide draft | fills G01's reserved row. G01 distinguishes the ruled 13 columns from the 15 that `held_extra.py:175-181` implements (no longer TBD). The module reviewer's Design 2 ruling counts I4's **13-column** row (+26; 66 combined with `multihit`); at 15 wide the combined figure is **70**. The width stays PROPOSED |
 
 P12 (`multihit` cols 12-19 and `multihit_draws`) moved to 5.0 after the module closure review.
+
+*(fifth pass)* P4, P7b and P9 moved to 5.0 (ACCEPTED). P4 is completed with salt 4358898 and the saved leaf `lock_fatigue_draws [B,2]`. P9 is ruled at 15 columns, saved as `held_extra_draws [B,2,15] int32`.
 
 P11 (`disable_move`) moved to 5.0 after the module closure review.
 
@@ -279,6 +300,13 @@ How it was checked:
 - READ `g01_multi_hit.md` 3.1 and 3.3 (streams and salts).
 - Grep of `gpu_engine/state.py`, which found no field named `locked_stamp`, `lock_clock`, `charge_stamp`, `recharge_stamp`, `mimic_restore`, `pp_ups`, `last_used_move`, `last_used_type`, `conversion_type`, `quick_claw`, `disable_move`, `substitute_deficit`, `multihit_draws`, `lock_fatigue` or `held_extra`.
 - READ of the `state.py` field list at `:33-116`.
+
+*(fifth pass)* Re-check after the reviewer's rulings (READ: a grep of `gpu_engine/state.py` for `prev_attack`, `lock_fatigue`, `held_extra_draws`, `conversion_type`, `mimic_restore`, `pp_ups` and `last_used` found no match; a grep of `gpu_engine/` for `4358898` found only the M03 module docstring that records the ruling, `locked_moves.py:88`):
+- **Salts:** 4358898 is now **claimed by P4** (`lock_fatigue`). It was G01's only listed spare, so G01 lists no spare now. P7b's 4472135 is registered in G01 3.3 with P7b's acceptance. No two streams share a salt.
+- **Names:** `lock_fatigue_draws`, `held_extra_draws`, `prev_attacked_move` and `prev_attacker` collide with no existing field and no other proposal.
+- **Domain change:** `bide_source` (1.2) gains the value 6. No other leaf uses that encoding.
+- **Overlaps resolved by the rulings:** P1/P2 Baton (copied), P7b versus `caller_pick` (Conversion removed), P4 versus `draws[s][7]` (independent coordinate). **Still open:** P3's Baton treatment; P6 versus the Transform PP-Up inference in `engine_device_observation.py` (the ruling makes `pp_ups` the authority; the observation path is not re-checked here).
+- **Storage of the accepted items** (the proposals' and ruling's counts, not measured): per mon +18 int32 (P1, P2) and +2 int32 (P3); per battle row +1 (P8), +12 (P11), +40 (P12), +2 (P7b saved), +2 (P4 saved), +30 (P9 saved) int32, +48 (P6) and +60 (P7a) bytes, and **−48 bytes** (P5). PROPOSED P14 would add 96 bytes per row. P10 / X23 is pending.
 
 Findings:
 1. **Bits: no collision.** No proposal asks for a volatile bit. Bits 25-30 stay spare and bit 31 stays reserved. The third review confirmed M03 on bit 11, M13 touching only bits 1 and 8, and I4 on none.
@@ -296,6 +324,6 @@ Findings:
 5. **Baton disagreement:** P1/P2 propose that Baton Pass copies the lock leaves, which contradicts the "see G2" entries in 1.2 and the earlier G2 rule. P3's Baton behaviour is not stated. The X8 union in `WIRE-RULINGS.md` gets no M03 row until the reviewer rules.
 6. **Storage, if all were approved** (counts from the proposals' tables, not measured; P11 and P12 are now accepted, 5.0, and P10 is pending the owner's choice, whose storage differs):
    - per mon: +18 int32 (P1, P2) and +2 int32 (P3);
-   - per battle row: +1 (P8), +12 (P10), +12 (P11), +40 (P12 saved), +2 (P7b saved) and +2 (P4 saved, INFERRED) int32, and +48 (P6) and +60 (P7a) bytes;
-   - P5 is net 0 at int8.
+   - per battle row: +1 (P8), +12 (P10), +12 (P11), +40 (P12 saved), +2 (P7b saved), +2 (P4 saved, INFERRED) and *(final read)* +30 (P9's saved row at 15 wide) int32, and +48 (P6) and +60 (P7a) bytes;
+   - *(final read: corrected from "net 0")* P5 is **−48 bytes** per battle row at int8 (`[B,2,6,4]` int8 = 48 bytes, replacing `mimic_slot` + `mimic_pp`, two `[B,2,6]` int32 = 96 bytes, 1.2); if int32, 192 bytes, **+96**.
    - Chance coordinates per turn: +2 (P4), +2 (P7b), +30 (P9; +4 over its draft) and +16 (P12).

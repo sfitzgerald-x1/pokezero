@@ -93,7 +93,7 @@ The six contact members (Arm Thrust, Comet Punch, Double Slap, Fury Attack, Fury
 | Magnitude (M11c) | `data/moves.ts:10897-10940`; gen7 `:563-566` isNonstandard only (READ) | 1 | `random(100)`: <5 BP 10, <15 30, <35 50, <65 70, <85 90, <95 110, else 150 (`:10907-10930`). Hits Dig users ×2 (G3) |
 | Present (M11c) | `data/moves.ts:13924-13949` (READ) | 1 | `random(10)`: <2 heals the target 1/4 (`heal: [1,4]`, `infiltrates`); <6 BP 40; <9 BP 80; else BP 120 (`:13933-13945`) |
 | Tri Attack (M11c) | `data/moves.ts:19852-19871` (READ) | 1 | 20% secondary; `sample(['brn','par','frz'])` then `trySetStatus` (`:19861-19866`) |
-| Psywave (M11a) | `data/moves.ts:14297-14313`; Gen 5 accuracy 80, `data/mods/gen5/moves.ts:651-654` (READ) | 1 | damage = `random(50,151) × level / 100` (`:14301-14303`); rounding: open question 3 |
+| Psywave (M11a) | `data/moves.ts:14297-14313`; Gen 5 accuracy 80, `data/mods/gen5/moves.ts:651-654` (READ) | 1 | damage = `random(50,151) × level / 100` (`:14301-14303`); rounding: open question 3. *(fifth pass)* **Deferred** to a later Psywave batch (`WIRE-RULINGS.md` "W03 (five moves; Psywave deferred)"). W03 neither admits nor dispatches it, and X23 (owner decision) binds that later batch |
 | Beat Up (M11d) | `data/mods/gen3/moves.ts:31-56` (READ) | one per party member that is not fainted and has no status (`:37-38`) | type `???`, Special. Each hit uses that ally's base Atk as SpA and the target's base Def as SpD (`:42-54`) |
 
 Already implemented and kept as is: Double Kick (R3 adds `hits 2`), Bonemerang (`damage_moves.py:43`, GEN3-PLAN section 1 row 54). They use the existing second-hit columns (section 3.1).
@@ -156,22 +156,24 @@ W05 owns that change. The existing Bonemerang row (`hits 2`) keeps its meaning.
 | Field (appended to `ChanceInputs`) | Shape | Bounds | Salt | Consumers | Saved leaf |
 |---|---|---|---|---|---|
 | `multihit` | [B,2,20] | col0: 8; cols1-8: 16; cols9-11: 100; cols12-15: 60; cols16-19: 4 | **2645751** | col0: index into `[2,2,2,3,3,3,4,5]` (M01); cols1-8: crit and damage for hits 3, 4, 5, 6, as (crit, dmg) pairs (M01; Beat Up up to 6); col9 and col10: Triple Kick accuracy for hits 2 and 3; col11: Twineedle hit-2 secondary; cols12-15: the contact-ability roll of hits 2, 3, 4, 5 (the `phazing[s]` law: <20 for Static / Poison Point / Flame Body / Cute Charm; <6 for Effect Spore, status `[slp,par,psn][roll//2]`); cols16-19: the Effect Spore sleep length of hits 2, 3, 4, 5 (2 + roll, the `effect[s][2]` law) | **yes**: `multihit_draws` [B,2,20] (a queued actor's move can run in a resumed step) |
-| `random_power` | [B,2] | 30300 = lcm(100,10,101,3) | **2828427** | Magnitude `v%100`; Present `v%10`; Psywave `v%101` (+50); Tri Attack status `v%3` (index into brn, par, frz). One actor executes at most one of these per action (INFERRED) | no |
-| `caller_pick` | [B,2] | 232792560 = lcm(1..20) | **3162277** | Assist (≤ 20 teammate slots, READ `data/mods/gen4/moves.ts:47-69`); Conversion (≤ 4); Conversion 2 (≤ 17 types); Starf is **not** here | no |
-| `metronome` | [B,2] | `N_METRONOME`, a module constant | **3316624** | Metronome pick (READ `data/mods/gen4/moves.ts:859-878`). M12 computes N from the Gen 3 move list and **refuses at table build** if the vocabulary disagrees | no |
-| `quick_claw` | [B] | 5 | **3464101** | Gen 3 `quickClawRoll = randomChance(1,5)`, one per turn for the whole battle (G13) | **yes**: `quick_claw_draw` [B] |
+| `random_power` | [B,2] | 30300 = lcm(100,10,101,3) | **2828427** | Magnitude `v%100`; Present `v%10`; Psywave `v%101` (+50); Tri Attack status `v%3` (index into brn, par, frz). One actor executes at most one of these per action (INFERRED) | *(final read: corrected from "no")* **yes, required** (`WIRE-RULINGS.md` X10: a queued actor's Psywave, Magnitude or Present can run in a resumed step and must read the same value). A named saved `[B,2]` copy; its name and registered allocation are **not yet settled** and are a W03 gate (`WIRE-RULINGS.md` "DECISION GATES BY WIRE BATCH"). *(fifth pass)* Under the reviewer's W03 split, W03 wires five moves that draw nothing from this stream. **The stream and its one saved copy are registered by whichever lands first: the later Psywave batch or W15-M11c** (`WIRE-RULINGS.md` X10). One stream, one saved copy, no duplicate sampler |
+| `caller_pick` | [B,2] | 232792560 = lcm(1..20) | **3162277** | Assist (≤ 20 teammate slots, READ `data/mods/gen4/moves.ts:47-69`); ~~Conversion (≤ 4); Conversion 2 (≤ 17 types)~~ *(fifth pass: Conversion and Conversion 2 are **removed**: P7b is ACCEPTED, and they draw from `conversion_type` below; remove them before W26)*; Starf is **not** here | no. *(fifth pass)* **OPEN for W25**: the M12 verdict (W25 rule 7) requires caller draws to survive a queued-actor suspension. W25 amends this "no" with a named saved copy, or demonstrates equivalent replay |
+| `metronome` | [B,2] | `N_METRONOME`, a module constant | **3316624** | Metronome pick (READ `data/mods/gen4/moves.ts:859-878`). M12 computes N from the Gen 3 move list and **refuses at table build** if the vocabulary disagrees. *(fifth pass)* The M12 verdict: N = 336 in the simulator's order (ascending move number, one canonical Hidden Power); W25 pins the full ordered ids, not only the count | no. *(fifth pass)* **OPEN for W25**, as for `caller_pick` |
+| *(fifth pass)* `conversion_type` | [B,2] | 12252240 = lcm(1..17) | **4472135** | Conversion (≤ 4 types) and Conversion 2 (≤ 17 types), independent of the caller's pick (P7b ACCEPTED; `WIRE-RULINGS.md` X17, M13.R8) | **yes**: `conversion_type_draws` [B,2] int32 (W26) |
+| `quick_claw` | [B] | 5 | **3464101** | Gen 3 `quickClawRoll = randomChance(1,5)`, one per turn for the whole battle (G13) | **yes**: `quick_claw_draw` [B]. *(fifth pass)* P8 ACCEPTED: default **−1** = no roll (battle construction; kept on resumed and replacement-only steps) |
 | `crit_third` | [B,2,6] | 3 | **3605551** | crit at ratio 4 only (1/3), per hit (G14) | no |
 | `delayed_accuracy` | [B,2] | 100 | **3741657** | Future Sight / Doom Desire accuracy at the end-of-turn hit, per target side (G5) | **yes**: `delayed_accuracy_draws` [B,2] |
 | `residual_ties` | [B,8] | 2 | **3872983** | tie bits for the new order-10 residual pairs (Ingrain 10/1, Nightmare 10/7, Curse 10/8, Uproar 10/11, Taunt 10/15, Disable, and spare) | **yes**: `residual_tie_draws` [B,8] |
 | `item_pick` | [B,2] | 60 = lcm(1..5) | **4123105** | Starf stat pick among up to 5 (READ `data/items.ts:6029-6043`) (I3) | **yes**: `item_pick_draws` [B,2] (residual eat) |
-| `held_extra` | [B,2,13] per the Design 2 ruling (see the per-hit table below; `gpu_engine/held_extra.py:180` now has 15) | King's Rock 100; Focus Band 10 | **4242640** | King's Rock 10% per hit, cols 0-5 (READ `data/mods/gen3/items.ts:138-151`); Focus Band 1/10 per hit, cols 6-11 (READ `data/items.ts:2273`); col 12 delayed Focus Band, indexed by the landing side | yes: restored through a suspended turn |
-| - | - | - | 4358898 | spare | - |
+| `held_extra` | [B,2,13] per the Design 2 ruling (see the per-hit table below; `gpu_engine/held_extra.py:180` now has 15) | King's Rock 100; Focus Band 10 | **4242640** | King's Rock 10% per hit, cols 0-5 (READ `data/mods/gen3/items.ts:138-151`); Focus Band 1/10 per hit, cols 6-11 (READ `data/items.ts:2273`); col 12 delayed Focus Band, indexed by the landing side | yes: restored through a suspended turn. *(final read)* Whichever width is approved (13 or 15) has a named saved `[B,2,N]` row; the proposal's "not saved" (P9) is rejected. At 15 wide the saved row adds 30 int32 per battle row. *(fifth pass)* **Ruled: P9 ACCEPTED at 15 columns.** Saved leaf **`held_extra_draws` [B,2,15] int32**, restored through suspension; cols 13 and 14 are confusion and crash Focus Band (`WIRE-RULINGS.md` I4.R5) |
+| *(fifth pass)* `lock_fatigue` | [B,2] | 4 | **4358898** (formerly the spare) | lockedmove fatigue confusion length, 2 + draw, independent of `draws[s][7]` (P4 ACCEPTED; `WIRE-RULINGS.md` M03.R8). **Registered before W06** | **yes**: `lock_fatigue_draws` [B,2] int32, with the residual block's suspension rules |
+| - | - | - | - | *(fifth pass)* **no spare salt is listed now**: 4358898 went to `lock_fatigue`. A new stream registers a fresh salt here first | - |
 
 Draws that reuse existing columns, so no new stream (INFERRED: in each case the actor's move has no other consumer of that column):
 - Disable duration `random(2,6)`: 2 + `draws[s][7]` (READ `data/mods/gen3/moves.ts:207-209`).
 - Uproar duration `random(2,6)`: 2 + `draws[s][7]` (READ `data/mods/gen3/moves.ts:647-649`).
 - Spite amount `random(2,6)`: 2 + `draws[s][7]` (READ `data/mods/gen3/moves.ts:583`).
-- lockedmove `trueDuration random(2,4)`: `draws[s][7] & 1` (READ `data/conditions.ts:265`).
+- lockedmove `trueDuration random(2,4)`: `draws[s][7] & 1` (READ `data/conditions.ts:265`). *(fifth pass)* The lockedmove **fatigue** confusion length no longer reuses `draws[s][7]`: it has its own `lock_fatigue` stream (above). The start draws stay on `draws[s][7]`.
 - Future Sight / Doom Desire damage roll at use: `draws[s][5]`, with crit forced off (`willCrit: false`, READ `data/mods/gen4/moves.ts:565`, `data/mods/gen3/moves.ts:227`).
 - Hits 1 and 2 of every multi-hit move use the existing columns: hit 1 uses `draws[s][4]`/`[s][5]`, hit 2 uses `effect[s][0]`/`[s][1]`, exactly as Bonemerang does today (READ `transition.py:1428-1448`). Single-hit and Bonemerang trajectories stay unchanged.
 - Twineedle hit 1's secondary uses `secondary[s]`.
@@ -197,7 +199,7 @@ Totals as the ruling gives them:
 - **The `multihit` stream is 20 columns wide**: 20 per side, so it adds **40 coordinates per turn** to the currently wired baseline. The per-hit contact allocation is 8 per side, 16 per turn, of that.
 - **The `held_extra` row is 13 columns**: 13 per side, which adds **26** per turn.
 - **The combined per-turn addition is 66**, before any later independent I4 amendments.
-- Note: `gpu_engine/held_extra.py:180` now sets `HELD_EXTRA_WIDTH = 15`. Cols 13 and 14 are confusion and crash Focus Band (`:178-179`), from a later I4 amendment. At that width the held row adds 30 per turn and the combined figure is 70 (arithmetic on those lines).
+- Note: `gpu_engine/held_extra.py:180` now sets `HELD_EXTRA_WIDTH = 15`. Cols 13 and 14 are confusion and crash Focus Band (`:178-179`), from a later I4 amendment. At that width the held row adds 30 per turn and the combined figure is 70 (arithmetic on those lines). *(fifth pass)* **The reviewer accepted the 15-column width** (P9). So the held row adds **30** per turn, and the combined M01/I4 figure is **70**. The M01 closure says P12 stands; register the combined row at I4's 15 columns.
 
 Per-hit order and stop rules: section 1.1a.
 
@@ -220,7 +222,7 @@ Per-hit order and stop rules: section 1.1a.
    - `fidelity.py` mirror and `v2e_regress.py` salts.
    - The three module lists.
    - Ported fragment.
-4. **W15-M11c** wire: the `random_power` stream and the Present heal branch.
+4. **W15-M11c** wire: the `random_power` stream and the Present heal branch. *(fifth pass)* W15 registers the stream and its saved copy unless the later Psywave batch has already done so (X10).
 5. The other streams in 3.3 are added by their owning wire batches (G5, G10, G13, G14, I3, I4).
 
 ---
