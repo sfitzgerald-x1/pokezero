@@ -668,9 +668,13 @@ class SavedCopyBindingTests(unittest.TestCase):
         self.assertEqual(c._saved_random_power({'pending_residual': True, 'random_power_draws': [0, 30299]}), (0, 30299))
         with self.assertRaisesRegex(ValueError, 'MISSING_SAVED_RANDOM_POWER_BLOCK'):
             c._saved_random_power({'pending_residual': True})
-        for bad in ([0, 30300], [-1, 0], [0, 0, 0], [0.0, 1]):
+        for bad in ([0, 30300], [-1, 0], [0, 0, 0]):
             with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, 'INVALID_SAVED_RANDOM_POWER_BLOCK'):
                 c._saved_random_power({'pending_residual': True, 'random_power_draws': bad})
+        # A float leaf is refused earlier, by the shape check _saved_random_power calls before its own type/range check:
+        # gpu_engine/future_state.py:312 (_shape, a non-tuple leaf that is not int/bool) raises this ValueError.
+        with self.assertRaisesRegex(ValueError, '^JAX state fields must be integral/boolean arrays$'):
+            c._saved_random_power({'pending_residual': True, 'random_power_draws': [0.0, 1]})
 
     def test_the_copy_joins_the_suspended_key(self):
         from types import SimpleNamespace

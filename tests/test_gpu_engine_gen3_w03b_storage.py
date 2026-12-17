@@ -59,9 +59,23 @@ class SchemaDeclarationTests(unittest.TestCase):
         self.assertEqual(g.STATE_SCHEMAS[:3], (CURRENT, PRE_W03B, PRE_W04))
 
     def test_no_older_schema_carries_the_copy(self):
-        for schema in g.STATE_SCHEMAS[1:]:
-            self.assertNotIn('random_power_draws', schema)
-            self.assertNotIn(schema | frozenset(W03B), g.STATE_SCHEMAS)
+        older = g.STATE_SCHEMAS[1:]
+        # Every schema older than the current one lacks the copy.
+        for schema in older:
+            with self.subTest(fields=len(schema)):
+                self.assertNotIn('random_power_draws', schema)
+        # The copy added to the complete W04 layout is, by construction, the current layout: the one registered schema
+        # allowed to carry it. (It is STATE_SCHEMAS[0], so it is excluded from the check below, not exempted from it.)
+        self.assertEqual(older[0], PRE_W03B)
+        self.assertEqual(PRE_W03B | frozenset(W03B), CURRENT)
+        self.assertEqual(g.STATE_SCHEMAS[0], CURRENT)
+        # Every schema older than the complete W04 layout, given the copy, is not a registered schema, so the readers'
+        # schema gate (finite_gameplay_comparison._state_values: `fields not in STATE_SCHEMAS`) refuses it, not decodes.
+        before_w04 = older[1:]
+        self.assertTrue(before_w04)
+        for schema in before_w04:
+            with self.subTest(fields=len(schema)):
+                self.assertNotIn(schema | frozenset(W03B), g.STATE_SCHEMAS)
 
 
 class DecodeStateTests(unittest.TestCase):
