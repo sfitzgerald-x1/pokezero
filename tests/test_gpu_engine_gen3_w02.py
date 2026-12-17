@@ -203,7 +203,8 @@ class StepHarness:
         from gpu_engine.state import BattleState, empty_state
         cls.t, cls.State, cls.empty = transition, BattleState, staticmethod(empty_state)
         cls.table = transition.tables_from_metadata(transition_metadata())
-        cls.step = jax.jit(transition.step_with_chance)
+        # staticmethod: a jitted function stored on the class binds like a method, so self.step(...) would pass self.
+        cls.step = staticmethod(jax.jit(transition.step_with_chance))
 
     def build(self, lanes):
         import jax.numpy as j

@@ -91,7 +91,13 @@ class TableTests(unittest.TestCase):
         meta = metadata()
         i = items.from_metadata(meta)
         self.assertEqual(np.asarray(i.type_boost).tolist(), [0, 0, 0, 0, 0, NORMAL, PSYCHIC, 0])
-        self.assertEqual(items.ItemTable._fields[-2:], ('white_herb', 'type_boost'))
+        self.assertEqual(np.asarray(i.white_herb).tolist(), [False] * len(ITEMS))
+        # Appended only: White Herb and the type items keep their positions (13, 14) and order; Gen 3 batch R4 appended
+        # four fields after them (gpu_engine/items.py ItemTable), ending with deep_sea_scale and sea_species.
+        self.assertEqual(items.ItemTable._fields[13:15], ('white_herb', 'type_boost'))
+        self.assertEqual(items.ItemTable._fields[13:], ('white_herb', 'type_boost', 'boost_q12', 'deep_sea_tooth',
+                                                        'deep_sea_scale', 'sea_species'))
+        self.assertEqual(items.ItemTable._fields[-2:], ('deep_sea_scale', 'sea_species'))
         c = combat.from_metadata(meta)
         self.assertEqual(np.flatnonzero(np.asarray(c.marvel_scale)).tolist(), [MARVELSCALE])
         self.assertEqual(np.flatnonzero(np.asarray(c.plus)).tolist(), [PLUS])
