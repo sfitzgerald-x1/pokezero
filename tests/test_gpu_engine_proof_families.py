@@ -31,7 +31,9 @@ What is enforced:
   Curse, Stick and D08 Lock-On re-proofs are recorded on their owning families;
 - status agrees with what gpu_engine.ported admits now (W04 admitted Reflect, Light Screen, Mist and Safeguard, so S24,
   SG-mist and SG-safeguard are TODAY); waiting families name a W04..W27 batch or a declared lettered sub-batch (W +
-  two digits + one lowercase letter, e.g. W03b, W04b); Psywave waits on the owner's decision;
+  two digits + one lowercase letter, e.g. W03b, W04b); Psywave is TODAY by its W03b admission (X23 decided), so no live
+  family is WAIT_OWNER_DECISION: that status stays a schema capability, tested on a synthetic owner-decision fixture,
+  and only an owner-decision family may carry spec.decision / spec.candidate_wire_batch;
 - #noeffect is one key standing for the 54 no-effect names, with Mail separate;
 - code review B.2 (order model): spec.order_models gives every family but the owner-decision one an order subject
   (action, holder, entry_handler, residual_event) with its event-order witness (action_lines, entry_lines,
@@ -45,9 +47,10 @@ What is enforced:
   or await_wire at the family's own wire batch for abilities and items) and lists formula boundary cases with
   simulator citations; the families whose boundaries were read carry them on every member, S17 with the review's
   minimum-power, floor and changed-HP cases;
-- the FULL loaded document (no projection: top-level and per-family 'spec' and the WAIT_OWNER_DECISION family
-  included) is accepted by the verifier's own parse_family_table, which assigns exactly the table's family members
-  plus the two doubles-only exception members, and reads each family's branches as the table lists them.
+- the FULL loaded document (no projection: top-level and per-family 'spec' included, and a WAIT_OWNER_DECISION family
+  when the synthetic fixture adds one) is accepted by the verifier's own parse_family_table, which assigns exactly
+  the table's family members plus the two doubles-only exception members, and reads each family's branches as the
+  table lists them.
 
 Run: python -B -m unittest tests.test_gpu_engine_proof_families
 """
@@ -130,6 +133,14 @@ CITATION_FIELDS = ('equivalence', 'engine', 'sim')
 CITATION_RE = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_./\-]*\.[A-Za-z0-9]+:[0-9]+')
 # W04 (gpu_engine/ported/m05.json) admits Reflect, Light Screen, Mist and Safeguard: their families are TODAY.
 W04_ADMITTED_FAMILIES = ('S24', 'SG-mist', 'SG-safeguard')
+# The spec keys only a WAIT_OWNER_DECISION family may carry (mechanic_proof_verify._FAMILY_SPEC_OWNER_DECISION).
+OWNER_DECISION_SPEC_KEYS = frozenset(('decision', 'candidate_wire_batch'))
+# X23 is decided and W03b admits Psywave (gpu_engine/ported/m11a_psywave.json:3, :5): SG-psywave is TODAY, and no live
+# family is WAIT_OWNER_DECISION. The status stays a schema capability, exercised on a synthetic fixture that turns this
+# waiting, non-protectable single-move family (WAIT at W26) into an owner-decision family.
+SYNTHETIC_OWNER_DECISION = 'SG-psychup'
+PSYWAVE_DIFFERENCE = 'G3-PSYWAVE-INTEGER-SUBSTITUTE'
+PROTECTABLE_MODELLED_COUNT = 100             # 99 before the Psywave decision, plus SG-psywave
 
 # Code review B.2: the order model, the reviewed infeasibility rules, and the per-member numerical classification.
 ORDER_SPEC_KEYS = frozenset(('order_subjects', 'order_witnesses', 'order_infeasibility_rules', 'numerical_classes',
@@ -463,6 +474,10 @@ def check_wire_batches(doc):
             candidate = fam['spec'].get('candidate_wire_batch')
             if candidate is not None and candidate not in allowed:
                 problems.append(f'{fid}: candidate wire batch {candidate!r} is not a W04..W27 batch')
+        if status != 'WAIT_OWNER_DECISION':
+            stale = sorted(OWNER_DECISION_SPEC_KEYS & set(fam.get('spec', {})))
+            if stale:
+                problems.append(f'{fid}: {status} family carries owner-decision metadata {stale}')
     return problems
 
 
@@ -865,6 +880,18 @@ def add_member(doc, fid, kind, key, basis='UNRESOLVED'):
     fam(doc, fid)['spec']['members'][key] = {'basis': basis, 'lane': LANE}
 
 
+def with_synthetic_owner_decision(doc, fid=SYNTHETIC_OWNER_DECISION):
+    """A copy of ``doc`` in which the waiting family ``fid`` is a WAIT_OWNER_DECISION family: no fixed wire batch, a
+    named decision and a candidate batch, and (as the order model and member checks require of such a family) no
+    order model and no member checks. A test fixture only: no live family has this status."""
+    doc = copy.deepcopy(doc)
+    fam(doc, fid).update(status='WAIT_OWNER_DECISION', wire_batch=None)
+    fam(doc, fid)['spec'].update(decision='synthetic owner decision (test fixture)', candidate_wire_batch='W26')
+    del doc['spec']['order_models'][fid]
+    del doc['spec']['member_checks'][fid]
+    return doc
+
+
 # ---- Tests --------------------------------------------------------------------------------------------------------
 
 
@@ -1160,15 +1187,25 @@ class FamilyTableTests(unittest.TestCase):
         doc = self.mutated()
         fam(doc, 'D05')['wire_batch'] = 'W04'
         self.assertFlags(check_wire_batches(doc), 'D05: TODAY family names wire batch')
-        doc = self.mutated()
-        fam(doc, 'SG-psywave')['spec']['decision'] = ''
-        self.assertFlags(check_wire_batches(doc), 'SG-psywave: owner-decision family does not name its decision')
-        doc = self.mutated()
-        fam(doc, 'SG-psywave')['wire_batch'] = 'W15'
-        self.assertFlags(check_wire_batches(doc), 'SG-psywave: owner-decision family names a fixed wire batch')
-        doc = self.mutated()
-        fam(doc, 'SG-psywave')['spec']['candidate_wire_batch'] = 'W03'
-        self.assertFlags(check_wire_batches(doc), "SG-psywave: candidate wire batch 'W03'")
+        # The owner-decision capability, on the synthetic fixture (no live family is owner-decision).
+        fid = SYNTHETIC_OWNER_DECISION
+        self.assertClean(check_wire_batches(with_synthetic_owner_decision(self.doc)))   # positive control
+        doc = with_synthetic_owner_decision(self.doc)
+        fam(doc, fid)['spec']['decision'] = ''
+        self.assertFlags(check_wire_batches(doc), f'{fid}: owner-decision family does not name its decision')
+        doc = with_synthetic_owner_decision(self.doc)
+        fam(doc, fid)['wire_batch'] = 'W15'
+        self.assertFlags(check_wire_batches(doc), f'{fid}: owner-decision family names a fixed wire batch')
+        doc = with_synthetic_owner_decision(self.doc)
+        fam(doc, fid)['spec']['candidate_wire_batch'] = 'W03'
+        self.assertFlags(check_wire_batches(doc), f"{fid}: candidate wire batch 'W03'")
+        # Obsolete decision metadata restored to the TODAY Psywave entry is refused.
+        for key, value in (('decision', 'X23: OWNER DECISION PENDING'), ('candidate_wire_batch', 'W15')):
+            doc = self.mutated()
+            fam(doc, 'SG-psywave')['spec'][key] = value
+            self.assertFlags(check_wire_batches(doc),
+                             f"SG-psywave: TODAY family carries owner-decision metadata ['{key}']")
+            self.assertFlags(check_core_parses(doc), 'the verifier refuses the core table')
         doc = self.mutated()
         del doc['spec']['wire_batches']['W27']
         self.assertFlags(check_wire_batches(doc), 'spec.wire_batches does not name exactly W04..W27')
@@ -1203,13 +1240,44 @@ class FamilyTableTests(unittest.TestCase):
             fam(doc, 'SG-curse')['spec']['conditional_reproofs'][0]['wire_batch'] = bad
             self.assertFlags(check_reproofs(doc), f"SG-curse: re-proof names wire batch {bad!r}")
 
-    def test_psywave_waits_on_the_owner_decision(self):
+    def test_psywave_is_today_by_its_admission(self):
+        """X23 is decided and W03b admits Psywave: SG-psywave is TODAY (admitted, not proven), carries no owner-decision
+        metadata and names X23's difference; no live family is WAIT_OWNER_DECISION."""
         psywave = fam(self.doc, 'SG-psywave')
-        self.assertEqual(psywave['status'], 'WAIT_OWNER_DECISION')
-        self.assertIn('Substitute-storage', psywave['spec']['decision'])
-        self.assertIsNone(psywave['wire_batch'])
-        self.assertEqual([fid for fid, f in self.doc['families'].items() if f['status'] == 'WAIT_OWNER_DECISION'],
-                         ['SG-psywave'])
+        self.assertEqual((psywave['status'], psywave['wire_batch']), ('TODAY', None))
+        self.assertFalse(OWNER_DECISION_SPEC_KEYS & set(psywave['spec']))
+        self.assertIn(PSYWAVE_DIFFERENCE, psywave['notes'])
+        self.assertIn('W03b', psywave['notes'])
+        self.assertIn('psywave', self.admitted['move'])
+        self.assertEqual([fid for fid, f in self.doc['families'].items() if f['status'] == 'WAIT_OWNER_DECISION'], [])
+        # The synthetic fixture is the only owner-decision family, and every check accepts it.
+        doc = with_synthetic_owner_decision(self.doc)
+        self.assertEqual([fid for fid, f in doc['families'].items() if f['status'] == 'WAIT_OWNER_DECISION'],
+                         [SYNTHETIC_OWNER_DECISION])
+        for check in (check_shape, check_wire_batches, check_order_models, check_member_checks, check_core_parses):
+            self.assertClean(check(doc))
+        self.assertClean(check_status_vs_ported(doc, self.admitted))
+        # Negative: the obsolete owner-decision entry restored as a whole is refused, Psywave being admitted.
+        doc = self.mutated()
+        fam(doc, 'SG-psywave').update(status='WAIT_OWNER_DECISION', wire_batch=None)
+        fam(doc, 'SG-psywave')['spec'].update(decision='X23: OWNER DECISION PENDING', candidate_wire_batch='W15')
+        self.assertFlags(check_status_vs_ported(doc, self.admitted),
+                         "SG-psywave: waiting family has admitted members ['psywave']")
+        self.assertFlags(check_order_models(doc), "extra ['SG-psywave']")
+        self.assertFlags(check_member_checks(doc), "extra ['SG-psywave']")
+
+    def test_live_table_counts(self):
+        """The live table after the Psywave decision (the ruling's table of expected counts)."""
+        families = self.doc['families']
+        models = self.doc['spec']['order_models']
+        checks = self.doc['spec']['member_checks']
+        self.assertEqual(len(families), FAMILY_COUNT)
+        self.assertEqual(sum(len(per) for per in checks.values()), MEMBER_KEY_COUNT)
+        self.assertEqual(len([fid for fid, f in families.items() if 'P' in f['branches'] and fid in models]),
+                         PROTECTABLE_MODELLED_COUNT)
+        self.assertEqual(sum(f['status'] == 'WAIT_OWNER_DECISION' for f in families.values()), 0)
+        self.assertEqual(sum(len(exc['members']) for exc in self.doc['spec']['exceptions']), len(DOUBLES_ONLY))
+        self.assertEqual(len(DOUBLES_ONLY), 2)
 
     def test_status_matches_ported(self):
         self.assertClean(check_status_vs_ported(self.doc, self.admitted))
@@ -1359,14 +1427,25 @@ class FamilyTableTests(unittest.TestCase):
         expected = expected_assignments(self.doc)
         self.assertEqual(dict(table.assignments), expected)
         self.assertEqual(table.assignments[('move', 'psywave')], 'SG-psywave')
-        self.assertEqual(table.families['SG-psywave'].status, 'WAIT_OWNER_DECISION')
+        self.assertEqual(table.families['SG-psywave'].status, 'TODAY')
         exception_id = self.doc['spec']['exceptions'][0]['id']
         self.assertEqual({k for (kind, k), owner in table.assignments.items() if owner == exception_id}, DOUBLES_ONLY)
         self.assertEqual(set(table.exceptions), {exception_id})
-        # control: the members-only map (what the old projection test expected) is NOT the verifier's map
+        # control: the members-only map (what the old projection test expected) is NOT the verifier's map: it still
+        # omits the exception members
         members_only = {(kind, key): fid for fid, f in self.doc['families'].items() for kind, key in refs(f)
                         if f['status'] != 'WAIT_OWNER_DECISION'}
         self.assertNotEqual(dict(table.assignments), members_only)
+        self.assertEqual({k for (kind, k) in set(table.assignments) - set(members_only)}, DOUBLES_ONLY)
+        # The owner-decision family, on the synthetic fixture: assigned in the full document, absent from members-only.
+        doc = with_synthetic_owner_decision(self.doc)
+        table = mpv.parse_family_table(doc)
+        self.assertEqual(dict(table.assignments), expected_assignments(doc))
+        self.assertEqual(table.assignments[('move', 'psychup')], SYNTHETIC_OWNER_DECISION)
+        self.assertEqual(table.families[SYNTHETIC_OWNER_DECISION].status, 'WAIT_OWNER_DECISION')
+        members_only = {(kind, key): fid for fid, f in doc['families'].items() for kind, key in refs(f)
+                        if f['status'] != 'WAIT_OWNER_DECISION'}
+        self.assertEqual({k for (kind, k) in set(table.assignments) - set(members_only)}, DOUBLES_ONLY | {'psychup'})
 
     def test_a_projection_is_refused_by_the_verifier(self):
         """Negative control for D1: the old projection (no spec, no owner-decision family) no longer loads."""
@@ -1388,8 +1467,15 @@ class FamilyTableTests(unittest.TestCase):
         doc = self.mutated()
         add_member(doc, 'D05', 'move', 'followme')         # an exception member placed in a family too
         self.assertFlags(check_core_parses(doc), "move 'followme' is already assigned")
+        for key in sorted(OWNER_DECISION_SPEC_KEYS):        # the owner-decision family is checked, not skipped
+            doc = with_synthetic_owner_decision(self.doc)
+            del fam(doc, SYNTHETIC_OWNER_DECISION)['spec'][key]
+            self.assertFlags(check_core_parses(doc), 'the verifier refuses the core table')
         doc = self.mutated()
-        del fam(doc, 'SG-psywave')['spec']['decision']    # the owner-decision family is checked, not skipped
+        fam(doc, 'SG-psywave')['spec']['decision'] = 'X23: OWNER DECISION PENDING'   # obsolete on a TODAY family
+        self.assertFlags(check_core_parses(doc), 'the verifier refuses the core table')
+        doc = self.mutated()
+        fam(doc, 'SG-psywave')['spec']['order_unreachable'] = []    # the model's (P, first) cell is no longer mirrored
         self.assertFlags(check_core_parses(doc), 'the verifier refuses the core table')
         doc = self.mutated()
         del doc['spec']
@@ -1413,7 +1499,7 @@ class FamilyTableTests(unittest.TestCase):
         cells = {fid: {(e['branch'], e['order'], e['rule']) for e in m.get('infeasible', [])}
                  for fid, m in models.items()}
         protectable = [fid for fid, f in self.doc['families'].items() if 'P' in f['branches'] and fid in models]
-        self.assertEqual(len(protectable), 99)
+        self.assertEqual(len(protectable), PROTECTABLE_MODELLED_COUNT)
         for fid in protectable:
             self.assertIn(('P', 'first', PROTECT_RULE), cells[fid], fid)
         for fid, expected in REVIEWED_CELLS.items():
@@ -1430,10 +1516,24 @@ class FamilyTableTests(unittest.TestCase):
             self.assertEqual(models[fid]['subject'], 'entry_handler', fid)
             self.assertNotIn('order_unreachable', fam(self.doc, fid)['spec'], fid)
         self.assertNotIn('order_unreachable', fam(self.doc, 'A-naturalcure')['spec'])
-        # The owner-decision family is left as it was: no order model, no member checks.
-        self.assertNotIn('SG-psywave', models)
-        self.assertNotIn('SG-psywave', self.doc['spec']['member_checks'])
-        self.assertNotIn('order_unreachable', fam(self.doc, 'SG-psywave')['spec'])
+        # SG-psywave (TODAY by W03b): a protectable single move modelled like SG-present, its (P, first) cell mirrored
+        # exactly in order_unreachable, and a move_row member check.
+        protect_reason = self.doc['spec']['order_infeasibility_rules'][PROTECT_RULE]['reason']
+        self.assertIn('SG-psywave', protectable)
+        protect_cell = {'branch': 'P', 'order': 'first', 'rule': PROTECT_RULE}
+        self.assertEqual(models['SG-psywave'],
+                         {'subject': 'action', 'witness': 'action_lines', 'infeasible': [protect_cell]})
+        self.assertEqual(models['SG-psywave'], models['SG-present'])   # the neighbouring protectable single move
+        self.assertEqual(fam(self.doc, 'SG-psywave')['spec']['order_unreachable'],
+                         [{'branch': 'P', 'order': 'first', 'reason': protect_reason}])
+        self.assertEqual(self.doc['spec']['member_checks']['SG-psywave'],
+                         {'psywave': {'numerical': {'class': 'move_row'}}})
+        self.assertEqual(fam(self.doc, 'SG-psywave')['branches'], ['S', 'M', 'P', 'U', 'I', 'O', 'H'])
+        # The owner-decision capability (synthetic fixture): no order model, no member checks.
+        doc = with_synthetic_owner_decision(self.doc)
+        self.assertNotIn(SYNTHETIC_OWNER_DECISION, doc['spec']['order_models'])
+        self.assertNotIn(SYNTHETIC_OWNER_DECISION, doc['spec']['member_checks'])
+        self.assertNotIn('order_unreachable', fam(doc, SYNTHETIC_OWNER_DECISION)['spec'])
 
     def test_order_models_negative(self):
         doc = self.mutated()
@@ -1486,9 +1586,22 @@ class FamilyTableTests(unittest.TestCase):
         doc = self.mutated()
         del doc['spec']['order_models']['D05']
         self.assertFlags(check_order_models(doc), "order_models families differ: missing ['D05']")
+        doc = with_synthetic_owner_decision(self.doc)                  # the owner-decision family has no model
+        doc['spec']['order_models'][SYNTHETIC_OWNER_DECISION] = {'subject': 'action', 'witness': 'action_lines'}
+        self.assertFlags(check_order_models(doc), f"extra ['{SYNTHETIC_OWNER_DECISION}']")
+        # Psywave's model and its mirrored (P, first) cell cannot be dropped.
         doc = self.mutated()
-        doc['spec']['order_models']['SG-psywave'] = {'subject': 'action', 'witness': 'action_lines'}
-        self.assertFlags(check_order_models(doc), "extra ['SG-psywave']")
+        del doc['spec']['order_models']['SG-psywave']
+        self.assertFlags(check_order_models(doc), "order_models families differ: missing ['SG-psywave']")
+        doc = self.mutated()
+        fam(doc, 'SG-psywave')['spec']['order_unreachable'] = []
+        self.assertFlags(check_order_models(doc), 'SG-psywave: spec.order_unreachable does not mirror')
+        doc = self.mutated()
+        del fam(doc, 'SG-psywave')['spec']['order_unreachable']
+        self.assertFlags(check_order_models(doc), 'SG-psywave: spec.order_unreachable does not mirror')
+        doc = self.mutated()
+        self.set_cells(doc, 'SG-psywave', [])
+        self.assertFlags(check_order_models(doc), 'SG-psywave: protectable family lacks the reviewed (P, first)')
         doc = self.mutated()
         doc['spec']['order_infeasibility_rules']['blanket'] = {'reason': 'x', 'sim': 'sim/battle.ts:1'}
         self.assertFlags(check_order_models(doc), "unused infeasibility rules ['blanket']")
@@ -1504,7 +1617,7 @@ class FamilyTableTests(unittest.TestCase):
         self.assertClean(check_table_leaves(self.doc))
         self.assertClean(check_required_boundaries(self.doc))
         checks = self.doc['spec']['member_checks']
-        self.assertEqual(sum(len(per) for per in checks.values()), MEMBER_KEY_COUNT - 1)   # all but Psywave
+        self.assertEqual(sum(len(per) for per in checks.values()), MEMBER_KEY_COUNT)   # Psywave included (TODAY)
         classes = Counter((family_kind(fam(self.doc, fid)), e['numerical']['class'])
                           for fid, per in checks.items() for e in per.values())
         self.assertEqual(set(classes), {('move', 'move_row'), ('ability', 'table'), ('ability', 'non_table'),
@@ -1553,9 +1666,17 @@ class FamilyTableTests(unittest.TestCase):
         doc = self.mutated()
         doc['spec']['member_checks']['S17']['eruption']['mutation_leaf'] = 'row power[0]'
         self.assertFlags(check_member_checks(doc), "S17: 'eruption' member check keys")
+        doc = with_synthetic_owner_decision(self.doc)                  # the owner-decision family has no checks
+        doc['spec']['member_checks'][SYNTHETIC_OWNER_DECISION] = {'psychup': {'numerical': {'class': 'move_row'}}}
+        self.assertFlags(check_member_checks(doc),
+                         f"member_checks families differ: missing [], extra ['{SYNTHETIC_OWNER_DECISION}']")
+        # Psywave's numerical check cannot be dropped or reclassified.
         doc = self.mutated()
-        doc['spec']['member_checks']['SG-psywave'] = {'psywave': {'numerical': {'class': 'move_row'}}}
-        self.assertFlags(check_member_checks(doc), "member_checks families differ: missing [], extra ['SG-psywave']")
+        del doc['spec']['member_checks']['SG-psywave']
+        self.assertFlags(check_member_checks(doc), "member_checks families differ: missing ['SG-psywave'], extra []")
+        doc = self.mutated()
+        doc['spec']['member_checks']['SG-psywave']['psywave']['numerical'] = {'class': 'non_table', 'witness': 'damage'}
+        self.assertFlags(check_member_checks(doc), "SG-psywave: move 'psywave' must be classified move_row")
         doc = self.mutated()
         del doc['spec']['numerical_classes']['non_table']
         self.assertFlags(check_member_checks(doc), 'numerical_classes must define exactly')
