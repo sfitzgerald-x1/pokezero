@@ -78,11 +78,11 @@ def candidate_rev(environ=None):
     return environ.get(CANDIDATE_ENV) or 'HEAD'
 
 
-# REFERENCE NEEDED: the digest of the actual planner declarations at the four boundaries of the actual chain (both
+# The digest of the actual planner declarations at the four boundaries of the actual chain (both
 # mirrors), printed by PRINT_BOUNDARIES_COMMAND on unmodified source in a repository with the history, accepted by name.
-PLANNER_BOUNDARY_DIGEST = None
-# REFERENCE NEEDED: the logical-complete identities, printed by PRINT_LOGICAL_COMMAND, accepted by name.
-LOGICAL_IDENTITY_DIGESTS = {'W13-complete': None, 'W13+W15': None}
+PLANNER_BOUNDARY_DIGEST = '2292e5a3e24fa090cbd545cc5a86c0e9b4aff22c0bac260ac2339faa6232ae9c'
+# The logical-complete identities, printed by PRINT_LOGICAL_COMMAND, accepted by name.
+LOGICAL_IDENTITY_DIGESTS = {'W13-complete': 'fab0a3b422eac54c7adce8eb8da53a0879cf8684d815b83e6d4054b7ce892b44', 'W13+W15': '316fb5430312dba1afbc99ccccce949d588f6710cdf380e6f8b4bde87b3753f2'}
 
 
 # ---------------------------------------------------------------------------------------------------------------------
