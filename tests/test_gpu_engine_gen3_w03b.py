@@ -53,6 +53,38 @@ N = 8
 # X10: the random_power stream (gpu_engine/random_power.py).
 RANDOM_POWER_BOUND, RANDOM_POWER_SALT = 30300, 2828427
 
+# Fixed historical generations (wave-1 round-2 verdict, inherited guard omissions). W03b's additions are checked at their
+# FIXED position after the layout that predated W03b, never as "the last entries of today's tree": the wave-1 integration
+# appended W13's residual_ties generation after them, and later waves may append more. Each pre-W03b prefix below is
+# written out locally from the pre-W03b tree (gpu_engine/transition.py ChanceInputs, finite_law.COORDINATES and
+# engine_baton_pass_callbacks.SUSPENSION_FIELDS as they stood before random_power existed), not read from the module
+# under test.
+PRE_W03B_CHANCE_FIELDS = ('draws', 'phazing', 'secondary', 'sleep_talk', 'entry_ties', 'initial_tie', 'effect',
+                          'shed_skin')
+W03B_CHANCE_FIELDS = ('random_power',)
+W13_CHANCE_FIELDS = ('residual_ties',)
+_PRE_W03B_DRAW_BOUNDS = (2, 100, 100, 100, 16, 16, 100, 4, 8, 2, 2, 2)
+_PRE_W03B_EFFECT_BOUNDS = (16, 16, 4, 2, 2)
+PRE_W03B_COORDINATES = tuple(
+    [(f'draws.{side}.{column}', bound) for side in range(2) for column, bound in enumerate(_PRE_W03B_DRAW_BOUNDS)]
+    + [(f'{field}.{side}', bound) for field, bound in (('phazing', 60), ('secondary', 100), ('sleep_talk', 60),
+                                                       ('entry_ties', 2)) for side in range(2)]
+    + [('initial_tie', 2)]
+    + [(f'effect.{side}.{column}', bound) for side in range(2) for column, bound in enumerate(_PRE_W03B_EFFECT_BOUNDS[:4])]
+    + [(f'effect.{side}.4', 2) for side in range(2)]
+    + [(f'shed_skin.{side}', 100) for side in range(2)])
+W03B_COORDINATES = (('random_power.0', RANDOM_POWER_BOUND), ('random_power.1', RANDOM_POWER_BOUND))
+W13_COORDINATES = tuple((f'residual_ties.{column}', 2) for column in range(8))
+PRE_W03B_SUSPENSION_FIELDS = ('turn', 'pending_residual', 'baton_pass', 'forced_switch', 'queued_actor', 'queued_actions',
+                              'queued_stall', 'residual_draws', 'phazing_draws', 'secondary_draws', 'sleep_talk_draws',
+                              'replacement_count', 'keys', 'effect_draws', 'shed_skin_draws', 'queued_switch_target',
+                              'queued_run_switch')
+W03B_SUSPENSION_FIELDS = ('random_power_draws',)
+W13_SUSPENSION_FIELDS = ('residual_tie_draws',)
+# The original bound saved residual bank of a closed (not suspended) root: conditioned_future._NO_RESIDUAL_TIES, eight
+# zero columns (the W13 saved copy, [8] in {0, 1}).
+NO_RESIDUAL_TIES = (0,) * 8
+
 
 def psywave(level, draw):
     """X23 against a Pokemon: max(1, floor(level * (50 + draw % 101) / 100))."""
@@ -331,11 +363,24 @@ class StepSourceTests(unittest.TestCase):
     def setUpClass(cls):
         cls.tree = ast.parse((ROOT / 'gpu_engine' / 'transition.py').read_text(encoding='utf-8'))
 
-    def test_random_power_is_appended_last_with_default_none(self):
+    def test_random_power_is_appended_after_the_pre_w03b_prefix_with_default_none(self):
+        """W03b appended random_power directly after the fixed pre-W03b eight-field prefix (so positional six-field
+        constructors still work); the wave-1 integration later appended W13's residual_ties after it. The check is
+        positional against those fixed generations, not "random_power is last"."""
         chance = next(n for n in ast.walk(self.tree) if isinstance(n, ast.ClassDef) and n.name == 'ChanceInputs')
         fields = [s for s in chance.body if isinstance(s, ast.AnnAssign)]
-        self.assertEqual([f.target.id for f in fields[-2:]], ['shed_skin', 'random_power'])
-        self.assertIsInstance(fields[-1].value, ast.Constant);self.assertIsNone(fields[-1].value.value)
+        names = [f.target.id for f in fields]
+        k = len(PRE_W03B_CHANCE_FIELDS)
+        self.assertEqual(tuple(names[:k]), PRE_W03B_CHANCE_FIELDS)
+        self.assertEqual(tuple(names[k:k + 1]), W03B_CHANCE_FIELDS)
+        self.assertEqual(names.count('random_power'), 1)
+        rp = fields[k]
+        self.assertIsInstance(rp.value, ast.Constant);self.assertIsNone(rp.value.value)
+        # The next fixed generation (W13, bound at the wave-1 integration) follows W03b's field, never precedes it.
+        self.assertEqual(tuple(names[k + 1:k + 2]), W13_CHANCE_FIELDS)
+        # Omission negatives: the pre-W03b prefix does not carry the stream, and the W03b layout is not the pre-W03b one.
+        self.assertNotIn('random_power', PRE_W03B_CHANCE_FIELDS)
+        self.assertNotEqual(tuple(names[:k + 1]), PRE_W03B_CHANCE_FIELDS)
 
     def test_the_stream_is_the_registered_one(self):
         from gpu_engine import formula_moves, random_power
@@ -542,7 +587,13 @@ class StateLayoutTests(unittest.TestCase):
         tree = ast.parse((ROOT / 'gpu_engine' / 'state.py').read_text(encoding='utf-8'))
         state = next(n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.name == 'BattleState')
         fields = [s.target.id for s in state.body if isinstance(s, ast.AnnAssign)]
-        self.assertEqual(fields[-2:], ['mist_counter', 'random_power_draws'])
+        # Fixed generations, not "last": W03b's copy follows W04's four counters (the complete W04 layout's tail) and
+        # precedes W13's saved residual_ties copy, appended later by the wave-1 integration. The complete pre-W04
+        # prefix itself is pinned in tests/test_gpu_engine_gen3_w04_storage.py (PRE_W04_ORDER).
+        self.assertEqual(fields.count('random_power_draws'), 1)
+        i = fields.index('random_power_draws')
+        self.assertEqual(fields[i - 4:i], ['reflect_counter', 'light_screen_counter', 'safeguard_counter', 'mist_counter'])
+        self.assertEqual(tuple(fields[i + 1:i + 2]), W13_SUSPENSION_FIELDS)
         source = (ROOT / 'gpu_engine' / 'future_state.py').read_text(encoding='utf-8')
         self.assertIn('RANDOM_POWER_FIELD = "random_power_draws"', source)
 
@@ -620,14 +671,24 @@ class PlannerPredicateTests(unittest.TestCase):
 
 class AxisLawTests(unittest.TestCase):
     """finite_law's random_power axes and the exactness of the 101-cell partition (no pins, no JAX)."""
-    def test_coordinates_are_appended_last_with_the_registered_bound(self):
+    def test_coordinates_are_appended_after_the_pre_w03b_prefix_with_the_registered_bound(self):
+        """The pair sits at its fixed position: directly after the complete pre-W03b coordinate list (every earlier
+        coordinate keeps its position), and directly before W13's residual_ties generation (appended later by the
+        wave-1 integration). Not "the last two coordinates of today's tree"."""
         from gpu_engine import finite_law
-        self.assertEqual(finite_law.COORDINATES[-2:], (('random_power.0', RANDOM_POWER_BOUND),
-                                                       ('random_power.1', RANDOM_POWER_BOUND)))
+        k = len(PRE_W03B_COORDINATES)
+        self.assertEqual(finite_law.COORDINATES[:k], PRE_W03B_COORDINATES)
+        self.assertEqual(finite_law.COORDINATES[k:k + 2], W03B_COORDINATES)
+        self.assertEqual(finite_law.COORDINATES[k + 2:k + 2 + len(W13_COORDINATES)], W13_COORDINATES)
         self.assertEqual(finite_law.RANDOM_POWER_COORDINATES, ('random_power.0', 'random_power.1'))
         self.assertEqual((finite_law.RANDOM_POWER_BOUND, finite_law.PSYWAVE_MODULUS), (30300, 101))
         # Every earlier coordinate keeps its position: shed_skin stays just before the new pair.
-        self.assertEqual(finite_law.COORDINATES[-4:-2], (('shed_skin.0', 100), ('shed_skin.1', 100)))
+        self.assertEqual(finite_law.COORDINATES[k - 2:k], (('shed_skin.0', 100), ('shed_skin.1', 100)))
+        # Omission negatives: the pre-W03b list has no random_power axis, and each name occurs exactly once.
+        self.assertFalse(any(name.startswith('random_power.') for name, _ in PRE_W03B_COORDINATES))
+        names = [name for name, _ in finite_law.COORDINATES]
+        for name, _ in W03B_COORDINATES:
+            self.assertEqual(names.count(name), 1, name)
 
     def test_the_bound_matches_the_stream(self):
         from gpu_engine import finite_law, formula_moves, random_power
@@ -686,20 +747,40 @@ class SavedCopyBindingTests(unittest.TestCase):
         from gpu_engine import conditioned_future as c
         physical = SimpleNamespace(key=(('hp', 1),), certificate=None, raw_jax=(), raw_native=None)
         block, cure = c._NO_BLOCK, (0, 0)
-        a = c._complete_key(physical, (), block, cure, (0, 57))
-        b = c._complete_key(physical, (), block, cure, (0, 58))
+        # The positive reconstructions supply the original bound saved residual bank (W13's required keyword-only
+        # saved_residual_ties; here a closed root's eight zero columns), so only the random_power copy differs.
+        self.assertEqual(c._NO_RESIDUAL_TIES, NO_RESIDUAL_TIES)
+        a = c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES)
+        b = c._complete_key(physical, (), block, cure, (0, 58), saved_residual_ties=NO_RESIDUAL_TIES)
         self.assertNotEqual(a.key, b.key)
         self.assertIn(('saved.random_power_draws[1]', 57), a.key)
         with self.assertRaises(TypeError):     # a caller predating the copy fails loudly
             c._complete_key(physical, (), block, cure)
+        with self.assertRaises(TypeError):     # ... even when it supplies the residual bank
+            c._complete_key(physical, (), block, cure, saved_residual_ties=NO_RESIDUAL_TIES)
+        # A caller predating the W13 binding (five positional arguments, no bank) also fails loudly: the bank is
+        # keyword-only and has no default, so it is never silently zero.
+        with self.assertRaises(TypeError):
+            c._complete_key(physical, (), block, cure, (0, 57))
+        with self.assertRaises(TypeError):     # nor can the bank be passed positionally
+            c._complete_key(physical, (), block, cure, (0, 57), NO_RESIDUAL_TIES)
 
     def test_baton_suspension_fields_carry_the_copy(self):
+        """W03b appended random_power_draws directly after the fixed pre-W03b seventeen-field Baton suspension capture;
+        the wave-1 integration later appended W13's residual_tie_draws after it. Positional against those fixed
+        generations, not "random_power_draws is last" (the dynamic every-field mutation check is
+        tests/test_gpu_engine_baton_pass_transaction.py's)."""
         source = (ROOT / 'gpu_engine' / 'engine_baton_pass_callbacks.py').read_text(encoding='utf-8')
         tree = ast.parse(source)
         fields = next(ast.literal_eval(n.value) for n in ast.walk(tree) if isinstance(n, ast.Assign)
                       and any(isinstance(t, ast.Name) and t.id == 'SUSPENSION_FIELDS' for t in n.targets))
-        self.assertEqual(fields[-1], 'random_power_draws')
+        k = len(PRE_W03B_SUSPENSION_FIELDS)
+        self.assertEqual(tuple(fields[:k]), PRE_W03B_SUSPENSION_FIELDS)
+        self.assertEqual(tuple(fields[k:k + 1]), W03B_SUSPENSION_FIELDS)
         self.assertEqual(fields.count('random_power_draws'), 1)
+        self.assertEqual(tuple(fields[k + 1:k + 2]), W13_SUSPENSION_FIELDS)
+        # Omission negative: the pre-W03b capture did not carry the copy.
+        self.assertNotIn('random_power_draws', PRE_W03B_SUSPENSION_FIELDS)
 
 
 class AdapterTests(unittest.TestCase):

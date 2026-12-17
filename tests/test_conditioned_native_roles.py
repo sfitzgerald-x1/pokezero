@@ -86,13 +86,25 @@ class ConditionedRoleTests(unittest.TestCase):
         # the same complete represented physical/carry key before resumption.
         # The JAX-only saved effect block (fidelity R) joins the key; the native side takes the bound input's.
         # W03b F1: the state is suspended, so the fifth (required) saved random_power copy is the bound input's.
-        native_key=c._complete_key(self.f._canonical_native_future(native_paused,
-            original.certificate,boundary='suspended'),bound.capsule,c._saved_block(dict(bound.raw_jax)),c._saved_cure(dict(bound.raw_jax)),
-            c._saved_random_power(dict(bound.raw_jax)))
+        # W13 binding (wave-1 integration): the required keyword-only saved residual_ties bank is likewise the ORIGINAL
+        # BOUND input's (never a fresh draw, a zero default or another root's bank). The version-1 native wire is
+        # unchanged: the bank is JAX-only and joins the key here, exactly like the random_power copy.
+        native_physical=self.f._canonical_native_future(native_paused,original.certificate,boundary='suspended')
+        saved_ties=c._saved_residual_ties(dict(bound.raw_jax))
+        native_key=c._complete_key(native_physical,bound.capsule,c._saved_block(dict(bound.raw_jax)),c._saved_cure(dict(bound.raw_jax)),
+            c._saved_random_power(dict(bound.raw_jax)),saved_residual_ties=saved_ties)
         jax_key=c.canonical_resumed_jax(paused,0,self.meta,native_input=bound)
         self.assertNotIsInstance(native_key,self.f.Refused,native_key)
         self.assertNotIsInstance(jax_key,self.f.Refused,jax_key)
         self.assertEqual(native_key.key,jax_key.key)
+        # Omission / substitution negatives: the reconstruction without the bank fails loudly, and a different (valid)
+        # bank keys a different suspended future, so the equality above depends on the original bound bank.
+        with self.assertRaises(TypeError):
+            c._complete_key(native_physical,bound.capsule,c._saved_block(dict(bound.raw_jax)),c._saved_cure(dict(bound.raw_jax)),
+                c._saved_random_power(dict(bound.raw_jax)))
+        mutated=c._complete_key(native_physical,bound.capsule,c._saved_block(dict(bound.raw_jax)),c._saved_cure(dict(bound.raw_jax)),
+            c._saved_random_power(dict(bound.raw_jax)),saved_residual_ties=(1-saved_ties[0],*saved_ties[1:]))
+        self.assertNotEqual(mutated.key,jax_key.key)
         return paused,original.certificate
 
     def compare(self,state,certificate,replacing,action=4):

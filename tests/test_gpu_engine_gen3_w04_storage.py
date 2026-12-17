@@ -25,10 +25,30 @@ from gpu_engine.state import BattleState, empty_state
 
 W04 = ('reflect_counter', 'light_screen_counter', 'safeguard_counter', 'mist_counter')
 CURRENT = frozenset(BattleState._fields)
-# Gen 3 batch W03b appended random_power_draws after W04, so the complete layout before W04 lacks it too
-# (tests/test_gpu_engine_gen3_w03b_storage.py covers that leaf's own pre/current schemas).
+# Fixed historical generations (wave-1 round-2 verdict, inherited guard omissions), never "today's tree minus the later
+# leaves": a leaf appended by any later batch (W13's residual_tie_draws, or a future wave's) must not leak into a
+# historical layout. PRE_W04_ORDER is the complete BattleState field order before W04, written out locally from the
+# pre-W04 tree (gpu_engine/state.py BattleState ending at attract_source; the same set as that tree's
+# finite_gameplay_comparison.STATE_FIELDS = PRE_SUSPENSION_FIELDS | queue leaves | attract_source).
+PRE_W04_ORDER = (
+    'species', 'level', 'hidden_power_type', 'hidden_power_power', 'happiness', 'gender', 'types', 'base_types', 'stats',
+    'hp', 'max_hp', 'status', 'status_counter', 'sleep_skipped', 'rest_origin', 'moves', 'pp', 'disabled', 'choice_move',
+    'last_move', 'last_action_kind', 'last_action_index', 'encore_move', 'encore_counter', 'charge_move', 'charge_counter',
+    'item', 'ability', 'base_ability', 'boosts', 'volatile', 'confusion_counter', 'protect_counter', 'substitute_hp',
+    'active', 'entry_pending', 'active_turns', 'trapped', 'trap_source', 'forced_switch', 'baton_pass', 'queued_actor',
+    'queued_actions', 'queued_stall', 'pending_residual', 'residual_draws', 'phazing_draws', 'secondary_draws',
+    'sleep_talk_draws', 'replacement_count', 'spikes', 'wish_counter', 'wish_amount', 'weather', 'weather_counter', 'turn',
+    'keys', 'done', 'winner', 'truant_loaf', 'item_knocked', 'effect_draws', 'recharge_counter', 'perish_counter',
+    'yawn_counter', 'partial_trap_counter', 'partial_trap_source', 'transformed', 'transform_species', 'transform_stats',
+    'transform_moves', 'transform_pp', 'transform_hidden_power', 'shed_skin_draws', 'queued_switch_target',
+    'queued_run_switch', 'attract_source')
+# Gen 3 batch W03b appended random_power_draws after W04; the wave-1 integration (W13 binding) appended
+# residual_tie_draws after that (tests/test_gpu_engine_gen3_w03b_storage.py covers the W03b leaf's own schemas).
 W03B = ('random_power_draws',)
-PRE_W04 = CURRENT - frozenset(W04) - frozenset(W03B)   # the complete layout before W04 (attract_source and the queue leaves kept)
+W13 = ('residual_tie_draws',)
+PRE_W04 = frozenset(PRE_W04_ORDER)   # the complete layout before W04 (attract_source and the queue leaves kept)
+W04_COMPLETE = PRE_W04 | frozenset(W04)          # the complete W04 layout (= the complete layout before W03b)
+W03B_COMPLETE = W04_COMPLETE | frozenset(W03B)   # the complete W03b layout (= the complete layout before W13)
 LIVE = {'reflect_counter': [[5, 0]], 'light_screen_counter': [[0, 3]], 'safeguard_counter': [[1, 4]],
         'mist_counter': [[2, 2]]}
 
@@ -55,17 +75,51 @@ def root(fields, **overrides):
 
 
 class SchemaDeclarationTests(unittest.TestCase):
+    def test_the_fixed_generations_are_the_actual_field_order(self):
+        """The fixed generations are BattleState's actual prefix, in order: the complete pre-W04 layout, then W04's four
+        counters, then W03b's copy, then W13's copy. A later batch may append after them; none may move them."""
+        fields = BattleState._fields
+        k = len(PRE_W04_ORDER)
+        self.assertEqual(fields[:k], PRE_W04_ORDER)
+        self.assertEqual(fields[k:k + 4], W04)
+        self.assertEqual(fields[k + 4:k + 5], W03B)
+        self.assertEqual(fields[k + 5:k + 6], W13)
+        self.assertEqual(len(PRE_W04), len(PRE_W04_ORDER))   # no duplicate in the literal
+        # Omission negatives: the historical layout carries none of the later leaves.
+        for name in (*W04, *W03B, *W13):
+            self.assertNotIn(name, PRE_W04, name)
+        self.assertTrue(PRE_W04 < W04_COMPLETE < W03B_COMPLETE <= CURRENT)
+        self.assertTrue(set(W13) <= CURRENT)
+
     def test_the_pre_w04_layout_is_declared_and_distinct_from_the_current_one(self):
         self.assertTrue(set(W04) <= CURRENT)
         self.assertEqual(g.SIDE_CONDITION_FIELDS, W04)
         self.assertEqual(g.PRE_SIDE_CONDITION_FIELDS, PRE_W04)
+        self.assertEqual(g.PRE_RANDOM_POWER_FIELDS, W04_COMPLETE)
         self.assertEqual(g.STATE_FIELDS, CURRENT)
         self.assertIn(PRE_W04, g.STATE_SCHEMAS)
+        self.assertIn(W04_COMPLETE, g.STATE_SCHEMAS)
         self.assertIn(CURRENT, g.STATE_SCHEMAS)
-        # No partial side-condition layout is a schema.
-        for k in range(1, len(W04)):
-            for dropped in (W04[:k], W04[k:]):
-                self.assertNotIn(CURRENT - frozenset(dropped), g.STATE_SCHEMAS)
+        # Exactly the layouts from W04 on carry the counters; every layout before W04 carries none of them.
+        for schema in g.STATE_SCHEMAS:
+            with self.subTest(fields=len(schema)):
+                carried = set(W04) & schema
+                self.assertIn(carried, (set(), set(W04)))
+                self.assertEqual(bool(carried), W04_COMPLETE <= schema)
+        # No partial side-condition layout is a schema, on the complete W04 layout itself, on every later fixed
+        # generation (W03b, W13) and on the current layout.
+        for base in (W04_COMPLETE, W03B_COMPLETE, CURRENT):
+            for k in range(1, len(W04)):
+                for dropped in (W04[:k], W04[k:]):
+                    with self.subTest(base=len(base), dropped=dropped):
+                        self.assertNotIn(base - frozenset(dropped), g.STATE_SCHEMAS)
+            for name in W04:
+                with self.subTest(base=len(base), missing=name):
+                    self.assertNotIn(base - {name}, g.STATE_SCHEMAS)
+        # The pre-W04 layout with any later generation's leaf (but not the counters) is not a schema either.
+        for later in (W03B, W13, W03B + W13):
+            with self.subTest(later=later):
+                self.assertNotIn(PRE_W04 | frozenset(later), g.STATE_SCHEMAS)
 
 
 class DecodeStateTests(unittest.TestCase):
@@ -83,6 +137,11 @@ class DecodeStateTests(unittest.TestCase):
                 state = g.decode_state(p, lay)
                 self.assertIsInstance(state, BattleState)
                 self.assert_zero_counters(state)
+                # The later generations' saved copies are restored zero too (W03b [1,2], W13 [1,8]).
+                for name, width in (('random_power_draws', 2), ('residual_tie_draws', 8)):
+                    value = np.asarray(getattr(state, name))
+                    self.assertEqual((value.shape, value.dtype, value.tolist()),
+                                     ((1, width), np.dtype('int32'), [[0] * width]), name)
                 # Every stored leaf is kept literally: the pre-W04 layout already carries attract_source and the queue
                 # leaves, so neither the historical source binding nor the queue defaults apply.
                 for name in PRE_W04:

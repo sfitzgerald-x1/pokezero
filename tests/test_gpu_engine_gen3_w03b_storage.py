@@ -34,9 +34,16 @@ import test_gpu_engine_gen3_w04_storage as w04  # noqa: E402
 
 W03B = ('random_power_draws',)
 W04 = ('reflect_counter', 'light_screen_counter', 'safeguard_counter', 'mist_counter')
+W13 = ('residual_tie_draws',)
 CURRENT = frozenset(BattleState._fields)
-PRE_W03B = CURRENT - frozenset(W03B)                 # the complete W04 layout
-PRE_W04 = PRE_W03B - frozenset(W04)                  # the complete layout before W04
+# Fixed historical generations (wave-1 round-2 verdict, inherited guard omissions), never "today's tree minus one leaf":
+# the complete pre-W04 layout is the literal field list pinned in tests/test_gpu_engine_gen3_w04_storage.py
+# (PRE_W04_ORDER, written out from the pre-W04 tree); each later generation adds exactly its named leaves.
+PRE_W04 = w04.PRE_W04                                # the complete layout before W04
+PRE_W03B = PRE_W04 | frozenset(W04)                  # the complete W04 layout (= the complete layout before W03b)
+W03B_COMPLETE = PRE_W03B | frozenset(W03B)           # the complete W03b layout (= the complete layout before W13)
+assert w04.W04 == W04 and w04.W03B == W03B and w04.W13 == W13
+assert w04.W04_COMPLETE == PRE_W03B and w04.W03B_COMPLETE == W03B_COMPLETE
 LIVE_W04 = {'reflect_counter': [[5, 0]], 'light_screen_counter': [[0, 3]], 'safeguard_counter': [[1, 4]],
             'mist_counter': [[2, 2]]}
 SAVED = [[1234, 30299]]
@@ -55,19 +62,36 @@ class SchemaDeclarationTests(unittest.TestCase):
         self.assertTrue(set(W03B) <= CURRENT)
         self.assertEqual(g.STATE_FIELDS, CURRENT)
         self.assertEqual(g.PRE_RANDOM_POWER_FIELDS, PRE_W03B)
+        self.assertEqual(g.PRE_RESIDUAL_TIES_FIELDS, W03B_COMPLETE)
         self.assertEqual(g.PRE_SIDE_CONDITION_FIELDS, PRE_W04)
-        self.assertEqual(g.STATE_SCHEMAS[:3], (CURRENT, PRE_W03B, PRE_W04))
+        # Newest first: the current layout, then the fixed W03b, W04 and pre-W04 generations.
+        self.assertEqual(g.STATE_SCHEMAS[:4], (CURRENT, W03B_COMPLETE, PRE_W03B, PRE_W04))
+        # The complete W03b layout is a genuine historical generation, distinct from the current one (W13 appended
+        # its saved residual_ties copy after it), so it cannot stand in for "current".
+        self.assertNotEqual(W03B_COMPLETE, CURRENT)
+        self.assertTrue(W03B_COMPLETE | frozenset(W13) <= CURRENT)
+        self.assertNotIn('residual_tie_draws', W03B_COMPLETE)
 
     def test_no_older_schema_carries_the_copy(self):
-        older = g.STATE_SCHEMAS[1:]
-        # Every schema older than the current one lacks the copy.
+        """Exactly the generations from W03b on carry the copy: the complete W03b layout and the current layout. Every
+        generation before W03b lacks it (the copy is not "current-generation only": W13's later generation inherits it,
+        and the complete W03b layout, a historical schema, carries it too)."""
+        carriers = [schema for schema in g.STATE_SCHEMAS if 'random_power_draws' in schema]
+        self.assertEqual(carriers, [CURRENT, W03B_COMPLETE])
+        for schema in g.STATE_SCHEMAS:
+            with self.subTest(fields=len(schema)):
+                self.assertEqual('random_power_draws' in schema, W03B_COMPLETE <= schema)
+        older = g.STATE_SCHEMAS[2:]
+        # Every schema older than the complete W03b layout lacks the copy.
         for schema in older:
             with self.subTest(fields=len(schema)):
                 self.assertNotIn('random_power_draws', schema)
-        # The copy added to the complete W04 layout is, by construction, the current layout: the one registered schema
-        # allowed to carry it. (It is STATE_SCHEMAS[0], so it is excluded from the check below, not exempted from it.)
+        # The copy added to the complete W04 layout is, by construction, the complete W03b layout: the oldest
+        # registered schema allowed to carry it. (It is STATE_SCHEMAS[1], so it is excluded from the check below, not
+        # exempted from it.)
         self.assertEqual(older[0], PRE_W03B)
-        self.assertEqual(PRE_W03B | frozenset(W03B), CURRENT)
+        self.assertEqual(PRE_W03B | frozenset(W03B), W03B_COMPLETE)
+        self.assertEqual(g.STATE_SCHEMAS[1], W03B_COMPLETE)
         self.assertEqual(g.STATE_SCHEMAS[0], CURRENT)
         # Every schema older than the complete W04 layout, given the copy, is not a registered schema, so the readers'
         # schema gate (finite_gameplay_comparison._state_values: `fields not in STATE_SCHEMAS`) refuses it, not decodes.
@@ -76,6 +100,10 @@ class SchemaDeclarationTests(unittest.TestCase):
         for schema in before_w04:
             with self.subTest(fields=len(schema)):
                 self.assertNotIn(schema | frozenset(W03B), g.STATE_SCHEMAS)
+                # ... nor with W13's later copy added as well.
+                self.assertNotIn(schema | frozenset(W03B) | frozenset(W13), g.STATE_SCHEMAS)
+        # W13's copy on the complete W04 layout without W03b's copy (a skipped generation) is not a schema.
+        self.assertNotIn(PRE_W03B | frozenset(W13), g.STATE_SCHEMAS)
 
 
 class DecodeStateTests(unittest.TestCase):
@@ -101,6 +129,22 @@ class DecodeStateTests(unittest.TestCase):
         assert_zero_copy(self, state)
         for name in W04:
             self.assertEqual(np.asarray(getattr(state, name)).tolist(), LIVE_W04[name], name)
+
+    def test_a_complete_w03b_root_keeps_its_copy_literally(self):
+        """The complete W03b layout (a historical generation, not the current one) carries the copy: it decodes through
+        restoration with the stored copy kept literally and only W13's later residual_ties copy zero-filled."""
+        p = packet(W03B_COMPLETE, pending_residual=[True], random_power_draws=SAVED, **LIVE_W04)
+        for lay in (layout(W03B_COMPLETE), dict(r._state_layout())):
+            with self.subTest(layout=len(lay)):
+                with patch.object(g, 'restore_state', wraps=g.restore_state) as restore:
+                    state = g.decode_state(p, lay)
+                self.assertEqual(restore.call_count, 1)
+                value = np.asarray(state.random_power_draws)
+                self.assertEqual((value.dtype, value.tolist()), (np.dtype('int32'), SAVED))
+                ties = np.asarray(state.residual_tie_draws)
+                self.assertEqual((ties.shape, ties.dtype, ties.tolist()), ((1, 8), np.dtype('int32'), [[0] * 8]))
+                for name in W03B_COMPLETE:
+                    self.assertEqual(np.asarray(getattr(state, name)).tolist(), p[name], name)
 
     def test_a_current_root_round_trips_without_restoration(self):
         p = packet(CURRENT, hp=[[[77] * 6] * 2], pending_residual=[True], random_power_draws=SAVED, **LIVE_W04)
