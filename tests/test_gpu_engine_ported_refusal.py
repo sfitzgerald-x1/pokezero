@@ -481,18 +481,82 @@ class GuardTests(unittest.TestCase):
             with self.assertRaisesRegex(self.guard.EngineMechanicsMismatch, 'ported list cannot be admitted'):
                 self.guard.require_ported_team([m(0, 0)], self.metadata, context='unit:frag')
 
-    def test_build_admitted_prepared_checks_the_pool_before_compiling_and_records_the_digest(self):
+    def test_build_admitted_prepared_checks_the_pool_after_the_pre_b00_checks_and_records_the_digest(self):
+        # The ported check runs after every check that existed before B00 (pool receipt, December mechanics and
+        # belief source, all inside or before compile_admitted_tables) and before the Prepared is built.
         tree = ast.parse((ROOT / 'gpu_engine' / 'mechanics_guard.py').read_text(encoding='utf-8'))
         build = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'build_admitted_prepared')
         calls = [n for n in ast.walk(build) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)]
-        lines = {c.func.id: c.lineno for c in calls}
-        self.assertLess(lines['require_ported_pool'], lines['compile_admitted_tables'])
+        lines = {}
+        for n in ast.walk(build):
+            if isinstance(n, ast.Call) and isinstance(n.func, (ast.Name, ast.Attribute)):
+                name = n.func.id if isinstance(n.func, ast.Name) else n.func.attr
+                lines.setdefault(name, []).append(n.lineno)
+        self.assertEqual(len(lines['require_ported_pool']), 1)
+        ported_line = lines['require_ported_pool'][0]
+        for earlier in ('_pool', 'compile_admitted_tables', 'require_pool_engine_mechanics',
+                        'require_engine_belief_source'):
+            self.assertLess(max(lines[earlier]), ported_line, earlier)
+        self.assertLess(ported_line, min(lines['Prepared']))
         record = next(c for c in calls if c.func.id == '_PreparedAdmissionRecord')
         self.assertIn('ported_digest', {k.arg for k in record.keywords})
         check = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'require_admitted_prepared')
         self.assertIn('ported_digest', {n.func.id for n in ast.walk(check)
                                         if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)})
         self.assertEqual(self.guard._PreparedAdmissionRecord._field_defaults, {'ported_digest': ''})
+
+    def constructor_pool(self, metadata, *, receipt_sha256=None):
+        """A real ConstructorPool (read-only numpy arrays, receipt as load_constructor_pool writes it) holding one
+        member with the unported move Absorb. ``receipt_sha256`` replaces the receipt digest (a mismatched receipt)."""
+        import hashlib
+        from types import MappingProxyType
+        import numpy as np
+        from gpu_engine import source_provenance as sp
+        p = self.pool
+        values = dict(species=[[p.index('species', 'snorlax')]], types=[[[p.index('types', 'normal'), 0]]],
+                      moves=[[[p.index('moves', 'absorb'), 0, 0, 0]]], item=[[0]], ability=[[0]])
+        arrays, descriptions = {}, {}
+        for name, value in values.items():
+            built = np.asarray(value, dtype=np.int32)
+            raw = built.tobytes()
+            arrays[name] = np.frombuffer(raw, dtype=built.dtype).reshape(built.shape)
+            descriptions[name] = dict(shape=list(built.shape), dtype=str(built.dtype),
+                                      sha256=hashlib.sha256(raw).hexdigest())
+        receipt = dict(schema='pokezero.constructor-pool.v1', pool_sha256='a' * 64,
+                       metadata_sha256=sp._sha(metadata), arrays=descriptions)
+        return sp.ConstructorPool(MappingProxyType(arrays), sp._json(metadata), sp._json(receipt),
+                                  sp._sha(receipt) if receipt_sha256 is None else receipt_sha256)
+
+    def build(self, pool):
+        from types import SimpleNamespace as NS
+        return self.guard.build_admitted_prepared(NS(source=None), NS(metadata=None), pool, source_commit='e' * 40,
+                                                  context='unit:order')
+
+    def test_mismatched_receipt_with_an_unported_move_gets_the_receipt_refusal(self):
+        # The pool carries Absorb (unported), so with a good receipt the ported check refuses it ...
+        good = self.constructor_pool(self.metadata)
+        with self.assertRaises(self.guard.UnportedMechanics) as caught:
+            self.guard.require_ported_pool(good, self.metadata, context='unit:order')
+        self.assertEqual(caught.exception.findings, (ported.Finding(0, 0, 'move', 'absorb', 'unported'),))
+        # ... but with a mismatched receipt the caller gets the receipt refusal it got before B00, and the ported
+        # check never runs.
+        bad = self.constructor_pool(self.metadata, receipt_sha256='f' * 64)
+        with mock.patch.object(self.guard, 'require_ported_pool',
+                               side_effect=AssertionError('ported check ran before the receipt was verified')):
+            with self.assertRaisesRegex(ValueError, r'\ACONSTRUCTOR_POOL_RECEIPT_CHANGED\Z') as caught:
+                self.build(bad)
+        self.assertNotIsInstance(caught.exception, self.guard.EngineMechanicsMismatch)
+
+    def test_pre_b00_mechanics_refusal_comes_before_the_ported_refusal(self):
+        # Good receipt, unported Absorb, and metadata declaring no mechanics revision: the pre-B00 December mechanics
+        # refusal wins and the ported check never runs.
+        pool = self.constructor_pool(self.metadata)
+        with mock.patch.object(self.guard, 'require_ported_pool',
+                               side_effect=AssertionError('ported check ran before the pre-B00 checks')):
+            with self.assertRaisesRegex(self.guard.EngineMechanicsMismatch,
+                                        'undeclared mechanics revision') as caught:
+                self.build(pool)
+        self.assertNotIsInstance(caught.exception, self.guard.UnportedMechanics)
 
 
 class DiagnosticsStayUnguardedTests(unittest.TestCase):

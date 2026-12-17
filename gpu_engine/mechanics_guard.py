@@ -804,17 +804,20 @@ def build_admitted_prepared(catalog: Any, source: Any, pool: Any, *, source_comm
     metadata = pool.metadata()
     if getattr(getattr(catalog, 'source', None), 'source_hash', None) != getattr(getattr(source, 'metadata', None), 'source_hash', None):
         raise ValueError('same original public source required')
-    # Gen 3 batch B00: refuse a pool carrying an unported move, ability or item before compiling any table.
+    engine_tables, observation_tables = compile_admitted_tables(
+        metadata, catalog, source=source, declared=mechanics_revision, context=context)
+    rev = require_pool_engine_mechanics(metadata, context=context, declared=mechanics_revision)
+    set_source, source_hash = require_engine_belief_source(source, context=context)
+    # Gen 3 batch B00: refuse a pool carrying an unported move, ability or item. This runs after every check that
+    # existed before B00 (the pool receipt, the public source, the December mechanics and belief source), so a pool
+    # those checks refuse gets exactly the refusal it got before B00; it still runs before the Prepared is
+    # constructed or registered.
     # source_provenance._pool (above) admits only a ConstructorPool (VERIFIED_CONSTRUCTOR_POOL_REQUIRED), so every
     # real pool takes the first branch; the second is reachable only where a test replaces _pool with a stub.
     if isinstance(pool, source_provenance.ConstructorPool):
         admitted_ported_digest = require_ported_pool(pool, metadata, context=context)
     else:
         admitted_ported_digest = ported_digest(context=context)
-    engine_tables, observation_tables = compile_admitted_tables(
-        metadata, catalog, source=source, declared=mechanics_revision, context=context)
-    rev = require_pool_engine_mechanics(metadata, context=context, declared=mechanics_revision)
-    set_source, source_hash = require_engine_belief_source(source, context=context)
 
     pool_sha256 = receipt['pool_sha256']
     metadata_json = json.dumps(metadata, sort_keys=True)
