@@ -7,6 +7,64 @@ REPAIR='77288c9d88030754cdc1164a4f29ffeb69473d3d'
 def constant(file,key):
  tree=ast.parse((ROOT/'gpu_engine'/file).read_text())
  return ast.literal_eval(next(n.value for n in tree.body if isinstance(n,ast.Assign)and any(isinstance(t,ast.Name)and t.id==key for t in n.targets)))
+CERTIFIED_FILES=('chance_consumers.py','chance_consumers_pins.py','ordinary_law.py','conditional_law.py',
+                 'engine_source_frame_witness.py','phase_d_chance.py')
+PIN_CONSTANTS={'SOURCE_PINS','MAPPING_PINS','DOMAIN_PINS','KERNEL_PINS','DOMAIN_SHA256','KERNEL_SHA256'}
+def certified_digests(file):
+ """(body sha256, mapping-keys sha256) of gpu_engine/`file`: the body is the UTF-8 source text with every line of a
+ top-level pin-constant assignment removed; the mappings are the JSON of each pin table's keys, in file order."""
+ path=ROOT/'gpu_engine'/file
+ if not path.is_file():raise AssertionError(f'missing certified source file: {path}')
+ text=path.read_text()
+ lines=text.splitlines(keepends=True)
+ current=ast.parse(text)
+ skip=set()
+ mappings={}
+ for node in current.body:
+  if isinstance(node,ast.Assign):
+   for target in node.targets:
+    if isinstance(target,ast.Name):
+     if target.id in PIN_CONSTANTS:
+      skip.update(range(node.lineno,node.end_lineno+1))
+     if target.id in ('SOURCE_PINS','MAPPING_PINS','DOMAIN_PINS','KERNEL_PINS'):
+      mappings[target.id]=list(ast.literal_eval(node.value))
+ body_text=''.join(line for idx,line in enumerate(lines,1) if idx not in skip)
+ return (hashlib.sha256(body_text.encode()).hexdigest(),
+         hashlib.sha256(json.dumps(mappings,sort_keys=True,separators=(',',':')).encode()).hexdigest())
+# The certification in force before the wave-1 integration (the last one the comment in the test below describes,
+# extended by the Gen 3 enrolments). Kept verbatim: each value is either still asserted as current (it is unchanged by
+# wave 1) or asserted SUPERSEDED (the wave-1 bytes really differ from it) and replaced in WAVE1_CERTIFIED by name.
+PRE_WAVE1_CERTIFIED={
+ 'chance_consumers.py':('15021fb148d2a52a77ed4f4d98f12f1e4ea2926841c2d045ed0e203a96a817dc','44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a'),
+ 'chance_consumers_pins.py':('73a50c7e1460c113d8e301fc9eb37c303b13aace52ec5d170907385cadccba69','599a80f2ad9b394df38aad2121d6ee48f761412119e0523777a835949a1be7b9'),
+ 'phase_d_chance.py':('c7e35b5286d7caba2aae21fdab95ce4dd02e0a2dfb08d35f32515dadbe24f00d','599a80f2ad9b394df38aad2121d6ee48f761412119e0523777a835949a1be7b9'),
+ 'conditional_law.py':('2058172422a814d27726d356cbdf481f033c09f0da865886cf7453ee78ab4b76','9991db50f025f662b47e60baf128794e8b02e1c9ef22d3915dc6d0b3181dd561'),
+ 'engine_source_frame_witness.py':('70c3126ea94b45ba5b6d21f94fc8856e4455011333d78c10e0ecfd1c818a9be1','903730bb83aba800020917a624d34f6ebcf62405d9040f6747b16fe333230c53'),
+ 'ordinary_law.py':('a6e9ed31d7b96d7b608c7bcabd5e7897a99176f9af9b862e9a7cb92ad1442a71','91f9b82c08e15a2cdc7c08d46d9dbee5280cd118e67b0da83f0e3293f5f373cf'),
+}
+# Wave-1 integration (W13 + W15, the residual_ties binding and the residual_volatiles enrolment): the bodies of
+# chance_consumers.py, phase_d_chance.py, conditional_law.py and ordinary_law.py changed (residual_ties planners, saved
+# bank and refusals; DOMAIN_MODULES / KERNEL_MODULES gained residual_volatiles; corrected citations), and the pin-key
+# inventories of chance_consumers_pins.py, phase_d_chance.py (SOURCE_PINS, DOMAIN_PINS), conditional_law.py
+# (KERNEL_PINS), ordinary_law.py (DOMAIN_PINS) and engine_source_frame_witness.py (SOURCE_PINS) gained
+# residual_volatiles.py. Unchanged: chance_consumers.py's mappings (it holds no pin table), chance_consumers_pins.py's
+# body (its docstring) and engine_source_frame_witness.py's body. REFERENCE_NEEDED marks a value only a run can produce;
+# the reviewer accepts each by name after the run below, and it then replaces the marker here.
+REFERENCE_NEEDED='REFERENCE NEEDED'
+PRINT_CERTIFIED='python -B tests/test_gpu_engine_double_edge_source_bindings.py --print-certified'
+WAVE1_CERTIFIED={
+ 'chance_consumers.py':(REFERENCE_NEEDED,'44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a'),
+ 'chance_consumers_pins.py':('73a50c7e1460c113d8e301fc9eb37c303b13aace52ec5d170907385cadccba69',REFERENCE_NEEDED),
+ 'phase_d_chance.py':(REFERENCE_NEEDED,REFERENCE_NEEDED),
+ 'conditional_law.py':(REFERENCE_NEEDED,REFERENCE_NEEDED),
+ 'engine_source_frame_witness.py':('70c3126ea94b45ba5b6d21f94fc8856e4455011333d78c10e0ecfd1c818a9be1',REFERENCE_NEEDED),
+ 'ordinary_law.py':(REFERENCE_NEEDED,REFERENCE_NEEDED),
+}
+# The declared wave-1 replacements, by (file, part): exactly these may differ from PRE_WAVE1_CERTIFIED.
+WAVE1_REPLACED=frozenset({('chance_consumers.py','body'),('chance_consumers_pins.py','mappings'),
+ ('phase_d_chance.py','body'),('phase_d_chance.py','mappings'),('conditional_law.py','body'),
+ ('conditional_law.py','mappings'),('engine_source_frame_witness.py','mappings'),('ordinary_law.py','body'),
+ ('ordinary_law.py','mappings')})
 class DoubleEdgeSourceBindingTests(unittest.TestCase):
  def test_device_port_recertification_keeps_guards_and_inventory(self):
   # Re-certify the already integrated device/driver source, without changing
@@ -30,45 +88,38 @@ class DoubleEdgeSourceBindingTests(unittest.TestCase):
   # Its request law then joins the domain (DOMAIN_MODULES and every pinned-file inventory gain request_law.py) and the
   # host oracles' requested seats read it, changing chance_consumers.py's, phase_d_chance.py's and conditional_law.py's
   # bodies; all six files are certified at that commit, eae8a9b0.
+  # The wave-1 integration re-certifies (WAVE1_CERTIFIED above; PRE_WAVE1_CERTIFIED keeps the values it replaces).
   # Python-version-independent content sha256 pins of (body UTF-8 source text excluding constant assigns,
   # mapping-keys JSON) for each certified file vs working tree.
-  certified_pins={
-             'chance_consumers.py':('15021fb148d2a52a77ed4f4d98f12f1e4ea2926841c2d045ed0e203a96a817dc','44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a'),
-             'chance_consumers_pins.py':('73a50c7e1460c113d8e301fc9eb37c303b13aace52ec5d170907385cadccba69','599a80f2ad9b394df38aad2121d6ee48f761412119e0523777a835949a1be7b9'),
-             'phase_d_chance.py':('c7e35b5286d7caba2aae21fdab95ce4dd02e0a2dfb08d35f32515dadbe24f00d','599a80f2ad9b394df38aad2121d6ee48f761412119e0523777a835949a1be7b9'),
-             'conditional_law.py':('2058172422a814d27726d356cbdf481f033c09f0da865886cf7453ee78ab4b76','9991db50f025f662b47e60baf128794e8b02e1c9ef22d3915dc6d0b3181dd561'),
-             'engine_source_frame_witness.py':('70c3126ea94b45ba5b6d21f94fc8856e4455011333d78c10e0ecfd1c818a9be1','903730bb83aba800020917a624d34f6ebcf62405d9040f6747b16fe333230c53'),
-             'ordinary_law.py':('a6e9ed31d7b96d7b608c7bcabd5e7897a99176f9af9b862e9a7cb92ad1442a71','91f9b82c08e15a2cdc7c08d46d9dbee5280cd118e67b0da83f0e3293f5f373cf'),
-  }
-  constants={'SOURCE_PINS','MAPPING_PINS','DOMAIN_PINS','KERNEL_PINS','DOMAIN_SHA256','KERNEL_SHA256'}
-  for file in ('chance_consumers.py','chance_consumers_pins.py','ordinary_law.py','conditional_law.py',
-               'engine_source_frame_witness.py','phase_d_chance.py'):
-   path=ROOT/'gpu_engine'/file
-   if not path.is_file():
-    self.fail(f'missing certified source file: {path}')
-   text=path.read_text()
-   lines=text.splitlines(keepends=True)
-   current=ast.parse(text)
-   skip=set()
-   mappings={}
-   for node in current.body:
-    if isinstance(node,ast.Assign):
-     for target in node.targets:
-      if isinstance(target,ast.Name):
-       if target.id in constants:
-        skip.update(range(node.lineno,node.end_lineno+1))
-       if target.id in ('SOURCE_PINS','MAPPING_PINS','DOMAIN_PINS','KERNEL_PINS'):
-        mappings[target.id]=list(ast.literal_eval(node.value))
-   body_text=''.join(line for idx,line in enumerate(lines,1) if idx not in skip)
-   want_body,want_mappings=certified_pins[file]
-   self.assertEqual(hashlib.sha256(body_text.encode()).hexdigest(),want_body,file)
-   self.assertEqual(hashlib.sha256(json.dumps(mappings,sort_keys=True,separators=(',',':')).encode()).hexdigest(),want_mappings,file)
+  self.assertEqual(set(PRE_WAVE1_CERTIFIED),set(CERTIFIED_FILES))
+  self.assertEqual(set(WAVE1_CERTIFIED),set(CERTIFIED_FILES))
+  actual={file:certified_digests(file) for file in CERTIFIED_FILES}
+  # The two planners pin the same file inventories (SOURCE_PINS, DOMAIN_PINS), before and after wave 1.
+  self.assertEqual(PRE_WAVE1_CERTIFIED['chance_consumers_pins.py'][1],PRE_WAVE1_CERTIFIED['phase_d_chance.py'][1])
+  self.assertEqual(actual['chance_consumers_pins.py'][1],actual['phase_d_chance.py'][1])
+  for file in CERTIFIED_FILES:
+   for name,got,old,want in zip(('body','mappings'),actual[file],PRE_WAVE1_CERTIFIED[file],WAVE1_CERTIFIED[file]):
+    with self.subTest(file=file,part=name):
+     if (file,name) in WAVE1_REPLACED:
+      # Wave 1 declares this component changed: the old certification must really be superseded ...
+      self.assertNotEqual(got,old,f'{file} {name}: declared changed by wave 1 but still equals {old}')
+      self.assertNotEqual(want,old,(file,name))
+      # ... and the new value is the reviewer's to accept by name.
+      if want==REFERENCE_NEEDED:
+       self.fail(f'REFERENCE NEEDED: {PRINT_CERTIFIED}  (prints WAVE1_CERTIFIED[{file!r}] {name}; replaces {old})')
+     else:
+      self.assertEqual(want,old,f'{file} {name}: not a declared wave-1 replacement, so it must keep {old}')
+     self.assertEqual(got,want,(file,name))
  def test_all_three_domain_guards_and_every_owned_mapping_pin(self):
   # Gen 3 enrolments, each in its sorted position: formula_moves (W03), ohko (OHKO enrolment), side_conditions (W04),
-  # random_power (W03b).
-  modules='absorption action_history baton combat critical damage_moves effects encore entry focus_punch forecast formula_moves infatuation items linked_traps mechanics ohko phazing pressure pursuit random_power request_law residual_order secondary self_destruct side_conditions sleep_talk solar_beam state sustain transform transition variable_moves weather'.split()
+  # random_power (W03b), residual_volatiles (wave-1 integration, W13: after residual_order).
+  modules='absorption action_history baton combat critical damage_moves effects encore entry focus_punch forecast formula_moves infatuation items linked_traps mechanics ohko phazing pressure pursuit random_power request_law residual_order residual_volatiles secondary self_destruct side_conditions sleep_talk solar_beam state sustain transform transition variable_moves weather'.split()
   self.assertEqual(modules,sorted(modules))
   self.assertEqual(len(modules),len(set(modules)))
+  self.assertEqual(len(modules),35)
+  # the production module lists the gates walk name exactly these modules, in this order
+  from tests._source_pins import modules as module_list
+  for file,name in [('chance_consumers.py','DOMAIN_MODULES'),('phase_d_chance.py','DOMAIN_MODULES'),('conditional_law.py','KERNEL_MODULES')]:self.assertEqual(module_list(file,name),modules,(file,name))
   # the per-module domain pins (they replaced one KERNEL_SHA256 / DOMAIN_SHA256 over these modules): every module, in order
   domain=[(n+'.py',hashlib.sha256((ROOT/'gpu_engine'/(n+'.py')).read_bytes()).hexdigest())for n in modules]
   for file,key in [('conditional_law.py','KERNEL_PINS'),('chance_consumers_pins.py','DOMAIN_PINS'),('ordinary_law.py','DOMAIN_PINS'),('phase_d_chance.py','DOMAIN_PINS')]:self.assertEqual(list(constant(file,key).items()),domain,(file,key))
@@ -83,4 +134,9 @@ class DoubleEdgeSourceBindingTests(unittest.TestCase):
    self.assertEqual(body(old),body(new),file)
   for file in ('engine_no_damage_callbacks.py','engine_recoil_callbacks.py','engine_kernel_frame_risk.py','engine_source_frame_witness.py','transition.py','conditional_law.py','engine_full_v4_event_device.py','engine_lifecycle_event_device.py','engine_execution_completeness.py','engine_retained_encoder_driver.py','state.py'):
    self.assertEqual(subprocess.check_output(['git','show',REPAIR+':gpu_engine/'+file],cwd=ROOT),subprocess.check_output(['git','show',BASE+':gpu_engine/'+file],cwd=ROOT),file)
-if __name__=='__main__':unittest.main()
+if __name__=='__main__':
+ import sys
+ if sys.argv[1:]==['--print-certified']:
+  # Prints the values WAVE1_CERTIFIED needs, one line per certified file: name, body sha256, mappings sha256.
+  for file in CERTIFIED_FILES:print(file,*certified_digests(file))
+ else:unittest.main()

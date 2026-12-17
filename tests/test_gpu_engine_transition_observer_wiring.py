@@ -12,6 +12,14 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 PARENT = "c1faadcc20345261b13fd9d0eab208e19577f77b"
 SOURCE = ROOT / "gpu_engine/transition.py"
+# The reviewed transition-domain membership, in module order: a deliberate literal, not read from the source it guards.
+# Gen 3 enrolments, each in its sorted position: formula_moves (W03), ohko (OHKO enrolment), random_power (W03b),
+# residual_volatiles (wave-1 integration, W13: after residual_order), side_conditions (W04).
+REVIEWED_DOMAIN_MODULES = tuple((
+    "absorption action_history baton combat critical damage_moves effects encore "
+    "entry focus_punch forecast formula_moves infatuation items linked_traps mechanics ohko phazing pressure pursuit "
+    "random_power request_law residual_order residual_volatiles secondary "
+    "self_destruct side_conditions sleep_talk solar_beam state sustain transform transition variable_moves weather").split())
 
 
 def _step(source):
@@ -163,15 +171,22 @@ class TransitionObserverWiringTests(unittest.TestCase):
                 with self.subTest(binding=file, target=target):
                     actual = hashlib.sha256((ROOT / "gpu_engine" / target).read_bytes()).hexdigest()
                     self.assertEqual(actual, expected)
-        modules = ("absorption action_history baton combat critical damage_moves effects encore "
-                   "entry focus_punch forecast infatuation items linked_traps mechanics phazing pressure pursuit request_law residual_order secondary "
-                   "self_destruct sleep_talk solar_beam state sustain transform transition variable_moves weather").split()
+        modules = REVIEWED_DOMAIN_MODULES
+        self.assertEqual(list(modules), sorted(modules))
+        self.assertEqual(len(modules), len(set(modules)))
         # The per-module domain pins replaced one DOMAIN_SHA256 / KERNEL_SHA256 over these modules: each table names
         # every module, in this order (each entry's bytes are checked in the loop above).
         for file, name in (("chance_consumers_pins.py", "DOMAIN_PINS"),
+                           ("phase_d_chance.py", "DOMAIN_PINS"),
                            ("ordinary_law.py", "DOMAIN_PINS"),
                            ("conditional_law.py", "KERNEL_PINS")):
             self.assertEqual(list(literal(file, name)), [module + ".py" for module in modules])
+        # ... and so does each production module list the gates walk (a module enrolled there but not here fails).
+        from tests._source_pins import modules as module_list
+        for file, name in (("chance_consumers.py", "DOMAIN_MODULES"),
+                           ("phase_d_chance.py", "DOMAIN_MODULES"),
+                           ("conditional_law.py", "KERNEL_MODULES")):
+            self.assertEqual(module_list(file, name), list(modules), (file, name))
 
 
 if __name__ == "__main__":

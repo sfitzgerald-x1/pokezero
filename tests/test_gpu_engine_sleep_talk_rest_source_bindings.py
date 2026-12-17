@@ -9,7 +9,16 @@ class SleepTalkRestSourceTests(unittest.TestCase):
  def test_all_actual_pins_and_domains(self):
   for file,key in [('engine_source_frame_witness.py','SOURCE_PINS'),('chance_consumers_pins.py','SOURCE_PINS'),('ordinary_law.py','MAPPING_PINS'),('conditional_law.py','MAPPING_PINS')]:
    for name,digest in val(file,key).items():self.assertEqual(hashlib.sha256((ROOT/name).read_bytes()).hexdigest(),digest,(file,name))
-  modules=tuple('absorption action_history baton combat critical damage_moves effects encore entry focus_punch forecast infatuation items linked_traps mechanics phazing pressure pursuit residual_order secondary self_destruct sleep_talk solar_beam state sustain transform transition variable_moves weather'.split())
+  # The module list is read from its one production definition (chance_consumers.DOMAIN_MODULES), not restated here: a
+  # restated copy missed every enrolment after request_law. It must equal each table's own list, the reviewed literal
+  # (test_gpu_engine_transition_observer_wiring.REVIEWED_DOMAIN_MODULES) and the reviewed count (tests/_source_pins.py).
+  from tests._source_pins import DOMAIN_TABLES,PIN_COUNTS,modules as module_list
+  from test_gpu_engine_transition_observer_wiring import REVIEWED_DOMAIN_MODULES
+  modules=tuple(module_list('chance_consumers.py','DOMAIN_MODULES'))
+  self.assertEqual(modules,REVIEWED_DOMAIN_MODULES)
+  for file,key in [('conditional_law.py','KERNEL_PINS'),('chance_consumers_pins.py','DOMAIN_PINS'),('ordinary_law.py','DOMAIN_PINS')]:
+   self.assertEqual(tuple(module_list(*DOMAIN_TABLES[(file,key)])),modules,(file,key))
+   self.assertEqual(len(modules),PIN_COUNTS[(file,key)],(file,key))
   # the per-module domain pins (they replaced one KERNEL_SHA256 / DOMAIN_SHA256 over these modules): every module, in order, at its bytes
   current=[(n+'.py',hashlib.sha256((ROOT/(n+'.py')).read_bytes()).hexdigest())for n in modules]
   for file,key in [('conditional_law.py','KERNEL_PINS'),('chance_consumers_pins.py','DOMAIN_PINS'),('ordinary_law.py','DOMAIN_PINS')]:self.assertEqual(list(val(file,key).items()),current,(file,key))

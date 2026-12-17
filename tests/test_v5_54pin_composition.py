@@ -51,6 +51,40 @@ def _random_power_chance():
 
 RANDOM_POWER_CHANCE=_random_power_chance()
 
+# Inherited W13 constructor drift (wave-1 integration), declared separately AFTER the W03b one and applied over it:
+# transition.ChanceInputs gained residual_ties as its TENTH field (after random_power), a [B,8] integral stream, each
+# column in [0,2) (transition.RESIDUAL_TIES_COLUMNS = 8, transition.RESIDUAL_TIES_BOUND = 2, both read symbolically),
+# that may be None (key-derived) like effect, shed_skin and random_power. Each edit is (before, after) on
+# RANDOM_POWER_CHANCE and must match exactly once. (The three comment lines W03b/W13 placed in _chance are not
+# statements, so they are outside the declared AST.)
+RESIDUAL_TIES_EDITS=(
+    (",(1,2,len(transition.EFFECT_BOUNDS)),(1,2),(1,2))",",(1,2,len(transition.EFFECT_BOUNDS)),(1,2),(1,2),(1,transition.RESIDUAL_TIES_COLUMNS))"),
+    ("np.array(transition.EFFECT_BOUNDS),100,30300)","np.array(transition.EFFECT_BOUNDS),100,30300,transition.RESIDUAL_TIES_BOUND)"),
+    ("name in ('effect','shed_skin','random_power')","name in ('effect','shed_skin','random_power','residual_ties')"))
+
+
+def _residual_ties_chance():
+    text=RANDOM_POWER_CHANCE
+    for before,after in RESIDUAL_TIES_EDITS:
+        if text.count(before)!=1:raise AssertionError(f'W13 delta site not unique in RANDOM_POWER_CHANCE: {before}')
+        text=text.replace(before,after)
+    return text
+
+
+RESIDUAL_TIES_CHANCE=_residual_ties_chance()
+
+# The declared _chance deltas over SHED_SKIN_CHANCE, in their one accepted order.
+CHANCE_DELTAS=(('W03b',RANDOM_POWER_EDITS),('W13',RESIDUAL_TIES_EDITS))
+
+
+def _apply_chance_deltas(deltas,text=SHED_SKIN_CHANCE):
+    """SHED_SKIN_CHANCE with the given (label, edits) applied in order; a site that is not unique raises AssertionError."""
+    for label,edits in deltas:
+        for before,after in edits:
+            if text.count(before)!=1:raise AssertionError(f'{label} delta site not unique: {before}')
+            text=text.replace(before,after)
+    return text
+
 
 def _with_declared_chance(text,declaration=SHED_SKIN_CHANCE):
     """ast.dump of module text with its one top-level _chance replaced by the declared function (default SHED_SKIN_CHANCE)."""
@@ -86,9 +120,10 @@ class CompositionTests(unittest.TestCase):
             and any(isinstance(t,ast.Name) and t.id=='SOURCE_PINS' for t in n.targets))
         # Part 2 (217e75def) added request_law.py to SOURCE_PINS (89 -> 92 on main -> 93 with Part 2; Part 3 adds none).
         # Gen 3: the OHKO enrolment added ohko.py (94); the W03 formula enrolment (section 0.3) adds formula_moves.py (95);
-        # the W04 side-condition enrolment adds side_conditions.py (96); the W03b random-power enrolment adds random_power.py.
+        # the W04 side-condition enrolment adds side_conditions.py (96); the W03b random-power enrolment adds random_power.py;
+        # the wave-1 integration (W13) enrols residual_volatiles.py.
         self.assertEqual(set(witness.SOURCE_PINS)-set(inherited),{'infatuation.py','transform.py','forecast.py','request_law.py',
-            'ohko.py','formula_moves.py','side_conditions.py','random_power.py'})
+            'ohko.py','formula_moves.py','side_conditions.py','random_power.py','residual_volatiles.py'})
         self.assertEqual(set(inherited)-set(witness.SOURCE_PINS),set())
         from test_gpu_engine_direct_hit_span_diagnostics import _apply_inherited
         for file,expected,historical_count in [('engine_full_v4_event_device.py',62,34),('engine_lifecycle_event_device.py',53,41),('engine_kernel_frame_risk.py',107,28)]:
@@ -236,29 +271,52 @@ class CompositionTests(unittest.TestCase):
         self.assertNotEqual(shape(expected),shed_skin)
         # The inherited W03b constructor drift (RANDOM_POWER_CHANCE), declared separately after Shed Skin: random_power is
         # the ninth ChanceInputs field, shape (1,2), integral [0,30300), optional key-derived. It is a real change to the
-        # Shed Skin declaration, and the current source is exactly the two declared drifts over the extended anchor.
+        # Shed Skin declaration.
         self.assertEqual(transition.ChanceInputs._fields.index('random_power'),8)
-        self.assertEqual(len(transition.ChanceInputs._fields),9)
         for before,after in RANDOM_POWER_EDITS:self.assertEqual(RANDOM_POWER_CHANCE.count(after),1)
-        declared=_with_declared_chance(expected,RANDOM_POWER_CHANCE)
-        self.assertNotEqual(shed_skin,declared)
+        random_power=_with_declared_chance(expected,RANDOM_POWER_CHANCE)
+        self.assertNotEqual(shed_skin,random_power)
+        # The inherited W13 constructor drift (RESIDUAL_TIES_CHANCE), declared separately after W03b: residual_ties is
+        # the tenth and last ChanceInputs field, shape (1,RESIDUAL_TIES_COLUMNS) = (1,8), integral [0,RESIDUAL_TIES_BOUND)
+        # = [0,2), optional key-derived. It is a real change to the W03b declaration, and the current source is exactly
+        # the three declared drifts over the extended anchor.
+        self.assertEqual(transition.ChanceInputs._fields.index('residual_ties'),9)
+        self.assertEqual(len(transition.ChanceInputs._fields),10)
+        self.assertEqual((transition.RESIDUAL_TIES_COLUMNS,transition.RESIDUAL_TIES_BOUND),(8,2))
+        for before,after in RESIDUAL_TIES_EDITS:self.assertEqual(RESIDUAL_TIES_CHANCE.count(after),1)
+        self.assertEqual(_apply_chance_deltas(CHANCE_DELTAS),RESIDUAL_TIES_CHANCE)
+        declared=_with_declared_chance(expected,RESIDUAL_TIES_CHANCE)
+        self.assertNotEqual(random_power,declared)
         self.assertEqual(declared,shape(current))
+        # Reconstruction is order- and membership-exact: dropping either declared delta, or applying them out of order,
+        # either fails at a non-unique site or does not reach the current source.
+        for deltas in ((),CHANCE_DELTAS[:1],CHANCE_DELTAS[1:],CHANCE_DELTAS[::-1]):
+            with self.subTest(deltas=[label for label,_ in deltas]):
+                try:text=_apply_chance_deltas(deltas)
+                except AssertionError:continue
+                self.assertNotEqual(_with_declared_chance(expected,text),shape(current))
         for before,after,count in (
                 ('(1,2,len(transition.EFFECT_BOUNDS))','(1,2,4)',1),
                 ('np.array(transition.EFFECT_BOUNDS)','np.array(transition.EFFECT_BOUNDS[:-1])',1),
                 ('np.asarray(x)>=limit','np.asarray(x)>limit',1),
                 ("direct_hit_context=r['direct_hit_context']",'direct_hit_context=None',1),
-                # Shed Skin: the None pass, its shape and its limit (same mutations, on the current nine-field text).
-                ("name in ('effect','shed_skin','random_power')","name in ('effect','random_power')",1),
-                (',(1,2,len(transition.EFFECT_BOUNDS)),(1,2),(1,2))',',(1,2,len(transition.EFFECT_BOUNDS)),(1,),(1,2))',1),
-                ('np.array(transition.EFFECT_BOUNDS),100,30300)','np.array(transition.EFFECT_BOUNDS),101,30300)',1),
+                # Shed Skin: the None pass, its shape and its limit (same mutations, on the current ten-field text).
+                ("name in ('effect','shed_skin','random_power','residual_ties')","name in ('effect','random_power','residual_ties')",1),
+                (',(1,2,len(transition.EFFECT_BOUNDS)),(1,2),(1,2),',',(1,2,len(transition.EFFECT_BOUNDS)),(1,),(1,2),',1),
+                ('np.array(transition.EFFECT_BOUNDS),100,30300,','np.array(transition.EFFECT_BOUNDS),101,30300,',1),
                 # W03b random_power: the None pass, a wrong shape, an out-of-bound limit and a non-integral admission.
-                ("name in ('effect','shed_skin','random_power')","name in ('effect','shed_skin')",1),
-                (',(1,2,len(transition.EFFECT_BOUNDS)),(1,2),(1,2))',',(1,2,len(transition.EFFECT_BOUNDS)),(1,2),(1,))',1),
-                (',(1,2,len(transition.EFFECT_BOUNDS)),(1,2),(1,2))',',(1,2,len(transition.EFFECT_BOUNDS)),(1,2),(1,2,1))',1),
-                ('np.array(transition.EFFECT_BOUNDS),100,30300)','np.array(transition.EFFECT_BOUNDS),100,30301)',1),
-                ('np.array(transition.EFFECT_BOUNDS),100,30300)','np.array(transition.EFFECT_BOUNDS),100,30300.5)',1),
-                ('x.dtype!=j.int32',"(x.dtype!=j.int32 and name!='random_power')",1)):
+                ("name in ('effect','shed_skin','random_power','residual_ties')","name in ('effect','shed_skin','residual_ties')",1),
+                (',(1,2,len(transition.EFFECT_BOUNDS)),(1,2),(1,2),',',(1,2,len(transition.EFFECT_BOUNDS)),(1,2),(1,),',1),
+                (',(1,2,len(transition.EFFECT_BOUNDS)),(1,2),(1,2),',',(1,2,len(transition.EFFECT_BOUNDS)),(1,2),(1,2,1),',1),
+                ('np.array(transition.EFFECT_BOUNDS),100,30300,','np.array(transition.EFFECT_BOUNDS),100,30301,',1),
+                ('np.array(transition.EFFECT_BOUNDS),100,30300,','np.array(transition.EFFECT_BOUNDS),100,30300.5,',1),
+                ('x.dtype!=j.int32',"(x.dtype!=j.int32 and name!='random_power')",1),
+                # W13 residual_ties: the None pass, two wrong shapes, an out-of-bound limit and a non-integral admission.
+                ("name in ('effect','shed_skin','random_power','residual_ties')","name in ('effect','shed_skin','random_power')",1),
+                ('(1,transition.RESIDUAL_TIES_COLUMNS))','(1,2))',1),
+                ('(1,transition.RESIDUAL_TIES_COLUMNS))','(1,transition.RESIDUAL_TIES_COLUMNS,1))',1),
+                ('transition.RESIDUAL_TIES_BOUND)','transition.RESIDUAL_TIES_BOUND+1)',1),
+                ('x.dtype!=j.int32',"(x.dtype!=j.int32 and name!='residual_ties')",1)):
             self.assertEqual(current.count(before),count)
             changed=current.replace(before,after)
             self.assertNotEqual(declared,shape(changed))
@@ -269,9 +327,12 @@ class CompositionTests(unittest.TestCase):
         for file in ('engine_retained_encoder_driver.py','v5_public_branch.py','v5_hypothetical_batch.py'):
             old=subprocess.check_output(['git','show','766833fc8e6f40d2ffa80aa95a19fd940a519f33:gpu_engine/'+file],text=True)
             if file=='v5_hypothetical_batch.py':
-                # The inherited Shed Skin _chance drift and, after it, the W03b random_power drift, each declared
-                # separately (SHED_SKIN_CHANCE, RANDOM_POWER_CHANCE); all else stays bound.
-                self.assertEqual(_with_declared_chance(old,RANDOM_POWER_CHANCE),normalize(Path('gpu_engine',file).read_text()))
+                # The inherited Shed Skin _chance drift and, after it, the W03b random_power drift and then the W13
+                # residual_ties drift, each declared separately (SHED_SKIN_CHANCE, RANDOM_POWER_CHANCE,
+                # RESIDUAL_TIES_CHANCE); all else stays bound. The W03b declaration alone no longer reaches the source.
+                current=normalize(Path('gpu_engine',file).read_text())
+                self.assertNotEqual(_with_declared_chance(old,RANDOM_POWER_CHANCE),current)
+                self.assertEqual(_with_declared_chance(old,RESIDUAL_TIES_CHANCE),current)
                 continue
             self.assertEqual(normalize(old),normalize(Path('gpu_engine',file).read_text()))
 
