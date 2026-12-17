@@ -274,7 +274,7 @@ The module closure reviewer accepted these two (`WIRE-RULINGS.md` "Open design q
 | P7a | `last_used_move` | [B,2,6] int32 | 0 | M13 (W26) | Showdown `lastMoveUsed.id` | 0 | 0 | no | new name. **Distinct** from the existing `last_move` (`state.py:52`, "diagnostic caller identity") and from 1.2's `last_attacked_move` |
 | P7a | `last_used_type` | [B,2,6] int8 | 0 (= '???') | M13 (W26) | `lastMoveUsed.type` after ModifyMove | 0 | 0 | no | new name |
 | P8 | `quick_claw_draw` | [B] int32 | **-1** | I4 (W21) | saved `quick_claw` roll for the turn; -1 = no roll | n/a | n/a | n/a | already named in G01 3.3 as `quick_claw`'s saved leaf. Only the default changes (0 → -1) |
-| P10 | `substitute_deficit` | [B,2,6] int32, 0..99 | 0 | M11a (W03) | 100·ceil(R) − 100·R for the exact remaining Substitute HP R | 0 (wherever `substitute_hp` is cleared) | 0 | copied with `substitute_hp` | **SUPERSEDED: OWNER DECISION PENDING** (`WIRE-RULINGS.md` X23). The module reviewer found it inexact against binary64 at arbitrary levels and gave an exact rule (an integer ceiling plus a private exact binary64 remainder). The owner is choosing between that rule, a two-decimal representation with one registered named difference, and excepting Psywave. Nothing here is allocated. All three keep `substitute_hp` (`state.py:66`) as ceil(R), unchanged for integer histories |
+| P10 | `substitute_deficit` | [B,2,6] int32, 0..99 | 0 | M11a (W03) | 100·ceil(R) − 100·R for the exact remaining Substitute HP R | 0 (wherever `substitute_hp` is cleared) | 0 | copied with `substitute_hp` | *(seventh pass)* **REJECTED: zero added Substitute storage** (`WIRE-RULINGS.md` X23, decided by the owner, 17 December 2026, item 71). `substitute_hp` (`state.py:66`) stays the existing whole-number Substitute HP; Psywave truncates against it under the named difference G3-PSYWAVE-INTEGER-SUBSTITUTE. Nothing here is allocated, and no other Substitute leaf replaces it |
 | P14 *(fifth pass)* | `prev_attacked_move` | [B,2,6] int32 | 0 | M12 (W25) | the move of the newest `attackedBy` entry whose source differs from `last_attacker`'s | 0, at the owner's switch-out (Baton Pass included), wherever `last_attacked_move` is cleared (`callers.clear_record`) | 0 | **not copied** | new name; pairs the 1.2 rows `last_attacked_move` / `last_attacker`. Also 0 at team build, and 0 for every mon at each **actual** turn start (`callers.turn_start_trim`), not at a request resume. Persistent state, no chance content, no saved stream. *(sixth pass)* **ACCEPTED; moved to 5.0** |
 | P14 *(fifth pass)* | `prev_attacker` | [B,2,6] int32 | -1 (otherwise an opposing party index) | M12 (W25) | that entry's source | -1, same resets as `prev_attacked_move` | -1 | **not copied** | new name. Same resets and status as the row above. Together the two rows add 2 × 12 int32 = 96 bytes per battle row (the report's arithmetic, INFERRED) |
 
@@ -318,15 +318,15 @@ Findings:
 4. **Overlapping meaning, which the reviewer must rule on:**
    - P1 reshapes three 1.2 rows and drops their "at most one is active" rule.
    - P5 replaces two 1.2 rows (`mimic_slot`, `mimic_pp`).
-   - P10 redefines `substitute_hp` (now OWNER DECISION PENDING, `WIRE-RULINGS.md` X23).
+   - P10 would have redefined `substitute_hp`; *(seventh pass)* it is **rejected** (`WIRE-RULINGS.md` X23): `substitute_hp` keeps its whole-number meaning.
    - P11 makes `disabled` derived (now accepted, 5.0).
    - P7b takes Conversion and Conversion 2 out of `caller_pick`.
    - P6 supersedes the Transform PP-Up inference.
    - P7a must stay distinct from `last_move` and `last_attacked_move`.
    - P4's purpose is to stop sharing `draws[s][7]`.
 5. **Baton:** the locks (P1/P2) are copied, as ruled (`WIRE-RULINGS.md` M03.R6, R8); the "see G2" entries in 1.2 are superseded when W06 allocates P1, and W06 adds an M03 row to X8. **P3's Baton treatment of the charge / recharge stamps stays OPEN** (not stated by the ruling).
-6. **Storage, if all were approved** (counts from the proposals' tables, not measured; P11 and P12 are now accepted, 5.0, and P10 is pending the owner's choice, whose storage differs):
+6. **Storage, if all were approved** (counts from the proposals' tables, not measured; P11 and P12 are now accepted, 5.0; *(seventh pass)* P10 is rejected and adds **zero** Substitute storage, `WIRE-RULINGS.md` X23):
    - per mon: +18 int32 (P1, P2) and +2 int32 (P3);
-   - per battle row: +1 (P8), +12 (P10), +12 (P11), +40 (P12 saved), +2 (P7b saved), +2 (P4 saved, INFERRED) and *(final read)* +30 (P9's saved row at 15 wide) int32, and +48 (P6) and +60 (P7a) bytes;
+   - per battle row: +1 (P8), +12 (P11), +40 (P12 saved), +2 (P7b saved), +2 (P4 saved, INFERRED) and *(final read)* +30 (P9's saved row at 15 wide) int32, and +48 (P6) and +60 (P7a) bytes;
    - *(final read: corrected from "net 0")* P5 is **−48 bytes** per battle row at int8 (`[B,2,6,4]` int8 = 48 bytes, replacing `mimic_slot` + `mimic_pp`, two `[B,2,6]` int32 = 96 bytes, 1.2); if int32, 192 bytes, **+96**.
    - Chance coordinates per turn: +2 (P4), +2 (P7b), +30 (P9; +4 over its draft) and +16 (P12).
