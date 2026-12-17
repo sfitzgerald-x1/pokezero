@@ -172,12 +172,15 @@ class SecondaryTests(unittest.TestCase):
 
     @unittest.skipUnless(NODE,"requires pinned Showdown and Node")
     def test_pinned_catalog_and_authored_secondary_events(self):
-        p=subprocess.run([NODE,str(Path(__file__).with_name("gpu_secondary_oracle.cjs")),engine_showdown_root_str()],
-            capture_output=True,text=True)
+        # The oracle is asked about every id the engine lists (only the ids; each value comes from the simulator).
+        p=subprocess.run([NODE,str(Path(__file__).with_name("gpu_secondary_oracle.cjs")),engine_showdown_root_str(),
+            *self.s.EFFECTS],capture_output=True,text=True)
         self.assertEqual(p.returncode,0,p.stderr);result=json.loads(p.stdout)
         status={0:"",1:"par",2:"brn",3:"psn",4:"tox",5:"slp",6:"frz"}
         expected=[dict(id=name,chance=row[0],status=status[row[1]],spd=row[2],flinch=row[3]) for name,row in self.s.EFFECTS.items()]
         self.assertEqual(result["catalog"],expected)
+        # No simulator entry carries anything the row cannot encode (extra entries, self, other boosts or volatiles).
+        self.assertEqual(result["refused"],[])
         cases=result["cases"]
         self.assertTrue(cases["flinch"]["flinch"]);self.assertFalse(cases["focus"]["flinch"])
         for name in ("dust_status","limber","veil","magma","immunity","broken_sub","sun","ordinary","lum","ice","thaw_burn"):

@@ -2,13 +2,33 @@
 const path=require('node:path');
 const {Battle}=require(path.join(process.argv[2],'dist/sim/battle.js'));
 const {Dex}=require(path.join(process.argv[2],'dist/sim/dex.js'));
-const names=['rockslide','icebeam','icepunch','thunderbolt','thunderpunch','thunder',
-  'bodyslam','sludgebomb','fireblast','flamethrower','firepunch','shadowball','crunch','psychic','sacredfire',
-  'headbutt','needlearm','blizzard'];
+// Usage: node gpu_secondary_oracle.cjs SHOWDOWN_ROOT MOVEID...
+// The caller names the ids (the engine's catalogue keys, in order), so this list cannot lag the engine.
+// Every value below is read from the simulator's Gen 3 dex at run time, never from the caller.
+const names=process.argv.slice(3);
+if(!names.length) {
+  process.stderr.write('gpu_secondary_oracle: no move ids given (usage: SHOWDOWN_ROOT MOVEID...)\n');
+  process.exit(2);
+}
 const dex=Dex.mod('gen3');
+// A catalogue row encodes one target-side entry: chance, major status, SpD -1, flinch.
+// Anything else in the simulator's entry is listed in `refused` (with the reason) instead of being dropped silently.
+const modelled=new Set(['chance','status','volatileStatus','boosts']);
+const refused=[];
 const catalog=names.map(id=>{
-  const s=dex.moves.get(id).secondaries[0];
-  return {id,chance:s.chance,status:s.status||'',spd:!!s.boosts?.spd,flinch:s.volatileStatus==='flinch'};
+  const move=dex.moves.get(id);
+  const all=move.secondaries||[];
+  const s=all[0]||{};
+  const why=[];
+  if(!move.exists||move.id!==id) why.push('not a Showdown move id');
+  else if(move.gen>3) why.push(`introduced in gen ${move.gen}`);
+  if(all.length!==1) why.push(`${all.length} secondary entries`);
+  const extra=Object.keys(s).filter(key=>!modelled.has(key));
+  if(extra.length) why.push(`unmodelled keys: ${extra.join(',')}`);
+  if(s.volatileStatus&&s.volatileStatus!=='flinch') why.push(`volatileStatus ${s.volatileStatus}`);
+  if(s.boosts&&JSON.stringify(s.boosts)!=='{"spd":-1}') why.push(`boosts ${JSON.stringify(s.boosts)}`);
+  if(why.length) refused.push({id,why});
+  return {id,chance:s.chance??null,status:s.status||'',spd:!!s.boosts?.spd,flinch:s.volatileStatus==='flinch'};
 });
 function sample(name,options={}) {
   const b=new Battle({formatid:'gen3customgame',seed:[1,2,3,4]});
@@ -42,4 +62,4 @@ const cases={
   thaw_burn:sample('firepunch',{status:'frz'}),electric:sample('bodyslam',{type:'Electric'}),
   lum:sample('bodyslam',{item:'Lum Berry'}),ice:sample('icebeam',{type:'Ice'}),
 };
-process.stdout.write(JSON.stringify({catalog,cases}));
+process.stdout.write(JSON.stringify({catalog,refused,cases}));
