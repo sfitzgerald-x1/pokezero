@@ -33,6 +33,18 @@ W13 amend (the reviewer's dispatch), below the original classes:
 - item 3, DevicePressureTargetTests (the device reader, hook level, with gpu_engine/pressure.cost as the engine's truth)
   and BeliefPressureTargetTests (pokezero.belief, from protocol lines): Ghost Curse into Pressure 2 PP, non-Ghost 1, the
   user's CURRENT type after a type change, Ingrain 1, and each through Sleep Talk.
+
+W13 second amendment (the clearance verdict, section 1), at the end of the file (none of these duplicates a control the
+verdict lists as present):
+- item 2, TransformPressureDeviceTests / BeliefTransformPressureTests: transformed Ghost and non-Ghost users, selected and
+  Sleep-Talk-called Curse, identity restored on departure, a Trace-copied Pressure; the device's copied ledger changes and
+  the original never does; the host charges a transformed user's real set nothing.
+- item 3, FaintReplacementPublicTests / BatonThenFaintReplacementPublicTests: actual end-of-turn and mid-turn faint
+  replacements of holders of the volatile facts, and of a Baton recipient (including a second pause of one turn).
+- item 4, NegativeItemTimingHostTests / NegativeItemTimingDeviceTests: Ingrain's heal pre-item, Nightmare and Curse
+  residuals post-item, the initial Curse cost action-phase, each against the device's snapshot rule (and the host's).
+DevicePressureTargetTests.world now writes the first type slot ([:, 0, 0, 0]): an [n] vector does not broadcast into
+state.types' [n,2] pair.
 """
 import math
 import sys
@@ -387,10 +399,12 @@ class DevicePressureTargetTests(unittest.TestCase):
             j.zeros(10, bool).at[P_CURSE].set(True), j.asarray(P_GHOST, j.int32))
 
     def world(self, types, base_types, foe_ability):
+        """types / base_types: side 0 active's FIRST type per lane (state.types is [B,2,6,2]: the second type stays 0;
+        an [n] vector does not broadcast into the [n,2] pair, so it is written to [:, 0, 0, 0])."""
         import jax.numpy as j
         s = _hook_state(len(types))
-        return s._replace(types=s.types.at[:, 0, 0].set(j.asarray(types, j.int32)),
-                          base_types=s.base_types.at[:, 0, 0].set(j.asarray(base_types, j.int32)),
+        return s._replace(types=s.types.at[:, 0, 0, 0].set(j.asarray(types, j.int32)),
+                          base_types=s.base_types.at[:, 0, 0, 0].set(j.asarray(base_types, j.int32)),
                           ability=s.ability.at[:, 1, 0].set(j.asarray(foe_ability, j.int32)))
 
     def test_selected_moves(self):
@@ -513,6 +527,353 @@ class BeliefPressureTargetTests(unittest.TestCase):
         self.assertTrue(_pressure_targets_foe("bodyslam", user_is_ghost=False))
         self.assertIn("ingrain", _NEVER_PRESSURED_POOL_MOVES)
         self.assertIn("curse", _NEVER_PRESSURED_POOL_MOVES)   # the non-Ghost form, for the set's other consumers
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# W13 second amendment (the clearance verdict, section 1). Not duplicated here, already present: the surviving cost,
+# cost KO, duplicate, Substitute and non-Ghost lanes (CurseCostTakenTests); Baton versus ordinary departure and no private
+# reconstruction (BatonCopyHookTests, BatonCarryPublicTests).
+
+# item 3: actual forced / faint REPLACEMENTS.
+
+class FaintReplacementPublicTests(DeviceHarness, unittest.TestCase):
+    """An actual faint REPLACEMENT of a holder of the volatile facts (not a voluntary departure).
+
+    Lane 0: side 0 (Ghost) Curses side 1 at 130 HP: the residual takes it to 50 (step 1), then to 0 on step 2 (side 0
+    Splash, its slot 1): an END-OF-TURN faint, so side 1 is a forced_switch seat and step 3 is a replacement-only step.
+    Lane 1: Nightmare into a sleeper (counter 5) at 130 HP, the same timing. Lane 2: side 1 Ingrains at 1 HP (+20 -> 21,
+    step 1), then side 0's Tackle (its slot 1) KOs it on step 2: a MID-TURN faint, so the turn pauses (pending_residual)
+    and step 3's replacement completes it. Step 3: side 1 sends bench slot 1 (action 4).
+    The fainted holder's public bag is emptied (engine_device_public_hooks.faint_clear) and the replacement's bag is empty
+    for both observers; the hidden ROOTED / NIGHTMARE / CURSED neither stay on the fainted mon (FAINT_CLEAR) nor reach
+    the replacement (only a Baton Pass copies: transition.py passes baton_copy `do_switch & _device_baton`)."""
+
+    HELD = w13.ROOTED | w13.NIGHTMARE | CURSED
+    LANES = [(CURSE, merge(GHOST_USER, HP(1, 130))), (NIGHTMARE_MOVE, merge(ASLEEP(1), HP(1, 130))),
+             (SPLASH, merge(FOE(INGRAIN), HP(1, 1), {'moves': [((0, 0, 1), TACKLE)]}))]
+    STEPS = ((0, 0), (1, 0), (0, 4))
+
+    def test_the_replacement_carries_nothing(self):
+        _, one, views1 = self.device(self.LANES, steps=self.STEPS[:1])
+        # Control: each fact was public before the faint.
+        self.assertEqual(self.bag(one, views1, 1, 'curse'), [True, False, False])
+        self.assertEqual(self.bag(one, views1, 1, 'nightmare'), [False, True, False])
+        self.assertEqual(self.bag(one, views1, 1, 'ingrain'), [False, False, True])
+        self.assertEqual(self.a(one.step.state.hp)[:, 1, 0].tolist(), [50, 50, 21])
+        # Both replacement kinds are reached.
+        _, two, _ = self.device(self.LANES, steps=self.STEPS[:2])
+        self.assertEqual(self.a(two.step.state.hp)[:, 1, 0].tolist(), [0, 0, 0])
+        # forced_switch marks every seat whose active is at 0 HP (transition.py's final forced_switch); pending_residual
+        # separates the mid-turn pause (lane 2) from the end-of-turn requests (lanes 0, 1).
+        self.assertEqual(self.a(two.step.state.forced_switch)[:, 1].tolist(), [True, True, True])
+        self.assertEqual(self.a(two.step.state.pending_residual).tolist(), [False, False, True])
+        _, three, views3 = self.device(self.LANES, steps=self.STEPS)
+        state = three.step.state
+        self.assertEqual(self.a(state.active)[:, 1].tolist(), [1, 1, 1])
+        self.assertEqual(self.a(state.pending_residual).tolist(), [False] * 3)
+        for name in ('curse', 'nightmare', 'ingrain'):
+            self.assertEqual(self.bag(three, views3, 1, name), [False] * 3, name)
+        # The fainted holder's own public slot keeps nothing (the carry itself, not only the readout).
+        slot = self.a(three.trackers.physical_to_public)[:, 1, 0]
+        fainted = self.a(three.trackers.public_volatiles)[np.arange(3), 1, slot]
+        for name in ('curse', 'nightmare', 'ingrain'):
+            self.assertEqual(fainted[:, self.col[name]].tolist(), [False] * 3, name)
+        hidden = self.a(state.volatile)[:, 1, :2].astype(np.uint64) & np.uint64(self.HELD)
+        self.assertEqual(hidden.tolist(), [[0, 0]] * 3)
+
+
+PASS = {'moves': [((0, 0, 1), BATONPASS)]}
+
+
+class BatonThenFaintReplacementPublicTests(DeviceHarness, unittest.TestCase):
+    """The Baton facts through an actual forced / faint replacement after a pass.
+
+    Lane 0: step 1 side 1 (Ghost, Speed 400) Curses side 0 (the bag gains 'curse'); step 2 side 1's second Curse fails
+    and side 0 Baton Passes (its slot 1); step 3 the pass to bench slot 1 (action 4, 50 HP): the recipient takes the
+    passed Curse and its residual KOs it, an END-OF-TURN faint (forced_switch); step 4 the replacement, bench slot 2
+    (action 5: bench_indices of active 1 is 0, 2, 3, 4, 5). Lane 1: step 1 side 0 Ingrains (side 1 Tackles); step 2
+    side 0 Baton Passes first and side 1's Tackle stays queued; step 3 the pass to bench slot 1 (1 HP, it takes ROOTED
+    and the public 'ingrain'); the queued Tackle KOs it: a SECOND pause of the same turn (replacement_count 1);
+    step 4 the replacement (bench slot 2) completes the turn. The replacement's bag holds neither fact (both observers)
+    and its hidden bits are clear: a faint replacement is not a Baton Pass."""
+
+    LANES = [(SPLASH, merge(FASTER_FOE, FOE(CURSE), {'types': [((1, 0, 0), GHOST)]}, PASS, {'hp': [((0, 1), 50)]})),
+             (INGRAIN, merge(FOE(TACKLE), PASS, {'hp': [((0, 1), 1)]}))]
+    STEPS = ((0, 0), (1, 0), (4, 0), (5, 0))
+
+    def test_the_replacement_after_a_pass_carries_nothing(self):
+        _, three, _ = self.device(self.LANES, steps=self.STEPS[:3])
+        state = three.step.state
+        self.assertEqual(self.a(state.active)[:, 0].tolist(), [1, 1])
+        self.assertEqual(self.a(state.hp)[:, 0, 1].tolist(), [0, 0])   # lane 0: only the passed CURSED can deal it
+        self.assertEqual(self.a(state.forced_switch)[:, 0].tolist(), [True, True])
+        self.assertEqual(self.a(state.pending_residual).tolist(), [False, True])   # end-of-turn vs a second pause
+        self.assertEqual(self.a(state.replacement_count).tolist(), [0, 1])
+        _, four, views4 = self.device(self.LANES, steps=self.STEPS)
+        state = four.step.state
+        self.assertEqual(self.a(state.active)[:, 0].tolist(), [2, 2])
+        self.assertEqual(self.a(state.pending_residual).tolist(), [False, False])
+        for name in ('curse', 'ingrain', 'nightmare'):
+            self.assertEqual(self.bag(four, views4, 0, name), [False, False], name)
+        hidden = self.a(state.volatile)[:, 0, :3].astype(np.uint64) & np.uint64(w13.ROOTED | CURSED)
+        self.assertEqual(hidden.tolist(), [[0, 0, 0]] * 2)
+
+
+# item 2: TRANSFORM. The host real-set ledger skips a transformed user's moves (src/pokezero/belief.py, the `if
+# belief.transformed: return` before the PP ledger); the device charges the copied slots instead
+# (engine_device_public_hooks.move, the copied_pp_used block). The copied ledger changes, the original never does.
+
+TRACE_STAND_IN = 8   # a non-Pressure ability id of _hook_tables' namespace standing for Trace (public_pressure[8] False)
+COPIED_SET = (P_CURSE, P_SLEEPTALK, P_INGRAIN, P_FOE)   # the transformed active's copied slots 0..3
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class TransformPressureDeviceTests(unittest.TestCase):
+    """Hook level, through engine_device_public_hooks.transform (the real mark) and move with table.pressure.
+
+    Side 0's active (own first type `own`) transforms; its state.types become the copied ones (transform.apply copies
+    them) and state.moves holds the copied set COPIED_SET. Side 1 is the Pressure side: its RUNNING ability is
+    state.ability, which a Trace copy writes (base_ability TRACE_STAND_IN, ability Pressure); the reverse lane (base
+    Pressure, running another ability) is not pressured. gpu_engine/pressure.cost on the transformed state is the
+    engine's truth for the total charge."""
+
+    def setUp(self):
+        DevicePressureTargetTests.setUp(self)
+
+    def worlds(self, own, copied, foe_ability, foe_base):
+        import jax.numpy as j
+        s = _hook_state(len(own))
+        s = s._replace(types=s.types.at[:, 0, 0, 0].set(j.asarray(own, j.int32)),
+                       base_types=s.base_types.at[:, 0, 0, 0].set(j.asarray(own, j.int32)),
+                       ability=s.ability.at[:, 1, 0].set(j.asarray(foe_ability, j.int32)),
+                       base_ability=s.base_ability.at[:, 1, 0].set(j.asarray(foe_base, j.int32)),
+                       moves=s.moves.at[:, 0, 0].set(j.asarray(COPIED_SET, j.int32)))
+        return s, s._replace(types=s.types.at[:, 0, 0, 0].set(j.asarray(copied, j.int32)))
+
+    def transformed(self, before, after):
+        import jax.numpy as j
+        from gpu_engine import engine_device_public_hooks as h
+        c = h.initialize(before, self.belief)
+        c = h.transform(c, before, after, 0, j.ones(before.hp.shape[0], bool))
+        slot = np.asarray(c.trackers.active_slot)[:, 0]
+        self.assertTrue(np.asarray(c.trackers.transformed)[np.arange(len(slot)), 0, slot].all())
+        return c
+
+    @staticmethod
+    def ledgers(c):
+        """(side 0's copied ledger [B,4], side 0's original public ledger [B,6,4], its observed moves [B,6,4])."""
+        t = c.trackers
+        return np.asarray(t.copied_pp_used)[:, 0], np.asarray(t.pp_used)[:, 0], np.asarray(t.observed_moves)[:, 0]
+
+    def test_selected_while_transformed(self):
+        """0 into a Ghost, Curse into Pressure: copied Curse +2. 1 into a non-Ghost: +1. 2 into a Ghost, Ingrain: +1.
+        3 into a non-Ghost, an ordinary foe move: +2. 4 into a Ghost, Curse into a TRACED Pressure (running Pressure):
+        +2. 5 Curse into a foe whose own Pressure is not running (it runs another ability): +1. 6 no Pressure: +1."""
+        import jax.numpy as j
+        from gpu_engine import engine_device_public_hooks as h, pressure
+        P = P_PRESSURE
+        own = [P_NORMAL] * 7
+        copied = [P_GHOST, P_NORMAL, P_GHOST, P_NORMAL, P_GHOST, P_GHOST, P_GHOST]
+        before, after = self.worlds(own, copied, [P, P, P, P, P, 4, 4], [P, P, P, P, TRACE_STAND_IN, P, 4])
+        moves = j.asarray([P_CURSE, P_CURSE, P_INGRAIN, P_FOE, P_CURSE, P_CURSE, P_CURSE], j.int32)
+        c = self.transformed(before, after)
+        c = h.move(c, after, 0, moves, j.ones(7, bool), pp_use=True, pressure_table=self.table)
+        copied_ledger, original, observed = self.ledgers(c)
+        self.assertEqual(copied_ledger.tolist(), [[2, 0, 0, 0], [1, 0, 0, 0], [0, 0, 1, 0], [0, 0, 0, 2], [2, 0, 0, 0],
+                                                  [1, 0, 0, 0], [1, 0, 0, 0]])
+        self.assertFalse(original.any())     # the original ledger does not change
+        self.assertFalse(observed.any())     # nor is any copied move revealed as the set's
+        engine = pressure.cost(self.table, moves, after.types[:, 0, 0], after.ability[:, 1, 0], after.hp[:, 1, 0])
+        self.assertEqual(np.asarray(engine).tolist(), copied_ledger.sum(axis=1).tolist())
+
+    def test_sleep_talk_called_while_transformed(self):
+        """The copied Sleep Talk slot pays 1, plus Pressure's extra where the engine's rules charge the caller
+        (replay_rules.engine_rules().pressure_extra_pp): 0 Ghost, called Curse: +1. 1 non-Ghost Curse: +0. 2 Ingrain:
+        +0. 3 an ordinary foe move: +1. 4 Ghost Curse into a TRACED Pressure: +1. The called slot pays nothing; the original
+        ledger nothing."""
+        import jax.numpy as j
+        from gpu_engine import engine_device_public_hooks as h
+        from pokezero.replay_rules import engine_rules
+        P = P_PRESSURE
+        before, after = self.worlds([P_NORMAL] * 5, [P_GHOST, P_NORMAL, P_GHOST, P_NORMAL, P_GHOST], [P] * 5,
+                                    [P, P, P, P, TRACE_STAND_IN])
+        called = j.asarray([P_CURSE, P_CURSE, P_INGRAIN, P_FOE, P_CURSE], j.int32)
+        yes = j.ones(5, bool);talk = j.full(5, P_SLEEPTALK, j.int32)
+        c = self.transformed(before, after)
+        c = h.move(c, after, 0, talk, yes, pp_use=True, pressure_table=self.table)
+        c = h.move(c, after, 0, called, yes, pp_use=False, count_turn=False, caller_move=talk, pressure_table=self.table)
+        extra = [1, 0, 0, 1, 1] if engine_rules().pressure_extra_pp == 'charged_to_pp_bearing_caller' else [0] * 5
+        copied_ledger, original, observed = self.ledgers(c)
+        self.assertEqual(copied_ledger[:, 1].tolist(), [1 + e for e in extra])
+        self.assertEqual(copied_ledger[:, [0, 2, 3]].tolist(), [[0, 0, 0]] * 5)
+        self.assertFalse(original.any())
+        self.assertFalse(observed.any())
+
+    def test_identity_restored_on_departure(self):
+        """0 own Normal, transformed into a Ghost; 1 own Ghost, transformed into a Normal; Pressure opposite. While
+        transformed a Curse charges the COPIED slot by the copied type (2, 1). The departure (entry.depart reverts
+        state.types to base_types) clears the mark and the copied ledger; back in, the same mon's Curse charges its
+        ORIGINAL ledger by its OWN type (1, 2), and the copied ledger stays empty."""
+        import jax.numpy as j
+        from gpu_engine import engine_device_public_hooks as h
+        P = P_PRESSURE
+        before, after = self.worlds([P_NORMAL, P_GHOST], [P_GHOST, P_NORMAL], [P, P], [P, P])
+        yes = j.ones(2, bool);curse = j.full(2, P_CURSE, j.int32);rows = np.arange(2)
+        c = self.transformed(before, after)
+        c = h.move(c, after, 0, curse, yes, pp_use=True, pressure_table=self.table)
+        copied_ledger, original, _ = self.ledgers(c)
+        self.assertEqual(copied_ledger[:, 0].tolist(), [2, 1])
+        self.assertFalse(original.any())
+        out = after._replace(active=after.active.at[:, 0].set(1), types=before.types)
+        c = h.depart(c, after, out, 0, None, yes);c = h.install(c, out, 0, yes)
+        c = h.withdraw(c, out, 0, j.zeros(2, j.int32), yes)
+        slot0 = np.asarray(c.trackers.physical_to_public)[:, 0, 0]
+        self.assertFalse(np.asarray(c.trackers.transformed)[rows, 0, slot0].any())
+        self.assertFalse(np.asarray(c.trackers.copied_pp_used)[:, 0].any())
+        back = out._replace(active=out.active.at[:, 0].set(0))
+        c = h.depart(c, out, back, 0, None, yes);c = h.install(c, back, 0, yes)
+        c = h.withdraw(c, back, 0, j.ones(2, j.int32), yes)
+        c = h.move(c, back, 0, curse, yes, pp_use=True, pressure_table=self.table)
+        copied_ledger, original, observed = self.ledgers(c)
+        slot0 = np.asarray(c.trackers.physical_to_public)[:, 0, 0]
+        at = (observed[rows, slot0] == P_CURSE).argmax(axis=1)
+        self.assertTrue((observed[rows, slot0, at] == P_CURSE).all())
+        self.assertEqual(original[rows, slot0, at].tolist(), [1, 2])
+        self.assertFalse(copied_ledger.any())
+
+
+class BeliefTransformPressureTests(unittest.TestCase):
+    """pokezero.belief from protocol lines (no JAX): a transformed user's copied moves never touch its real-set ledger
+    (selected or Sleep-Talk-called, Ghost or non-Ghost copy); back from a departure, its own moves charge it again; a
+    TRACED Pressure doubles a Ghost Curse (selected and called) and not a non-Ghost one."""
+
+    DECEMBER = BeliefPressureTargetTests.DECEMBER
+    APRIL = BeliefPressureTargetTests.APRIL
+
+    def uses(self, lines, species, move, *, revision=None):
+        return BeliefPressureTargetTests.uses(self, lines, species, move, revision=revision)
+
+    @staticmethod
+    def ditto_into(details):
+        name = details.split(',')[0]
+        return ["|start", f"|switch|p1a: {name}|{details}|100/100", "|switch|p2a: Ditto|Ditto, L83|100/100",
+                f"|move|p2a: Ditto|Transform|p1a: {name}", f"|-transform|p2a: Ditto|p1a: {name}", "|turn|1",
+                "|switch|p1a: Zapdos|Zapdos, L77|100/100", "|-ability|p1a: Zapdos|Pressure|[silent]"]
+
+    def test_copied_moves_never_charge_the_real_set(self):
+        for details in ("Gengar, L80, M", "Snorlax, L79, M"):      # a Ghost copy and a non-Ghost copy
+            with self.subTest(copied=details):
+                lines = self.ditto_into(details)
+                selected = [*lines, "|move|p2a: Ditto|Curse|p1a: Zapdos", "|turn|2"]
+                self.assertEqual(self.uses(selected, "Ditto", "transform"), 1)   # paid before the copy (no Pressure)
+                self.assertEqual(self.uses(selected, "Ditto", "curse"), 0)
+                called = [*lines, "|cant|p2a: Ditto|slp", "|move|p2a: Ditto|Sleep Talk|p2a: Ditto",
+                          "|move|p2a: Ditto|Curse|p1a: Zapdos|[from] move: Sleep Talk", "|turn|2"]
+                self.assertEqual(self.uses(called, "Ditto", "sleeptalk"), 0)
+                self.assertEqual(self.uses(called, "Ditto", "curse"), 0)
+
+    def test_identity_restored_on_departure(self):
+        lines = [*self.ditto_into("Gengar, L80, M"), "|move|p2a: Ditto|Curse|p1a: Zapdos", "|turn|2",
+                 "|switch|p2a: Snorlax|Snorlax, L79, M|100/100", "|turn|3", "|switch|p2a: Ditto|Ditto, L83|100/100",
+                 "|move|p2a: Ditto|Transform|p1a: Zapdos", "|-transform|p2a: Ditto|p1a: Zapdos", "|turn|4"]
+        # The second Transform is Ditto's own move again, into a Pressure foe: 1 + 2.
+        self.assertEqual(self.uses(lines, "Ditto", "transform"), 3)
+        self.assertEqual(self.uses(lines, "Ditto", "curse"), 0)
+
+    TRACE = ["|start", "|switch|p1a: Porygon2|Porygon2, L84|100/100", "|switch|p2a: Absol|Absol, L84, M|100/100",
+             "|-ability|p1a: Porygon2|Pressure|[from] ability: Trace|[of] p2a: Absol", "|turn|1"]
+
+    def test_a_traced_pressure(self):
+        gengar = [*self.TRACE, "|switch|p2a: Gengar|Gengar, L80, M|100/100"]
+        snorlax = [*self.TRACE, "|switch|p2a: Snorlax|Snorlax, L79, M|100/100"]
+        self.assertEqual(self.uses([*gengar, "|move|p2a: Gengar|Curse|p1a: Porygon2", "|turn|2"], "Gengar", "curse"), 2)
+        self.assertEqual(self.uses([*snorlax, "|move|p2a: Snorlax|Curse|p2a: Snorlax", "|turn|2"], "Snorlax", "curse"), 1)
+        talk = [*gengar, "|cant|p2a: Gengar|slp", "|move|p2a: Gengar|Sleep Talk|p2a: Gengar",
+                "|move|p2a: Gengar|Curse|p1a: Porygon2|[from] move: Sleep Talk", "|turn|2"]
+        self.assertEqual(self.uses(talk, "Gengar", "sleeptalk"), 2)
+        self.assertEqual(self.uses(talk, "Gengar", "sleeptalk", revision=self.APRIL), 1)
+
+
+# item 4: reachable negative-item controls. The device's snapshot rule (engine_device_negative_items.hp_line:43-44):
+# HP_ACTION and HP_PRE_ITEM update the pre-item snapshot, HP_POST_ITEM keeps it, HP_UNKNOWN discards it. The host's rule
+# (pokezero.belief._hp_snapshot_action) answers update / keep / discard for the same line.
+
+DEVICE_TO_HOST = {'HP_ACTION': 'update', 'HP_PRE_ITEM': 'update', 'HP_POST_ITEM': 'keep', 'HP_UNKNOWN': 'discard'}
+
+
+class NegativeItemTimingHostTests(unittest.TestCase):
+    """No JAX. Each W13 HP line's device class (transition.py source) and the host's answer for the simulator's line."""
+
+    SITES = {   # transition.py: the Curse cost (action phase), the Ingrain / Nightmare / Curse residuals
+        'device_public.hp_line(_device_public,work,side,_w13_curse.cost>0,source_class=device_public.HP_ACTION)':
+            'HP_ACTION',
+        'device_public.hp_line(_device_public,work,side,_ingrain.amount>0,source_class=device_public.HP_PRE_ITEM)':
+            'HP_PRE_ITEM',
+        'device_public.hp_line(_device_public,work,side,_nightmare.amount>0,source_class=device_public.HP_POST_ITEM)':
+            'HP_POST_ITEM',
+        'device_public.hp_line(_device_public,work,side,_curse.amount>0,source_class=device_public.HP_POST_ITEM)':
+            'HP_POST_ITEM'}
+
+    def test_the_device_classes(self):
+        source = (HERE.parent / 'gpu_engine' / 'transition.py').read_text(encoding='utf-8')
+        for line in self.SITES:
+            self.assertEqual(source.count(line), 1, line)
+
+    def action(self, line, *, residual):
+        from pokezero.belief import _hp_snapshot_action
+        return _hp_snapshot_action(line, in_residual_phase=residual)
+
+    def test_the_curse_cost_is_action_phase(self):
+        """directDamage's -damage with no [from] (sim/battle.ts:2286-2288), in the action phase: update, as HP_ACTION."""
+        self.assertEqual(self.action("|-damage|p2a: Gengar|50/100", residual=False), DEVICE_TO_HOST['HP_ACTION'])
+
+    def test_nightmare_and_curse_residuals_are_post_item(self):
+        """`[from] Nightmare` (10/7) and `[from] Curse` (10/8), after the 10/4 item slot: keep, as HP_POST_ITEM; with or
+        without an [of] suffix (sim/battle.ts:2189-2193)."""
+        for name in ("Nightmare", "Curse"):
+            for line in (f"|-damage|p2a: Snorlax|240/320|[from] {name}",
+                         f"|-damage|p2a: Snorlax|240/320|[from] {name}|[of] p1a: Gengar"):
+                with self.subTest(line=line):
+                    self.assertEqual(self.action(line, residual=True), DEVICE_TO_HOST['HP_POST_ITEM'])
+
+    def test_ingrain_heal_is_pre_item(self):
+        """KNOWN FAILING until src/pokezero/belief.py's _PRE_ITEM_SLOT_RESIDUAL_HP_TAGS entry is corrected (outside this
+        amendment's writable region). Ingrain's residual is `this.heal(pokemon.baseMaxhp / 16)` (data/moves.ts:9629-9631)
+        with this.effect the volatile's Condition, built from the move as {name: 'Ingrain', ...condition}
+        (sim/dex-conditions.ts:694-699), whose fullname is its bare name (sim/dex-data.ts:125); battle.heal prints
+        `[from] ${effect.fullname}` for a non-Move effect (sim/battle.ts:2323-2331). So the line is `[from] Ingrain`. Its
+        position is 10/1, before the 10/4 item slot (data/mods/gen4/moves.ts:699-706): update, as the device's
+        HP_PRE_ITEM. The host's tuple spells `[from] move: Ingrain`, which this line does not contain, so it answers
+        discard (the residual-phase default)."""
+        for line in ("|-heal|p2a: Snorlax|120/320|[from] Ingrain",
+                     "|-heal|p2a: Snorlax|120/320|[from] Ingrain|[of] p2a: Snorlax"):
+            with self.subTest(line=line):
+                self.assertEqual(self.action(line, residual=True), DEVICE_TO_HOST['HP_PRE_ITEM'])
+
+
+class NegativeItemTimingDeviceTests(DeviceHarness, unittest.TestCase):
+    """The device's pre-item snapshot (trackers.negative_items.percent at the active's public slot) after one real step.
+    The initial switch-in sets it (install: HP_ACTION). 0 Ingrain at 100 HP: the residual heal (HP_PRE_ITEM) moves it
+    32 -> 38. 1 Ghost Curse: the user's cost (HP_ACTION) moves the user's to 50; the target's residual -80 (HP_POST_ITEM)
+    leaves the target's at 100 while its public HP shows 75. 2 Nightmare into a sleeper: the same, post-item. 3 control
+    (Splash at 100 HP): 32 throughout. A post-item class for Ingrain would leave lane 0 at 32; a pre-item one for
+    Nightmare / Curse would move lanes 1-2's target to 75."""
+
+    def snapshot(self, trackers, side):
+        slot = self.a(trackers.active_slot)[:, side]
+        return self.a(trackers.negative_items.percent)[np.arange(len(slot)), side, slot].tolist()
+
+    def test_each_w13_hp_line_against_the_snapshot_rule(self):
+        lanes = [(INGRAIN, HP(0, 100)), (CURSE, GHOST_USER), (NIGHTMARE_MOVE, ASLEEP(1)), (SPLASH, HP(0, 100))]
+        init, out, _ = self.device(lanes)
+        self.assertEqual(self.snapshot(init.trackers, 0), [percent(100), 100, 100, percent(100)])
+        self.assertEqual(self.snapshot(init.trackers, 1), [100] * 4)
+        self.assertEqual(self.a(out.step.state.hp)[:, 0, 0].tolist(), [120, 160, 320, 100])
+        self.assertEqual(self.a(out.step.state.hp)[:, 1, 0].tolist(), [320, 240, 240, 320])
+        self.assertEqual(self.snapshot(out.trackers, 0), [percent(120), percent(160), 100, percent(100)])
+        self.assertEqual(self.snapshot(out.trackers, 1), [100] * 4)
+        self.assertEqual(self.public_hp(out, 1), [100, percent(240), percent(240), 100])
+        self.assertEqual((percent(100), percent(120), percent(160)), (32, 38, 50))
 
 
 if __name__ == '__main__':

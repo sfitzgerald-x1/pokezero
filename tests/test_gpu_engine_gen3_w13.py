@@ -34,6 +34,11 @@ Simulator (Showdown 24c80eef, Gen 3 view):
 Harness: tests/test_gpu_engine_gen3_w04.py's (320-HP level-100 lanes, every stat 200, side 0 faster at Speed 301 uses
 its slot-0 move, side 1 Splash unless stated; no crit, maximum damage roll), with this batch's metadata and an explicit
 residual_ties stream. Nothing here imports or assumes the sibling W15 (Magnitude / Present / Tri Attack).
+
+W13 second amendment (the clearance verdict, section 1): NightmareClearTests' Lum lane 3 also asserts the berry is eaten
+(item 5); RepeatedPauseTests (item 3: a second pause of one turn keeps the original saved block);
+PredecessorStreamInvarianceTests (item 5: a FAILING placeholder until independent predecessor reference values are
+pasted into PREDECESSOR_STREAM_REFERENCE).
 """
 import ast
 import importlib.util
@@ -391,6 +396,13 @@ class NightmareClearTests(StepHarness, unittest.TestCase):
         self.assertEqual(has(self.at(s, 'volatile', 1), NIGHTMARE), [False, True, False, False, False, False])
         self.assertEqual(self.at(s, 'hp', 1).tolist(), [320, 240, 320, 320, 320, 320])
         self.assertEqual(self.at(s, 'status', 1).tolist(), [0, SLP, SLP, 0, SLP, 0])
+        # Lane 3 executes the Lum path (W13 second amendment, item 5): nothing skips it but the class's JAX gate.
+        # tables_from_metadata always builds table.items (transition.py, held.from_metadata), whose lum row is True for
+        # 'lumberry' (items.py:82); _lum_update then runs held.consume_lum for each active at the turn start
+        # (transition.py:204-223, called at :810-812), and its _nightmare_sync clears the bit. The berry is eaten:
+        self.assertEqual(int(np.asarray(self.build(lanes).item)[3, 1, 0]), LUM)
+        self.assertEqual(self.at(s, 'item', 1).tolist()[3], 0)
+        self.assertTrue(bool(np.asarray(self.table.items.lum)[LUM]))
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
@@ -550,6 +562,94 @@ class SuspendedReplayTests(StepHarness, unittest.TestCase):
                             self.chance(3, ties=self.A), actions=actions)
         self.assertEqual(np.asarray(swapped.hp)[:2, 0, 1].tolist(), [300, 220])
         self.assertEqual(np.asarray(resumed.residual_tie_draws).tolist(), [[0] * 8] * 3)
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class RepeatedPauseTests(StepHarness, unittest.TestCase):
+    """W13 second amendment, item 3: a REPEATED pause of one turn keeps the ORIGINAL saved residual_ties block.
+
+    Lanes 0-1: side 0 (Speed 301, CURSED) Baton Passes; side 1's Tackle stays queued; pause 1 saves the step's input A.
+    Resume 1 (fresh input 1 - A): side 0 passes to bench slot 1 (action 4, 1 HP; it takes CURSED), the queued Tackle KOs
+    it: an actual faint replacement request inside the same suspended turn, pause 2 (replacement_count 1). The saved
+    block must still be A, not resume 1's fresh 1 - A (transition.py: `residual_tie_draws=jnp.where(resuming[:,None],
+    state.residual_tie_draws,residual_tie_draws)`, then saved where defer_residual). Resume 2 (fresh 1 - A again): the
+    replacement (bench slot 2: action 5, bench_indices of active 1 being 0, 2, 3, 4, 5) completes the turn and the copy
+    is zeroed. Lane 2 (control): Splash against the Tackle, no pause on any step."""
+
+    BASE = merge(bits(0, CURSED), FOE(TACKLE), {'hp': [((0, 1), 1)]})
+    LANES = [(BATONPASS, BASE), (BATONPASS, BASE), (SPLASH, FOE(TACKLE))]
+    A = SuspendedReplayTests.A
+    PAUSED = np.asarray([[True], [True], [False]])
+
+    def test_the_second_pause_keeps_the_original_block(self):
+        import jax.numpy as j
+        first = self.play(self.build(self.LANES), self.chance(3, ties=self.A))
+        self.assertEqual(np.asarray(first.pending_residual).tolist(), [True, True, False])
+        np.testing.assert_array_equal(np.asarray(first.residual_tie_draws), np.where(self.PAUSED, self.A, 0))
+        resume = [[4, 0], [4, 0], [0, 0]]
+        second = self.play(first, self.chance(3, ties=1 - self.A), actions=resume)
+        self.assertEqual(np.asarray(second.active)[:, 0].tolist(), [1, 1, 0])
+        self.assertEqual(np.asarray(second.hp)[:2, 0, 1].tolist(), [0, 0])            # the recipient fainted
+        self.assertEqual(np.asarray(second.pending_residual).tolist(), [True, True, False])
+        self.assertEqual(np.asarray(second.replacement_count).tolist(), [1, 1, 0])
+        np.testing.assert_array_equal(np.asarray(second.residual_tie_draws), np.where(self.PAUSED, self.A, 0))
+        # Negative control: the block is carried from the STATE. A complement saved at pause 1 survives pause 2 against
+        # a fresh A.
+        swapped = self.play(first._replace(residual_tie_draws=j.asarray(np.where(self.PAUSED, 1 - self.A, 0), j.int32)),
+                            self.chance(3, ties=self.A), actions=resume)
+        np.testing.assert_array_equal(np.asarray(swapped.residual_tie_draws), np.where(self.PAUSED, 1 - self.A, 0))
+        third = self.play(second, self.chance(3, ties=1 - self.A), actions=[[5, 0], [5, 0], [0, 0]])
+        self.assertEqual(np.asarray(third.active)[:, 0].tolist(), [2, 2, 0])
+        self.assertEqual(np.asarray(third.pending_residual).tolist(), [False] * 3)
+        self.assertEqual(np.asarray(third.residual_tie_draws).tolist(), [[0] * 8] * 3)
+        # The fainted recipient kept no residual volatile (FAINT_CLEAR); the replacement received none (not a pass).
+        v = np.asarray(third.volatile)[:2, 0].astype(np.uint64)
+        self.assertEqual((v[:, 1:3] & np.uint64(ROOTED | NIGHTMARE | CURSED)).tolist(), [[0, 0], [0, 0]])
+
+
+# W13 second amendment, item 5: predecessor-stream invariance against INDEPENDENT reference values.
+#
+# PLACEHOLDER -- deliberately None, so the test below FAILS (it never passes or skips on a missing reference). The values
+# must NOT be produced by this branch's code (that would compare the code with itself). They must come from the
+# PREDECESSOR revision, the commit this wave branched from (the parent of the W13 wire commit e8aacd551; from the
+# branch log that is 34576d9e8, the W03b amendment -- confirm with the integration lead), by running at that revision,
+# on a cluster CPU job (not a workstation):
+#     from gpu_engine import transition; from gpu_engine.state import empty_state; import jax.numpy as j
+#     state = empty_state(4, seed=1313)
+#     state = state._replace(replacement_count=j.arange(4, dtype=state.replacement_count.dtype))
+#     sampled = transition.sample_chance_inputs(state)
+# and recording, as literal nested int lists, `keys` (state.keys) and each field of PREDECESSOR_STREAM_FIELDS, plus the
+# producing revision's full hash under 'revision'. Paste the mapping here; do not regenerate it on this branch.
+PREDECESSOR_STREAM_REFERENCE = None
+PREDECESSOR_STREAM_FIELDS = ('draws', 'phazing', 'secondary', 'sleep_talk', 'entry_ties', 'initial_tie', 'effect',
+                             'shed_skin', 'random_power')
+
+
+class PredecessorStreamInvarianceTests(unittest.TestCase):
+    """Every pre-W13 ChanceInputs stream is bit-identical to the predecessor's for fixed keys: appending residual_ties
+    (its own fold_in, RESIDUAL_TIES_SALT) must not move any earlier stream or the key split."""
+
+    def test_old_streams_bit_identical_to_the_predecessor(self):
+        if PREDECESSOR_STREAM_REFERENCE is None:
+            self.fail('PLACEHOLDER: PREDECESSOR_STREAM_REFERENCE is unset. Generate it at the predecessor revision as the '
+                      'comment above it says; this test must not pass without independent reference values.')
+        self.assertEqual(set(PREDECESSOR_STREAM_REFERENCE) - {'revision'}, {'keys', *PREDECESSOR_STREAM_FIELDS})
+        if not HAS_JAX:
+            self.skipTest('requires JAX (the reference itself is present)')
+        import jax.numpy as j
+        from gpu_engine import transition
+        from gpu_engine.state import empty_state
+        state = empty_state(4, seed=1313)
+        state = state._replace(replacement_count=j.arange(4, dtype=state.replacement_count.dtype))
+        np.testing.assert_array_equal(np.asarray(state.keys), np.asarray(PREDECESSOR_STREAM_REFERENCE['keys'],
+                                                                         dtype=np.asarray(state.keys).dtype))
+        sampled = transition.sample_chance_inputs(state)
+        for field in PREDECESSOR_STREAM_FIELDS:
+            with self.subTest(field=field):
+                got = np.asarray(getattr(sampled, field))
+                want = np.asarray(PREDECESSOR_STREAM_REFERENCE[field])
+                self.assertEqual(got.shape, want.shape)
+                np.testing.assert_array_equal(got, want.astype(got.dtype))
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')

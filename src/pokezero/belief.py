@@ -2535,7 +2535,8 @@ _TRICK_EFFECT = re.compile(r"move: Trick(?![\w-])")
 # saw. Missing an entry here only costs narrowing (it degrades to "undetermined"), never soundness.
 #
 # Reachability in gen3 randbats, measured against the pool (220 species) rather than assumed --
-# THREE OF THE FIVE ARE DEAD ENTRIES, kept for correctness-by-construction, and a reader has to be
+# TWO OF THE FIVE ARE DEAD ENTRIES (Hail, Rain Dish; Ingrain became reachable in the engine's worlds
+# with wire batch W13), kept for correctness-by-construction, and a reader has to be
 # able to tell which. An earlier revision of this list deleted the reachability notes entirely,
 # which left live and dead entries indistinguishable:
 #   * Wish       -- LIVE. 16 pool species carry it.
@@ -2558,7 +2559,17 @@ _TRICK_EFFECT = re.compile(r"move: Trick(?![\w-])")
 #
 #     Behaviourally inert here (10/3 and 8 are both pre-slot, and the ability is pool-unreachable),
 #     but it was presented as the corrected reading, which is how a wrong engine fact gets inherited.
-#   * Ingrain    -- unreachable. No pool set carries the move.
+#   * Ingrain 10/1 -- REACHABLE in the engine's worlds since wire batch W13 (gpu_engine/ported/m09b.json
+#     admits the move, though no gen3 randbats pool set carries it). Its
+#     residual heal is pre-item, and the device leg classifies it so (HP_PRE_ITEM at the Ingrain residual
+#     in gpu_engine/transition.py). CAUTION, the entry below does not match the simulator's line:
+#     the heal is the volatile's own `this.heal(baseMaxhp / 16)` (data/moves.ts:9629-9631), the volatile
+#     is a Condition built from the move (sim/dex-conditions.ts:694-699) whose fullname is its bare
+#     name (sim/dex-data.ts:125), and battle.heal prints `[from] ${effect.fullname}` for it
+#     (sim/battle.ts:2323-2331) -- so the line reads `[from] Ingrain`, which does not contain
+#     "[from] move: Ingrain", and lands on the residual-phase discard default instead of update.
+#     tests/test_gpu_engine_gen3_w13_public.py (NegativeItemTimingHostTests) fails on this until the
+#     entry is corrected.
 _PRE_ITEM_SLOT_RESIDUAL_HP_TAGS = (
     "[from] move: Wish",
     "[from] Sandstorm",
@@ -2584,12 +2595,17 @@ _PRE_ITEM_SLOT_RESIDUAL_HP_TAGS = (
 #     400 games / 2 seeds), so two tags cover all three conditions. A third `"[from] tox"` entry was
 #     dropped rather than kept as belt: it never matches, and as a bare substring it would also
 #     match any future `[from] tox…` effect name, which is a way to be wrong for free.
-#   * Nightmare 10/7        -- unreachable. `data/mods/gen4/moves.ts` nightmare sets 10/7; no pool
-#     set carries the move.
-#   * Curse 10/8            -- unreachable. `data/mods/gen4/moves.ts` curse sets 10/8, but only the
-#     GHOST-type branch inflicts the residual, and none of the 5 pool Curse carriers (Dunsparce,
-#     Miltank, Muk, Regirock, Snorlax) is Ghost -- they all get the stat-drop branch. The 6 pool
-#     Ghost species never carry Curse.
+#   * Nightmare 10/7        -- REACHABLE in the engine's worlds since wire batch W13 (no gen3 randbats
+#     pool set carries the move). `data/mods/gen4/moves.ts:987-994` nightmare sets 10/7, so its
+#     residual `[from] Nightmare` is post-item; the device leg classifies it HP_POST_ITEM (keep).
+#   * Curse 10/8            -- REACHABLE in the engine's worlds since wire batch W13.
+#     `data/mods/gen4/moves.ts:282-286` curse sets 10/8, so the residual `[from] Curse` is post-item
+#     (device HP_POST_ITEM, keep). Only the GHOST-type branch inflicts the residual: none of the 5 pool
+#     Curse carriers (Dunsparce, Miltank, Muk, Regirock, Snorlax) is Ghost, but a Ghost user in the
+#     engine's worlds (a Ghost species, a Color Change to Ghost, a Transform into one) reaches it.
+#     The branch's initial cost, the user's own `-damage|USER|hp` with no `[from]` (sim/battle.ts:2241-
+#     2292 directDamage), is ACTION-phase: it falls to the phase rule below (update), as the device's
+#     HP_ACTION cost line does.
 #   * partiallytrapped 10/9 -- LIVE, barely. `data/mods/gen4/conditions.ts` partiallytrapped sets
 #     10/9; Shuckle's Wrap is the pool's only source.
 #
@@ -2887,7 +2903,10 @@ _NEVER_PRESSURED_POOL_MOVES = frozenset({
 })
 
 # Every Gen 1-3 species with the Ghost type (Gen 3 dex): the Gastly line, Misdreavus, Sableye, Shedinja, the
-# Shuppet and Duskull lines. Only Curse's Pressure target reads it.
+# Shuppet and Duskull lines. Only Curse's Pressure target reads it. Kept STATIC (no simulator data is loaded at
+# runtime); tests/test_pressure_pp_charge.py (GhostSpeciesMatchTheGen3DexTest) asserts it equals the pinned dex's
+# Gen 1-3 Ghost species, Gen 1-3 delimited by sim/dex-species.ts:341-360's own gen rule, types through the gen3 mod
+# chain.
 _GEN3_GHOST_SPECIES = frozenset({
     "gastly", "haunter", "gengar", "misdreavus", "sableye", "shedinja", "shuppet", "banette", "duskull",
     "dusclops",
