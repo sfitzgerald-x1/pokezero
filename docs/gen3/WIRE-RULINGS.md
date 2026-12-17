@@ -10,9 +10,9 @@ Markings (see `README.md`):
 
 Nothing was run to write this note.
 
-**Batch ids.** The id of each wire batch comes from the batch names in the reviewer's text and in the existing design notes. These ids are INFERRED because the plan's batch list could not be opened when this note was written. Sources: `g01_multi_hit.md:158` (W15-M11c), `g11_low_kick_weight.md:55` (W17-M11d), `g09_item_state.md:3` (W24-M10), `g10_callers_copy.md:119` (W27-M15). From the verdict's own text: W14 for M09c, W16 for M09d, W12 for M11b. **The wire batch id for I1 is not confirmed.** Before starting, each batch must confirm its id against the plan's batch list.
+**Batch ids.** The verdict-B sections were first written with INFERRED ids, because the plan's batch list could not be opened then. The verdict-A amendment READ the plan's batch list and **confirms** every id: W02-M02, W03-M11a, W04-M05, W05-M01, W07-M04, W08-M07, **W09-I1**, W10-M08, W11-M09a, W12-M11b, W13-M09b, W14-M09c, W15-M11c, W16-M09d, W17-M11d, W21-I4, W24-M10, W27-M15. The central-step fix W01 (Soundproof by flag, Glare immunity) precedes them all. Wave order, earliest first: W01, W02, W03, W04, W05, W06 (M03), W07, W08, W09, W10, W11, W12, W13, W14, W15, W16, W17, ..., W21, ..., W24, ..., W27. Where a rule says "whichever batch lands first", this order decides it.
 
-**Adding sections.** Each module has one `## <module>` section with the same four parts: *Batch*, *Rules*, *Proof*, *Notes*. A later verdict on the other modules appends sections under "Modules, verdict B2 and later" and adds its own items to Cross-batch. Do not renumber existing rules. Cite a rule as `<module>.R<n>`, for example `M11b.R1`.
+**Adding sections.** Each module has one `## <module>` section with the same four parts: *Batch*, *Rules*, *Proof*, *Notes*. Verdict A and the W01 verdict are appended under "Modules, verdict A ... and the W01 central-step verdict". Their cross-batch items are X7-X15. Any later verdict appends a new `##` section at the end and continues from X16. Do not renumber existing rules. Cite a rule as `<module>.R<n>`, for example `M11b.R1`.
 
 ---
 
@@ -112,7 +112,7 @@ Nothing was run to write this note.
 
 ### I1: status and PP berries (Cheri, Chesto, Pecha, Rawst, Aspear, Persim, Leppa)
 
-*Batch:* I1 wire. **The W-id is not confirmed.**
+*Batch:* W09-I1-wire (confirmed against the plan's batch list in the verdict-A amendment).
 
 *Rules:*
 1. **New berries use the ordinary Update after recoil.** Gen 3's ordinary post-hit Update comes after recoil (`data/mods/gen3/scripts.ts:482-492` [V]: `applyRecoilDamage` at `:483`, Update at `:492`). Do not place the new berries at the existing `_lum_update` sites (`transition.py:2474-2475`), which run before recoil (`:2486-2487`). A recoil KO cannot consume a newly triggered Update-only berry. Lum's immediate AfterSetStatus path stays separate.
@@ -128,7 +128,7 @@ Nothing was run to write this note.
 
 ## Cross-batch (binding for every wire batch)
 
-**X1. Hook order in the central step.**
+**X1. Hook order in the central step.** (Verdict B. The full combined order, with verdict A's hooks, is **X7**. Where X1 and X7 differ in detail, X7 governs. They do not contradict.)
 1. Per move execution: **TryMove**, then **the move's own PrepareHit**, then **Snatch PrepareHit** (M15), then **the original move's Try gates** (M09d Spit Up and Swallow, Rest, and the other move-specific `onTry` gates the authors propose inserting near `transition.py:1274-1297`). (`data/mods/gen3/scripts.ts:212-215`, `:292-304` [V].) M15 must come before M09d and every other Try gate.
 2. Then Invulnerability (`:322-327` [V]), immunity (`:333-340` [V]), accuracy (`:342-388` [V]), and TryHit, where Magic Coat runs (`:390-401` [V]).
 3. **Update points** in Gen 3:
@@ -143,13 +143,14 @@ Nothing was run to write this note.
 - M11d Beat Up uses M01's multi-hit columns.
 - I4 must cover per-hit held effects (Focus Band, King's Rock) and kick crash survival (M11d.R1).
 - M09a's Foresight must feed both Present's Ghost immunity and the kick crash immunity (M11d.R5).
+- Verdict A adds: one `random_power` stream (X10), one final-stage multiplier pair (X9), and one item-aware accuracy function (X11).
 
 **X3. Identity rule.** Every AfterMove consumer (M09c Charge clear, M09d Spit Up layer removal, and later Choice lock) uses **the move actually executed, not a failed Sleep Talk selection**. `transition.py:1248-1255` [V] sets `move = called` even when the Sleep Talk does not execute. A zero-PP selection never reaches `useMove` (`data/mods/gen3/moves.ts:572-577` [V]). AfterMove follows `useMove` for any executed move (`sim/battle-actions.ts:365-369` [V]). M11b Snore must not dispatch Sleep Talk.
 
 **X4. Helper-name clash.** `gpu_engine/random_power.py:154` and `gpu_engine/special_damage.py:323` both define `resolve_power` [V]. Call each one qualified by module (`random_power.resolve_power`, `special_damage.resolve_power`). Never use `from ... import resolve_power`. Pass each call the power resolved by the previous one.
 
 **X5. State decisions.**
-- No bit collision (M09c 14-17; M09b Nightmare 18, which I1 clears; M15 23-24).
+- No bit collision (M09c 14-17; M09b Nightmare 18, which I1 clears; M15 23-24). Verdict A adds no bit and no leaf. Its batches use bits 3, 10, 12, 13 and 18-22, and the leaves already in `g07_volatile_bits.md` 1.2, `g04_side_conditions.md` and `g05_delayed_attack.md`. Neither verdict found an overlap.
 - `active_move_actions` and `party_order` are registered in `g07_volatile_bits.md` 1.3 (reuse of the request-order permutation is OPEN).
 - `last_item` is `[B,2]` with the frozen vocabulary (`g09_item_state.md`).
 - M04 supplies Magnitude/Dig. M05 supplies screens and Safeguard.
@@ -162,9 +163,365 @@ Nothing was run to write this note.
 - `ohko.accuracy(table, move, user_level, target_level, roll, *, ordinary_hit, sure_hit=False)` (`gpu_engine/ohko.py:72` [V]) has no semi-invulnerable input, so it always applies the level fail. It cannot represent this case.
 - **Required:** an optional keyword `semi_invulnerable` (default False, so existing behaviour is unchanged) that skips the level check and the 30 + level-difference accuracy when true. Thread it in when the Lock-On (M09a) and semi-invulnerable (M04/W07) batches are wired.
 - **Proof:** a lower-level OHKO user under Lock-On against Fly and Dig targets. The same without Lock-On (miss through Invulnerability). The same against a non-semi-invulnerable target (level fail).
+- **Verdict A confirms X6** (M02 item 1, M09a item 1). W07-M04 is the earlier of the two batches that need the keyword, so it lands `semi_invulnerable`. W11-M09a reuses it. The `g07_volatile_bits.md` section 2 Lock-On bullet ("the OHKO level-fail branch still applies", INFERRED) and its open question 2 are **superseded** by X6. `gen3/scripts.ts:369` [V] skips the whole block for a semi-invulnerable target.
+
+**X7. Combined hook order in the central step (verdicts A and B; binding).** Every wire batch places its hook at the numbered position below. Citations are simulator lines [V] unless marked. A position marked **UNCONFIRMED** was not traced to a line. The batch that uses it must trace it before relying on it.
+
+1. **runMove entry.** `activeMoveActions++` (`sim/battle-actions.ts:274` [V]) (M11b.R2).
+2. **BeforeMove** (`sim/battle-actions.ts:312` [V]). Handlers run by `onBeforeMovePriority`, highest first (`sim/battle.ts:419-425` [V]: order, then priority, then speed, then subOrder). Gen 3 sub-order:
+   1. 100: Rage clear (`data/moves.ts:14578` [V]) and Grudge clear (`data/moves.ts:7918` [V]).
+   2. 11: recharge (`data/conditions.ts:367` [V]; the Gen 4 callback `gen4/conditions.ts:126-132` [V] inherits the priority).
+   3. 10: sleep (`gen3/conditions.ts:24` [V]) and freeze (`data/conditions.ts:96` [V]; the Gen 4 callback `gen4/conditions.ts:87-97` [V]).
+   4. 9: Truant (`data/abilities.ts:5199` [V]). Gen 3 overrides only Truant's start and residual (`gen3/abilities.ts:244-265` [V]), so the priority is INFERRED inherited.
+   5. 8: flinch (`data/conditions.ts:201` [V]).
+   6. 7: Disable (`data/moves.ts:3703` [V]; Gen 3 and Gen 4 inherit the condition, `gen3/moves.ts:201-212`, `gen4/moves.ts:297-329` [V]).
+   7. 4: Imprison (`onFoeBeforeMovePriority`, `data/moves.ts:9516` [V]).
+   8. 3: confusion (`data/conditions.ts:179` [V]; the Gen 4 callback `gen4/conditions.ts:65-86` [V]).
+   9. 2: attraction (`data/moves.ts:742` [V]).
+   10. 1: paralysis (`data/conditions.ts:39` [V]; the Gen 4 callback `gen4/conditions.ts:7-20` [V]).
+   11. 0: Taunt. Gen 3 deletes the priority (`gen3/moves.ts:632` [V]), and the callback is Gen 4's (`gen4/moves.ts:1422-1428` [V]).
+   12. -1: Destiny Bond clear (`data/moves.ts:3514` [V]).
+
+   A false or null result runs **MoveAborted** and ends the action (`sim/battle-actions.ts:313-321` [V]) (M04.R2, M08.R4, M09c Charge).
+3. `beforeMoveCallback`, then PP deduction, or `cant ... nopp` (`sim/battle-actions.ts:328-349` [V]).
+4. **useMove** (`sim/battle-actions.ts:365` [V]), Gen 3 `useMoveInner`:
+   1. Target selection and ModifyMove re-targeting (`gen3/scripts.ts:144-174` [V]) (M04.R1, M15.R3).
+   2. Pressure DeductPP (`:196-210` [V]).
+   3. **TryMove** (`:212-215` [V]).
+5. **tryMoveHit.**
+   1. **The move's own PrepareHit**, then **Snatch PrepareHit**: `singleEvent('PrepareHit')` then `runEvent('PrepareHit')` (`gen3/scripts.ts:292-300` [V]).
+   2. Then the **original move's Try gates**: Endeavor, Spit Up/Swallow, Focus Punch's lost focus, Rest and the others (`:302-304` [V]). A failure here consumes no accuracy draw and prints no miss (M11a.R2, M09d.R2, M15.R1).
+6. **Invulnerability** (`gen3/scripts.ts:322-327` [V]). Only `false` misses, so Lock-On's 0 passes (X6). Natural immunity is computed next (`:329-340` [V]) but **not reported yet**.
+7. **Accuracy** (`gen3/scripts.ts:342-388` [V]): stages through ModifyBoost (Foresight), then the OHKO block (`:368-377` [V]: level fail prints `-immune [ohko]` and returns with no draw; the block is skipped for a semi-invulnerable target). Otherwise ModifyAccuracy (Bright Powder, Lax Incense, `:379` [V]). Then the Accuracy event (Lock-On, `:384` [V]). Then the roll, only if accuracy is not `true` (`:386` [V]). On a miss, natural immunity prints `-immune`, otherwise `-miss` (`:402-409` [V]). See X11.
+8. **TryHit event** (`gen3/scripts.ts:391-397` [V]), by `onTryHitPriority`:
+   1. **Protect**, priority 3 (`data/moves.ts:13988` [V]; Gen 4 body `gen4/moves.ts:1040-1055` [V]).
+   2. **Magic Coat**, priority 2 (`data/moves.ts:10717-10719` [V]) (M15.R4).
+   3. **Ability TryHit**, priority 0: **Sturdy** against OHKO (`data/abilities.ts:4684-4689` [V]), **Soundproof** (`gen7/abilities.ts:98-106` [V]), Wonder Guard (`gen4/abilities.ts:588-598` [V]), Flash Fire and Volt Absorb (`gen3/abilities.ts:65,268` [V]).
+9. **Natural immunity reported** after TryHit passes (`gen3/scripts.ts:398-401` [V]). It exits before any SetStatus, so no status-ability reveal follows (W01.R2).
+10. **Per-hit loop or single hit** (`gen3/scripts.ts:412-480` [V]). For each hit:
+    1. stop if either side has 0 HP, or if the user is asleep and the move is not sleep-usable (`:431-432` [V]);
+    2. Triple Kick's later-hit accuracy (`:436-462` [V], X11);
+    3. `moveHit` → `spreadMoveHit` (`sim/battle-actions.ts:1084-1196` [V]), in this order:
+       - the move's own TryHit, for example Brick Break (`:1104-1106` [V]);
+       - **Substitute** TryPrimaryHit (`:1115-1120` [V]; Gen 3 body `gen4/moves.ts:1309-1324` [V]). A Substitute hit nulls the target (`:1122-1126` [V]);
+       - damage and the Damage event (`sim/battle.ts:2155` [V]), whose handlers run by priority: Endure −10 (`data/moves.ts:4833` [V]; the Gen 4 body `gen4/moves.ts:430-440` [V] is INFERRED to inherit it), False Swipe −20 (`data/moves.ts:5154` [V]), Focus Band −40 (`data/items.ts:2271` [V]);
+       - onHit (`:1147` [V]);
+       - self drops (`:1157` [V]);
+       - secondaries, one roll per secondary per hit, even behind a Substitute (`:1160`, `:1396-1408` [V]);
+       - force switch (`:1165` [V]);
+       - **AfterHit**, before **DamagingHit** in Gen <5 (`:1184-1191` [V]): contact abilities and Thief/Covet;
+    4. **Update after each hit** (`gen3/scripts.ts:472` [V]).
+11. **Recoil** (`gen3/scripts.ts:482-484` [V]), then `gotAttacked` (`:486` [V]).
+12. **Post-move Update** (`gen3/scripts.ts:492` [V]). It runs **only** when `:490` [V] has not returned: a move whose result is neither a number nor 0 skips it. Then AfterMoveSecondary (`:494-497` [V]).
+13. `useMoveInner` tail: self-boost, user faint, **MoveFail** (High Jump Kick and Jump Kick crash, `gen3/moves.ts:360-381` [V]), then AfterMoveSecondarySelf (`gen3/scripts.ts:271-285` [V]).
+14. **AfterMove** (`sim/battle-actions.ts:368-369` [V]), for any executed move whatever its result (X3).
+15. **Gen ≤4 Faint events** (Grudge, Destiny Bond), then `resolveFaints` and `checkWin` (`sim/battle-actions.ts:404-412` [V]).
+16. **End-of-action Update** (`sim/battle.ts:2988-2990` [V]), skipped when a switch request is made first (`:2981-2986` [V]). It runs after every action in Gen <5, not only after residual.
+17. **Residual** (`sim/battle.ts:2868-2875` [V], `fieldEvent('Residual')` `:499-560` [V]). Ordering and the order numbers of each batch: X12.
+18. **Post-residual Update.** Position 16 again, after the residual action: no Update if a replacement request intervenes.
+
+UNCONFIRMED positions:
+- The switch-time Pursuit path through `runMove` (the verdicts require AfterMove, `active_move_actions` and Grudge on it). The Pursuit source was not opened for this note.
+- The exact place of Color Change inside `spreadMoveHit`.
+- Whether Mist or Clear Body/Hyper Cutter sees a TryBoost first (M09b.R2).
+
+**X8. Baton Pass copy mask and faint clears are a UNION.**
+- M08, M09a, M09b and M09c each proposed **replacing** the mask at `gpu_engine/baton.py:42`, which is `LEECH_SEED | TRUANT` today (`g07_volatile_bits.md` 1.1 rule 1).
+- **Single rule:** the mask is the bitwise OR of named per-group constants. Each wire batch adds its own group's constant with `|`. It never writes a literal mask and never removes another group's bits.
+- Contributions, from the `g07_volatile_bits.md` 1.1/1.2 "Baton" column:
+
+| Group (wire batch) | Bits added to the copy mask | Leaves copied | Not copied (cleared by departure) |
+|---|---|---|---|
+| existing | 2 `LEECH_SEED`, 8 `TRUANT` | existing leaves (`baton.py:37-53`) | 0, 1, 4-7 |
+| M09b (W13) | 3 `ROOTED`, 19 `CURSED` | - | 18 `NIGHTMARE` |
+| M08 (W10) | 22 `GRUDGE` | `taunt_counter` | 20 `TORMENT`, 21 `IMPRISON`, `disable_counter`, the `disabled` slots |
+| M09a (W11) | 13 `LOCK_ON` | `lock_on_counter`, `lock_on_target` (no remap) | 10 `MINIMIZE`, 12 `FORESIGHT` |
+| M09c (W14) | 14 `CHARGE`, 15 `MUD_SPORT`, 16 `WATER_SPORT`, 17 `RAGE` | - | - |
+| F-CRIT (W18), listed for completeness | 9 `FOCUS_ENERGY` | - | - |
+| M11d (W17) | - | `fury_cutter_mult`, `fury_cutter_turns` (INFERRED yes, M11d confirms) | - |
+| M15 (W27) | - | - | 23, 24 (turn-local) |
+
+- When all of these batches have landed, the mask is bits {2, 3, 8, 9, 13, 14, 15, 16, 17, 19, 22} = `0x4BE30C` = 4973324. Computed by hand from the table; check the constant in the test.
+- Every batch adds a test that the bits from batches that landed earlier are still copied.
+- **Faint:** Showdown clears every volatile on faint (`sim/battle.ts:2629` [V] `clearVolatile`). The faint clear at `transition.py:3135-3148` is likewise a union. Each group adds its own bits (M08 20-22; M09a 10, 12, 13; M09b 3, 18, 19; M09c 14-17; M15 23-24) and resets its own leaves. No batch replaces the list.
+
+**X9. One final-stage damage multiplier pair (M04, M09a).**
+- `mechanics.gen3_damage` gets **one** appended `final_num/final_den` pair (default 1/1), applied at the Gen 3 final `ModifyDamage` stage (`gen3/scripts.ts:126-127` [V]), after type effectiveness and before the random factor (`:130` [V]).
+- W07-M04 adds it, for the Fly/Dig/Dive hit-through ×2. W11-M09a reuses it for Minimize's ×2 (`data/moves.ts:11940-11944` [V]).
+- When both apply, the factors multiply into the one pair. No batch applies a second `final_damage` scaling or a second randomization (M09a item 2).
+- Bounce's doubling is a BasePower change, not this pair (M04).
+
+**X10. One random-power stream (M11a, M11c).**
+- Psywave and Magnitude/Present use the single G01 `random_power` coordinate (`g01_multi_hit.md` section 3; repository `random_power.py:56-60,106-112` as cited by the reviewer).
+- W03-M11a is the first to wire it, so W03 registers the stream exactly as G01 specifies, and W15-M11c reuses it. No second sampler (X2, M11a item 3).
+
+**X11. One item-aware accuracy function.**
+- Every accuracy roll other than the ordinary first hit goes through the same function as the ordinary path: stages via ModifyBoost (Foresight drops positive evasion), then ModifyAccuracy (Bright Powder ×0.9, `gen4/items.ts:24-31` [V]; Lax Incense ×0.95, `gen3/items.ts:164-170` [V]), then the Accuracy event (Lock-On, `data/moves.ts:10424-10426` [V]), then the roll.
+- This covers Triple Kick's later hits (`gen3/scripts.ts:436-462` [V]) and delayed impacts (`gen4/scripts.ts:122-177` [V] through `data/conditions.ts:419` [V]).
+- **One-hit-KO moves share the function through its OHKO branch.** That branch skips stages and ModifyAccuracy (so the items do **not** lower OHKO accuracy: `:379` is in the `else`, `gen3/scripts.ts:368-380` [V]) but keeps the Accuracy event (`:384` [V]) and X6's semi-invulnerable skip.
+- The invulnerability input is the result **after** Lock-On's bypass, computed for the actual (source, target) pair (M07 item 1, M09a item 1).
+- Per-hit and delayed survival (Focus Band, Endure) likewise share one implementation with I4 (W21).
+- *Observation for W21-I4* (INFERRED from `data/items.ts:2273` [V] and `sim/battle.ts:2155` [V]): Focus Band evaluates `randomChance(1, 10)` **before** its HP and effect tests. So its draw is taken on every Damage event that reaches the holder, not only on lethal move damage. W21 must confirm this against the simulator before laying out the draw.
+
+**X12. Residual order numbers and distinct tie assignments (M03, M07, M08, M09b).**
+- The residual handlers are sorted by order (low first; none = last), then priority, then the holder's **speed**, then subOrder (`sim/battle.ts:419-425` [V], `:967-1020` [V]). Exact ties are shuffled (`:470-472` [V]).
+- Because speed is compared before subOrder, the faster active runs all its order-10 handlers before the slower one (INFERRED from `:419-425`). A tie draw is needed only for handlers with equal order, priority, speed and subOrder.
+- Every (order, subOrder) group therefore gets **its own** tie assignment from the `residual_ties` stream. No batch reuses another's tie bit or calls its handler sequentially after another batch's.
+- A duration-only condition ticks when its handler is reached (`sim/battle.ts:530-537` [V]). A missing order sorts last, with subOrder 2 for a Pokémon condition, 3 for a slot condition and 4 for a side condition (`:969-1001` [V]).
+
+| Batch | Handler | Order / subOrder | Source |
+|---|---|---|---|
+| M05 (W04) | Reflect, Light Screen, Mist, Safeguard expiry (side) | 1, 2, 3, 4 | `gen4/moves.ts:1140,759,938,1178` [V] |
+| existing | Wish | 7 | `gen4/moves.ts:1524` [V] |
+| existing | weather | 8 (field) | `gen4/conditions.ts:144-159` [V] |
+| **M09b** (W13) | Ingrain | **10/1** | `gen4/moves.ts:703-704` [V] |
+| existing | Leech Seed | 10/5 | `gen4/moves.ts:741-742` [V] |
+| existing | burn, poison, toxic | 10/6 | `gen4/conditions.ts:4-5,57-63` [V] |
+| **M09b** (W13) | Nightmare | **10/7** | `gen4/moves.ts:991-992` [V] |
+| **M09b** (W13) | Ghost Curse | **10/8** | `gen4/moves.ts:284-285` [V] |
+| existing | partial trap | 10/9 | `gen4/conditions.ts:112-113` [V] |
+| **M03** (W06) | Uproar | **10/11** | `gen4/moves.ts:1487-1488` [V]; Gen 3 inherits the condition (`gen3/moves.ts:643-650` [V]) |
+| **M08** (W10) | Taunt | **10/15** | `gen4/moves.ts:1413-1414` [V]; Gen 3 inherits (`gen3/moves.ts:622-634` [V]) |
+| **M07** (W08) | Future Sight / Doom Desire impact (slot) | **11** | `gen4/conditions.ts:134-137` [V]; the impact is the duration-3 expiry |
+| existing | Perish Song | 12 | `gen4/moves.ts:1023` [V] |
+| existing | Truant toggle | 27 | `gen3/abilities.ts:256` [V] |
+| **M08** (W10) | Disable duration | **none (last)**, subOrder 2 | Gen 3 deletes Gen 4's 10/13 (`gen3/moves.ts:210-211` [V]) |
+| **M03** (W06) | Thrash-family `lockedmove` | **none (last)** | `data/conditions.ts:257` [V] has no order |
+| M03 (W06) | Bide, Rollout | **UNCONFIRMED** | not traced |
+| M09a, M11d | Lock-On, Fury Cutter durations | none (last) | INFERRED: duration-only conditions |
+
+**X13. A stolen (Snatch) setter applies to the effective user.**
+- Snatch re-runs the move as `useMove(move.id, snatchUser)` (`gen4/moves.ts:1254` [V]). Its target is picked fresh, and `self`/side moves resolve to the snatcher (`gen3/scripts.ts:151-154` [V]).
+- Every setter writes to the **effective user's** side or volatiles: Reflect, Light Screen, Mist and Safeguard (M05 item 2), Ingrain (M09b), Stockpile/Swallow (M09d.R2), and Heal Bell/Aromatherapy (M15.R3).
+- No wire batch may gate its setter on `caller_move == move` or on the original actor.
+
+**X14. Berry Update inside the multi-hit loop, and after delayed and residual damage.**
+- I1 (W09) Update-only berries are checked at X7 position 10.4 after **every** hit (`gen3/scripts.ts:472` [V]), at 12 after recoil, and at 16/18 after the action and after residual.
+- Delayed impacts run their hit through `trySpreadMoveHit` (`sim/battle-actions.ts:616-652` [V]), so they reach the hit loop's Update. Run damage-triggered updates and the victory check (`data/conditions.ts:425` [V]) before the next residual handler (M07 item 2).
+- W05-M01 must expose the per-hit point. W09 must not add its berries only at the post-move site.
+
+**X15. W01's certification rules bind every central-step batch.** W01.R1-R4 (below) apply to every later wire batch, not just W01.
 
 ---
 
-## Modules, verdict B2 and later
+## Modules, verdict A (nine module batches) and the W01 central-step verdict
 
-(Reserved. The second reviewer's verdict on the other nine modules is appended here, one section per module in the format above, and its cross-batch items are added to the Cross-batch section as X7 onward.)
+Same format as verdict B. Markings: [V] means this amendment's author re-opened the simulator line at the pinned export. [NV] means it is cited by the reviewer and was not re-opened. Repository lines are the reviewer's.
+
+### W01: Soundproof by flag, Glare immunity (first change to the central step), generalised
+
+*Batch:* W01 (verdict **AMEND**). Each rule below is generalised from what the reviewer required of W01 and binds **every later wire batch** (X15).
+
+*Rules:*
+1. **Chance inventory is complete for every new row.**
+   - For each row a batch adds or changes, list every random draw the row can cause, including draws that **another, later actor** consumes. W01 example: `effects.confuse` adds the confusion duration draw (`data/conditions.ts:173-174` [V]) and the opposing later actor's confusion self-hit check (`gen4/conditions.ts:65-86` [V]), with its induced damage roll.
+   - Stage changes that alter later accuracy (accuracy/evasion stages, `gen3/scripts.ts:348-366` [V]) join the reachable stage closure.
+   - Update both `chance_consumers.py` and `phase_d_chance.py` (reviewer: `chance_consumers.py:312-320,343-351,399-402`; `phase_d_chance.py:364-372,395-403,451-454`).
+   - Test with the draw-producing move **before** the consumer, in **both** action orders (W01: Confuse Ray before a status move; Sand Attack before a damaging move). Tests must not supply the draws directly.
+2. **Public reveals on blocked and immune outcomes.**
+   - The public hook runs on **every** outcome (success, ability block, natural immunity, miss, Protect), and its reveal follows the simulator branch actually reached. It must not run only on success.
+   - Soundproof blocks at TryHit with `-immune ... [from] ability: Soundproof` (`gen7/abilities.ts:98-106` [V]). So a blocked Roar reveals Soundproof even though `phazing.py:57-60` stops it before `transition.py:2562`'s success-only hook (reviewer citations).
+   - Natural immunity exits at `gen3/scripts.ts:398-401` [V] before SetStatus, so no status-ability reveal (Limber) follows. Glare has `ignoreImmunity: false` in Gen 3 (`gen3/moves.ts:335-338` [V]).
+   - Test each blocked and immune public outcome with miss and Protect controls.
+3. **Declared transition delta and anchors.**
+   - Each central-step change declares its exact transition delta.
+   - It updates the reviewed anchors while keeping their mutation controls (reviewer: `test_gpu_engine_runswitch_speed_transition_delta.py:182-192`, `test_gpu_engine_request_law_transition_delta.py:103`, `test_gpu_engine_terminal_closeout.py:119-121`, `test_gpu_engine_seismic_toss_components.py:112-114`).
+   - Workers never edit pin values (README rule 7). The reviewer approves the exact replacements, and amended bytes need re-review.
+   - A historical capture schema is not refreshed as if it were current source (`fresh200_storage_schema.json:6`).
+4. **Merge gate.** The batch's own tests, the queued regressions, the delta/AST suites and the chance/source gates are green before merge. Representative simulator battle proofs are owed separately and are not replaced by unit tests.
+
+*Proof (owed by W01):* Growl, Screech, Sing and Hyper Voice against a Soundproof holder. Roar against Soundproof (blocked, with the reveal). Glare against a Ghost (no Limber reveal) and against Ground (hits). Thunder Wave into Ground. Miss and Protect controls. Confuse Ray before a status move and Sand Attack before a damaging move, in both orders.
+
+### M02: OHKO moves and Sturdy (Fissure, Guillotine, Horn Drill, Sheer Cold, Sturdy)
+
+*Batch:* W02-M02-wire. Verdict: ACCEPT WITH NAMED CHANGES.
+
+*Rules:*
+1. **Semi-invulnerable exception.** See X6. Add `semi_invulnerable=False`. On those lanes, suppress `level_fail` and keep the staged/Accuracy-event result (`gen3/scripts.ts:368-386` [V]; Lock-On `data/moves.ts:10420-10426` [V]). Unlocked OHKOs still miss through Invulnerability (`:322-327` [V]). This must exist before W07 (X6). Add the lower-level counterexample that `tests/test_gpu_engine_gen3_ohko.py:198-203` lacks.
+2. **Sturdy is a TryHit block, not a survival effect.** It goes after accuracy and Protect and before Substitute (X7 positions 7, 8, 10): Sturdy's OHKO `onTryHit` (`data/abilities.ts:4684-4689` [V]); Gen 4 and therefore Gen 3 delete its `onDamage` (`gen4/abilities.ts:493-497` [V]).
+3. **Level immunity is not a miss in public.** Level failure prints `-immune [ohko]` (`gen3/scripts.ts:374-375` [V]). A miss prints `-miss` (`:406-407` [V]). A natural immunity prints `-immune` (`:398-404` [V]). The public path carries the distinction (W02's `.hit` alone loses it) or stays explicitly unproven.
+4. **No draw** on level failure (it returns at `:375`, before the roll at `:386` [V]) or when accuracy is `true` (`:386` [V]).
+5. **Accuracy is not item-modified.** OHKO accuracy is 30 + level difference and skips ModifyAccuracy (X11).
+
+*Proof:* all four moves at equal, higher and lower levels. Rolls immediately around the boundary. Ice Sheer Cold. Ground and Normal immunities. Wonder Guard. Sturdy, including via Trace. Protect. Substitute at both HP caps. Endure and Focus Band. Contact. Lock-On against ordinary and charging targets.
+
+*Notes:* Sheer Cold's lack of an Ice immunity (`data/mods/gen6/moves.ts:109-112`) and OHKO damage (`sim/battle-actions.ts:1660-1665`) are acceptance citations [NV]. The type check is at `gen3/scripts.ts:371` [V].
+
+### M11a: formula moves (Eruption, Water Spout, Endeavor, Super Fang, Psywave, False Swipe)
+
+*Batch:* W03-M11a-wire. Verdict: **AMEND**.
+
+*Rules:*
+1. **Psywave against a Substitute is fractional.** Gen 3 Substitute subtracts the unfloored callback damage from its HP (`gen4/moves.ts:1313-1322` [V]). The Pokémon HP path clamps separately (`sim/battle.ts:2147-2162` [V]). Example from the reviewer: at level 50, two 51% rolls deal 25.5 each and break a 51 HP Substitute; the module leaves 1 HP. W03 implements exact fractional Substitute state, or formally refuses the combination (refusal does not meet the full-run goal). **OPEN:** see Open design questions 1.
+2. **Endeavor's Try gate comes first.** It goes before Invulnerability, immunity, accuracy and Protect (`gen4/moves.ts:421-429` [V]: `onTry` prints `-fail` and returns null; `gen3/scripts.ts:302-304` [V] runs before `:322`). Failure consumes no accuracy draw and prints no miss. X7 position 5.
+3. **False Swipe caps before Focus Band decides.** Damage-event priorities −20 (`data/moves.ts:5154-5157` [V]) before −40 (`data/items.ts:2271-2277` [V]). Do not merely clamp the final HP afterwards. See X11's Focus Band draw observation.
+4. **One random-power stream.** Psywave draws from X10's stream.
+
+*Proof:* HP scaling at fractional and minimum-BP boundaries. Endeavor at equal, higher and lower HP, and failure with no draw. Super Fang at odd HP and at 1 HP. Psywave at 50-150%, and repeated fractional hits. Immunity and Wonder Guard. False Swipe at 1 HP and against Substitute, Endure and Focus Band.
+
+### M05: side conditions (Reflect, Light Screen, Safeguard, Mist, Brick Break)
+
+*Batch:* W04-M05-wire. Verdict: ACCEPT WITH NAMED CHANGES.
+
+*Rules:*
+1. **Mist receives capped deltas.** `boost()` caps before TryBoost (`sim/battle.ts:2066-2068` [V]). Mist deletes only the negative entries that remain, and shows `-activate` only if it deleted one and the effect has no secondaries (`data/moves.ts:12093-12107` [V]). A stat already at −6 triggers no Mist activation. Test the partial-cap and fully capped cases.
+2. **Pursuit respects Light Screen.** Pursuit is Dark, so Special in Gen 3 (`gen3/scripts.ts:5-13` [V]). Its interception damage (`gpu_engine/pursuit.py:80-86`) and contact-status path (`:95-99`) take the screen (Light Screen's Special test, `gen4/moves.ts:751-756` [V]).
+3. **Called and stolen setters.** Remove the proposed `caller_move == move` requirement. A stolen setter sets the condition on the **snatcher's** side (X13; `gen4/moves.ts:1254` [V]; side targets `gen3/scripts.ts:228-231` [V]).
+4. **Brick Break.** It does not shatter on natural immunity, miss or Protect: those exit at `gen3/scripts.ts:391-409` [V] before `moveHit`. It does shatter through a Substitute: its own TryHit (`sim/battle-actions.ts:1104-1106` [V]; `gen3/moves.ts:107-115` [V]) runs before Substitute (`:1115-1120` [V]).
+5. **State.**
+   - Four independent `[B,2]` counters, kept across departure and faint.
+   - They expire at side residual orders Reflect 1, Light Screen 2, Mist 3, Safeguard 4 (X12), before Wish (7) and weather (8).
+   - Map them **by name**: the helper tuple's Mist/Safeguard order differs from the state-field order.
+
+*Proof:* turns 1, 5 and 6. Duplicate set. Critical hit and confusion. Pursuit. Both screens broken through Substitute but not on a miss, Protect or immunity. Status as primary, secondary, contact and Synchronize. Swagger. Yawn before and after Safeguard. Rest. Intimidate. Mist at stat caps. Called and stolen setters.
+
+### M01: multi-hit (Arm Thrust ... Twineedle, Triple Kick)
+
+*Batch:* W05-M01-wire (the first chance-stream extension). Verdict: **AMEND**.
+
+*Rules:*
+1. **Per-hit contact draws.**
+   - Arm Thrust, Comet Punch, Double Slap, Fury Attack, Fury Swipes and Triple Kick each need an independent contact event, and its resulting draw (for example sleep from Effect Spore), on **every** hit.
+   - DamagingHit runs inside every `spreadMoveHit` (`sim/battle-actions.ts:1189-1191` [V]). The Gen 3 contact abilities roll there (`gen3/abilities.ts:20,46,55,175,202,224` [V]: Cute Charm, Effect Spore, Flame Body, Poison Point, Rough Skin, Static).
+   - The draw layout is being redesigned in `docs/gen3/g01_multi_hit.md` (Open design questions 2).
+   - Refusing the six moves is not completion.
+2. **Triple Kick's later hits use X11.**
+   - Use the item-aware function, including Foresight and Lock-On (`gen3/scripts.ts:436-462` [V]).
+   - A later miss ends the loop (`:461` [V]) with no further draws.
+3. **Update after each hit.**
+   - Each hit fully resolves its secondaries, DamagingHit/contact, Color Change, berries and survival before the next hit (X7 position 10; Update at `gen3/scripts.ts:472` [V]).
+   - Counter/Mirror Coat see the **last** qualifying hit (`:469-470` [V]). Shell Bell sums actual damage (`:471` [V]).
+   - Recoil and the post-move Update run once, after the loop (`:482-492` [V]). Do not run the old post-move hooks twice.
+4. **Twineedle.**
+   - Twineedle rolls its 20% independently on each hit.
+   - The roll is consumed even when a Substitute absorbs the hit: the target is nulled (`sim/battle-actions.ts:1122-1126` [V]), but `secondaries` skips only `false` targets and rolls `random(100)` per secondary (`:1396-1408` [V]).
+   - INFERRED: the poison is not applied behind the Substitute. Confirm by comparison.
+5. **Existing paths and suspension.** Keep the Bonemerang/Double Kick path. Save the new draws across an interrupted turn with a queued actor (`transition.py:715-727,3210-3211`).
+6. **Counts.** The 2-5 distribution is `sample([2,2,2,3,3,3,4,5])` (`gen3/scripts.ts:419-420` [V]). The loop also stops when either side has 0 HP or the user is asleep (`:431-432` [V]).
+
+*Proof:* all eight count samples. Each member's contact classification. An early KO on either side. Sleep versus Sleep Talk. A Substitute breaking midway. Endure. Color Change. Berry threshold crossings. Per-hit contact procs. Both poison positions. Both later Triple Kick misses. Screens and held-item rolls. A resumed turn.
+
+### M04: two-turn moves (Fly, Dig, Dive, Bounce, Skull Bash, Razor Wind, Sky Attack)
+
+*Batch:* W07-M04-wire. Verdict: ACCEPT WITH NAMED CHANGES.
+
+*Rules:*
+1. **Complete target classification.**
+   - Every real move needs a simulator-derived target entry, and absent entries are rejected. Missing targets silently disable the invulnerability checks; `generate_teams.cjs:75-81` emits none today.
+   - Handle effective retargeting. Non-Ghost Curse becomes `self` (`gen4/moves.ts:271-276` [V]), and `useMoveInner` re-picks the target when ModifyMove changes it (`gen3/scripts.ts:163-174` [V]).
+2. **Reuse `charge_move` / `charge_counter`.** Add no new bits.
+   - Keep move-specific release distinct from the two-turn lock.
+   - Clear on MoveAborted (`data/conditions.ts:320-322` [V]; `sim/battle-actions.ts:314` [V]), departure, faint and expiry (duration 2, `data/conditions.ts:290` [V]).
+   - Verify the request/PP lock for a called move the actor does not know (`onLockMove` `:317-319` [V]; called-move target slot `:299-308` [V]).
+3. **Release-only secondaries.** Bounce paralysis and Sky Attack flinch are 30% effects on release only. Keep Razor Wind/Sky Attack high crit (`critical.py:14-15`).
+4. **Damage stages.** The Fly/Dig/Dive hit-through ×2 uses X9's pair. W07 adds the pair. Bounce's doubling is BasePower.
+5. **Semi-invulnerable lanes feed X6.** W07 lands `semi_invulnerable`.
+
+*Proof:* charge and release for each move. Release aborted by status, flinch or Disable. Cancelled actions and weather. Switch, faint and called move. Every hit-through exception, including Magnitude. Ordinary misses. Lock-On. Thunder in weather. Skull Bash at +6. Gust versus Fly/Bounce where rounding tells them apart. Solar Beam unchanged.
+
+*Notes:* the per-move data lines (`data/moves.ts:1718-1746,...`) are [NV].
+
+### M07: delayed attacks (Future Sight, Doom Desire)
+
+*Batch:* W08-M07-wire. Verdict: ACCEPT WITH NAMED CHANGES.
+
+*Rules:*
+1. **Impact path.**
+   - The impact is the slot condition's duration-3 expiry at residual order 11 (`gen4/conditions.ts:134-137` [V]; `sim/battle.ts:530-537` [V]). It reaches `futuremove.onEnd` (`data/conditions.ts:400-419` [V]), then `trySpreadMoveHit`.
+   - Gen 3 step order (`sim/battle-actions.ts:616-648` [V]): Invulnerability, type immunity, TryHit, TryImmunity, then accuracy through Gen 4's steps (`gen4/scripts.ts:112-177` [V]).
+   - Use X11's function, including the current Foresight stage adjustment.
+   - Pass the invulnerability result after Lock-On's bypass, not just the charging bit.
+2. **Survival and exemptions.**
+   - Focus Band's independent delayed roll comes before HP loss. `future_attack.py:226-235` cannot be the final HP writer once Focus Band is admitted.
+   - The impact gets no Endure (`gen4/moves.ts:434-438` [V]: `!effect.flags['futuremove']`), no Protect (its flags have no `protect`, `gen4/moves.ts:580` [V]) and no Wonder Guard (`gen4/abilities.ts:593` [V]: type `???` returns).
+   - No type immunity applies (type `???`, INFERRED), and no normal typed contact effects.
+   - Run damage-triggered updates and the victory check (`data/conditions.ts:425` [V]) before the next residual handler (X14).
+3. **Identity and draws.**
+   - `future_source` is a party identity.
+   - Save the delayed accuracy and tie draws through suspended turns.
+   - A use-time failure (an existing slot condition, `gen4/moves.ts:559` [V]; `gen3/moves.ts:221` [V]) neither replaces the existing attack nor consumes a damage draw: `getDamage` comes after the slot check (`:568` [V]).
+   - Damage is stored at use (`:578` [V]) and never recalculated against a replacement.
+   - A fainted target, or a target that is the source, is not hit (`data/conditions.ts:404-407` [V]).
+4. **Residual ties.** Use X12 (order 11, slot subOrder 3).
+
+*Proof:* both moves into resistance and immunity at use. Stats and screens changed afterwards. Duplicate slot. Source departure, source faint, and Compound Eyes. Replacement target. Accuracy boundaries and evasion items. Semi-invulnerability and Lock-On. Protect, Endure, Focus Band, Substitute. An empty or fainted slot. Simultaneous impacts with speed ties, and a lethal first impact.
+
+### M08: restrictions (Taunt, Torment, Disable, Imprison, Spite, Grudge)
+
+*Batch:* W10-M08-wire. Verdict: **AMEND**.
+
+*Rules:*
+1. **Imprison: a private legal mask and a separate observed request.**
+   - Imprison calls `disableMove(id, true)` and sets `maybeDisabled` (`data/moves.ts:9509-9514` [V]).
+   - For the last active Pokémon, the request shows hidden disables as enabled (`sim/pokemon.ts:1046-1048` [V], `:1113-1116` [V], `:1213-1220` [V]) and exposes `maybeDisabled` (`:1142-1147` [V]).
+   - The choice validator uses the unhidden moves and returns a choice error (`sim/side.ts:629` [V], `:741-756` [V]).
+   - Exposing the private mask leaks the imprisoner's moves.
+2. **Grudge fires at each actual faint event.** This includes the Pursuit intercept before the target departs.
+   - `onFaint` needs a Move effect that is not a future move, a living source and the source's then-current `lastMove` (`data/moves.ts:7904-7916` [V]).
+   - Gen ≤4 Faint events run at the end of `runMove` (`sim/battle-actions.ts:404-410` [V]) or in faint processing (`sim/battle.ts:2611-2615` [V]).
+   - A source that dies later from residual damage keeps the PP loss.
+3. **Draw consumption is not success.**
+   - Disable's duration (`random(2,6)`, `gen3/moves.ts:207-209` [V]) is rolled in `addVolatile` before Start (`sim/pokemon.ts:2029-2032` [V]). So a Start that fails on a missing `lastMove` or zero PP (`gen4/moves.ts:311-325` [V]) still consumed the draw.
+   - An existing volatile rejects before the roll (`sim/pokemon.ts:2006-2008` [V]). A TryHit rejection never reaches `addVolatile` (INFERRED).
+   - Spite rolls `random(2,6)` before checking `lastMove` and reports the roll, not the capped deduction (`gen3/moves.ts:582-586` [V]).
+   - Disable's +1 duration when the target will not move (`gen4/moves.ts:308-310` [V]) needs the real queue's `willMove`.
+   - Disabled-move identity: Open design questions 3.
+4. **BeforeMove placement** (X7 position 2).
+   - Disable (7) and Imprison (4) come after flinch (8) and before confusion (3). Taunt (0) comes after paralysis (1). The Grudge clear (100) comes before recharge (11).
+   - Do not bypass MoveAborted cleanup.
+   - Reuse bits 20-22, `taunt_counter` and `disable_counter`. Reset the disabled slots on departure and faint.
+   - Baton Pass copies only Taunt and Grudge (X8).
+5. **Residual.** Taunt is 10/15. Disable has no order in Gen 3 (X12).
+
+*Proof:* same-turn faster restrictions. Every priority intersection. Duplicate and Hidden Power slots. Zero PP and duration edges. Transform. Encore, Choice, charge and Struggle. The Imprison hidden request and a rejected choice. Spite overdraw. Grudge with direct, contact and Pursuit KOs versus future, residual and self KOs. Baton Pass and departure.
+
+### M09a: markers (Lock-On, Mind Reader, Foresight, Odor Sleuth, Minimize)
+
+*Batch:* W11-M09a-wire. Verdict: ACCEPT WITH NAMED CHANGES.
+
+*Rules:*
+1. **Sure-hit by pair.**
+   - X6's semi-invulnerable exception applies and propagates to Triple Kick's later hits and to delayed impacts (X11).
+   - Sure-hit is computed for the actual (source, target) pair, not from a global side flag. Lock-On's handlers check that the move's user is the holder and its target is the locked target (`data/moves.ts:10421-10426` [V]).
+2. **Minimize.**
+   - Minimize does **not** guarantee hits in Gen 3: Gen 5 removes `onAccuracy` (`gen5/moves.ts:563-569` [V]).
+   - Its ×2 for `minimize`-flagged moves (`data/moves.ts:11940-11944` [V]) uses X9's pair at the final stage (`gen3/scripts.ts:127` [V]), not a second randomization.
+   - The four doubled moves are Astonish, Extrasensory, Needle Arm and Stomp (`gen3/moves.ts:27-30,261-264,454-457`, [NV] here, READ in G07; Stomp's flag line [NV]).
+3. **Baton and lifecycle.**
+   - Baton Pass copies only `LOCK_ON` and its two leaves, keeping the original target identity (X8).
+   - Clear on holder departure, faint and expiry (duration 2, `data/moves.ts:10419` [V]).
+4. **Foresight.** Foresight drops positive evasion through ModifyBoost (the stages at `gen3/scripts.ts:358-366` [V]) and removes Ghost immunity to Normal and Fighting. The handler lines are READ in G07 section 2 and [NV] here.
+
+*Proof:* each setter against Protect and Substitute. Repeat failure. Target replacement and Baton Pass. Charge bypass plus a lower-level OHKO. Foresight against a dual-type Ghost, and with positive and negative evasion. All four doubled attacks, including misses. Body Slam as the negative control.
+
+### M09b: residual volatiles (Ingrain, Nightmare, Ghost Curse, Memento)
+
+*Batch:* W13-M09b-wire. Verdict: ACCEPT.
+
+*Rules:*
+1. **Three residual kinds with independent ties.**
+   - Ingrain is 10/1, Nightmare 10/7 and Curse 10/8 (`gen4/moves.ts:703-704,991-992,284-285` [V]). They are not sequential end-of-turn calls (X12).
+   - Reuse `ROOTED` and bits 18 and 19. Baton Pass copies `ROOTED` and `CURSED`, not `NIGHTMARE` (X8).
+   - Keep the existing `state.py:245-252` and `phazing.py:59` behaviour.
+   - Clear Nightmare on every cure and on every new sleep start (`gen3/conditions.ts:16-18` [V]).
+   - No later-generation Ingrain grounding (`sim/pokemon.ts:2173` [NV]).
+2. **Memento's reveal.**
+   - Check the Mist and ability reveal together before treating the public event as proven. Which TryBoost handler sees the remaining negative deltas depends on handler order.
+   - By default a side condition (subOrder 4) sorts before an ability (subOrder 7) (`sim/battle.ts:989-1009` [V]). Whether either sets an `onTryBoostPriority` was not checked: **UNCONFIRMED**.
+   - Deltas are capped first (M05.R1).
+3. **Ghost Curse.**
+   - It pays half its maximum HP only after successful placement.
+   - It bypasses Protect but not Substitute. Against a Substitute, Gen 4 deletes the volatile and onHit (`gen4/moves.ts:277-280` [V]).
+
+*Proof:* odd and low HP. Trapping, drag-out and Baton Pass. Healing at full HP. Sleep reset, cure and berry timing. Ghost and non-Ghost Curse. Duplicate and lethal cost. Protect and Substitute. Memento against Mist, Clear Body, Hyper Cutter and capped stats. Simultaneous lethal residuals.
+
+*Notes:* the move-body citations in the acceptance paragraph (`data/moves.ts:9623-9639,12714-12729,3286-3305,11638-11643`; `sim/battle-actions.ts:1251-1258,1346-1348`) are [NV].
+
+---
+
+## Open design questions
+
+1. **Psywave's fractional damage against a Substitute** (M11a.R1). Exactness requires storing Substitute HP as a non-integer, or as an exact rational with a fixed denominator: the level/100 scale of the callback. Today Substitute HP is an integer leaf. Choose between (a) a fixed-point Substitute HP leaf, with the denominator chosen so every Psywave value is exact; (b) a refusal of Psywave against a Substitute at levels other than 100, recorded in the refusal list, which does not meet the full-run goal. Owner decision. No leaf is registered until it is made.
+2. **Multi-hit per-hit contact draw layout** (M01.R1). This is being redesigned in `docs/gen3/g01_multi_hit.md` by another worker. Follow that note; it is not restated here.
+3. **Disabled-move identity payload** (M08.R3). Whether a G07 payload is needed when every matching slot disappears is being settled in `docs/gen3/g06_move_restriction.md` by another worker. Follow that note.
+4. **Party order** (M11d.R2). The choice between the `party_order` leaf and threading `engine_request_order`'s permutation is OPEN (`g07_volatile_bits.md` 1.3). W17 decides.

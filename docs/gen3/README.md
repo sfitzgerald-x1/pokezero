@@ -19,7 +19,7 @@ The simulator is the source of truth: Pokemon Showdown at the engine's pinned co
 | New `ChanceInputs` streams, their shapes, bounds and salts, and which existing columns are reused | `g01_multi_hit.md` section 3 |
 | Leaves registered by the module review: `active_move_actions` [B,2] (M11b) and `party_order` [B,2,6] (M11d; reuse of `engine_request_order`'s permutation is OPEN) | `g07_volatile_bits.md` section 1.3 |
 | `last_item` [B,2] by active position, and the frozen item vocabulary (0 none, 1 shared no-effect item, Mail, 60 effect items) | `g09_item_state.md` sections 2-3 (amended) |
-| Wire-time rulings every WIRE batch must read, including hook order, shared streams and the executed-move identity rule | `WIRE-RULINGS.md` |
+| Wire-time rulings every WIRE batch must read (verdicts B and A, and W01): the combined hook order (X7), the Baton/faint mask union (X8), the shared final-stage multiplier, random-power stream and item-aware accuracy (X9-X11), residual order numbers and ties (X12), and the executed-move identity rule | `WIRE-RULINGS.md` |
 
 ## Index
 
