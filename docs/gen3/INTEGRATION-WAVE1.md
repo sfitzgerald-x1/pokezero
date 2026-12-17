@@ -12,6 +12,10 @@ Every entry below can be reproduced from the tree, by a named test in `tests/tes
 or git. Line numbers are as read on 17 December 2026, while other sessions were editing other files in this worktree,
 so some of them may have moved since.
 
+The first execution of the tests (unmodified source) gave 11 errors, all with the same message: "expected one
+saved-bank mapping in _complete_key, found 2". That was a defect in the test's reader, not in the tree. See "The two
+saved-bank dicts in `_complete_key`" in section 0. The repaired reader has not been run.
+
 ## 0. What the terms mean on this branch
 
 | Term in the gate | What it is here | Where (READ) |
@@ -20,9 +24,30 @@ so some of them may have moved since.
 | declared delta | For each integration step, the names appended to each structure. This follows the earlier batches' pattern: a declared edit is applied in order, each edit must match exactly, and any other change fails (`tests/gpu_engine_pin_move_deltas.py:1-7`, `:244-252`; W03b's `RANDOM_POWER_EDITS` applied after `SHED_SKIN_CHANCE` in `tests/test_v5_54pin_composition.py:19-52`). Here the edits are appends to structures, not byte replacements | the test's `DELTAS` |
 | predecessor digest | Earlier batches used independent *stream* references produced at the predecessor commit: W13's `PREDECESSOR_STREAM_REFERENCE` from `34576d9e8c` (`tests/test_gpu_engine_gen3_w13.py:718-756`), reused by `tests/test_gpu_engine_gen3_int_wave1.py:47-72`. For layouts, this manifest defines each step's record as the step name, its commit, the **predecessor record's digest**, the step's layout, its planner partitions and its conditioned identity. The digest is the SHA-256 of canonical JSON | the test's `step_records` |
 | planner partition | `finite_law.partition(bound, observations)`: the cells of one coordinate under the declared observations (`gpu_engine/finite_law.py:124-133`). `Axis` / `Plan` enforce that every coordinate is present once, in canonical order (`:136-179`) | the test's `partition_summary` |
-| conditioned identity | The key of a suspended future: `conditioned_future._complete_key` joins the physical key, the capsule and the saved banks (`gpu_engine/conditioned_future.py:240-254`). The capsule is the native v1 wire (`:18-22`) | the test's `conditioned_identity` |
+| conditioned identity | The key of a suspended future: `conditioned_future._complete_key` joins the physical key, the capsule and the saved banks (`gpu_engine/conditioned_future.py:240-254`). The capsule is the native v1 wire (`:18-22`). The body of `_complete_key` holds **two** dicts keyed by `SAVED_*` constants, and only one of them is the key composition; see "The two saved-bank dicts in `_complete_key`" below | the test's `conditioned_identity`; the reader `complete_key_layout` |
 | refusal retirement | A named refusal code that leaves the tree when its cause is bound, a code renamed with no alias, and a ported-fragment `retires` entry (`gpu_engine/ported/m09b.json:16`) | section 6 |
 | complete intermediate layout | A storage generation in `STATE_SCHEMAS` that equals an intermediate `BattleState`. It must decode, a current root must round-trip, and partial or misplaced layouts must refuse (wave plan v3.1 section 5; `docs/gen3/WIRE-RULINGS.md:1511`) | section 7 |
+
+### The two saved-bank dicts in `_complete_key`
+
+The tree has two dict displays keyed by `SAVED_*` constants inside `_complete_key`. Both are there on purpose, and they
+do different jobs:
+
+| Dict | Where (READ) | What it is |
+|---|---|---|
+| `{SAVED_RESIDUAL_TIES: saved_residual_ties}` | `gpu_engine/conditioned_future.py:249` | A **validator input**. `_saved_residual_ties(data)` takes a data mapping and reads the bank from it (`:66-77`), as it does on every other call (`:115`, `:183`, `:231`, `:315`, `:361`). Here it re-validates the required keyword-only argument, "so no caller can key a malformed or partial bank" (`:247-248`). It names one bank and is not part of the key. It arrived with the W13 binding's keyword-only argument (INFERRED from that comment and from `DELTAS['W13-binding']`; the git test checks the step's layout, not this dict) |
+| `{SAVED_BLOCK: …, SAVED_CURE: …, SAVED_RANDOM_POWER: …, SAVED_RESIDUAL_TIES: …}` | `gpu_engine/conditioned_future.py:251-253` | The **saved-bank key mapping**: the `"saved"` entry passed to `mapping._flat`. Its keys, in order, are the banks joined into the suspended key: `effect_draws`, `shed_skin_draws`, `random_power_draws`, `residual_tie_draws` (`:30-41`) |
+
+This is not a duplicate from the merge. There is exactly one key mapping, and the validator input names a bank that
+the mapping also keys. On its first run the reader counted every `SAVED_*`-keyed dict, so it found 2 and raised in
+every test that reads the current layout (11 errors). The reader (`complete_key_layout`) now models both kinds:
+- it reads the bank order from the single key mapping;
+- it accepts a dict as a validator input only when it names one bank, is the only argument of a `_saved_*` call, and
+  names a bank the mapping keys.
+
+It still refuses a second key mapping, a one-bank dict passed anywhere else, a multi-bank validator input, a validated
+bank that is not keyed, and a bank keyed twice (test `CompleteKeyReaderTests`). The structure it produces,
+`key_banks`, is the same as before, and so is every declared delta.
 
 ## 1. Frozen allocation (wave plan v3.1, section 4, wave 1, copied verbatim)
 
@@ -234,8 +259,10 @@ current layout, a misplaced W13 leaf and a malformed `[1,7]` copy are all refuse
 
 ## 10. Commands (cluster CPU job; nothing here was run)
 
-- `python -B -m pytest -q tests/test_gpu_engine_gen3_int_wave1_manifest.py`. Run it in a repository with the branch
-  history: `GitHistoryTests` skips without one, and **a skip is not evidence**.
+- `POKEZERO_REQUIRE_GIT_HISTORY=1 python -B -m pytest -q tests/test_gpu_engine_gen3_int_wave1_manifest.py`. Run it in
+  a repository with the branch history. With `POKEZERO_REQUIRE_GIT_HISTORY=1`, `GitHistoryTests` **fail** when that
+  history is missing. Without the variable they skip, and **a skip is not evidence**. Any run meant as evidence sets the
+  variable. Test `GitHistoryGateTests` checks the gate itself.
 - `python -B -m tests.test_gpu_engine_gen3_int_wave1_manifest --print-digests` prints the four step digests for
   `FROZEN_STEP_DIGESTS`.
 - `git rev-parse 2effffe5cd99ba4044d620488d910ceb45c6f0b4^1 2effffe5cd99ba4044d620488d910ceb45c6f0b4^2 4bda9fbbb7507555d3c64f54840c79109b1d0c87^2`

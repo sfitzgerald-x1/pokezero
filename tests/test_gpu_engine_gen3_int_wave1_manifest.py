@@ -20,6 +20,11 @@ the manifest. In short:
   (produced by `python -B -m tests.test_gpu_engine_gen3_int_wave1_manifest --print-digests`, accepted by name).
 
 Nothing in this file has been run by its author.
+
+First execution (11 errors, one message "expected one saved-bank mapping in _complete_key, found 2"): the reader had
+counted the one-bank validator input inside _complete_key (the re-validation of saved_residual_ties) as a second key
+mapping. complete_key_layout now models both kinds and still refuses a duplicated key mapping (CompleteKeyReaderTests).
+The repaired reader has not been run either.
 """
 import ast
 from fractions import Fraction
@@ -27,6 +32,7 @@ import functools
 import hashlib
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import sys
@@ -130,17 +136,47 @@ def storage_layout(text):
     return frozenset(oldest_first[0]), tuple(generations)
 
 
+def _saved_keyed_dict(node):
+    """A dict display whose every key is a SAVED_* module constant (e.g. {SAVED_BLOCK: saved_block, ...})."""
+    return (isinstance(node, ast.Dict) and bool(node.keys)
+            and all(isinstance(k, ast.Name) and k.id.startswith('SAVED_') for k in node.keys))
+
+
 def complete_key_layout(text):
-    """conditioned_future._complete_key: (positional parameters, keyword-only parameters, saved banks keyed in order)."""
+    """conditioned_future._complete_key: (positional parameters, keyword-only parameters, saved banks keyed in order).
+
+    The body holds TWO kinds of SAVED_*-keyed dict display, and only one of them is the key composition:
+    - the saved-bank KEY MAPPING, exactly one, whose keys in order are the banks joined into the suspended key
+      (conditioned_future.py, the "saved" entry passed to mapping._flat); and
+    - zero or more VALIDATOR INPUTS: a one-bank dict passed as the sole argument to a _saved_* validator, because those
+      validators take a data mapping (e.g. _saved_residual_ties({SAVED_RESIDUAL_TIES: saved_residual_ties}), added with
+      the W13 binding's keyword-only argument and re-validated inside _complete_key). A validator input is not a second
+      key composition; it must name exactly one bank, and that bank must be one the key mapping keys.
+    Anything else (a second key mapping, a multi-bank or unkeyed validator input, a bank keyed twice) is refused, so a
+    duplicated mapping is never accepted."""
     function = top_level(text, ast.FunctionDef, '_complete_key')
     positional = tuple(a.arg for a in (*function.args.posonlyargs, *function.args.args))
     keyword_only = tuple(a.arg for a in function.args.kwonlyargs)
     constants = module_constants(text)
-    banks = [node for node in ast.walk(function) if isinstance(node, ast.Dict) and node.keys
-             and all(isinstance(k, ast.Name) and k.id.startswith('SAVED_') for k in node.keys)]
+    validator_inputs = {}
+    for node in ast.walk(function):
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id.startswith('_saved_')
+                and len(node.args) == 1 and not node.keywords and _saved_keyed_dict(node.args[0])):
+            validator_inputs[id(node.args[0])] = (node.func.id, node.args[0])
+    for validator, node in validator_inputs.values():
+        if len(node.keys) != 1:
+            raise LayoutError(f'the {validator} input in _complete_key names {len(node.keys)} banks, not one')
+    banks = [node for node in ast.walk(function) if _saved_keyed_dict(node) and id(node) not in validator_inputs]
     if len(banks) != 1:
-        raise LayoutError(f'expected one saved-bank mapping in _complete_key, found {len(banks)}')
-    return positional, keyword_only, tuple(constants[k.id] for k in banks[0].keys)
+        raise LayoutError(f'expected one saved-bank key mapping in _complete_key (besides {len(validator_inputs)} '
+                          f'validator input(s)), found {len(banks)}')
+    keyed = tuple(k.id for k in banks[0].keys)
+    if len(set(keyed)) != len(keyed):
+        raise LayoutError(f'the saved-bank key mapping in _complete_key keys a bank twice: {keyed!r}')
+    for validator, node in validator_inputs.values():
+        if node.keys[0].id not in keyed:
+            raise LayoutError(f'{validator} validates {node.keys[0].id}, which the saved-bank key mapping does not key')
+    return positional, keyword_only, tuple(constants[name] for name in keyed)
 
 
 def planner_layout(text):
@@ -562,6 +598,46 @@ class FrozenAllocationTests(unittest.TestCase):
         self.assertEqual(planner_layout(read_tree(PLANNER)), planner_layout(read_tree(PLANNER_D)))
 
 
+def _key_source(*body):
+    return '\n'.join(('SAVED_A = "a_draws"', 'SAVED_B = "b_draws"',
+                      'def _complete_key(physical, capsule, saved_a, *, saved_b):', *('    ' + line for line in body), ''))
+
+
+class CompleteKeyReaderTests(unittest.TestCase):
+    """The _complete_key reader: one saved-bank key mapping plus one-bank validator inputs is what the tree holds
+    (conditioned_future.py: the re-validation of saved_residual_ties, then the "saved" mapping); a duplicated key mapping
+    or any other SAVED_*-keyed dict is refused, never accepted."""
+
+    def test_the_tree(self):
+        composed = forward(BASE, ORDER, DELTAS)[-1]
+        self.assertEqual(complete_key_layout(read_tree(CONDITIONED)),
+                         (composed['complete_key_positional'], composed['complete_key_kwonly'], composed['key_banks']))
+
+    def test_one_mapping_and_a_validator_input(self):
+        text = _key_source('saved_b = _saved_b({SAVED_B: saved_b})',
+                           'return f({"capsule": capsule, "saved": {SAVED_A: saved_a, SAVED_B: saved_b}})')
+        self.assertEqual(complete_key_layout(text),
+                         (('physical', 'capsule', 'saved_a'), ('saved_b',), ('a_draws', 'b_draws')))
+        no_validator = _key_source('return f({"capsule": capsule, "saved": {SAVED_A: saved_a, SAVED_B: saved_b}})')
+        self.assertEqual(complete_key_layout(no_validator)[2], ('a_draws', 'b_draws'))
+
+    def test_a_duplicate_or_unexplained_saved_dict_is_refused(self):
+        mapping = 'return f({"capsule": capsule, "saved": {SAVED_A: saved_a, SAVED_B: saved_b}})'
+        cases = {
+            'a duplicated key mapping': (
+                'g({"saved": {SAVED_A: saved_a, SAVED_B: saved_b}})', mapping),
+            'a one-bank dict not passed to a _saved_ validator': ('h({SAVED_B: saved_b})', mapping),
+            'a multi-bank validator input': ('_saved_b({SAVED_A: saved_a, SAVED_B: saved_b})', mapping),
+            'a validated bank the mapping does not key': (
+                'saved_b = _saved_b({SAVED_B: saved_b})', 'return f({"saved": {SAVED_A: saved_a}})'),
+            'a bank keyed twice': ('return f({"saved": {SAVED_A: saved_a, SAVED_A: saved_b}})',),
+            'no key mapping': ('saved_b = _saved_b({SAVED_B: saved_b})', 'return f(saved_a, saved_b)'),
+        }
+        for name, body in cases.items():
+            with self.subTest(case=name), self.assertRaises(LayoutError):
+                complete_key_layout(_key_source(*body))
+
+
 class ChainTests(unittest.TestCase):
     """Forward composition, latest-first reconstruction and the negatives, all through chain_problems."""
 
@@ -895,12 +971,39 @@ def _has_history():
         return False
 
 
+# Set to 1 on any run that is meant as evidence (the closure run): GitHistoryTests then FAIL, instead of skipping, when
+# the history is missing (e.g. a source archive that is not a repository).
+REQUIRE_GIT_HISTORY_ENV = 'POKEZERO_REQUIRE_GIT_HISTORY'
+
+
+def git_history_gate(has_history, environ):
+    """None when the history is there; otherwise 'fail' if REQUIRE_GIT_HISTORY_ENV is exactly '1', else 'skip'."""
+    if has_history:
+        return None
+    return 'fail' if environ.get(REQUIRE_GIT_HISTORY_ENV) == '1' else 'skip'
+
+
+class GitHistoryGateTests(unittest.TestCase):
+    def test_missing_history_fails_when_required_and_skips_otherwise(self):
+        self.assertIsNone(git_history_gate(True, {}))
+        self.assertIsNone(git_history_gate(True, {REQUIRE_GIT_HISTORY_ENV: '1'}))
+        self.assertEqual(git_history_gate(False, {REQUIRE_GIT_HISTORY_ENV: '1'}), 'fail')
+        for environ in ({}, {REQUIRE_GIT_HISTORY_ENV: '0'}, {REQUIRE_GIT_HISTORY_ENV: ''}):
+            with self.subTest(environ=environ):
+                self.assertEqual(git_history_gate(False, environ), 'skip')
+
+
 class GitHistoryTests(unittest.TestCase):
-    """Needs an actual repository with the branch history. A skip here is NOT evidence: the closure run must not skip."""
+    """Needs an actual repository with the branch history. A skip here is NOT evidence: the closure run must not skip,
+    and sets POKEZERO_REQUIRE_GIT_HISTORY=1 so that missing history FAILS these tests instead."""
 
     def setUp(self):
-        if not _has_history():
-            self.skipTest('GIT HISTORY REQUIRED (a skip is not evidence)')
+        gate = git_history_gate(_has_history(), os.environ)
+        if gate == 'fail':
+            self.fail(f'GIT HISTORY REQUIRED and missing ({REQUIRE_GIT_HISTORY_ENV}=1): {REVIEWED_HEAD} or '
+                      f'{STEP_COMMITS["base"]} does not resolve here')
+        if gate == 'skip':
+            self.skipTest(f'GIT HISTORY REQUIRED (a skip is not evidence; {REQUIRE_GIT_HISTORY_ENV}=1 makes it a failure)')
 
     def test_actual_first_parent_order(self):
         listed = _git('rev-list', '--first-parent', '--reverse', f'{STEP_COMMITS["base"]}..{REVIEWED_HEAD}').split()
