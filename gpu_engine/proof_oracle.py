@@ -64,8 +64,15 @@ COVERED cell groups (``GROUPS``), chosen for proof cohort T1 (plain damage, Prot
 - ``substitute``: the Substitute HP column on all twelve team tokens; it needs ``exact_state`` declared in the plan,
   because the column is written only under that feature mask (``showdown.py:6963,6972-6977``).
 
-Failure mode. Every input problem raises ``OracleRefusal`` with a code; the capture producer records it as the
-reducer's ``capture_refusal``. The oracle never returns a partial answer for a declared plan.
+Failure mode. Every input problem raises ``OracleRefusal`` with a code; the capture producer records it by its code
+(``CODE: detail``, the verifier's named-code form) as the view's oracle refusal. The oracle never returns a partial
+answer for a declared plan.
+
+PRODUCER ENTRY POINT. ``expected_view(ctx)`` (an ``ExpectedView`` built with ``DEFAULT_GROUPS``) is what
+``gpu_engine/proof_capture.py`` resolves and calls with its context (``CONTEXT_KEYS``: the observer 0/1, the literal
+request line and its parsed packet, the observer's owning lines, the declaration, the table selection, the case ids).
+It maps the observer to the side, passes the literal request separately, strips every ``|request|`` line from the
+channel it folds, and returns the capture's oracle record. Its plan is fixed when it is built, before any context.
 """
 from __future__ import annotations
 
@@ -765,3 +772,108 @@ def parity_facts(groups=T1_GROUPS):
     cases and never replace them. Refuses uncovered groups."""
     return tuple(dict(name='oracle.' + name, field=GROUPS[name].field, rows=GROUPS[name].rows,
                       columns=GROUPS[name].columns) for name in _check_groups(groups))
+
+
+# ---- the capture producer's entry point (gpu_engine/proof_capture.py, Recorder._view and resolve_oracle) -------------
+# The exact context the producer hands the oracle for one VIEW boundary. It never carries the simulator snapshot, the
+# device state or the other side's stream; a context with any other key is refused (the visibility boundary).
+CONTEXT_KEYS = frozenset({'step_id', 'observer', 'request_line', 'packet', 'owning_lines', 'declaration',
+                          'table_selection', 'case_ids'})
+REQUEST_PREFIX = '|request|'
+# The covered groups whose answer needs nothing beyond the channel and the own request. ``substitute`` is left out
+# because it needs the run's ``exact_state`` feature mask, which the producer's declaration (a v6 declaration, or None)
+# does not carry; a run that declares it builds ``ExpectedView(T1_GROUPS, exact_state=...)`` instead.
+DEFAULT_GROUPS = tuple(name for name in GROUPS if name != 'substitute')
+
+
+def _check_v6_declaration(declaration):
+    """The producer's declaration: None (v5 only) or a v6 declaration object exposing ``v6_blocks``. The oracle
+    derives no v6 block, so a declaration with blocks is refused by name rather than answered without them."""
+    if declaration is None:
+        return
+    blocks = getattr(declaration, 'v6_blocks', None)
+    if isinstance(blocks, (str, bytes)) or not isinstance(blocks, Sequence):
+        raise OracleRefusal('ORACLE_DECLARATION', 'the declaration must be None or a v6 declaration with v6_blocks')
+    if blocks:
+        keys = [str(getattr(block, 'v6_key', '?')) for block in blocks]
+        raise OracleRefusal('ORACLE_V6_BLOCKS_NOT_COVERED', f'declared blocks {keys}: {NOT_COVERED["v6_blocks"]}')
+
+
+def _producer_inputs(ctx):
+    """(observer side, channel, literal request JSON text, case ids) from the producer's context.
+
+    The observer is the side (0: p1, 1: p2). The own request is the literal ``|request|`` line, passed to ``derive``
+    separately; the parsed packet must be that line's JSON, and the line must be the last request in the observer's
+    owning lines. Every ``|request|`` line is stripped from the channel ``derive`` folds (the fold refuses them)."""
+    if not isinstance(ctx, Mapping) or set(ctx) != CONTEXT_KEYS:
+        got = sorted(str(key) for key in ctx) if isinstance(ctx, Mapping) else type(ctx).__name__
+        raise OracleRefusal('ORACLE_CONTEXT', f'exactly the producer context keys {sorted(CONTEXT_KEYS)} are '
+                                              f'required (never a snapshot), got {got}')
+    observer = ctx['observer']
+    if type(observer) is not int or observer not in (0, 1):
+        raise OracleRefusal('ORACLE_OBSERVER', 'the context observer must be 0 (p1) or 1 (p2)')
+    line = ctx['request_line']
+    if type(line) is not str or not line.startswith(REQUEST_PREFIX):
+        raise OracleRefusal('ORACLE_REQUEST', 'the context request_line must be the literal |request| line')
+    text = line[len(REQUEST_PREFIX):]
+    try:
+        literal = json.loads(text)
+    except ValueError as error:
+        raise OracleRefusal('ORACLE_REQUEST', f'the request line is not JSON: {error}') from None
+    if ctx['packet'] != literal:
+        raise OracleRefusal('ORACLE_REQUEST_MISMATCH', 'the parsed packet is not the literal request line\'s JSON')
+    owning = _lines(ctx['owning_lines'])
+    requests = [entry for entry in owning if entry.startswith(REQUEST_PREFIX)]
+    if not requests or requests[-1] != line:
+        raise OracleRefusal('ORACLE_REQUEST_NOT_OWNED', 'the request line is not the last |request| line of the '
+                                                        'observer\'s owning lines')
+    channel = tuple(entry for entry in owning if not entry.startswith(REQUEST_PREFIX))
+    case_ids = ctx['case_ids']
+    if (isinstance(case_ids, (str, bytes)) or not isinstance(case_ids, Sequence)
+            or any(type(case) is not str for case in case_ids)):
+        raise OracleRefusal('ORACLE_CONTEXT', 'the context case_ids must be a sequence of case id strings')
+    return observer, channel, text, tuple(case_ids)
+
+
+class ExpectedView:
+    """The capture producer's oracle callable: ``proof_capture.Recorder`` calls it with one VIEW context and records
+    its return value as the step's oracle record (``{'fields': {name: (values, mask)}, 'blocks': {}}``, exactly what
+    the capture checks in ``Recorder._oracle_view`` and writes into the step's tensors).
+
+    The plan is built ONCE, here, before any context is seen: the targeted ``groups`` with the run's ``exact_state``
+    (``self.plan``), and, when ``exact_state`` is declared, the whole-view plan over every covered group
+    (``self.whole_view_plan``). A context whose case ids include a B07 whole-view case is answered with the whole-view
+    plan, and is refused with ``ORACLE_WHOLE_VIEW_NOT_COVERED`` while any compared cell is uncovered (PV3's
+    ``whole_view_refusal``). ``identity`` names the plan digest; the producer binds it as the oracle's identity.
+
+    The context's ``declaration`` is checked on every call (v6 blocks are refused by name); ``table_selection`` and
+    ``step_id`` are not read (no covered group consumes a table). Every problem raises ``OracleRefusal``."""
+
+    def __init__(self, groups=DEFAULT_GROUPS, *, exact_state=None):
+        self.plan = make_plan(groups, exact_state=exact_state)
+        self.whole_view_plan = (make_plan(tuple(GROUPS), exact_state=exact_state) if type(exact_state) is bool
+                                else None)
+        self.identity = f'{__name__}.ExpectedView:{self.plan.plan_sha256}'
+
+    def answer(self, ctx):
+        """The full ``OracleView`` (with ``absent`` and ``consumed_sha256``) for one producer context."""
+        observer, channel, request, case_ids = _producer_inputs(ctx)
+        _check_v6_declaration(ctx['declaration'])
+        plan = self.plan
+        if set(case_ids) & set(B07_WHOLE_VIEW_CASES):
+            refusal = whole_view_refusal()
+            if refusal is not None:
+                raise refusal
+            if self.whole_view_plan is None:
+                raise OracleRefusal('ORACLE_DECLARATION_REQUIRED', 'a whole-view case needs the run\'s exact_state '
+                                                                   'declared when the oracle is built')
+            plan = self.whole_view_plan
+        return derive(observer, channel, request, plan)
+
+    def __call__(self, ctx):
+        answer = self.answer(ctx)
+        return {'fields': dict(answer.view['fields']), 'blocks': {}}
+
+
+# The default the capture producer resolves (``proof_capture.resolve_oracle``: ``gpu_engine.proof_oracle.expected_view``).
+expected_view = ExpectedView()

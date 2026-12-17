@@ -7,8 +7,11 @@ The production readers need JAX, the B2 catalog and the live Python backend; her
 that derive their own input identity from the lines they were fed. Covered: None equivalence (the run and every call it
 makes are identical with and without a callback, including a callback that corrupts its event), initial and resumed
 turns, terminal and wait boundaries, early comparison failure, B2 refusal independence, padded lanes, callback failure,
-lost captures, named refusals for an absent live-Python view and oracle, and (when the v6 reducer is importable) the
-written capture reduced by the reducer itself.
+lost captures, named refusals for an absent live-Python view and oracle, the real oracle entry point
+(gpu_engine/proof_oracle.py expected_view) through the recorder with oracle refusals recorded in the verifier's
+named-code form, the live-Python reader against v6_live_python_view's call surface (capture_python_state, then
+complete_view returning fields and blocks) on a stand-in module, and (when the v6 reducer is importable) the written
+capture reduced by the reducer itself.
 
     JAX_PLATFORMS=cpu python -B -m unittest tests.test_gpu_engine_proof_capture
 """
@@ -29,8 +32,10 @@ from unittest import mock
 
 import numpy as np
 
+from gpu_engine import mechanic_proof_verify as mpv
 from gpu_engine import move_proof as mp
 from gpu_engine import proof_capture as pc
+from gpu_engine import proof_oracle as po
 
 ROOT = Path(__file__).resolve().parents[1]
 VOCAB = {'moves': ['', 'tackle'], 'species': ['']}
@@ -698,6 +703,237 @@ class PieceTests(unittest.TestCase):
         self.assertIn('sendUpdates()', src)
         self.assertIn('CAPTURE_REQUIRES_DEVICE', src)
         self.assertIn(pc.BRIDGE_SCHEMA, src)
+
+
+# ---------------------------------------------------------------------------------------------------- seams
+
+class FormatWorld(World):
+    """The authored battles with the format lines a real owning stream starts with (|gametype| and |gen|)."""
+    def owning(self, lane, t):
+        out = super().owning(lane, t)
+        return [['|gametype|singles', '|gen|3'] + side for side in out] if t < 0 else out
+
+
+TARGETED = 'proof.t1.targeted'
+
+
+def targeted_recorder(world, oracle, readers=None):
+    return pc.Recorder(run_id='t', scenarios=[scenario(world.lanes, world.steps)], lane_kinds={'s1': 'scripted'},
+                       case_ids={'s1': [TARGETED]}, readers=readers or echo_readers(), oracle=oracle,
+                       table_selection=SELECTION, contract_version=CONTRACT)
+
+
+def views_by_step(rec):
+    return {v['metadata']['step_id']: v for v in rec.views}
+
+
+class OracleSeamTests(unittest.TestCase):
+    """The producer and the real oracle (gpu_engine/proof_oracle.py expected_view), and the oracle refusal recorded
+    in the verifier's named-code form (mechanic_proof_verify._NAMED_CODE)."""
+
+    def test_the_default_oracle_is_the_real_entry_point(self):
+        self.assertIs(pc.resolve_oracle(), po.expected_view)
+        self.assertTrue(callable(po.expected_view))
+
+    def test_the_producer_context_is_the_oracle_context(self):
+        world = FormatWorld(lanes=1, steps=1)
+        seen = []
+
+        def spy(ctx):
+            seen.append(set(ctx))
+            return po.expected_view(ctx)
+        run(world, capture=targeted_recorder(world, spy))
+        self.assertTrue(seen)
+        self.assertTrue(all(keys == po.CONTEXT_KEYS for keys in seen))
+
+    def test_real_oracle_answers_every_view_through_the_recorder(self):
+        world = FormatWorld(lanes=2, steps=2)
+        rec = targeted_recorder(world, po.expected_view)
+        run(world, capture=rec)
+        rec.finalize()
+        self.assertTrue(rec.views)
+        for entry in rec.entries:
+            if entry['kind'] == 'VIEW':
+                self.assertIsNone(entry['oracle_refusal'], entry['step_id'])
+        for view in rec.views:
+            self.assertIsNotNone(view['oracle'])
+        views = views_by_step(rec)
+        initial = views['t:s1:0:initial:0']['oracle']['fields']['numeric_features']
+        after = views['t:s1:0:0:0']['oracle']['fields']['numeric_features']
+        self.assertEqual(initial[0][7, 0], np.float32(1.0))
+        self.assertEqual(after[0][7, 0], np.float32(0.9))             # p2's B0 shown at 90/100 after step 0
+        self.assertTrue(after[1][7, 0])
+        legal = views['t:s1:1:0:1']['oracle']['fields']['legal_action_mask'][0]
+        self.assertEqual(legal.tolist(), [True] + [False] * 8)        # one move, no bench (World's request)
+        with tempfile.TemporaryDirectory() as folder:
+            pc.write_capture(rec, folder)
+            doc = json.loads((Path(folder) / 'capture.json').read_text())
+            with np.load(Path(folder) / doc['steps'][0]['tensors']['path']) as blob:
+                self.assertIn('oracle__numeric_features__mask', blob.files)
+        self.assertEqual(doc['source_bindings'][pc.ORACLE], po.expected_view.identity)
+
+    def test_oracle_refusal_is_recorded_by_its_code(self):
+        def refusing(ctx):
+            raise po.OracleRefusal('ORACLE_FORMAT', 'the channel must state the format')
+        rec, _ = run_recorded(World(lanes=1, steps=1), oracle=refusing)
+        codes = [e['oracle_refusal'] for e in rec.entries if e['kind'] == 'VIEW']
+        self.assertTrue(codes)
+        for code in codes:
+            self.assertEqual(code, 'ORACLE_FORMAT: the channel must state the format')
+            self.assertIsNotNone(mpv._NAMED_CODE.fullmatch(code))
+            self.assertEqual(mpv._named_code(code, 'test'), code)       # the verifier's own record check accepts it
+        # negative control: the old rendering is exactly what the verifier refuses as malformed
+        old = f"{type(po.OracleRefusal('ORACLE_FORMAT', 'x')).__name__}: ORACLE_FORMAT: x"
+        self.assertIsNone(mpv._NAMED_CODE.fullmatch(old))
+        with self.assertRaises(mpv.MalformedRecord):
+            mpv._named_code(old, 'test')
+
+    def test_an_uncoded_oracle_error_still_records_a_named_code(self):
+        def broken(ctx):
+            raise TypeError('oracle bug')
+        rec, _ = run_recorded(World(lanes=1, steps=1), oracle=broken)
+        for entry in rec.entries:
+            if entry['kind'] == 'VIEW':
+                self.assertEqual(entry['oracle_refusal'], 'ORACLE_EXCEPTION: TypeError: oracle bug')
+                self.assertIsNotNone(mpv._NAMED_CODE.fullmatch(entry['oracle_refusal']))
+
+    def test_real_oracle_refusals_pass_through_by_name(self):
+        # a B07 whole-view case: refused by name while any compared cell is uncovered
+        rec, _ = run_recorded(FormatWorld(lanes=1, steps=1), oracle=po.expected_view)
+        codes = [e['oracle_refusal'] for e in rec.entries if e['kind'] == 'VIEW']
+        self.assertTrue(codes)
+        self.assertTrue(all(c.startswith('ORACLE_WHOLE_VIEW_NOT_COVERED: ') for c in codes))
+        self.assertTrue(all(mpv._NAMED_CODE.fullmatch(c) for c in codes))
+        self.assertTrue(all(v['oracle'] is None for v in rec.views))
+        # a targeted case on a stream without the format lines: the oracle's ORACLE_FORMAT, by name
+        world = World(lanes=1, steps=1)
+        rec = targeted_recorder(world, po.expected_view)
+        run(world, capture=rec)
+        codes = [e['oracle_refusal'] for e in rec.entries if e['kind'] == 'VIEW']
+        self.assertTrue(codes and all(c.startswith('ORACLE_FORMAT: ') for c in codes))
+
+
+class FakeViewRefused(ValueError):
+    """Stands in for v6_live_python_view.PythonViewRefused."""
+
+
+class FakePythonBackend:
+    """A stand-in live Python backend: holds the owning lines it ingested and its latest own request, as
+    PythonBackend.ingest keeps env._latest_requests."""
+    def __init__(self, owner):
+        self.owner, self.lines = owner, []
+        self.env = SimpleNamespace(_latest_requests={})
+
+    def ingest(self, lines):
+        for line in lines:
+            self.lines.append(line)
+            if line.startswith('|request|'):self.env._latest_requests[self.owner] = json.loads(line[len('|request|'):])
+
+
+def fake_live_module(shape='nested', refuse=None):
+    """A stand-in for pokezero.v6_live_python_view with its real call surface: capture_python_state(backend, snapshot,
+    *, label_vocabulary, address, category_vocabulary_sha256) and complete_view(state, declaration) returning
+    {'fields': {...}, 'blocks': {...}}."""
+    calls = []
+
+    def capture_python_state(backend, snapshot, *, label_vocabulary, address, category_vocabulary_sha256):
+        calls.append(dict(kind='capture', backend=backend, request_line=snapshot.own_request_line,
+                          label_vocabulary=label_vocabulary, address=address,
+                          category_vocabulary_sha256=category_vocabulary_sha256))
+        if refuse:raise FakeViewRefused(refuse)
+        return ('STATE', backend)
+
+    def complete_view(state, declaration):
+        calls.append(dict(kind='complete', state=state, declaration=declaration))
+        backend = state[1]
+        fields = _zeros_view(backend.env._latest_requests[backend.owner])
+        if shape == 'flat':return dict(fields, blocks={})
+        if shape == 'short':fields.pop('attention_mask')
+        return {'fields': fields, 'blocks': {}}
+    module = SimpleNamespace(__file__=__file__, complete_view=complete_view, capture_python_state=capture_python_state,
+                             PythonViewRefused=FakeViewRefused)
+    return module, calls
+
+
+def live_reader(module, **inputs):
+    real = importlib.import_module
+
+    def patched(name, *a, **k):
+        return module if name == pc.LIVE_VIEW_MODULE else real(name, *a, **k)
+    with mock.patch.object(pc.importlib, 'import_module', side_effect=patched):
+        return pc.LivePythonReader(backend_factory=lambda **k: FakePythonBackend(k['owner']), table_selection=SELECTION,
+                                   **inputs)
+
+
+LIVE_INPUTS = dict(label_vocabulary=SimpleNamespace(name='authored label vocabulary'),
+                   category_vocabulary_sha256='c' * 64)
+
+
+class LivePythonSeamTests(unittest.TestCase):
+    """The live-Python reader against v6_live_python_view's actual surface (PV4b): capture_python_state first, then
+    complete_view(state, declaration) returning {'fields', 'blocks'}."""
+
+    LINES = ['|gametype|singles', '|gen|3', '|start', '|switch|p1a: A0|A0|100/100', '|turn|1']
+
+    def request_line(self):
+        return World().request(0, -1, 0)
+
+    def test_capture_state_then_complete_view(self):
+        from pokezero.v5_contract import DecisionAddress
+        module, calls = fake_live_module()
+        reader = live_reader(module, **LIVE_INPUTS)
+        reader.begin('lane', 0)
+        line = self.request_line()
+        reader.feed('lane', 0, self.LINES + [line])
+        got = reader.view(dict(lane_key='lane', observer=0, request_line=line))
+        self.assertEqual(set(got['fields']), set(pc.FIELDS))
+        self.assertEqual(got['blocks'], {})
+        self.assertEqual(got['consumed']['own_request_sha256'], pc.request_sha256(json.loads(line[len('|request|'):])))
+        self.assertEqual(got['consumed']['owning_prefix_sha256'], pc.prefix_sha256(self.LINES + [line]))
+        capture, complete = calls
+        self.assertEqual(capture['request_line'], line)
+        self.assertIs(capture['label_vocabulary'], LIVE_INPUTS['label_vocabulary'])
+        self.assertEqual(capture['category_vocabulary_sha256'], 'c' * 64)
+        self.assertEqual(capture['address'], DecisionAddress(1, 0, 0))
+        self.assertEqual(complete['state'], ('STATE', capture['backend']))
+        self.assertIsNone(complete['declaration'])
+        reader.view(dict(lane_key='lane', observer=0, request_line=line))
+        self.assertEqual(calls[2]['address'], DecisionAddress(1, 1, 0))      # the next view on this lane and seat
+
+    def test_negative_controls(self):
+        line = self.request_line()
+        ctx = dict(lane_key='lane', observer=0, request_line=line)
+        for shape, code in (('flat', 'LIVE_PYTHON_VIEW_KEYS'), ('short', 'LIVE_PYTHON_VIEW_SHAPE')):
+            reader = live_reader(fake_live_module(shape)[0], **LIVE_INPUTS)
+            reader.begin('lane', 0)
+            reader.feed('lane', 0, self.LINES + [line])
+            with self.subTest(shape=shape), self.assertRaises(pc.ReaderRefusal) as caught:
+                reader.view(ctx)
+            self.assertEqual(caught.exception.code, code)
+        reader = live_reader(fake_live_module(refuse='state: the exact PythonReaderState is required')[0],
+                             **LIVE_INPUTS)
+        reader.begin('lane', 0)
+        reader.feed('lane', 0, self.LINES + [line])
+        with self.assertRaises(pc.ReaderRefusal) as caught:
+            reader.view(ctx)
+        self.assertEqual(caught.exception.code, 'LIVE_PYTHON_VIEW_REFUSED')
+        module, calls = fake_live_module()
+        reader = live_reader(module)                                         # no run inputs given
+        reader.begin('lane', 0)
+        reader.feed('lane', 0, self.LINES + [line])
+        with self.assertRaises(pc.ReaderRefusal) as caught:
+            reader.view(ctx)
+        self.assertEqual(caught.exception.code, 'LIVE_PYTHON_INPUTS_UNDECLARED')
+        self.assertEqual(calls, [])
+
+    def test_live_reader_key_matches_the_step_in_a_recorded_run(self):
+        reader = live_reader(fake_live_module()[0], **LIVE_INPUTS)
+        rec, _ = run_recorded(World(lanes=2, steps=1), readers=echo_readers(live_python=reader))
+        self.assertTrue(rec.views)
+        for view in rec.views:
+            self.assertNotIn('refusal', view['readers']['live_python'])
+            keys = view['metadata']['reader_input_keys']
+            self.assertEqual(keys['live_python'], keys['wire_fold'])
 
 
 # ---------------------------------------------------------------------------------------------------- the written capture

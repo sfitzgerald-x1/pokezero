@@ -31,7 +31,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-from types import MappingProxyType
+from types import MappingProxyType, SimpleNamespace
 import unittest
 from unittest import mock
 
@@ -808,6 +808,184 @@ class FoldRefusalTests(unittest.TestCase):
         facts = po.parity_facts()
         self.assertEqual([fact['name'] for fact in facts], ['oracle.' + name for name in po.T1_GROUPS])
         self.assertEqual(facts[3], dict(name='oracle.field_core', field='numeric_features', rows=(0,), columns=(3, 5)))
+
+
+# ---- the capture producer's entry point: expected_view(ctx) -----------------------------------------------------------
+def request_line(req):
+    return '|request|' + json.dumps(req, sort_keys=True)
+
+
+def producer_ctx(observer, log, req, *, case_ids=('proof.t1.targeted',), declaration=None, earlier_request=None):
+    """The context gpu_engine/proof_capture.py Recorder._view builds: the observer's owning lines are its channel
+    with its literal |request| lines in place (an earlier request mid-stream when given, the current one last)."""
+    channel = po.channel_lines(log, observer)
+    line = request_line(req)
+    owning = list(channel)
+    if earlier_request is not None:
+        owning.insert(len(owning) // 2, request_line(earlier_request))
+    owning.append(line)
+    return dict(step_id=f'run:s1:0:0:{observer}', observer=observer, request_line=line, packet=json.loads(line[9:]),
+                owning_lines=tuple(owning), declaration=declaration,
+                table_selection=dict(vocabulary_sha256='a' * 64), case_ids=list(case_ids))
+
+
+def record_bits_equal(test, left, right):
+    test.assertEqual(set(left['fields']), set(right['fields']))
+    for name in left['fields']:
+        for a, b in zip(left['fields'][name], right['fields'][name]):
+            test.assertEqual((a.dtype, a.shape), (b.dtype, b.shape), name)
+            test.assertTrue(np.array_equal(bits(a), bits(b)), name)
+
+
+class ProducerEntryPointTests(unittest.TestCase):
+    """expected_view(ctx) exactly as the capture producer calls it (gpu_engine/proof_capture.py Recorder._view):
+    observer 0/1 to side, the own request passed separately, |request| lines stripped, the plan fixed first."""
+
+    def test_answer_equals_derive_on_the_stripped_channel(self):
+        req = request('p1', P1_TEAM)
+        ctx = producer_ctx(0, LOG_A, req, earlier_request=request('p1', [('Tauros', 'Tauros, L79, M', '262/262')]
+                                                                  + P1_TEAM[1:]))
+        got = po.expected_view(ctx)
+        want = po.derive(0, po.channel_lines(LOG_A, 0), req, po.make_plan(po.DEFAULT_GROUPS)).view
+        record_bits_equal(self, got, want)
+        self.assertEqual(got['fields']['numeric_features'][0][7, HP], F(28 / 48))
+        self.assertEqual(got['fields']['numeric_features'][0][1, HP], F(180 / 262))   # the CURRENT request, not the earlier
+        # control: the same owning lines handed to derive unstripped are refused (requests are a separate input)
+        with self.assertRaises(po.OracleRefusal) as caught:
+            po.derive(0, ctx['owning_lines'], req, po.make_plan(po.DEFAULT_GROUPS))
+        self.assertEqual(caught.exception.code, 'ORACLE_UNSUPPORTED_LINE')
+
+    def test_the_capture_record_shape(self):
+        got = po.expected_view(producer_ctx(0, LOG_A, request('p1', P1_TEAM)))
+        self.assertIs(type(got), dict)
+        self.assertEqual(set(got), {'fields', 'blocks'})
+        self.assertEqual(got['blocks'], {})
+        self.assertIs(type(got['fields']), dict)
+        self.assertEqual(set(got['fields']), set(po.expected_view.plan.masks))
+        for name, pair in got['fields'].items():
+            values, mask = pair
+            shape, dtype = po.FIELDS[name]
+            self.assertEqual(len(pair), 2)
+            self.assertEqual((values.shape, values.dtype, mask.shape, mask.dtype), (shape, dtype, shape, np.bool_))
+            self.assertTrue(np.array_equal(mask, po.expected_view.plan.masks[name]))
+        self.assertTrue(any(mask.any() for _, mask in got['fields'].values()))   # never an empty oracle
+
+    def test_observer_maps_to_its_own_side(self):
+        p2 = po.expected_view(producer_ctx(1, LOG_A, request('p2', P2_TEAM)))['fields']['numeric_features'][0]
+        self.assertEqual((p2[1, HP], p2[7, HP]), (F(151 / 251), F(32 / 48)))
+        for observer, req, code in ((1, request('p1', P1_TEAM), 'ORACLE_REQUEST_OWNER'),
+                                    (0, request('p2', P2_TEAM), 'ORACLE_REQUEST_OWNER')):
+            ctx = producer_ctx(observer, LOG_A, req)
+            with self.subTest(observer=observer), self.assertRaises(po.OracleRefusal) as caught:
+                po.expected_view(ctx)
+            self.assertEqual(caught.exception.code, code)
+        for bad in (2, -1, True, '0', None):
+            ctx = dict(producer_ctx(0, LOG_A, request('p1', P1_TEAM)), observer=bad)
+            with self.subTest(observer=bad), self.assertRaises(po.OracleRefusal) as caught:
+                po.expected_view(ctx)
+            self.assertEqual(caught.exception.code, 'ORACLE_OBSERVER')
+
+    def test_the_plan_is_fixed_before_any_context(self):
+        self.assertNotIn('substitute', po.DEFAULT_GROUPS)
+        self.assertEqual(po.expected_view.plan.groups, po.DEFAULT_GROUPS)
+        self.assertIn(po.expected_view.plan.plan_sha256, po.expected_view.identity)
+        oracle = po.ExpectedView(po.T1_GROUPS, exact_state=True)
+        plan = oracle.plan
+        for observer, log, req in PlanTests.SCENARIOS:
+            answer = oracle.answer(producer_ctx(observer, log, req))
+            self.assertIs(answer.plan, plan)
+            for field, mask in plan.masks.items():
+                self.assertTrue(np.array_equal(answer.view['fields'][field][1], mask), field)
+        self.assertIs(oracle.plan, plan)
+        # the substitute group answered through the entry point once exact_state is declared at construction
+        sub = oracle(producer_ctx(0, LOG_A + SubstituteTests.SUB, request('p1', SubstituteTests.TEAM)))
+        self.assertEqual(sub['fields']['numeric_features'][0][1, SUB], F(65 / 262))
+        # the declaration is refused when the oracle is built, before any context
+        with self.assertRaises(po.OracleRefusal) as caught:
+            po.ExpectedView(po.T1_GROUPS)
+        self.assertEqual(caught.exception.code, 'ORACLE_DECLARATION_REQUIRED')
+        with self.assertRaises(po.OracleRefusal) as caught:
+            po.ExpectedView(('stall_counter',), exact_state=False)
+        self.assertEqual(caught.exception.code, 'ORACLE_NOT_COVERED')
+
+    def test_context_refusals(self):
+        base = producer_ctx(0, LOG_A, request('p1', P1_TEAM))
+        line = base['request_line']
+        other = request_line(request('p1', P1_TEAM, disabled=(1,)))
+        cases = (
+            (dict(base, snapshot=SNAPSHOT_A), 'ORACLE_CONTEXT'),
+            ({k: v for k, v in base.items() if k != 'case_ids'}, 'ORACLE_CONTEXT'),
+            (dict(base, case_ids='proof.t1.targeted'), 'ORACLE_CONTEXT'),
+            (dict(base, request_line=line[len('|request|'):]), 'ORACLE_REQUEST'),
+            (dict(base, request_line='|request|{not json', owning_lines=base['owning_lines'][:-1]
+                  + ('|request|{not json',)), 'ORACLE_REQUEST'),
+            (dict(base, packet=json.loads(other[9:])), 'ORACLE_REQUEST_MISMATCH'),
+            (dict(base, owning_lines=base['owning_lines'][:-1]), 'ORACLE_REQUEST_NOT_OWNED'),
+            (dict(base, owning_lines=base['owning_lines'] + (other,)), 'ORACLE_REQUEST_NOT_OWNED'),
+            (dict(base, declaration=SimpleNamespace(v6_blocks=(SimpleNamespace(v6_key='state.delayed.v1'),))),
+             'ORACLE_V6_BLOCKS_NOT_COVERED'),
+            (dict(base, declaration=object()), 'ORACLE_DECLARATION'),
+        )
+        for ctx, code in cases:
+            with self.subTest(code=code), self.assertRaises(po.OracleRefusal) as caught:
+                po.expected_view(ctx)
+            self.assertEqual(caught.exception.code, code)
+        self.assertRegex(caught.exception.code, r'^[A-Z][A-Z0-9_]*$')
+        # positive controls for the same entry point
+        self.assertIn('numeric_features', po.expected_view(base)['fields'])
+        self.assertIn('numeric_features',
+                      po.expected_view(dict(base, declaration=SimpleNamespace(v6_blocks=())))['fields'])
+        self.assertIn('numeric_features', po.expected_view(dict(base, case_ids=('a', 'b')))['fields'])
+
+    def test_whole_view_cases_refuse_by_name_through_the_entry_point(self):
+        for case in po.B07_WHOLE_VIEW_CASES:
+            ctx = producer_ctx(0, LOG_A, request('p1', P1_TEAM), case_ids=('proof.t1.targeted', case))
+            for oracle in (po.expected_view, po.ExpectedView(po.T1_GROUPS, exact_state=True)):
+                with self.subTest(case=case), self.assertRaises(po.OracleRefusal) as caught:
+                    oracle(ctx)
+                self.assertEqual(caught.exception.code, 'ORACLE_WHOLE_VIEW_NOT_COVERED')
+        # once nothing is uncovered: the whole-view plan, which needs exact_state declared at construction
+        ctx = producer_ctx(0, LOG_A, request('p1', P1_TEAM), case_ids=(po.B07_WHOLE_VIEW_CASES[0],))
+        with mock.patch.object(po, 'whole_view_refusal', return_value=None):
+            with self.assertRaises(po.OracleRefusal) as caught:
+                po.expected_view(ctx)
+            self.assertEqual(caught.exception.code, 'ORACLE_DECLARATION_REQUIRED')
+            oracle = po.ExpectedView(exact_state=False)
+            answer = oracle.answer(ctx)
+        self.assertIs(answer.plan, oracle.whole_view_plan)
+        self.assertEqual(answer.plan.groups, tuple(po.GROUPS))
+
+    def test_hidden_information_cannot_change_the_entry_point_answer(self):
+        hidden = [hashlib.sha256(json.dumps(s, sort_keys=True).encode()).hexdigest() for s in (SNAPSHOT_A, SNAPSHOT_B)]
+        self.assertNotEqual(hidden[0], hidden[1])
+        ctx_a = producer_ctx(0, LOG_A, request('p1', P1_TEAM))
+        ctx_b = producer_ctx(0, LOG_B, request('p1', P1_TEAM))
+        self.assertEqual(ctx_a['owning_lines'], ctx_b['owning_lines'])   # p1's owning stream is the same
+        a, b = po.expected_view.answer(ctx_a), po.expected_view.answer(ctx_b)
+        record_bits_equal(self, a.view, b.view)
+        self.assertEqual(a.consumed_sha256, b.consumed_sha256)
+        shown = a.view['fields']['numeric_features'][0][7, HP]
+        for snapshot in (SNAPSHOT_A, SNAPSHOT_B):
+            self.assertNotEqual(shown, F(snapshot['p2']['active']['hp'] / snapshot['p2']['active']['maxhp']))
+        # the snapshot has no way in: a context that carries it is refused
+        with self.assertRaises(po.OracleRefusal) as caught:
+            po.expected_view(dict(ctx_a, snapshot=SNAPSHOT_A))
+        self.assertEqual(caught.exception.code, 'ORACLE_CONTEXT')
+        # controls: a change p1 can see changes the answer; p2, who sees the hidden fact, gets a different answer
+        c = po.expected_view.answer(producer_ctx(0, LOG_C, request('p1', P1_TEAM)))
+        self.assertEqual(differing_cells(a, c, 'numeric_features'), [(7, HP)])
+        a2 = po.expected_view.answer(producer_ctx(1, LOG_A, request('p2', P2_TEAM)))
+        b2 = po.expected_view.answer(producer_ctx(1, LOG_B, request('p2', P2_TEAM_B)))
+        self.assertEqual(differing_cells(a2, b2, 'numeric_features'), [(1, HP)])
+
+    def test_three_readers_agreeing_on_a_wrong_value_fail_against_the_entry_point(self):
+        truth = po.expected_view(producer_ctx(0, LOG_A, request('p1', P1_TEAM)))
+        self.assertTrue(reducer_rule(agreeing_readers(truth), truth)['joint'])     # positive control
+        readers = agreeing_readers(truth)
+        set_all(readers, 'numeric_features', (7, HP), F(151 / 251))               # the leaked private exact HP
+        result = reducer_rule(readers, truth)
+        self.assertEqual(result['reader_bad'], {})
+        self.assertEqual(result['oracle_bad'], {(name, 'numeric_features'): [[7, HP]] for name in READERS})
 
 
 # ---- transcription of the contract layout, checked against the contract source text --------------------------------

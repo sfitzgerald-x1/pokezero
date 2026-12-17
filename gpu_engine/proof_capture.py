@@ -26,16 +26,17 @@ How a capture is made:
     ``device_observation_collector.prepare``);
   * ``wire_fold``: ``device_protocol_reference.Reference`` (B2's owning fold plus the public29 append), fed the literal
     owning lines including the ``|request|`` packets;
-  * ``live_python``: ``pokezero.v6_live_python_view.complete_view(backend_state, declaration)`` over a live Python
-    backend fed the same owning lines. When that module is absent every live-Python view is refused by name
-    (``LIVE_PYTHON_VIEW_ABSENT``) and the capture cannot pass.
+  * ``live_python``: ``pokezero.v6_live_python_view.complete_view(state, declaration)`` over the public state that
+    module's ``capture_python_state`` reads from a live Python backend fed the same owning lines. When that module is
+    absent every live-Python view is refused by name (``LIVE_PYTHON_VIEW_ABSENT``) and the capture cannot pass.
 
   Each reader reports the input it consumed (its own request and owning prefix where it holds them, and its table
   selection); the recorder turns that into the reader's comparison key, so a reader fed anything else is refused by
   the reducer. The training reader consumes device state, not protocol: its key binds the request and prefix of the
   same hook event that delivered that state.
 - The oracle is a separate callable (``gpu_engine.proof_oracle.expected_view`` by default). It receives only the
-  observer's owning lines, its literal request, the declaration and the table selection: never the snapshot.
+  observer's owning lines, its literal request, the declaration and the table selection: never the snapshot. An
+  oracle refusal is recorded by its named code (``CODE: detail``), the form the verifier's record requires.
 - Mixed packing: ``_run_scenario`` holds one move and one interaction contract per scenario, so its numerical coverage
   cannot be attributed across unrelated packed moves. A capture run is therefore never numerical evidence
   (``NUMERICAL_EVIDENCE``); per lane the recorder derives its own identity (scenario, lane, case, authored teams) and
@@ -52,7 +53,9 @@ import importlib
 import io
 import json
 from pathlib import Path
+import re
 import subprocess
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -100,6 +103,19 @@ class ReaderRefusal(Exception):
 
 
 # ---------------------------------------------------------------------------------------------------- pure helpers
+
+# The head of a named code (mechanic_proof_verify ``_NAMED_CODE`` is this head, then optionally ``:`` and any detail).
+_CODE = re.compile(r'[A-Z][A-Z0-9_]*')
+
+
+def _coded_reason(error):
+    """``CODE`` or ``CODE: detail`` for an error that carries a named ``code`` (e.g. ``proof_oracle.OracleRefusal``);
+    None for an error without one."""
+    code = getattr(error, 'code', None)
+    if type(code) is not str or _CODE.fullmatch(code) is None:return None
+    detail = getattr(error, 'detail', '')
+    return (f'{code}: {detail}' if detail not in ('', None) else code)[:2000]
+
 
 def _sha256(payload):
     return hashlib.sha256(payload).hexdigest()
@@ -423,24 +439,37 @@ class WireFoldReader:
 
 class LivePythonReader:
     """The live-play Python reader completed to the v5 tokens and selected v6 blocks by
-    ``pokezero.v6_live_python_view.complete_view(backend_state, declaration)`` (written by another batch). The backend
-    comes from ``backend_factory(battle_id=..., owner='p1'|'p2', stream_id=...)`` (a production live Python backend,
-    e.g. ``live_protocol_actor.PythonReferenceBackend`` with its contract bound) and is fed the literal owning lines
-    with ``ingest``. Absent module: every view is refused as ``LIVE_PYTHON_VIEW_ABSENT``."""
+    ``pokezero.v6_live_python_view`` (written by another batch). The backend comes from
+    ``backend_factory(battle_id=..., owner='p1'|'p2', stream_id=...)`` (a production live Python backend, e.g.
+    ``live_protocol_actor.PythonReferenceBackend`` with its contract bound) and is fed the literal owning lines with
+    ``ingest``. At a view the reader's public state is read with that module's
+    ``capture_python_state(backend, snapshot, label_vocabulary=..., address=..., category_vocabulary_sha256=...)``
+    (``snapshot`` carries the literal own request line, the only field ``PythonBackend.encode`` reads; ``address`` is
+    ``DecisionAddress(stream, frame, owner)`` with the backend's stream id and the view's ordinal on that lane and
+    observer), then ``complete_view(state, declaration)`` returns ``{'fields': {five v5 fields}, 'blocks': {...}}``.
+    The label vocabulary and category vocabulary digest are run inputs the producer must be given; without them every
+    view is refused as ``LIVE_PYTHON_INPUTS_UNDECLARED``. The module's named refusal (``PythonViewRefused``) is
+    recorded as ``LIVE_PYTHON_VIEW_REFUSED``. Absent module: every view is refused as ``LIVE_PYTHON_VIEW_ABSENT``."""
     name = 'live_python'
     identity = 'pokezero.v6_live_python_view.complete_view'
 
-    def __init__(self, *, backend_factory, table_selection, declaration=None):
+    def __init__(self, *, backend_factory, table_selection, declaration=None, label_vocabulary=None,
+                 category_vocabulary_sha256=None):
         self.backend_factory, self.declaration = backend_factory, declaration
+        self.label_vocabulary, self.category_vocabulary_sha256 = label_vocabulary, category_vocabulary_sha256
         self.selection = dict(table_selection)
-        self.backends, self.hashers, self.next_stream = {}, {}, 1
+        self.backends, self.hashers, self.streams, self.frames, self.next_stream = {}, {}, {}, {}, 1
         self.absent, self.source_paths, self.complete_view = None, (), None
+        self.capture_python_state, self.view_refused = None, None
         try:
             module = importlib.import_module(LIVE_VIEW_MODULE)
             self.complete_view = module.complete_view
+            self.capture_python_state = module.capture_python_state
+            self.view_refused = module.PythonViewRefused
             self.source_paths = (module.__file__,)
         except (ImportError, AttributeError) as error:
-            self.absent = f'{LIVE_VIEW_MODULE}.complete_view is not importable ({type(error).__name__}: {error})'
+            self.absent = (f'{LIVE_VIEW_MODULE}.complete_view / capture_python_state / PythonViewRefused is not '
+                           f'importable ({type(error).__name__}: {error})')
 
     def source_sha256(self):
         return None if self.absent else _source_sha256(self.source_paths)
@@ -450,6 +479,7 @@ class LivePythonReader:
         self.backends[(lane_key, observer)] = self.backend_factory(battle_id=lane_key, owner='p1' if observer == 0 else 'p2',
                                                                    stream_id=self.next_stream)
         self.hashers[(lane_key, observer)] = hashlib.sha256()
+        self.streams[(lane_key, observer)], self.frames[(lane_key, observer)] = self.next_stream, 0
         self.next_stream += 1
 
     def feed(self, lane_key, observer, lines):
@@ -461,26 +491,42 @@ class LivePythonReader:
 
     def view(self, ctx):
         if self.absent:raise ReaderRefusal('LIVE_PYTHON_VIEW_ABSENT', self.absent)
+        if self.label_vocabulary is None or not _hex64(self.category_vocabulary_sha256):
+            raise ReaderRefusal('LIVE_PYTHON_INPUTS_UNDECLARED', 'capture_python_state needs the run label vocabulary '
+                                                                 'and the category vocabulary sha256')
+        from pokezero.v5_contract import DecisionAddress
         key = (ctx['lane_key'], ctx['observer'])
         backend = self.backends[key]
-        result = self.complete_view(backend, self.declaration)
-        if not isinstance(result, dict):raise ReaderRefusal('LIVE_PYTHON_VIEW_SHAPE', type(result).__name__)
-        unknown = sorted(set(result) - set(FIELDS) - {'blocks'})
-        if unknown:raise ReaderRefusal('LIVE_PYTHON_VIEW_KEYS', f'unknown keys {unknown}')
-        blocks = result.get('blocks', {})
+        address = DecisionAddress(self.streams[key], self.frames[key], ctx['observer'])
+        self.frames[key] += 1
+        snapshot = SimpleNamespace(own_request_line=ctx['request_line'])
+        try:
+            state = self.capture_python_state(backend, snapshot, label_vocabulary=self.label_vocabulary,
+                                              address=address,
+                                              category_vocabulary_sha256=self.category_vocabulary_sha256)
+            result = self.complete_view(state, self.declaration)
+        except self.view_refused as error:
+            raise ReaderRefusal('LIVE_PYTHON_VIEW_REFUSED', str(error)) from None
+        if not isinstance(result, dict) or set(result) != {'fields', 'blocks'}:
+            got = sorted(map(str, result)) if isinstance(result, dict) else type(result).__name__
+            raise ReaderRefusal('LIVE_PYTHON_VIEW_KEYS', f"exactly 'fields' and 'blocks' required, got {got}")
+        fields, blocks = result['fields'], result['blocks']
+        if not isinstance(fields, dict) or set(fields) != set(FIELDS):
+            raise ReaderRefusal('LIVE_PYTHON_VIEW_SHAPE', f'fields must hold exactly {sorted(FIELDS)}')
         if not isinstance(blocks, dict):raise ReaderRefusal('LIVE_PYTHON_VIEW_SHAPE', 'blocks must be a mapping')
         owner = 'p1' if ctx['observer'] == 0 else 'p2'
         held = getattr(getattr(backend, 'env', None), '_latest_requests', {}).get(owner)
         if held is None:raise ReaderRefusal('LIVE_PYTHON_REQUEST_ABSENT', 'the backend holds no own request')
         consumed = dict(own_request_sha256=request_sha256(held), owning_prefix_sha256=self.hashers[key].hexdigest(),
                         table_selection_sha256=table_selection_sha256(self.selection))
-        return dict(fields={name: result[name] for name in FIELDS if name in result}, blocks=dict(blocks),
-                    consumed=consumed)
+        return dict(fields=dict(fields), blocks=dict(blocks), consumed=consumed)
 
 
 def production_readers(*, engine_table, observation_tables, catalog, public29_adapter, live_backend_factory,
-                       table_selection, declaration=None):
-    """The three readers through their production entry points, on one catalog and one table selection."""
+                       table_selection, declaration=None, label_vocabulary=None, category_vocabulary_sha256=None):
+    """The three readers through their production entry points, on one catalog and one table selection.
+    ``label_vocabulary`` and ``category_vocabulary_sha256`` are the live-Python reader's run inputs
+    (``v6_live_python_view.capture_python_state``)."""
     from gpu_engine.device_protocol_reference import Factory
     return {
         'training_device': TrainingDeviceReader(engine_table=engine_table, observation_tables=observation_tables,
@@ -488,7 +534,8 @@ def production_readers(*, engine_table, observation_tables, catalog, public29_ad
         'wire_fold': WireFoldReader(factory=Factory(catalog, public29_adapter), catalog=catalog,
                                     table_selection=table_selection, declaration=declaration),
         'live_python': LivePythonReader(backend_factory=live_backend_factory, table_selection=table_selection,
-                                        declaration=declaration),
+                                        declaration=declaration, label_vocabulary=label_vocabulary,
+                                        category_vocabulary_sha256=category_vocabulary_sha256),
     }
 
 
@@ -622,7 +669,19 @@ class Recorder:
     @staticmethod
     def _reason(error):
         if isinstance(error, (ReaderRefusal, ProofCaptureRefusal)):return str(error)[:2000]
+        coded = _coded_reason(error)
+        if coded is not None:return coded
         return f'{type(error).__name__}: {error}'[:2000]
+
+    @staticmethod
+    def _oracle_reason(error):
+        """The oracle refusal as the verifier's named code (``CODE`` or ``CODE: detail``; mechanic_proof_verify
+        ``_NAMED_CODE``): a coded refusal (``proof_oracle.OracleRefusal``, ``ReaderRefusal``) by its own code, never as
+        ``'OracleRefusal: ...'``; an uncoded oracle error as ``ORACLE_EXCEPTION`` naming its type and message."""
+        if isinstance(error, (ReaderRefusal, ProofCaptureRefusal)):return str(error)[:2000]
+        coded = _coded_reason(error)
+        if coded is not None:return coded
+        return f'ORACLE_EXCEPTION: {type(error).__name__}: {error}'[:2000]
 
     def _close(self, lane, reason, step):
         lane['closed'] = dict(reason=reason, step=step)
@@ -728,7 +787,7 @@ class Recorder:
         try:
             oracle = self._oracle_view(self.oracle(octx))
         except Exception as error:
-            oracle_refusal = self._reason(error)
+            oracle_refusal = self._oracle_reason(error)
         metadata = dict(step_id=octx['step_id'], lane_id=lane['lane_key'], lane_kind=lane['lane_kind'],
                         step_group=f"{self.run_id}:{event['scenario']}:{event['step']}", owner_side=observer,
                         turn=int(snapshot.get('turn') or 0), first_mover=common['first_mover'],

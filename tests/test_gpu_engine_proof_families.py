@@ -28,8 +28,9 @@ What is enforced:
 - status agrees with what gpu_engine.ported admits now; waiting families name a W04..W27 batch; Psywave waits on the
   owner's decision;
 - #noeffect is one key standing for the 54 no-effect names, with Mail separate;
-- the core fields, with the 'spec' extension and the owner-decision family removed, are accepted by the verifier's own
-  parse_family_table and assign exactly the table's keys.
+- the FULL loaded document (no projection: top-level and per-family 'spec' and the WAIT_OWNER_DECISION family
+  included) is accepted by the verifier's own parse_family_table, which assigns exactly the table's family members
+  plus the two doubles-only exception members, and reads each family's branches as the table lists them.
 
 Run: python -B -m unittest tests.test_gpu_engine_proof_families
 """
@@ -48,7 +49,7 @@ TABLE = ROOT / 'gpu_engine' / 'proof_families.json'
 SCHEMA = 'pokezero.mechanic_proof.families.v1'
 TOP_KEYS = frozenset(('schema', 'note', 'families', 'spec'))
 CORE_KEYS = frozenset(('status', 'wire_batch', 'members', 'representatives', 'branches', 'riders'))
-CORE_OPTIONAL = frozenset(('forced', 'notes'))
+CORE_OPTIONAL = frozenset(('notes',))   # the verifier's only optional family key (mechanic_proof_verify._FAMILY_OPTIONAL)
 SPEC_KEYS = frozenset(('census', 'members', 'branches_ext', 'order_unreachable', 'witnesses', 'cross_family',
                        'conditional_reproofs', 'candidate_equivalence', 'varying', 'decision', 'candidate_wire_batch'))
 KINDS = ('move', 'ability', 'item')
@@ -469,25 +470,28 @@ def check_noeffect(doc, names):
     return problems
 
 
-def core_projection(doc):
-    """The verifier's view: no 'spec', and no owner-decision family (its status is not one the verifier knows)."""
-    families = {fid: {k: v for k, v in fam.items() if k != 'spec'}
-                for fid, fam in doc['families'].items() if fam['status'] != 'WAIT_OWNER_DECISION'}
-    return {'schema': doc['schema'], 'note': doc['note'], 'families': families}
+def expected_assignments(doc):
+    """(kind, key) -> owner for every key the table places: each family member to its family (the WAIT_OWNER_DECISION
+    family included) and each exception member to its exception id."""
+    out = {(kind, key): fid for fid, fam in doc['families'].items() for kind, key in refs(fam)}
+    for exc in doc['spec']['exceptions']:
+        out.update({(exc['kind'], key): exc['id'] for key in exc['members']})
+    return out
 
 
 def check_core_parses(doc):
-    projection = core_projection(doc)
+    """The verifier's own loader on the FULL document: no projection, nothing removed."""
     try:
-        table = mpv.parse_family_table(projection)
+        table = mpv.parse_family_table(doc)
     except mpv.FamilyTableRefused as exc:
         return [f'the verifier refuses the core table: {exc}']
-    expected = {(kind, key): fid for fid, fam in projection['families'].items() for kind, key in refs(fam)}
     problems = []
-    if dict(table.assignments) != expected:
-        problems.append("the verifier's assignments differ from the table's members")
-    for fid, fam in projection['families'].items():
-        if tuple(fam['branches']) != mpv.branch_requirements(table, fid):
+    if dict(table.assignments) != expected_assignments(doc):
+        problems.append("the verifier's assignments differ from the table's members and exception members")
+    if set(table.families) != set(doc['families']):
+        problems.append("the verifier's families differ from the table's families")
+    for fid, fam in doc['families'].items():
+        if fid in table.families and tuple(fam['branches']) != mpv.branch_requirements(table, fid):
             problems.append(f'{fid}: the verifier reads different branch requirements')
     return problems
 
@@ -534,6 +538,10 @@ class FamilyTableTests(unittest.TestCase):
         doc = self.mutated()
         fam(doc, 'D05')['kind'] = 'move'
         self.assertFlags(check_shape(doc), 'D05: family keys')
+        doc = self.mutated()
+        fam(doc, 'D05')['forced'] = []                # no longer allowed: the verifier refuses it too
+        self.assertFlags(check_shape(doc), 'D05: family keys')
+        self.assertFlags(check_core_parses(doc), 'the verifier refuses the core table')
         doc = self.mutated()
         fam(doc, 'D05')['spec']['riding'] = {}
         self.assertFlags(check_shape(doc), "D05: unknown spec keys ['riding']")
@@ -880,6 +888,27 @@ class FamilyTableTests(unittest.TestCase):
     def test_core_fields_parse_through_the_verifier(self):
         self.assertClean(check_core_parses(self.doc))
 
+    def test_full_document_assignments_include_owner_decision_and_exceptions(self):
+        table = mpv.parse_family_table(self.doc)          # the whole loaded document, nothing projected away
+        expected = expected_assignments(self.doc)
+        self.assertEqual(dict(table.assignments), expected)
+        self.assertEqual(table.assignments[('move', 'psywave')], 'SG-psywave')
+        self.assertEqual(table.families['SG-psywave'].status, 'WAIT_OWNER_DECISION')
+        exception_id = self.doc['spec']['exceptions'][0]['id']
+        self.assertEqual({k for (kind, k), owner in table.assignments.items() if owner == exception_id}, DOUBLES_ONLY)
+        self.assertEqual(set(table.exceptions), {exception_id})
+        # control: the members-only map (what the old projection test expected) is NOT the verifier's map
+        members_only = {(kind, key): fid for fid, f in self.doc['families'].items() for kind, key in refs(f)
+                        if f['status'] != 'WAIT_OWNER_DECISION'}
+        self.assertNotEqual(dict(table.assignments), members_only)
+
+    def test_a_projection_is_refused_by_the_verifier(self):
+        """Negative control for D1: the old projection (no spec, no owner-decision family) no longer loads."""
+        projection = {'schema': self.doc['schema'], 'note': self.doc['note'],
+                      'families': {fid: {k: v for k, v in f.items() if k != 'spec'}
+                                   for fid, f in self.doc['families'].items() if f['status'] != 'WAIT_OWNER_DECISION'}}
+        self.assertFlags(check_core_parses(projection), 'the verifier refuses the core table')
+
     def test_core_fields_parse_through_the_verifier_negative(self):
         doc = self.mutated()
         add_member(doc, 'D05', 'move', 'tackle')
@@ -890,6 +919,15 @@ class FamilyTableTests(unittest.TestCase):
         doc = self.mutated()
         fam(doc, 'D03a')['wire_batch'] = None
         self.assertFlags(check_core_parses(doc), 'a WAIT family names its wire batch')
+        doc = self.mutated()
+        add_member(doc, 'D05', 'move', 'followme')         # an exception member placed in a family too
+        self.assertFlags(check_core_parses(doc), "move 'followme' is already assigned")
+        doc = self.mutated()
+        del fam(doc, 'SG-psywave')['spec']['decision']    # the owner-decision family is checked, not skipped
+        self.assertFlags(check_core_parses(doc), 'the verifier refuses the core table')
+        doc = self.mutated()
+        del doc['spec']
+        self.assertFlags(check_core_parses(doc), 'the verifier refuses the core table')
 
 
 if __name__ == '__main__':
