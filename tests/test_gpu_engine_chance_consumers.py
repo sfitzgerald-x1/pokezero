@@ -728,9 +728,12 @@ class ChanceConsumerTests(unittest.TestCase):
           the explicit simulator-only / single-entrant White Herb commutativity reason (chance_hooks.cjs:473-474),
           distinct from the non-phazing inactive reason;
         - draws.1.10 stays inactive on a non-resuming single or double voluntary switch with entry table (single
-          entrant; transition.py:992, chance_hooks.cjs:481), and remains active on a forced double replacement.
+          entrant; transition.py:992, and the chance_hooks.cjs lines the reason cites, checked against that file), and
+          remains active on a forced double replacement.
         """
+        import re
         import sys
+        from pathlib import Path
         from gpu_engine import phase_d_chance
         for planner in (c, phase_d_chance):
             with self.subTest(planner=planner.__name__), patch.object(sys.modules[__name__], 'c', planner):
@@ -745,7 +748,18 @@ class ChanceConsumerTests(unittest.TestCase):
                 self.assertEqual(len(self.cells(dbl, 'draws.1.10')), 1)
                 d110 = next(a for a in dbl.axes if a.coordinate == 'draws.1.10')
                 self.assertIn('transition.py:992', d110.inactive_reason)
-                self.assertIn('chance_hooks.cjs:481', d110.inactive_reason)
+                # Wave-1 integration: the reason's chance_hooks.cjs citation is production text, not a source anchor,
+                # and its line numbers move whenever chance_hooks.cjs grows. Do not hard-code them: whatever lines the
+                # reason cites must be the voluntary runSwitch entry-tie branch that reads draws[1][10], never the
+                # drag branch.
+                cited = re.search(r'chance_hooks\.cjs:(\d+)(?:-(\d+))?', d110.inactive_reason)
+                self.assertIsNotNone(cited, d110.inactive_reason)
+                lo, hi = int(cited.group(1)), int(cited.group(2) or cited.group(1))
+                hooks = Path(planner.__file__).with_name('chance_hooks.cjs').read_text(encoding='utf-8').splitlines()
+                span = ''.join(hooks[lo - 1:hi]).replace(' ', '')
+                self.assertIn('runSwitchIdx===0', span, (lo, hi))
+                self.assertIn('c.draws[1][10]', span, (lo, hi))
+                self.assertNotIn('fromDrag', span, (lo, hi))
                 self.assertEqual(sum(case.mass for case in dbl.bounded_cases()), 1)
                 # Without entry table -> entry_ties.0 inactive.
                 no_entry = self.plan(data, meta, actions=(4, 4), kernel_table=table(meta))

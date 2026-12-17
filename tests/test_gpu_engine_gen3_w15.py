@@ -166,6 +166,52 @@ class FragmentTests(unittest.TestCase):
             self.assertNotIn(caller, {e['id'] for e in doc['moves']})
 
 
+# The frozen layouts W15 must respect (wave-1 integration: W15's addition is not required to be LAST, and W15 adds nothing
+# to ChanceInputs; other batches may append after it). These are what W15 guarantees in ANY later tree.
+# gpu_engine/transition.py:483-493: ChanceInputs through Gen 3 batch W03b's random_power (:491-493), in declaration order.
+# W15 reuses that stream and declares no field of its own; W13's residual_ties is a later append (:494-497).
+PRE_W15_CHANCE_INPUTS = ('draws', 'phazing', 'secondary', 'sleep_talk', 'entry_ties', 'initial_tie', 'effect', 'shed_skin',
+                         'random_power')
+W15_CHANCE_FIELDS = ()
+OTHER_BATCH_CHANCE_FIELDS = ('residual_ties',)       # W13 (transition.py:494-497); positive control only
+# gpu_engine/transition.py:58-96: MoveTable through Gen 3 batch W04's side_conditions (:94) and W13's residual_volatiles
+# (:95-96), in declaration order; W15's random_power follows them (:97-98).
+PRE_W15_MOVE_TABLE = (
+    'power', 'type', 'physical', 'accuracy', 'always_hit', 'priority', 'type_num', 'type_den', 'struggle',
+    'effects', 'items', 'weather', 'entry', 'absorption', 'combat', 'pressure', 'sustain', 'damage_moves',
+    'variable_moves', 'pursuit', 'baton', 'phazing', 'linked_traps', 'critical', 'secondary', 'sleep_talk',
+    'self_destruct', 'encore', 'focus_punch', 'solar_beam', 'public_port', 'infatuation', 'transform', 'forecast', 'ohko',
+    'formula_moves', 'side_conditions', 'residual_volatiles')
+W15_TABLE_FIELDS = ('random_power',)                 # transition.py:97-98
+# A later field whose name carries one of these is a second W15 / random_power field (mutation negative 'new field').
+W15_WORDS = ('random_power', 'magnitude', 'present', 'tri_attack', 'triattack')
+
+
+def w15_layout_problems(names, prefix, own):
+    """What W15 guarantees in any later tree, as a list of violations (empty when it holds): the layout before W15 is
+    unchanged and first; W15's own names (possibly none) sit exactly at the positions the frozen layout gives them
+    (directly after that prefix, in order, each once); nothing after them repeats an earlier name or is another W15 /
+    random_power field. The total length is not fixed: other batches may append."""
+    names, prefix, own = list(names), list(prefix), list(own)
+    problems = []
+    if names[:len(prefix)] != prefix:
+        problems.append('pre-W15 layout changed: %r' % (names[:len(prefix)],))
+    at = len(prefix)
+    if names[at:at + len(own)] != own:
+        problems.append('W15 names not at %d..%d: %r' % (at, at + len(own) - 1, names[at:at + len(own)]))
+    for name in prefix + own:
+        if names.count(name) != 1:
+            problems.append('%s present %d times' % (name, names.count(name)))
+    tail = names[at + len(own):]
+    repeated = [n for n in tail if n in prefix or n in own]
+    if repeated:
+        problems.append('earlier names after the W15 position: %r' % (repeated,))
+    extra = [n for n in tail if n not in repeated and any(w in n for w in W15_WORDS)]
+    if extra:
+        problems.append('a further W15 / random_power field: %r' % (extra,))
+    return problems
+
+
 class StepSourceTests(unittest.TestCase):
     """transition.py's code, no JAX: no new stream, field or sampler; the reads and their order."""
     @classmethod
@@ -181,12 +227,17 @@ class StepSourceTests(unittest.TestCase):
         return ''.join(ast.get_source_segment(self.source, node).split())
 
     def test_no_new_chance_field_and_no_second_sampler(self):
-        """Mutation negative 'second sampler / new ChanceInputs field': ChanceInputs still ends with W03b's random_power;
-        the only random_power sampler named in transition.py is W03b's formula_rules.random_power_chance; random_power.py
+        """Mutation negative 'second sampler / new ChanceInputs field': ChanceInputs keeps W03b's layout through
+        random_power unchanged at its frozen positions (PRE_W15_CHANCE_INPUTS) and W15 adds no field; later batches may
+        append (W13's residual_ties does, transition.py:494-497), so this never asserts "last" or a total length. The
+        only random_power sampler named in transition.py is W03b's formula_rules.random_power_chance; random_power.py
         keeps exactly one sampler function and its W03b salt and bound."""
         chance = next(n for n in ast.walk(self.tree) if isinstance(n, ast.ClassDef) and n.name == 'ChanceInputs')
         fields = [s.target.id for s in chance.body if isinstance(s, ast.AnnAssign)]
-        self.assertEqual(fields[-2:], ['shed_skin', 'random_power'])
+        self.assertEqual(w15_layout_problems(fields, PRE_W15_CHANCE_INPUTS, W15_CHANCE_FIELDS), [])
+        at = len(PRE_W15_CHANCE_INPUTS)
+        self.assertEqual(fields[at - 2:at], ['shed_skin', 'random_power'])
+        self.assertEqual(fields.index('random_power'), at - 1)
         self.assertEqual(fields.count('random_power'), 1)
         samplers = {n.attr for n in ast.walk(self.tree) if isinstance(n, ast.Attribute) and n.attr.endswith('_chance')
                     and isinstance(n.value, ast.Name) and n.value.id in ('random_power', 'formula_rules')}
@@ -201,10 +252,53 @@ class StepSourceTests(unittest.TestCase):
         self.assertEqual(from_state.count('random_power_draws: jax.Array'), 1)
 
     def test_the_move_table_appends_random_power_last(self):
+        """Wave-1 integration: the name is historical. random_power need not be last; it must sit at the frozen position
+        directly after the unchanged pre-W15 layout (PRE_W15_MOVE_TABLE: through W04's side_conditions and W13's
+        residual_volatiles, transition.py:58-96), once, default None, with only non-W15 fields after it."""
         table = next(n for n in ast.walk(self.tree) if isinstance(n, ast.ClassDef) and n.name == 'MoveTable')
         fields = [s for s in table.body if isinstance(s, ast.AnnAssign)]
-        self.assertEqual([f.target.id for f in fields[-2:]], ['side_conditions', 'random_power'])
-        self.assertIsInstance(fields[-1].value, ast.Constant);self.assertIsNone(fields[-1].value.value)
+        names = [f.target.id for f in fields]
+        self.assertEqual(w15_layout_problems(names, PRE_W15_MOVE_TABLE, W15_TABLE_FIELDS), [])
+        at = len(PRE_W15_MOVE_TABLE)
+        self.assertEqual(names.index('random_power'), at)
+        self.assertEqual(names[at - 1:at + 1], ['residual_volatiles', 'random_power'])
+        own = fields[at]
+        self.assertIsInstance(own.value, ast.Constant);self.assertIsNone(own.value.value)
+
+    def test_a_moved_missing_or_new_w15_field_is_caught(self):
+        """The negative half of the two layout tests above: the same check refuses every mutated layout, and admits a
+        later batch's append."""
+        chance = list(PRE_W15_CHANCE_INPUTS) + list(OTHER_BATCH_CHANCE_FIELDS)
+        table = list(PRE_W15_MOVE_TABLE) + list(W15_TABLE_FIELDS)
+        self.assertEqual(w15_layout_problems(PRE_W15_CHANCE_INPUTS, PRE_W15_CHANCE_INPUTS, W15_CHANCE_FIELDS), [])
+        self.assertEqual(w15_layout_problems(chance, PRE_W15_CHANCE_INPUTS, W15_CHANCE_FIELDS), [])
+        self.assertEqual(w15_layout_problems(chance + ['a_later_stream'], PRE_W15_CHANCE_INPUTS, W15_CHANCE_FIELDS), [])
+        self.assertEqual(w15_layout_problems(table, PRE_W15_MOVE_TABLE, W15_TABLE_FIELDS), [])
+        self.assertEqual(w15_layout_problems(table + ['a_later_table'], PRE_W15_MOVE_TABLE, W15_TABLE_FIELDS), [])
+        mutants = {
+            'new W15 chance field': (chance + ['magnitude'], PRE_W15_CHANCE_INPUTS, W15_CHANCE_FIELDS),
+            'second random_power stream': (chance + ['random_power_2'], PRE_W15_CHANCE_INPUTS, W15_CHANCE_FIELDS),
+            'random_power duplicated': (chance + ['random_power'], PRE_W15_CHANCE_INPUTS, W15_CHANCE_FIELDS),
+            'random_power after a later stream': (list(PRE_W15_CHANCE_INPUTS[:-1]) + ['residual_ties', 'random_power'],
+                                                  PRE_W15_CHANCE_INPUTS, W15_CHANCE_FIELDS),
+            'chance field inserted before random_power': (list(PRE_W15_CHANCE_INPUTS[:-1]) + ['x', 'random_power'],
+                                                          PRE_W15_CHANCE_INPUTS, W15_CHANCE_FIELDS),
+            'random_power missing from ChanceInputs': (list(PRE_W15_CHANCE_INPUTS[:-1]), PRE_W15_CHANCE_INPUTS,
+                                                       W15_CHANCE_FIELDS),
+            'table field missing': (list(PRE_W15_MOVE_TABLE), PRE_W15_MOVE_TABLE, W15_TABLE_FIELDS),
+            'table field before residual_volatiles': (list(PRE_W15_MOVE_TABLE[:-1]) + ['random_power', 'residual_volatiles'],
+                                                      PRE_W15_MOVE_TABLE, W15_TABLE_FIELDS),
+            'table field moved to the front': (['random_power'] + list(PRE_W15_MOVE_TABLE), PRE_W15_MOVE_TABLE,
+                                               W15_TABLE_FIELDS),
+            'a field inserted before the table field': (list(PRE_W15_MOVE_TABLE) + ['x', 'random_power'],
+                                                        PRE_W15_MOVE_TABLE, W15_TABLE_FIELDS),
+            'table field duplicated': (table + ['random_power'], PRE_W15_MOVE_TABLE, W15_TABLE_FIELDS),
+            'a second W15 table': (table + ['tri_attack'], PRE_W15_MOVE_TABLE, W15_TABLE_FIELDS),
+            'pre-W15 field dropped': ([n for n in table if n != 'side_conditions'], PRE_W15_MOVE_TABLE, W15_TABLE_FIELDS),
+        }
+        for label, (names, prefix, own) in mutants.items():
+            with self.subTest(mutant=label):
+                self.assertNotEqual(w15_layout_problems(names, prefix, own), [])
 
     def test_resolve_power_is_read_before_the_accuracy_roll_after_the_sleep_talk_dispatch(self):
         """Mutation negative 'draw only after accuracy': ModifyMove (data/mods/gen3/scripts.ts:163) precedes the accuracy
