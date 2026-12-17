@@ -1,7 +1,7 @@
 """Gen 3 locked moves: the Thrash family (Thrash, Outrage, Petal Dance), the Rollout family (Rollout, Ice Ball),
 Uproar and Bide, plus Defense Curl's volatile (which doubles Rollout and Ice Ball).
 
-Module only (Gen 3 batch M03-mod, amended by M03-amend): a table builder and pure lane functions. Nothing here is
+Module only (Gen 3 batch M03-mod, amended by M03-amend and M03-amend2): a table builder and pure lane functions. Nothing here is
 called by the step yet; the wire batch (W06) adds the state leaves and calls these functions at the sites listed in
 each docstring.
 
@@ -34,9 +34,16 @@ leaves are added). Every function takes and returns the ACTIVE mon's values, bun
 - locked_stamp [B,5]: insertion stamp (lock_clock value when the volatile was added); 0 when absent;
 - lock_clock [B]: per-mon insertion clock, +1 per LockMove volatile added (including charge/recharge via take_stamp);
 - bide_damage [B]: bide `totalDamage`;
-- bide_source [B]: bide `lastDamageSource` as an opposing party index 0..5, or BIDE_SOURCE_NONE (-1). There is no
-  self-source value: the only self-sourced Move damage found is a confusion self-hit, and that always aborts and
-  removes Bide in the same BeforeMove (see `bide_self_hit`).
+- bide_source [B] int32: bide `lastDamageSource` (M03-amend2 domain): BIDE_SOURCE_NONE (-1) = no source; 0..5 = an
+  opposing party index; BIDE_SOURCE_SELF (6) = the holder itself, which is always active while it holds Bide
+  (switching out clears every lock volatile). Same leaf, same int32 dtype; only the value 6 is new. Any other value
+  is never written. A self source is persisted by a Jump Kick / High Jump Kick crash survived on a non-final Bide
+  turn (see `bide_crash`): the crash is `this.damage(..., source, source, move)` (data/mods/gen3/moves.ts:357-365,
+  372-380), a Move effect with a source, so Bide's onDamage (data/moves.ts:1286-1291) stores the holder; it happens
+  after BeforeMove, so MoveAborted does not run. Reachable under an Encore-overridden Metronome (Bide's own
+  beforeMoveCallback, data/moves.ts:1276-1278, does not run for Metronome). A confusion self-hit is the other
+  self-sourced Move damage; it is kept separate: it always aborts and removes Bide in the same BeforeMove (see
+  `bide_self_hit`), so it never persists.
 Defense Curl is volatile bit 11 (DEFENSE_CURL, g07 1.1). Defense Curl is Snatchable (flags.snatch,
 data/moves.ts:3436) and its volatile is noCopy (:3442), so Baton Pass does not copy it.
 
@@ -54,8 +61,10 @@ WIRE CONTRACTS (binding on W06; the reviewer's requirements, M03 items 3 and 4):
 - C3 Bide release is a BeforeMove event, not a normal move run: it happens inside Bide's onBeforeMove, which runs
   for ANY move the holder is about to run (an Encore-overridden Metronome included); it pays no further PP, uses
   ordinary accuracy / Protect / Ghost immunity / Substitute through tryMoveHit (data/mods/gen3/moves.ts:84-95;
-  data/mods/gen3/scripts.ts:330-410), targets the CURRENT foe active (an inactive source retargets, singles
-  getRandomTarget = foe.active[0], sim/battle.ts:2542), and emits no ordinary AfterMoveSecondarySelf, ModifyMove
+  data/mods/gen3/scripts.ts:330-410), targets the recorded source: an opposing source hits the CURRENT foe active
+  (an inactive source retargets, singles getRandomTarget = foe.active[0], sim/battle.ts:2542); a SELF source
+  (BIDE_SOURCE_SELF) is active, so it is NOT replaced: the release hits the holder itself (BideTurn.self_target;
+  see `bide_before_move` for what that hit does), and emits no ordinary AfterMoveSecondarySelf, ModifyMove
   item effects or Shell Bell. BeforeMove then returns false, so MoveAborted runs (other volatiles' onMoveAborted,
   e.g. twoturnmove, fire too; sim/battle-actions.ts:312-320).
 - C4 Uproar wake: after a successful TryHit event (Protect, Soundproof) and the natural-immunity return
@@ -68,6 +77,17 @@ WIRE CONTRACTS (binding on W06; the reviewer's requirements, M03 items 3 and 4):
 - C6 Duration draws. With concurrent locks one turn can have two lock-duration consumers (e.g. a Metronome-called
   Uproar start and an expiring lockedmove's fatigue confusion), so the shared draws[s][7] reuse of
   g01_multi_hit.md 3.3 is not sufficient: see g02 section 2 "Chance" (NEEDS ALLOCATION IN g01).
+
+DESIGN RULING FOR THE WIRE BATCH (the module reviewer's, recorded here; NOT implemented in this module):
+- P1-P3: the per-volatile slots and the insertion stamps are sound.
+- Oldest-answerer order is confirmed (same-holder equality under compareRedirectOrder, stable collection order and
+  fast exit: sim/battle.ts:428-433, 808-809, 929-937, 960-965, 1131-1140).
+- Baton Pass copies the live non-noCopy locks with their ordering (stamps) and payload; the departing holder is
+  cleared; Defense Curl (noCopy) is not copied (sim/pokemon.ts:1267-1288).
+- The actual external recharge answer is preserved, even though LockedChoice.move = 0 is its transport form.
+- P4: the lockedmove fatigue coordinate is an independent draw: salt 4358898, bound 4, in a named saved leaf
+  `lock_fatigue_draws` [B,2], with the same suspension rules as the residual block; registered before W06.
+  Actual simulator comparison remains required.
 
 Simulator (Showdown 24c80eef; Gen 3 view = data/mods/gen3 over gen4..gen8 and data/):
 - lockedmove condition data/conditions.ts:253-286 (gen4 removes onAfterMove, data/mods/gen4/conditions.ts:115-118):
@@ -132,6 +152,8 @@ BIDE_DURATION = 3
 # data/mods/gen3/moves.ts:88 `damage: this.effectState.totalDamage * 2`.
 BIDE_MULTIPLIER = 2
 BIDE_SOURCE_NONE = -1
+# M03-amend2: the holder itself as lastDamageSource (a surviving kick crash); 0..5 stay opposing party indices.
+BIDE_SOURCE_SELF = 6
 # docs/gen3/g07_volatile_bits.md 1.1 bit 11 (defensecurl, noCopy data/moves.ts:3442).
 DEFENSE_CURL = 2048
 # data/moves.ts:3437-3439 boosts {def: 1}; stage order Atk,Def,SpA,SpD,Spe,Acc,Eva (gpu_engine/state.py:62).
@@ -176,8 +198,10 @@ class BideTurn(NamedTuple):
     fail: jax.Array        # [B] bool, duration 1 with no damage or no source: -end, -fail; BeforeMove false
     release: jax.Array     # [B] bool, duration 1: tryMoveHit with fixed damage `damage`; BeforeMove false
     damage: jax.Array      # [B] int32, 2 x totalDamage on release lanes, else 0
-    target: jax.Array      # [B] int32, the opposing party index the release hits (the current foe active), else -1
-    retargeted: jax.Array  # [B] bool, release lanes whose recorded source is no longer the foe active
+    target: jax.Array      # [B] int32, release target: the opposing party index (current foe active), or
+    #                        BIDE_SOURCE_SELF (6) for a self-target release; else -1
+    retargeted: jax.Array  # [B] bool, opposing-source release lanes whose recorded source is no longer the foe active
+    self_target: jax.Array  # [B] bool, release lanes whose source is the holder: tryMoveHit(holder, holder, ...)
 
 
 def _i32(value):
@@ -482,18 +506,51 @@ def bide_start(table, move, lock, *, landed):
 
 
 def bide_accumulate(table, lock, *, damage, source, landed):
-    """Bide's onDamage (priority -101, data/moves.ts:1286-1291) for an OPPOSING attacker: every Damage event on the
-    holder whose effect is a Move and that has a source adds the damage and records the source.
+    """Bide's onDamage (priority -101, data/moves.ts:1286-1291): every Damage event on the holder whose effect is a
+    Move and that has a source adds the damage and records the source; the last source wins.
 
-    `damage` is the amount the Damage event carries after higher-priority handlers (Endure) and before
-    target.damage() clamps it to HP (sim/battle.ts:2155, 2171). `source` is the attacker's party index 0..5; any
-    other value is ignored here (a confusion self-hit goes through `bide_self_hit`, never persisted).
+    `damage` is the relay value the Damage event carries into this handler, i.e. AFTER every higher-priority handler
+    (Endure -10, Focus Band -40: an activated one relays hp - 1, data/items.ts:2271-2277) and before target.damage()
+    clamps it to HP (sim/battle.ts:2155, 2171). `landed` must be False where the event never reaches -101: a falsy
+    relay stops runEvent (sim/battle.ts:929-937), e.g. Endure or Focus Band at a 1-HP holder relaying 0.
+    `source` domain (M03-amend2): an opposing party index 0..5, or BIDE_SOURCE_SELF (6) for the holder itself (a
+    surviving kick crash: use `bide_crash`). Any other value (BIDE_SOURCE_NONE, 7+, negatives) is ignored.
+    A confusion self-hit must go through `bide_self_hit` (it aborts the turn and is never persisted).
     Substitute damage, recoil (effect 'recoil'), weather, status and Struggle recoil do not reach this handler.
     """
     src = _i32(source)
-    holder = _b(landed) & present(lock)[..., SLOT_BIDE] & (src >= 0) & (src < 6)
+    holder = _b(landed) & present(lock)[..., SLOT_BIDE] & (src >= 0) & (src <= BIDE_SOURCE_SELF)
     return lock._replace(bide_damage=jnp.where(holder, _i32(lock.bide_damage) + _i32(damage), _i32(lock.bide_damage)),
                          bide_source=jnp.where(holder, src, _i32(lock.bide_source)))
+
+
+def kick_crash_relay(crash, hp, *, focus_band):
+    """([B] int32 relay, [B] bool reaches_bide) for a Jump Kick / High Jump Kick crash Damage event on its user.
+
+    `crash` is the amount onMoveFail passes to this.damage (data/mods/gen3/moves.ts:364, :379; computed by the kick
+    owner, not here), after spreadDamage's clamp to >= 1 (sim/battle.ts:2147); `hp` the user's HP before it;
+    `focus_band` = held_extra.focus_band_event(..., roll=focus_band_crash_roll(...)).activated for this event
+    (priority -40, before Bide's -101). An activated Focus Band relays hp - 1; at hp 1 that is 0, which is falsy and
+    stops the event before Bide (sim/battle.ts:929-937), so `reaches_bide` is False there. The holder cannot be
+    under Endure at a crash (Endure's volatile only comes from using Endure, which is this turn's action)."""
+    crash, hp, band = _i32(crash), _i32(hp), _b(focus_band)
+    relay = jnp.where(band, hp - 1, crash)
+    return relay, (hp > 0) & (relay != 0)
+
+
+def bide_crash(table, lock, *, crash, hp, focus_band, crashed):
+    """Lock after a Jump Kick / High Jump Kick crash on a Bide holder (M03-amend2 counterexample).
+
+    `crashed` = the kick's onMoveFail damaged the holder (it missed or was blocked, and the target passed
+    runImmunity('Fighting'), data/mods/gen3/moves.ts:360-365, 375-381). The crash is Move damage with source = the
+    holder (`this.damage(..., source, source, move)`), so Bide's onDamage adds the relay of `kick_crash_relay` and
+    records BIDE_SOURCE_SELF. It runs after BeforeMove (onMoveFail is in the move's own execution), so MoveAborted
+    does not run and the self source persists into the release, unless a later Move hit from the foe replaces it.
+    A fainting crash also stores it, but the faint clears every lock volatile (`clear`). Both kicks share the same
+    handler body, so this function is move-agnostic."""
+    relay, reaches = kick_crash_relay(crash, hp, focus_band=focus_band)
+    return bide_accumulate(table, lock, damage=relay, source=jnp.full_like(_i32(relay), BIDE_SOURCE_SELF),
+                           landed=_b(crashed) & reaches)
 
 
 def bide_self_hit(lock, *, damage, self_hit):
@@ -504,6 +561,7 @@ def bide_self_hit(lock, *, damage, self_hit):
     data/conditions.ts:179) runs before Bide's (priority 0) and returns false, so BeforeMove is false, MoveAborted
     runs and Bide is REMOVED (sim/battle-actions.ts:312-320, data/moves.ts:1326-1328): the accumulation is never
     released. The wire passes the self-hit as `can_act=False` to `bide_before_move`, which clears the slot.
+    This confusion-abort rule is separate from the persistent self source of a kick crash (`bide_crash`).
     """
     holder = _b(self_hit) & present(lock)[..., SLOT_BIDE]
     return jnp.where(holder, _i32(lock.bide_damage) + _i32(damage), _i32(lock.bide_damage))
@@ -528,6 +586,16 @@ def bide_before_move(table, lock, *, eligible, can_act, executing_bide, foe_acti
       ignoreImmunity (a Ghost is immune), flags contact+protect, at the current foe active (an inactive source is
       replaced by getRandomTarget, singles foe.active[0], sim/battle.ts:2542). BeforeMove returns false either way,
       so MoveAborted runs and Bide is removed.
+    - Self source (BIDE_SOURCE_SELF, M03-amend2): `target = lastDamageSource` is the holder, which is active, so it is
+      NOT replaced (data/mods/gen3/moves.ts:71-83): `self_target`, target = BIDE_SOURCE_SELF, retargeted False. The
+      release is tryMoveHit(holder, holder, bide) (:95): 2 x totalDamage of fixed damage dealt TO THE HOLDER, after
+      the holder's own Invulnerability, Normal-type immunity (a Ghost holder is immune: ignoreImmunity is set false
+      for a Physical move, data/mods/gen3/scripts.ts:329-340), accuracy 100 against the holder's own accuracy AND
+      evasion stages with ModifyAccuracy/Accuracy (one accuracy roll, :342-389) and TryHit (:390-401). The holder's
+      own Substitute does not block it (target === source, data/mods/gen4/moves.ts:1309-1312); Focus Band can
+      activate on that Move damage; the holder can faint. No gotAttacked record (pokemon === target,
+      data/mods/gen3/scripts.ts:486). The damage application is the wire's (the same fixed-damage path as an opposing
+      release, with the holder as defender).
     """
     holder = _b(eligible) & present(lock)[..., SLOT_BIDE]
     acting = holder & _b(can_act)
@@ -536,14 +604,17 @@ def bide_before_move(table, lock, *, eligible, can_act, executing_bide, foe_acti
     activate = acting & ~final
     stops = activate & _b(executing_bide)
     total, source = _i32(lock.bide_damage), _i32(lock.bide_source)
-    fail = final & ((total == 0) | (source < 0))
+    valid = (source >= 0) & (source <= BIDE_SOURCE_SELF)
+    fail = final & ((total == 0) | ~valid)
     release = final & ~fail
     damage = jnp.where(release, BIDE_MULTIPLIER * total, 0)
+    self_target = release & (source == BIDE_SOURCE_SELF)
     foe = _i32(foe_active)
-    target = jnp.where(release, foe, -1)
-    retargeted = release & (source != foe)
+    target = jnp.where(self_target, BIDE_SOURCE_SELF, jnp.where(release, foe, -1))
+    retargeted = release & ~self_target & (source != foe)
     removed = (jnp.arange(N_SLOTS) == SLOT_BIDE) & (aborted | final)[..., None]
-    return _remove(lock, removed), BideTurn(aborted, activate, stops, fail, release, damage, target, retargeted)
+    return _remove(lock, removed), BideTurn(aborted, activate, stops, fail, release, damage, target, retargeted,
+                                            self_target)
 
 
 # ---------------------------------------------------------------------------------------------------- Defense Curl

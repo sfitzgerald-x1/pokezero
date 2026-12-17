@@ -12,7 +12,9 @@ Four kinds of check:
 - behaviour: lock durations and fatigue confusion, Protect's reset, Rollout doubling and Defense Curl, Uproar's
   duration, upkeep and sleep block, Bide's charge, accumulation and release, the request mask and PP exemption;
   M03-amend: concurrent lock volatiles (one slot per volatile id, oldest decides LockMove), the Encore/Metronome
-  counterexample, the confusion self-hit abort that clears Bide, Bide's release target and the one locked choice.
+  counterexample, the confusion self-hit abort that clears Bide, Bide's release target and the one locked choice;
+  M03-amend2: Bide's source domain (opposing, invalid, self), the kick-crash self source (both kicks, Focus Band,
+  later foe damage, ordinary abort) and the self-target release.
 """
 import importlib.util
 import os
@@ -143,8 +145,9 @@ class RowTests(unittest.TestCase):
         self.assertEqual(lm.DEFENSE_CURL, DEFENSE_CURL_BIT)
         self.assertEqual(tuple(lm.DEFENSE_CURL_BOOSTS), (0, 1, 0, 0, 0, 0, 0))   # data/moves.ts:3437-3439 def +1
         self.assertEqual(lm.BIDE_SOURCE_NONE, -1)
-        # M03-amend item 2: no persistent self-source value (g07_volatile_bits.md:73 allows only -1 and 0..5).
-        self.assertFalse(hasattr(lm, 'BIDE_SOURCE_SELF'))
+        # M03-amend2: a surviving kick crash persists the holder as lastDamageSource (data/mods/gen3/moves.ts:357-380,
+        # data/moves.ts:1286-1291); encoded as 6 in the same int32 leaf, beside -1 and opposing 0..5.
+        self.assertEqual(lm.BIDE_SOURCE_SELF, 6)
         self.assertEqual(lm.LOCK_SLOT, SLOTS)
         self.assertEqual((lm.SLOT_LOCKEDMOVE, lm.SLOT_ROLLOUT, lm.SLOT_ICEBALL, lm.SLOT_UPROAR, lm.SLOT_BIDE,
                           lm.N_SLOTS, lm.SLOT_NONE), (L, R, I, U, BI, 5, -1))
@@ -711,13 +714,122 @@ class BehaviourTests(unittest.TestCase):
                               int(turn.target[0])], [True, False, False, 0, -1])
             self.assert_no_lock(lock)
 
-    def test_bide_accumulate_never_stores_a_non_opposing_source(self):
-        """bide_source holds -1 or an opposing party index 0..5 only (g07_volatile_bits.md:73)."""
-        lock = self.lock({BI: ('bide', 2, 0, 1), 'damage': 10, 'source': 0},
-                         {BI: ('bide', 2, 0, 1), 'damage': 10, 'source': 0})
-        out = self.lm.bide_accumulate(self.t, lock, damage=self.arr([7, 7]), source=self.arr([6, -1]),
-                                      landed=self.b(True, True))
-        self.assertEqual(self.rows(out), self.rows(lock))
+    def test_bide_accumulate_source_domain(self):
+        """M03-amend2 source domain: -1 none, 0..5 opposing party index, 6 = the holder itself. Lanes: opposing 2
+        and 5 are stored (last source wins, data/moves.ts:1289-1290); the legitimate self source 6 is stored; the
+        invalid values 7, -1 and -2 are ignored (nothing written)."""
+        base = {BI: ('bide', 2, 0, 1), 'damage': 10, 'source': 0}
+        lock = self.lock(*[base] * 6)
+        out = self.lm.bide_accumulate(self.t, lock, damage=self.arr([7] * 6), source=self.arr([2, 5, 6, 7, -1, -2]),
+                                      landed=self.b(*[True] * 6))
+        self.assertEqual(np.asarray(out.bide_damage).tolist(), [17, 17, 17, 10, 10, 10])
+        self.assertEqual(np.asarray(out.bide_source).tolist(), [2, 5, 6, 0, 0, 0])
+        self.assertEqual(np.asarray(out.locked_move).tolist(), np.asarray(lock.locked_move).tolist())
+        self.assertEqual(np.asarray(out.bide_source).dtype, np.int32)
+
+    def crash(self, lock, crash, hp=100, band=False, crashed=True):
+        return self.lm.bide_crash(self.t, lock, crash=self.arr([crash]), hp=self.arr([hp]),
+                                  focus_band=self.b(band), crashed=self.b(crashed))
+
+    def test_bide_kick_crash_leaves_a_self_source_both_variants(self):
+        """The reviewer's M03-amend2 counterexample, for Jump Kick and High Jump Kick (identical onMoveFail bodies,
+        data/mods/gen3/moves.ts:360-365 and :375-380, so the module is move-agnostic; the two lanes use the crash
+        amounts 23 and 31 only to tell them apart).
+        T1 Metronome calls Bide: duration 3, residual -> 2; the slower foe Encores Metronome.
+        T2 Bide's non-final onBeforeMove: -activate; the executing move is Metronome, so beforeMoveCallback does not
+           stop it (data/moves.ts:1276-1278); Metronome calls the kick, it misses a non-immune target, the user
+           survives the crash: Bide stores the crash and SELF (data/moves.ts:1286-1291); no MoveAborted. Residual
+           -> 1.
+        T3 duration 1: target = lastDamageSource = the holder, active, not replaced (data/mods/gen3/moves.ts:71-83):
+           2 x crash at the holder itself."""
+        bi = MOVES.index('bide')
+        for variant, amount in (('jumpkick', 23), ('highjumpkick', 31)):
+            with self.subTest(variant=variant):
+                lock = self.lm.bide_start(self.t, self.mv('bide'), self.lm.empty_lock((1,)), landed=self.b(True))
+                lock, _ = self.tick(lock)
+                self.assertEqual(int(lock.locked_counter[0, BI]), 2)
+                lock, turn = self.bide_turn(lock, executing_bide=False, foe=3)
+                self.assertEqual([bool(turn.activate[0]), bool(turn.stops_move[0]), bool(turn.aborted[0])],
+                                 [True, False, False])
+                lock = self.crash(lock, amount, hp=100)
+                self.assertEqual((int(lock.bide_damage[0]), int(lock.bide_source[0])), (amount, 6))
+                self.assertEqual(int(lock.locked_move[0, BI]), bi)            # not aborted
+                lock, _ = self.tick(lock)
+                self.assertEqual(int(lock.locked_counter[0, BI]), 1)
+                lock, turn = self.bide_turn(lock, executing_bide=False, foe=3)
+                self.assertEqual([bool(turn.release[0]), bool(turn.fail[0]), int(turn.damage[0]), int(turn.target[0]),
+                                  bool(turn.self_target[0]), bool(turn.retargeted[0])],
+                                 [True, False, 2 * amount, 6, True, False])
+                self.assert_no_lock(lock)
+
+    def test_bide_later_opponent_damage_replaces_the_self_source(self):
+        """Last source wins (data/moves.ts:1290): a foe hit after the crash makes the release hit the foe; a crash
+        after a foe hit makes it hit the holder. Damage adds up either way."""
+        start = self.lock({BI: ('bide', 2, 0, 1)})
+        lock = self.accumulate(self.crash(start, 20), 25, 2)
+        self.assertEqual((int(lock.bide_damage[0]), int(lock.bide_source[0])), (45, 2))
+        lock = lock._replace(locked_counter=lock.locked_counter.at[0, BI].set(1))
+        _, turn = self.bide_turn(lock, foe=2)
+        self.assertEqual([bool(turn.release[0]), int(turn.damage[0]), int(turn.target[0]), bool(turn.self_target[0]),
+                          bool(turn.retargeted[0])], [True, 90, 2, False, False])
+        lock = self.crash(self.accumulate(start, 25, 2), 20)
+        self.assertEqual((int(lock.bide_damage[0]), int(lock.bide_source[0])), (45, 6))
+        lock = lock._replace(locked_counter=lock.locked_counter.at[0, BI].set(1))
+        _, turn = self.bide_turn(lock, foe=2)
+        self.assertEqual([bool(turn.release[0]), int(turn.damage[0]), int(turn.target[0]), bool(turn.self_target[0]),
+                          bool(turn.retargeted[0])], [True, 90, 6, True, False])
+
+    def test_bide_crash_survived_through_focus_band(self):
+        """Focus Band (onDamagePriority -40, data/items.ts:2271-2277) runs before Bide (-101) and relays hp - 1, so
+        Bide stores the relay, not the crash. Lanes: hp 30, crash 45, Band -> 29 stored, source 6; hp 30, crash 12,
+        no Band -> 12; hp 1, crash 9, Band -> relay 0 is falsy and stops the event before Bide (sim/battle.ts:929-937):
+        nothing stored; no crash (the kick hit, or the target was Fighting-immune) -> nothing stored."""
+        lock = self.lock(*[{BI: ('bide', 2, 0, 1), 'damage': 5, 'source': 1}] * 4)
+        out = self.lm.bide_crash(self.t, lock, crash=self.arr([45, 12, 9, 40]), hp=self.arr([30, 30, 1, 30]),
+                                 focus_band=self.b(True, False, True, False), crashed=self.b(True, True, True, False))
+        self.assertEqual(np.asarray(out.bide_damage).tolist(), [34, 17, 5, 5])
+        self.assertEqual(np.asarray(out.bide_source).tolist(), [6, 6, 1, 1])
+        relay, reaches = self.lm.kick_crash_relay(self.arr([45, 12, 9]), self.arr([30, 30, 1]),
+                                                  focus_band=self.b(True, False, True))
+        self.assertEqual(np.asarray(relay).tolist(), [29, 12, 0])
+        self.assertEqual(np.asarray(reaches).tolist(), [True, True, False])
+        # A non-holder is untouched.
+        none = self.lm.bide_crash(self.t, self.lock({L: ('thrash', 2, 2, 1)}), crash=self.arr([10]),
+                                  hp=self.arr([50]), focus_band=self.b(False), crashed=self.b(True))
+        self.assertEqual((int(none.bide_damage[0]), int(none.bide_source[0])), (0, -1))
+
+    def test_bide_self_source_ordinary_abort(self):
+        """A self-sourced Bide is still removed by an ordinary abort (sleep, paralysis, flinch, a confusion
+        self-hit: onMoveAborted, data/moves.ts:1326-1328), at either duration: no release, no self hit."""
+        lock = self.lock({BI: ('bide', 2, 0, 1), 'damage': 30, 'source': 6},
+                         {BI: ('bide', 1, 0, 1), 'damage': 30, 'source': 6})
+        lock, turn = self.lm.bide_before_move(self.t, lock, eligible=self.b(True, True), can_act=self.b(False, False),
+                                              executing_bide=self.b(False, False), foe_active=self.arr([2, 2]))
+        self.assertEqual(np.asarray(turn.aborted).tolist(), [True, True])
+        self.assertEqual(np.asarray(turn.release).tolist(), [False, False])
+        self.assertEqual(np.asarray(turn.self_target).tolist(), [False, False])
+        self.assertEqual(np.asarray(turn.target).tolist(), [-1, -1])
+        for lane in (0, 1):
+            self.assert_no_lock(lock, lane)
+
+    def test_bide_self_target_release(self):
+        """data/mods/gen3/moves.ts:64-97 with lastDamageSource = the holder: isActive, so no getRandomTarget;
+        tryMoveHit(holder, holder, {damage: 2 x totalDamage}) deals 80 to the HOLDER (lane 0). Lane 1, the same
+        totals with an opposing source 4 while foe 4 is active, hits the foe; lane 2, an inactive opposing source, is
+        retargeted to the foe active. Bide is removed on every lane."""
+        lock = self.lock({BI: ('bide', 1, 0, 1), 'damage': 40, 'source': 6},
+                         {BI: ('bide', 1, 0, 1), 'damage': 40, 'source': 4},
+                         {BI: ('bide', 1, 0, 1), 'damage': 40, 'source': 1})
+        lock, turn = self.lm.bide_before_move(self.t, lock, eligible=self.b(True, True, True),
+                                              can_act=self.b(True, True, True),
+                                              executing_bide=self.b(True, False, True), foe_active=self.arr([4, 4, 4]))
+        self.assertEqual(np.asarray(turn.release).tolist(), [True, True, True])
+        self.assertEqual(np.asarray(turn.damage).tolist(), [80, 80, 80])
+        self.assertEqual(np.asarray(turn.target).tolist(), [6, 4, 4])
+        self.assertEqual(np.asarray(turn.self_target).tolist(), [True, False, False])
+        self.assertEqual(np.asarray(turn.retargeted).tolist(), [False, False, True])
+        for lane in (0, 1, 2):
+            self.assert_no_lock(lock, lane)
 
     def test_bide_charge_turn_under_an_encored_metronome(self):
         """Bide's onBeforeMove is on the volatile, so it runs for an Encore-overridden Metronome too: -activate only;
