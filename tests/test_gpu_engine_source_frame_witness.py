@@ -3,6 +3,7 @@ from dataclasses import replace
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -15,6 +16,7 @@ from gpu_engine import engine_retained_encoder_driver as d, engine_request_sourc
 from gpu_engine import engine_lifecycle_callbacks as life, engine_full_v4_event_device as full
 from gpu_engine import engine_kernel_frame_risk as risks, source_provenance, engine_private_actions as actions
 from gpu_engine import engine_weather_speed_profile as speed, v4_encoder
+from gpu_engine import residual_order
 import test_gpu_engine_kernel_risk_runtime as fixtures
 
 
@@ -95,7 +97,8 @@ class SourceFrameWitnessTests(unittest.TestCase):
             observed=step.report.observed_cutpoints.tolist(),ledger_refusal=step.ledger.refusal.tolist(),
             raw_count=actual.callbacks.count.tolist(),kinds=actual.callbacks.words[0,:int(actual.callbacks.count[0]),0].tolist())))
         self.assertEqual(step.carry.frame.tolist(),[2,2])
-        self.assertEqual(step.report.observed_cutpoints[:,risks.Branch.ENCORE-1].tolist(),[16,16])
+        # Two move-use Encore cutpoints plus one per residual-scheduler event (22 since Gen 3 batch W13).
+        self.assertEqual(step.report.observed_cutpoints[:,risks.Branch.ENCORE-1].tolist(),[2+residual_order.EVENTS]*2)
         self.assertEqual(step.report.observed_cutpoints[:,risks.Branch.SECONDARY_STATS-1].tolist(),[6,6])
         self.assertEqual(step.report.observed_cutpoints[:,risks.Branch.SECONDARY_FLINCH-1].tolist(),[2,2])
         no_dispatch=self.tables._replace(secondary_weather=j.zeros_like(self.tables.secondary_weather))
@@ -174,6 +177,31 @@ class SourceFrameWitnessTests(unittest.TestCase):
                         jax.jit(lambda _:fn())(j.array(1)) if dummy else jax.jit(lambda:fn())()
         with patch.dict(w.SOURCE_PINS,{'transition.py':'0'*64}):
             with self.assertRaisesRegex(ValueError,'actual source inventory changed'):w.check_compiled(self.compiled)
+
+
+class EncoreCutpointExpectationTests(unittest.TestCase):
+    """Pure: no constructor, kernel step or compiled runtime."""
+
+    @staticmethod
+    def expected(frame,events=None):
+        carry=SimpleNamespace(frame=j.array([frame],j.int32))
+        tape=SimpleNamespace(words=j.zeros((1,4,10),j.int32),count=j.zeros(1,j.int32))
+        if events is None:return w._geometry(carry,tape)[0]
+        with patch.object(w.residual_order,'EVENTS',events):return w._geometry(carry,tape)[0]
+
+    def test_encore_expectation_is_two_move_uses_plus_every_residual_event(self):
+        # The witness reads the SAME scheduler module the kernel loops over, not a copy of its length.
+        self.assertIs(w.residual_order,residual_order)
+        self.assertEqual(int(self.expected(1)[0,risks.Branch.ENCORE-1]),2+residual_order.EVENTS)
+        self.assertEqual(int(self.expected(0)[0,risks.Branch.ENCORE-1]),0)
+        # A scheduler of another length moves the expectation with it: a reinstated literal fails here.
+        for events in (residual_order.EVENTS-1,residual_order.EVENTS+1):
+            self.assertEqual(int(self.expected(1,events)[0,risks.Branch.ENCORE-1]),2+events)
+        # The premise: the kernel's residual loop is the scheduler's length, and its Encore branch runs at every position
+        # in lifecycle mode (one cutpoint per position).
+        text=(Path(w.__file__).with_name('transition.py')).read_text()
+        self.assertIn('for order in range(residual_order.EVENTS):',text)
+        self.assertIn("if order in residual_order.POSITIONS['encore'] or _lifecycle_trace:",text)
 
 
 if __name__=='__main__':unittest.main()

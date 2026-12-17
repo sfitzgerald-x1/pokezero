@@ -69,6 +69,7 @@ from . import engine_intimidate_callbacks as intimidate
 from . import engine_entry_spikes_callbacks as entry_spikes
 from . import engine_calm_mind_callbacks as calm_mind
 from . import engine_sleep_powder_callbacks as powder
+from . import residual_order
 
 SCHEMA = 'pokezero.actual_source_frame_witness.v1'
 SOURCE, CUTPOINTS, RAW, ACCOUNTING, DRAIN, ORDER, PRIOR = (1<<i for i in range(7))
@@ -479,9 +480,11 @@ def _geometry(carry,tape):
     secondary_moves=secondary_moves-jnp.sum(bell_attempts,axis=1,dtype=jnp.int32)+jnp.sum(bell_attempts&(tape.words[:,:,8]==1),axis=1,dtype=jnp.int32)
     regular = np.full(len(risks.Branch),2,np.int32)
     regular[risks.Branch.CONSTRUCTOR-1]=0; regular[risks.Branch.FRAME_END-1]=1
-    # Encore cutpoints: the two move-use cutpoints plus one per residual-scheduler event (14 since fidelity M2,
-    # which added the partial-trap and Yawn pairs to the order-10 list; transition.py's `for order in range(14)`).
-    regular[risks.Branch.ENCORE-1]=16
+    # Encore cutpoints: the two move-use cutpoints plus one per residual-scheduler event, since in lifecycle mode the
+    # kernel's Encore branch counts every position of transition.py's `for order in range(residual_order.EVENTS)`.
+    # Derived from the pinned scheduler itself, never a hand-kept literal: 14 events (16) since fidelity M2, 20 (22)
+    # since Gen 3 batch W13, which appended six events and left the old literal 16 stale.
+    regular[risks.Branch.ENCORE-1]=2+residual_order.EVENTS
     expected = jnp.where(initial[:,None],0,jnp.asarray(regular)[None,:])
     expected = expected.at[:,risks.Branch.CONSTRUCTOR-1].set(initial.astype(jnp.int32))
     expected = expected.at[:,risks.Branch.FRAME_END-1].set(1)
