@@ -14,7 +14,7 @@ the manifest. In short:
   frozen base and removes them latest-first from the current tree. A delta may only remove names that are the tail of
   their structure, so a reversed order or a dropped edit is REJECTED by the same checker that accepts the real one.
 - The step order is the ACTUAL first-parent order of gen3/int-wave1: the W13 merge, the W15 merge, then the integration
-  commit that bound W13's residual_ties (g3-int1-A). Those three are the only first-parent commits that change any of
+  commit that bound W13's residual_ties (5277e85e4). Those three are the only first-parent commits that change any of
   the structures above (INFERRED from the package's commit list and the session reports; the git test checks it per commit).
 - Each step's record carries its predecessor's digest (sha256 of canonical JSON); the frozen digests were produced by
   `python -B -m tests.test_gpu_engine_gen3_int_wave1_manifest --print-digests` and accepted by name in the wave-1
@@ -308,7 +308,7 @@ DELTAS = {
         'random_power_readers': ('random_power.magnitude:modulo:100', 'random_power.present:modulo:10',
                                  'random_power.tri_attack:modulo:3'),
     },
-    # 5277e85e4, "Integrate Wave-1 chance streams, mirrors, and compatibility layer (g3-int1-A)": W13's binding.
+    # 5277e85e4, "Integrate Wave-1 chance streams, mirrors, ..." (subject abbreviated): W13's binding.
     'W13-binding': {
         'coordinates': tuple(f'residual_ties.{c}:2' for c in range(8)),
         'suspension_fields': ('residual_tie_draws',),

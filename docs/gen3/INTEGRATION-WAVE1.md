@@ -109,8 +109,8 @@ First-parent order of `gen3/int-wave1` through the reviewed head, from the packa
 |---|---|---|---|
 | 1 | `2effffe5c` | Merge gen3/wave-W13 (M09b) | **yes: step "W13"**. INCOMPLETE historical step (not an executable closure point) |
 | 2 | `4bda9fbbb` | Merge W15 | **yes: step "W15"**. INCOMPLETE historical step (not an executable closure point) |
-| 3 | `5277e85e4` | Integrate wave-1 chance streams, mirrors, compatibility layer (g3-int1-A) | **yes: step "W13-binding"** |
-| 4-13 | `05aeeff47` … `eddbfb458` | Pressure rules (B, C), table-gate leaves (D), test repairs (E-I, pp), manifest v2 (i10) | no (INFERRED from the session reports' file lists; checked per commit by `test_each_step_commit_has_exactly_the_declared_layout`) |
+| 3 | `5277e85e4` | Integrate wave-1 chance streams, mirrors, compatibility layer (subject abbreviated) | **yes: step "W13-binding"** |
+| 4-13 | `05aeeff47` … `eddbfb458` | Pressure rules, table-gate leaves, test repairs, manifest v2 | no (INFERRED from the session reports' file lists; checked per commit by `test_each_step_commit_has_exactly_the_declared_layout`) |
 
 The wave plan's order is W13, then W15 (wave plan v3.1 section 3; `docs/gen3/WIRE-RULINGS.md:1494`). The **actual**
 order differs: W13 was merged, then W15, and only then was W13's chance coordinate bound into the planners, the
@@ -139,7 +139,7 @@ Base = the first parent of the W13 merge. The test's base literals are W13's fro
 | W13-binding | planner refused columns | `1`, `2` | — |
 
 Which commit carries which append is READ for the current tree. The split between `2effffe5c` and `5277e85e4` is
-INFERRED from the g3-int1-A session report, which lists as **new** in that item the coordinate registration, the
+INFERRED from the integration report for `5277e85e4`, which lists as **new** in that item the coordinate registration, the
 conditioned bank and keyword, the storage generation, the Baton field, the JAX-only entry and the planner predicate
 and constants. Test `GitHistoryTests.test_each_step_commit_has_exactly_the_declared_layout` checks it per commit for
 every structure except the planners'.
@@ -204,7 +204,7 @@ W13 ruling 5, "no native wire widening" (`docs/gen3/WIRE-RULINGS.md:1546`).
 
 | Step | Added | Retired | Renamed (no alias) |
 |---|---|---|---|
-| W13 | `RESIDUAL_TIES_COORDINATE_UNREGISTERED`, `SAVED_RESIDUAL_TIES_UNBOUND` (INFERRED from the g3-int1-A report) | ported `B00:curse` (`gpu_engine/ported/m09b.json:16`; the rule is at `gpu_engine/ported/b00_baseline.json:362`) | — |
+| W13 | `RESIDUAL_TIES_COORDINATE_UNREGISTERED`, `SAVED_RESIDUAL_TIES_UNBOUND` (INFERRED from the integration report for `5277e85e4`) | ported `B00:curse` (`gpu_engine/ported/m09b.json:16`; the rule is at `gpu_engine/ported/b00_baseline.json:362`) | — |
 | W15 | ported conditionals `magnitude`, `present`, `triattack` (Focus Band / King's Rock, until W21; `gpu_engine/ported/m11c.json:15-25`) | — | `SAVED_RANDOM_POWER_QUEUED_PSYWAVE` → `SAVED_RANDOM_POWER_QUEUED_MOVE` (`gpu_engine/conditional_law.py:229-235`, `:337`) |
 | W13-binding | `RESIDUAL_TIES_NATIVE_ORDER_UNSUPPORTED` (`chance_consumers.py:214`, `phase_d_chance.py:273`), `SAVED_RESIDUAL_TIES_NATIVE_ORDER_UNSUPPORTED` (`conditional_law.py:264`), `ORDINARY_NATIVE_RESIDUAL_TIES_CONSUMER` (`ordinary_law.py:112`), `MISSING_` / `INVALID_SAVED_RESIDUAL_TIES_BLOCK` (`conditioned_future.py:72`, `:76`), `RESIDUAL_TIES_STREAM_ABSENT` (`chance_hooks.cjs:627`) | `RESIDUAL_TIES_COORDINATE_UNREGISTERED`, `SAVED_RESIDUAL_TIES_UNBOUND` (comments only remain: `chance_consumers.py:193`, `phase_d_chance.py:249`, `conditional_law.py:258`, `:343`) | — |
 
@@ -241,11 +241,11 @@ current layout, a misplaced W13 leaf and a malformed `[1,7]` copy are all refuse
 
 ## 8. FINDINGS for the reviewer
 
-1. **The actual intermediate commits did not carry a complete layout.** INFERRED from the g3-int1-A report and the
+1. **The actual intermediate commits did not carry a complete layout.** INFERRED from the integration report for `5277e85e4` and the
    commit order. The per-commit git test confirms or refutes it. At `2effffe5c` (W13 merge) and `4bda9fbbb` (W15 merge),
    `BattleState` and `ChanceInputs` already held W13's leaf and stream. But storage had no generation for them
    (`STATE_FIELDS` lacked `residual_tie_draws`), `finite_law` had no `residual_ties` coordinate, and the conditioned
-   key did not bind the saved copy. The g3-int1-A report also lists consumers that failed on every input until that
+   key did not bind the saved copy. The integration report for `5277e85e4` also lists consumers that failed on every input until that
    item: the fidelity panel, `v5_hypothetical_batch._chance`, `decode_chance`, `ChanceControl.begin` and
    `ordinary_panel._batched`. W13's binding landed only in `5277e85e4`, after W15. So "complete intermediate layouts",
    read as layouts at consecutive integrated commits, **cannot be satisfied by this history**. Read as the frozen
@@ -266,8 +266,8 @@ current layout, a misplaced W13 leaf and a malformed `[1,7]` copy are all refuse
    (section 5).
 4. **Inherited stale declared delta (outside this item's files).** `tests/test_v5_54pin_composition.py:240-245` asserts
    `len(ChanceInputs._fields) == 9`, and that `v5_hypothetical_batch._chance` equals the W03b declaration exactly. The
-   tree now has 10 fields, and the g3-int1-A report says `_chance` gained the tenth shape. INFERRED: that test fails
-   until a third declared delta (W13's `residual_ties`) is added after `RANDOM_POWER_EDITS`. The g3-int1-A report
+   tree now has 10 fields, and the integration report for `5277e85e4` says `_chance` gained the tenth shape. INFERRED: that test fails
+   until a third declared delta (W13's `residual_ties`) is added after `RANDOM_POWER_EDITS`. The same report
    listed it as stale. It is part of the verdict's "declared V5 constructor deltas" (Inherited guards), not of this
    manifest. **Round-2 review, section 2:** the declared delta `RESIDUAL_TIES_EDITS` over W03b was accepted with all
    three edits (the `ChanceInputs` shape, the bound, and `residual_ties` in the optional-field predicate).
@@ -295,7 +295,7 @@ current layout, a misplaced W13 leaf and a malformed `[1,7]` copy are all refuse
   declarations at each boundary, on both mirrors, and the later first-parent commits through the candidate.
 - "No consumer reads a field by position" (wave plan v3.1 section 4) is audited by the supplement's positional-consumer
   audit, against a declared inventory of four sites; it is not proven by the manifest itself.
-- The table-gate added-leaf registry (`gpu_engine/table_gate.py`, g3-int1-D) is a separate allocation under the
+- The table-gate added-leaf registry (`gpu_engine/table_gate.py`, the table-gate leaves of section 3, rows 4-13) is a separate allocation under the
   verdict's B3 gate. It is not a structure here.
 - Stream identity is not repeated here: old streams unchanged, salts distinct, exact `residual_ties` samples. That is
   in `tests/test_gpu_engine_gen3_int_wave1.py` (`OldStreamTests`, `SaltTests`, `NewStreamReferenceTests`).
