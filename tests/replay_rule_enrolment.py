@@ -2,7 +2,9 @@
 
 See tests/test_gpu_engine_replay_rule_enrolment.py. A pair absent here takes its computed predicate. Each row is
 (kind, reason); ('pending migration', 'part N', reason); or ('reads the registry or the law', reason, test id).
-None marks a pair still to classify.
+None marks a pair still to classify. ('unwired successor implementation', reason) is a temporary kind allowed only for
+the exact pairs and reasons of UNWIRED_SUCCESSOR_ROWS in the enrolment test, which also checks that each module stays
+off every production call path and out of the kernel closure and that its moves stay unadmitted.
 """
 
 HAND = {
@@ -145,6 +147,7 @@ HAND = {
     ('grudge_source', 'gpu_engine/phase_d_constructor_rules.py'): ('wire fold, no rule of its own', 'line 131 marks the own PP ledger unavailable after a Spite/Grudge/Leppa line; the wire carries the drain, no source-HP rule'),
     ('grudge_source', 'gpu_engine/pin_gate.py'): ('off-model audit', "the pin-move acceptance gate (its grudge_recoil_ko cause, scenarios and census): it measures each April -> December cause from Showdown's own protocol, serialized state and chance audit, and names the cause; it applies no rule"),
     ('grudge_source', 'gpu_engine/pin_gate_receipt.py'): ('off-model audit', "the pin-move acceptance gate receipt schema (the grudge_recoil_ko cause in its closed CAUSES list and form check): it measures each April -> December cause from Showdown's own protocol, serialized state and chance audit, and names the cause; it applies no rule"),
+    ('grudge_source', 'gpu_engine/restrictions.py'): ('unwired successor implementation', 'M08 Grudge uses the successor source-HP gate. No production caller; Grudge refused until W10. Remove upon kernel enrollment.'),
     ('grudge_source', 'scripts/battle_bridge.mjs'): ('unrelated match', 'Grudge only in the bridge volatile-name list at line 124; Showdown applies the trigger itself'),
     ('grudge_source', 'src/pokezero/own_moves.py'): ('wire fold, no rule of its own', 'line 207 stops the own PP count after a Spite/Grudge/Leppa line; the wire carries the drain, no source-HP rule'),
     ('hazard_ko_source_cleanup', 'gpu_engine/attract_world_source.py'): ('wire fold, no rule of its own', "binds an ATTRACT bit's source to the world's opposing active, or refuses where that active fainted; identical at both revisions (the April update has already cleaned a departed source; December's survivor is ambiguous there); tests/test_replay_rule_truant_attract_readers.py InfatuationSourceTests"),
@@ -205,6 +208,8 @@ HAND = {
     ('knocked_off_item', 'gpu_engine/fresh200_witness_native.cjs'): ('off-model audit', 'native witness bridge: :86 snapshots itemKnockedOff among the Pokemon fields'),
     ('knocked_off_item', 'gpu_engine/future_state.py'): ('reads the registry or the law', "_prepare reads engine_rules().knocked_off_item: under the successor's record a knocked-off holder, or an item-giving inventory beside a knocked member, refuses KNOCKED_ITEM_STRIP_UNREPRESENTED (native has no itemKnockedOff); under the champion's record the old refusals", 'tests.test_gpu_engine_knocked_item_strip.NativeCarryKnockedTests'),
     ('knocked_off_item', 'gpu_engine/g3rb_views.py'): ('unrelated match', ':322 comment on the current item in human replay views; no knocked-off mark'),
+    ('knocked_off_item', 'gpu_engine/item_transfer.py'): ('unwired successor implementation', 'M10 item transfer uses successor receipt semantics. No production caller; Thief/Covet refused until W24. Existing Trick uses the separate kernel implementation. Remove upon kernel enrollment.'),
+    ('knocked_off_item', 'gpu_engine/locked_moves.py'): ('unrelated match', "removed (:242-246, :439-441, :453-456, :621-622) is the mask of locked-move volatiles (Thrash, Rollout, Uproar, Bide) that end or are deleted in a pass; no item and no knocked-off mark"),
     ('knocked_off_item', 'gpu_engine/move_proof.py'): ('off-model audit', 'move proof excludes trick from filler (:88) and matches item -enditem lines (:1046)'),
     ('knocked_off_item', 'gpu_engine/phase_d_live_worlds.py'): ('wire fold, no rule of its own', "admits the live world's item_removed straight from the wire ledger (:574); removed is possession: a knocked-off holder of a received item reads removed False with its current item until the ledger's own registry-bound strip (public_items.strip_knocked_on_arrival under the world's record), so it copies possession and decides no rule"),
     ('knocked_off_item', 'gpu_engine/phase_d_oracle.py'): ('wire fold, no rule of its own', 'recovers a battle-start item from the first public -enditem line (:104-119) for the spread; current-item removal is left to the mapper'),
@@ -221,6 +226,7 @@ HAND = {
     ('knocked_off_item', 'gpu_engine/public_items.py'): ('reads the registry or the law', "knocked_item_lost_on_switch_in reads the world's compiled record (MoveTables.rules).knocked_off_item; project_line's [from] move: Knock Off is the KNOCK_OFF operation, which record turns into removal plus a separate knocked-off mark; strip_knocked_on_arrival writes removed/current only", 'tests.test_gpu_engine_knocked_item_strip.CompiledWireStripTests'),
     ('knocked_off_item', 'gpu_engine/public_refresh_stream.py'): ('wire fold, no rule of its own', 'classifies -item and -enditem lines as ITEM events (:74); no rule'),
     ('knocked_off_item', 'gpu_engine/public_wire.py'): ('wire fold, no rule of its own', 'routes -item/-enditem lines and Trick idents to the item projection (:121, :306-319, :417, :460); the ledger is public_items'),
+    ('knocked_off_item', 'gpu_engine/restrictions.py'): ('unrelated match', "removed (:411-413) is the PP Spite takes off the target's last-used move slot; no item and no knocked-off mark"),
     ('knocked_off_item', 'gpu_engine/source_anchor.py'): ('unrelated match', 'removed (:295-320) is a source-string scanning flag'),
     ('knocked_off_item', 'gpu_engine/table_gate_mutations.py'): ('unrelated match', 'removed (:92-368) describes a guard removed by a gate mutation'),
     ('knocked_off_item', 'gpu_engine/v2e_regress.py'): ('off-model audit', "two-pass regression replayer: the 'knock' family (:841) compares state.item_knocked and the device credit"),
@@ -289,6 +295,7 @@ HAND = {
     ('phazing_switch_in', 'gpu_engine/fresh200_witness_native.cjs'): ('off-model audit', 'passive Native witness traces dragIn and runSwitch calls (:11, :15); off the model path'),
     ('phazing_switch_in', 'gpu_engine/g3rb_views.py'): ('wire fold, no rule of its own', '|drag| is never a decision and swaps slot 0 (:14, :26, :121, :171); parses the public |drag| protocol tag; the rule changes only the engine switch-in timing, with no wire difference'),
     ('phazing_switch_in', 'gpu_engine/move_proof.py'): ('off-model audit', 'move proof probe tooling: roar/whirlwind filler exclusion and random phazing roll (:83-87, :756, :931)'),
+    ('phazing_switch_in', 'gpu_engine/multihit.py'): ('unrelated match', "phazing (:265-273, :282, :294) is the step's phazing[s] roll reused as hit 1's contact-ability roll; the phazing stream is the drag bench-pick and contact roll, unchanged by the rule (phazing_draws shape unchanged at P2); no drag switch-in logic"),
     ('phazing_switch_in', 'gpu_engine/owning_python_reference.py'): ('wire fold, no rule of its own', 'HP from switch/drag/replace lines (:21); parses the public |drag| protocol tag; the rule changes only the engine switch-in timing, with no wire difference'),
     ('phazing_switch_in', 'gpu_engine/pending_chance.py'): ('wire fold, no rule of its own', 'carries the phazing draw stream (line 9) for the engine'),
     ('phazing_switch_in', 'gpu_engine/phase_d_chance.py'): ('unrelated match', 'phazing consumer declaration, module list and phazing.py pins (:46, :71, :80, :97); the phazing stream is the drag bench-pick and contact roll, unchanged by the rule (phazing_draws shape unchanged at P2)'),
@@ -302,6 +309,7 @@ HAND = {
     ('phazing_switch_in', 'gpu_engine/pin_gate.py'): ('off-model audit', "the pin-move gate's registered cause list and receipt name this cause (equal-Speed drag ties, the Pursuit/Destiny Bond win check, Truant's two-state check, the infatuation surviving an entrant's Spikes KO); a certification comparator of engine against simulator, no rule of its own"),
     ('phazing_switch_in', 'gpu_engine/pin_gate_receipt.py'): ('off-model audit', "the pin-move gate's registered cause list and receipt name this cause (equal-Speed drag ties, the Pursuit/Destiny Bond win check, Truant's two-state check, the infatuation surviving an entrant's Spikes KO); a certification comparator of engine against simulator, no rule of its own"),
     ('phazing_switch_in', 'gpu_engine/pin_gate_witness.py'): ('off-model audit', "the pin-move gate's witness counts drag ties by order (DRAG_ORDER_KEYS); a certification comparator"),
+    ('phazing_switch_in', 'gpu_engine/proof_oracle.py'): ('off-model audit', "the independent public-fact oracle parses a |drag| channel line exactly as a |switch| line (:365-381: new active, first-reveal order, shown HP, Substitute cleared) and names drag in two cell-group descriptions (:167, :172); it reads the simulator's own lines in the order emitted and holds no Speed, sort or switch-in timing; no drag rule of its own"),
     ('phazing_switch_in', 'gpu_engine/public_inputs.py'): ('wire fold, no rule of its own', 'public Kind.DRAG arrival code (:41, :228); parses the public |drag| protocol tag; the rule changes only the engine switch-in timing, with no wire difference'),
     ('phazing_switch_in', 'gpu_engine/public_item_nonproc.py'): ('wire fold, no rule of its own', 'switch/drag/replace arrival kind (:45); parses the public |drag| protocol tag; the rule changes only the engine switch-in timing, with no wire difference'),
     ('phazing_switch_in', 'gpu_engine/public_mon_protocol.py'): ('wire fold, no rule of its own', 'switch/drag/replace to Kind codes (:82, :93); parses the public |drag| protocol tag; the rule changes only the engine switch-in timing, with no wire difference'),
@@ -363,6 +371,7 @@ HAND = {
     ('phazing_switch_in', 'src/pokezero/transitions.py'): ('wire fold, no rule of its own', '|drag| emits no token (:17-18, :438-439, :716, :757-759); parses the public |drag| protocol tag; the rule changes only the engine switch-in timing, with no wire difference'),
     ('phazing_switch_in', 'src/pokezero/transitions_fold.py'): ('wire fold, no rule of its own', 'switch/drag/replace event types (:511, :550); parses the public |drag| protocol tag; the rule changes only the engine switch-in timing, with no wire difference'),
     ('phazing_switch_in', 'src/pokezero/v5_teacher_public_root.py'): ('wire fold, no rule of its own', 'switch/drag/replace lines (:48); parses the public |drag| protocol tag; the rule changes only the engine switch-in timing, with no wire difference'),
+    ('pressure_extra_pp', 'gpu_engine/callers.py'): ('wire fold, no rule of its own', "pressure_slot (:519-525) returns the user's first slot holding the move id it is given, or -1; it deducts no PP and does not choose which move pays (its caller names the move); no PP rule of its own"),
     ('pressure_extra_pp', 'gpu_engine/chance_consumers.py'): ('identity', 'DOMAIN_MODULES (line 61) names the engine kernel module pressure for its source pins; no rule'),
     ('pressure_extra_pp', 'gpu_engine/chance_hooks.cjs'): ('off-model audit', 'gate tape hook binds the Sleep Talk selection draw to the tape (:3, :42, :395-396); no PP charge'),
     ('pressure_extra_pp', 'gpu_engine/conditional_law.py'): ('identity', "pins the engine kernel's pressure.py by sha256 (line 39); a source identity, no rule"),
@@ -413,6 +422,7 @@ HAND = {
     ('pressure_extra_pp', 'gpu_engine/public_context.py'): ('wire fold, no rule of its own', "folds record_move with opposing_pressure and tables.moves, whose rules are the registry's compiled record; no PP rule of its own"),
     ('pressure_extra_pp', 'gpu_engine/public_moves.py'): ('reads the registry or the law', "ledger_rules binds MoveTables.rules to the registry's compiled record; record_move reads its pressure_extra_pp", 'tests.test_gpu_engine_part1_replay_witness.DevicePressureWitness.test_the_device_public_pp_ledger_matches_the_later_request'),
     ('pressure_extra_pp', 'gpu_engine/public_sleep.py'): ('unrelated match', 'a sleeptalk or snore move line drives the public sleep clock (:295); no PP charge'),
+    ('pressure_extra_pp', 'gpu_engine/reflect_steal.py'): ('unrelated match', "steal_pressure_pp (:199-211, PRESSURE_EXTRA_PP :109) is Snatch's own Pressure deduction off the holder's Snatch slot at the steal (data/mods/gen4/moves.ts:1247-1252), not a called move's charge; the stolen move pays no PP (:79-81); no caller-charge rule"),
     ('pressure_extra_pp', 'gpu_engine/request_source_rules.cjs'): ('unrelated match', 'sleeptalk is a request-history origin the source refuses (:65-67); no PP charge'),
     ('pressure_extra_pp', 'gpu_engine/table_gate_mutations.py'): ('off-model audit', 'V_PRESSURE (lines 45-79) names a table gate test of a constant; not Pressure'),
     ('pressure_extra_pp', 'gpu_engine/v2e_diff.py'): ('off-model audit', 'kernel differential unpacks the sleep_talk draw (:78)'),
@@ -472,6 +482,7 @@ HAND = {
     ('pursuit_faint_order', 'gpu_engine/public_tendency.py'): ('wire fold, no rule of its own', 'PURSUIT event kind and the intercept-predict stat from -activate lines (:24-69)'),
     ('pursuit_faint_order', 'gpu_engine/public_tendency_protocol.py'): ('wire fold, no rule of its own', 'PURSUIT event kind in the named-event test (:34, :71)'),
     ('pursuit_faint_order', 'gpu_engine/public_wire.py'): ('wire fold, no rule of its own', "accepts a Destiny Bond activation before or after its user's |faint| (Showdown 4379269's order, in 24c80eef's history and not f76228a1's, and the pinned emitter's) and projects identical events and host state either way (tests/test_gpu_engine_public_annotations.py test_destiny_bond_activation_before_its_users_faint_equals_the_pinned_order); it reads the order from the stream, never from a revision, and holds no Pursuit or win-check order"),
+    ('pursuit_faint_order', 'gpu_engine/restrictions.py'): ('unrelated match', "FAINT_PURSUIT_INTERCEPT (:143, :445) is a Grudge faint-cause code (a Pursuit intercept can trigger Grudge's onFaint); no faint order, win check or bench entry"),
     ('pursuit_faint_order', 'gpu_engine/v2e_phase_profile.py'): ('off-model audit', 'phase profiler reads the pursuit table (:544-551)'),
     ('pursuit_faint_order', 'gpu_engine/v2e_regress.py'): ('off-model audit', 'regression replayer: pursuit_reveal family (:592, :638-640)'),
     ('pursuit_faint_order', 'gpu_engine/v5_hypothetical_state.py'): ('wire fold, no rule of its own', "copies a snapshot's destinybond volatile into the DESTINY_BOND bit (lines 36, 68, 153)"),
@@ -625,6 +636,7 @@ HAND = {
     ('simultaneous_weather', 'gpu_engine/fresh200_native_ledger.py'): ('wire fold, no rule of its own', "records the observed simulator's weather creation and source (:815-820)"),
     ('simultaneous_weather', 'gpu_engine/fresh200_witness_native.cjs'): ('off-model audit', 'native witness bridge snapshots the field weather (:96)'),
     ('simultaneous_weather', 'gpu_engine/future_state.py'): ('wire fold, no rule of its own', "maps the engine's weather and clock to the native state (:73-74, :142, :185-186, :385-386, :444-450, :742)"),
+    ('simultaneous_weather', 'gpu_engine/gated_moves.py'): ('unrelated match', "weather (:81, :123-124, :297-299) is the effective-weather id Weather Ball reads for its type and power; it sets no weather and orders no setters"),
     ('simultaneous_weather', 'gpu_engine/move_proof.py'): ('off-model audit', 'WEATHER_SETTERS (line 95) builds proof teams led by a weather setter; an off-path move proof'),
     ('simultaneous_weather', 'gpu_engine/move_proof_contract.py'): ('off-model audit', 'move proof contract checks move weather effects (:219-302, :463-470, :644, :1023, :1059)'),
     ('simultaneous_weather', 'gpu_engine/observation.py'): ('wire fold, no rule of its own', "encodes the engine's own weather and clock (:60, :62)"),
@@ -911,9 +923,11 @@ HAND = {
     ('white_herb_entry_drop', 'gpu_engine/chance_hooks.cjs'): ('off-model audit', 'gate tape hook at lines 521-522 orders a White Herb/Choice Band handler tie inside Showdown; no entry timing of its own'),
     ('white_herb_entry_drop', 'gpu_engine/coverage.py'): ('off-model audit', 'White Herb in the coverage catalogue (lines 81-145)'),
     ('white_herb_entry_drop', 'gpu_engine/engine_device_public_hooks.py'): ('wire fold, no rule of its own', "white_herb() writes the -enditem line for the engine's own herb use (lines 703-768)"),
+    ('white_herb_entry_drop', 'gpu_engine/mechanic_proof_verify.py'): ('unrelated match', "whiteherb is one id in the proof verifier's BATTLE_ITEMS name set (:431-439), used only to bridge an item key (:969-974) and count the item universe (ITEM_KEYS :440, :1142-1149); no entry-drop timing"),
     ('white_herb_entry_drop', 'gpu_engine/phase_d_chance.py'): ('wire fold, no rule of its own', 'Phase D copy of the two inactive-coin reasons (:497, :552): White Herb touches only its own holder and so commutes with an entry tie, at either restore timing; no White Herb rule of its own'),
     ('white_herb_entry_drop', 'gpu_engine/pin_gate.py'): ('off-model audit', "the pin-move acceptance gate (its white_herb_intimidate cause, scenarios and census): it measures each April -> December cause from Showdown's own protocol, serialized state and chance audit, and names the cause; it applies no rule"),
     ('white_herb_entry_drop', 'gpu_engine/pin_gate_receipt.py'): ('off-model audit', "the pin-move acceptance gate receipt schema (the white_herb_intimidate cause in its closed CAUSES list and form check): it measures each April -> December cause from Showdown's own protocol, serialized state and chance audit, and names the cause; it applies no rule"),
+    ('white_herb_entry_drop', 'gpu_engine/ported.py'): ('unrelated match', "whiteherb is one id in the admitted Gen 3 effect-item vocabulary GEN3_EFFECT_ITEMS (:501-509), used only for the lineage-2 vocabulary check and order (:548, :576); an admission list, no entry-drop timing"),
     ('white_herb_entry_drop', 'gpu_engine/v2e_regress.py'): ('off-model audit', 'white_herb() at line 536 selects regression rows by herb holders; an off-path differential'),
     ('white_herb_entry_drop', 'scripts/depthn_rr_score.py'): ('off-model audit', 'White Herb holders in a scoring report (lines 66, 1442)'),
     ('white_herb_entry_drop', 'src/pokezero/damage_calc_extension_v5.py'): ('unrelated match', 'line 26 passes white_herb to use_bases for repeated-use stat drops; not the entry drop timing'),

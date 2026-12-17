@@ -10,7 +10,8 @@ Each enrolled (key, module) pair takes one disposition:
 
 A pair with neither fails. So does a hand row with no pair (stale), a required-present site that the
 search stops finding, and an 'engine implementation' hand row outside the engine step's import
-closure. The structural guard runs on every enrolled Python pair, whatever its disposition. A part
+closure, and an 'unwired successor implementation' row outside UNWIRED_SUCCESSOR_ROWS, inside that closure, on a
+production call path or with its moves admitted. The structural guard runs on every enrolled Python pair, whatever its disposition. A part
 that has landed (by a signal in the tree, never an environment variable) may leave none of its pending
 migrations behind.
 
@@ -51,8 +52,25 @@ READS = 'reads the registry or the law'
 WIRE = 'wire fold, no rule of its own'
 PROJECTION = 'revision-invariant projection'
 APRIL_GUARDED = 'april-only guarded reconstruction'
-HAND_KINDS = (IDENTITY, ENGINE, AUDIT, UNRELATED, PENDING, READS, WIRE, PROJECTION, APRIL_GUARDED)
+UNWIRED = 'unwired successor implementation'
+HAND_KINDS = (IDENTITY, ENGINE, AUDIT, UNRELATED, PENDING, READS, WIRE, PROJECTION, APRIL_GUARDED, UNWIRED)
 PARTS = ('part 1', 'part 2', 'part 3')
+
+# The temporary 'unwired successor implementation' disposition (reviewed ruling): a standalone module that implements
+# the successor revision's rule, is on no production call path, is outside the engine step's import closure, and whose
+# moves the fail-closed ported list does not admit. EXACTLY these pairs, each with exactly this reason; each row goes
+# (and its entry here with it) when its module is wired into the kernel, where the pair computes P-kernel. A change to
+# this table is a reviewed change. {pair: (reason, move ids that must stay unadmitted)}
+UNWIRED_SUCCESSOR_ROWS = {
+    ('grudge_source', 'gpu_engine/restrictions.py'): (
+        'M08 Grudge uses the successor source-HP gate. No production caller; Grudge refused until W10. '
+        'Remove upon kernel enrollment.',
+        ('grudge',)),
+    ('knocked_off_item', 'gpu_engine/item_transfer.py'): (
+        'M10 item transfer uses successor receipt semantics. No production caller; Thief/Covet refused until W24. '
+        'Existing Trick uses the separate kernel implementation. Remove upon kernel enrollment.',
+        ('thief', 'covet')),
+}
 
 # The engine's own request copies, left to part 2.
 PART2_REQUEST_COPIES = ('gpu_engine/transition.py', 'gpu_engine/state.py', 'gpu_engine/engine_device_observation.py',
@@ -111,6 +129,10 @@ def hand_problems(row):
     elif kind in (PROJECTION, APRIL_GUARDED):
         if len(row) != 3 or type(row[2]) is not str or not row[2].startswith('tests.test_'):
             return [f'a {kind} row names its witness test by id']
+    elif kind == UNWIRED:
+        # The pair, kernel, call-path and admission checks are unwired_successor_problems'.
+        if len(row) != 2 or row[1] not in {reason for reason, _ in UNWIRED_SUCCESSOR_ROWS.values()}:
+            return ["an unwired successor implementation row carries one of the ruling's reasons exactly"]
     elif len(row) != 2:
         return ['a hand row gives one reason']
     reason = row[1] if kind in (READS, WIRE, PROJECTION, APRIL_GUARDED) else row[-1]
@@ -619,6 +641,73 @@ def landed_parts():
     return [p for p, f in (('part 1', part_one_landed), ('part 2', part_two_landed), ('part 3', part_three_landed)) if f()]
 
 
+# ---- the temporary unwired successor disposition ---------------------------------------------------------
+
+def _admitted_moves():
+    """The fail-closed ported list's admitted move ids (gpu_engine/ported/*.json through gpu_engine.ported)."""
+    from gpu_engine import ported
+    return ported.MOVES
+
+
+def _production_references(module_path, texts):
+    """Searched files outside tests/ that reach module_path: a Python import of it at any level (top-level or lazy,
+    absolute or relative, `import pkg.mod` or `from pkg import mod`), or its dotted module name or path written anywhere
+    (an import_module argument, a `python -m`, a source pin). A file that never contains the module's last name
+    cannot import it explicitly; a star import of the package is not followed."""
+    target = rs.module_name(module_path)
+    package, _, leaf = target.rpartition('.')
+    named = re.compile(r'(?<![A-Za-z0-9_.])' + re.escape(target) + r'(?![A-Za-z0-9_])|' + re.escape(module_path))
+    unparsed = re.compile(r'^\s*(?:from|import)\s[^\n]*\b' + re.escape(leaf) + r'\b', re.M)
+    found = []
+    for relative, text in sorted(texts.items()):
+        if relative.startswith('tests/') or relative == module_path or leaf not in text:
+            continue
+        imported = False
+        if relative.endswith('.py'):
+            module = rs.Module(relative, text)
+            if module.tree is None:
+                imported = unparsed.search(text) is not None
+            else:
+                imported = any(mod == target or mod.startswith(target + '.') or (mod == package and sym == leaf)
+                               for mod, sym in module.imports().values())
+        if imported or named.search(text):
+            found.append(relative)
+    return found
+
+
+def unwired_successor_problems(hand, kernel, texts, admitted_moves, allowlist=None):
+    """{pair: why} for the temporary 'unwired successor implementation' rows. The rows must be exactly the allowlisted
+    pairs, each with its exact reason; each module must be outside the engine step's import closure (once inside, the
+    pair computes P-kernel and the row must go), on no production call path, and its moves unadmitted."""
+    allowlist = UNWIRED_SUCCESSOR_ROWS if allowlist is None else allowlist
+    rows = {pair: row for pair, row in hand.items() if type(row) is tuple and row and row[0] == UNWIRED}
+    problems = {}
+    for pair in sorted(set(rows) | set(allowlist)):
+        if pair not in allowlist:
+            problems[pair] = 'not an allowlisted unwired successor pair (UNWIRED_SUCCESSOR_ROWS is exact)'
+            continue
+        reason, moves = allowlist[pair]
+        row = rows.get(pair)
+        if row is None:
+            problems[pair] = 'allowlisted but has no unwired successor row: remove its UNWIRED_SUCCESSOR_ROWS entry'
+            continue
+        if row != (UNWIRED, reason):
+            problems[pair] = f'the row must be exactly {(UNWIRED, reason)!r}'
+            continue
+        if pair[1] in kernel:
+            problems[pair] = ("the module is inside the engine step's import closure: remove the temporary row "
+                              '(and its UNWIRED_SUCCESSOR_ROWS entry)')
+            continue
+        callers = _production_references(pair[1], texts)
+        if callers:
+            problems[pair] = f'the module is on a production call path: {callers[:3]}'
+            continue
+        admitted = sorted(set(moves) & set(admitted_moves))
+        if admitted:
+            problems[pair] = f'the ported list admits {admitted}, which the unwired module would have to serve'
+    return problems
+
+
 # ---- tests ---------------------------------------------------------------------------------------------
 
 WITNESS_BEARING_KINDS = (WIRE, PROJECTION, APRIL_GUARDED)
@@ -760,6 +849,11 @@ class EnrolmentTests(unittest.TestCase):
         kernel = result().kernel
         self.assertEqual(sorted(p for p, row in hand.items() if row and row[0] == ENGINE and p[1] not in kernel), [])
 
+    def test_unwired_successor_rows_are_exactly_the_ruled_pairs_and_stay_unwired(self):
+        hand, _ = _hand()
+        res = result()
+        self.assertEqual(unwired_successor_problems(hand, res.kernel, res.texts, _admitted_moves()), {})
+
     def test_required_present_sites_are_found_and_labelled(self):
         hand, required = _hand()
         problems = required_site_problems(
@@ -822,6 +916,85 @@ class EnrolmentTests(unittest.TestCase):
 
     def test_no_ungated_reference_sleep_restoration_consumers(self):
         self.assertEqual(rs.reference_sleep_consumer_problems(), {})
+
+
+class UnwiredSuccessorTests(unittest.TestCase):
+    """Negative controls for the temporary 'unwired successor implementation' checks, on synthetic tables (no search)."""
+
+    GRUDGE = ('grudge_source', 'gpu_engine/restrictions.py')
+    ITEMS = ('knocked_off_item', 'gpu_engine/item_transfer.py')
+
+    def clean_hand(self):
+        return {pair: (UNWIRED, reason) for pair, (reason, _) in UNWIRED_SUCCESSOR_ROWS.items()}
+
+    def check(self, hand=None, kernel=(), texts=None, admitted=()):
+        return unwired_successor_problems(self.clean_hand() if hand is None else hand, set(kernel),
+                                          {} if texts is None else texts, frozenset(admitted))
+
+    def test_the_allowlist_is_the_two_ruled_pairs_and_their_rows_are_accepted(self):
+        self.assertEqual(sorted(UNWIRED_SUCCESSOR_ROWS), sorted([self.GRUDGE, self.ITEMS]))
+        self.assertEqual(UNWIRED_SUCCESSOR_ROWS[self.GRUDGE][1], ('grudge',))
+        self.assertEqual(UNWIRED_SUCCESSOR_ROWS[self.ITEMS][1], ('thief', 'covet'))
+        self.assertEqual(self.check(kernel={'gpu_engine/transition.py'}, admitted={'trick', 'knockoff', 'spite'}), {})
+        for row in self.clean_hand().values():
+            self.assertEqual(hand_problems(row), [])
+
+    def test_a_third_pair_or_another_reason_is_refused(self):
+        third = ('knocked_off_item', 'gpu_engine/restrictions.py')
+        hand = self.clean_hand()
+        hand[third] = (UNWIRED, UNWIRED_SUCCESSOR_ROWS[self.ITEMS][0])
+        problems = self.check(hand=hand)
+        self.assertEqual(sorted(problems), [third])
+        self.assertIn('not an allowlisted', problems[third])
+        swapped = self.clean_hand()
+        swapped[self.GRUDGE] = (UNWIRED, UNWIRED_SUCCESSOR_ROWS[self.ITEMS][0])
+        self.assertEqual(sorted(self.check(hand=swapped)), [self.GRUDGE])
+        self.assertTrue(hand_problems((UNWIRED, 'a standalone successor module with no caller yet')))
+        self.assertTrue(hand_problems((UNWIRED, UNWIRED_SUCCESSOR_ROWS[self.GRUDGE][0], 'tests.test_x.T.test_y')))
+
+    def test_an_allowlisted_pair_without_its_row_is_refused(self):
+        hand = self.clean_hand()
+        hand[self.ITEMS] = (UNRELATED, 'relabelled without editing the allowlist')
+        problems = self.check(hand=hand)
+        self.assertEqual(sorted(problems), [self.ITEMS])
+        self.assertIn('no unwired successor row', problems[self.ITEMS])
+
+    def test_the_module_entering_the_kernel_while_the_row_remains_is_refused(self):
+        for pair in (self.GRUDGE, self.ITEMS):
+            with self.subTest(pair=pair):
+                problems = self.check(kernel={'gpu_engine/transition.py', pair[1]})
+                self.assertEqual(sorted(problems), [pair])
+                self.assertIn('import closure', problems[pair])
+
+    def test_a_production_reference_is_refused_and_a_test_or_prose_one_is_not(self):
+        grudge_callers = {
+            'gpu_engine/a.py': 'from gpu_engine import restrictions\n',
+            'gpu_engine/b.py': 'def f():\n    from .restrictions import grudge_on_faint\n    return grudge_on_faint\n',
+            'src/pokezero/c.py': 'import gpu_engine.restrictions as r\n',
+            'scripts/d.py': "import importlib\nm = importlib.import_module('gpu_engine.restrictions')\n",
+            'scripts/e.sh': 'python -m gpu_engine.restrictions\n',
+            'gpu_engine/f.py': "PINS = {'gpu_engine/restrictions.py': '0' * 64}\n",
+        }
+        for path, text in grudge_callers.items():
+            with self.subTest(path=path):
+                problems = self.check(texts={path: text})
+                self.assertEqual(sorted(problems), [self.GRUDGE])
+                self.assertIn(path, problems[self.GRUDGE])
+        problems = self.check(texts={'gpu_engine/transition.py': 'from gpu_engine.item_transfer import take\n'})
+        self.assertEqual(sorted(problems), [self.ITEMS])
+        harmless = {
+            'tests/test_x.py': 'from gpu_engine import restrictions, item_transfer\n',
+            'gpu_engine/g.py': '"""Startup restrictions are strict refusals."""\nrestrictions = ()\n',
+            'gpu_engine/restrictions.py': 'from gpu_engine import restrictions\n',
+        }
+        self.assertEqual(self.check(texts=harmless), {})
+
+    def test_an_admitted_move_is_refused(self):
+        for move, pair in (('grudge', self.GRUDGE), ('thief', self.ITEMS), ('covet', self.ITEMS)):
+            with self.subTest(move=move):
+                problems = self.check(admitted={move, 'trick', 'knockoff'})
+                self.assertEqual(sorted(problems), [pair])
+                self.assertIn(move, problems[pair])
 
 
 GUARD_CLEAN = '''
