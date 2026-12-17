@@ -16,8 +16,13 @@ the manifest. In short:
 - The step order is the ACTUAL first-parent order of gen3/int-wave1: the W13 merge, the W15 merge, then the integration
   commit that bound W13's residual_ties (g3-int1-A). Those three are the only first-parent commits that change any of
   the structures above (INFERRED from the package's commit list and the session reports; the git test checks it per commit).
-- Each step's record carries its predecessor's digest (sha256 of canonical JSON); the frozen digests are REFERENCE NEEDED
-  (produced by `python -B -m tests.test_gpu_engine_gen3_int_wave1_manifest --print-digests`, accepted by name).
+- Each step's record carries its predecessor's digest (sha256 of canonical JSON); the frozen digests were produced by
+  `python -B -m tests.test_gpu_engine_gen3_int_wave1_manifest --print-digests` and accepted by name in the wave-1
+  round-2 review (section 3), together with the frozen commits. That review accepted the actual three-step chain plus
+  the reconstructed logical layouts as a pilot-wave exception (no re-cut). The W13 and W15 merges are INCOMPLETE
+  historical steps, not executable closure points. The residual evidence it required (actual planner declarations per
+  boundary, logical-complete identities, later commits through the candidate, the positional-consumer audit) is in
+  tests/test_gpu_engine_gen3_int_wave1_manifest_supplement.py, outside these frozen records.
 
 Nothing in this file has been run by its author.
 
@@ -334,12 +339,21 @@ FIRST_PARENT_ORDER = (
     'eddbfb4585d077f0ad41acfb0d1432f6cbaa54f4')
 REVIEWED_HEAD = FIRST_PARENT_ORDER[-1]
 
-# REFERENCE NEEDED: the frozen per-step digests (step_records below), produced by DIGEST_COMMAND on unmodified source and
-# accepted by name. Never produced inside an assertion.
-FROZEN_STEP_DIGESTS = {'base': None, 'W13': None, 'W15': None, 'W13-binding': None}
-# REFERENCE NEEDED: `git rev-parse 2effffe5c^1 2effffe5c^2 4bda9fbbb^2` (the integration base and the two standalone
-# batch heads that were merged), in an actual repository with the history.
-FROZEN_COMMITS = {'base': None, 'W13 head': None, 'W15 head': None}
+# The frozen per-step digests (step_records below), produced by DIGEST_COMMAND on unmodified source and accepted by name
+# in the wave-1 round-2 review (section 3, FROZEN_STEP_DIGESTS). Never produced inside an assertion.
+FROZEN_STEP_DIGESTS = {
+    'base': '0d9dba4f119669d88db47b40aa2a352afbdf26efec1f00790b843a42b9c9892b',
+    'W13': 'bf3dd3d791a66363497adfcae5f4afa58f7952a9324f039ff8a0e6a6d84f0d4e',
+    'W15': '0c9deada74dba8060b04a73683e1ec4ef9c3fda3350ef088656a50495ef63502',
+    'W13-binding': 'c44060ee51e3e26a1da1c3f9af5e4d765dafa85161ab5a1bff945a0f56e4dee3',
+}
+# `git rev-parse 2effffe5c^1 2effffe5c^2 4bda9fbbb^2` (the integration base and the two standalone batch heads that were
+# merged), accepted by name in the wave-1 round-2 review (section 3, FROZEN_COMMITS).
+FROZEN_COMMITS = {
+    'base': 'a9d9c3e766ba2421c2d8dbb122357cc9b3ab19ea',
+    'W13 head': '6bb2b6777c4807e61815b3af45d3da95e5e5f226',
+    'W15 head': '186e709476d4e9124964676e91696cd1dd42ef8b',
+}
 FROZEN_COMMIT_REVS = {'base': '2effffe5cd99ba4044d620488d910ceb45c6f0b4^1',
                       'W13 head': '2effffe5cd99ba4044d620488d910ceb45c6f0b4^2',
                       'W15 head': '4bda9fbbb7507555d3c64f54840c79109b1d0c87^2'}
