@@ -87,7 +87,7 @@ FIXTURE = Path(__file__).parent / 'fixtures' / 'table_gate' / 'states.npz'
 PINNED_OBSERVATION_DISCRETE_SHA256 = '91e503f89f115532d3c707b693087674580efb93824c365186c3c53aae68910c'   # the 32-game corpus fixture
 # sha256 of the integer and boolean leaves of bundle A's observation tables (table_gate._digest), which the fixture's
 # states were recorded under.
-PINNED_TABLES_DISCRETE_SHA256 = '2d881f26273204c0f429395ca5b528213ff456fc236f4608e8c6eadd0fe7ed24'
+PINNED_TABLES_DISCRETE_SHA256 = '3f3ce8853866279a47c6f92afd6ad44381b174fb428424b70d7999988c46572d'
 # What the fixture's states contain (table_gate_world.coverage), as docs/table_gate.md states it.
 # The committed leaf manifest's version and its leaves per family (gpu_engine/table_gate_manifest.json).
 MANIFEST_VERSION = 2
