@@ -19,6 +19,9 @@ Second amendment (OperationalPathTests): the same three replacements on the four
 refused before its state_from_pool: v5_device_evaluation_bank.collect, b4_device_canary_collection.Backend (construction
 and collect), s0_transfer_engine.evaluate, and engine_request_source.construct_from_pool (directly and through
 engine_retained_encoder_driver.construct), whose named diagnostic exception AUTHORED_COMPONENT_POOL is tested as named.
+Its hardening (B00 amendment 2): that exception is selected only by metadata naming
+engine_request_source.AUTHORED_COMPONENT_POOL_SCHEMA; missing or unknown schema is the named refusal
+UNDECLARED_CONSTRUCTOR_POOL_SCHEMA, directly, through construct_from_pool and through driver.construct.
 Lineage2SelectionTests: mechanics_guard selects the lineage-2 adapter for a shared-id vocabulary and requires the
 frozen sorted item order (ported.LINEAGE2_ITEMS), not merely the same set of items.
 """
@@ -390,20 +393,76 @@ class OperationalPathTests(_AdmittedPoolCase):
                 construct(_constructor_pool(metadata, BAD))
 
     def test_authored_component_pool_is_the_named_diagnostic_exception(self):
-        # Metadata that is not a generated team pool's (here: no schema) keeps the pre-amendment behaviour: the
-        # unported member reaches construction, exactly as the owning/runtime witness fixtures' authored pools do.
+        # Metadata that explicitly names the diagnostic schema keeps the pre-amendment behaviour: the unported member
+        # reaches construction, exactly as the owning/runtime witness fixtures' authored pools do.
         from gpu_engine import engine_request_source as source
-        self.assertNotIn('schema', self.metadata)
-        self.assertIsNone(source._require_ported_constructor_pool(_constructor_pool(self.metadata, BAD), self.metadata))
-        _, checked, construct = self.request_source_case(self.metadata)
+        self.assertEqual(source.AUTHORED_COMPONENT_POOL_SCHEMA, 'authored-request-component')
+        authored = dict(self.metadata, schema=source.AUTHORED_COMPONENT_POOL_SCHEMA)
+        self.assertIsNone(source._require_ported_constructor_pool(_constructor_pool(authored, BAD), authored))
+        _, checked, construct = self.request_source_case(authored)
         with checked, self.no_construction():
             with self.assertRaisesRegex(AssertionError, 'reached state_from_pool'):
-                construct(_constructor_pool(self.metadata, BAD))
+                construct(_constructor_pool(authored, BAD))
         # The operational branch is decided only by the generated-pool schema.
         operational = dict(self.metadata, schema=source.OPERATIONAL_POOL_SCHEMA)
         with self.assertRaises(self.mg.UnportedMechanics):
             source._require_ported_constructor_pool(_constructor_pool(operational, BAD), operational)
         self.assertEqual(source.OPERATIONAL_POOL_SCHEMA, 'pokezero.gpu-team-pool.v1')
+
+    def undeclared_schemas(self):
+        """Metadata with no schema, and metadata whose schema names neither admitted path (each a label)."""
+        from gpu_engine import engine_request_source as source
+        self.assertNotIn('schema', self.metadata)
+        unknown = {
+            # The generator's stream header schema (not the packed pool's).
+            'generator stream schema': 'pokezero.gpu-team-stream.v1',
+            # Other hand-authored schema names in the tests: only the one diagnostic name selects that path.
+            'other authored schema': 'literal-constructor',
+            'authored, other case': source.AUTHORED_COMPONENT_POOL_SCHEMA.upper(),
+            'operational, trailing space': source.OPERATIONAL_POOL_SCHEMA + ' ',
+            'empty schema': '',
+            'schema None': None,
+            'schema not a str': ['pokezero.gpu-team-pool.v1'],
+        }
+        return {'missing schema': (self.metadata, 'constructor metadata names no schema'),
+                **{label: (dict(self.metadata, schema=value), 'constructor metadata schema .* is neither')
+                   for label, value in unknown.items()}}
+
+    def test_missing_or_unknown_schema_is_a_named_refusal_not_the_diagnostic_path(self):
+        from gpu_engine import engine_request_source as source
+        self.assertEqual(source.UNDECLARED_CONSTRUCTOR_POOL_SCHEMA, 'UNDECLARED_CONSTRUCTOR_POOL_SCHEMA')
+        prefix = r'^engine_request_source\.construct_from_pool: UNDECLARED_CONSTRUCTOR_POOL_SCHEMA: '
+        for label, (metadata, detail) in self.undeclared_schemas().items():
+            for member_label, member in (('ported member', GOOD), ('unported member', BAD)):
+                with self.subTest(label=label, member=member_label):
+                    pool = _constructor_pool(metadata, member)
+                    # Direct check: refused by schema alone, whatever the members (not a ported-list finding).
+                    with self.assertRaisesRegex(self.mg.EngineMechanicsMismatch, prefix + detail) as caught:
+                        source._require_ported_constructor_pool(pool, metadata)
+                    self.assertNotIsInstance(caught.exception, self.mg.UnportedMechanics)
+                    # Through the constructor, with a compiled source built from that same metadata (so the
+                    # existing metadata-equality check passes): refused before any state is built.
+                    _, checked, construct = self.request_source_case(metadata)
+                    with checked, self.no_construction():
+                        with self.assertRaisesRegex(self.mg.EngineMechanicsMismatch, prefix + detail):
+                            construct(pool)
+        # A mapping is required at all.
+        with self.assertRaisesRegex(self.mg.EngineMechanicsMismatch, prefix + 'constructor metadata names no schema'):
+            source._require_ported_constructor_pool(self.pool, None)
+
+    def test_retained_driver_construct_refuses_missing_or_unknown_schema(self):
+        from gpu_engine import engine_retained_encoder_driver as driver
+        r = dict(frame_witness_compiled=None, request_compiled=object(), execution_compiled=None,
+                 kernel_risk_compiled=None)
+        for label, (metadata, detail) in self.undeclared_schemas().items():
+            with self.subTest(label):
+                _, checked, _ = self.request_source_case(metadata)
+                with mock.patch.object(driver, '_checked', return_value=r), checked, self.no_construction():
+                    with self.assertRaisesRegex(self.mg.EngineMechanicsMismatch,
+                                                r'^engine_request_source\.construct_from_pool: '
+                                                r'UNDECLARED_CONSTRUCTOR_POOL_SCHEMA: ' + detail):
+                        driver.construct(_constructor_pool(metadata, GOOD), np.asarray([[0, 0]], np.int64),
+                                         prepared=object(), stream_ids=np.asarray([1], np.int32), seed=3)
 
     def test_each_path_checks_the_pool_before_construction(self):
         def calls(function):

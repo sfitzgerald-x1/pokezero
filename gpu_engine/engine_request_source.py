@@ -557,6 +557,11 @@ def _gender(state, pool, indices, initialization):
 
 # Gen 3 B00 amendment: the metadata schema team_pool.pack writes on every generated (operational) team pool.
 OPERATIONAL_POOL_SCHEMA = 'pokezero.gpu-team-pool.v1'
+# Gen 3 B00 amendment 2: the one schema name that selects the diagnostic-only AUTHORED_COMPONENT_POOL path. It is the
+# schema the hand-authored request-source component fixture already writes; a caller selects the path only by naming it.
+AUTHORED_COMPONENT_POOL_SCHEMA = 'authored-request-component'
+# Named refusal for constructor metadata whose schema is missing or names neither path above.
+UNDECLARED_CONSTRUCTOR_POOL_SCHEMA = 'UNDECLARED_CONSTRUCTOR_POOL_SCHEMA'
 
 
 def _require_ported_constructor_pool(pool, metadata):
@@ -566,15 +571,29 @@ def _require_ported_constructor_pool(pool, metadata):
     It runs after the metadata check, so ``metadata`` is the metadata the compiled request source (and the retained
     driver prepared from it) was built from: a replacement pool cannot choose which branch it gets.
 
-    Diagnostic exception AUTHORED_COMPONENT_POOL (named): a compiled request source built from metadata that is not a
-    generated team pool's (no ``schema`` equal to ``OPERATIONAL_POOL_SCHEMA``, e.g. the hand-authored component
-    vocabularies of the owning/runtime witness tests) keeps exactly its behaviour before this amendment. Such metadata
-    names no generated pool, so no operational collector built on a generated pool can reach this branch.
-    Returns the ported list digest, or ``None`` for the exception."""
-    if not isinstance(metadata, dict) or metadata.get('schema') != OPERATIONAL_POOL_SCHEMA:
+    Exactly two schemas are admitted, each by name:
+    - ``OPERATIONAL_POOL_SCHEMA``: the ported-list check runs; returns the ported list digest.
+    - ``AUTHORED_COMPONENT_POOL_SCHEMA``: the diagnostic-only exception AUTHORED_COMPONENT_POOL, explicitly selected by
+      the caller's metadata (the hand-authored component vocabularies of the owning/runtime witness tests). It keeps
+      exactly its behaviour before the amendment and returns ``None``. No generated pool carries this schema.
+    Any other metadata (not a mapping, no ``schema``, or any other ``schema`` value) is refused with the named
+    ``UNDECLARED_CONSTRUCTOR_POOL_SCHEMA`` (``mechanics_guard.EngineMechanicsMismatch``); it never falls back to the
+    diagnostic path."""
+    if isinstance(metadata, dict) and type(metadata.get('schema')) is str and (
+            metadata['schema'] == AUTHORED_COMPONENT_POOL_SCHEMA):
         return None
-    from .mechanics_guard import require_ported_pool
-    return require_ported_pool(pool, metadata, context='engine_request_source.construct_from_pool')
+    from .mechanics_guard import EngineMechanicsMismatch, require_ported_pool
+    context = 'engine_request_source.construct_from_pool'
+    if not isinstance(metadata, dict) or 'schema' not in metadata:
+        raise EngineMechanicsMismatch(f'{context}: {UNDECLARED_CONSTRUCTOR_POOL_SCHEMA}: constructor metadata names no '
+                                      f'schema; {OPERATIONAL_POOL_SCHEMA!r} or the diagnostic '
+                                      f'{AUTHORED_COMPONENT_POOL_SCHEMA!r} must be named')
+    schema = metadata['schema']
+    if type(schema) is not str or schema != OPERATIONAL_POOL_SCHEMA:
+        raise EngineMechanicsMismatch(f'{context}: {UNDECLARED_CONSTRUCTOR_POOL_SCHEMA}: constructor metadata schema '
+                                      f'{schema!r} is neither {OPERATIONAL_POOL_SCHEMA!r} nor the diagnostic '
+                                      f'{AUTHORED_COMPONENT_POOL_SCHEMA!r}')
+    return require_ported_pool(pool, metadata, context=context)
 
 
 def construct_from_pool(pool, team_indices, *, compiled, stream_ids, seed=0,
