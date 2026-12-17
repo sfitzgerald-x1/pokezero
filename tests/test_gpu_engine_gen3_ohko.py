@@ -201,6 +201,50 @@ class BehaviourTests(unittest.TestCase):
                                  sure_hit=self.arr([True, False], bool))
         self.assertEqual(np.asarray(out.hit).tolist(), [True, False])
 
+    def test_semi_invulnerable_lower_level_locked_on_hits(self):
+        """The reviewer's counterexample (gen3/scripts.ts:369): against a semi-invulnerable target the OHKO level gate
+        and the 30 + level accuracy are skipped entirely, and Lock-On's onSourceAccuracy returns true
+        (data/moves.ts:10424-10426), so a level-40 user locked onto a level-60 Fly/Dig target hits on the worst roll.
+        Without the lock the same lane is not hit (the Invulnerability event returned false at :322-327, since no OHKO
+        move is in a hit-through list, data/moves.ts:5926, :3617) and is neither a level failure nor a roll miss.
+        The non-semi-invulnerable control lane is a level failure as before."""
+        out = self.ohko.accuracy(
+            self.t, self.mv('fissure', 'fissure', 'fissure', 'horndrill', 'sheercold', 'tackle'),
+            self.arr([40, 40, 40, 50, 70, 40]), self.arr([60, 60, 60, 50, 50, 60]), self.arr([99, 99, 99, 99, 0, 99]),
+            ordinary_hit=self.arr([False, False, False, False, True, True], bool),
+            sure_hit=self.arr([True, False, True, True, False, False], bool),
+            semi_invulnerable=self.arr([True, True, False, True, True, True], bool))
+        self.assertEqual(np.asarray(out.hit).tolist(), [True, False, False, True, False, True])
+        self.assertEqual(np.asarray(out.level_fail).tolist(), [False, False, True, False, False, False])
+        self.assertEqual(np.asarray(out.miss).tolist(), [False] * 6)
+        self.assertEqual(np.asarray(out.roll_used).tolist(), [False] * 6)
+
+    def test_default_semi_invulnerable_reproduces_the_two_output_interface(self):
+        """W02 calls accuracy(...) without `semi_invulnerable`: omitted and explicit False give the same `hit` and
+        `level_fail` literals as the boundary and level tests above (30 + level difference, roll < accuracy)."""
+        args = (self.t, self.mv('horndrill', 'horndrill', 'fissure', 'guillotine', 'tackle'),
+                self.arr([50, 50, 49, 50, 1]), self.arr([50, 50, 50, 50, 100]), self.arr([29, 30, 0, 99, 99]))
+        kw = dict(ordinary_hit=self.arr([True, True, True, False, True], bool),
+                  sure_hit=self.arr([False, False, True, True, False], bool))
+        omitted = self.ohko.accuracy(*args, **kw)
+        explicit = self.ohko.accuracy(*args, **kw, semi_invulnerable=self.arr([False] * 5, bool))
+        for out in (omitted, explicit):
+            self.assertEqual(np.asarray(out.hit).tolist(), [True, False, False, True, True])
+            self.assertEqual(np.asarray(out.level_fail).tolist(), [False, False, True, False, False])
+        self.assertEqual(self.ohko.OhkoAccuracy._fields[:2], ('hit', 'level_fail'))
+
+    def test_level_failure_and_accuracy_miss_are_separate_outputs(self):
+        """-immune|[ohko] returns before the Accuracy event and the roll (scripts.ts:371-375); -miss follows a drawn
+        roll that is not below the accuracy (:386, :402-408); a sure hit draws nothing (:386 `accuracy !== true`)."""
+        out = self.ohko.accuracy(self.t, self.mv('horndrill', 'horndrill', 'horndrill', 'horndrill', 'tackle'),
+                                 self.arr([49, 50, 50, 50, 50]), self.arr([50, 50, 50, 50, 50]),
+                                 self.arr([0, 30, 29, 99, 99]), ordinary_hit=self.arr([True, True, True, True, False], bool),
+                                 sure_hit=self.arr([False, False, False, True, False], bool))
+        self.assertEqual(np.asarray(out.hit).tolist(), [False, False, True, True, False])
+        self.assertEqual(np.asarray(out.level_fail).tolist(), [True, False, False, False, False])
+        self.assertEqual(np.asarray(out.miss).tolist(), [False, True, False, False, False])
+        self.assertEqual(np.asarray(out.roll_used).tolist(), [False, True, True, False, False])
+
     def test_stages_and_accuracy_modifiers_do_not_apply(self):
         """The step's ordinary result (accuracy/evasion stages, Hustle, Compound Eyes, Sand Veil) is ignored on
         OHKO rows: accuracy is reset to 30 after the stages and ModifyAccuracy is skipped (scripts.ts:368-380)."""

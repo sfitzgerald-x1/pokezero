@@ -36,13 +36,20 @@ an `inherit: true` entry's `condition` field by field over the parent's):
   runs: sim/battle.ts:929-938), runImmunity (:333; NegateImmunity at sim/pokemon.ts:2272-2275), evasion through
   ModifyBoost (:358-366), the Accuracy event (:384; skipped for an OHKO's failed level check at :371-376), then the
   roll only when accuracy is not `true` (:386).
+
+WIRE CONTRACTS (the reviewer's verdict on M09a, collected in docs/gen3/WIRE-RULINGS.md; this module does not enforce
+them):
+- The sure-hit value needs the M02 semi-invulnerable exception and must propagate to Triple Kick's later hits and to
+  delayed impacts. It must be computed against the correct source/target pair (sure_hit_pair), not a global side flag.
+- Apply damage_factor through the shared final-stage multiplier (final_factor -> one final_num/final_den pair at
+  mechanics.py:87-90, shared with M04's two_turn.damage_modifier), not as a second randomization over final damage.
+- Copy only Lock-On and its two leaves on Baton Pass (BATON_BITS, baton_copy); preserve the original target identity;
+  clear on holder departure (depart_clear), faint (faint_clear) and expiry (residual_tick).
 """
 from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
-
-from . import mechanics as m
 
 
 # Volatile bits (docs/gen3/g07_volatile_bits.md section 1.1; bits 0-8 are state.py's, bit 31 is reserved).
@@ -194,15 +201,49 @@ def set_minimize(table, move, volatile, boosts, *, eligible):
 # ---- reads in the hit path ---------------------------------------------------------------------------------------
 
 def sure_hit(volatile, target, foe_index, *, targeted=True):
-    """[B] bool: the attacker's lockon covers this target (data/moves.ts:10421-10426).
+    """[B] bool: the attacker's lockon covers this target (data/moves.ts:10421-10426), from lane values.
 
     `volatile`, `target` [B]: the attacker's mask and lock_on_target; `foe_index` [B]: the defender's party index.
     `targeted` [B] bool: the move is aimed at that foe (a self-targeting move never meets the condition's
     `target === effectState.source`). The same value is the Accuracy override (the step ORs it into `always_hit`, and
     passes it as ohko.accuracy(sure_hit=...)) and the Invulnerability bypass (two_turn.invulnerable_miss(sure_hit=...)).
+    The caller must read `volatile` and `target` from the SOURCE of this hit, not from a side-wide flag; use
+    sure_hit_pair when the source is named by party identity (delayed impacts) rather than as the acting active.
     """
     return (has(volatile, LOCK_ON) & (jnp.asarray(target, jnp.int32) == jnp.asarray(foe_index, jnp.int32))
             & jnp.asarray(targeted, bool))
+
+
+def sure_hit_pair(volatile, lock_on_target, source_side, source_index, target_index, *, targeted=True):
+    """[B] bool: Lock-On / Mind Reader covers this (source, target) pair, read from the whole-state leaves.
+
+    Both lockon handlers test the same pair: `source === this.effectState.target` (the holder is the hit's source)
+    and `target === this.effectState.source` (the locked Pokemon is the hit's target) (data/moves.ts:10422, :10425).
+    So the value is a function of one source/target pair, never of a side or a global flag:
+    - `volatile` [B,2,6] uint32 and `lock_on_target` [B,2,6] int32: the BattleState leaves;
+    - `source_side` int or [B] and `source_index` [B] int32: the source's side and PARTY index (the acting active for
+      an ordinary move and every Triple Kick hit; the stored `future_source` party identity for a Future Sight / Doom
+      Desire impact, whose source is effectState.source, data/conditions.ts:400-419);
+    - `target_index` [B] int32: the party index of the Pokemon this hit lands on (for a delayed impact, the
+      Pokemon now in the target slot, not the one that was there at launch);
+    - `targeted` [B] bool: the hit is aimed at that foe (False for self / field / side targets).
+    A source that is not active has no lock: departure zeroes its mask and depart_clear resets its leaves, a faint runs
+    faint_clear (clearVolatile, sim/pokemon.ts:1549-1558), so an off-field delayed-impact source reads False. A Baton
+    Pass recipient holds the copied lock as its own (copyVolatileFrom sets `target: this`, sim/pokemon.ts:1274), so it
+    is that recipient's pair that is covered, with the original locked target identity.
+
+    The one value serves every consumer: the Invulnerability bypass (two_turn.invulnerable_miss(sure_hit=...),
+    onSourceInvulnerability returns 0, data/moves.ts:10420-10423), the Accuracy override (onSourceAccuracy returns true,
+    :10424-10426) for the first hit, for each of Triple Kick's later hits (each runs the Accuracy event again,
+    data/mods/gen3/scripts.ts:436-462) and for a delayed impact, and ohko.accuracy(sure_hit=...) together with
+    ohko.accuracy(semi_invulnerable=two_turn.semi_invulnerable(...)) for the M02 exception (gen3/scripts.ts:369: a
+    lower-level locked-on OHKO user hits a semi-invulnerable target).
+    """
+    rows = jnp.arange(volatile.shape[0])
+    src = jnp.asarray(source_index, jnp.int32)
+    held = volatile[rows, source_side, src]
+    locked = lock_on_target[rows, source_side, src]
+    return sure_hit(held, locked, target_index, targeted=targeted)
 
 
 def evasion_stage(target_volatile, stage):
@@ -235,20 +276,28 @@ def effectiveness(table, type_num, type_den, move_type, defender_types, target_v
 
 def damage_factor(table, move, target_volatile):
     """(num, den) [B] for the final ModifyDamage event: 2/1 when the move has flags.minimize and the defender holds
-    minimize (data/moves.ts:11940-11944), else 1/1. It belongs where mechanics.gen3_damage runs its final
-    `modify(base)` (mechanics.py:87), after type effectiveness and before the roll (data/mods/gen3/scripts.ts:127-130).
+    minimize (data/moves.ts:11940-11944), else 1/1. It is a FACTOR, never a damage value: it belongs inside the one
+    shared final-stage multiplier that mechanics.gen3_damage applies at its final `modify(base)` (mechanics.py:87),
+    after type effectiveness and before the roll (data/mods/gen3/scripts.ts:127-130). Combine it with the other
+    final-stage factors through final_factor.
     """
     doubled = table.minimize_flag[move] & has(target_volatile, MINIMIZE)
     return (jnp.where(doubled, MINIMIZE_DAMAGE[0], 1).astype(jnp.int32),
             jnp.where(doubled, MINIMIZE_DAMAGE[1], 1).astype(jnp.int32))
 
 
-def final_damage(base, roll, num, den):
-    """The tail of Gen 3 modifyDamage from the final event on (data/mods/gen3/scripts.ts:127-136): the Q12 final
-    modifier (mechanics.modify, the event's chain), the roll 85..100, then at least 1. `base` [B] is the value
-    before the final event. Equal to mechanics.gen3_damage's last two statements when num/den is 1/1."""
-    out = m.modify(base, num, den)
-    return jnp.maximum(1, (out.astype(jnp.uint32) * jnp.asarray(roll, jnp.uint32) // 100).astype(jnp.int32))
+def final_factor(table, move, target_volatile, num=1, den=1):
+    """([B] num, [B] den): the shared final-stage (ModifyDamage) pair with Minimize's factor chained in.
+
+    `num`, `den` [B] (default 1/1): the pair already accumulated by the other final-stage handlers (two_turn.
+    damage_modifier's Fly/Dig/Dive doubling). The result is the single `final_num/final_den` the damage formula applies
+    once, at mechanics.py:87, before its roll. Nothing here applies a factor to damage or draws a roll: the Minimize
+    doubling is never a second pass over a finished damage value (that would floor and randomize twice). Every Gen 3
+    final-stage factor these modules supply is 2/1 or 1/1, so the product is exact in the Q12 chain.
+    """
+    f_num, f_den = damage_factor(table, move, target_volatile)
+    return (jnp.asarray(num, jnp.int32) * f_num).astype(jnp.int32), (jnp.asarray(den, jnp.int32) * f_den).astype(
+        jnp.int32)
 
 
 # ---- whole-state bookkeeping ([B,2,6] leaves) --------------------------------------------------------------------

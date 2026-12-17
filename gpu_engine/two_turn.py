@@ -29,6 +29,23 @@ Simulator (Showdown 24c80eef, Gen 3 view = data/mods/gen3 over the inherited mod
   effectiveness and before the random roll); Bounce uses onSourceBasePower (the BasePower event, before the formula).
 - Dig and Dive's onImmunity makes the holder immune to sandstorm and hail damage (data/moves.ts:3613-3615,
   :3782-3784; checked by sim/battle.ts:2150 through sim/pokemon.ts:2311).
+
+Target classification (reviewer M04 item 1): foe_targeted requires a complete simulator-derived `move.target` column
+for every real move and rejects absent entries at table build; effective_targeted applies the use-time retarget of
+non-Ghost Curse to that declared column.
+
+WIRE CONTRACTS (the reviewer's verdict on M04, collected in docs/gen3/WIRE-RULINGS.md; this module does not enforce
+them):
+- Resolve target classification before wiring: supply the complete simulator-derived target column (foe_targeted
+  raises on an absent entry for a real move) and handle effective retargeting such as non-Ghost Curse
+  (effective_targeted).
+- Reuse charge_move/charge_counter, not new bits. Preserve the distinction between move-specific release and the
+  two-turn lock; clear on MoveAborted, departure, faint and expiry (data/conditions.ts:287-323). Verify the
+  request/PP lock for a called move the actor does not know. Bounce paralysis and Sky Attack flinch must be
+  release-only 30% effects; preserve Razor Wind/Sky Attack high crit (critical.py:14-15).
+- invulnerable_miss(sure_hit=...) takes markers.sure_hit_pair for the attacker/target pair; semi_invulnerable feeds
+  ohko.accuracy(semi_invulnerable=...); damage_modifier joins the one shared final_num/final_den pair with M09a's
+  markers.final_factor.
 """
 from typing import NamedTuple
 
@@ -83,6 +100,12 @@ WEATHER_IMMUNE = ("dig", "dive")
 FOE_TARGETS = frozenset({"normal", "any", "adjacentFoe", "allAdjacentFoes", "allAdjacent", "randomNormal", "scripted"})
 NON_FOE_TARGETS = frozenset({"self", "allies", "all", "foeSide", "allySide", "allyTeam", "adjacentAlly",
                              "adjacentAllyOrSelf"})
+# Use-time retargeting in the Gen 3 view. Curse is declared target "normal" (data/moves.ts:3307, kept by
+# data/mods/gen7/moves.ts:117-120); the Gen 4 onModifyMove inherited by Gen 3 (data/mods/gen4/moves.ts:271-281; no
+# gen3 entry) sets move.target = 'self' when the user is not Ghost-type (:276). No other ModifyMove handler in the
+# Gen 3 chain (data/moves.ts, data/mods/gen4-gen8/moves.ts) assigns move.target for a Gen 3 move; Expanding Force and
+# Tera Starstorm (data/moves.ts:4966, :19266) are later-generation moves.
+RETARGET_SELF_UNLESS_GHOST = ("curse",)
 
 
 class TwoTurnTable(NamedTuple):
@@ -132,16 +155,36 @@ def from_metadata(metadata):
         weather_immune=jnp.asarray([name in WEATHER_IMMUNE for name in moves], bool))
 
 
-def foe_targeted(targets):
-    """[M] bool from Showdown `move.target` strings aligned with the vocabulary (None or '' for '_none').
+def foe_targeted(targets, names=None):
+    """[M] bool from Showdown `move.target` strings aligned with the vocabulary.
 
-    The step's metadata rows carry no target (generate_teams.cjs:78-81); the wire batch supplies the strings (a
-    `target` metadata field, or gpu_engine/move_proof.load_facts' `target`). An unknown target string raises, so a
-    new target kind cannot silently bypass the invulnerability gate.
+    REQUIRED INPUT: a complete, simulator-derived target column: one Showdown `move.target` string for every real move
+    of the vocabulary, in the Gen 3 view (Dex.forGen(3).moves.get(id).target, e.g. gpu_engine/move_proof.load_facts'
+    `target`, or a `target` field the metadata generator emits). The step's metadata rows carry no target today
+    (gpu_engine/generate_teams.cjs:75-81), so the wire batch must supply it. Only the '_none' placeholder may have no
+    target (None or ''): `names` (the vocabulary move names, same length) identifies it; without `names`, only index 0
+    (generate_teams.cjs:64 puts '_none' first) may be absent. An absent entry for any real move raises ValueError at
+    table build: treating it as non-foe would silently disable every invulnerability check for that move. An unknown
+    target string raises too, so a new target kind cannot silently bypass the gate.
+
+    This column is the move's DECLARED target. A move whose effective target changes at use time must be corrected per
+    lane with effective_targeted (non-Ghost Curse, see RETARGET_SELF_UNLESS_GHOST).
     """
+    targets = list(targets)
+    if names is not None:
+        names = list(names)
+        if len(names) != len(targets):
+            raise ValueError(f"target column has {len(targets)} entries for {len(names)} vocabulary moves")
     out = []
-    for target in targets:
+    for i, target in enumerate(targets):
+        placeholder = names[i] == "_none" if names is not None else i == 0
         if not target:
+            if not placeholder:
+                name = names[i] if names is not None else f"index {i}"
+                raise ValueError(
+                    f"missing Showdown move target for real move {name!r}: supply the complete simulator-derived "
+                    "target column (Dex.forGen(3) move.target); an absent target would disable the invulnerability "
+                    "check")
             out.append(False)
         elif target in FOE_TARGETS:
             out.append(True)
@@ -150,6 +193,26 @@ def foe_targeted(targets):
         else:
             raise ValueError(f"unknown Showdown move target: {target!r}")
     return jnp.asarray(out, bool)
+
+
+def retarget_self_unless_ghost(names):
+    """[M] bool over the vocabulary names: the moves whose use-time target becomes the user unless the user is
+    Ghost-type (RETARGET_SELF_UNLESS_GHOST: Curse)."""
+    return jnp.asarray([name in RETARGET_SELF_UNLESS_GHOST for name in names], bool)
+
+
+def effective_targeted(column, retarget, move, user_is_ghost):
+    """[B] bool: foe_targeted's declared column corrected for use-time retargeting.
+
+    `column` [M] = foe_targeted(...), `retarget` [M] = retarget_self_unless_ghost(...), `move` [B], `user_is_ghost`
+    [B] bool from the user's CURRENT types (source.hasType('Ghost') at use time). Non-Ghost Curse is declared `normal`
+    but ModifyMove sets its target to 'self' (data/mods/gen4/moves.ts:271-276), useMoveInner re-picks the user as the
+    target (data/mods/gen3/scripts.ts:163-169; sim/battle.ts:2535), and the user never holds a semi-invulnerable
+    volatile while choosing another move, so it never meets a charging foe's Invulnerability event. Ghost Curse keeps
+    the foe target and is checked like any foe move. Pass the result as invulnerable_miss(targeted=...).
+    """
+    m = jnp.asarray(move, jnp.int32)
+    return column[m] & ~(retarget[m] & ~jnp.asarray(user_is_ghost, bool))
 
 
 def try_move(table, charge_move, charge_counter, move, *, eligible):
@@ -194,8 +257,9 @@ def semi_invulnerable(table, charge_move):
 def invulnerable_miss(table, target_charge_move, move, *, targeted, sure_hit=False):
     """[B] bool: the Invulnerability event returns false, so the move misses (-miss, no accuracy roll).
 
-    `targeted` is foe_targeted(...)[move]; `sure_hit` is the attacker's Lock-On / Mind Reader on this target (batch
-    M09a; default False). The caller removes the result from `hit` before the accuracy result is used and before
+    `targeted` is effective_targeted(foe_targeted(...), retarget_self_unless_ghost(...), move, user_is_ghost) (the
+    declared column foe_targeted(...)[move] alone is wrong for non-Ghost Curse); `sure_hit` is the attacker's Lock-On /
+    Mind Reader on this target (batch M09a, markers.sure_hit_pair; default False). The caller removes the result from `hit` before the accuracy result is used and before
     Protect, immunity and every on-hit effect.
     """
     volatile = table.volatile[jnp.asarray(target_charge_move, jnp.int32)]

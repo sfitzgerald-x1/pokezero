@@ -23,9 +23,31 @@ Simulator (Showdown 24c80eef, Gen 3 view = data/mods/gen3 over the inherited mod
   Substitute the gen4 condition (data/mods/gen4/moves.ts:1309-1340) calls the same getDamage and caps at the
   Substitute's HP; Endure's cap at HP-1 applies as for any move. The step's existing capacity logic does both.
 
-Not represented here (the engine has no state for them yet): the semi-invulnerable branch of :369 (Fly, Dig, Dive,
-Bounce; batch M04) and Lock-On / Mind Reader's sure hit (batch M09a). `accuracy(..., sure_hit=...)` takes the
-latter as an input so M09a can wire it; it defaults to False.
+- Semi-invulnerable target (:369): when target.isSemiInvulnerable() (Fly, Bounce, Dive, Dig volatiles,
+  sim/pokemon.ts:2185-2188) the whole OHKO block is skipped: no accuracy reset to 30, no level comparison, no
+  `-immune|[ohko]`. Such a lane reaches the accuracy step only when the Invulnerability event (:322-327) did not return
+  false. No OHKO move is in any semi-invulnerable hit-through list (data/moves.ts:5926 Fly, :1732 Bounce, :3617 Dig,
+  :3786 Dive), so in Gen 3 the only way through is the attacker's Lock-On / Mind Reader on that target
+  (onSourceInvulnerability returns 0, data/moves.ts:10420-10423), whose onSourceAccuracy then returns true for the
+  same source/target pair (:10424-10426): the Accuracy-event result is `true` and no roll is drawn (:386). So a
+  lower-level locked-on user hits a charging target, and an unlocked OHKO misses it at the Invulnerability event
+  (two_turn.invulnerable_miss owns that -miss; this module reports it as neither a level failure nor a roll miss).
+
+Inputs supplied by the caller: `sure_hit` (markers.sure_hit_pair: the attacker's lockon covers this target) and
+`semi_invulnerable` (two_turn.semi_invulnerable of the target's charge_move). Both default to False, and with both
+False `accuracy(...)` returns exactly the outputs it returned before these inputs existed (the wire commit W02 calls
+it without them).
+
+WIRE CONTRACTS (stated here for the wire batch; the reviewer's verdict on M02, collected in docs/gen3/WIRE-RULINGS.md;
+this module does not enforce them):
+- Pass `semi_invulnerable=` (two_turn.semi_invulnerable) and `sure_hit=` (markers.sure_hit_pair, the same value given
+  to two_turn.invulnerable_miss) once the M04 and M09a batches are wired; suppress `level_fail` on semi-invulnerable
+  lanes and keep the Accuracy-event result there (this function does both when given the inputs).
+- Keep Sturdy after accuracy and Protect but before Substitute; do not make it a general survival effect.
+- The public path must own the distinction between a level immunity (`level_fail`, -immune|[ohko]) and an accuracy
+  miss (`miss`, -miss); `.hit` alone loses it.
+- Do not count an accuracy draw on a level failure or on a guaranteed hit: `roll_used` is the OHKO lanes that read
+  draws[s][6].
 """
 from typing import NamedTuple
 
@@ -47,8 +69,13 @@ class OhkoTable(NamedTuple):
 
 
 class OhkoAccuracy(NamedTuple):
+    # Field order is part of the public interface: `hit` and `level_fail` keep positions 0 and 1 (W02 reads `.hit`).
     hit: jax.Array         # [B] bool, the accuracy result (OHKO rows replaced, other rows = the ordinary result)
-    level_fail: jax.Array  # [B] bool, OHKO move against a higher-level target: -immune|[ohko], no roll
+    level_fail: jax.Array  # [B] bool, OHKO move against a higher-level, not semi-invulnerable target: -immune|[ohko],
+    #                        no Accuracy event, no roll
+    miss: jax.Array        # [B] bool, OHKO row whose accuracy roll was drawn and missed (-miss); False elsewhere
+    roll_used: jax.Array   # [B] bool, OHKO row that draws the accuracy roll (level passed, not sure-hit, not
+    #                        semi-invulnerable); False on non-OHKO rows (the caller's ordinary accounting applies)
 
 
 def from_metadata(metadata):
@@ -69,22 +96,34 @@ def accuracy_count(user_level, target_level):
     return BASE_ACCURACY + user - target
 
 
-def accuracy(table, move, user_level, target_level, roll, *, ordinary_hit, sure_hit=False):
+def accuracy(table, move, user_level, target_level, roll, *, ordinary_hit, sure_hit=False, semi_invulnerable=False):
     """The accuracy step for every lane: OHKO rows by gen3/scripts.ts:368-388, other rows unchanged.
 
     `roll` is the existing accuracy draw (ChanceInputs.draws column 6, bound 100) and `ordinary_hit` the step's
     existing `m.accuracy_hit(...)` result. For an OHKO move the stages, Hustle, Compound Eyes and Sand Veil are not
     applied (they are inside `ordinary_hit`, which is ignored on those rows). A level failure is a miss whatever the
     roll or `sure_hit`, because it returns before the Accuracy event and the roll.
+
+    `semi_invulnerable` [B] bool (default False): the target holds a Fly/Bounce/Dig/Dive volatile. On those OHKO lanes
+    the level gate and the 30 + level accuracy are skipped entirely (:369): `level_fail` is False and the hit is the
+    Accuracy-event result, which in Gen 3 is `sure_hit` (Lock-On's onSourceAccuracy returns true; without it the lane
+    already missed at the Invulnerability event, see the module docstring). No roll is drawn there. With
+    `semi_invulnerable` False on every lane the `hit` and `level_fail` outputs equal the earlier two-output version.
     """
     is_ohko = table.ohko[move]
     user = jnp.asarray(user_level, jnp.int32)
     target = jnp.asarray(target_level, jnp.int32)
+    sure = jnp.asarray(sure_hit, bool)
+    semi = jnp.asarray(semi_invulnerable, bool)
     level_ok = user >= target
     rolled = jnp.asarray(roll, jnp.int32) < accuracy_count(user, target)
-    ohko_hit = level_ok & (jnp.asarray(sure_hit, bool) | rolled)
+    ordinary_ohko = level_ok & (sure | rolled)
+    ohko_hit = jnp.where(semi, sure, ordinary_ohko)
     hit = jnp.where(is_ohko, ohko_hit, jnp.asarray(ordinary_hit, bool))
-    return OhkoAccuracy(hit, is_ohko & ~level_ok)
+    level_fail = is_ohko & ~semi & ~level_ok
+    roll_used = is_ohko & ~semi & level_ok & ~sure
+    miss = roll_used & ~rolled
+    return OhkoAccuracy(hit, level_fail, miss, roll_used)
 
 
 def sturdy_blocks(table, move, target_ability):

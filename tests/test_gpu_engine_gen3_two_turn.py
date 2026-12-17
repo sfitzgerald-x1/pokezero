@@ -237,7 +237,7 @@ class SimulatorDataTests(unittest.TestCase):
     def test_every_gen3_target_is_classified(self):
         """foe_targeted refuses an unknown target string; the Gen 3 list must contain none."""
         targets = [None] + [self.facts[m]['target'] for m in self.moves[1:]]
-        row = np.asarray(self.tt.foe_targeted(targets))
+        row = np.asarray(self.tt.foe_targeted(targets, names=self.moves))   # raises if any real move lacks a target
         self.assertEqual(row.shape, (len(self.moves),))
         for move in BATCH_MOVES + HITTERS:
             self.assertTrue(row[self.moves.index(move)], move)
@@ -313,16 +313,54 @@ class BehaviourTests(unittest.TestCase):
         got = self.tt.invulnerable_miss(self.t, target, move, targeted=self.arr([True] * len(cases), bool))
         self.assertEqual(np.asarray(got).tolist(), [c[2] for c in cases])
 
+    # Gen 3 declared targets (no gen3-gen8 mod entry changes them): Tackle data/moves.ts:18828, Splash :17711, Haze
+    # :8177, Spikes :17534, Roar :15172, Curse :3307 (data/mods/gen7/moves.ts:117-120 keeps "normal").
+    SMALL = ['_none', 'tackle', 'splash', 'haze', 'spikes', 'roar', 'curse']
+    SMALL_TARGETS = [None, 'normal', 'self', 'all', 'foeSide', 'normal', 'normal']
+
     def test_field_side_and_self_moves_bypass(self):
-        """gen3/scripts.ts:306-320: field and side targets skip the Invulnerability event."""
-        targets = [None] * len(MOVES)
-        sd = {'tackle': 'normal', 'splash': 'self', 'haze': 'all', 'spikes': 'foeSide', 'roar': 'normal'}
-        for name, target in sd.items():
-            targets[MOVES.index(name)] = target
-        column = self.tt.foe_targeted(targets)
-        moves = self.mv('tackle', 'splash', 'haze', 'spikes', 'roar')
-        got = self.tt.invulnerable_miss(self.t, self.mv(*['fly'] * 5), moves, targeted=column[moves])
+        """gen3/scripts.ts:306-320: field and side targets skip the Invulnerability event. The column is complete:
+        every real move of the (small) vocabulary has its simulator target."""
+        column = np.asarray(self.tt.foe_targeted(self.SMALL_TARGETS, names=self.SMALL))
+        self.assertEqual(column.tolist(), [False, True, False, False, False, True, True])
+        names = ('tackle', 'splash', 'haze', 'spikes', 'roar')
+        targeted = self.arr([bool(column[self.SMALL.index(n)]) for n in names], bool)
+        got = self.tt.invulnerable_miss(self.t, self.mv(*['fly'] * 5), self.mv(*names), targeted=targeted)
         self.assertEqual(np.asarray(got).tolist(), [True, False, False, False, True])
+
+    def test_absent_target_for_a_real_move_is_rejected(self):
+        """Reviewer M04 item 1: an absent target would read as non-foe and silently disable the invulnerability check,
+        so a missing entry for any real move raises at table build; only the '_none' placeholder may be absent."""
+        tt = self.tt
+        with self.assertRaises(ValueError):            # Tackle (a real move) with no target, names given
+            tt.foe_targeted([None, None, 'self'], names=['_none', 'tackle', 'splash'])
+        with self.assertRaises(ValueError):            # empty string is absent too
+            tt.foe_targeted([None, '', 'self'], names=['_none', 'tackle', 'splash'])
+        with self.assertRaises(ValueError):            # without names only index 0 may be absent
+            tt.foe_targeted([None, 'normal', None])
+        with self.assertRaises(ValueError):            # the column must cover the whole vocabulary
+            tt.foe_targeted([None, 'normal'], names=['_none', 'tackle', 'splash'])
+        ok = tt.foe_targeted([None, 'normal', 'self'], names=['_none', 'tackle', 'splash'])
+        self.assertEqual(np.asarray(ok).tolist(), [False, True, False])
+
+    def test_non_ghost_curse_is_retargeted_to_the_user(self):
+        """Curse is declared "normal", but the Gen 4 onModifyMove inherited by Gen 3 sets target 'self' for a
+        non-Ghost user (data/mods/gen4/moves.ts:271-276) and useMoveInner re-picks the user (data/mods/gen3/
+        scripts.ts:163-169, sim/battle.ts:2535-2536): it never meets a Flying foe's Invulnerability event. Ghost Curse
+        keeps the foe target and misses the Flying foe; Tackle is unaffected by the user's type."""
+        tt = self.tt
+        self.assertEqual(tt.RETARGET_SELF_UNLESS_GHOST, ('curse',))
+        column = tt.foe_targeted(self.SMALL_TARGETS, names=self.SMALL)
+        retarget = tt.retarget_self_unless_ghost(self.SMALL)
+        self.assertEqual(np.asarray(retarget).tolist(), [False] * 6 + [True])
+        small_moves = self.arr([self.SMALL.index(n) for n in ('curse', 'curse', 'tackle', 'tackle')])
+        ghost = self.arr([False, True, False, True], bool)
+        targeted = tt.effective_targeted(column, retarget, small_moves, ghost)
+        self.assertEqual(np.asarray(targeted).tolist(), [False, True, True, True])
+        # Curse is not a row of the main test vocabulary; its hit-through cell against Fly is False like Tackle's,
+        # so Tackle stands in for the move index in the Invulnerability table.
+        got = tt.invulnerable_miss(self.t, self.mv(*['fly'] * 4), self.mv(*['tackle'] * 4), targeted=targeted)
+        self.assertEqual(np.asarray(got).tolist(), [False, True, True, True])
 
     def test_foe_targeted_classifies_and_refuses_unknown(self):
         got = self.tt.foe_targeted([None, 'normal', 'any', 'allAdjacentFoes', 'allAdjacent', 'randomNormal',

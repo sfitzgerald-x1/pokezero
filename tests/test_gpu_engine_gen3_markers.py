@@ -441,19 +441,101 @@ class BehaviourTests(unittest.TestCase):
         hit = m.accuracy_hit(self.arr([100]), self.arr([0]), eva, self.arr([99]), always_hit=sure)
         self.assertEqual((self.ls(eva), self.ls(sure), self.ls(hit)), ([1], [False], [False]))  # 75 of 100 rolls
 
-    def test_doubling_is_before_the_roll(self):
+    def test_doubling_is_a_final_stage_factor_before_the_roll(self):
         """Final ModifyDamage (data/mods/gen3/scripts.ts:127) then the roll (:130). Level 50, 80 BP, 100 vs 100,
-        neutral, no STAB: 35 + 2 = 37 before the final event (mechanics.gen3_damage). At roll 86, 1/1 gives
-        floor(37*86/100) = 31 and 2/1 gives floor(74*86/100) = 63, not 2 * 31 = 62."""
+        neutral, no STAB: 35 + 2 = 37 before the final event. At roll 86, 1/1 gives floor(37*86/100) = 31; the 2/1
+        factor inside the final event gives floor(74*86/100) = 63, whereas doubling the finished damage would give
+        2 * 31 = 62. The module therefore returns only the factor (2, 1) and no damage helper."""
         mk, m, j = self.mk, self.m, self.j
         plain = m.gen3_damage(level=j.asarray([50]), power=j.asarray([80]), attack=j.asarray([100]),
                               defense=j.asarray([100]), roll=j.asarray([86]))
         self.assertEqual(self.ls(plain), [31])
         num, den = mk.damage_factor(self.t, self.mv('stomp', 'stomp'), self.vol([0, mk.MINIMIZE]))
-        got = mk.final_damage(self.arr([37, 37]), self.arr([86, 86]), num, den)
-        self.assertEqual(self.ls(got), [31, 63])
-        top = mk.final_damage(self.arr([37]), self.arr([100]), self.arr([2]), self.arr([1]))
-        self.assertEqual(self.ls(top), [74])
+        self.assertEqual((self.ls(num), self.ls(den)), ([1, 2], [1, 1]))
+        self.assertEqual(self.ls(m.modify(self.arr([37]), 2, 1)), [74])      # the shared final event, Q12 2/1
+        self.assertEqual(74 * 86 // 100, 63)
+
+    def test_no_second_pass_damage_helper(self):
+        """Reviewer M09a item 2: the factor joins the one shared final-stage multiplier; the module must not offer a
+        helper that applies it (with its own roll) to a damage value."""
+        self.assertFalse(hasattr(self.mk, 'final_damage'))
+
+    def test_final_factor_chains_into_the_shared_pair(self):
+        """final_factor multiplies Minimize's 2/1 into an incoming final-stage pair: 1/1 in gives 2/1 for Stomp into a
+        minimized target (data/moves.ts:11940-11944); a non-flagged move or an unminimized target passes the incoming
+        pair through unchanged (Earthquake into Dig arrives as 2/1, data/moves.ts:3622-3626); Body Slam has no Gen 3
+        flag (data/mods/gen5/moves.ts:80-83). The last lane is a generic composition check: 2/1 in, Stomp minimized,
+        4/1 out."""
+        mk = self.mk
+        names = ('stomp', 'stomp', 'tackle', 'bodyslam', 'stomp')
+        vol = self.vol([mk.MINIMIZE, 0, mk.MINIMIZE, mk.MINIMIZE, mk.MINIMIZE])
+        num, den = mk.final_factor(self.t, self.mv(*names), vol, self.arr([1, 1, 2, 1, 2]), self.arr([1, 1, 1, 1, 1]))
+        self.assertEqual(self.ls(num), [2, 1, 2, 1, 4])
+        self.assertEqual(self.ls(den), [1, 1, 1, 1, 1])
+        dnum, dden = mk.final_factor(self.t, self.mv('needlearm'), self.vol([mk.MINIMIZE]))
+        self.assertEqual((self.ls(dnum), self.ls(dden)), ([2], [1]))      # default incoming pair 1/1
+
+    # ---- per-pair sure hit ---------------------------------------------------------------------------------------
+
+    def leaves(self, entries):
+        """[B,2,6] volatile / lock_on_target with (lane, side, index, mask, target) entries set."""
+        j = self.j
+        b = 1 + max(e[0] for e in entries)
+        volatile = j.zeros((b, 2, 6), j.uint32)
+        target = j.full((b, 2, 6), -1, j.int32)
+        for lane, side, index, mask, locked in entries:
+            volatile = volatile.at[lane, side, index].set(mask)
+            target = target.at[lane, side, index].set(locked)
+        return volatile, target
+
+    def test_sure_hit_pair_reads_the_source_and_target(self):
+        """`source === effectState.target && target === effectState.source` (data/moves.ts:10422, :10425):
+        lane 0 the holder (side 0, party 2) hits its locked foe (party 4): covered; lane 1 the same holder hits the
+        Pokemon now in the slot (party 3, a replacement): not covered; lane 2 the source is party 1 while party 2 of
+        the SAME side holds the lock (a side-wide flag would wrongly say covered): not covered; lane 3 side 1 holder;
+        lane 4 an untargeted move."""
+        mk = self.mk
+        L = mk.LOCK_ON
+        volatile, target = self.leaves([(0, 0, 2, L, 4), (1, 0, 2, L, 4), (2, 0, 2, L, 4), (3, 1, 5, L | 4, 0),
+                                        (4, 0, 2, L, 4)])
+        got = mk.sure_hit_pair(volatile, target, self.arr([0, 0, 0, 1, 0]), self.arr([2, 2, 1, 5, 2]),
+                               self.arr([4, 3, 4, 0, 4]), targeted=self.arr([True, True, True, True, False], bool))
+        self.assertEqual(self.ls(got), [True, False, False, True, False])
+
+    def test_sure_hit_pair_delayed_impact_and_baton_pass(self):
+        """A delayed impact names its source by party identity. Lane 0: the source is still active with its lock on
+        the current target: covered. Lane 1: the source left the field (departure zeroed its mask, depart_clear reset
+        its leaves): not covered. Lane 2: after Baton Pass the recipient (party 4) holds the copied lock on the same
+        foe (sim/pokemon.ts:1274 sets `target: this`): the recipient's pair is covered and the passer's (party 1)
+        is not."""
+        mk = self.mk
+        L = mk.LOCK_ON
+        volatile, target = self.leaves([(0, 0, 3, L, 2), (1, 0, 3, L, 2), (2, 0, 1, L, 5), (3, 0, 1, L, 5)])
+        counter = self.j.zeros((4, 2, 6), self.j.int32).at[:, 0, 3].set(1).at[:, 0, 1].set(1)
+        # lane 1: departure of party 3
+        volatile = volatile.at[1, 0, 3].set(0)
+        counter, target = mk.depart_clear(counter, target, 0, self.arr([3, 3, 3, 3]),
+                                          eligible=self.arr([False, True, False, False], bool))
+        # lanes 2 and 3: Baton Pass party 1 -> party 4
+        counter, target = mk.baton_copy(counter, target, 0, self.arr([1, 1, 1, 1]), self.arr([4, 4, 4, 4]),
+                                        eligible=self.arr([False, False, True, True], bool))
+        volatile = volatile.at[2:, 0, 4].set(L).at[2:, 0, 1].set(0)
+        got = mk.sure_hit_pair(volatile, target, 0, self.arr([3, 3, 4, 1]), self.arr([2, 2, 5, 5]))
+        self.assertEqual(self.ls(got), [True, False, True, False])
+
+    def test_sure_hit_pair_feeds_the_ohko_semi_invulnerable_exception(self):
+        """Reviewer M02/M09a: a level-40 locked-on Fissure user against a level-60 Dig target hits
+        (gen3/scripts.ts:369 skips the level rule; Lock-On's Accuracy is true); without the lock it does not."""
+        from gpu_engine import ohko
+        mk = self.mk
+        volatile, target = self.leaves([(0, 0, 0, mk.LOCK_ON, 1), (1, 0, 0, 0, -1)])
+        sure = mk.sure_hit_pair(volatile, target, 0, self.arr([0, 0]), self.arr([1, 1]))
+        table = ohko.OhkoTable(self.j.asarray([m == 'fissure' for m in MOVES]), self.j.asarray([False]))
+        out = ohko.accuracy(table, self.mv('fissure', 'fissure'), self.arr([40, 40]), self.arr([60, 60]),
+                            self.arr([99, 99]), ordinary_hit=self.arr([False, False], bool), sure_hit=sure,
+                            semi_invulnerable=self.arr([True, True], bool))
+        self.assertEqual(self.ls(out.hit), [True, False])
+        self.assertEqual(self.ls(out.level_fail), [False, False])
 
     # ---- faint, departure, Baton Pass ----------------------------------------------------------------------------
 
