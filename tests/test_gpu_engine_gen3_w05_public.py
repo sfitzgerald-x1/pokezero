@@ -194,7 +194,8 @@ class HiddenStateNonLeakTests(W05Device, unittest.TestCase):
 
 class SetPosteriorRefusalTests(unittest.TestCase):
     """Every W05 member is a static 'multi-hit' class in both set-posterior readers, so the per-hit public facts are never
-    narrowed on (device_set_posterior.py:66-67, :359-365; src/pokezero/set_posterior.py:101-102)."""
+    narrowed on (device_set_posterior.py:66-68, :360-366; src/pokezero/set_posterior.py:101-103). Amendment 2: Bone Rush
+    was missing from BOTH readers' MULTI_HIT_MOVES (the first run's 'bonerush' failure); it is added identically."""
     @unittest.skipUnless(HAS_JAX, 'requires JAX')
     def test_member_sets(self):
         from gpu_engine import device_set_posterior as dsp
@@ -238,7 +239,7 @@ class SetPosteriorRefusalTests(unittest.TestCase):
     @unittest.skipUnless(HAS_JAX, 'requires JAX')
     def test_range_sentinel_minus_one_is_not_caught_by_the_count_fallback(self):
         """Narrowing A negative on the -1 range sentinel: damage_moves.hits is -1 for the twelve [2,5] rows, which is not
-        > 1, so device_set_posterior.assemble's count fallback (:359, :365) does NOT mark them; only the name list does.
+        > 1, so device_set_posterior.assemble's count fallback (:360, :366) does NOT mark them; only the name list does.
         With MULTI_HIT_MOVES emptied, the [2,5] rows lose the 'multi-hit' bit while the fixed 2 / 3 rows keep it."""
         from unittest import mock
         from gpu_engine import damage_moves
@@ -261,25 +262,30 @@ class SetPosteriorRefusalTests(unittest.TestCase):
     @unittest.skipUnless(HAS_JAX, 'requires JAX')
     def test_d7_d8_reducer_refuses_a_member_strike(self):
         """D7 / D8 share device_set_posterior.strike + reduce (in_tree, engine_device_law): a real Arm Thrust strike row
-        reduces to the 'multi-hit' refusal with no surviving variant; a Tackle row with the same operands does not."""
+        reduces to the 'multi-hit' refusal with no surviving variant; a Tackle row with the same operands does not.
+        Amendment 2: a Bone Rush row (a variant move here; damage_moves.hits -1, so ONLY the name list marks it, the row
+        the first run found missing) reduces to 'multi-hit' as well."""
         import jax.numpy as j
         from gpu_engine import device_set_posterior as dsp
         tables = _posterior_tables()
-        b = 2
+        b = 3
         z = lambda dtype=j.int32: j.zeros(b, dtype)
-        x = dsp.StrikeInputs(species=j.ones(b, j.int32), move=j.asarray([ARMTHRUST, TACKLE], j.int32), crit=z(bool),
+        x = dsp.StrikeInputs(species=j.ones(b, j.int32), move=j.asarray([ARMTHRUST, TACKLE, w05.BONERUSH], j.int32),
+                             crit=z(bool),
                              weather=z(), pursuit=z(bool), attacker_status=z(), attacker_boosts=j.zeros((b, 7), j.int32),
                              attacker_percent=j.full(b, 100, j.int32), attacker_flash_fire=z(bool),
                              defender_stats=j.asarray([[320, 200, 200, 200, 200, 200]] * b, j.int32),
                              defender_boosts=j.zeros((b, 7), j.int32), defender_types=j.asarray([[NORMAL, 0]] * b, j.int32),
                              defender_ability=z(), defender_item=z(), defender_species=j.ones(b, j.int32),
                              defender_status=z(), hp_before=j.full(b, 320, j.int32),
-                             observed=j.asarray([ARM_THRUST, 46], j.int32), ko=z(bool),
-                             effectiveness=j.asarray([1, 0], j.int32), precondition=z())
+                             observed=j.asarray([ARM_THRUST, 46, 40], j.int32), ko=z(bool),
+                             effectiveness=j.asarray([1, 0, 0], j.int32), precondition=z())
         reduced = dsp.reduce(dsp.strike(tables, x), j.asarray([[1, 0]] * b, j.uint32), x.precondition, guard=True)
         self.assertEqual(int(reduced.reason[0]), dsp.CODE['multi-hit'])
         self.assertNotEqual(int(reduced.reason[1]), dsp.CODE['multi-hit'])
         self.assertFalse(np.asarray(reduced.fit)[0].any())
+        self.assertEqual(int(reduced.reason[2]), dsp.CODE['multi-hit'])
+        self.assertFalse(np.asarray(reduced.fit)[2].any())
 
 
 def _posterior_tables():
@@ -296,7 +302,9 @@ def _posterior_tables():
     arrays['count'][1] = 1;arrays['species_types'][1] = [NORMAL, 0];arrays['engine_species'][1] = 1
     arrays['valid'][1, 0] = arrays['participant'][1, 0] = True
     arrays['level'][1, 0] = 100;arrays['stats'][1, 0] = [320, 200, 200, 200, 200, 200]
-    arrays['moves'][1, 0] = [ARMTHRUST, TACKLE, TWINEEDLE, SPLASH]
+    # Amendment 2: Bone Rush (was Splash, which no test here strikes with) so the D7 / D8 reducer row has a variant
+    # that could fit it without the static 'multi-hit' class.
+    arrays['moves'][1, 0] = [ARMTHRUST, TACKLE, TWINEEDLE, w05.BONERUSH]
     return dsp.assemble(arrays, w05.transition_metadata(), flail=SimpleNamespace(id='flail', base_power=0),
                         source_hash='authored')
 

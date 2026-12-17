@@ -707,7 +707,10 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 raise ValueError('owning birth record and original static weather profile required')
             _weather_hp_record=_weather_observer_context[0]
     batch = state.hp.shape[0]
-    shapes = ((batch,2,12),(batch,2),(batch,2),(batch,2),(batch,2),(batch,),(batch,2,5),(batch,2),(batch,2))
+    # Gen 3 batch W05: the tenth entry is ChanceInputs.multihit [B,2,20] (bounds multihit.MULTIHIT_BOUNDS), optional
+    # like effect/shed_skin/random_power; no bounds table exists here for any stream, so only its shape is checked.
+    shapes = ((batch,2,12),(batch,2),(batch,2),(batch,2),(batch,2),(batch,),(batch,2,5),(batch,2),(batch,2),
+              (batch,2,multihit_rules.MULTIHIT_WIDTH))
     for index,(value,shape) in enumerate(zip(chance_inputs,shapes,strict=True)):
         if value is None and index>=6:continue   # optional streams derive from keys
         compatible=(index==6 and value is not None and value.shape==(batch,2,4))
