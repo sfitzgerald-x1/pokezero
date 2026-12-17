@@ -47,24 +47,27 @@ PRE_WAVE1_CERTIFIED={
 # bank and refusals; DOMAIN_MODULES / KERNEL_MODULES gained residual_volatiles; corrected citations), and the pin-key
 # inventories of chance_consumers_pins.py, phase_d_chance.py (SOURCE_PINS, DOMAIN_PINS), conditional_law.py
 # (KERNEL_PINS), ordinary_law.py (DOMAIN_PINS) and engine_source_frame_witness.py (SOURCE_PINS) gained
-# residual_volatiles.py. Unchanged: chance_consumers.py's mappings (it holds no pin table), chance_consumers_pins.py's
-# body (its docstring) and engine_source_frame_witness.py's body. REFERENCE_NEEDED marks a value only a run can produce;
-# the reviewer accepts each by name after the run below, and it then replaces the marker here.
+# residual_volatiles.py. The body of engine_source_frame_witness.py also changed in wave 1: its Encore cutpoint
+# count is 2 + residual_order.EVENTS (one per residual event plus the two move-loop visits) instead of the literal 16,
+# so its body is a declared replacement too. Unchanged: chance_consumers.py's mappings (it holds no pin table) and
+# chance_consumers_pins.py's body (its docstring). All twelve values below are the reviewer-accepted wave-1
+# certification (round-2 verdict, section 2), installed by name; the two unchanged components equal their
+# PRE_WAVE1_CERTIFIED values. REFERENCE_NEEDED is kept for the failure message of a future replacement.
 REFERENCE_NEEDED='REFERENCE NEEDED'
 PRINT_CERTIFIED='python -B tests/test_gpu_engine_double_edge_source_bindings.py --print-certified'
 WAVE1_CERTIFIED={
- 'chance_consumers.py':(REFERENCE_NEEDED,'44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a'),
- 'chance_consumers_pins.py':('73a50c7e1460c113d8e301fc9eb37c303b13aace52ec5d170907385cadccba69',REFERENCE_NEEDED),
- 'phase_d_chance.py':(REFERENCE_NEEDED,REFERENCE_NEEDED),
- 'conditional_law.py':(REFERENCE_NEEDED,REFERENCE_NEEDED),
- 'engine_source_frame_witness.py':('70c3126ea94b45ba5b6d21f94fc8856e4455011333d78c10e0ecfd1c818a9be1',REFERENCE_NEEDED),
- 'ordinary_law.py':(REFERENCE_NEEDED,REFERENCE_NEEDED),
+ 'chance_consumers.py':('d3ccc144347781add7cc97b5fda527db12ffa9f40a5d1e047b6758ce7d7301a6','44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a'),
+ 'chance_consumers_pins.py':('73a50c7e1460c113d8e301fc9eb37c303b13aace52ec5d170907385cadccba69','5d1cd9f269e3e91cc64e4d7eb2b35c0214f27883865c315520d64b69c877661b'),
+ 'phase_d_chance.py':('cb022d3b9df260233e7d548d5dfaaaa339d78f37b36daa4956fc80c095941aab','5d1cd9f269e3e91cc64e4d7eb2b35c0214f27883865c315520d64b69c877661b'),
+ 'conditional_law.py':('d7ec580e5ece2e260c2edfac12412cffd9d03fcbee6d2d6db44a30db1ad6dce6','f879f8abcf6e64c0a6004a7ba155719e7786717978b486bf42ad9d36d69dbaad'),
+ 'engine_source_frame_witness.py':('6eabfc8cf8e6ae8b512e7aaf669984310f1e1c781bc48926b87c482dcd2cb5ff','8b87c28bd81915c9e011224952ec49629c2c8199c21692bfa378d9d8a51d3068'),
+ 'ordinary_law.py':('c755dfc9691d8a7821b9a569c88f06800fe8b9f6876dc8ebf870365acf8a9af8','4e1f4722faffb49cc0809937149133ef832affbe0c8533cd7d1d071d84e289f5'),
 }
 # The declared wave-1 replacements, by (file, part): exactly these may differ from PRE_WAVE1_CERTIFIED.
 WAVE1_REPLACED=frozenset({('chance_consumers.py','body'),('chance_consumers_pins.py','mappings'),
  ('phase_d_chance.py','body'),('phase_d_chance.py','mappings'),('conditional_law.py','body'),
- ('conditional_law.py','mappings'),('engine_source_frame_witness.py','mappings'),('ordinary_law.py','body'),
- ('ordinary_law.py','mappings')})
+ ('conditional_law.py','mappings'),('engine_source_frame_witness.py','body'),('engine_source_frame_witness.py','mappings'),
+ ('ordinary_law.py','body'),('ordinary_law.py','mappings')})
 class DoubleEdgeSourceBindingTests(unittest.TestCase):
  def test_device_port_recertification_keeps_guards_and_inventory(self):
   # Re-certify the already integrated device/driver source, without changing

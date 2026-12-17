@@ -1,5 +1,5 @@
 """Same-transaction diagnostic context only; transition is a literal fake."""
-import ast,hashlib,subprocess,unittest
+import ast,copy,hashlib,subprocess,unittest
 from pathlib import Path
 from typing import NamedTuple
 from types import SimpleNamespace as S
@@ -60,13 +60,41 @@ class CensusPartyOrderTests(unittest.TestCase):
     self.assertEqual(actual,expected,name)
   # Later reviewed observers update their owned pins. Keep the CURRENT
   # witness body exact and validate every CURRENT pin against its actual file.
-  # The reviewed witness body is integration 11ce1be7's (M2's 7476bce7 moved ENCORE's cutpoints from 12 to 16).
+  # The reviewed witness body is integration 11ce1be7's (M2's 7476bce7 moved ENCORE's cutpoints from 12 to 16),
+  # plus exactly the reviewed narrow wave-1 delta (W13, round-2 verdict section 2): one inserted import
+  # `from . import residual_order` directly after the powder import, and the single ENCORE assignment
+  # `16 -> 2+residual_order.EVENTS`. Everything else in the non-pin AST must equal 11ce1be7's.
   old=ast.parse(subprocess.check_output(['git','show','11ce1be7:gpu_engine/engine_source_frame_witness.py'],text=True));new=ast.parse(Path('gpu_engine/engine_source_frame_witness.py').read_text())
   is_pins=lambda n:isinstance(n,ast.Assign)and any(isinstance(t,ast.Name)and t.id=='SOURCE_PINS'for t in n.targets)
   pins=ast.literal_eval(next(n.value for n in new.body if is_pins(n)))
   for name,want in pins.items():self.assertEqual(hashlib.sha256(Path('gpu_engine',name).read_bytes()).hexdigest(),want,name)
   strip=lambda t:ast.Module(body=[n for n in t.body if not is_pins(n)],type_ignores=[])
-  self.assertEqual(ast.dump(strip(old),include_attributes=False),ast.dump(strip(new),include_attributes=False))
+  dump=lambda t:ast.dump(t,include_attributes=False)
+  import_site='from . import engine_sleep_powder_callbacks as powder'
+  old_encore='regular[risks.Branch.ENCORE - 1] = 16';new_encore='regular[risks.Branch.ENCORE - 1] = 2 + residual_order.EVENTS'
+  binds_residual_order=lambda t:any(isinstance(n,ast.alias)and(n.asname or n.name)=='residual_order'for n in ast.walk(t))
+  assigns=lambda t,text:[n for n in ast.walk(t)if isinstance(n,ast.Assign)and ast.unparse(n)==text]
+  def apply_wave1_delta(base,encore_value='2 + residual_order.EVENTS',insert_import=True):
+   t=copy.deepcopy(strip(base))
+   sites=[i for i,n in enumerate(t.body)if isinstance(n,ast.ImportFrom)and ast.unparse(n)==import_site]
+   self.assertEqual(len(sites),1,'import insertion site must be unique at 11ce1be7')
+   self.assertFalse(binds_residual_order(t),'11ce1be7 must not already import residual_order')
+   targets=assigns(t,old_encore);self.assertEqual(len(targets),1,'old ENCORE expression must be unique at 11ce1be7')
+   targets[0].value=ast.parse(encore_value,mode='eval').body
+   if insert_import:t.body.insert(sites[0]+1,ast.parse('from . import residual_order').body[0])
+   return t
+  current=strip(new)
+  self.assertEqual(len(assigns(current,new_encore)),1);self.assertEqual(assigns(current,old_encore),[])
+  self.assertEqual(dump(current),dump(apply_wave1_delta(old)))
+  # Negative controls: the undeclared baseline, each half of the delta alone, a literal 22 in place of the
+  # derivation, and an unrelated mutation elsewhere in the current body must each be rejected.
+  self.assertNotEqual(dump(current),dump(strip(old)))
+  self.assertNotEqual(dump(current),dump(apply_wave1_delta(old,encore_value='16')))
+  self.assertNotEqual(dump(current),dump(apply_wave1_delta(old,insert_import=False)))
+  self.assertNotEqual(dump(current),dump(apply_wave1_delta(old,encore_value='22')))
+  mutated=copy.deepcopy(current);frame_end=assigns(mutated,'regular[risks.Branch.FRAME_END - 1] = 1');self.assertEqual(len(frame_end),1)
+  frame_end[0].value=ast.Constant(2)
+  self.assertNotEqual(dump(mutated),dump(apply_wave1_delta(old)))
  def test_current_parent_packets_choices_chance_and_timing_calls_equal(self):
   from test_gpu_engine_census_host_copy import HostCopyTests
   from unittest import mock

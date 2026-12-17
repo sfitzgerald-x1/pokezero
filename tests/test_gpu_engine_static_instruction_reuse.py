@@ -462,9 +462,43 @@ class StaticInstructionReuseTests(unittest.TestCase):
         def without_pins(text):
             tree=ast.parse(text)
             tree.body=[n for n in tree.body if not(isinstance(n,ast.Assign)and any(isinstance(t,ast.Name)and t.id=='SOURCE_PINS'for t in n.targets))]
-            return ast.dump(tree,include_attributes=False)
-        # The reviewed witness body is integration 11ce1be7's (M2's 7476bce7 moved ENCORE's cutpoints from 12 to 16).
-        self.assertEqual(without_pins((root/path).read_text()),without_pins(subprocess.check_output(['git','show','11ce1be7:'+path],cwd=root,text=True)))
+            return tree
+        dump=lambda tree:ast.dump(tree,include_attributes=False)
+        # The reviewed witness body is integration 11ce1be7's (M2's 7476bce7 moved ENCORE's cutpoints from 12 to 16),
+        # plus exactly the reviewed narrow wave-1 delta (W13, round-2 verdict section 2): one inserted import
+        # `from . import residual_order` directly after the powder import, and the single ENCORE assignment
+        # `16 -> 2+residual_order.EVENTS`. Everything else in the non-pin AST must equal 11ce1be7's.
+        import_site='from . import engine_sleep_powder_callbacks as powder'
+        old_encore='regular[risks.Branch.ENCORE - 1] = 16'
+        new_encore='regular[risks.Branch.ENCORE - 1] = 2 + residual_order.EVENTS'
+        binds_residual_order=lambda tree:any(isinstance(n,ast.alias)and(n.asname or n.name)=='residual_order'for n in ast.walk(tree))
+        assigns=lambda tree,text:[n for n in ast.walk(tree)if isinstance(n,ast.Assign)and ast.unparse(n)==text]
+        def apply_wave1_delta(old,encore_value='2 + residual_order.EVENTS',insert_import=True):
+            tree=copy.deepcopy(old)
+            sites=[i for i,n in enumerate(tree.body)if isinstance(n,ast.ImportFrom)and ast.unparse(n)==import_site]
+            self.assertEqual(len(sites),1,'import insertion site must be unique at 11ce1be7')
+            self.assertFalse(binds_residual_order(tree),'11ce1be7 must not already import residual_order')
+            targets=assigns(tree,old_encore)
+            self.assertEqual(len(targets),1,'old ENCORE expression must be unique at 11ce1be7')
+            targets[0].value=ast.parse(encore_value,mode='eval').body
+            if insert_import:tree.body.insert(sites[0]+1,ast.parse('from . import residual_order').body[0])
+            return tree
+        old=without_pins(subprocess.check_output(['git','show','11ce1be7:'+path],cwd=root,text=True))
+        new=without_pins((root/path).read_text())
+        self.assertEqual(len(assigns(new,new_encore)),1)
+        self.assertEqual(assigns(new,old_encore),[])
+        self.assertEqual(dump(new),dump(apply_wave1_delta(old)))
+        # Negative controls: the undeclared baseline, each half of the delta alone, a literal 22 in place of the
+        # derivation, and an unrelated mutation elsewhere in the current body must each be rejected.
+        self.assertNotEqual(dump(new),dump(old))
+        self.assertNotEqual(dump(new),dump(apply_wave1_delta(old,encore_value='16')))
+        self.assertNotEqual(dump(new),dump(apply_wave1_delta(old,insert_import=False)))
+        self.assertNotEqual(dump(new),dump(apply_wave1_delta(old,encore_value='22')))
+        mutated=copy.deepcopy(new)
+        frame_end=assigns(mutated,'regular[risks.Branch.FRAME_END - 1] = 1')
+        self.assertEqual(len(frame_end),1)
+        frame_end[0].value=ast.Constant(2)
+        self.assertNotEqual(dump(mutated),dump(apply_wave1_delta(old)))
 
     def test_trap_byte_reversal_and_catalog_registration_mutation_controls(self):
         from _trap_v4_encoder_reversal import (
