@@ -10,6 +10,17 @@ if(!names.length) {
   process.stderr.write('gpu_secondary_oracle: no move ids given (usage: SHOWDOWN_ROOT MOVEID...)\n');
   process.exit(2);
 }
+// FIXED membership floor: the catalogue this oracle listed before the caller supplied the ids (gpu_engine/secondary.py
+// EFFECTS before Gen 3 batch R1). The caller's ids come from the engine, so deleting one of these engine rows would
+// otherwise shrink both sides of the comparison silently. Every one must be named; additions stay free.
+const REQUIRED=['rockslide','icebeam','icepunch','thunderbolt','thunderpunch','thunder',
+  'bodyslam','sludgebomb','fireblast','flamethrower','firepunch','shadowball','crunch','psychic','sacredfire',
+  'headbutt','needlearm','blizzard'];
+const missing=REQUIRED.filter(id=>!names.includes(id));
+if(missing.length) {
+  process.stderr.write(`gpu_secondary_oracle: required catalogue ids missing: ${missing.join(',')}\n`);
+  process.exit(2);
+}
 const dex=Dex.mod('gen3');
 // A catalogue row encodes one target-side entry: chance, major status, SpD -1, flinch.
 // Anything else in the simulator's entry is listed in `refused` (with the reason) instead of being dropped silently.

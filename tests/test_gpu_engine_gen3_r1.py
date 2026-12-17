@@ -14,6 +14,12 @@ Four kinds of check, in the style of tests/test_gpu_engine_mechanics_batch1.py:
 - table rows against the simulator's own Gen 3 data (gpu_engine/move_proof.load_facts), when node and a built
   Showdown checkout are available;
 - behaviour of the existing secondary paths (secondary.apply, secondary.apply_chance_effects) on these rows.
+
+Review amendment (R1 ACCEPT WITH NAMED CHANGES, blocking item): Muddy Water's and Octazooka's secondary accuracy -1
+(SecondaryTable.target_drops) must be in both chance planners' accuracy-stage closure. Checked through the real step
+(SecondaryAccuracyStepTests: which coordinates change the outcome, in which order, both speed orders, with failure and
+ability controls) and through the real planners (SecondaryChancePlannerTests: the exact declared coordinates in plan
+order, against the pre-amendment view; plus the other secondary families' later-draw declarations).
 """
 import importlib.util
 import json
@@ -450,6 +456,249 @@ class BehaviourTests(unittest.TestCase):
         self.assertEqual(int(r.boosts[0, 0, 0, 0]), 6)
         # apply() does not touch the user for this row (it is not a self_omni move).
         self.assertEqual(self.apply(self.live(), 'metalclaw', 0).boosts[0, 0, 0].tolist(), Z)
+
+
+# -- Review amendment: the secondary accuracy drop before the opposing attack ----------------------------------------
+STEP_MOVES = ['_none', 'struggle', 'splash', 'tackle', 'muddywater', 'octazooka']
+STRUGGLE, SPLASH, TACKLE, MUDDYWATER, OCTAZOOKA = range(1, 6)
+STEP_ABILITIES = ['_none', 'clearbody', 'whitesmoke', 'hypercutter', 'keeneye']
+CLEARBODY, WHITESMOKE, HYPERCUTTER, KEENEYE = range(1, 5)
+NORMAL, WATER = TYPES.index('normal'), TYPES.index('water')
+N = 8
+
+
+def step_metadata():
+    def row(name, power, typ, category, accuracy, flags):
+        return dict(id=name, base_power=power, type=typ, source_type=TYPES[typ].title(), category=category, pp=10,
+                    accuracy=accuracy, priority=0, flags=flags)
+    pm = {'protect': 1, 'mirror': 1}
+    rows = [None, row('struggle', 50, NORMAL, 'Physical', True, {'contact': 1}), row('splash', 0, NORMAL, 'Status', True, {}),
+            row('tackle', 35, NORMAL, 'Physical', 95, dict(pm, contact=1)),
+            # Muddy Water: accuracy 85, Special, Water (data/moves.ts:12408-12424), basePower 95 (data/mods/gen5/moves.ts:575-578).
+            row('muddywater', 95, WATER, 'Special', 85, dict(pm, nonsky=1)),
+            # Octazooka: accuracy 85, basePower 65, Special, Water (data/moves.ts:12945-12962; gen8 mod :541-544 isNonstandard only).
+            row('octazooka', 65, WATER, 'Special', 85, dict(pm, bullet=1))]
+    return {'vocabulary': dict(moves=STEP_MOVES, abilities=STEP_ABILITIES, items=['_none', 'leftovers', 'lumberry'],
+                               species=['_none', 'a', 'b', 'c', 'd', 'e', 'f'], types=TYPES), 'moves': rows,
+            'type_chart': np.ones((17, 17)).tolist()}
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class SecondaryAccuracyStepTests(unittest.TestCase):
+    """transition.step_with_chance on authored 8-lane states (the harness of tests/test_gpu_engine_gen3_w01.py's
+    TransitionTests): side 0 uses Muddy Water or Octazooka from slot 0, side 1 Tackle (accuracy 95). One jit.
+
+    The step reads fixed coordinates, so "which draws are consumed, and in which order" is shown by lanes that differ in
+    ONE coordinate: Muddy Water first reads draws[0][6] (its own accuracy), then secondary[0] (30%: roll < 30), then
+    Tackle's draws[1][6] cut at accuracy_count(95, stage, 0) with the stage secondary[0] left. Tackle first reads
+    draws[1][6] at stage 0 before secondary[0] is read. Gen 3 never re-sorts the queue after a move
+    (sim/battle.ts:2994-3001 is gen >= 8 only), so the drop cannot change the order.
+
+    Drop admission (Gen 3 inherits data/abilities.ts unchanged for these; the gen5/gen8 mods change only Keen Eye's
+    onModifyMove and ratings): Clear Body (data/abilities.ts:523-537) and White Smoke (:5484-5498) delete EVERY negative
+    boost, accuracy included; Hyper Cutter (:1941-1950) deletes only atk; Keen Eye (:2260-2269) deletes accuracy."""
+    @classmethod
+    def setUpClass(cls):
+        import jax
+        from gpu_engine import mechanics, transition
+        from gpu_engine.state import BattleState, empty_state
+        cls.t, cls.State, cls.empty = transition, BattleState, staticmethod(empty_state)
+        cls.table = transition.tables_from_metadata(step_metadata())
+        cls.jitted = jax.jit(transition.step_with_chance)
+        cls.cut, cls.plain = mechanics.accuracy_count(95, -1, 0), mechanics.accuracy_count(95, 0, 0)
+        cls.own = mechanics.accuracy_count(85, 0, 0)
+
+    def setUp(self):
+        self.assertEqual(self.plain, 95)
+        self.assertTrue(0 < self.cut < 94, self.cut)
+        self.assertTrue(self.own <= 99, self.own)
+
+    def build(self, lanes):
+        """lanes: (side 0's move, target ability, side 0 slower)."""
+        import jax.numpy as j
+        s = self.empty(N, seed=4247)
+        s = s._replace(hp=j.full_like(s.hp, 320), max_hp=j.full_like(s.max_hp, 320),
+            stats=j.full_like(s.stats, 200).at[..., 0].set(320).at[:, 0, :, 5].set(301),
+            level=j.full_like(s.level, 100), types=s.types.at[..., 0].set(NORMAL),
+            base_types=s.base_types.at[..., 0].set(NORMAL),
+            species=j.broadcast_to(j.arange(1, 7, dtype=j.int32), (N, 2, 6)),
+            moves=j.full_like(s.moves, SPLASH), pp=j.full_like(s.pp, 10), done=j.zeros(N, bool))
+        arrays = {k: np.array(v) for k, v in s._asdict().items()}
+        self.assertEqual(len(lanes), N)
+        for lane, (move, ability, slow) in enumerate(lanes):
+            arrays['moves'][lane, 0, :, 0] = move
+            arrays['moves'][lane, 1, :, 0] = TACKLE
+            arrays['ability'][lane, 1, 0] = ability
+            if slow:
+                arrays['stats'][lane, 0, 0, 5] = 100   # side 0 at Speed 100, side 1 at 200: Tackle first
+        arrays['base_types'] = arrays['types'].copy()
+        return self.State(**{k: j.asarray(v, dtype=getattr(s, k).dtype) for k, v in arrays.items()})
+
+    def chance(self, lanes):
+        """lanes: (draws[0][6], secondary[0], draws[1][6]). No crit, max damage roll, no thaw/paralysis/confusion."""
+        import jax.numpy as j
+        d = np.zeros((N, 2, 12), np.int32);d[:, :, 1:3] = 99;d[:, :, 4] = 15;d[:, :, 5] = 15
+        e = np.zeros((N, 2, 4), np.int32);e[:, :, 0] = 15
+        sec = np.full((N, 2), 99, np.int32)
+        for lane, (own, roll, foe) in enumerate(lanes):
+            d[lane, 0, 6], sec[lane, 0], d[lane, 1, 6] = own, roll, foe
+        z = j.zeros((N, 2), j.int32)
+        return self.t.ChanceInputs(draws=j.asarray(d), phazing=z, secondary=j.asarray(sec), sleep_talk=z,
+                                   entry_ties=z, initial_tie=j.zeros(N, j.int32), effect=j.asarray(e))
+
+    def play(self, lanes, rolls):
+        import jax.numpy as j
+        out = self.jitted(self.build(lanes), j.zeros((N, 2), j.int32), self.table, self.chance(rolls))
+        self.assertFalse(bool(np.asarray(out.invalid_actions).any()), np.asarray(out.invalid_actions))
+        s = out.state
+        return (np.asarray(s.hp)[:, 0, 0] < 320).tolist(), np.asarray(s.hp)[:, 1, 0], np.asarray(s.boosts)[:, 1, 0, 5].tolist()
+
+    def test_muddy_water_first_lowers_the_later_tackle_cut_with_failure_and_ability_controls(self):
+        """Muddy Water first in every lane. 0 drop (roll 29), Tackle roll at the cut: miss. 1 drop, roll cut-1: hit.
+        2 no drop (roll 30, the failure control), roll at the cut: hit (threshold 95). 3 Clear Body, 4 White Smoke: the
+        drop is deleted, hit at the cut. 5 Hyper Cutter: the drop lands, miss. 6 Keen Eye: deleted, hit. 7 Muddy Water
+        misses (draws[0][6]=99), so secondary[0]=29 is never read: no drop, hit at the cut."""
+        c = self.cut
+        lanes = [(MUDDYWATER, 0, False), (MUDDYWATER, 0, False), (MUDDYWATER, 0, False), (MUDDYWATER, CLEARBODY, False),
+                 (MUDDYWATER, WHITESMOKE, False), (MUDDYWATER, HYPERCUTTER, False), (MUDDYWATER, KEENEYE, False),
+                 (MUDDYWATER, 0, False)]
+        rolls = [(0, 29, c), (0, 29, c - 1), (0, 30, c), (0, 29, c), (0, 29, c), (0, 29, c), (0, 29, c), (99, 29, c)]
+        tackled, foe_hp, stage = self.play(lanes, rolls)
+        self.assertEqual(tackled, [False, True, True, True, True, False, True, True])
+        self.assertEqual(stage, [-1, -1, 0, 0, 0, -1, 0, 0])
+        # draws[0][6] is read first: Muddy Water damaged side 1 in lanes 0-6 and missed in lane 7.
+        self.assertTrue((foe_hp[:7] < 320).all(), foe_hp)
+        self.assertEqual(int(foe_hp[7]), 320)
+
+    def test_both_speed_orders_and_octazooka(self):
+        """0-3 Muddy Water second (Tackle first reads draws[1][6] at stage 0): 0 roll at the cut hits, 1 roll 94 hits,
+        2 roll 95 misses, each with the drop landing afterwards; 3 no drop (roll 30), roll 94 hits. 4-7 Octazooka (50%):
+        4 first, roll 49 drops, cut misses; 5 first, roll 50 no drop, cut hits; 6 second, drop after a hit at the cut;
+        7 first into Keen Eye (roll 0), deleted, cut hits."""
+        c = self.cut
+        lanes = [(MUDDYWATER, 0, True)] * 4 + [(OCTAZOOKA, 0, False), (OCTAZOOKA, 0, False), (OCTAZOOKA, 0, True),
+                                               (OCTAZOOKA, KEENEYE, False)]
+        rolls = [(0, 29, c), (0, 29, 94), (0, 29, 95), (0, 30, 94), (0, 49, c), (0, 50, c), (0, 49, c), (0, 0, c)]
+        tackled, foe_hp, stage = self.play(lanes, rolls)
+        self.assertEqual(tackled, [True, True, False, True, False, True, True, True])
+        self.assertEqual(stage, [-1, -1, -1, 0, -1, 0, -1, 0])
+        self.assertTrue((foe_hp < 320).all(), foe_hp)
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class SecondaryChancePlannerTests(unittest.TestCase):
+    """The real planners (chance_consumers and phase_d_chance plan_for_state; the native input built by the authored FAKE
+    module, as in tests/test_gpu_engine_gen3_w01.py's ChanceInventoryPlannerTests), on the authored host state and table of
+    tests/test_gpu_engine_chance_consumers.py, with these moves' secondary columns (chance, status, confusion,
+    target_drops) from the real secondary.from_metadata. Side 0 uses the move from slot 0, side 1 Tackle (accuracy 100 in
+    that fixture). Both speed orders. The host table there has no effects.target_boosts, so a lowered cut can come only
+    from the new secondary.target_drops term. columns=False blanks the status, confusion and target_drops columns of the
+    added moves (for target_drops that is the pre-amendment view). The planners refuse (CONSUMER_SOURCE_DRIFT) until the
+    runner refreshes the source pins."""
+    # name: (basePower, accuracy) in the Gen 3 view; only the accuracy enters a cut (draws.0.6).
+    ADDED = {'muddywater': (95, 85),   # data/moves.ts:12410; data/mods/gen5/moves.ts:577
+             'octazooka': (65, 85),    # data/moves.ts:12947-12948
+             'spark': (65, 100), 'powdersnow': (40, 100), 'confusion': (50, 100), 'bite': (60, 100),
+             'poisonfang': (50, 100)}
+    BASE = {'draws.0.0', 'draws.0.4', 'draws.0.5', 'draws.0.6', 'draws.1.4', 'draws.1.5', 'draws.1.6', 'secondary.0'}
+
+    @classmethod
+    def setUpClass(cls):
+        from functools import partial
+        from gpu_engine import chance_consumers, future_state, mechanics, phase_d_chance, secondary
+        from gpu_engine.finite_law import COORDINATES, Observation, partition
+        from test_gpu_engine_chance_consumers import fixture, table
+        from test_gpu_engine_future_state import FAKE
+        cls.planners = (chance_consumers, phase_d_chance)
+        cls.secondary, cls.mapping, cls.mechanics = secondary, future_state, mechanics
+        cls.COORDINATES, cls.Observation, cls.partition = COORDINATES, Observation, partition
+        cls.fixture, cls.table = staticmethod(fixture), staticmethod(table)
+        cls.construct = staticmethod(partial(future_state.native_input_from_jax, module=FAKE))
+
+    def plan(self, planner, first, *, slow, columns=True):
+        from unittest.mock import patch
+        data, meta = self.fixture()
+        names = meta['vocabulary']['moves'];names += list(self.ADDED)
+        data['moves'][0][0][0] = names.index(first)
+        slots = [names[move] for move in data['moves'][1][0]]
+        self.assertEqual(slots.count('tackle'), 1, slots)
+        actions = (0, slots.index('tackle'))
+        if slow:
+            for p in range(6):data['stats'][0][p][5] = 100
+        t = self.table(meta)
+        real = self.secondary.from_metadata({'vocabulary': dict(meta['vocabulary'], types=TYPES)})
+        for name, (power, accuracy) in self.ADDED.items():
+            i = names.index(name)
+            t['power'][i], t['accuracy'][i] = power, accuracy
+            t['secondary']['chance'][i] = int(np.asarray(real.chance)[i])
+            if columns:
+                t['secondary']['status'][i] = int(np.asarray(real.status)[i])
+                t['secondary']['confusion'][i] = bool(np.asarray(real.confusion)[i])
+        t['secondary']['target_drops'] = (np.asarray(real.target_drops).tolist() if columns
+                                          else [[0] * 7 for _ in names])
+        for name in ('muddywater', 'octazooka'):
+            self.assertEqual(np.asarray(real.target_drops)[names.index(name)].tolist(), [0, 0, 0, 0, 0, -1, 0])
+        with patch.object(self.mapping, 'native_input_from_jax', side_effect=self.construct):
+            plan = planner.plan_for_state(data, None, actions, t, meta, cap=100_000_000)
+        self.assertIsInstance(plan, planner.ConsumerPlan, getattr(plan, 'gaps', plan))
+        return plan
+
+    def declared(self, plan):
+        return [axis.coordinate for axis in plan.axes if axis.observations]
+
+    def ordered(self, names):
+        return [name for name, _ in self.COORDINATES if name in names]
+
+    def observations(self, plan, coordinate):
+        return next(axis.observations for axis in plan.axes if axis.coordinate == coordinate)
+
+    def test_secondary_accuracy_drop_declares_the_lowered_cut_on_the_foes_accuracy_draw(self):
+        from fractions import Fraction
+        O, count = self.Observation, self.mechanics.accuracy_count
+        for planner in self.planners:
+            for move, chance in (('muddywater', 30), ('octazooka', 50)):
+                for slow in (False, True):
+                    with self.subTest(planner=planner.__name__, move=move, slow=slow):
+                        plan = self.plan(planner, move, slow=slow)
+                        self.assertEqual(self.declared(plan), self.ordered(self.BASE))
+                        self.assertEqual(self.observations(plan, 'secondary.0'),
+                                         (O('less_than', chance), O('less_than', 2 * chance)))
+                        # The user's own accuracy roll is not lowered by its own secondary.
+                        self.assertEqual({o.argument for o in self.observations(plan, 'draws.0.6')},
+                                         {Fraction(count(85, 0, 0))})
+                        accuracy = self.observations(plan, 'draws.1.6')
+                        self.assertEqual({o.argument for o in accuracy},
+                                         {Fraction(count(100, -1, 0)), Fraction(count(100, 0, 0))})
+                        cells = self.partition(dict(self.COORDINATES)['draws.1.6'], accuracy)
+                        self.assertEqual([len(cell.members) for cell in cells],
+                                         [count(100, -1, 0), 100 - count(100, -1, 0)])
+                        # Pre-amendment view (no target_drops term): one cut at 100 only.
+                        before = self.plan(planner, move, slow=slow, columns=False)
+                        self.assertEqual(self.declared(before), self.ordered(self.BASE))
+                        self.assertEqual({o.argument for o in self.observations(before, 'draws.1.6')}, {Fraction(100)})
+
+    def test_other_secondary_families_declare_the_later_draws_they_enable(self):
+        """Sweep of the 37 rows' other mechanisms (already declared before this amendment; this pins them):
+        paralysis (Spark) adds the foe's full-paralysis draw draws.1.2 < 25; freeze (Powder Snow) the foe's thaw draw
+        draws.1.1 < 20; confusion (Confusion) the user's duration draws.0.7 and the foe's confusion roll draws.1.3 < 50
+        (its self-hit's draws.1.4/1.5 are already declared by Tackle); flinch (Bite) and toxic (Poison Fang) add nothing
+        here (a flinch only removes the foe's later draws; residual ordering draws.1.9 needs both seats statused).
+        columns=False blanks the status/confusion columns: the extra coordinates go away."""
+        O = self.Observation
+        extra = {'spark': {'draws.1.2': (O('less_than', 25),)},
+                 'powdersnow': {'draws.1.1': (O('less_than', 20),)},
+                 'confusion': {'draws.0.7': (O('identity'),), 'draws.1.3': (O('less_than', 50),)},
+                 'bite': {}, 'poisonfang': {}}
+        for planner in self.planners:
+            for move, coordinates in extra.items():
+                for slow in (False, True):
+                    with self.subTest(planner=planner.__name__, move=move, slow=slow):
+                        plan = self.plan(planner, move, slow=slow)
+                        self.assertEqual(self.declared(plan), self.ordered(self.BASE | set(coordinates)))
+                        for coordinate, observations in coordinates.items():
+                            self.assertEqual(self.observations(plan, coordinate), observations)
+                        before = self.plan(planner, move, slow=slow, columns=False)
+                        self.assertEqual(self.declared(before), self.ordered(self.BASE))
 
 
 if __name__ == '__main__':

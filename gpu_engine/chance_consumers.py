@@ -324,6 +324,11 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
                 # data/moves.ts:15674-15676) lands before this seat's later move reads it. With this seat's own self boost, in
                 # either order (clipping makes the order matter), and with Haze already closed in `start`.
                 foe_changes = {_opt(t, "effects", "target_boosts", move, [0]*7)[field] for move in selected[1-s]} - {0}
+                # Gen 3 batch R1 amend: the foe's SECONDARY target drop on this seat's accuracy/evasion
+                # (secondary.apply_chance_effects, SecondaryTable.target_drops: Muddy Water accuracy -1 at
+                # data/moves.ts:12417-12422, Octazooka at :12955-12960, Mud-Slap) lands the same way. A seat's one move
+                # makes at most one foe change per step, so the union stays one change per path.
+                foe_changes |= {_opt(t, "secondary", "target_drops", move, [0]*7)[field] for move in selected[1-s]} - {0}
                 for value in start:
                     for own in delta | {0}:
                         for change in foe_changes:
