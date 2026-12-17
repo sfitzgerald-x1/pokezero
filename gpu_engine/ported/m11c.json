@@ -1,0 +1,27 @@
+{
+  "schema": "pokezero.ported.fragment.v1",
+  "batch": "W15",
+  "moves": [
+    {"id": "magnitude", "family": "single", "source": "data/moves.ts:10897", "test": "tests/test_gpu_engine_gen3_w15.py",
+     "note": "W15 (M11c): onModifyMove i = random(100) from the one random_power stream (WIRE-RULINGS X10, M11c.R1), read at ModifyMove before accuracy; seven bands 4..10 with base power 10/30/50/70/90/110/150 (data/moves.ts:10907-10931); ordinary crit and damage rolls; Ground immunity. Its hit on a Dig user (and the x2) is W07's: Dig stays unported."},
+    {"id": "present", "family": "single", "source": "data/moves.ts:13924", "test": "tests/test_gpu_engine_gen3_w15.py",
+     "note": "W15 (M11c): rand = random(10) from the random_power stream at ModifyMove (data/moves.ts:13933-13945): heal floor(maxhp/4) capped at the missing HP (fails at full HP), else base power 40/80/120. The heal branch has no crit or damage roll, deals no damage and fills no Counter record; into a Substitute it prints the Substitute -fail and heals nothing (M11c.R2, R3)."},
+    {"id": "triattack", "family": "single", "source": "data/moves.ts:19852", "test": "tests/test_gpu_engine_gen3_w15.py",
+     "note": "W15 (M11c): an ordinary 80 BP strike; its 20% secondary is the existing secondary roll (Serene Grace doubles it), and only when it passes is brn/par/frz sampled from the random_power stream (v % 3, data/moves.ts:19861-19867); the status goes through the existing secondary status law unchanged."}
+  ],
+  "abilities": [],
+  "items": [],
+  "noop": {"moves": [], "abilities": [], "items": []},
+  "conditional": [
+    {"id": "magnitude", "kind": "move", "source": "data/mods/gen3/items.ts:142",
+     "invalid_with": {"items": ["focusband", "kingsrock"]},
+     "reason": "W15 refuses the unwired held-item interactions until I4 (W21), which retires this rule as W15:magnitude: King's Rock's Gen 3 ModifyMove list names magnitude (data/mods/gen3/items.ts:141-150) and Focus Band's Damage handler (priority -40, data/items.ts:2271-2277) can meet a Magnitude hit."},
+    {"id": "present", "kind": "move", "source": "data/items.ts:2271",
+     "invalid_with": {"items": ["focusband", "kingsrock"]},
+     "reason": "As magnitude: Focus Band's Damage handler (data/items.ts:2271-2277) can meet a damaging Present and is not wired before I4 (W21). King's Rock's Gen 3 list (data/mods/gen3/items.ts:142) does not name present; it is refused here as the conservative common restriction (W03 condition 4 pattern, W03b condition 4)."},
+    {"id": "triattack", "kind": "move", "source": "data/items.ts:2271",
+     "invalid_with": {"items": ["focusband", "kingsrock"]},
+     "reason": "As magnitude: Focus Band (data/items.ts:2271-2277) is not wired before I4 (W21). King's Rock's Gen 3 list (data/mods/gen3/items.ts:142) does not name triattack; it is refused here as the conservative common restriction (W03 condition 4 pattern, W03b condition 4)."}
+  ],
+  "retires": []
+}

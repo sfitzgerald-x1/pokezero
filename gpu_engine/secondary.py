@@ -12,6 +12,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from . import mechanics as m
+from . import random_power
 from . import side_conditions as side_rules
 from .effects import DROP_BLOCK, from_metadata as effects_from_metadata
 from .items import consume_lum
@@ -498,16 +499,30 @@ def status_allowed(table, status, types, ability, *, effective_weather=0):
 
 
 def apply(state, side, move, roll, table, *, eligible, effective_weather=0, substitute_hit=False,
-          item_table=None, _status_trace=None, _secondary_status_context=None, _device_public=None):
+          item_table=None, _status_trace=None, _secondary_status_context=None, _device_public=None,
+          random_power_table=None, random_power_draw=None):
+    """`random_power_table` / `random_power_draw` (Gen 3 batch W15, M11c.R1 / R4): Tri Attack's secondary {chance: 20,
+    onHit: sample(['brn', 'par', 'frz']) then target.trySetStatus} (data/moves.ts:19861-19867). Its chance is 20
+    (random_power.secondary_chance) on the same [0,100) roll, doubled by Serene Grace here as for every row; its status is
+    random_power.secondary_status of the acting side's random_power draw (v % 3), read only for the choice, so the choice
+    is never the chance roll. Whether the status lands is this function's existing law, unchanged (Shield Dust,
+    Substitute, a fainted target, an existing status, type / ability / sun immunity, Safeguard, Synchronize, Lum). With
+    no table (the default) every row keeps its static chance and status, so no other row changes."""
+    if (random_power_table is None) != (random_power_draw is None):
+        raise ValueError('random_power_table and random_power_draw go together (Tri Attack, gen 3 batch W15)')
     rows = jnp.arange(state.hp.shape[0]); foe = 1 - side
     own, target = state.active[rows, side], state.active[rows, foe]
     get = lambda value: value[rows, foe, target]
     ability = get(state.ability)
-    chance = table.chance[move] * jnp.where(table.grace[state.ability[rows, side, own]], 2, 1)
+    base_chance = table.chance[move]
+    status = table.status[move]
+    if random_power_table is not None:
+        base_chance = random_power.secondary_chance(random_power_table, move, base_chance)
+        status = random_power.secondary_status(random_power_table, move, random_power_draw, status)
+    chance = base_chance * jnp.where(table.grace[state.ability[rows, side, own]], 2, 1)
     trigger = jnp.asarray(eligible) & (jnp.asarray(roll) < chance)
     proc = (trigger & (get(state.hp) > 0) & ~table.dust[ability]
         & ~jnp.asarray(substitute_hit))
-    status = table.status[move]
     # W04b: Safeguard on the target's side blocks the secondary status silently (the move has secondaries,
     # data/moves.ts:15604), before the write, the Synchronize reflection and the Lum event (after_status_event below).
     _safeguarded = proc & (status != m.NONE) & safeguard_blocks(state, foe, side_rules.EFFECT_MOVE_SECONDARY)
@@ -518,6 +533,10 @@ def apply(state, side, move, roll, table, *, eligible, effective_weather=0, subs
         from . import engine_status_callbacks as callbacks
         # W04b: the blocked secondary has no owned event; fail closed on it.
         _status_trace=callbacks.unknown(_status_trace,_safeguarded)
+        if random_power_table is not None:
+            # W15: the secondary-status observers read the static SecondaryTable status; Tri Attack's drawn status has no
+            # owned event there, so fail closed on every Tri Attack whose 20% secondary passed (landed or blocked).
+            _status_trace=callbacks.unknown(_status_trace,proc & random_power_table.tri_attack[move])
         if _secondary_status_context is not None:
             from . import engine_secondary_status_callbacks as secondary_status
             _secondary_write=secondary_status.Write(jnp.asarray(eligible),trigger,proc,changes,get(state.hp)>0,

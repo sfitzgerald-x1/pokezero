@@ -196,29 +196,47 @@ def _psywave_flags(table):
     return tuple(bool(value) for value in (psywave.tolist() if hasattr(psywave, "tolist") else psywave))
 
 
+def _random_power_flags(table):
+    """Gen 3 batches W03b and W15: per move, whether it reads the random_power stream in the step: Psywave
+    (formula_moves.psywave) or Magnitude, Present and Tri Attack (MoveTable.random_power, random_power.RandomPowerTable
+    fields magnitude / present / tri_attack). () for a table (or host dictionary) with neither family."""
+    rows = [_psywave_flags(table)]
+    group = table.get("random_power") if isinstance(table, dict) else getattr(table, "random_power", None)
+    if group is not None:
+        for field in ("magnitude", "present", "tri_attack"):
+            values = group.get(field) if isinstance(group, dict) else getattr(group, field, None)
+            if values is not None:
+                rows.append(tuple(bool(value) for value in (values.tolist() if hasattr(values, "tolist") else values)))
+    width = max(len(row) for row in rows)
+    return tuple(any(index < len(row) and row[index] for row in rows) for index in range(width))
+
+
 def _saved_random_power_reachable(table, data):
-    """Gen 3 batch W03b: whether any party move on either side is Psywave (formula_moves.psywave). Kept as the broad
-    predicate the W03b tests name; the amendment refuses only on _queued_psywave_reachable (below)."""
-    flags = _psywave_flags(table)
+    """Gen 3 batch W03b, extended by W15: whether any party move on either side reads the random_power stream (Psywave,
+    Magnitude, Present or Tri Attack; _random_power_flags). Kept as the broad predicate the W03b tests name; the refusal
+    is decided by _queued_psywave_reachable (below)."""
+    flags = _random_power_flags(table)
     return any(0 <= move < len(flags) and flags[move]
                for side in data["moves"] for party in side for move in party)
 
 
 def _queued_psywave_reachable(table, data):
-    """Gen 3 batch W03b amendment: whether the resumed step can EXECUTE a Psywave, the only reader of the saved
-    random_power_draws copy (transition.py: random_power_draws = where(resuming, state.random_power_draws, fresh)).
+    """Gen 3 batch W03b amendment, extended by W15: whether the resumed step can EXECUTE a reader of the saved
+    random_power_draws copy (transition.py: random_power_draws = where(resuming, state.random_power_draws, fresh)): Psywave,
+    Magnitude, Present or Tri Attack (_random_power_flags). The name is W03b's frozen one; it now covers all four readers.
 
     In a resumed suspended turn the only actor is the queued one (queued_actor 0/1; -1 means a replacement chain with no
     move). Its executed move is its active's charge move, the queued slot, an Encore lock or a Sleep Talk callable: every
     one is a move of that active (Transform writes the copied moves in place). So the conservative predicate is: a live
-    queued actor whose ACTIVE knows Psywave. Party members elsewhere and the replacing side cannot execute a move here.
-    conditioned_future now binds the saved copy into every suspended key (SAVED_RANDOM_POWER), which makes all other roots
-    exact. A queued Psywave stays refused: the native resume wire (CAPSULE_FIELDS) cannot carry the saved value, so the
-    native successor would draw its own roll instead of the one the JAX step replays."""
+    queued actor whose ACTIVE knows any of the four. Party members elsewhere and the replacing side cannot execute a move
+    here. conditioned_future binds the saved copy into every suspended key (SAVED_RANDOM_POWER), which makes all other roots
+    exact. A queued reader stays refused: the native resume wire (CAPSULE_FIELDS) cannot carry the saved value, so the
+    native successor would draw its own roll instead of the one the JAX step replays. A queued Tri Attack is refused even
+    though it reads the copy only after its 20% secondary passes (conservative: refusing a root never under-declares)."""
     actor = data["queued_actor"]
     if actor not in (0, 1):
         return False
-    flags = _psywave_flags(table)
+    flags = _random_power_flags(table)
     active = data["active"][actor]
     return any(0 <= move < len(flags) and flags[move] for move in data["moves"][actor][active])
 
@@ -256,12 +274,14 @@ def plan_for_suspension(state, index, actions, table, metadata, *, certificate,
         if not data["pending_residual"] or data["done"]:
             return refuse("NO_LIVE_SUSPENSION", "Legal live resumption is required for the saved-draw proof")
         # Gen 3 batch W03b amendment: SAVED_RANDOM_POWER_UNBOUND is retired. The capsule binds the saved copy now
-        # (conditioned_future.SAVED_RANDOM_POWER), so a party that merely knows Psywave plans; only a queued actor that can
-        # execute Psywave in the resumed step is refused, by its own name.
+        # (conditioned_future.SAVED_RANDOM_POWER), so a party that merely knows a reader plans; only a queued actor that can
+        # execute one in the resumed step is refused, by W03b's frozen name. Gen 3 batch W15: the readers are Psywave,
+        # Magnitude, Present and Tri Attack.
         if _queued_psywave_reachable(table, data):
-            return refuse("SAVED_RANDOM_POWER_QUEUED_PSYWAVE", "The queued actor's active knows Psywave (W03b): the resumed "
-                "step replays the saved random_power_draws copy (X10), which the native resume wire (CAPSULE_FIELDS) cannot "
-                "carry, so the native successor cannot be conditioned on the same roll")
+            return refuse("SAVED_RANDOM_POWER_QUEUED_PSYWAVE", "The queued actor's active knows Psywave, Magnitude, Present "
+                "or Tri Attack (W03b, W15): the resumed step replays the saved random_power_draws copy (X10), which the "
+                "native resume wire (CAPSULE_FIELDS) cannot carry, so the native successor cannot be conditioned on the same "
+                "roll")
         from .transition import action_mask
         # The actual supplied table participates in legality. No native-value
         # equality test is used to hide deterministic table divergences.

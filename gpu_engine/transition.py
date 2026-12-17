@@ -46,6 +46,7 @@ from . import forecast as forecasting
 from . import ohko as ohko_rules
 from . import formula_moves as formula_rules
 from . import side_conditions as side_rules
+from . import random_power
 from . import request_law
 from .effects import MoveEffects, from_metadata as effects_from_metadata, stall_success, cure_team, weather_healing
 from .state import FLINCH, FOCUS_PUNCH, FOCUS_LOST, BattleState, bench_indices, empty_state, forced_seats, legal_actions, usable_moves
@@ -90,6 +91,8 @@ class MoveTable(NamedTuple):
     ohko: ohko_rules.OhkoTable | None = None
     formula_moves: formula_rules.FormulaMoveTable | None = None
     side_conditions: side_rules.SideConditionTable | None = None
+    # Gen 3 batch W15 (M11c): the Magnitude, Present and Tri Attack rows (random_power.RandomPowerTable), appended last.
+    random_power: random_power.RandomPowerTable | None = None
 
 
 def tables_from_metadata(metadata: dict) -> MoveTable:
@@ -127,7 +130,8 @@ def tables_from_metadata(metadata: dict) -> MoveTable:
         repeating.from_metadata(metadata),focusing.from_metadata(metadata),charging.from_metadata(metadata),public_port.compile_tables(metadata),
         infatuation=infatuation.from_metadata(metadata),transform=shift.from_metadata(metadata),
         forecast=forecasting.from_metadata(metadata),ohko=ohko_rules.from_metadata(metadata),
-        formula_moves=formula_rules.from_metadata(metadata),side_conditions=side_rules.from_metadata(metadata))
+        formula_moves=formula_rules.from_metadata(metadata),side_conditions=side_rules.from_metadata(metadata),
+        random_power=random_power.from_metadata(metadata))
 
 
 def state_from_pool(pool, team_indices, *, seed=0, table=None) -> BattleState:
@@ -1363,6 +1367,21 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             _static_power=power
             power=formula_rules.power(table.formula_moves,move,power,_active(work.hp,work,side),_active(work.max_hp,work,side))
             if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & (power!=_static_power))
+        _w15=None
+        _w15_no_hit=jnp.zeros_like(acts)
+        if table.random_power is not None:
+            # Gen 3 batch W15 (M11c.R1, X10, X4): Magnitude's onModifyMove i = random(100) (data/moves.ts:10907-10931) and
+            # Present's rand = random(10) (:13933-13945) run in useMoveInner's ModifyMove (data/mods/gen3/scripts.ts:163; X7
+            # 4.1), before the move line (:188), TryMove (:212) and the accuracy roll: a miss, Protect or an immunity still
+            # takes the draw. It is the EXECUTING user's own column of the one W03b stream (random_power_draws, already the
+            # saved copy on a resumed turn); `move` is the executed move (a Sleep Talk call included). Called qualified (X4)
+            # before every power-dependent step (the BasePower chain traits.base_power(table.combat, ...) and gen3_damage
+            # below), as random_power.py:154-158 says.
+            # The lifecycle observers read the static power: an acting Magnitude / Present is UNKNOWN there (fail closed).
+            _w15=random_power.resolve_power(table.random_power,move,power,random_power_draws[rows,side])
+            power=_w15.power
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,
+                acts & (table.random_power.magnitude[move] | table.random_power.present[move]))
         # Struggle's ??? (gen4 struggle onModifyMove) is resolved before the stat events: no type item matches it.
         is_struggle = move == table.struggle
         typ = jnp.where(is_struggle, 0, typ)
@@ -1436,6 +1455,10 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # Gen 3 batch W03b: Psywave's damageCallback also returns before the crit roll, so it never crits.
             _w03b_psywave=table.formula_moves.psywave[move]
             critical=critical & ~_w03b_psywave
+        if _w15 is not None:
+            # Gen 3 batch W15 (M11c.R3): Present's heal branch (basePower 0) returns from getDamage before the crit roll
+            # (sim/battle-actions.ts:1678 vs :1682-1701): no critical hit (random_power.critical).
+            critical=random_power.critical(_w15.heal,critical)
         _w04_screen=False
         if table.side_conditions is not None:
             # Gen 3 batch W04: Reflect (Physical) / Light Screen (Special) on the defender's side halve the hit in Gen 3's
@@ -1487,6 +1510,11 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             _w03b_psywave_hit=formula_rules.psywave_exact(_active(work.level,work,side),random_power_draws[rows,side])
             damage=jnp.where(_w03b_psywave,jnp.where(immune,0,_w03b_psywave_hit.hp_damage),damage)
             if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & _w03b_psywave)
+        if _w15 is not None:
+            # Gen 3 batch W15 (M11c.R3): Present's heal branch deals no damage (getDamage returns undefined at
+            # sim/battle-actions.ts:1678; random_power.damage), so no HP, Substitute, Counter / Mirror Coat or drain write
+            # below sees a positive amount. gen3_damage already gives 0 at power 0; this keeps any override from writing one.
+            damage=random_power.damage(_w15.heal,damage)
         # Bonemerang's second hit (design R.2): every hit of Gen 3's multihit loop is its own moveHit, so it
         # runs its own getDamage: a critical roll and a damage roll, here from the appended effect stream
         # (effect[s][0], 85+effect[s][1]). Same attacker, target and modifiers as the first hit.
@@ -1745,6 +1773,28 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             _taken_amount=_taken_amount.at[rows,foe].set(jnp.where(_taken,dealt,_taken_amount[rows,foe]))
             _taken_kind=_taken_kind.at[rows,foe].set(jnp.where(_taken,
                 jnp.where(physical | table.damage_moves.hidden_power[move],1,2),_taken_kind[rows,foe]))
+        if _w15 is not None:
+            # Gen 3 batch W15 (M11c.R2, R3): Present's heal branch (move.heal = [1, 4], data/moves.ts:13936). It reaches
+            # runMoveEffects only on a landed hit: accuracy passed, no Protect, no natural immunity (a Ghost target, -immune
+            # after the roll) and no Wonder Guard (`hit` and `immune` above). Against a Substitute the Gen 3 view's
+            # onTryPrimaryHit ignores move.infiltrates, getDamage returns undefined and it prints -fail|USER and returns null
+            # (data/mods/gen4/moves.ts:1309-1318): no heal and no Substitute damage, kept apart from the helper's `failed`,
+            # which is only the full-HP failure (-fail|TARGET|heal, sim/battle-actions.ts:1261-1266). Otherwise
+            # floor(baseMaxhp / 4) (:1268-1269), capped at the missing HP (sim/pokemon.ts heal; sim/battle.ts:2294-2335):
+            # -heal|TARGET|hp/max. The heal is no damage and no DamagingHit (no -damage, no Counter record above, no contact
+            # ability, Color Change or Revenge record below: each needs dealt > 0), but it IS a Hit: the target's Hit event
+            # runs after a successful heal (sim/battle-actions.ts:1342), so a Focus Punch holder still loses focus; the
+            # full-HP failure `continue`s before that event (:1266), so _w15_no_hit removes it from focus_punch.hit below.
+            _w15_landed=acts & hit & ~immune
+            _w15_heal=random_power.present_heal(_w15.heal,_active(work.hp,work,foe),_active(work.max_hp,work,foe),
+                landed=_w15_landed,substitute=_active(work.substitute_hp,work,foe)>0)
+            work=work._replace(hp=_set_active(work.hp,work,foe,_active(work.hp,work,foe)+_w15_heal.amount))
+            _w15_no_hit=_w15_heal.failed
+            if _device_public is not None:
+                # The -heal line is an action-phase HP line, as Giga Drain's below (device_public.hp_line, HP_ACTION).
+                device_public.hp_line(_device_public,work,foe,_w15_heal.amount>0,source_class=device_public.HP_ACTION)
+                device_public.observe(_device_public,work,acts)
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & _w15.heal)
         if table.damage_moves is not None:
             # Giga Drain (drain [1,2]) heals the user from the damage dealt, also through a
             # Substitute; at full HP the heal is silent. Liquid Ooze (gen4 abilities.ts, the target's
@@ -1836,7 +1886,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             hits_sub=jnp.where(_second,_sub2,hits_sub)
             foe_hp=jnp.where(_second,_foe_hp2,foe_hp)
         if table.focus_punch is not None:
-            work=focusing.hit(work,side,move,table.focus_punch,eligible=acts & hit & ~immune & ~hits_sub)
+            work=focusing.hit(work,side,move,table.focus_punch,eligible=acts & hit & ~immune & ~hits_sub & ~_w15_no_hit)
         # Gen 3 floors recoil from actual damage, including capped sub damage.
         recoil=jnp.where(is_struggle & (dealt>0),jnp.maximum(1,dealt//4),0)
         if table.damage_moves is not None:
@@ -2544,15 +2594,23 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             if table.weather is not None:
                 effective_weather=climate.effective(table.weather,work.weather,
                     work.ability[rows[:,None],sides,work.active],work.hp[rows[:,None],sides,work.active])
+            # Gen 3 batch W15 (M11c.R1, R4): Tri Attack's 20% secondary is the existing `secondary` coordinate (Serene Grace
+            # doubles it inside secondary.apply); only when it passes is the status sampled from the acting side's
+            # random_power column (random_power.secondary_chance / secondary_status, v % 3 -> brn, par, frz), and the status
+            # then goes through secondary.apply's existing law unchanged. Other rows keep their static chance and status.
             if _lifecycle_trace:
                 work,_public_trace=secondaries.apply(work,side,move,secondary_draws[rows,side],table.secondary,
                     eligible=acts & hit & ~immune,effective_weather=effective_weather,
                     substitute_hit=hits_sub,item_table=table.items,_status_trace=_public_trace,
-                    _secondary_status_context=_direct_hit_context if _direct_hit_context is not None and _direct_hit_registered else None,_device_public=_device_public)
+                    _secondary_status_context=_direct_hit_context if _direct_hit_context is not None and _direct_hit_registered else None,_device_public=_device_public,
+                    random_power_table=table.random_power,
+                    random_power_draw=None if table.random_power is None else random_power_draws[rows,side])
             else:
                 work=secondaries.apply(work,side,move,secondary_draws[rows,side],table.secondary,
                     eligible=acts & hit & ~immune,effective_weather=effective_weather,
-                    substitute_hit=hits_sub,item_table=table.items,_device_public=_device_public)
+                    substitute_hit=hits_sub,item_table=table.items,_device_public=_device_public,
+                    random_power_table=table.random_power,
+                    random_power_draw=None if table.random_power is None else random_power_draws[rows,side])
         if table.secondary is not None:
             # Fidelity patch B: Iron Tail's Def drop, Steel Wing's and Meteor Mash's self boost and Signal Beam's
             # confusion, on the same roll (one secondary entry per move); confusion lasts 2+draws[s][7].

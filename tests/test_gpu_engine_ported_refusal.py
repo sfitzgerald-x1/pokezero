@@ -671,6 +671,8 @@ FRAGMENT_DELTAS = {
     'm11a.json': ('W03', _ids('move', 'eruption waterspout endeavor superfang falseswipe'), ()),
     # Gen 3 batch W03b (X24 literal delta): its own fragment admits exactly Psywave, completing M11a, and retires nothing.
     'm11a_psywave.json': ('W03b', _ids('move', 'psywave'), ()),
+    # Gen 3 batch W15 (M11c; X24 literal delta): Magnitude, Present and Tri Attack, no retirement.
+    'm11c.json': ('W15', _ids('move', 'magnitude present triattack'), ()),
     # Gen 3 batch W04 (M05): the four side-condition setters; Brick Break's B00 conditional is retired (its id stays admitted).
     'm05.json': ('W04', _ids('move', 'reflect lightscreen mist safeguard'), ('B00:brickbreak',)),
     'm16.json': ('M16', _ids('move', 'helpinghand followme'), ()),
@@ -964,6 +966,129 @@ class W03bFragmentTests(unittest.TestCase):
         self.assertNotIn('psywave', {f.id for f in found})
         with self.assertRaisesRegex(ported.PortedFragmentError, r'retires W03:psywave, which names 0 conditionals'):
             ported.build(fragments + [('zz_w21.json', fragment('W21', retires=['W03:psywave']))])
+
+
+# Gen 3 batch W15 (M11c): the three admitted moves; Focus Band and King's Rock refused against each MOVE subject (I4).
+W15_MOVES = ('magnitude', 'present', 'triattack')
+W15_REFUSED_ITEMS = ('focusband', 'kingsrock')
+
+
+class W15FragmentTests(unittest.TestCase):
+    """gpu_engine/ported/m11c.json (WIRE-RULINGS M11c, X24; TASK W15), batch W15 in its own fragment: it admits exactly
+    Magnitude, Present and Tri Attack, retires nothing, refuses Focus Band and King's Rock against each of the three MOVE
+    subjects under the rule ids W15:<move>:invalid_with:item:<x> (W21 later retires them), admits no caller and no Dig
+    (Magnitude's hit on a Dig user is W07's), and leaves an unrelated pool unchanged."""
+
+    FILE = 'm11c.json'
+
+    @classmethod
+    def setUpClass(cls):
+        folder = ROOT / 'gpu_engine' / 'ported'
+        cls.doc = ported.loads_fragment((folder / cls.FILE).read_text(encoding='utf-8'))
+        cls.plist = ported.load()
+        cls.without = _list_without(cls.FILE)
+        cls.vocabulary = vocabulary_for(cls.plist, *EXTRA, ('moves', 'dig'))
+        cls.pool = Pool(cls.plist)
+        cls.pool.vocabulary = cls.vocabulary
+
+    def m(self, team, slot, **kw):
+        return self.pool.member(team, slot, **kw)
+
+    def test_the_fragment_admits_exactly_the_three_and_retires_nothing(self):
+        d = self.doc
+        self.assertEqual((d['schema'], d['batch']), (ported.SCHEMA, 'W15'))
+        self.assertIn('W15', self.plist.batches)
+        # X24: the literal delta, no other admission, no retirement.
+        self.assertEqual(fragment_admissions(d), _ids('move', 'magnitude present triattack'))
+        self.assertEqual([row['id'] for row in d['moves']], list(W15_MOVES))
+        self.assertEqual({row['id']: row['source'] for row in d['moves']},
+                         {'magnitude': 'data/moves.ts:10897', 'present': 'data/moves.ts:13924',
+                          'triattack': 'data/moves.ts:19852'})
+        self.assertEqual((d['abilities'], d['items']), ([], []))
+        self.assertEqual(d['noop'], {'moves': [], 'abilities': [], 'items': []})
+        self.assertEqual(d.get('retires', []), [])
+        self.assertEqual({r['id']: (r['kind'], r['invalid_with']) for r in d['conditional']},
+                         {m: ('move', {'items': list(W15_REFUSED_ITEMS)}) for m in W15_MOVES})
+        self.assertEqual(self.plist.moves - self.without.moves, frozenset(W15_MOVES))
+        self.assertEqual(self.without.moves - self.plist.moves, frozenset())
+        self.assertEqual((self.plist.abilities, self.plist.items), (self.without.abilities, self.without.items))
+        self.assertEqual(set(self.plist.retired), set(self.without.retired))
+        self.assertEqual({(r.batch, r.id) for r in self.plist.rules} - {(r.batch, r.id) for r in self.without.rules},
+                         {('W15', m) for m in W15_MOVES})
+
+    def test_king_rocks_gen3_list_names_magnitude_only(self):
+        """data/mods/gen3/items.ts:142 names magnitude, not present or triattack: the fragment cites that line for
+        Magnitude and refuses the other two as the conservative common restriction (reason text)."""
+        reasons = {r['id']: (r['source'], r['reason']) for r in self.doc['conditional']}
+        self.assertEqual(reasons['magnitude'][0], 'data/mods/gen3/items.ts:142')
+        self.assertIn('names magnitude', reasons['magnitude'][1])
+        for move in ('present', 'triattack'):
+            with self.subTest(move=move):
+                self.assertIn(f'does not name {move}', reasons[move][1])
+                self.assertIn('conservative common restriction', reasons[move][1])
+
+    def test_each_move_is_admitted_alone_and_together(self):
+        for move in W15_MOVES:
+            with self.subTest(move=move):
+                pool = [self.m(0, 0, moves=(move, 'tackle')), self.m(1, 0, moves=('tackle',), item='leftovers')]
+                self.assertEqual(ported.unported(pool, self.vocabulary, ported=self.plist), ())
+        self.assertEqual(ported.unported([self.m(0, 0, moves=W15_MOVES)], self.vocabulary, ported=self.plist), ())
+
+    def test_each_item_refusal_names_the_move_the_item_and_batch_w15(self):
+        """Mutation negative (TASK W15): a fragment omitting the kingsrock refusal on one subject fails here."""
+        for move in W15_MOVES:
+            for item in W15_REFUSED_ITEMS:
+                with self.subTest(move=move, item=item):
+                    for pool in ([self.m(0, 0, moves=(move,)), self.m(1, 0, moves=('tackle',), item=item)],
+                                 [self.m(0, 0, moves=(move,), item=item)]):
+                        found = ported.unported(pool, self.vocabulary, ported=self.plist)
+                        self.assertIn(ported.Finding(0, 0, 'move', move, f'W15:{move}:invalid_with:item:{item}'), found)
+                        self.assertIn(item, {f.id for f in found if f.kind == 'item' and f.rule == 'unported'})
+        # Control: Leftovers raises no W15 finding.
+        found = ported.unported([self.m(0, 0, moves=W15_MOVES), self.m(1, 0, moves=('tackle',), item='leftovers')],
+                                self.vocabulary, ported=self.plist)
+        self.assertEqual(found, ())
+
+    def test_the_moves_are_refused_under_the_list_without_this_fragment(self):
+        for move in W15_MOVES:
+            with self.subTest(move=move):
+                found = ported.unported([self.m(0, 0, moves=(move, 'tackle'))], self.vocabulary, ported=self.without)
+                self.assertEqual(found, (ported.Finding(0, 0, 'move', move, 'unported'),))
+
+    def test_dig_is_not_admitted(self):
+        """Magnitude's hit on a Dig user (and its x2) is unreachable here: Dig stays unported until W07
+        (WIRE-RULINGS M04 / W07), so no pool can hold both."""
+        self.assertNotIn('dig', self.plist.moves)
+        found = ported.unported([self.m(0, 0, moves=('magnitude',)), self.m(1, 0, moves=('dig',))], self.vocabulary,
+                                ported=self.plist)
+        self.assertIn(ported.Finding(1, 0, 'move', 'dig', 'unported'), found)
+        self.assertNotIn('magnitude', {f.id for f in found})
+
+    def test_no_caller_is_admitted(self):
+        admitted = fragment_admissions(self.doc)
+        named = {i for rule in self.doc['conditional'] for ids in rule['invalid_with'].values() for i in ids}
+        for caller in CALLER_MOVES:
+            with self.subTest(caller=caller):
+                self.assertNotIn(('move', caller), admitted)
+                self.assertNotIn(caller, named)
+                self.assertEqual(caller in self.plist.moves, caller in self.without.moves)
+
+    def test_an_unrelated_existing_pool_is_unaffected(self):
+        pool = [self.m(0, 0, moves=('tackle', 'surf'), item='leftovers'),
+                self.m(1, 0, moves=('earthquake', 'fissure'), item='choiceband', ability='intimidate')]
+        self.assertEqual(ported.unported(pool, self.vocabulary, ported=self.plist), ())
+        self.assertEqual(ported.unported(pool, self.vocabulary, ported=self.without), ())
+
+    def test_a_second_w15_batch_is_refused_and_w21_retires_each_rule(self):
+        fragments = _fragments()
+        with self.assertRaisesRegex(ported.PortedFragmentError, "batch 'W15' is declared by two fragments"):
+            ported.build(fragments + [('zz_second_w15.json', fragment('W15'))])
+        retired = ported.build(fragments + [('zz_w21.json', fragment('W21', retires=[f'W15:{m}' for m in W15_MOVES]))])
+        for move in W15_MOVES:
+            with self.subTest(move=move):
+                self.assertIn(('W15', move), retired.retired)
+                found = ported.unported([self.m(0, 0, moves=(move,), item='kingsrock')], self.vocabulary, ported=retired)
+                self.assertNotIn(move, {f.id for f in found})
 
 
 # Gen 3 batch W04 (M05): the four admitted setters, the retired B00 rule, and every pool-level refusal, literal.
