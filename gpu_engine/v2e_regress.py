@@ -1321,7 +1321,8 @@ def lane_verdict(changed, effects, side_axis, *, cascade=None, waive=(), cascade
     accepted on both sides, e.g. ('residual', 'residual_trackers') on a phase shift, optional effect_ok=[2] bool:
     this tree's saved effect block equals the design derivation per side (state.effect_draws is accepted only there),
     optional retype_ok=callable(leaf, side) -> bool: that side's RETYPE_LEAVES differ from the base only at a Color Change
-    holder that fainted this step here or (un)fainted relative to the base).
+    holder that fainted this step here or (un)fainted relative to the base), optional shed_skin_ok / random_power_ok=[2]
+    bool and residual_ties_ok=bool (one per lane; the leaf has no side axis): this tree's saved copy equals its law copy).
     effect_ok: independent saved-block validation, including lanes without a cascade; false is never waived.
     shed_skin_member_ok: required per-member status evidence for the Shed Skin allowance.
     cascade_accepted: an optional list that collects the entries only CASCADE_ALLOWED accepted (listed, so they stay visible).
@@ -1366,6 +1367,10 @@ def lane_verdict(changed, effects, side_axis, *, cascade=None, waive=(), cascade
                       and bool(cascade['shed_skin_ok'][side]))
                   or (side is not None and leaf == RANDOM_POWER_DRAWS and cascade.get('random_power_ok') is not None
                       and bool(cascade['random_power_ok'][side]))
+                  # Gen 3 wave 1: the W13 saved residual_ties copy is [B,8] with no side axis (has_side_axis), so its
+                  # entry is (leaf, None) and its integrity is one bool per lane (the Stepper's residual_ties_ok).
+                  or (side is None and leaf == RESIDUAL_TIE_DRAWS and cascade.get('residual_ties_ok') is not None
+                      and bool(np.all(cascade['residual_ties_ok'])))
                   or (side is not None and leaf in RETYPE_LEAVES and cascade.get('retype_ok') is not None
                       and bool(cascade['retype_ok'](leaf, side)))
                   or (side is not None and (leaf.startswith('trackers.') or allowed_leaf(leaf, ('ko_action',)))
@@ -1374,6 +1379,19 @@ def lane_verdict(changed, effects, side_axis, *, cascade=None, waive=(), cascade
         if ok:continue
         (waived if any(re.search(w, leaf) for w in waive) else unexpected).append((leaf, side))
     return unexpected, waived, by_ko
+
+
+# The saved-copy integrity counters of the patched pass: each counts lane-steps whose saved suspended-turn copy differs from
+# an independent copy of its stream's law and save/replay rule (Stepper: shed_skin_ok, random_power_ok, residual_ties_ok).
+# Every one fails the run. Gen 3 wave 1 (J-carry finding 3): residual_ties (W13) was counted but not summed.
+INTEGRITY_COUNTERS = ('shed_skin_integrity_failures', 'random_power_integrity_failures', 'residual_ties_integrity_failures')
+
+
+def run_failures(counts):
+    """The patched pass's failure count: uninvolved changes, unexpected fields on involved lanes, and every saved-copy
+    integrity counter (INTEGRITY_COUNTERS). A missing counter raises KeyError rather than counting as zero."""
+    return (counts['changed_but_uninvolved'] + counts['changed_involved_unexpected_fields']
+            + sum(counts[name] for name in INTEGRITY_COUNTERS))
 
 
 def active_mask(active):
@@ -2558,7 +2576,7 @@ def patched_pass(args, *, step_override=None, prepared=None):
     counts = dict(lane_steps=0, done_skipped=0, unchanged=0, changed_and_involved=0, changed_but_uninvolved=0,
                   changed_involved_unexpected_fields=0, ko_cascade=0, ko_timing=0, phase_shift=0, terminal=0, terminal_residual=0, waived=0,
                   rule_explained=0, faint_rule_leaves=0, clear_volatile_leaves=0, effect_draws_saved=0, shed_skin_integrity_failures=0,
-                  random_power_integrity_failures=0,
+                  random_power_integrity_failures=0, residual_ties_integrity_failures=0,
                   recharge_leaves=0, bag_leaves=0, trick_witness_leaves=0, ledger_leaves=0, m2_leaves=0, m2_wrong_mon=0, m2_forced=0,
                   wh_leaves=0, wh_bad=0, wh_trick_order=0, wh_dropped=0, facade_dropped=0, sacredfire_dropped=0,
                   sacredfire_stopped=0, pinch_leaves=0, encoder_explained=0, encoder_failed_lanes=0, narrowing_bad=0)
@@ -2629,8 +2647,7 @@ def patched_pass(args, *, step_override=None, prepared=None):
             if result.get('random_power_ok') is not None:
                 counts['random_power_integrity_failures'] += int((~np.asarray(result['random_power_ok'])[:real]).any(-1).sum())
             if result.get('residual_ties_ok') is not None:
-                counts['residual_ties_integrity_failures'] = (counts.get('residual_ties_integrity_failures', 0)
-                    + int((~np.asarray(result['residual_ties_ok'])[:real]).sum()))
+                counts['residual_ties_integrity_failures'] += int((~np.asarray(result['residual_ties_ok'])[:real]).sum())
             base = np.load(base_dir / f'digest-{path.stem}.npz')
             encoder_witness = None
             if encoder_rules:
@@ -2929,6 +2946,7 @@ def patched_pass(args, *, step_override=None, prepared=None):
                     cascade_info = dict(ko_sides=ko_mons.any(-1), mon_ok=mon_ok, families=families, effect_ok=effect_ok,
                                         shed_skin_ok=None if result.get('shed_skin_ok') is None else np.asarray(result['shed_skin_ok'])[lane],
                                         random_power_ok=None if result.get('random_power_ok') is None else np.asarray(result['random_power_ok'])[lane],
+                                        residual_ties_ok=None if result.get('residual_ties_ok') is None else np.asarray(result['residual_ties_ok'])[lane],
                                         retype_ok=retype_ok)
                 by_cascade = []
                 timing_sides = np.flatnonzero(timing_actors[lane]).tolist() if not cascade else []
@@ -3024,8 +3042,7 @@ def patched_pass(args, *, step_override=None, prepared=None):
     finally:
         listing.close()
     digest, modules = oracle_digest()
-    failures = (counts['changed_but_uninvolved'] + counts['changed_involved_unexpected_fields'] + counts['shed_skin_integrity_failures']
-                + counts['random_power_integrity_failures'])
+    failures = run_failures(counts)
     partial = bool(args.limit) or manifest.get('partial', False)
     # A partial run never passes: passed is None without failures (exit 2), False with them (exit 1).
     report = dict(schema=SCHEMA, digest_format=DIGEST_FORMAT, pass_='patched', plug_ins=plugins, source_commit=rev,

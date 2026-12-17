@@ -1,0 +1,213 @@
+"""Gen 3 wave 1 (J-carry findings 2 and 3): the pending-residual tail's two saved operands and the regress integrity sum.
+
+Finding 2. phase_d_tail.restore builds a hypothetical pending-residual world (the Phase D protocol constructor's replacement
+root). The resumed JAX step replays state.random_power_draws and state.residual_tie_draws verbatim
+(transition.step_with_chance), so the tail must write both from the SAME frozen sample as the six older saved copies, and
+must refuse by name (PUBLIC_REPLACEMENT_SAVED_OPERAND_UNAVAILABLE) when the sample cannot carry one, never keep the
+state's prior value. The native-wire refusals (conditional_law SAVED_RANDOM_POWER_QUEUED_MOVE,
+SAVED_RESIDUAL_TIES_NATIVE_ORDER_UNSUPPORTED) are not on this path: this world is stepped by the JAX engine only.
+
+Finding 3. v2e_regress's patched pass must fail a run on a residual_ties integrity failure, and its KO-cascade allowance
+accepts a changed (side-less) residual_tie_draws leaf only where this tree's copy equals its law copy.
+"""
+from collections import namedtuple
+import inspect
+import unittest
+from unittest.mock import patch
+
+import jax.numpy as j
+import numpy as np
+
+from gpu_engine import conditional_law, pending_chance, phase_d_tail as tail, transition, v2e_regress
+from gpu_engine.v5_hypothetical_state import map_spec
+from test_phase_d_tail import fixture, storage
+
+NIGHTMARE, CURSED = 1 << 18, 1 << 19
+
+
+def tail_inputs():
+    """The test_phase_d_tail replacement root: p1's active fainted before the residual (pending_residual True)."""
+    request, payload, lines = fixture()
+    phase = tail.replacement_phase(request, payload, lines)
+    spec, meta = storage()
+    projected, cursors = tail.mapping_spec(spec, phase)
+    mapped = map_spec(projected, metadata=meta, seed=71, turn=4, active_turns=(1, 1), happiness=((255,) * 6,) * 2)
+    assert mapped.state is not None, mapped.refusals
+    return mapped.state, spec, cursors, phase, meta
+
+
+def restore(state, spec, cursors, phase, meta):
+    checks = []
+    facts = dict(replacement=phase, fresh_substitutes={}, wish_set_turns={}, turn=4)
+    return tail.restore(state, spec, cursors, facts, metadata=meta, checks=checks), checks
+
+
+def poisoned(state, reference):
+    """A held prior value that differs from the frozen sample in every coordinate."""
+    return state._replace(
+        random_power_draws=j.asarray((np.asarray(reference.random_power) + 1) % 30300, j.int32),
+        residual_tie_draws=j.asarray(1 - np.asarray(reference.residual_ties), j.int32))
+
+
+class TailSavedOperands(unittest.TestCase):
+    def setUp(self):
+        pending_chance._queue.active = None   # the plain sampler (transition.sample_chance_inputs)
+        self.state, self.spec, self.cursors, self.phase, self.meta = tail_inputs()
+        self.assertTrue(self.phase['pending_residual'])
+        # restore touches neither keys nor replacement_count, so this is the sample the tail draws
+        self.reference = transition.sample_chance_inputs(self.state)
+
+    def assert_carried(self, state, sample):
+        for leaf, stream in (('residual_draws', 'draws'), ('phazing_draws', 'phazing'), ('secondary_draws', 'secondary'),
+                             ('sleep_talk_draws', 'sleep_talk'), ('effect_draws', 'effect'), ('shed_skin_draws', 'shed_skin'),
+                             ('random_power_draws', 'random_power'), ('residual_tie_draws', 'residual_ties')):
+            with self.subTest(leaf=leaf):
+                np.testing.assert_array_equal(np.asarray(getattr(state, leaf)), np.asarray(getattr(sample, stream)))
+
+    def test_the_tail_carries_both_operands_from_the_same_frozen_sample(self):
+        """Before: random_power_draws and residual_tie_draws kept the poisoned prior value."""
+        for label, start in (
+                ('plain', poisoned(self.state, self.reference)),
+                # a queued random-power operand: a prior queued actor and saved copy; the tail rewrites the queue (-1)
+                ('queued', poisoned(self.state, self.reference)._replace(queued_actor=j.array([0], j.int32),
+                    queued_actions=j.ones_like(self.state.queued_actions))),
+                # residual ties both actives may order (Nightmare and Curse on every member of both sides)
+                ('ties', poisoned(self.state, self.reference)._replace(
+                    volatile=j.full_like(self.state.volatile, NIGHTMARE | CURSED)))):
+            with self.subTest(start=label):
+                self.assertFalse(np.array_equal(np.asarray(start.random_power_draws), np.asarray(self.reference.random_power)))
+                self.assertFalse(np.array_equal(np.asarray(start.residual_tie_draws), np.asarray(self.reference.residual_ties)))
+                state, checks = restore(start, self.spec, self.cursors, self.phase, self.meta)
+                self.assertTrue(bool(np.asarray(state.pending_residual)[0]))
+                self.assertEqual(int(np.asarray(state.queued_actor)[0]), -1)
+                self.assertFalse(np.asarray(state.queued_actions).any())
+                self.assert_carried(state, self.reference)
+                # the sample the resumed step's own keys give is that same sample
+                self.assert_carried(state, transition.sample_chance_inputs(state))
+                self.assertEqual(checks[-1]['kind'], 'PUBLIC_REPLACEMENT_PHASE')
+
+    def test_a_mutated_sample_is_what_the_tail_writes(self):
+        """Mutation negative: the written operands follow the sampler, not a constant or the state."""
+        mutated = self.reference._replace(random_power=(self.reference.random_power + 7) % 30300,
+                                          residual_ties=1 - self.reference.residual_ties)
+        with patch.object(pending_chance, 'sample_chance_inputs', return_value=mutated):
+            state, _ = restore(poisoned(self.state, self.reference), self.spec, self.cursors, self.phase, self.meta)
+        self.assert_carried(state, mutated)
+        self.assertFalse(np.array_equal(np.asarray(state.random_power_draws), np.asarray(self.reference.random_power)))
+        self.assertFalse(np.array_equal(np.asarray(state.residual_tie_draws), np.asarray(self.reference.residual_ties)))
+
+    def test_a_sample_that_cannot_carry_an_operand_refuses_by_name(self):
+        """Before: each case returned a world whose saved operand was the state's prior value."""
+        r = self.reference
+        six = namedtuple('Six', 'draws phazing secondary sleep_talk effect shed_skin')
+        cases = dict(
+            old_six_field_residual=six(r.draws, r.phazing, r.secondary, r.sleep_talk, r.effect, r.shed_skin),
+            random_power_none=r._replace(random_power=None),
+            residual_ties_none=r._replace(residual_ties=None),
+            residual_ties_two_columns=r._replace(residual_ties=r.residual_ties[:, :2]),
+            random_power_eight_columns=r._replace(random_power=j.zeros((1, 8), j.int32)),
+            random_power_float=r._replace(random_power=r.random_power.astype(j.float32)),
+            residual_ties_two_rows=r._replace(residual_ties=j.concatenate((r.residual_ties, r.residual_ties))))
+        for label, sample in cases.items():
+            with self.subTest(sample=label), patch.object(pending_chance, 'sample_chance_inputs', return_value=sample):
+                with self.assertRaisesRegex(ValueError, '^' + tail.SAVED_OPERAND_UNAVAILABLE + '$'):
+                    restore(poisoned(self.state, self.reference), self.spec, self.cursors, self.phase, self.meta)
+        self.assertEqual(tail.SAVED_OPERAND_UNAVAILABLE, 'PUBLIC_REPLACEMENT_SAVED_OPERAND_UNAVAILABLE')
+
+    def test_a_paid_residual_writes_no_operand(self):
+        """Control: with the residual already paid the tail samples nothing and leaves both leaves untouched."""
+        request, payload, lines = fixture(paid=True)
+        phase = tail.replacement_phase(request, payload, lines)
+        self.assertFalse(phase['pending_residual'])
+        start = poisoned(self.state, self.reference)
+        with patch.object(pending_chance, 'sample_chance_inputs', side_effect=AssertionError('sampled')):
+            state, _ = restore(start, self.spec, self.cursors, phase, self.meta)
+        np.testing.assert_array_equal(np.asarray(state.random_power_draws), np.asarray(start.random_power_draws))
+        np.testing.assert_array_equal(np.asarray(state.residual_tie_draws), np.asarray(start.residual_tie_draws))
+
+    def test_the_optimized_residual_tuple_carries_both_operands(self):
+        """Before: _Residual had six fields, so consumed() dropped both operands (AttributeError on .random_power)."""
+        self.assertEqual(pending_chance._Residual._fields[6:], ('random_power', 'residual_ties'))
+        self.assertTrue(set(pending_chance._Residual._fields) <= set(transition.ChanceInputs._fields))
+        self.assertEqual({leaf for leaf, _ in tail.SAVED_OPERANDS}, {'random_power_draws', 'residual_tie_draws'})
+        consumed = pending_chance.consumed(self.reference)
+        for stream in pending_chance._Residual._fields:
+            with self.subTest(stream=stream):
+                np.testing.assert_array_equal(np.asarray(getattr(consumed, stream)), np.asarray(getattr(self.reference, stream)))
+        with patch.object(pending_chance, 'sample_chance_inputs', return_value=consumed):
+            state, _ = restore(poisoned(self.state, self.reference), self.spec, self.cursors, self.phase, self.meta)
+        self.assert_carried(state, self.reference)
+
+    def test_the_native_refusals_would_apply_to_this_state_but_belong_to_the_native_wire(self):
+        """The tail's queue is -1, so conditional_law's queued-move predicate cannot fire on it; its residual-ties predicate
+        can (both sides may hold Nightmare and Curse). Both refusals guard the version-1 native resume wire, which the JAX
+        world this tail builds never reaches; the JAX step replays the carried copy (asserted above)."""
+        self.assertFalse(conditional_law._queued_random_power_reachable({}, dict(queued_actor=-1)))
+        bits = NIGHTMARE | CURSED
+        data = dict(queued_actor=-1, volatile=((bits,) * 6,) * 2)
+        meta = dict(vocabulary=dict(moves=('',), types=('',)))
+        self.assertEqual(conditional_law._saved_residual_ties_native_order(meta, data), ('nightmare', 'curse'))
+
+
+class RegressIntegritySum(unittest.TestCase):
+    def counts(self, **changed):
+        counts = dict(changed_but_uninvolved=0, changed_involved_unexpected_fields=0, shed_skin_integrity_failures=0,
+                      random_power_integrity_failures=0, residual_ties_integrity_failures=0)
+        counts.update(changed)
+        return counts
+
+    def test_a_residual_ties_integrity_failure_fails_the_run(self):
+        """Before: the inline sum at the end of patched_pass omitted residual_ties_integrity_failures (failures 0)."""
+        self.assertEqual(v2e_regress.run_failures(self.counts()), 0)
+        self.assertEqual(v2e_regress.run_failures(self.counts(residual_ties_integrity_failures=1)), 1)
+        for name in ('changed_but_uninvolved', 'changed_involved_unexpected_fields') + v2e_regress.INTEGRITY_COUNTERS:
+            with self.subTest(counter=name):
+                self.assertEqual(v2e_regress.run_failures(self.counts(**{name: 3})), 3)
+        self.assertEqual(v2e_regress.INTEGRITY_COUNTERS, ('shed_skin_integrity_failures', 'random_power_integrity_failures',
+                                                         'residual_ties_integrity_failures'))
+
+    def test_a_missing_counter_is_not_a_zero(self):
+        counts = self.counts();del counts['residual_ties_integrity_failures']
+        with self.assertRaises(KeyError):
+            v2e_regress.run_failures(counts)
+
+    def test_the_patched_pass_uses_the_sum_and_initialises_the_counter(self):
+        """Source wiring only (the patched pass needs captures and a stepper; not exercised end to end here)."""
+        source = inspect.getsource(v2e_regress.patched_pass)
+        self.assertIn('failures = run_failures(counts)', source)
+        self.assertIn('residual_ties_integrity_failures=0', source)
+        self.assertIn("counts['residual_ties_integrity_failures'] +=", source)
+        self.assertIn("residual_ties_ok=None if result.get('residual_ties_ok') is None", source)
+
+
+class RegressResidualTiesCascade(unittest.TestCase):
+    LEAF = v2e_regress.RESIDUAL_TIE_DRAWS
+
+    def cascade(self, **extra):
+        return dict(ko_sides=np.array([False, False]), mon_ok=lambda leaf, side: False, families=(), **extra)
+
+    def test_the_leaf_has_no_side_axis(self):
+        self.assertFalse(v2e_regress.has_side_axis(self.LEAF, (4, 8), 4))
+        self.assertTrue(v2e_regress.has_side_axis(v2e_regress.RANDOM_POWER_DRAWS, (4, 2), 4))
+
+    def test_a_cascade_lane_accepts_the_copy_only_where_it_equals_its_law(self):
+        """Before: a moved deferral's changed copy stayed unexpected even when its law copy agreed (the allowance named
+        EFFECT / SHED_SKIN / RANDOM_POWER_DRAWS only)."""
+        entry = (self.LEAF, None)
+        effects = {'curse': [0]}   # glob=() and no CASCADE_ALLOWED entry: only the saved-copy clause can accept it
+        self.assertEqual(v2e_regress.lane_verdict({entry}, effects, {}, cascade=self.cascade(residual_ties_ok=np.bool_(True))),
+                         ([], [], [entry]))
+        for label, cascade in (('law_disagrees', self.cascade(residual_ties_ok=np.bool_(False))),
+                               ('no_evidence', self.cascade(residual_ties_ok=None)),
+                               ('absent', self.cascade())):
+            with self.subTest(cascade=label):
+                self.assertEqual(v2e_regress.lane_verdict({entry}, effects, {}, cascade=cascade), ([entry], [], []))
+        # never without a cascade
+        self.assertEqual(v2e_regress.lane_verdict({entry}, effects, {}), ([entry], [], []))
+        # a side-axis entry of the same name (none exists) is not accepted by this clause
+        self.assertEqual(v2e_regress.lane_verdict({(self.LEAF, 0)}, effects, {}, cascade=self.cascade(
+            residual_ties_ok=np.bool_(True))), ([(self.LEAF, 0)], [], []))
+
+
+if __name__ == '__main__':
+    unittest.main()

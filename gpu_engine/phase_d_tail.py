@@ -270,6 +270,11 @@ def _check_requests(state,phase,j):
     except RequestBoundaryError:raise ValueError('PUBLIC_REPLACEMENT_REQUEST_LAW_DISAGREEMENT') from None
 
 
+# The pending-residual tail's saved operands beyond the original six copies: (state leaf, ChanceInputs stream).
+SAVED_OPERANDS=(('random_power_draws','random_power'),('residual_tie_draws','residual_ties'))
+SAVED_OPERAND_UNAVAILABLE='PUBLIC_REPLACEMENT_SAVED_OPERAND_UNAVAILABLE'
+
+
 def restore(state,original_spec,cursors,tail,*,metadata,checks):
     import jax.numpy as jnp
     j=np if isinstance(state.hp,np.ndarray) else jnp   # the host build keeps NumPy (same values and dtypes)
@@ -312,6 +317,17 @@ def restore(state,original_spec,cursors,tail,*,metadata,checks):
                 secondary_draws=chance.secondary,sleep_talk_draws=chance.sleep_talk)
             if 'effect_draws' in state._fields:state=state._replace(effect_draws=chance.effect)
             if 'shed_skin_draws' in state._fields:state=state._replace(shed_skin_draws=chance.shed_skin)
+            # Gen 3 wave 1 (J-carry finding 2): the W03b random_power and W13 residual_ties saved operands, from the SAME
+            # sample. The resumed step replays both verbatim (transition.step_with_chance: random_power_draws /
+            # residual_tie_draws = where(resuming, state.<copy>, ..)) and re-saves them on a repeated suspension. Never the
+            # state's prior value: a sample without the operand, or of another shape or a non-integer dtype, is refused.
+            for leaf,stream in SAVED_OPERANDS:
+                if leaf not in state._fields:continue
+                value=getattr(chance,stream,None);held=getattr(state,leaf)
+                if (value is None or tuple(value.shape)!=tuple(held.shape)
+                        or not np.issubdtype(np.dtype(value.dtype),np.integer)):
+                    raise ValueError(SAVED_OPERAND_UNAVAILABLE)
+                state=state._replace(**{leaf:value})
         checks.append(dict(kind='PUBLIC_REPLACEMENT_PHASE',status='CLEAR',fatal=True,**phase,
             randomness='SAMPLED_HYPOTHETICAL_FUTURE_FROZEN_CHANCE_LAW_SAME_KERNEL_KEY'))
     for side,name in tail['fresh_substitutes'].items():
