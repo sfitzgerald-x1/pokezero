@@ -28,6 +28,18 @@ What is enforced:
 - status agrees with what gpu_engine.ported admits now; waiting families name a W04..W27 batch; Psywave waits on the
   owner's decision;
 - #noeffect is one key standing for the 54 no-effect names, with Mail separate;
+- code review B.2 (order model): spec.order_models gives every family but the owner-decision one an order subject
+  (action, holder, entry_handler, residual_event) with its event-order witness (action_lines, entry_lines,
+  residual_lines), family-wide and per lane branch; every infeasible (branch, order) cell names a reviewed rule in
+  spec.order_infeasibility_rules (reason and simulator citations), and the family's spec.order_unreachable mirrors those
+  cells exactly with the rule's reason; every protectable family excludes (P, first) and nothing else is excluded by
+  that rule; entry-handler and residual subjects exclude nothing; a branch infeasible in both orders is dropped with
+  its rule (S18's P); the withdrawn blanket entry-ability exclusions stay withdrawn;
+- code review B.2 (boundaries and classification): spec.member_checks classifies every member's numerical obligation
+  (move_row for moves; table with .table.leaf paths that gpu_engine/<table>.py declares, a named non_table witness,
+  or await_wire at the family's own wire batch for abilities and items) and lists formula boundary cases with
+  simulator citations; the families whose boundaries were read carry them on every member, S17 with the review's
+  minimum-power, floor and changed-HP cases;
 - the FULL loaded document (no projection: top-level and per-family 'spec' and the WAIT_OWNER_DECISION family
   included) is accepted by the verifier's own parse_family_table, which assigns exactly the table's family members
   plus the two doubles-only exception members, and reads each family's branches as the table lists them.
@@ -38,6 +50,7 @@ from collections import Counter
 import copy
 import json
 from pathlib import Path
+import re
 import unittest
 
 from gpu_engine import mechanic_proof_verify as mpv
@@ -85,6 +98,43 @@ D03_CONTACT = frozenset(('armthrust', 'cometpunch', 'doubleslap', 'furyattack', 
 D03_SPECIAL = frozenset(('bulletseed', 'iciclespear'))
 # Conditional re-proofs the review requires on their owning families.
 REQUIRED_REPROOFS = frozenset((('SG-brickbreak', 'W04'), ('SG-curse', 'W13'), ('I-stick', 'W18'), ('D08', 'W11')))
+FAMILY_COUNT = 245                           # no reviewed split changed the family count (code review B.2)
+MEMBER_KEY_COUNT = 506                       # 368 family move keys + 76 abilities + 62 item keys
+
+# Code review B.2: the order model, the reviewed infeasibility rules, and the per-member numerical classification.
+ORDER_SPEC_KEYS = frozenset(('order_subjects', 'order_witnesses', 'order_infeasibility_rules', 'numerical_classes',
+                             'boundary_rule', 'order_models', 'member_checks'))
+SUBJECT_WITNESS = {'action': 'action_lines', 'holder': 'action_lines', 'entry_handler': 'entry_lines',
+                   'residual_event': 'residual_lines'}
+SUBJECTS_BY_KIND = {'move': frozenset(('action', 'residual_event')),
+                    'ability': frozenset(('holder', 'entry_handler', 'residual_event')),
+                    'item': frozenset(('holder', 'residual_event'))}
+BOTH_ORDERS_SUBJECTS = frozenset(('entry_handler', 'residual_event'))   # no infeasible cell by their definition
+MODEL_KEYS = frozenset(('subject', 'witness'))
+MODEL_OPTIONAL = frozenset(('branches', 'infeasible', 'dropped', 'note'))
+PROTECT_RULE = 'protect_precedes'
+NUMERICAL_CLASSES = frozenset(('move_row', 'table', 'non_table', 'await_wire'))
+LEAF_RE = re.compile(r'^\.([a-z_]+)\.([a-z0-9_]+)$')
+SIM_CITE_RE = re.compile(r'^(data|sim)/[A-Za-z0-9_./-]+\.ts:\d+(-\d+)?$')
+# Entry abilities: their former blanket (S, second) exclusions are withdrawn (review B.2 on :111 and :115).
+ENTRY_HANDLER_FAMILIES = frozenset(('A-drizzle', 'A-drought', 'A-intimidate', 'A-sandstream', 'A-trace'))
+# The reviewed non-protect infeasibility cells, family by family (branch, order, rule).
+REVIEWED_CELLS = {
+    'S10': {('S', 'second', 'protect_last_fails'), ('Y', 'second', 'protect_last_fails'),
+            ('T', 'second', 'protect_last_fails')},
+    'SG-endure': {('S', 'second', 'endure_last_fails'), ('Y', 'second', 'endure_last_fails'),
+                  ('T', 'second', 'endure_last_fails')},
+    'S18': {('S', 'first', 'counter_needs_prior_hit'), ('M', 'first', 'counter_needs_prior_hit'),
+            ('U', 'first', 'counter_needs_prior_hit')},
+    'SG-focuspunch': {('F', 'first', 'focus_needs_prior_hit')},
+    'SG-pursuit': {('W', 'second', 'pursuit_precedes_switch')},
+}
+# Families whose formula boundaries were read from the simulator: every member must carry boundary cases.
+BOUNDARY_FAMILIES = frozenset(('A-pinch', 'A-roughskin', 'D05', 'D06', 'D08', 'I-leftovers', 'I-pinch', 'S05', 'S06',
+                               'S15', 'S16', 'S17', 'SG-bellydrum', 'SG-endeavor', 'SG-facade', 'SG-falseswipe',
+                               'SG-painsplit', 'SG-struggle', 'SG-substitute', 'SG-superfang'))
+# The review's S17 examples, each required as a boundary case of both members.
+S17_CASES = ('minimum base power', 'floor boundary', 'HP changed before execution')
 
 
 def load_table():
@@ -470,6 +520,239 @@ def check_noeffect(doc, names):
     return problems
 
 
+def proof_lane_families(doc):
+    """Family ids the order model and member checks cover: every family but the owner-decision one (left untouched)."""
+    return [fid for fid, f in doc['families'].items() if f['status'] != 'WAIT_OWNER_DECISION']
+
+
+def family_kind(family):
+    return refs(family)[0][0]
+
+
+def lane_branches(family):
+    """The branches that need both orders (the verifier's derivation: branches and branches_ext minus O and H)."""
+    return required_codes(family) - {'O', 'H'}
+
+
+def sim_citation_ok(text):
+    return isinstance(text, str) and all(SIM_CITE_RE.match(part) for part in text.split('; '))
+
+
+def nonempty(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def subject_problems(fid, where, subject, witness, kind):
+    if subject not in SUBJECT_WITNESS:
+        return [f'{fid}{where}: unknown order subject {subject!r}']
+    problems = []
+    if witness != SUBJECT_WITNESS[subject]:
+        problems.append(f'{fid}{where}: subject {subject} needs witness {SUBJECT_WITNESS[subject]}, not {witness!r}')
+    if subject not in SUBJECTS_BY_KIND[kind]:
+        problems.append(f'{fid}{where}: subject {subject} does not apply to {kind} families')
+    return problems
+
+
+def check_order_models(doc):
+    """Review B.2 (1): each family's order subject and event-order witness, and every infeasible (branch, order) cell
+    by a reviewed rule that spec.order_unreachable mirrors exactly."""
+    spec = doc['spec']
+    missing = sorted(ORDER_SPEC_KEYS - set(spec))
+    if missing:
+        return [f'spec lacks {missing}']
+    problems = []
+    if set(spec['order_subjects']) != set(SUBJECT_WITNESS) or not all(map(nonempty, spec['order_subjects'].values())):
+        problems.append(f'order_subjects must define exactly {sorted(SUBJECT_WITNESS)}')
+    if (set(spec['order_witnesses']) != set(SUBJECT_WITNESS.values())
+            or not all(map(nonempty, spec['order_witnesses'].values()))):
+        problems.append(f'order_witnesses must define exactly {sorted(set(SUBJECT_WITNESS.values()))}')
+    rules = spec['order_infeasibility_rules']
+    for name, rule in sorted(rules.items()):
+        if not isinstance(rule, dict) or set(rule) != {'reason', 'sim'}:
+            problems.append(f'rule {name}: keys must be reason and sim')
+        elif not nonempty(rule['reason']) or not sim_citation_ok(rule['sim']):
+            problems.append(f'rule {name}: needs a reason and simulator path:line citations')
+    models = spec['order_models']
+    expected = set(proof_lane_families(doc))
+    if set(models) != expected:
+        problems.append(f'order_models families differ: missing {sorted(expected - set(models))}, '
+                        f'extra {sorted(set(models) - expected)}')
+    used = set()
+    for fid in sorted(expected & set(models)):
+        family, model = doc['families'][fid], models[fid]
+        kind, lanes = family_kind(family), lane_branches(family)
+        if not isinstance(model, dict) or not MODEL_KEYS <= set(model) <= MODEL_KEYS | MODEL_OPTIONAL:
+            problems.append(f'{fid}: order model keys {sorted(model) if isinstance(model, dict) else model!r}')
+            continue
+        problems += subject_problems(fid, '', model['subject'], model['witness'], kind)
+        overrides = model.get('branches', {})
+        for code, override in sorted(overrides.items()):
+            if code not in lanes:
+                problems.append(f'{fid}: subject override for {code!r}, not a lane branch')
+            if not isinstance(override, dict) or set(override) != {'subject', 'witness'}:
+                problems.append(f'{fid}: subject override for {code!r} must name subject and witness')
+            else:
+                problems += subject_problems(fid, f' branch {code}', override['subject'], override['witness'], kind)
+        cells = []
+        for entry in model.get('infeasible', []):
+            if not isinstance(entry, dict) or set(entry) != {'branch', 'order', 'rule'}:
+                problems.append(f'{fid}: infeasible entry {entry!r} must name branch, order and rule')
+                continue
+            branch, order, rule = entry['branch'], entry['order'], entry['rule']
+            if branch not in lanes:
+                problems.append(f'{fid}: infeasible branch {branch!r} is not a lane branch')
+            if order not in ORDERS:
+                problems.append(f'{fid}: infeasible order {order!r}')
+            if rule not in rules:
+                problems.append(f'{fid}: infeasible ({branch}, {order}) names unknown rule {rule!r}')
+                continue
+            if rule == PROTECT_RULE and (branch, order) != ('P', 'first'):
+                problems.append(f'{fid}: rule {PROTECT_RULE} covers only (P, first), not ({branch}, {order})')
+            effective = overrides.get(branch, {}).get('subject', model['subject'])
+            if effective in BOTH_ORDERS_SUBJECTS:
+                problems.append(f'{fid}: ({branch}, {order}) is excluded for subject {effective}, '
+                                'whose orders are both reachable')
+            used.add(rule)
+            cells.append((branch, order, rules[rule].get('reason')))
+        if len(set(cells)) != len(cells):
+            problems.append(f'{fid}: repeated infeasible cell')
+        listed = [(e.get('branch'), e.get('order'), e.get('reason')) for e in family['spec'].get('order_unreachable', [])]
+        if set(cells) != set(listed) or len(set(listed)) != len(listed):
+            problems.append(f"{fid}: spec.order_unreachable does not mirror the order model's infeasible cells")
+        protect_cell = ('P', 'first', rules.get(PROTECT_RULE, {}).get('reason'))
+        if 'P' in family['branches'] and protect_cell not in cells:
+            problems.append(f'{fid}: protectable family lacks the reviewed (P, first) infeasibility')
+        for entry in model.get('dropped', []):
+            if not isinstance(entry, dict) or set(entry) != {'branch', 'rule'}:
+                problems.append(f'{fid}: dropped entry {entry!r} must name branch and rule')
+                continue
+            if entry['branch'] in required_codes(family):
+                problems.append(f"{fid}: dropped branch {entry['branch']!r} is still required")
+            if entry['branch'] not in BASE_CODES | EXT_CODES:
+                problems.append(f"{fid}: dropped branch {entry['branch']!r} is not a branch code")
+            if entry['rule'] not in rules:
+                problems.append(f"{fid}: dropped branch names unknown rule {entry['rule']!r}")
+            used.add(entry['rule'])
+        if 'note' in model and not nonempty(model['note']):
+            problems.append(f'{fid}: empty order-model note')
+    unused = sorted(set(rules) - used)
+    if unused:
+        problems.append(f'unused infeasibility rules {unused}')
+    return problems
+
+
+def numerical_problems(fid, key, kind, family, numerical):
+    if not isinstance(numerical, dict) or numerical.get('class') not in NUMERICAL_CLASSES:
+        return [f'{fid}: {key!r} numerical class {numerical!r}']
+    cls = numerical['class']
+    if kind == 'move':
+        return [] if numerical == {'class': 'move_row'} else [f'{fid}: move {key!r} must be classified move_row, exactly']
+    if cls == 'move_row':
+        return [f'{fid}: {kind} {key!r} cannot be classified move_row']
+    if cls == 'table':
+        leaves = numerical.get('leaves')
+        if (set(numerical) != {'class', 'leaves'} or not isinstance(leaves, list) or not leaves
+                or len(set(leaves)) != len(leaves) or not all(isinstance(x, str) and LEAF_RE.match(x) for x in leaves)):
+            return [f'{fid}: {key!r} table leaves {leaves!r} are not distinct .table.leaf paths']
+        return []
+    if cls == 'non_table':
+        if set(numerical) != {'class', 'witness'} or not nonempty(numerical.get('witness')):
+            return [f'{fid}: {key!r} names no non-table witness']
+        return []
+    batch = numerical.get('wire_batch')
+    if set(numerical) != {'class', 'wire_batch'} or family['status'] != 'WAIT' or batch != family['wire_batch']:
+        return [f"{fid}: {key!r} awaits {batch!r}, but the family is {family['status']} at {family['wire_batch']!r}"]
+    return []
+
+
+def check_member_checks(doc):
+    """Review B.2 (2, 3): per member, the reviewed numerical classification (table leaf, named non-table witness, the
+    member's own move row, or its family's wire batch) and any formula boundary cases with simulator citations."""
+    spec = doc['spec']
+    if set(spec.get('numerical_classes', {})) != NUMERICAL_CLASSES:
+        return [f'numerical_classes must define exactly {sorted(NUMERICAL_CLASSES)}']
+    problems = []
+    if not nonempty(spec.get('boundary_rule')):
+        problems.append('spec.boundary_rule is missing')
+    checks = spec.get('member_checks', {})
+    expected = set(proof_lane_families(doc))
+    if set(checks) != expected:
+        problems.append(f'member_checks families differ: missing {sorted(expected - set(checks))}, '
+                        f'extra {sorted(set(checks) - expected)}')
+    for fid in sorted(expected & set(checks)):
+        family = doc['families'][fid]
+        members = {key: kind for kind, key in refs(family)}
+        per = checks[fid]
+        if set(per) != set(members):
+            problems.append(f'{fid}: member checks {sorted(per)} differ from members {sorted(members)}')
+        for key in sorted(set(per) & set(members)):
+            entry = per[key]
+            if not isinstance(entry, dict) or 'numerical' not in entry or set(entry) - {'numerical', 'boundaries'}:
+                problems.append(f'{fid}: {key!r} member check keys {entry!r}')
+                continue
+            problems += numerical_problems(fid, key, members[key], family, entry['numerical'])
+            if 'boundaries' not in entry:
+                continue
+            boundaries = entry['boundaries']
+            if not isinstance(boundaries, list) or not boundaries:
+                problems.append(f'{fid}: {key!r} boundary list is empty')
+                continue
+            for case in boundaries:
+                if (not isinstance(case, dict) or set(case) != {'case', 'sim'} or not nonempty(case['case'])
+                        or not sim_citation_ok(case['sim'])):
+                    problems.append(f'{fid}: {key!r} boundary {case!r} needs a case and simulator path:line citations')
+    return problems
+
+
+def move_table_fields(root=ROOT):
+    """MoveTable's field names, read from its source (gpu_engine/transition.py) without importing it."""
+    text = (root / 'gpu_engine' / 'transition.py').read_text(encoding='utf-8')
+    body = text.split('class MoveTable(NamedTuple):', 1)[1].split('\n\n', 1)[0]
+    return set(re.findall(r'^    (\w+)\s*:', body, re.M))
+
+
+def check_table_leaves(doc, root=ROOT):
+    """Every table leaf names a MoveTable field whose module (gpu_engine/<field>.py) declares the leaf field."""
+    problems = []
+    fields = move_table_fields(root)
+    sources = {}
+    for fid, per in sorted(doc['spec'].get('member_checks', {}).items()):
+        for key, entry in sorted(per.items()):
+            numerical = entry.get('numerical', {}) if isinstance(entry, dict) else {}
+            if numerical.get('class') != 'table':
+                continue
+            for leaf in numerical.get('leaves', []):
+                match = LEAF_RE.match(leaf) if isinstance(leaf, str) else None
+                if match is None:
+                    problems.append(f'{fid}: {key!r} leaf {leaf!r} is not a .table.leaf path')
+                    continue
+                table, name = match.groups()
+                path = root / 'gpu_engine' / f'{table}.py'
+                if table not in fields or not path.is_file():
+                    problems.append(f'{fid}: {key!r} leaf {leaf} names no MoveTable field module')
+                    continue
+                text = sources.setdefault(table, path.read_text(encoding='utf-8'))
+                if not re.search(rf'^\s+{re.escape(name)}\s*:', text, re.M):
+                    problems.append(f'{fid}: {key!r} leaf {leaf} is not declared in gpu_engine/{table}.py')
+    return problems
+
+
+def check_required_boundaries(doc):
+    problems = []
+    checks = doc['spec'].get('member_checks', {})
+    for fid in sorted(BOUNDARY_FAMILIES):
+        for _, key in refs(doc['families'][fid]):
+            entry = checks.get(fid, {}).get(key, {})
+            if not (isinstance(entry, dict) and entry.get('boundaries')):
+                problems.append(f'{fid}: {key!r} has no boundary cases')
+    for key in ('eruption', 'waterspout'):
+        cases = [c.get('case', '') for c in checks.get('S17', {}).get(key, {}).get('boundaries', [])]
+        for wanted in S17_CASES:
+            if not any(c.startswith(wanted) for c in cases):
+                problems.append(f'S17: {key!r} lacks the {wanted!r} boundary case')
+    return problems
+
+
 def expected_assignments(doc):
     """(kind, key) -> owner for every key the table places: each family member to its family (the WAIT_OWNER_DECISION
     family included) and each exception member to its exception id."""
@@ -565,6 +848,8 @@ class FamilyTableTests(unittest.TestCase):
 
     def test_totals(self):
         self.assertClean(check_totals(self.doc))
+        self.assertEqual(len(self.doc['families']), FAMILY_COUNT)
+        self.assertEqual(sum(len(f['members']) for f in self.doc['families'].values()), MEMBER_KEY_COUNT)
 
     def test_totals_negative(self):
         doc = self.mutated()
@@ -928,6 +1213,192 @@ class FamilyTableTests(unittest.TestCase):
         doc = self.mutated()
         del doc['spec']
         self.assertFlags(check_core_parses(doc), 'the verifier refuses the core table')
+
+    # ---- Code review B.2: order model, infeasibility, boundaries, numerical classification ------------------------
+
+    def set_cells(self, doc, fid, cells):
+        """Set a family's infeasible cells in both places (order model and order_unreachable), keeping the mirror."""
+        rules = doc['spec']['order_infeasibility_rules']
+        doc['spec']['order_models'][fid]['infeasible'] = [{'branch': b, 'order': o, 'rule': r} for b, o, r in cells]
+        fam(doc, fid)['spec']['order_unreachable'] = [{'branch': b, 'order': o, 'reason': rules[r]['reason']}
+                                                      for b, o, r in cells]
+
+    def test_order_models(self):
+        self.assertClean(check_order_models(self.doc))
+        self.assertClean(check_order_unreachable(self.doc))   # the mirrored cells still satisfy the old rules
+
+    def test_reviewed_infeasibility_cells(self):
+        models = self.doc['spec']['order_models']
+        cells = {fid: {(e['branch'], e['order'], e['rule']) for e in m.get('infeasible', [])}
+                 for fid, m in models.items()}
+        protectable = [fid for fid, f in self.doc['families'].items() if 'P' in f['branches'] and fid in models]
+        self.assertEqual(len(protectable), 99)
+        for fid in protectable:
+            self.assertIn(('P', 'first', PROTECT_RULE), cells[fid], fid)
+        for fid, expected in REVIEWED_CELLS.items():
+            protect = {('P', 'first', PROTECT_RULE)} if 'P' in fam(self.doc, fid)['branches'] else set()
+            self.assertEqual(cells[fid], expected | protect, fid)
+        others = {fid for fid in models if fid not in REVIEWED_CELLS}
+        for fid in others:
+            self.assertTrue(cells[fid] <= {('P', 'first', PROTECT_RULE)}, fid)
+        # S18: P is dropped (a Protecting target deals no hit, so Counter fails at Try in either order).
+        self.assertNotIn('P', fam(self.doc, 'S18')['branches'])
+        self.assertEqual(models['S18']['dropped'], [{'branch': 'P', 'rule': 'counter_vs_protect'}])
+        # Entry abilities: their handler order is the subject; the blanket second-order exclusions are gone.
+        for fid in ENTRY_HANDLER_FAMILIES:
+            self.assertEqual(models[fid]['subject'], 'entry_handler', fid)
+            self.assertNotIn('order_unreachable', fam(self.doc, fid)['spec'], fid)
+        self.assertNotIn('order_unreachable', fam(self.doc, 'A-naturalcure')['spec'])
+        # The owner-decision family is left as it was: no order model, no member checks.
+        self.assertNotIn('SG-psywave', models)
+        self.assertNotIn('SG-psywave', self.doc['spec']['member_checks'])
+        self.assertNotIn('order_unreachable', fam(self.doc, 'SG-psywave')['spec'])
+
+    def test_order_models_negative(self):
+        doc = self.mutated()
+        del doc['spec']['order_models']
+        self.assertFlags(check_order_models(doc), "spec lacks ['order_models']")
+        doc = self.mutated()
+        fam(doc, 'D01a')['spec']['order_unreachable'] = []      # the model still lists (P, first)
+        self.assertFlags(check_order_models(doc), "D01a: spec.order_unreachable does not mirror")
+        doc = self.mutated()
+        self.set_cells(doc, 'D01a', [])                         # no forced impossible history: P first must be excluded
+        self.assertFlags(check_order_models(doc), 'D01a: protectable family lacks the reviewed (P, first)')
+        doc = self.mutated()
+        fam(doc, 'D01a')['spec']['order_unreachable'][0]['reason'] = 'some other reason'
+        self.assertFlags(check_order_models(doc), "D01a: spec.order_unreachable does not mirror")
+        doc = self.mutated()
+        doc['spec']['order_infeasibility_rules']['entry_precedes'] = {'reason': 'entry precedes moves',
+                                                                      'sim': 'sim/battle.ts:2759-2770'}
+        self.set_cells(doc, 'A-drizzle', [('S', 'second', 'entry_precedes')])   # the withdrawn blanket exclusion
+        self.assertFlags(check_order_models(doc), 'A-drizzle: (S, second) is excluded for subject entry_handler')
+        doc = self.mutated()
+        self.set_cells(doc, 'I-leftovers', [('S', 'second', 'protect_last_fails')])
+        self.assertFlags(check_order_models(doc), 'I-leftovers: (S, second) is excluded for subject residual_event')
+        doc = self.mutated()
+        doc['spec']['order_models']['D05']['witness'] = 'entry_lines'
+        self.assertFlags(check_order_models(doc), 'D05: subject action needs witness action_lines')
+        doc = self.mutated()
+        doc['spec']['order_models']['D05'].update(subject='holder', witness='action_lines')
+        self.assertFlags(check_order_models(doc), 'D05: subject holder does not apply to move families')
+        doc = self.mutated()
+        doc['spec']['order_models']['A-static']['subject'] = 'turn'
+        self.assertFlags(check_order_models(doc), "A-static: unknown order subject 'turn'")
+        doc = self.mutated()
+        doc['spec']['order_models']['A-speedboost']['branches']['Q'] = {'subject': 'holder', 'witness': 'action_lines'}
+        self.assertFlags(check_order_models(doc), "A-speedboost: subject override for 'Q', not a lane branch")
+        doc = self.mutated()
+        doc['spec']['order_models']['S10']['infeasible'][0]['rule'] = 'script_label'
+        self.assertFlags(check_order_models(doc), "S10: infeasible (S, second) names unknown rule 'script_label'")
+        doc = self.mutated()
+        doc['spec']['order_models']['SG-focuspunch']['infeasible'][0]['rule'] = PROTECT_RULE
+        self.assertFlags(check_order_models(doc), 'SG-focuspunch: rule protect_precedes covers only (P, first)')
+        doc = self.mutated()
+        doc['spec']['order_models']['S10']['infeasible'][0]['branch'] = 'H'
+        self.assertFlags(check_order_models(doc), "S10: infeasible branch 'H' is not a lane branch")
+        doc = self.mutated()
+        doc['spec']['order_models']['S10']['infeasible'][0]['reason'] = 'x'
+        self.assertFlags(check_order_models(doc), 'S10: infeasible entry')
+        doc = self.mutated()
+        fam(doc, 'S18')['branches'].insert(3, 'P')               # the dropped branch back as required
+        self.assertFlags(check_order_models(doc), "S18: dropped branch 'P' is still required")
+        doc = self.mutated()
+        del doc['spec']['order_models']['D05']
+        self.assertFlags(check_order_models(doc), "order_models families differ: missing ['D05']")
+        doc = self.mutated()
+        doc['spec']['order_models']['SG-psywave'] = {'subject': 'action', 'witness': 'action_lines'}
+        self.assertFlags(check_order_models(doc), "extra ['SG-psywave']")
+        doc = self.mutated()
+        doc['spec']['order_infeasibility_rules']['blanket'] = {'reason': 'x', 'sim': 'sim/battle.ts:1'}
+        self.assertFlags(check_order_models(doc), "unused infeasibility rules ['blanket']")
+        doc = self.mutated()
+        doc['spec']['order_infeasibility_rules'][PROTECT_RULE]['sim'] = 'moves.ts'
+        self.assertFlags(check_order_models(doc), f'rule {PROTECT_RULE}: needs a reason and simulator')
+        doc = self.mutated()
+        doc['spec']['order_models']['D05']['note'] = ' '
+        self.assertFlags(check_order_models(doc), 'D05: empty order-model note')
+
+    def test_member_checks(self):
+        self.assertClean(check_member_checks(self.doc))
+        self.assertClean(check_table_leaves(self.doc))
+        self.assertClean(check_required_boundaries(self.doc))
+        checks = self.doc['spec']['member_checks']
+        self.assertEqual(sum(len(per) for per in checks.values()), MEMBER_KEY_COUNT - 1)   # all but Psywave
+        classes = Counter((family_kind(fam(self.doc, fid)), e['numerical']['class'])
+                          for fid, per in checks.items() for e in per.values())
+        self.assertEqual(set(classes), {('move', 'move_row'), ('ability', 'table'), ('ability', 'non_table'),
+                                        ('ability', 'await_wire'), ('item', 'table'), ('item', 'await_wire')})
+
+    def test_member_checks_negative(self):
+        doc = self.mutated()
+        del doc['spec']['member_checks']['D05']['takedown']
+        self.assertFlags(check_member_checks(doc), 'D05: member checks')
+        doc = self.mutated()
+        doc['spec']['member_checks']['D05']['takedown']['numerical'] = {'class': 'table', 'leaves': ['.combat.guts']}
+        self.assertFlags(check_member_checks(doc), "D05: move 'takedown' must be classified move_row")
+        doc = self.mutated()
+        doc['spec']['member_checks']['A-static']['static']['numerical'] = {'class': 'move_row'}
+        self.assertFlags(check_member_checks(doc), "A-static: ability 'static' cannot be classified move_row")
+        doc = self.mutated()
+        doc['spec']['member_checks']['A-guts']['guts']['numerical']['leaves'] = ['combat.guts']
+        self.assertFlags(check_member_checks(doc), "A-guts: 'guts' table leaves")
+        doc = self.mutated()
+        doc['spec']['member_checks']['A-guts']['guts']['numerical']['leaves'] = []
+        self.assertFlags(check_member_checks(doc), "A-guts: 'guts' table leaves")
+        doc = self.mutated()
+        doc['spec']['member_checks']['A-guts']['guts']['numerical']['witness'] = 'damage'   # a leaf and a witness
+        self.assertFlags(check_member_checks(doc), "A-guts: 'guts' table leaves")
+        doc = self.mutated()
+        doc['spec']['member_checks']['A-plusminus']['plus']['numerical']['witness'] = ''
+        self.assertFlags(check_member_checks(doc), "A-plusminus: 'plus' names no non-table witness")
+        doc = self.mutated()
+        doc['spec']['member_checks']['A-static']['static']['numerical'] = {'class': 'await_wire', 'wire_batch': 'W23'}
+        self.assertFlags(check_member_checks(doc), "A-static: 'static' awaits 'W23', but the family is TODAY")
+        doc = self.mutated()
+        doc['spec']['member_checks']['A-raindish']['raindish']['numerical']['wire_batch'] = 'W24'
+        self.assertFlags(check_member_checks(doc), "A-raindish: 'raindish' awaits 'W24'")
+        doc = self.mutated()
+        doc['spec']['member_checks']['A-guts']['guts']['numerical'] = {'class': 'witness_only'}
+        self.assertFlags(check_member_checks(doc), "A-guts: 'guts' numerical class")
+        doc = self.mutated()
+        doc['spec']['member_checks']['S17']['eruption']['boundaries'][0]['sim'] = 'moves.ts:4898'
+        self.assertFlags(check_member_checks(doc), "S17: 'eruption' boundary")
+        doc = self.mutated()
+        doc['spec']['member_checks']['S17']['eruption']['boundaries'] = []
+        self.assertFlags(check_member_checks(doc), "S17: 'eruption' boundary list is empty")
+        doc = self.mutated()
+        doc['spec']['member_checks']['S17']['eruption']['mutation_leaf'] = 'row power[0]'
+        self.assertFlags(check_member_checks(doc), "S17: 'eruption' member check keys")
+        doc = self.mutated()
+        doc['spec']['member_checks']['SG-psywave'] = {'psywave': {'numerical': {'class': 'move_row'}}}
+        self.assertFlags(check_member_checks(doc), "member_checks families differ: missing [], extra ['SG-psywave']")
+        doc = self.mutated()
+        del doc['spec']['numerical_classes']['non_table']
+        self.assertFlags(check_member_checks(doc), 'numerical_classes must define exactly')
+
+    def test_table_leaves_negative(self):
+        doc = self.mutated()
+        doc['spec']['member_checks']['A-guts']['guts']['numerical']['leaves'] = ['.combat.not_a_leaf']
+        self.assertFlags(check_table_leaves(doc), "A-guts: 'guts' leaf .combat.not_a_leaf is not declared")
+        doc = self.mutated()
+        doc['spec']['member_checks']['A-guts']['guts']['numerical']['leaves'] = ['.nosuchtable.guts']
+        self.assertFlags(check_table_leaves(doc), "A-guts: 'guts' leaf .nosuchtable.guts names no MoveTable field")
+        self.assertIn('combat', move_table_fields())             # positive control on the source reader
+        self.assertNotIn('nosuchtable', move_table_fields())
+
+    def test_required_boundaries_negative(self):
+        doc = self.mutated()
+        del doc['spec']['member_checks']['S17']['waterspout']['boundaries']
+        problems = check_required_boundaries(doc)
+        self.assertFlags(problems, "S17: 'waterspout' has no boundary cases")
+        self.assertFlags(problems, "S17: 'waterspout' lacks the 'minimum base power' boundary case")
+        doc = self.mutated()
+        cases = doc['spec']['member_checks']['S17']['eruption']['boundaries']
+        cases[:] = [c for c in cases if not c['case'].startswith('floor boundary')]
+        self.assertFlags(check_required_boundaries(doc), "S17: 'eruption' lacks the 'floor boundary' boundary case")
+        doc = self.mutated()
+        del doc['spec']['member_checks']['I-pinch']['salacberry']['boundaries']
+        self.assertFlags(check_required_boundaries(doc), "I-pinch: 'salacberry' has no boundary cases")
 
 
 if __name__ == '__main__':

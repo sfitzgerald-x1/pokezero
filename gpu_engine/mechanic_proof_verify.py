@@ -6,258 +6,202 @@ A *mechanic proof record* (schema :data:`RECORD_SCHEMA`) is written once per pro
 
 What this module trusts, and what it does not
 =============================================
-It trusts four things only:
+It trusts five things only:
 
 1. this module's reviewed logic;
 2. the reviewed family specification ``gpu_engine/proof_families.json`` (PV2), whose exact bytes must hash to the
    literal :data:`FAMILY_TABLE_SHA256` and to the record's ``family_table_sha256``;
 3. the reviewed source-closure list (:data:`SOURCE_CLOSURE_FILES` and :data:`SOURCE_CLOSURE_PATTERNS`), expanded
    against the current tree;
-4. the literal manifest pin.
+4. the literal manifest pin;
+5. the literal current-v5-base pin :data:`V5_BASE_CONTRACT_DESCRIPTOR_SHA256` (the v5 contract-descriptor digest a
+   v6 declaration extends), which a stdlib verifier cannot recompute without importing the heavyweight contract.
+
+Both new literal pins are None until a named, reviewed refresh sets them; while either is None every record refuses
+(fail closed, like the empty manifest).
 
 It trusts nothing a record says about itself:
 
 * **Expected coverage comes from the specification, not from the record** (:func:`expected_coverage`).
-  The specification fixes:
-  - the required keys (the family's members; there are no riders);
-  - the representatives, and every member whose riding basis is ``UNRESOLVED`` (each needs the full branch set);
-  - the required (branch, order) cells: ``branches`` plus ``spec.branches_ext``, both orders, minus
-    ``spec.order_unreachable``;
-  - for ability and item families, a holder lane and a control lane per member and the four obligations;
-  - one NUM+P1+P2 integration lane per member;
-  - the hidden-state controls, the observers (both, always) and the mixed-order requirement;
-  - the named requirements derived from ``spec.witnesses`` and ``spec.cross_family``.
-  Omitted, duplicate and unexpected members, lanes, branches, subjects and evidence entries are refused, and so is
-  empty evidence.
-* **A digest of a PASS is not a re-derived PASS.** The record carries a normalized evidence certificate:
-  - a per-lane numerical ledger;
-  - a per-lane, per-observer, per-step public ledger;
-  - identifiable hidden-state controls and mixed-order step groups;
-  - per-case three-reader digests bound to the exact case declarations and oracle masks;
-  - per-member evidence: the integration lane and, for abilities and items, the four obligations.
-  Every verdict is recomputed here from that certificate (:func:`derive_state_verdict`,
-  :func:`derive_public_verdict`, :func:`derive_three_reader_verdict`). The stored ``verdict`` is compared with the
-  derived verdict, never used. Raw captures and reducer inputs stay outside the repository, bound by digest in
-  ``artifacts``.
-* **Source closure is the reviewed fixed list, not a record-supplied subset.** The record's ``sources`` must name
-  exactly the closure's expansion in the current tree, and every file is re-hashed. A file added to, removed from or
-  changed in the closure stales every record. That is deliberate (design verdict, decision 2): there is no
-  dependency-equivalence system.
-* **Provisional and final are explicit modes.** A ``provisional`` record can pass :func:`check_record` (the builder's
-  pre-write check) but **never** :func:`verify_receipt`. A ``final`` record must carry the compiled sweep's public
-  evidence (``public.mode == "compiled"``).
-* **B2_LIMIT never earns PROVEN**, and a refused or missing required view of a device lane, observer or reader never
-  passes. There is no allowlist and no pinned-discrepancy route. An oracle refusal fails its case by name.
+* **A digest of a PASS is not a re-derived PASS.** Every verdict is recomputed from the normalized evidence
+  certificate (:func:`derive_state_verdict`, :func:`derive_public_verdict`, :func:`derive_three_reader_verdict`). The
+  stored ``verdict`` is compared with the derived verdict, never used.
+* **Final means compiled GPU execution** (code review V1). The public backend is a closed identity
+  (:data:`PUBLIC_BACKENDS`); a final record needs ``public.mode == "compiled"``, ``public.backend == "gpu"`` and an
+  execution certificate (platform ``gpu``, at least one compiled step function, no eager step call) whose digest is
+  the bound ``artifacts.public_execution``. A compiled-CPU run, or an eager run labelled compiled, refuses.
+* **No unresolved deferred obligation in a final record** (V2). A cross-family obligation aimed at a family that is
+  not ``TODAY``, and a conditional re-proof whose wire batch is still pending (some ``WAIT`` family names it), are
+  deferred: a provisional record names every one of them in ``numerical.deferred``; a final record refuses while any
+  exists. A conditional whose wire batch has retired becomes a mandatory requirement ``reproof:<batch>:<obligation>``
+  whose ``admission`` links the admission fragment (a ``gpu_engine/ported/*.json`` closure file, by digest).
+* **A whole view is every compared cell of all five fields and every declared block** (V3, author ruling 9
+  OVERTURNED). The seven oracle groups are not a whole view. A whole-view case carries the actual oracle mask as five
+  bitmaps that must all be full, names every declared block, and names the reviewed B07 case of its lane kind; the
+  three B07 case definitions and the cohort result are bound by name from the reducer report.
+* **Reader input keys are recomputed** (V4): the comparison key of a case's step is derived here from the step's five
+  fields (contract version, observer, own request, owning prefix, table selection; the reducer's ``comparison_key``)
+  and every reader's ``inputs`` must equal it.
+* **Cases and controls are joined to captured steps** (V5, ruling 12). Every case has a unique
+  ``(capture, scenario, lane, normalized step, observer)`` address, its actual expected mask and real reducer case
+  ids; controls name the compared steps and carry digests that must equal the recomputed keys, the views' hidden-state
+  digests and the cases' full views; mixed-order groups use the actual first movers captured at one step.
+* **Execution witnesses** (V6): an integration, reveal or downstream case links the step at which the member was
+  observed executing; the case must sit at that step or at the first actionable request after it.
+* **Chance evidence is structured** (V7): every scenario lane carries its pinned chance contract; required rolls,
+  draw/no-draw, bounds and threshold outcomes are derived against it, so an omitted required roll or an inconsistent
+  threshold refuses even when ``witnessed`` is true.
+* **The specification chooses mutation or non-table witness** (V8, author ruling 7 AMENDED): an ability or item
+  member's class in the reviewed table's ``spec.member_checks`` (``table`` with its leaves, or ``non_table`` with its
+  witness), not the record, chooses; the record must match it, and an unclassified member is never PROVEN. A move
+  member classified ``move_row`` needs a detected own-row mutation.
+* **Artifacts and sources are joined** (V9, author rulings 8 and 10 AMENDED): the harness policy and contract digests
+  equal their closure entries; the reducer's source bindings name closure files by digest, distinct per reader, with
+  the live reader the reviewed adapter; scenarios, the table-row artifact, captures, report, declaration and
+  admissions are bound to one execution; ``gpu_engine/effect_probes/*.json`` is in the closure.
+* **Table equality is re-derived** (V10): each move member carries the resolved simulator and compiled-engine row
+  projections (:data:`MOVE_ROW_PROJECTION`) and its handler coverage; equality is computed here and the rows are bound
+  by ``artifacts.table_rows``. A record-supplied ``rows_equal`` is refused as malformed.
+* **The declaration digest is re-derived in stdlib** (ruling 10): the record carries the declaration payload (v5 base
+  and block payloads); its digest is recomputed (``V6Declaration.v6_digest``'s canonical payload), the base must be
+  the pinned current v5 base, and ``public.declaration_sha256`` and ``three_reader.bindings.declaration_sha256`` must
+  both equal it, while the reducer report carries null for an empty declaration and the digest otherwise.
+* **One normalized step domain** (ruling 12): the initial boundary is step 0 and capture step ``k`` is step ``k+1``;
+  every view preserves the original capture step id and raw capture index.
+* **Source closure is the reviewed fixed list** (ruling 13): every named file must exist, including the live adapter
+  ``src/pokezero/v6_live_python_view.py``. There is no omission of absent files and no synthetic digest.
+* **B2_LIMIT never earns PROVEN**; a refused or missing required view never passes.
 
-What it cannot check. The riding basis ``DEFINITION_IDENTITY`` or ``REVIEWED_EQUIVALENCE`` lets a member skip the
-full branch set. This module checks only that the ``equivalence``, ``engine`` and ``sim`` citations are present,
-non-empty and shaped like ``path:line`` citations. It cannot check that the cited lines say what the citation claims,
-or that the equivalence is true: that is the table reviewer's job, before the table is pinned. Likewise a requirement's
-``met`` flag and an obligation's ``witness`` text are the record's claims; the verifier checks that each derived
-requirement and obligation is present, named and tied to good lanes, not that its prose is right.
+What it cannot check. It cannot open the artifacts it binds by digest (captures, the raw reducer report, the execution
+log): it checks that every join the record states is consistent with the digests and with the evidence it re-derives.
+It cannot prove that a cited equivalence is true, that a reader executed the code its source binding names, or that a
+named witness string means what it says; it checks presence, shape, specification identity and the joins.
 
 There is no digest cycle. Records bind this module's *logic digest* (:func:`verifier_logic_sha256`): the sha256 of
-this file with the one manifest-pin assignment line normalized to 64 zeros. Re-pinning the manifest therefore changes
-no record, and any other byte of the verification logic does. Neither the manifest nor the records directory is in
-the closure. The engine commit a record names is the tested source commit, not the later commit that adds the
-generated records.
+this file with the one manifest-pin assignment line normalized to 64 zeros.
 
-The module never relabels a diagnostic record. A record carrying ``diagnostic``, ``promotable`` or
-``registry_eligible`` is refused by name, and so are a diagnostic schema and a historical
-``pokezero.move_proof.record.v2`` record.
+The module never relabels a diagnostic record.
 
-Dependency-light, like the registry that imports it: stdlib only, plus the stdlib-only ``gpu_engine.mechanics_pin``.
-``gpu_engine.ported`` (also stdlib-only) is imported lazily, and only to cross-check the ``#noeffect`` bridge.
+Dependency-light: stdlib only, plus the stdlib-only ``gpu_engine.mechanics_pin``; ``gpu_engine.ported`` is imported
+lazily, only to cross-check the ``#noeffect`` bridge.
 
 PUBLIC INTERFACE
 ================
 Registry (PV6): ``RECEIPT_VERIFIERS = {HARNESS_NAME: mechanic_proof_verify.verify_receipt}``.
 
-``verify_receipt(kind, key, receipt) -> True``
-    The function returns exactly ``True`` or raises a named :class:`MechanicProofRefused`. It checks, in order:
-    1. the key and its bridge;
-    2. the receipt: harness, verdict ``PROVEN``, the simulator pin, and a ``gpu_engine/mechanic_proofs/<family>.json``
-       path;
-    3. that the manifest (checked against its literal pin) pins that family at ``record_sha256``;
-    4. the record bytes;
-    5. :func:`check_record` against the pinned family table;
-    6. that the record's mode is ``final``;
-    7. that ``(kind, key)`` is one of the record's keys.
+``verify_receipt(kind, key, receipt) -> True`` or a named :class:`MechanicProofRefused`.
 
-Builder (PV5):
-    * ``check_record(record_bytes, *, root=None, family_table_pin=<literal>) -> VerifiedRecord`` runs every check
-      except the receipt, the manifest and the final-mode gate. It is not an admission path.
-    * ``dump_record(record) -> bytes`` gives the canonical bytes.
-    * ``evidence_of(record, expected)`` and the three ``derive_*`` functions each return
-      ``Derived(verdict, reasons)``.
-    * Spec and closure: ``expected_coverage(table, family)``, ``required_pairs(table, family)``,
-      ``branch_requirements(table, family)``, ``source_closure(root)``, ``source_digest(root, path)`` and
-      ``verifier_logic_sha256(data)``.
-    * Keys: ``case_declaration_sha256(declaration)``, ``bridge_key``, ``key_of_simulator``, ``check_key`` and
-      ``hidden_power_type_of_ivs``.
-    * Manifest: ``dump_manifest(entries)``.
+Builder (PV5): ``check_record(record_bytes, *, root=None, family_table_pin=<literal>, v5_base_pin=<literal>)``,
+``dump_record``, ``evidence_of``, the three ``derive_*`` functions, ``expected_coverage``, ``required_pairs``,
+``branch_requirements``, ``source_closure``, ``source_digest``, ``verifier_logic_sha256``, ``case_declaration_sha256``,
+and the derivation helpers the builder must reproduce exactly: ``comparison_key``, ``lane_identity_sha256``,
+``scenario_set_sha256``, ``table_rows_sha256``, ``declaration_sha256``, ``mask_hex``, ``full_mask_hex``,
+``oracle_mask_sha256``, ``report_sha256``, ``chance_outcome``.
 
-Family table (PV2 writes it; this module only reads it):
-    * ``load_family_table(path=None)``, ``parse_family_table_bytes(raw)`` and ``parse_family_table_text(text)`` each
-      return a ``FamilyTable`` whose ``digest`` is the sha256 of the exact bytes (the value ``shasum -a 256``
-      prints).
-    * ``parse_family_table(document)`` returns a table with ``digest=None``, which can verify no record.
+THE FAMILY SPECIFICATION FORMAT (``pokezero.mechanic_proof.families.v1``)
+=========================================================================
+Strict ASCII JSON, no duplicate key. Objects hold exactly the keys shown (``?`` optional)::
 
-THE FAMILY SPECIFICATION FORMAT (``pokezero.mechanic_proof.families.v1``; the committed PV2 table)
-===================================================================================================
-Strict ASCII JSON with no duplicate key in any object. Every object below holds exactly the keys shown (``?`` marks an
-optional key); any other key is refused. ``ref`` is ``{kind: move|ability|item, key}``.
+    {schema, note, spec: {simulator_commit, universe, status_values, branch_codes, branch_codes_ext, basis_values,
+                          lane_values, obligation_codes, order_rule, authoring, wire_batches, noeffect, exceptions,
+                          OPTIONAL...},
+     families: {id: {status, wire_batch, members, representatives, branches, riders: [], notes?,
+                     spec: {census, members: {key: MEMBER},
+                            branches_ext?, order_unreachable?: [{branch, order, reason}],
+                            witnesses?, cross_family?: [{family, obligation}],
+                            conditional_reproofs?: [{wire_batch, obligation}],
+                            candidate_equivalence?, varying?, decision?, candidate_wire_batch?}}}}
+    MEMBER = {basis, lane: "NUM+P1+P2", obligations? (ability/item), equivalence?, engine?, sim?, witness?,
+              row_read?, type?, iv?}
 
-::
+OPTIONAL top-level ``spec`` keys (the order-feasibility, boundary and numerical-classification additions of the table
+amendment; each strictly validated when present)::
 
-    {schema: "pokezero.mechanic_proof.families.v1", note: str,
-     spec: {simulator_commit: hex prefix (>= 7) of the engine's pinned simulator commit,
-            universe: {moves, hiddenpower_typed: 16, move_keys: moves + 16, abilities, items: 61, item_keys: 62,
-                       shared_noeffect_key: "#noeffect"},
-            status_values:    {TODAY, WAIT, WAIT_OWNER_DECISION -> str},
-            branch_codes:     {S, F, M, P, U, I, O, H, R -> str},      # R is described as unused; no family lists it
-            branch_codes_ext: {D, Y, T, E, W, X, Z, K, L -> str},
-            basis_values:     {REPRESENTATIVE, DEFINITION_IDENTITY, REVIEWED_EQUIVALENCE, UNRESOLVED -> str},
-            lane_values:      {"NUM+P1+P2" -> str},
-            obligation_codes: {control, numerical, reveal, downstream -> str},
-            order_rule: str, authoring: str,
-            wire_batches: {"W04".."W99" -> full name starting with that id},
-            noeffect: {key: "#noeffect", names_source: str, names_count: 54, rule: str},
-            exceptions: [{id, kind: "move", status: EXCEPTION_DOUBLES_ONLY, proven: false,
-                          members: {key: {singles_behaviour: str}}, basis: str}]},
-     families: {family id: {
-            status: TODAY | WAIT | WAIT_OWNER_DECISION,
-            wire_batch: null (TODAY, WAIT_OWNER_DECISION) | a key of spec.wire_batches (WAIT),
-            members: [ref, ...],            # non-empty, distinct, one kind
-            representatives: [ref, ...],    # non-empty, distinct, a subset of members
-            branches: [code, ...],          # distinct codes of S F M P U I O H, including S and O; never R
-            riders: [],                     # always empty: every ability and item is a member of its own family
-            notes?: str,
-            spec: {census: str,
-                   members: {key: {basis, lane: "NUM+P1+P2",
-                                   obligations?: {control, numerical, reveal, downstream: str},  # ability/item only
-                                   equivalence?, engine?, sim?: str,   # exactly with a cited basis
-                                   witness?: str, row_read?: str,
-                                   type?: Hidden Power type, iv?: {hp, atk, def, spa, spd, spe: 0..31}}},
-                   branches_ext?: [code of D Y T E W X Z K L, ...],
-                   order_unreachable?: [{branch, order: first|second, reason: str}],
-                   witnesses?: [str], cross_family?: [{family, obligation}],
-                   conditional_reproofs?: [{wire_batch, obligation}],
-                   candidate_equivalence?: str, varying?: [str],
-                   decision: str, candidate_wire_batch: null | wire batch}}}}   # the last two exactly for
-                                                                                # WAIT_OWNER_DECISION
+    order_subjects?:            {action, holder, entry_handler, residual_event: str}          # exactly these four
+    order_witnesses?:           {[a-z][a-z0-9_]*: str}
+    order_infeasibility_rules?: {[a-z][a-z0-9_]*: {reason: str, sim: str with a path:line citation}}
+    numerical_classes?:         {move_row, table, non_table, await_wire: str}                 # exactly these four
+    boundary_rule?:             str
+    order_models?:              {family: {subject: order_subjects key, witness: order_witnesses key,
+                                          infeasible?: [{branch: lane branch, order, rule: rule id}],
+                                          dropped?: [{branch: a lane code the family no longer lists, rule}],
+                                          branches?: {lane branch: {subject, witness}}, note?: str}}
+                                # needs order_subjects, order_witnesses and order_infeasibility_rules; the infeasible
+                                # cells must equal the family's order_unreachable cells, each with its rule's reason
+    member_checks?:             {family: {member key: {numerical: NUMERICAL,
+                                                       boundaries?: [{case: str, sim: path:line citation}]}}}
+                                # needs numerical_classes; members of that family only (a subset is allowed)
+    NUMERICAL = {class: "move_row"}                         # move members only
+              | {class: "table", leaves: [path, ...]}       # ability/item: record mutation_leaf "<path>[<index>]"
+              | {class: "non_table", witness: str}          # ability/item: the record names exactly this witness
+              | {class: "await_wire", wire_batch: Wnn}      # ability/item: a TODAY family with one is not provable
 
-The rules the loader enforces besides the shapes:
-
-- every key is assigned once, across family members and exception members;
-- ``spec.members`` names exactly the family's members; a member's basis is ``REPRESENTATIVE`` exactly when it is a
-  representative; ``DEFINITION_IDENTITY`` and ``REVIEWED_EQUIVALENCE`` need the three citations (``engine`` and
-  ``sim`` shaped ``path:line``), and no other basis may carry them;
-- every member's lane obligation is ``NUM+P1+P2``;
-- ability and item members carry the four obligations; move members carry none;
-- a family with non-representatives states ``candidate_equivalence`` and ``varying``;
-- every Hidden Power key states ``type`` and ``iv``; the Gen 3 type of the IVs must be the stated type, and a typed
-  key's own type;
-- an ``order_unreachable`` entry names a required lane branch (not O or H), an order, and a reason; no branch is
-  unreachable in both orders;
-- ``cross_family`` names another family of the table; ``conditional_reproofs`` names a wire batch;
-- ``#noeffect`` is the only member of its family; the 54 raw no-effect names are never keys;
-- the exceptions hold exactly the owner's doubles-only moves (:data:`DOUBLES_ONLY_MOVES`), unproven.
-
-How the expected coverage is derived (:func:`expected_coverage`). Only a ``TODAY`` family is provable; ``WAIT`` and
-``WAIT_OWNER_DECISION`` families and the exception never are.
-
-- Required keys: the family's members.
-- Full-set members: the representatives and every ``UNRESOLVED`` member.
-- Lane branches: ``branches`` without O and H, then ``spec.branches_ext``.
-- Required (branch, order) pairs: each lane branch in ``first`` and ``second`` (O is required of every family), minus
-  each ``order_unreachable`` pair. A lane may not declare an unreachable pair (no synthetic orders).
-- Ordered cells: every full-set member times every required pair. A lane fills a cell when its ``mechanic`` is the
-  member, its branch and order match, and its subject is null (move family) or ``(member, holder)`` (ability and item
-  families).
-- Ability and item families: every member needs a good holder lane and a good control lane, and its four obligations.
-- Integration: every member names one NUM+P1+P2 lane that executes it, good numerically and publicly, with passing
-  three-reader cases for both observers.
-- Hidden-state controls: one valid control per observer for every family; with H, one per full-set member per
-  observer.
-- Mixed order: when some lane branch is required in both orders, one valid random-order step group holding both user
-  orders, in public evidence and in the three-reader cases.
-- Requirements: ``witness:<text>`` (kind ``coverage``) for each ``spec.witnesses`` entry, and
-  ``cross_family:<family>:<obligation>`` (kind ``interaction``) for each ``spec.cross_family`` entry whose target
-  family is ``TODAY``. Entries aimed at a waiting family, and every conditional re-proof, are deferred: they bind the
-  record that the later wire batch requires, not this one.
+Each boundary case ``i`` (0-based, in table order) of member ``key`` derives the requirement ``boundary:<key>:<i>``
+(kind ``boundary``). The order models are parsed and cross-checked only: deriving each cell's order from the captured
+event-order witness is not implemented here.
 
 THE RECORD (``pokezero.mechanic_proof.record.v1``; every object holds exactly the keys shown)
 =============================================================================================
 ::
 
     schema, mode: provisional|final, family, family_table_sha256
-    keys             [{kind, key, bridge: {simulator_ids, hidden_power_type},           # == bridge_key(kind, key)
-                       table_comparison: {rows_equal: true, unhandled_handlers: []} | null,  # move members only
-                       obligations: null | {                                                # ability/item only
-                           control:    {holder: [scenario, lane], control: [scenario, lane]},
-                           numerical:  {lane: [scenario, lane], mutation_leaf: str | null, witness: str | null},
-                           reveal:     {lane: [scenario, lane], step: int >= 0},
-                           downstream: {lane: [scenario, lane], step: int >= 1}},
-                       integration_lane: [scenario, lane]}]                                 # the NUM+P1+P2 lane
+    keys             [{kind, key, bridge, integration_lane: [scenario, lane],
+                       table_comparison: null | {projection: MOVE_ROW_PROJECTION,                # move members only
+                                                 simulator: {MOVE_ROW_FIELDS}, engine: {MOVE_ROW_FIELDS},
+                                                 handlers: [{scope: move|condition|self, name, coverage}]},
+                       obligations: null | {control: {holder, control}, numerical: {lane, mutation_leaf, witness},
+                                            reveal: {lane, step}, downstream: {lane, step}}}]   # ability/item only
     representatives  [{kind, key}]
-    simulator        {showdown_commit, compiled_tree, checks: {head_is_pinned, compiled_tree_matches_pool,
-                      pool_label_is_pinned}, certified}
-    engine           {source_commit (the tested commit), source_clean: true, ported_digest, pool_sha256,
-                      move_table_sha256}
-    harness          {name, version, policy_sha256, contract_sha256}
-    sources          {path: sha256}            # exactly source_closure(root); the verifier entry is its logic digest
-    artifacts        {numerical_capture, public_capture, reader_capture, reducer_input, reducer_report,
-                      oracle_output}: sha256 each
-    scenarios        [{name, seed, steps >= 1, legs: subset of [numerical, public],
-                       lanes: [{lane (0.. in order), mechanic: {kind, key}, branch: a lane branch code,
-                                user_order: first|second, subject: null | {kind, key, role: holder|control},
-                                lane_kind: recorded|scripted|random_order, teams_sha256, driver_sha256,
-                                force: {coord: int}}]}]
-    numerical        {lanes: [{scenario, lane, terminal, executed: [{kind, key}], branch_witnesses: [code],
-                               requests, comparisons: [{step, equal}],
-                               chance: [{event, role, coordinate, draw, threshold: int|null, witnessed}],
-                               unmapped_state: [str], flags: {deferred, truncated, placeholder, patched}}],
-                      requirements: [{name (unique), kind: boundary|interaction|coverage, met, detail}],
-                      mutations: [{leaf, key: {kind, key}, detected, errored}]}
-                     # exactly one lane per lane of every numerical-leg scenario
-    public           {mode: eager|compiled, backend, table_selection_sha256, declaration_sha256,
-                      lanes: [{scenario, lane, observers: {p1: [view], p2: [view]}}],   # every public-leg lane once
-                      controls: [{observer, lanes: [[scenario, lane], [scenario, lane]],
-                                  public_input_sha256: [a, b], hidden_state_sha256: [a, b], view_sha256: [a, b]}],
+    simulator        {showdown_commit, compiled_tree, checks: {...}, certified}
+    engine           {source_commit, source_clean: true, ported_digest, pool_sha256, move_table_sha256}
+    harness          {name, version, policy_sha256 (== sources[HARNESS_POLICY_PATH]),
+                      contract_sha256 (== sources[HARNESS_CONTRACT_PATH])}
+    sources          {path: sha256}            # exactly source_closure(root)
+    artifacts        {ARTIFACTS: sha256 each}
+    execution        {numerical_run_id, public_run_id (distinct), scenario_set_sha256 (== scenario_set_sha256(scenarios)),
+                      admissions: [{fragment: gpu_engine/ported/*.json, sha256 (== sources[fragment])}]}
+    declaration      {base: {observation_schema, training_schema, contract_descriptor_sha256},
+                      blocks: [block payload with exactly DECLARATION_BLOCK_KEYS]}
+    scenarios        [{name, seed, steps, legs, lanes: [{lane, mechanic, branch, user_order, subject, lane_kind,
+                       teams_sha256, driver_sha256, force: {coord: int},
+                       chance_plan: [{step >= 1, event, role, coordinate, draw: int|null, bound >= 1,
+                                      threshold: int|null, outcome: success|failure|null}]}]}]
+    numerical        {lanes: [{scenario, lane, run_id, identity_sha256, terminal, executed, branch_witnesses,
+                               effect_witnesses: [str], requests, comparisons: [{step, equal}],
+                               chance: [{step, event, role, coordinate, draw, threshold, witnessed}],
+                               unmapped_state, flags}],
+                      requirements: [{name, kind, met, detail, witnesses: [{scenario, lane, step}],
+                                      admission: null | {fragment, sha256}}],
+                      deferred: [name], mutations: [{leaf, key, detected, errored}]}
+    public           {mode: eager|compiled, backend: cpu|gpu, contract_version,
+                      execution: {platform: cpu|gpu, compiled, device_kind, compiled_functions, eager_step_calls,
+                                  execution_sha256},
+                      table_selection_sha256, declaration_sha256,
+                      lanes: [{scenario, lane, run_id, identity_sha256, observers: {p1: [VIEW], p2: [VIEW]}}],
+                      controls: [{observer, lanes: [[s, l], [s, l]], steps: [a, b], public_input_sha256: [a, b],
+                                  hidden_state_sha256: [a, b], view_sha256: [a, b]}],
                       mixed_order: [{scenario, step, lanes: [lane, ...]}]}
-                     view = {step, boundary: initial|request|wait|terminal, request_sha256 (the owning request),
-                             observed_branch, status, state_equal, compared, differences: [str],
-                             refusal: null | {kind: a named code, error: str|int}}
-    three_reader     {reducer_schema, reducer_verdict, capture_version, reducer_version, report_sha256,
-                      bindings: {declaration_sha256, vocabularies_sha256, item_mapping_sha256,
-                                 feature_masks_sha256, table_selection_sha256},
-                      cases: [{case_id, declaration: {family, keys: [{kind, key}], scenario, lane, observer, step,
-                                                      oracle_groups: [names of ORACLE_GROUPS], whole_view: bool},
-                               declaration_sha256 (== case_declaration_sha256(declaration)), oracle_mask_sha256,
-                               inputs, full, masked: {each of READERS: sha256 | null (refused)},
-                               oracle_sha256: sha256 | null, oracle_refusal: null | a named code,  # exactly one null
-                               differences: [str]}]}
-    verdict          {state, public, three_reader}  # must equal the derived verdict, which must be PROVEN/PROVEN/PASS
+    VIEW = {step, capture_step: null|int, capture_step_id, raw_index, boundary, request_sha256, owning_prefix_sha256,
+            hidden_state_sha256, first_mover: null|0|1, observed_branch, execution_witnesses: [{kind, key}],
+            status, state_equal, compared, differences, refusal}
+    three_reader     {capture_version, reducer_version, report_sha256 (== report_sha256(report)),
+                      report: {schema, passed, failures, capture_sha256, declaration_sha256: null|sha256,
+                               declared_blocks, source_bindings: {READER or "oracle": "<closure path>@<sha256>"},
+                               cases: [{case_id, added_by, lane_kind, blocks, facts: [{name, field, rows, columns}],
+                                        attempted, compared, joint_match}]},
+                      bindings: {declaration_sha256, vocabularies_sha256, item_mapping_sha256, feature_masks_sha256,
+                                 table_selection_sha256},
+                      cases: [{case_id, declaration: {family, keys, capture_sha256, scenario, lane, observer, step,
+                                                      execution_step: null|int, oracle_groups, whole_view,
+                                                      reducer_case_ids},
+                               declaration_sha256, mask: {COMPARED_FIELDS: bitmap hex}, oracle_blocks: [block key],
+                               oracle_mask_sha256 (== oracle_mask_sha256(mask, oracle_blocks)),
+                               oracle_plan_sha256, oracle_consumed_sha256, inputs, full, masked: {READERS},
+                               oracle_sha256, oracle_refusal, differences}]}
+    verdict          {state, public, three_reader}
 
-How the capture ledger maps onto the public views (PV4's ``proof_capture``; the builder translates):
-
-- observers ``0`` and ``1`` are ``p1`` and ``p2``; reader names are :data:`READERS`, as the capture names them;
-- a VIEW entry at the initial boundary is an ``initial`` view and at a later step a ``request`` view; a WAIT entry is
-  a ``wait`` view and a TERMINAL entry a ``terminal`` view. Only ``initial`` and ``request`` views are reader
-  comparisons, so only they must be ``compared``; a three-reader case must sit on a compared, unrefused view;
-- a REFUSED entry is a view whose ``refusal.kind`` is the capture's code. It never passes, with one exception: the
-  initial view of a ``random_order`` lane refused with :data:`RANDOM_ORDER_NO_MOVER` (no first mover exists before
-  the first step) is excused and not counted; the lane's later views must still be compared;
-- an oracle refusal (PV3's ``OracleRefusal.code``, e.g. ``ORACLE_WHOLE_VIEW_NOT_COVERED``) is the case's
-  ``oracle_refusal``, with ``oracle_sha256`` null; such a case fails by name;
-- a whole-view case declares every name of :data:`ORACLE_GROUPS` in that order (PV3's ``derive_whole_view`` plan).
-
-The cross-bindings:
-
-- ``three_reader.bindings.declaration_sha256`` equals ``public.declaration_sha256``;
-- the two ``table_selection_sha256`` values are equal;
-- ``three_reader.report_sha256`` equals ``artifacts.reducer_report``.
+Bitmaps: field cells in row-major order; cell ``i`` is bit ``0x80 >> (i % 8)`` of byte ``i // 8``; padding bits zero;
+lowercase hex (``mask_hex``).
 
 The record carries digests only: any string that looks like an absolute path is refused.
 """
@@ -280,20 +224,68 @@ HISTORICAL_RECORD_SCHEMA = 'pokezero.move_proof.record.v2'               # move_
 DIAGNOSTIC_RECORD_SCHEMAS = ('pokezero.move_proof.diagnostic_record.v2',)  # move_proof.DIAGNOSTIC_RECORD_SCHEMA
 HARNESS_NAME = 'mechanic_proof.v1'
 HARNESS_VERSION = 1
-REDUCER_SCHEMA = 'pokezero.v6-reader-parity.v2'
-REDUCER_PASS = 'PASS'
+REDUCER_SCHEMA = 'pokezero.v6-reader-parity.v2'                          # v6_reader_parity.SCHEMA
 READERS = ('training_device', 'wire_fold', 'live_python')                # == proof_capture.READERS
+ORACLE_BINDING = 'oracle'
+SOURCE_BINDING_NAMES = READERS + (ORACLE_BINDING,)                       # v6_reader_parity.READERS + (ORACLE,)
 OBSERVERS = ('p1', 'p2')
+OBSERVER_SIDE = MappingProxyType({'p1': 0, 'p2': 1})
 PROVISIONAL = 'provisional'
 FINAL = 'final'
 RECORD_MODES = (PROVISIONAL, FINAL)
 PUBLIC_MODES = ('eager', 'compiled')
 COMPILED = 'compiled'
-# The independent oracle's covered cell groups, in its order (gpu_engine/proof_oracle.py GROUPS, :139-168). A
-# whole-view case declares all of them, as proof_oracle.derive_whole_view plans them.
+# The closed public backend identity (V1). A final record needs GPU.
+PUBLIC_BACKENDS = ('cpu', 'gpu')
+GPU = 'gpu'
+# The independent oracle's covered cell groups (gpu_engine/proof_oracle.py GROUPS). They name the oracle's plan; they
+# are NOT a whole view (proof_oracle.py refuses whole-view claims while cells are uncovered).
 ORACLE_GROUPS = ('token_roles', 'attention', 'legal_actions', 'field_core', 'own_core', 'opponent_core', 'substitute')
-# The capture's named refusal of a random-order lane's boundary with no first mover (proof_capture.py:690-692).
+# The capture's named refusal of a random-order lane's boundary with no first mover (proof_capture.py).
 RANDOM_ORDER_NO_MOVER = 'RANDOM_ORDER_BOUNDARY_WITHOUT_MOVER'
+
+# The five compared fields and their shapes (v6_reader_parity.FIELDS: V5_TOKENS = 29, CATEGORICAL_FEATURES = 41,
+# NUMERIC_FEATURES = 132 from v5_contract; ACTION_COUNT = 9 from actions).
+FIELD_SHAPES = MappingProxyType({'categorical_ids': (29, 41), 'numeric_features': (29, 132), 'token_type_ids': (29,),
+                                 'attention_mask': (29,), 'legal_action_mask': (9,)})
+COMPARED_FIELDS = tuple(FIELD_SHAPES)
+# The comparison key's fields (v6_reader_parity.COMPARISON_KEY_FIELDS).
+COMPARISON_KEY_FIELDS = ('contract_version', 'observer_side', 'own_request_sha256', 'owning_prefix_sha256',
+                         'table_selection_sha256')
+# The three reviewed B07 whole-view cases (v6_reader_parity.CASES), by name, with their lane kinds.
+B07_BATCH = 'B07'
+B07_CASES = (('v5.recorded_stream', 'recorded'), ('v5.scripted_lane', 'scripted'),
+             ('v5.random_order_lane', 'random_order'))
+B07_CASE_OF_LANE_KIND = MappingProxyType({kind: case_id for case_id, kind in B07_CASES})
+
+# The v6 declaration payload (v6_contract._declaration_payload, _descriptor_payload) and the v5 base it extends.
+V6_DECLARATION_SCHEMA = 'pokezero.v6.block_declaration.v1'
+OBSERVATION_SCHEMA_VERSION_V6 = 'pokezero.observation.v6'
+TRAINING_CONTRACT_SCHEMA_V6 = 'pokezero.training_contract.v6'
+V5_OBSERVATION_SCHEMA = 'pokezero.observation.v5'
+V5_TRAINING_SCHEMA = 'pokezero.training_contract.v5'
+V5_BASE_KEYS = ('observation_schema', 'training_schema', 'contract_descriptor_sha256')
+DECLARATION_BLOCK_KEYS = ('name', 'version', 'kind', 'carrier', 'entry', 'tokens', 'shape', 'columns', 'divisors',
+                          'rank', 'rules', 'engine_facts', 'status', 'initial_weight', 'open')
+# The literal pin of the current v5 base: the sha256 of the current v5 contract descriptor (v5_contract._sha of
+# contract_descriptor()), written by a named, reviewed refresh. None: no declaration verifies (fail closed).
+V5_BASE_CONTRACT_DESCRIPTOR_SHA256: str | None = None
+
+# The agreed move-row projection (V10): the resolved simulator fields move_proof's facts script reads
+# (gpu_engine/move_proof.py FACTS_SCRIPT), less the display name and the handler-name list (handlers are compared
+# separately, as coverage).
+MOVE_ROW_PROJECTION = 'pokezero.mechanic_proof.move_row.v1'
+MOVE_ROW_FIELDS = ('id', 'type', 'category', 'basePower', 'accuracy', 'priority', 'pp', 'target', 'flags', 'status',
+                   'volatileStatus', 'boosts', 'self', 'secondaries', 'critRatio', 'multihit', 'recoil', 'drain',
+                   'ohko', 'damage', 'weather', 'sideCondition', 'slotCondition', 'pseudoWeather', 'ignoreImmunity',
+                   'selfSwitch', 'forceSwitch', 'heal')
+HANDLER_SCOPES = ('move', 'condition', 'self')
+HANDLER_COVERAGE = ('HANDLED', 'POLICY_EXEMPT')
+
+PROVEN_ORACLE_PATH = 'gpu_engine/proof_oracle.py'
+LIVE_ADAPTER_PATH = 'src/pokezero/v6_live_python_view.py'
+HARNESS_POLICY_PATH = 'gpu_engine/move_proof_policy.json'
+HARNESS_CONTRACT_PATH = 'gpu_engine/move_proof_contract.py'
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 RECORDS_DIR = 'gpu_engine/mechanic_proofs'
@@ -303,22 +295,22 @@ MANIFEST_PATH = Path(__file__).resolve().with_name('mechanic_proof_manifest.json
 FAMILY_TABLE_PATH = 'gpu_engine/proof_families.json'
 FAMILY_TABLE_SCHEMA = 'pokezero.mechanic_proof.families.v1'
 
-# The literal pin of the reviewed family specification: the sha256 of the exact bytes of FAMILY_TABLE_PATH, written by
-# a named, reviewed refresh once the table has been reviewed. While it is None no family specification is pinned and
-# every record refuses with FamilyTableNotPinned (fail closed, like the empty manifest).
+# The literal pin of the reviewed family specification. While it is None every record refuses with
+# FamilyTableNotPinned (fail closed, like the empty manifest).
 FAMILY_TABLE_SHA256: str | None = None
 
 # The manifest-pin holder: the next assignment is the only line verifier_logic_sha256 normalizes. It is the sha256 of
 # the committed manifest's exact bytes; the empty manifest is the two bytes "{}".
 MANIFEST_SHA256 = '44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a'
 
-# The reviewed source closure (design verdict section 1, "Source closure"). Named files must exist. Patterns are
-# expanded against the current tree, one directory level each. The record's ``sources`` must equal the expansion.
+# The reviewed source closure (design verdict section 1; code review V9 and ruling 13). Named files must exist.
+# Patterns are expanded against the current tree, one directory level each. The record's ``sources`` must equal the
+# expansion.
 SOURCE_CLOSURE_FILES = (
     # the reviewed verifier (bound by its logic digest) and the builder
     VERIFIER_PATH, 'gpu_engine/mechanic_proof.py',
     # the numerical harness, its policy and contracts
-    'gpu_engine/move_proof.py', 'gpu_engine/move_proof_contract.py', 'gpu_engine/move_proof_policy.json',
+    'gpu_engine/move_proof.py', HARNESS_CONTRACT_PATH, HARNESS_POLICY_PATH,
     'gpu_engine/effect_probe.py', 'gpu_engine/effect_probe_device.py', 'gpu_engine/effect_probe_device_pins.json',
     # the JS simulator bridges, the owning-request capture and the chance adapter
     'gpu_engine/effect_probe.cjs', 'gpu_engine/proof_capture.py', 'gpu_engine/proof_capture_bridge.cjs',
@@ -328,14 +320,14 @@ SOURCE_CLOSURE_FILES = (
     'gpu_engine/engine_device_public_hooks.py', 'gpu_engine/ported.py', 'gpu_engine/team_rows.cjs',
     'gpu_engine/generate_teams.cjs',
     # the independent oracle
-    'gpu_engine/proof_oracle.py',
+    PROVEN_ORACLE_PATH,
     # training reader
     'gpu_engine/engine_device_trackers.py', 'gpu_engine/engine_device_observation.py', 'gpu_engine/v4_encoder.py',
     'gpu_engine/v6_observation.py',
     # wire reader
     'gpu_engine/public_wire.py', 'gpu_engine/public_field.py', 'gpu_engine/public_active.py',
-    # live-play reader
-    'src/pokezero/showdown.py', 'src/pokezero/live_protocol_actor.py',
+    # live-play reader and its reviewed v5/v6 completion adapter (ruling 13: a REQUIRED closure file)
+    'src/pokezero/showdown.py', 'src/pokezero/live_protocol_actor.py', LIVE_ADAPTER_PATH,
     # contracts, the reducer and its CLI
     'src/pokezero/v5_contract.py', 'src/pokezero/v6_contract.py', 'src/pokezero/v6_reader_parity.py',
     'scripts/v6_reader_parity.py',
@@ -344,32 +336,34 @@ SOURCE_CLOSURE_PATTERNS = (
     'gpu_engine/*.py',             # every engine module: mechanics, callbacks, public catalogs, readers, compiler
     'gpu_engine/*.cjs',            # simulator bridges, chance hooks, team generation
     'gpu_engine/*.mjs',
-    'gpu_engine/ported/*.json',    # generation inputs: the ported fragments
+    'gpu_engine/ported/*.json',    # generation inputs: the ported fragments (the admission fragments)
+    'gpu_engine/effect_probes/*.json',  # the scenario catalog effect_probe.Device.for_scenarios reads (V9)
     'src/pokezero/*.py',           # live reader, contracts, vocabularies, reducer
     'src/pokezero/data/*.json',    # data files (move mechanics, vocabulary declarations, property columns)
 )
 # Never in the closure: the manifest is the pin holder (a cycle otherwise); the family table is bound by its own pin.
 SOURCE_CLOSURE_EXCLUDED = (MANIFEST_REL_PATH, FAMILY_TABLE_PATH)
 
-ARTIFACTS = ('numerical_capture', 'public_capture', 'reader_capture', 'reducer_input', 'reducer_report',
-             'oracle_output')
+ARTIFACTS = ('numerical_capture', 'public_capture', 'public_execution', 'reader_capture', 'reducer_input',
+             'reducer_report', 'oracle_output', 'table_rows')
 THREE_READER_BINDINGS = ('declaration_sha256', 'vocabularies_sha256', 'item_mapping_sha256', 'feature_masks_sha256',
                          'table_selection_sha256')
 
 KINDS = ('move', 'ability', 'item')
-# Families whose members are held (abilities and items): their evidence is the four obligations per member.
 HOLDER_KINDS = ('ability', 'item')
-UNUSED_BRANCH = 'R'                                     # the table describes it; no family may list it (no riders)
+UNUSED_BRANCH = 'R'
 BASE_BRANCH_CODES = ('S', 'F', 'M', 'P', 'U', 'I', 'O', 'H')
-BRANCH_CODES = BASE_BRANCH_CODES + (UNUSED_BRANCH,)     # exactly the keys of the table's spec.branch_codes
+BRANCH_CODES = BASE_BRANCH_CODES + (UNUSED_BRANCH,)
 EXT_BRANCH_CODES = ('D', 'Y', 'T', 'E', 'W', 'X', 'Z', 'K', 'L')
 ORDER_BRANCH = 'O'
 HIDDEN_BRANCH = 'H'
 LANE_BRANCHES = ('S', 'F', 'M', 'P', 'U', 'I') + EXT_BRANCH_CODES
 USER_ORDERS = ('first', 'second')
+ORDER_SUBJECTS = ('action', 'holder', 'entry_handler', 'residual_event')
 SUBJECT_ROLES = ('holder', 'control')
 LANE_KINDS = ('recorded', 'scripted', 'random_order')  # == proof_capture.LANE_KINDS
 RANDOM_ORDER = 'random_order'
+SCRIPTED = 'scripted'
 LEGS = ('numerical', 'public')
 TODAY = 'TODAY'
 WAIT = 'WAIT'
@@ -383,20 +377,32 @@ CITATION_FIELDS = ('equivalence', 'engine', 'sim')
 LANE_OBLIGATION = 'NUM+P1+P2'
 LANE_VALUES = (LANE_OBLIGATION,)
 OBLIGATIONS = ('control', 'numerical', 'reveal', 'downstream')
+# The machine-readable numerical classification of spec.member_checks (spec.numerical_classes in the table).
+MOVE_ROW_CLASS = 'move_row'
+TABLE_CLASS = 'table'
+NON_TABLE_CLASS = 'non_table'
+AWAIT_WIRE_CLASS = 'await_wire'
+NUMERICAL_CLASSES = (MOVE_ROW_CLASS, TABLE_CLASS, NON_TABLE_CLASS, AWAIT_WIRE_CLASS)
+MOVE_ROW_LEAF_PREFIX = 'row '          # move_proof's own-row mutation leaves ('row <path>')
+_TOP_SPEC_OPTIONAL = ('order_subjects', 'order_witnesses', 'order_infeasibility_rules', 'numerical_classes',
+                      'boundary_rule', 'order_models', 'member_checks')
 EXCEPTION_STATUSES = ('EXCEPTION_DOUBLES_ONLY',)
-# The owner's one exception (design verdict section 3): doubles-only moves, never proven, singles behaviour preserved.
 DOUBLES_ONLY_MOVES = ('followme', 'helpinghand')
 DEVICE_STATUSES = ('EXACT', 'B2_LIMIT', 'B2_REFUSED', 'MISMATCH', 'STATE_DIVERGED', 'NOT_COMPARED')
 DEVICE_FAILED_STATUSES = ('B2_REFUSED', 'MISMATCH', 'STATE_DIVERGED')
-DEVICE_UNPROVEN_STATUSES = ('B2_LIMIT', 'NOT_COMPARED')       # never PROVEN (design verdict section 5, row 10)
+DEVICE_UNPROVEN_STATUSES = ('B2_LIMIT', 'NOT_COMPARED')
 VIEW_BOUNDARIES = ('initial', 'request', 'wait', 'terminal')
 COMPARED_BOUNDARIES = ('initial', 'request')
 EXACT = 'EXACT'
-STATE_FAILED_STATUSES = ('MISMATCH', 'INITIAL_MISMATCH', 'ENGINE_INVALID_ACTION')   # move_proof_contract.state_verdict
+STATE_FAILED_STATUSES = ('MISMATCH', 'INITIAL_MISMATCH', 'ENGINE_INVALID_ACTION')
 NUMERICAL_FLAGS = ('deferred', 'truncated', 'placeholder', 'patched')
 REQUIREMENT_KINDS = ('boundary', 'interaction', 'coverage')
 WITNESS_REQUIREMENT = 'witness:'
 CROSS_FAMILY_REQUIREMENT = 'cross_family:'
+REPROOF_REQUIREMENT = 'reproof:'
+BOUNDARY_REQUIREMENT = 'boundary:'
+DEFERRED_REPROOF = 'conditional_reproof:'
+CHANCE_OUTCOMES = ('success', 'failure')
 
 PROVEN = 'PROVEN'
 THIN = 'THIN'
@@ -411,9 +417,7 @@ RECEIPT_VERDICT = 'PROVEN'
 
 # ---- Keys and the bridge ------------------------------------------------------------------------------------------
 
-# The engine's one item key for the 54 no-effect names (engine item id 1); never a Showdown id.
 SHARED_ITEM_KEY = '#noeffect'
-# The 54 no-effect names. They must equal gpu_engine.ported.GEN3_NOEFFECT_ITEMS (checked lazily, and by the tests).
 NOEFFECT_NAMES = frozenset((
     'belueberry blukberry clawfossil cornnberry diveball domefossil dragonscale durinberry enigmaberry fastball '
     'firestone friendball greatball grepaberry heavyball helixfossil hondewberry kelpsyberry leafstone levelball '
@@ -422,7 +426,6 @@ NOEFFECT_NAMES = frozenset((
     'rootfossil safariball spelonberry sportball sunstone tamatoberry thunderstone timerball ultraball upgrade '
     'waterstone watmelberry wepearberry'
 ).split())
-# The 61 battle items: ported.GEN3_EFFECT_ITEMS (60) and Mail (checked by the tests).
 BATTLE_ITEMS = frozenset((
     'aguavberry apicotberry aspearberry blackbelt blackglasses brightpowder charcoal cheriberry chestoberry '
     'choiceband deepseascale deepseatooth dragonfang figyberry focusband ganlonberry hardstone iapapaberry kingsrock '
@@ -434,12 +437,9 @@ BATTLE_ITEMS = frozenset((
 ).split())
 ITEM_KEYS = (SHARED_ITEM_KEY,) + tuple(sorted(BATTLE_ITEMS))
 HIDDEN_POWER = 'hiddenpower'
-# The 16 Gen 3 Hidden Power types (sim:data/moves.ts:8651-8876, hiddenpowerbug ... hiddenpowerwater).
 HIDDEN_POWER_TYPES = ('Bug', 'Dark', 'Dragon', 'Electric', 'Fighting', 'Fire', 'Flying', 'Ghost', 'Grass', 'Ground',
                       'Ice', 'Poison', 'Psychic', 'Rock', 'Steel', 'Water')
 _HP_TYPE_OF_SUFFIX = MappingProxyType({t.lower(): t for t in HIDDEN_POWER_TYPES})
-# Gen 3 Hidden Power type from IVs (sim/dex.ts:324-358): index trunc(x * 15 / 63), x summing bit * (iv mod 2) over
-# these stats with these bits, into this type order.
 _HP_IV_BITS = (('hp', 1), ('atk', 2), ('def', 4), ('spe', 8), ('spa', 16), ('spd', 32))
 _HP_TYPE_ORDER = ('Fighting', 'Flying', 'Poison', 'Ground', 'Rock', 'Bug', 'Ghost', 'Steel', 'Fire', 'Water', 'Grass',
                   'Electric', 'Psychic', 'Ice', 'Dragon', 'Dark')
@@ -448,6 +448,7 @@ _ID = re.compile(r'[a-z0-9]+')
 _HEX64 = re.compile(r'[0-9a-f]{64}')
 _HEX40 = re.compile(r'[0-9a-f]{40}')
 _HEX_PREFIX = re.compile(r'[0-9a-f]{7,40}')
+_HEX_ANY = re.compile(r'[0-9a-f]*')
 _FAMILY_ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9_\-]*')
 _SHORT_WIRE_BATCH = re.compile(r'W[0-9]{2}')
 _WIRE_BATCH_NAME = re.compile(r'W[0-9]{2}(-[A-Za-z0-9]+)*')
@@ -455,15 +456,18 @@ _CITATION = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_./\-]*\.[A-Za-z0-9]+:[0-9]+')
 _NAMED_CODE = re.compile(r'[A-Z][A-Z0-9_]*(:.*)?', re.S)
 _REL_PATH = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_.\-]*(/[A-Za-z0-9_][A-Za-z0-9_.\-]*)*')
 _COORDINATE = re.compile(r'[a-z_][a-z0-9_]*(\.[0-9]+)*')
+_CODE_ID = re.compile(r'[a-z][a-z0-9_]*')
+_TABLE_LEAF = re.compile(r'(?P<path>[^\s\[\]]+)\[(?P<index>[0-9]+)\]')
+_ADMISSION_FRAGMENT = re.compile(r'gpu_engine/ported/[A-Za-z0-9_\-]+\.json')
+_SOURCE_BINDING = re.compile(r'(?P<path>[A-Za-z0-9_][A-Za-z0-9_./\-]*)@(?P<sha>[0-9a-f]{64})')
 _RECORD_RECEIPT_PATH = re.compile(re.escape(RECORDS_DIR) + r'/([A-Za-z0-9][A-Za-z0-9_\-]*)\.json')
 _ABSOLUTE = re.compile(r'(/|\\|~|[A-Za-z]:[\\/])')
-# The manifest-pin assignment, the only line the logic digest normalizes.
 _PIN_LINE = re.compile(rb"^MANIFEST_SHA256 = '[0-9a-f]{64}'$", re.M)
 _PIN_LINE_NORMALIZED = b"MANIFEST_SHA256 = '" + b'0' * 64 + b"'"
 
 _RECORD_KEYS = frozenset({'schema', 'mode', 'family', 'family_table_sha256', 'keys', 'representatives', 'simulator',
-                          'engine', 'harness', 'sources', 'artifacts', 'scenarios', 'numerical', 'public',
-                          'three_reader', 'verdict'})
+                          'engine', 'harness', 'sources', 'artifacts', 'execution', 'declaration', 'scenarios',
+                          'numerical', 'public', 'three_reader', 'verdict'})
 _FORBIDDEN_RECORD_KEYS = ('diagnostic', 'promotable', 'registry_eligible')
 
 
@@ -479,13 +483,22 @@ class MalformedRecord(MechanicProofRefused):
     entry included."""
 
 
+class ChanceContractRefused(MalformedRecord):
+    """A scenario lane's pinned chance contract is inconsistent: a draw outside its bound, a threshold outcome that
+    contradicts the draw, a no-draw entry with a threshold, or a force plan that disagrees with the contract."""
+
+
+class StepDomainRefused(MalformedRecord):
+    """A view outside the one normalized step domain (initial is 0, capture step k is k+1), or a repeated original
+    capture step id or raw capture index."""
+
+
 class DiagnosticRecordRefused(MechanicProofRefused):
-    """A record carrying ``diagnostic``, ``promotable`` or ``registry_eligible``, or a diagnostic schema: never
-    relabelled into a registered record."""
+    """A record carrying ``diagnostic``, ``promotable`` or ``registry_eligible``, or a diagnostic schema."""
 
 
 class HistoricalRecordRefused(MechanicProofRefused):
-    """A historical ``pokezero.move_proof.record.v2`` record: authenticated bytes, never a mechanic proof."""
+    """A historical ``pokezero.move_proof.record.v2`` record."""
 
 
 class ReceiptRefused(MechanicProofRefused):
@@ -513,8 +526,7 @@ class KeyRefused(MechanicProofRefused):
 
 
 class BridgeRefused(KeyRefused):
-    """An engine key without a valid bridge to the simulator names: an unbridged or wrongly bridged typed Hidden
-    Power, a ``#noeffect`` bridge that is not exactly the 54 names, or a raw no-effect name used as a key."""
+    """An engine key without a valid bridge to the simulator names."""
 
 
 class KeyNotCovered(MechanicProofRefused):
@@ -542,14 +554,14 @@ class FamilyMismatch(FamilyTableRefused):
 
 
 class RidingArgumentRefused(MechanicProofRefused):
-    """A move member whose compiled engine row differs from the pinned simulator row, or which has a handler the
-    representative's policy does not cover."""
+    """A move member whose re-derived compiled-engine row projection differs from the resolved simulator row
+    projection, or a simulator handler without coverage."""
 
 
 class ObligationEvidenceRefused(MechanicProofRefused):
-    """Member evidence of the wrong shape: an ability or item member without its four obligations (or carrying a
-    table comparison), a move member carrying obligations, or an obligation or integration lane that does not point
-    at a lane of this member in the right role and leg."""
+    """Member evidence of the wrong shape or classification: an ability or item member without its four obligations,
+    a move member carrying obligations, an obligation or integration lane in the wrong role or leg, or a numerical
+    obligation that does not use the mutation or non-table witness the reviewed specification chose."""
 
 
 class SourceClosureRefused(MechanicProofRefused):
@@ -566,15 +578,26 @@ class DirtyTreeRefused(MechanicProofRefused):
 
 
 class CaptureDigestMismatch(MechanicProofRefused):
-    """The three-reader report digest differs from the record's bound artifact."""
+    """A bound artifact digest differs from the digest the record's own evidence derives or names."""
 
 
 class EvidenceBindingRefused(MechanicProofRefused):
-    """A three-reader case or binding is not about this family, these keys, these steps or this declaration."""
+    """A case, control, binding or join is not about this family, these keys, these captured steps, this declaration,
+    these sources or this execution."""
+
+
+class DeclarationBindingRefused(EvidenceBindingRefused):
+    """The declaration payload is malformed, is not over the pinned current v5 base (or none is pinned), or its
+    re-derived digest differs from a digest the record binds."""
 
 
 class EligibilityRefused(MechanicProofRefused):
-    """A final record without the compiled sweep's public evidence, or a mode that is not provisional or final."""
+    """A final record without compiled GPU public evidence, an inconsistent execution certificate, or a mode that is
+    not provisional or final."""
+
+
+class DeferredObligationRefused(EligibilityRefused):
+    """A deferred obligation not named exactly, or any unresolved deferred obligation in a final record."""
 
 
 class ProvisionalRecordRefused(EligibilityRefused):
@@ -621,6 +644,10 @@ def _int(value: Any, where: str, minimum: int = 0, cls=MalformedRecord) -> int:
     return value
 
 
+def _int_or_none(value: Any, where: str, minimum: int = 0, cls=MalformedRecord) -> int | None:
+    return None if value is None else _int(value, where, minimum, cls)
+
+
 def _bool(value: Any, where: str, cls=MalformedRecord) -> bool:
     if type(value) is not bool:
         _fail(cls, where, f'must be a bool, got {value!r}')
@@ -654,6 +681,13 @@ def _strs(value: Any, where: str, cls=MalformedRecord, *, nonempty: bool = False
     for i, item in enumerate(items):
         _str(item, f'{where}[{i}]', cls)
     return items
+
+
+def _distinct_strs(value: Any, where: str, cls=MalformedRecord, *, nonempty: bool = False) -> tuple:
+    items = _strs(value, where, cls, nonempty=nonempty)
+    if len(set(items)) != len(items):
+        _fail(cls, where, f'repeats an entry: {items!r}')
+    return tuple(items)
 
 
 def _named_code(value: Any, where: str, cls=MalformedRecord) -> str:
@@ -710,8 +744,7 @@ def _loads(raw: Any, where: str, cls) -> Any:
 
 
 def dump_record(record: Mapping) -> bytes:
-    """The canonical bytes of a record (sorted keys, one-space indent, ASCII, no trailing newline). The verifier
-    refuses any record whose bytes are not exactly these."""
+    """The canonical bytes of a record (sorted keys, one-space indent, ASCII, no trailing newline)."""
     return json.dumps(record, sort_keys=True, indent=1, ensure_ascii=True, allow_nan=False).encode('ascii')
 
 
@@ -721,15 +754,123 @@ def dump_manifest(entries: Mapping[str, str]) -> bytes:
                       allow_nan=False).encode('ascii')
 
 
+def _canonical(value: Any) -> bytes:
+    """Compact canonical JSON bytes (sorted keys, separators ``,`` and ``:``, ASCII, finite): the same bytes as
+    v6_contract._canonical."""
+    return json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=True, allow_nan=False).encode('ascii')
+
+
 def _canonical_digest(value: Any) -> str:
-    return _sha256(json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=True,
-                              allow_nan=False).encode('ascii'))
+    return _sha256(_canonical(value))
 
 
 def case_declaration_sha256(declaration: Mapping) -> str:
-    """The digest that binds a three-reader case to its exact declaration: sha256 of the declaration's compact
-    canonical JSON (sorted keys, separators ``,`` and ``:``, ASCII)."""
+    """The digest that binds a three-reader case to its exact declaration (compact canonical JSON)."""
     return _canonical_digest(declaration)
+
+
+def comparison_key(contract_version: str, observer_side: int, own_request_sha256: str, owning_prefix_sha256: str,
+                   table_selection_sha256: str) -> str:
+    """The reducer's comparison / no-leak key (v6_reader_parity.comparison_key): SHA-256 of the UTF-8 bytes of
+    ``json.dumps({...}, sort_keys=True, separators=(',', ':'))`` over exactly :data:`COMPARISON_KEY_FIELDS`."""
+    payload = {'contract_version': contract_version, 'observer_side': observer_side,
+               'own_request_sha256': own_request_sha256, 'owning_prefix_sha256': owning_prefix_sha256,
+               'table_selection_sha256': table_selection_sha256}
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(',', ':')).encode('utf-8')).hexdigest()
+
+
+def lane_identity_sha256(scenario: str, seed: str, lane: Mapping) -> str:
+    """The reviewed identity of one scenario lane (team, driver, force plan, chance contract and declaration): the
+    canonical digest of ``{scenario, seed, lane}`` where ``lane`` is the record's lane declaration exactly. The
+    numerical and the public run of a lane must both name it."""
+    return _canonical_digest({'scenario': scenario, 'seed': seed, 'lane': lane})
+
+
+def scenario_set_sha256(scenarios: Any) -> str:
+    """The canonical digest of the record's ``scenarios`` list (the scenario declarations bound to the execution)."""
+    return _canonical_digest(scenarios)
+
+
+def table_rows_sha256(keys: Any) -> str:
+    """The digest ``artifacts.table_rows`` binds: the canonical digest of the list of
+    ``{kind, key, table_comparison}`` for every key entry with a table comparison, sorted by (kind, key)."""
+    rows = sorted(({'kind': e['kind'], 'key': e['key'], 'table_comparison': e['table_comparison']}
+                   for e in keys if e.get('table_comparison') is not None), key=lambda r: (r['kind'], r['key']))
+    return _canonical_digest(rows)
+
+
+def declaration_payload(base: Mapping, blocks: Any) -> dict:
+    """The canonical declaration payload (v6_contract._declaration_payload) of a v5 base and block payloads."""
+    return {'schema': V6_DECLARATION_SCHEMA, 'observation_schema': OBSERVATION_SCHEMA_VERSION_V6,
+            'training_schema': TRAINING_CONTRACT_SCHEMA_V6, 'base': dict(base), 'blocks': list(blocks)}
+
+
+def declaration_sha256(base: Mapping, blocks: Any) -> str:
+    """``V6Declaration(blocks, base).v6_digest`` re-derived in stdlib: sha256 of the canonical declaration payload.
+    With ``blocks == []`` this is the empty declaration's digest over ``base``."""
+    return _canonical_digest(declaration_payload(base, blocks))
+
+
+def report_sha256(report: Mapping) -> str:
+    """The digest of the bound reducer-report projection (``three_reader.report``): its canonical digest."""
+    return _canonical_digest(report)
+
+
+def chance_outcome(draw: int, threshold: int | None) -> str | None:
+    """The outcome of a threshold roll (sim/prng.ts ``randomChance(n, d)`` is ``random(d) < n``): ``success`` when
+    the draw is below the threshold, ``failure`` otherwise, None for a roll without a threshold."""
+    if threshold is None:
+        return None
+    return 'success' if draw < threshold else 'failure'
+
+
+def _field_cells(field: str) -> int:
+    n = 1
+    for d in FIELD_SHAPES[field]:
+        n *= d
+    return n
+
+
+def mask_hex(bits: Iterable[Any]) -> str:
+    """The bitmap hex of a row-major sequence of cell flags (cell ``i`` is bit ``0x80 >> (i % 8)`` of byte
+    ``i // 8``; padding bits zero)."""
+    flags = [bool(b) for b in bits]
+    out = bytearray((len(flags) + 7) // 8)
+    for i, flag in enumerate(flags):
+        if flag:
+            out[i // 8] |= 0x80 >> (i % 8)
+    return out.hex()
+
+
+def full_mask_hex(field: str) -> str:
+    """The bitmap of every cell of a compared field."""
+    return mask_hex([True] * _field_cells(field))
+
+
+def oracle_mask_sha256(mask: Mapping, blocks: Any) -> str:
+    """The digest that binds a case's oracle mask: the canonical digest of ``{fields: mask, blocks: blocks}``."""
+    return _canonical_digest({'fields': {f: mask[f] for f in COMPARED_FIELDS}, 'blocks': list(blocks)})
+
+
+def _mask_cells(value: Any, field: str, where: str) -> frozenset:
+    n = _field_cells(field)
+    size = (n + 7) // 8
+    if type(value) is not str or len(value) != 2 * size or _HEX_ANY.fullmatch(value) is None:
+        _fail(MalformedRecord, where, f'must be {2 * size} lowercase hex digits (a bitmap of {n} cells)')
+    data = bytes.fromhex(value)
+    for i in range(n, 8 * size):
+        if data[i // 8] & (0x80 >> (i % 8)):
+            _fail(MalformedRecord, where, 'sets a padding bit beyond the field\'s cells')
+    return frozenset(i for i in range(n) if data[i // 8] & (0x80 >> (i % 8)))
+
+
+def _fact_cells(field: str, rows: tuple | None, columns: tuple | None) -> frozenset:
+    shape = FIELD_SHAPES[field]
+    rr = range(shape[0]) if rows is None else rows
+    if len(shape) == 1:
+        return frozenset(rr)
+    cc = range(shape[1]) if columns is None else columns
+    return frozenset(r * shape[1] + c for r in rr for c in cc)
 
 
 def _tree_file(root: Path, rel: str, where: str) -> Path:
@@ -761,8 +902,7 @@ def _refuse_absolute(value: Any, where: str) -> None:
 
 
 class Bridge(NamedTuple):
-    """The simulator names an engine key stands for: the raw Showdown ids and, for typed Hidden Power, the type the
-    simulator plays ``hiddenpower`` with."""
+    """The simulator names an engine key stands for."""
     simulator_ids: tuple
     hidden_power_type: str | None
 
@@ -777,9 +917,7 @@ def _check_kind(kind: Any) -> str:
 
 
 def check_key(kind: str, key: str) -> str:
-    """The key itself if it is a registry key of its kind (as ``proven_mechanics.registry_key`` defines keys);
-    otherwise :class:`KeyRefused`, or :class:`BridgeRefused` for a typed Hidden Power with no Gen 3 type and for a raw
-    no-effect name (recorded once, under ``#noeffect``)."""
+    """The key itself if it is a registry key of its kind; otherwise :class:`KeyRefused` (or :class:`BridgeRefused`)."""
     kind = _check_kind(kind)
     if kind == 'item':
         if type(key) is str and key in ITEM_KEYS:
@@ -797,9 +935,7 @@ def check_key(kind: str, key: str) -> str:
 
 
 def bridge_key(kind: str, key: str) -> Bridge:
-    """The bridge from an engine key to the simulator names its proof covers. A typed Hidden Power
-    ``hiddenpower<type>`` becomes (``hiddenpower``, the type). ``#noeffect`` becomes its 54 names, sorted. Any other
-    key becomes itself, with no type."""
+    """The bridge from an engine key to the simulator names its proof covers."""
     key = check_key(kind, key)
     if kind == 'move' and key.startswith(HIDDEN_POWER) and key != HIDDEN_POWER:
         return Bridge((HIDDEN_POWER,), _HP_TYPE_OF_SUFFIX[key[len(HIDDEN_POWER):]])
@@ -809,10 +945,7 @@ def bridge_key(kind: str, key: str) -> Bridge:
 
 
 def key_of_simulator(kind: str, simulator_id: str, hidden_power_type: str | None = None) -> str:
-    """The reverse bridge: the engine key of a simulator name. (``hiddenpower``, a type) becomes ``hiddenpower<type>``,
-    and plain ``hiddenpower`` stays generic. A no-effect item name becomes ``#noeffect``. A typed placeholder id such
-    as ``hiddenpowerfire`` is refused (the simulator plays it as ``hiddenpower`` with a type), and so is a type given
-    for anything but ``hiddenpower``."""
+    """The reverse bridge: the engine key of a simulator name."""
     kind = _check_kind(kind)
     if type(simulator_id) is not str or _ID.fullmatch(simulator_id) is None:
         raise KeyRefused(f'simulator {kind} id {simulator_id!r} is not a Showdown id ([a-z0-9]+)')
@@ -848,8 +981,6 @@ _PORTED_MODULE = (__package__ or 'gpu_engine') + '.ported'
 
 
 def _check_noeffect_against_ported() -> None:
-    """``#noeffect`` is bridged only while the 54 names equal ``gpu_engine.ported.GEN3_NOEFFECT_ITEMS`` (imported
-    lazily; absent or different is a refusal)."""
     try:
         module = importlib.import_module(_PORTED_MODULE)
     except Exception as exc:  # noqa: BLE001 - an unloadable ported list bridges nothing
@@ -883,30 +1014,46 @@ def _refs(value: Any, where: str, cls=MalformedRecord, *, nonempty: bool = True)
 
 class MemberSpec(NamedTuple):
     """One member's entry of ``spec.members``."""
-    ref: tuple                        # (kind, key)
+    ref: tuple
     basis: str
-    lane: str                         # always LANE_OBLIGATION
-    obligations: Mapping | None       # ability and item members: the four obligation texts
-    citations: Mapping | None         # DEFINITION_IDENTITY / REVIEWED_EQUIVALENCE: equivalence, engine, sim
+    lane: str
+    obligations: Mapping | None
+    citations: Mapping | None
+
+
+class MemberCheck(NamedTuple):
+    """One member's entry of the optional ``spec.member_checks``."""
+    numerical: tuple                  # (class, value): ('move_row', None) | ('table', leaves) |
+                                      # ('non_table', witness) | ('await_wire', wire batch)
+    boundaries: tuple                 # ((case, sim), ...)
+
+
+class OrderModel(NamedTuple):
+    """One family's entry of the optional ``spec.order_models`` (parsed and cross-checked; not yet a cell witness)."""
+    subject: str
+    witness: str
+    infeasible: Mapping               # (branch, order) -> rule id
+    dropped: Mapping                  # branch -> rule id
+    branches: Mapping                 # lane branch -> (subject, witness)
 
 
 class FamilyEntry(NamedTuple):
     family: str
     kind: str
     census: str
-    status: str                      # TODAY, WAIT or WAIT_OWNER_DECISION
+    status: str
     wire_batch: str | None
-    candidate_wire_batch: str | None  # WAIT_OWNER_DECISION only
-    decision: str | None              # WAIT_OWNER_DECISION only
-    members: tuple                    # ((kind, key), ...)
+    candidate_wire_batch: str | None
+    decision: str | None
+    members: tuple
     representatives: tuple
-    branches: tuple                   # base codes, as listed
-    branches_ext: tuple               # extension codes, as listed
-    order_unreachable: Mapping        # (branch, order) -> reason
-    member_specs: Mapping             # (kind, key) -> MemberSpec
-    full_set: tuple                   # representatives and UNRESOLVED members, in member order
+    branches: tuple
+    branches_ext: tuple
+    order_unreachable: Mapping
+    member_specs: Mapping
+    full_set: tuple
     witnesses: tuple
-    cross_family: tuple               # ((family, obligation), ...)
+    cross_family: tuple
     conditional_reproofs: tuple       # ((wire batch, obligation), ...)
     candidate_equivalence: str | None
     varying: tuple
@@ -918,15 +1065,17 @@ class ExceptionEntry(NamedTuple):
     kind: str
     status: str
     members: tuple
-    singles_behaviour: Mapping        # key -> str
+    singles_behaviour: Mapping
 
 
 class FamilyTable(NamedTuple):
-    families: Mapping            # family id -> FamilyEntry
-    assignments: Mapping         # (kind, key) -> family or exception id
-    exceptions: Mapping          # exception id -> ExceptionEntry
-    wire_batches: Mapping        # short id -> full name
-    digest: str | None           # sha256 of the exact bytes parsed; None for a parsed document
+    families: Mapping
+    assignments: Mapping
+    exceptions: Mapping
+    wire_batches: Mapping
+    digest: str | None
+    order_models: Mapping             # family -> OrderModel (only families the optional order_models lists)
+    member_checks: Mapping            # family -> {member ref: MemberCheck} (only listed families and members)
 
     def family_of(self, kind: str, key: str) -> str:
         found = self.assignments.get((kind, key))
@@ -974,8 +1123,12 @@ def _code_block(value: Any, codes: tuple, where: str) -> None:
 
 
 def _parse_top_spec(value: Any, where: str) -> tuple:
-    """The top-level ``spec``: returns ``(wire_batches, raw exceptions)``."""
-    spec = _dict(value, _TOP_SPEC_KEYS, where, FamilyTableRefused)
+    if (type(value) is not dict or not _TOP_SPEC_KEYS <= set(value)
+            or not set(value) <= _TOP_SPEC_KEYS | set(_TOP_SPEC_OPTIONAL)):
+        got = sorted(value) if type(value) is dict else type(value).__name__
+        _fail(FamilyTableRefused, where, f'must hold {sorted(_TOP_SPEC_KEYS)} and optionally '
+                                         f'{sorted(_TOP_SPEC_OPTIONAL)}, got {got}')
+    spec = value
     commit = spec['simulator_commit']
     if type(commit) is not str or _HEX_PREFIX.fullmatch(commit) is None \
             or not ENGINE_MECHANICS_REVISION.startswith(commit):
@@ -1014,6 +1167,168 @@ def _parse_top_spec(value: Any, where: str) -> tuple:
         _str(noeffect[name], f'{where}.noeffect.{name}', FamilyTableRefused)
     exceptions = _list(spec['exceptions'], f'{where}.exceptions', FamilyTableRefused)
     return MappingProxyType(dict(batches)), exceptions
+
+
+def _code_texts(value: Any, where: str, codes: tuple | None = None) -> Mapping:
+    """An object of code -> non-empty description: exactly ``codes`` when given, else ``[a-z][a-z0-9_]*`` ids."""
+    if codes is not None:
+        _code_block(value, codes, where)
+        return MappingProxyType(dict(value))
+    if type(value) is not dict or not value:
+        _fail(FamilyTableRefused, where, 'must be a non-empty object of id -> description')
+    for k, v in value.items():
+        if _CODE_ID.fullmatch(k) is None:
+            _fail(FamilyTableRefused, where, f'id {k!r} is not [a-z][a-z0-9_]*')
+        _str(v, f'{where}[{k!r}]', FamilyTableRefused)
+    return MappingProxyType(dict(value))
+
+
+def _parse_infeasibility_rules(value: Any, where: str) -> Mapping:
+    if type(value) is not dict or not value:
+        _fail(FamilyTableRefused, where, 'must be a non-empty object of rule id -> {reason, sim}')
+    out = {}
+    for rule, raw in value.items():
+        at = f'{where}[{rule!r}]'
+        if _CODE_ID.fullmatch(rule) is None:
+            _fail(FamilyTableRefused, at, f'rule id {rule!r} is not [a-z][a-z0-9_]*')
+        r = _dict(raw, ('reason', 'sim'), at, FamilyTableRefused)
+        reason = _str(r['reason'], f'{at}.reason', FamilyTableRefused)
+        if _CITATION.search(_str(r['sim'], f'{at}.sim', FamilyTableRefused)) is None:
+            _fail(FamilyTableRefused, f'{at}.sim', f'{r["sim"]!r} carries no path:line citation')
+        out[rule] = reason
+    return MappingProxyType(out)
+
+
+def _parse_order_models(value: Any, families: Mapping, subjects: Mapping, witnesses: Mapping, rules: Mapping,
+                        where: str) -> Mapping:
+    """``spec.order_models``: per listed family its order subject and witness, its infeasible cells (by reviewed rule),
+    its dropped branches and per-branch overrides. ``order_unreachable`` must mirror the infeasible cells exactly, each
+    with its rule's reason (the table's order_rule)."""
+    if type(value) is not dict:
+        _fail(FamilyTableRefused, where, 'must be an object of family id -> order model')
+    out = {}
+    for fid, raw in value.items():
+        at = f'{where}[{fid!r}]'
+        entry = families.get(fid)
+        if entry is None:
+            _fail(FamilyTableRefused, at, f'names unknown family {fid!r}')
+        keys = {'subject', 'witness'}
+        if type(raw) is not dict or not keys <= set(raw) \
+                or not set(raw) <= keys | {'infeasible', 'dropped', 'branches', 'note'}:
+            got = sorted(raw) if type(raw) is dict else type(raw).__name__
+            _fail(FamilyTableRefused, at, f'must hold subject and witness and optionally infeasible, dropped, branches, '
+                                          f'note, got {got}')
+        subject = _choice(raw['subject'], tuple(subjects), f'{at}.subject', FamilyTableRefused)
+        witness = _choice(raw['witness'], tuple(witnesses), f'{at}.witness', FamilyTableRefused)
+        if 'note' in raw:
+            _str(raw['note'], f'{at}.note', FamilyTableRefused)
+        lane_branches = _lane_branches(entry)
+        infeasible = {}
+        for i, e in enumerate(_list(raw.get('infeasible', []), f'{at}.infeasible', FamilyTableRefused,
+                                    nonempty=False)):
+            eat = f'{at}.infeasible[{i}]'
+            e = _dict(e, ('branch', 'order', 'rule'), eat, FamilyTableRefused)
+            if e['branch'] not in lane_branches:
+                _fail(FamilyTableRefused, eat, f'branch {e["branch"]!r} is not a lane branch {lane_branches}')
+            order = _choice(e['order'], USER_ORDERS, f'{eat}.order', FamilyTableRefused)
+            rule = _choice(e['rule'], tuple(rules), f'{eat}.rule', FamilyTableRefused)
+            if (e['branch'], order) in infeasible:
+                _fail(FamilyTableRefused, eat, f'({e["branch"]}, {order}) is listed twice')
+            infeasible[(e['branch'], order)] = rule
+        if set(infeasible) != set(entry.order_unreachable):
+            _fail(FamilyTableRefused, at, f'infeasible cells {sorted(infeasible)} do not mirror the family\'s '
+                                          f'order_unreachable {sorted(entry.order_unreachable)}')
+        for cell, rule in infeasible.items():
+            if entry.order_unreachable[cell] != rules[rule]:
+                _fail(FamilyTableRefused, at, f'order_unreachable {cell} does not carry the reason of rule {rule!r}')
+        dropped = {}
+        for i, e in enumerate(_list(raw.get('dropped', []), f'{at}.dropped', FamilyTableRefused, nonempty=False)):
+            eat = f'{at}.dropped[{i}]'
+            e = _dict(e, ('branch', 'rule'), eat, FamilyTableRefused)
+            if type(e['branch']) is not str or e['branch'] not in LANE_BRANCHES or e['branch'] in lane_branches \
+                    or e['branch'] in dropped:
+                _fail(FamilyTableRefused, eat, f'dropped branch {e["branch"]!r} must be a lane branch code the family no '
+                                               'longer lists, named once')
+            dropped[e['branch']] = _choice(e['rule'], tuple(rules), f'{eat}.rule', FamilyTableRefused)
+        overrides = {}
+        raw_branches = raw.get('branches', {})
+        if type(raw_branches) is not dict:
+            _fail(FamilyTableRefused, f'{at}.branches', 'must be an object of lane branch -> {subject, witness}')
+        for code, o in raw_branches.items():
+            oat = f'{at}.branches[{code!r}]'
+            if code not in lane_branches:
+                _fail(FamilyTableRefused, oat, f'{code!r} is not a lane branch {lane_branches}')
+            o = _dict(o, ('subject', 'witness'), oat, FamilyTableRefused)
+            overrides[code] = (_choice(o['subject'], tuple(subjects), f'{oat}.subject', FamilyTableRefused),
+                               _choice(o['witness'], tuple(witnesses), f'{oat}.witness', FamilyTableRefused))
+        out[fid] = OrderModel(subject, witness, MappingProxyType(infeasible), MappingProxyType(dropped),
+                              MappingProxyType(overrides))
+    return MappingProxyType(out)
+
+
+def _parse_numerical_check(raw: Any, kind: str, batches: Mapping, where: str) -> tuple:
+    if type(raw) is not dict or 'class' not in raw:
+        _fail(FamilyTableRefused, where, f'must be {{class, ...}} with class one of {NUMERICAL_CLASSES}')
+    cls = _choice(raw['class'], NUMERICAL_CLASSES, f'{where}.class', FamilyTableRefused)
+    if (cls == MOVE_ROW_CLASS) != (kind == 'move'):
+        _fail(FamilyTableRefused, where, f'class {cls} is not a class of a {kind} member (move_row is the move '
+                                         'members\' class; table, non_table and await_wire are ability and item '
+                                         'classes)')
+    if cls == MOVE_ROW_CLASS:
+        _dict(raw, ('class',), where, FamilyTableRefused)
+        return cls, None
+    if cls == TABLE_CLASS:
+        _dict(raw, ('class', 'leaves'), where, FamilyTableRefused)
+        leaves = _distinct_strs(raw['leaves'], f'{where}.leaves', FamilyTableRefused, nonempty=True)
+        if any(re.fullmatch(r'[^\s\[\]]+', leaf) is None for leaf in leaves):
+            _fail(FamilyTableRefused, f'{where}.leaves', f'leaves are table paths without spaces or brackets, got '
+                                                         f'{list(leaves)}')
+        return cls, leaves
+    if cls == NON_TABLE_CLASS:
+        _dict(raw, ('class', 'witness'), where, FamilyTableRefused)
+        return cls, _str(raw['witness'], f'{where}.witness', FamilyTableRefused)
+    _dict(raw, ('class', 'wire_batch'), where, FamilyTableRefused)
+    if raw['wire_batch'] not in batches:
+        _fail(FamilyTableRefused, f'{where}.wire_batch', f'{raw["wire_batch"]!r} is not a key of spec.wire_batches')
+    return cls, raw['wire_batch']
+
+
+def _parse_member_checks(value: Any, families: Mapping, batches: Mapping, where: str) -> Mapping:
+    """``spec.member_checks``: per listed family and member, the numerical class and the formula boundary cases."""
+    if type(value) is not dict:
+        _fail(FamilyTableRefused, where, 'must be an object of family id -> {member key -> check}')
+    out = {}
+    for fid, raw in value.items():
+        at = f'{where}[{fid!r}]'
+        entry = families.get(fid)
+        if entry is None:
+            _fail(FamilyTableRefused, at, f'names unknown family {fid!r}')
+        if type(raw) is not dict or not raw:
+            _fail(FamilyTableRefused, at, 'must be a non-empty object of member key -> check')
+        checks = {}
+        for key, check in raw.items():
+            mat = f'{at}[{key!r}]'
+            ref = (entry.kind, key)
+            if ref not in entry.members:
+                _fail(FamilyTableRefused, mat, f'{key!r} is not a member of {fid!r}')
+            if type(check) is not dict or 'numerical' not in check or not set(check) <= {'numerical', 'boundaries'}:
+                got = sorted(check) if type(check) is dict else type(check).__name__
+                _fail(FamilyTableRefused, mat, f'must hold numerical and optionally boundaries, got {got}')
+            numerical = _parse_numerical_check(check['numerical'], entry.kind, batches, f'{mat}.numerical')
+            boundaries = []
+            if 'boundaries' in check:
+                for i, b in enumerate(_list(check['boundaries'], f'{mat}.boundaries', FamilyTableRefused)):
+                    bat = f'{mat}.boundaries[{i}]'
+                    b = _dict(b, ('case', 'sim'), bat, FamilyTableRefused)
+                    case = _str(b['case'], f'{bat}.case', FamilyTableRefused)
+                    if _CITATION.search(_str(b['sim'], f'{bat}.sim', FamilyTableRefused)) is None:
+                        _fail(FamilyTableRefused, f'{bat}.sim', f'{b["sim"]!r} carries no path:line citation')
+                    if any(case == c for c, _ in boundaries):
+                        _fail(FamilyTableRefused, bat, 'repeats a boundary case')
+                    boundaries.append((case, b['sim']))
+            checks[ref] = MemberCheck(numerical, tuple(boundaries))
+        out[fid] = MappingProxyType(checks)
+    return MappingProxyType(out)
 
 
 def _parse_member_spec(ref: tuple, raw: Any, is_rep: bool, where: str) -> MemberSpec:
@@ -1255,13 +1570,42 @@ def _parse_table(document: Any, digest: str | None) -> FamilyTable:
         _fail(FamilyTableRefused, f'{where}.families[{owner!r}]',
               f'{SHARED_ITEM_KEY!r} must be the only member of its family: one representative proves the shared id, '
               'and every other item (Mail included) is its own family')
+    order_models, member_checks = _parse_optional_spec(document['spec'], families, batches, f'{where}.spec')
     return FamilyTable(MappingProxyType(families), MappingProxyType(assignments), MappingProxyType(exceptions),
-                       batches, digest)
+                       batches, digest, order_models, member_checks)
+
+
+def _parse_optional_spec(spec: Mapping, families: Mapping, batches: Mapping, where: str) -> tuple:
+    """The optional format additions (listed at the top of the module docstring). Each is strictly validated when
+    present; a referring section needs the vocabulary it refers to."""
+    subjects = witnesses = rules = None
+    if 'order_subjects' in spec:
+        subjects = _code_texts(spec['order_subjects'], f'{where}.order_subjects', ORDER_SUBJECTS)
+    if 'order_witnesses' in spec:
+        witnesses = _code_texts(spec['order_witnesses'], f'{where}.order_witnesses')
+    if 'order_infeasibility_rules' in spec:
+        rules = _parse_infeasibility_rules(spec['order_infeasibility_rules'], f'{where}.order_infeasibility_rules')
+    if 'numerical_classes' in spec:
+        _code_texts(spec['numerical_classes'], f'{where}.numerical_classes', NUMERICAL_CLASSES)
+    if 'boundary_rule' in spec:
+        _str(spec['boundary_rule'], f'{where}.boundary_rule', FamilyTableRefused)
+    order_models = MappingProxyType({})
+    if 'order_models' in spec:
+        if subjects is None or witnesses is None or rules is None:
+            _fail(FamilyTableRefused, f'{where}.order_models', 'needs order_subjects, order_witnesses and '
+                                                               'order_infeasibility_rules')
+        order_models = _parse_order_models(spec['order_models'], families, subjects, witnesses, rules,
+                                           f'{where}.order_models')
+    member_checks = MappingProxyType({})
+    if 'member_checks' in spec:
+        if 'numerical_classes' not in spec:
+            _fail(FamilyTableRefused, f'{where}.member_checks', 'needs numerical_classes')
+        member_checks = _parse_member_checks(spec['member_checks'], families, batches, f'{where}.member_checks')
+    return order_models, member_checks
 
 
 def parse_family_table(document: Any) -> FamilyTable:
-    """The family table of a parsed document (format in the module docstring), with ``digest=None``: a table that
-    did not come from exact bytes can verify no record."""
+    """The family table of a parsed document, with ``digest=None`` (it can verify no record)."""
     return _parse_table(document, None)
 
 
@@ -1280,7 +1624,7 @@ def parse_family_table_text(text: str) -> FamilyTable:
 
 
 def load_family_table(path: str | Path | None = None) -> FamilyTable:
-    """The family table of a file (default ``gpu_engine/proof_families.json`` in this tree). An absent file refuses."""
+    """The family table of a file (default ``gpu_engine/proof_families.json`` in this tree)."""
     path = REPO_ROOT / FAMILY_TABLE_PATH if path is None else Path(path)
     try:
         raw = path.read_bytes()
@@ -1302,8 +1646,7 @@ def _entry(table: Any, family: str) -> FamilyEntry:
 
 
 def branch_requirements(table: FamilyTable, family: str) -> tuple:
-    """The family's base branch codes exactly as the table lists them (``branches``); the extension codes and the
-    order rule are applied by :func:`required_pairs`."""
+    """The family's base branch codes exactly as the table lists them."""
     return _entry(table, family).branches
 
 
@@ -1312,33 +1655,39 @@ def _lane_branches(entry: FamilyEntry) -> tuple:
 
 
 def required_pairs(table: FamilyTable, family: str) -> tuple:
-    """The required ``(branch, order)`` pairs: every lane branch (``branches`` without O and H, then
-    ``spec.branches_ext``) in both user orders, minus each ``spec.order_unreachable`` pair (each carries its reason)."""
+    """The required ``(branch, order)`` pairs: every lane branch in both user orders, minus each unreachable pair."""
     entry = _entry(table, family)
     orders = USER_ORDERS if ORDER_BRANCH in entry.branches else (None,)
     return tuple((b, o) for b in _lane_branches(entry) for o in orders if (b, o) not in entry.order_unreachable)
+
+
+def pending_wire_batches(table: FamilyTable) -> frozenset:
+    """Wire batches still pending: those some ``WAIT`` family names."""
+    return frozenset(f.wire_batch for f in table.families.values() if f.status == WAIT)
 
 
 class Expected(NamedTuple):
     """The coverage a family's record must show, derived from the pinned specification alone."""
     family: str
     kind: str
-    keys: frozenset              # the members
+    keys: frozenset
     members: tuple
     representatives: tuple
-    full_set: tuple              # representatives and UNRESOLVED members: each needs the full branch set
-    cited: tuple                 # DEFINITION_IDENTITY / REVIEWED_EQUIVALENCE members: integration lane only
-    lane_branches: tuple         # branch codes a lane may declare
-    required_pairs: tuple        # ((branch, order), ...)
-    unreachable: frozenset       # (branch, order) pairs no lane may declare
-    ordered_cells: tuple         # ((member ref, branch, order), ...) over full_set
-    holder_family: bool          # ability or item family: lanes name the member as holder; four obligations
-    subjects: tuple              # members needing a good holder lane and a good control lane
-    hidden_per_member: bool      # H: a hidden-state control per full-set member and observer
-    allowed_subjects: frozenset  # refs a lane may name as subject
-    mixed_order_required: bool   # some lane branch is required in both orders
-    requirements: tuple          # ((name, kind), ...) derived from witnesses and cross_family
-    deferred: tuple              # names of obligations a later wire batch binds (not required now)
+    full_set: tuple
+    cited: tuple
+    lane_branches: tuple
+    required_pairs: tuple
+    unreachable: frozenset
+    ordered_cells: tuple
+    holder_family: bool
+    subjects: tuple
+    hidden_per_member: bool
+    allowed_subjects: frozenset
+    mixed_order_required: bool
+    requirements: tuple          # ((name, kind), ...): witnesses, TODAY cross-family, retired re-proofs, boundaries
+    deferred: tuple              # names of unresolved deferred obligations (a final record refuses while any exists)
+    reproofs: frozenset          # retired re-proof requirement names (each links an admission of the execution)
+    numerical_class: Mapping     # member ref -> spec.member_checks class (class, value), or None when unclassified
 
 
 def expected_coverage(table: FamilyTable, family: str) -> Expected:
@@ -1351,25 +1700,44 @@ def expected_coverage(table: FamilyTable, family: str) -> Expected:
     cells = tuple((m, b, o) for m in entry.full_set for b, o in pairs)
     holder = entry.kind in HOLDER_KINDS
     both = any((b, 'first') in pairs and (b, 'second') in pairs for b in _lane_branches(entry))
+    pending = pending_wire_batches(table)
     requirements = tuple((WITNESS_REQUIREMENT + w, 'coverage') for w in entry.witnesses)
     requirements += tuple((f'{CROSS_FAMILY_REQUIREMENT}{t}:{o}', 'interaction') for t, o in entry.cross_family
                           if table.families[t].status == TODAY)
     deferred = tuple(f'{CROSS_FAMILY_REQUIREMENT}{t}:{o}' for t, o in entry.cross_family
                      if table.families[t].status != TODAY)
-    deferred += tuple(f'conditional_reproof:{w}:{o}' for w, o in entry.conditional_reproofs)
+    reproofs = set()
+    for wire, obligation in entry.conditional_reproofs:
+        if wire in pending:
+            deferred += (f'{DEFERRED_REPROOF}{wire}:{obligation}',)
+        else:
+            name = f'{REPROOF_REQUIREMENT}{wire}:{obligation}'
+            requirements += ((name, 'interaction'),)
+            reproofs.add(name)
+    checks = table.member_checks.get(family, {})
+    waiting = sorted(m[1] for m, c in checks.items() if c.numerical[0] == AWAIT_WIRE_CLASS)
+    if waiting:
+        raise FamilyNotProvable(f'family {family!r}: members {waiting} are classified await_wire: their engine '
+                                'representation lands with a wire batch, and a record for them is refused until a '
+                                'reviewed amendment classifies them table or non_table')
+    for m in entry.members:
+        if m in checks:
+            for i, _ in enumerate(checks[m].boundaries):
+                requirements += ((f'{BOUNDARY_REQUIREMENT}{m[1]}:{i}', 'boundary'),)
     cited = tuple(m for m in entry.members if m not in entry.full_set)
+    numerical_class = {m: (checks[m].numerical if m in checks else None) for m in entry.members}
     return Expected(family, entry.kind, frozenset(entry.members), entry.members, entry.representatives,
                     entry.full_set, cited, _lane_branches(entry), pairs, frozenset(entry.order_unreachable), cells,
                     holder, entry.members if holder else (), HIDDEN_BRANCH in entry.branches,
-                    frozenset(entry.members if holder else ()), both, requirements, deferred)
+                    frozenset(entry.members if holder else ()), both, requirements, deferred,
+                    frozenset(reproofs), MappingProxyType(numerical_class))
 
 
 # ---- The source closure -------------------------------------------------------------------------------------------
 
 
 def verifier_logic_sha256(data: bytes) -> str:
-    """The digest records bind for the verifier: sha256 of its bytes with the one manifest-pin assignment line
-    normalized to 64 zeros, so re-pinning the manifest changes no record (no digest cycle)."""
+    """sha256 of the verifier's bytes with the one manifest-pin assignment line normalized to 64 zeros."""
     if type(data) is not bytes:
         raise SourceDigestMismatch('verifier bytes must be bytes')
     found = _PIN_LINE.findall(data)
@@ -1379,8 +1747,8 @@ def verifier_logic_sha256(data: bytes) -> str:
 
 
 def source_closure(root: str | Path | None = None) -> tuple:
-    """The reviewed closure expanded against a tree: every named file (each must exist) and every file matching a
-    pattern, less :data:`SOURCE_CLOSURE_EXCLUDED`, sorted."""
+    """The reviewed closure expanded against a tree: every named file (each must exist; a missing one refuses, it is
+    never omitted) and every file matching a pattern, less :data:`SOURCE_CLOSURE_EXCLUDED`, sorted."""
     base = Path(REPO_ROOT if root is None else root).resolve()
     paths = set()
     for rel in SOURCE_CLOSURE_FILES:
@@ -1460,18 +1828,22 @@ class Derived(NamedTuple):
 class Evidence(NamedTuple):
     """The validated, normalized certificate of one record, indexed for the ``derive_*`` functions."""
     expected: Expected
-    scenarios: Mapping           # name -> {'steps', 'legs', 'lanes': {index: lane declaration}}
+    scenarios: Mapping           # name -> {'seed', 'steps', 'legs', 'lanes': {index: lane declaration}}
     numerical: Mapping           # (scenario, lane) -> numerical lane
-    requirements: tuple          # ((name, kind, met, detail), ...)
+    requirements: tuple          # ({'name', 'kind', 'met', 'detail', 'witnesses', 'admission'}, ...)
+    deferred: tuple              # names the record defers
     mutations: tuple
-    public: Mapping              # (scenario, lane) -> {observer: [view, ...]}
+    public: Mapping              # (scenario, lane) -> {observer: (view, ...)}
+    views: Mapping               # ((scenario, lane), observer, step) -> view
     controls: tuple
     mixed_order: tuple
-    public_meta: Mapping         # mode, backend, table_selection_sha256, declaration_sha256
+    public_meta: Mapping
     cases: tuple
-    reader_meta: Mapping         # reducer_schema, reducer_verdict, capture_version, reducer_version, report_sha256,
-                                 # bindings
-    members: Mapping             # (kind, key) -> {'integration': pointer, 'obligations': None | {...}}
+    case_at: Mapping             # ((scenario, lane), observer, step) -> case
+    reader_meta: Mapping
+    members: Mapping
+    declared_blocks: tuple       # the declaration's block keys, in order
+    artifacts: Mapping
 
 
 def _subject(value: Any, where: str) -> tuple | None:
@@ -1482,17 +1854,71 @@ def _subject(value: Any, where: str) -> tuple | None:
     return (kind, check_key(kind, s['key'])), _choice(s['role'], SUBJECT_ROLES, f'{where}.role')
 
 
-def _forced(value: Any, where: str) -> None:
+def _forced(value: Any, where: str) -> dict:
     if type(value) is not dict:
         _fail(MalformedRecord, where, 'must be an object of coordinate -> int')
     for coordinate, draw in value.items():
         if _COORDINATE.fullmatch(coordinate) is None:
             _fail(MalformedRecord, where, f'coordinate {coordinate!r} is malformed')
         _int(draw, f'{where}[{coordinate!r}]', 0)
+    return value
+
+
+_PLAN_KEYS = ('step', 'event', 'role', 'coordinate', 'draw', 'bound', 'threshold', 'outcome')
+
+
+def _parse_chance_plan(value: Any, force: dict, where: str) -> Mapping:
+    """A lane's pinned chance contract: ``(step, coordinate) -> entry``, checked for internal consistency and
+    against the lane's force plan."""
+    plan = {}
+    for i, raw in enumerate(_list(value, where, nonempty=False)):
+        at = f'{where}[{i}]'
+        e = _dict(raw, _PLAN_KEYS, at)
+        step = _int(e['step'], f'{at}.step', 1)
+        _str(e['event'], f'{at}.event')
+        _str(e['role'], f'{at}.role')
+        coordinate = e['coordinate']
+        if type(coordinate) is not str or _COORDINATE.fullmatch(coordinate) is None:
+            _fail(MalformedRecord, at, f'coordinate {coordinate!r} is malformed')
+        bound = _int(e['bound'], f'{at}.bound', 1)
+        draw = _int_or_none(e['draw'], f'{at}.draw')
+        threshold = _int_or_none(e['threshold'], f'{at}.threshold')
+        outcome = e['outcome']
+        if outcome is not None:
+            _choice(outcome, CHANCE_OUTCOMES, f'{at}.outcome')
+        if threshold is not None and threshold > bound:
+            _fail(ChanceContractRefused, at, f'threshold {threshold} exceeds the bound {bound}')
+        if draw is None:
+            if threshold is not None or outcome is not None:
+                _fail(ChanceContractRefused, at, 'a no-draw entry names no threshold and no outcome')
+        else:
+            if draw >= bound:
+                _fail(ChanceContractRefused, at, f'draw {draw} is outside 0..{bound - 1}')
+            derived = chance_outcome(draw, threshold)
+            if outcome != derived:
+                _fail(ChanceContractRefused, at, f'inconsistent threshold: draw {draw} against threshold {threshold} '
+                                                 f'gives {derived}, the contract states {outcome}')
+        key = (step, coordinate)
+        if key in plan:
+            _fail(ChanceContractRefused, at, f'roll {key} is listed twice')
+        plan[key] = MappingProxyType({'event': e['event'], 'role': e['role'], 'draw': draw, 'bound': bound,
+                                      'threshold': threshold, 'outcome': outcome})
+    drawn = {}
+    for (step, coordinate), p in plan.items():
+        if p['draw'] is None:
+            continue
+        if force.get(coordinate) != p['draw']:
+            _fail(ChanceContractRefused, where, f'roll {coordinate} at step {step} draws {p["draw"]}; the force plan '
+                                                f'forces {force.get(coordinate)!r}')
+        drawn[coordinate] = p['draw']
+    stray = sorted(set(force) - set(drawn))
+    if stray:
+        _fail(ChanceContractRefused, where, f'the force plan forces {stray}, which the chance contract does not draw')
+    return MappingProxyType(plan)
 
 
 _LANE_DECL_KEYS = ('lane', 'mechanic', 'branch', 'user_order', 'subject', 'lane_kind', 'teams_sha256', 'driver_sha256',
-                   'force')
+                   'force', 'chance_plan')
 
 
 def _parse_scenarios(value: Any, expected: Expected) -> dict:
@@ -1503,7 +1929,7 @@ def _parse_scenarios(value: Any, expected: Expected) -> dict:
         name = _str(s['name'], f'{at}.name')
         if name in out:
             _fail(MalformedRecord, 'scenarios', f'scenario {name!r} appears twice')
-        _str(s['seed'], f'{at}.seed')
+        seed = _str(s['seed'], f'{at}.seed')
         steps = _int(s['steps'], f'{at}.steps', 1)
         legs = _list(s['legs'], f'{at}.legs')
         if any(type(leg) is not str or leg not in LEGS for leg in legs) or len(set(legs)) != len(legs):
@@ -1528,12 +1954,15 @@ def _parse_scenarios(value: Any, expected: Expected) -> dict:
             subject = _subject(lane['subject'], f'{lat}.subject')
             if subject is not None and subject[0] not in expected.allowed_subjects:
                 _fail(MalformedRecord, lat, f'subject {subject[0]} is not a subject of family {expected.family!r}')
-            _hex64(lane['teams_sha256'], f'{lat}.teams_sha256')
+            teams = _hex64(lane['teams_sha256'], f'{lat}.teams_sha256')
             _hex64(lane['driver_sha256'], f'{lat}.driver_sha256')
-            _forced(lane['force'], f'{lat}.force')
+            force = _forced(lane['force'], f'{lat}.force')
+            plan = _parse_chance_plan(lane['chance_plan'], force, f'{lat}.chance_plan')
             lanes[j] = {'mechanic': mechanic, 'branch': branch, 'user_order': order, 'subject': subject,
-                        'lane_kind': _choice(lane['lane_kind'], LANE_KINDS, f'{lat}.lane_kind')}
-        out[name] = {'steps': steps, 'legs': frozenset(legs), 'lanes': lanes}
+                        'lane_kind': _choice(lane['lane_kind'], LANE_KINDS, f'{lat}.lane_kind'),
+                        'teams_sha256': teams, 'chance_plan': plan,
+                        'identity': lane_identity_sha256(name, seed, raw_lane)}
+        out[name] = {'seed': seed, 'steps': steps, 'legs': frozenset(legs), 'lanes': lanes}
     for leg in LEGS:
         if not any(leg in s['legs'] for s in out.values()):
             _fail(MalformedRecord, 'scenarios', f'no scenario runs the {leg} leg')
@@ -1550,12 +1979,24 @@ def _lane_pointer(value: Any, where: str) -> tuple:
     return value[0], value[1]
 
 
-_NUMERICAL_LANE_KEYS = ('scenario', 'lane', 'terminal', 'executed', 'branch_witnesses', 'requests', 'comparisons',
-                        'chance', 'unmapped_state', 'flags')
+def _check_lane_identity(pointer: tuple, run_id: str, identity: str, expected_run: str, scenarios: Mapping,
+                         where: str) -> None:
+    decl = scenarios[pointer[0]]['lanes'][pointer[1]]
+    if identity != decl['identity']:
+        raise EvidenceBindingRefused(f'{where}: identity_sha256 is not the reviewed identity of lane {list(pointer)} '
+                                     '(team, driver, force plan, chance contract and declaration)')
+    if run_id != expected_run:
+        raise EvidenceBindingRefused(f'{where}: run_id {run_id} is not the bound execution\'s run {expected_run}')
 
 
-def _parse_numerical(value: Any, scenarios: Mapping) -> tuple:
-    n = _dict(value, ('lanes', 'requirements', 'mutations'), 'numerical')
+_NUMERICAL_LANE_KEYS = ('scenario', 'lane', 'run_id', 'identity_sha256', 'terminal', 'executed', 'branch_witnesses',
+                        'effect_witnesses', 'requests', 'comparisons', 'chance', 'unmapped_state', 'flags')
+_CHANCE_KEYS = ('step', 'event', 'role', 'coordinate', 'draw', 'threshold', 'witnessed')
+_REQUIREMENT_KEYS = ('name', 'kind', 'met', 'detail', 'witnesses', 'admission')
+
+
+def _parse_numerical(value: Any, scenarios: Mapping, run_id: str) -> tuple:
+    n = _dict(value, ('lanes', 'requirements', 'deferred', 'mutations'), 'numerical')
     lanes = {}
     for i, raw in enumerate(_list(n['lanes'], 'numerical.lanes')):
         at = f'numerical.lanes[{i}]'
@@ -1563,11 +2004,17 @@ def _parse_numerical(value: Any, scenarios: Mapping) -> tuple:
         pointer = (_str(lane['scenario'], f'{at}.scenario'), _int(lane['lane'], f'{at}.lane'))
         if pointer in lanes:
             _fail(MalformedRecord, at, f'lane {list(pointer)} appears twice')
+        if pointer[0] not in scenarios or pointer[1] not in scenarios[pointer[0]]['lanes'] \
+                or 'numerical' not in scenarios[pointer[0]]['legs']:
+            _fail(MalformedRecord, at, f'lane {list(pointer)} is not a numerical-leg lane')
+        _check_lane_identity(pointer, _hex64(lane['run_id'], f'{at}.run_id'),
+                             _hex64(lane['identity_sha256'], f'{at}.identity_sha256'), run_id, scenarios, at)
         _str(lane['terminal'], f'{at}.terminal')
         executed = _refs(lane['executed'], f'{at}.executed')
         witnesses = _list(lane['branch_witnesses'], f'{at}.branch_witnesses', nonempty=False)
         for w in witnesses:
             _choice(w, LANE_BRANCHES, f'{at}.branch_witnesses')
+        effects = _distinct_strs(lane['effect_witnesses'], f'{at}.effect_witnesses')
         _int(lane['requests'], f'{at}.requests')
         comparisons = []
         for j, c in enumerate(_list(lane['comparisons'], f'{at}.comparisons', nonempty=False)):
@@ -1577,23 +2024,23 @@ def _parse_numerical(value: Any, scenarios: Mapping) -> tuple:
         chance = []
         for j, c in enumerate(_list(lane['chance'], f'{at}.chance', nonempty=False)):
             cat = f'{at}.chance[{j}]'
-            c = _dict(c, ('event', 'role', 'coordinate', 'draw', 'threshold', 'witnessed'), cat)
-            _str(c['event'], f'{cat}.event')
-            _str(c['role'], f'{cat}.role')
+            c = _dict(c, _CHANCE_KEYS, cat)
             if type(c['coordinate']) is not str or _COORDINATE.fullmatch(c['coordinate']) is None:
                 _fail(MalformedRecord, cat, f'coordinate {c["coordinate"]!r} is malformed')
-            _int(c['draw'], f'{cat}.draw')
-            if c['threshold'] is not None:
-                _int(c['threshold'], f'{cat}.threshold')
-            chance.append(_bool(c['witnessed'], f'{cat}.witnessed'))
+            chance.append(MappingProxyType({'step': _int(c['step'], f'{cat}.step', 1),
+                                            'event': _str(c['event'], f'{cat}.event'),
+                                            'role': _str(c['role'], f'{cat}.role'),
+                                            'coordinate': c['coordinate'], 'draw': _int(c['draw'], f'{cat}.draw'),
+                                            'threshold': _int_or_none(c['threshold'], f'{cat}.threshold'),
+                                            'witnessed': _bool(c['witnessed'], f'{cat}.witnessed')}))
         unmapped = _strs(lane['unmapped_state'], f'{at}.unmapped_state')
         flags = _dict(lane['flags'], NUMERICAL_FLAGS, f'{at}.flags')
         for k in NUMERICAL_FLAGS:
             _bool(flags[k], f'{at}.flags.{k}')
         lanes[pointer] = {'terminal': lane['terminal'], 'executed': frozenset(executed),
-                          'witnesses': frozenset(witnesses), 'requests': lane['requests'],
-                          'comparisons': tuple(comparisons), 'chance': tuple(chance), 'unmapped': tuple(unmapped),
-                          'flags': tuple(k for k in NUMERICAL_FLAGS if flags[k])}
+                          'witnesses': frozenset(witnesses), 'effects': frozenset(effects),
+                          'requests': lane['requests'], 'comparisons': tuple(comparisons), 'chance': tuple(chance),
+                          'unmapped': tuple(unmapped), 'flags': tuple(k for k in NUMERICAL_FLAGS if flags[k])}
     expected = _leg_lanes(scenarios, 'numerical')
     if set(lanes) != expected:
         _fail(MalformedRecord, 'numerical.lanes', f'must be exactly the numerical-leg lanes: missing '
@@ -1601,16 +2048,31 @@ def _parse_numerical(value: Any, scenarios: Mapping) -> tuple:
                                                   f'{sorted(set(lanes) - expected)}')
     requirements, names = [], set()
     for i, r in enumerate(_list(n['requirements'], 'numerical.requirements', nonempty=False)):
-        r = _dict(r, ('name', 'kind', 'met', 'detail'), f'numerical.requirements[{i}]')
-        name = _str(r['name'], f'numerical.requirements[{i}].name')
+        at = f'numerical.requirements[{i}]'
+        r = _dict(r, _REQUIREMENT_KEYS, at)
+        name = _str(r['name'], f'{at}.name')
         if name in names:
-            _fail(MalformedRecord, f'numerical.requirements[{i}]', f'requirement {name!r} appears twice')
+            _fail(MalformedRecord, at, f'requirement {name!r} appears twice')
         names.add(name)
-        _choice(r['kind'], REQUIREMENT_KINDS, f'numerical.requirements[{i}].kind')
-        _bool(r['met'], f'numerical.requirements[{i}].met')
+        _choice(r['kind'], REQUIREMENT_KINDS, f'{at}.kind')
+        _bool(r['met'], f'{at}.met')
         if type(r['detail']) is not str:
-            _fail(MalformedRecord, f'numerical.requirements[{i}].detail', 'must be a str')
-        requirements.append((name, r['kind'], r['met'], r['detail']))
+            _fail(MalformedRecord, f'{at}.detail', 'must be a str')
+        bound = []
+        for j, w in enumerate(_list(r['witnesses'], f'{at}.witnesses', nonempty=False)):
+            w = _dict(w, ('scenario', 'lane', 'step'), f'{at}.witnesses[{j}]')
+            bound.append(((_str(w['scenario'], f'{at}.witnesses[{j}].scenario'),
+                           _int(w['lane'], f'{at}.witnesses[{j}].lane')),
+                          _int(w['step'], f'{at}.witnesses[{j}].step')))
+        admission = None
+        if r['admission'] is not None:
+            a = _dict(r['admission'], ('fragment', 'sha256'), f'{at}.admission')
+            if type(a['fragment']) is not str or _ADMISSION_FRAGMENT.fullmatch(a['fragment']) is None:
+                _fail(MalformedRecord, f'{at}.admission.fragment', 'must be gpu_engine/ported/<name>.json')
+            admission = (a['fragment'], _hex64(a['sha256'], f'{at}.admission.sha256'))
+        requirements.append(MappingProxyType({'name': name, 'kind': r['kind'], 'met': r['met'], 'detail': r['detail'],
+                                              'witnesses': tuple(bound), 'admission': admission}))
+    deferred = _distinct_strs(n['deferred'], 'numerical.deferred')
     mutations = []
     for i, m in enumerate(_list(n['mutations'], 'numerical.mutations', nonempty=False)):
         m = _dict(m, ('leaf', 'key', 'detected', 'errored'), f'numerical.mutations[{i}]')
@@ -1618,20 +2080,37 @@ def _parse_numerical(value: Any, scenarios: Mapping) -> tuple:
                           _ref(m['key'], f'numerical.mutations[{i}].key'),
                           _bool(m['detected'], f'numerical.mutations[{i}].detected'),
                           _bool(m['errored'], f'numerical.mutations[{i}].errored')))
-    return lanes, tuple(requirements), tuple(mutations)
+    return lanes, tuple(requirements), deferred, tuple(mutations)
 
 
-_VIEW_KEYS = ('step', 'boundary', 'request_sha256', 'observed_branch', 'status', 'state_equal', 'compared',
-              'differences', 'refusal')
+_VIEW_KEYS = ('step', 'capture_step', 'capture_step_id', 'raw_index', 'boundary', 'request_sha256',
+              'owning_prefix_sha256', 'hidden_state_sha256', 'first_mover', 'observed_branch', 'execution_witnesses',
+              'status', 'state_equal', 'compared', 'differences', 'refusal')
 
 
 def _parse_view(value: Any, where: str) -> dict:
     v = _dict(value, _VIEW_KEYS, where)
-    _int(v['step'], f'{where}.step')
-    _choice(v['boundary'], VIEW_BOUNDARIES, f'{where}.boundary')
+    step = _int(v['step'], f'{where}.step')
+    boundary = _choice(v['boundary'], VIEW_BOUNDARIES, f'{where}.boundary')
+    capture_step = _int_or_none(v['capture_step'], f'{where}.capture_step')
+    # Ruling 12: one normalized step domain. Initial is 0 (and only initial); capture step k is k + 1.
+    if (boundary == 'initial') != (step == 0):
+        _fail(StepDomainRefused, where, f'step 0 is the initial boundary only, got step {step} at {boundary}')
+    if boundary == 'initial':
+        if capture_step is not None:
+            _fail(StepDomainRefused, where, 'the initial boundary has no capture step')
+    elif capture_step is None or step != capture_step + 1:
+        _fail(StepDomainRefused, where, f'normalized step {step} is not capture step {capture_step!r} + 1')
+    _str(v['capture_step_id'], f'{where}.capture_step_id')
+    _int(v['raw_index'], f'{where}.raw_index')
     _hex64_or_none(v['request_sha256'], f'{where}.request_sha256')
+    _hex64(v['owning_prefix_sha256'], f'{where}.owning_prefix_sha256')
+    _hex64(v['hidden_state_sha256'], f'{where}.hidden_state_sha256')
+    if v['first_mover'] is not None and (type(v['first_mover']) is not int or v['first_mover'] not in (0, 1)):
+        _fail(MalformedRecord, f'{where}.first_mover', f'must be 0, 1 or null, got {v["first_mover"]!r}')
     if v['observed_branch'] is not None:
         _choice(v['observed_branch'], LANE_BRANCHES, f'{where}.observed_branch')
+    executions = frozenset(_refs(v['execution_witnesses'], f'{where}.execution_witnesses', nonempty=False))
     _choice(v['status'], DEVICE_STATUSES, f'{where}.status')
     _bool(v['state_equal'], f'{where}.state_equal')
     _bool(v['compared'], f'{where}.compared')
@@ -1641,26 +2120,70 @@ def _parse_view(value: Any, where: str) -> dict:
         _named_code(r['kind'], f'{where}.refusal.kind')
         if type(r['error']) not in (str, int):
             _fail(MalformedRecord, f'{where}.refusal.error', 'must be a str or int')
-    return v
+    out = dict(v)
+    out['execution_witnesses'] = executions
+    return out
 
 
-def _parse_public(value: Any, scenarios: Mapping) -> tuple:
-    p = _dict(value, ('mode', 'backend', 'table_selection_sha256', 'declaration_sha256', 'lanes', 'controls',
-                      'mixed_order'), 'public')
-    meta = {'mode': _choice(p['mode'], PUBLIC_MODES, 'public.mode'), 'backend': _str(p['backend'], 'public.backend'),
+_PUBLIC_KEYS = ('mode', 'backend', 'contract_version', 'execution', 'table_selection_sha256', 'declaration_sha256',
+                'lanes', 'controls', 'mixed_order')
+_EXECUTION_CERT_KEYS = ('platform', 'compiled', 'device_kind', 'compiled_functions', 'eager_step_calls',
+                        'execution_sha256')
+_CONTROL_KEYS = ('observer', 'lanes', 'steps', 'public_input_sha256', 'hidden_state_sha256', 'view_sha256')
+
+
+def _pair(value: Any, where: str, item) -> tuple:
+    items = _list(value, where)
+    if len(items) != 2:
+        _fail(MalformedRecord, where, 'must be two entries')
+    return tuple(item(x, f'{where}[{j}]') for j, x in enumerate(items))
+
+
+def _parse_public(value: Any, scenarios: Mapping, run_id: str) -> tuple:
+    p = _dict(value, _PUBLIC_KEYS, 'public')
+    ex = _dict(p['execution'], _EXECUTION_CERT_KEYS, 'public.execution')
+    execution = MappingProxyType({
+        'platform': _choice(ex['platform'], PUBLIC_BACKENDS, 'public.execution.platform'),
+        'compiled': _bool(ex['compiled'], 'public.execution.compiled'),
+        'device_kind': _str(ex['device_kind'], 'public.execution.device_kind'),
+        'compiled_functions': _int(ex['compiled_functions'], 'public.execution.compiled_functions'),
+        'eager_step_calls': _int(ex['eager_step_calls'], 'public.execution.eager_step_calls'),
+        'execution_sha256': _hex64(ex['execution_sha256'], 'public.execution.execution_sha256')})
+    meta = {'mode': _choice(p['mode'], PUBLIC_MODES, 'public.mode'),
+            'backend': _choice(p['backend'], PUBLIC_BACKENDS, 'public.backend'),
+            'contract_version': _str(p['contract_version'], 'public.contract_version'),
+            'execution': execution,
             'table_selection_sha256': _hex64(p['table_selection_sha256'], 'public.table_selection_sha256'),
             'declaration_sha256': _hex64(p['declaration_sha256'], 'public.declaration_sha256')}
-    lanes = {}
+    lanes, views, step_ids, raw_indices = {}, {}, set(), set()
     for i, raw in enumerate(_list(p['lanes'], 'public.lanes')):
         at = f'public.lanes[{i}]'
-        lane = _dict(raw, ('scenario', 'lane', 'observers'), at)
+        lane = _dict(raw, ('scenario', 'lane', 'run_id', 'identity_sha256', 'observers'), at)
         pointer = (_str(lane['scenario'], f'{at}.scenario'), _int(lane['lane'], f'{at}.lane'))
         if pointer in lanes:
             _fail(MalformedRecord, at, f'lane {list(pointer)} appears twice')
+        if pointer[0] not in scenarios or pointer[1] not in scenarios[pointer[0]]['lanes'] \
+                or 'public' not in scenarios[pointer[0]]['legs']:
+            _fail(MalformedRecord, at, f'lane {list(pointer)} is not a public-leg lane')
+        _check_lane_identity(pointer, _hex64(lane['run_id'], f'{at}.run_id'),
+                             _hex64(lane['identity_sha256'], f'{at}.identity_sha256'), run_id, scenarios, at)
         observers = _dict(lane['observers'], OBSERVERS, f'{at}.observers')
-        lanes[pointer] = {o: tuple(_parse_view(v, f'{at}.observers.{o}[{j}]')
-                                   for j, v in enumerate(_list(observers[o], f'{at}.observers.{o}')))
-                          for o in OBSERVERS}
+        lanes[pointer] = {}
+        for o in OBSERVERS:
+            parsed = []
+            for j, v in enumerate(_list(observers[o], f'{at}.observers.{o}')):
+                view = _parse_view(v, f'{at}.observers.{o}[{j}]')
+                if view['capture_step_id'] in step_ids:
+                    _fail(StepDomainRefused, f'{at}.observers.{o}[{j}]',
+                          f'original capture step id {view["capture_step_id"]!r} appears twice')
+                if view['raw_index'] in raw_indices:
+                    _fail(StepDomainRefused, f'{at}.observers.{o}[{j}]',
+                          f'raw capture index {view["raw_index"]} appears twice')
+                step_ids.add(view['capture_step_id'])
+                raw_indices.add(view['raw_index'])
+                views.setdefault((pointer, o, view['step']), view)
+                parsed.append(view)
+            lanes[pointer][o] = tuple(parsed)
     expected = _leg_lanes(scenarios, 'public')
     if set(lanes) != expected:
         _fail(MalformedRecord, 'public.lanes', f'must be exactly the public-leg lanes: missing '
@@ -1669,21 +2192,15 @@ def _parse_public(value: Any, scenarios: Mapping) -> tuple:
     controls = []
     for i, raw in enumerate(_list(p['controls'], 'public.controls', nonempty=False)):
         at = f'public.controls[{i}]'
-        c = _dict(raw, ('observer', 'lanes', 'public_input_sha256', 'hidden_state_sha256', 'view_sha256'), at)
+        c = _dict(raw, _CONTROL_KEYS, at)
         observer = _choice(c['observer'], OBSERVERS, f'{at}.observer')
-        pair = _list(c['lanes'], f'{at}.lanes')
-        if len(pair) != 2:
-            _fail(MalformedRecord, f'{at}.lanes', 'must be two lanes')
-        pair = tuple(_lane_pointer(x, f'{at}.lanes[{j}]') for j, x in enumerate(pair))
+        pair = _pair(c['lanes'], f'{at}.lanes', _lane_pointer)
         if pair[0] == pair[1] or any(x not in lanes for x in pair):
             _fail(MalformedRecord, f'{at}.lanes', f'must be two distinct public lanes, got {pair}')
-        digests = {}
-        for k in ('public_input_sha256', 'hidden_state_sha256', 'view_sha256'):
-            d = _list(c[k], f'{at}.{k}')
-            if len(d) != 2:
-                _fail(MalformedRecord, f'{at}.{k}', 'must be two digests')
-            digests[k] = tuple(_hex64(x, f'{at}.{k}[{j}]') for j, x in enumerate(d))
-        controls.append({'observer': observer, 'lanes': pair, **digests})
+        steps = _pair(c['steps'], f'{at}.steps', lambda x, w: _int(x, w))
+        digests = {k: _pair(c[k], f'{at}.{k}', _hex64)
+                   for k in ('public_input_sha256', 'hidden_state_sha256', 'view_sha256')}
+        controls.append({'observer': observer, 'lanes': pair, 'steps': steps, **digests})
     mixed = []
     for i, raw in enumerate(_list(p['mixed_order'], 'public.mixed_order', nonempty=False)):
         at = f'public.mixed_order[{i}]'
@@ -1696,26 +2213,37 @@ def _parse_public(value: Any, scenarios: Mapping) -> tuple:
         if any(type(x) is not int or x not in scenarios[name]['lanes'] for x in group) or len(set(group)) != len(group):
             _fail(MalformedRecord, f'{at}.lanes', f'must be distinct lanes of {name!r}')
         mixed.append({'scenario': name, 'step': step, 'lanes': tuple(group)})
-    return lanes, tuple(controls), tuple(mixed), MappingProxyType(meta)
+    return lanes, MappingProxyType(views), tuple(controls), tuple(mixed), MappingProxyType(meta)
 
 
 def _excused(view: dict, decl: dict) -> bool:
     """The one refused view that does not count against a lane: a random-order lane's initial boundary, refused by
-    the capture because no first mover exists yet (proof_capture.py:690-692)."""
+    the capture because no first mover exists yet. Author ruling 2 (ACCEPT narrowly): state, request and B2 are still
+    checked, and the same initial decision must be covered by a scripted control (:func:`derive_public_verdict`)."""
     refusal = view['refusal']
     return (refusal is not None and view['boundary'] == 'initial' and decl['lane_kind'] == RANDOM_ORDER
             and refusal['kind'] == RANDOM_ORDER_NO_MOVER)
 
 
-def _compared_steps(views: tuple, decl: dict) -> set:
+def _is_compared(view: dict) -> bool:
+    return view['boundary'] in COMPARED_BOUNDARIES and view['compared'] is True and view['refusal'] is None
+
+
+def _compared_steps(views: tuple, decl: dict | None = None) -> set:
     """The steps of the reader comparisons of one observer: compared, unrefused initial and request views."""
-    return {v['step'] for v in views
-            if v['boundary'] in COMPARED_BOUNDARIES and v['compared'] is True and v['refusal'] is None}
+    return {v['step'] for v in views if _is_compared(v)}
 
 
-_CASE_KEYS = ('case_id', 'declaration', 'declaration_sha256', 'oracle_mask_sha256', 'inputs', 'full', 'masked',
-              'oracle_sha256', 'oracle_refusal', 'differences')
-_DECLARATION_KEYS = ('family', 'keys', 'scenario', 'lane', 'observer', 'step', 'oracle_groups', 'whole_view')
+_THREE_READER_KEYS = ('capture_version', 'reducer_version', 'report_sha256', 'report', 'bindings', 'cases')
+_REPORT_KEYS = ('schema', 'passed', 'failures', 'capture_sha256', 'declaration_sha256', 'declared_blocks',
+                'source_bindings', 'cases')
+_REPORT_CASE_KEYS = ('case_id', 'added_by', 'lane_kind', 'blocks', 'facts', 'attempted', 'compared', 'joint_match')
+_FACT_KEYS = ('name', 'field', 'rows', 'columns')
+_CASE_KEYS = ('case_id', 'declaration', 'declaration_sha256', 'mask', 'oracle_blocks', 'oracle_mask_sha256',
+              'oracle_plan_sha256', 'oracle_consumed_sha256', 'inputs', 'full', 'masked', 'oracle_sha256',
+              'oracle_refusal', 'differences')
+_DECLARATION_KEYS = ('family', 'keys', 'capture_sha256', 'scenario', 'lane', 'observer', 'step', 'execution_step',
+                     'oracle_groups', 'whole_view', 'reducer_case_ids')
 
 
 def _reader_map(value: Any, where: str) -> dict:
@@ -1723,19 +2251,84 @@ def _reader_map(value: Any, where: str) -> dict:
     return {r: _hex64_or_none(m[r], f'{where}.{r}') for r in READERS}
 
 
-def _parse_three_reader(value: Any, expected: Expected, public: Mapping, scenarios: Mapping) -> tuple:
-    t = _dict(value, ('reducer_schema', 'reducer_verdict', 'capture_version', 'reducer_version', 'report_sha256',
-                      'bindings', 'cases'), 'three_reader')
+def _index_tuple(value: Any, size: int, where: str) -> tuple | None:
+    if value is None:
+        return None
+    items = _list(value, where)
+    if len(set(items)) != len(items) or any(type(i) is not int or not 0 <= i < size for i in items):
+        _fail(MalformedRecord, where, f'must be null or distinct ints in 0..{size - 1}')
+    return tuple(items)
+
+
+def _parse_report(value: Any) -> MappingProxyType:
+    r = _dict(value, _REPORT_KEYS, 'three_reader.report')
+    _str(r['schema'], 'three_reader.report.schema')
+    _bool(r['passed'], 'three_reader.report.passed')
+    _strs(r['failures'], 'three_reader.report.failures')
+    _hex64(r['capture_sha256'], 'three_reader.report.capture_sha256')
+    _hex64_or_none(r['declaration_sha256'], 'three_reader.report.declaration_sha256')
+    _distinct_strs(r['declared_blocks'], 'three_reader.report.declared_blocks')
+    sb = _dict(r['source_bindings'], SOURCE_BINDING_NAMES, 'three_reader.report.source_bindings')
+    bindings = {}
+    for name in SOURCE_BINDING_NAMES:
+        m = _SOURCE_BINDING.fullmatch(sb[name]) if type(sb[name]) is str else None
+        if m is None:
+            _fail(MalformedRecord, f'three_reader.report.source_bindings.{name}', 'must be "<closure path>@<sha256>"')
+        bindings[name] = (_rel_path(m.group('path'), f'three_reader.report.source_bindings.{name}'), m.group('sha'))
+    cases = {}
+    for i, raw in enumerate(_list(r['cases'], 'three_reader.report.cases')):
+        at = f'three_reader.report.cases[{i}]'
+        c = _dict(raw, _REPORT_CASE_KEYS, at)
+        case_id = _str(c['case_id'], f'{at}.case_id')
+        if case_id in cases:
+            _fail(MalformedRecord, at, f'case {case_id!r} appears twice')
+        facts = []
+        for j, f in enumerate(_list(c['facts'], f'{at}.facts', nonempty=False)):
+            fat = f'{at}.facts[{j}]'
+            f = _dict(f, _FACT_KEYS, fat)
+            _str(f['name'], f'{fat}.name')
+            field = _choice(f['field'], COMPARED_FIELDS, f'{fat}.field')
+            shape = FIELD_SHAPES[field]
+            rows = _index_tuple(f['rows'], shape[0], f'{fat}.rows')
+            if len(shape) == 1:
+                if f['columns'] is not None:
+                    _fail(MalformedRecord, fat, f'{field} has no columns')
+                columns = None
+            else:
+                columns = _index_tuple(f['columns'], shape[1], f'{fat}.columns')
+            facts.append((f['name'], field, rows, columns))
+        counts = {k: _int(c[k], f'{at}.{k}') for k in ('attempted', 'compared', 'joint_match')}
+        if not counts['attempted'] >= counts['compared'] >= counts['joint_match']:
+            _fail(MalformedRecord, at, f'counts must satisfy attempted >= compared >= joint_match, got {counts}')
+        cases[case_id] = MappingProxyType({
+            'added_by': _str(c['added_by'], f'{at}.added_by'),
+            'lane_kind': _choice(c['lane_kind'], LANE_KINDS, f'{at}.lane_kind'),
+            'blocks': _distinct_strs(c['blocks'], f'{at}.blocks'), 'facts': tuple(facts), **counts})
+    return MappingProxyType({'schema': r['schema'], 'passed': r['passed'], 'failures': tuple(r['failures']),
+                             'capture_sha256': r['capture_sha256'], 'declaration_sha256': r['declaration_sha256'],
+                             'declared_blocks': tuple(r['declared_blocks']),
+                             'source_bindings': MappingProxyType(bindings), 'cases': MappingProxyType(cases)})
+
+
+def _is_b07_definition(case_id: str, entry: Mapping) -> bool:
+    kind = dict(B07_CASES).get(case_id)
+    return (kind is not None and entry['added_by'] == B07_BATCH and entry['lane_kind'] == kind
+            and entry['blocks'] == () and entry['facts'] == tuple((f, f, None, None) for f in COMPARED_FIELDS))
+
+
+def _parse_three_reader(value: Any, expected: Expected, public: Mapping, views: Mapping, scenarios: Mapping,
+                        artifacts: Mapping, declared_blocks: tuple) -> tuple:
+    t = _dict(value, _THREE_READER_KEYS, 'three_reader')
     bindings = _dict(t['bindings'], THREE_READER_BINDINGS, 'three_reader.bindings')
     for k in THREE_READER_BINDINGS:
         _hex64(bindings[k], f'three_reader.bindings.{k}')
-    meta = {'reducer_schema': _str(t['reducer_schema'], 'three_reader.reducer_schema'),
-            'reducer_verdict': _str(t['reducer_verdict'], 'three_reader.reducer_verdict'),
-            'capture_version': _str(t['capture_version'], 'three_reader.capture_version'),
+    report = _parse_report(t['report'])
+    meta = {'capture_version': _str(t['capture_version'], 'three_reader.capture_version'),
             'reducer_version': _str(t['reducer_version'], 'three_reader.reducer_version'),
             'report_sha256': _hex64(t['report_sha256'], 'three_reader.report_sha256'),
-            'bindings': MappingProxyType(dict(bindings))}
-    cases, ids = [], set()
+            'report_derived_sha256': report_sha256(t['report']),
+            'report': report, 'bindings': MappingProxyType(dict(bindings))}
+    cases, ids, case_at = [], set(), {}
     for i, raw in enumerate(_list(t['cases'], 'three_reader.cases')):
         at = f'three_reader.cases[{i}]'
         c = _dict(raw, _CASE_KEYS, at)
@@ -1750,39 +2343,95 @@ def _parse_three_reader(value: Any, expected: Expected, public: Mapping, scenari
         stray = sorted(set(keys) - expected.keys)
         if stray:
             raise EvidenceBindingRefused(f'{at}: declares keys {stray} that are not keys of {expected.family!r}')
+        if _hex64(d['capture_sha256'], f'{at}.declaration.capture_sha256') != artifacts['public_capture']:
+            raise EvidenceBindingRefused(f'{at}: its address names capture {d["capture_sha256"]}, not the bound public '
+                                         f'capture {artifacts["public_capture"]}')
         pointer = (_str(d['scenario'], f'{at}.declaration.scenario'), _int(d['lane'], f'{at}.declaration.lane'))
         if pointer not in public:
             raise EvidenceBindingRefused(f'{at}: lane {list(pointer)} is not a public lane of this record')
         observer = _choice(d['observer'], OBSERVERS, f'{at}.declaration.observer')
         step = _int(d['step'], f'{at}.declaration.step')
         decl = scenarios[pointer[0]]['lanes'][pointer[1]]
-        if step not in _compared_steps(public[pointer][observer], decl):
+        if step not in _compared_steps(public[pointer][observer]):
             raise EvidenceBindingRefused(f'{at}: step {step} is not a compared, unrefused reader step of lane '
                                          f'{list(pointer)} for {observer}')
+        address = (pointer, observer, step)
+        if address in case_at:
+            raise EvidenceBindingRefused(f'{at}: address (capture, {pointer[0]}, {pointer[1]}, step {step}, {observer}) '
+                                         f'is already the address of case {case_at[address]["case_id"]!r}')
+        execution_step = _int_or_none(d['execution_step'], f'{at}.declaration.execution_step')
+        if execution_step is not None and (execution_step > step or (pointer, observer, execution_step) not in views):
+            raise EvidenceBindingRefused(f'{at}: execution_step {execution_step} is not a view step of lane '
+                                         f'{list(pointer)} at or before step {step}')
         groups = _strs(d['oracle_groups'], f'{at}.declaration.oracle_groups', nonempty=True)
         if len(set(groups)) != len(groups) or any(g not in ORACLE_GROUPS for g in groups):
             _fail(MalformedRecord, f'{at}.declaration.oracle_groups', f'must be distinct names of {ORACLE_GROUPS}, '
                                                                       f'got {groups!r}')
         whole = _bool(d['whole_view'], f'{at}.declaration.whole_view')
-        if whole and tuple(groups) != ORACLE_GROUPS:
-            raise EvidenceBindingRefused(f'{at}: a whole-view case declares every oracle group {list(ORACLE_GROUPS)} '
-                                         f'in order, got {groups!r}')
+        reducer_ids = _distinct_strs(d['reducer_case_ids'], f'{at}.declaration.reducer_case_ids', nonempty=True)
+        for rid in reducer_ids:
+            entry = report['cases'].get(rid)
+            if entry is None:
+                raise EvidenceBindingRefused(f'{at}: reducer case {rid!r} is not a case of the bound reducer report')
+            if entry['lane_kind'] != decl['lane_kind']:
+                raise EvidenceBindingRefused(f'{at}: reducer case {rid!r} is a {entry["lane_kind"]} case; lane '
+                                             f'{list(pointer)} is {decl["lane_kind"]}')
         if _hex64(c['declaration_sha256'], f'{at}.declaration_sha256') != case_declaration_sha256(d):
             raise EvidenceBindingRefused(f'{at}: declaration_sha256 is not the digest of its exact declaration')
-        _hex64(c['oracle_mask_sha256'], f'{at}.oracle_mask_sha256')
+        # The actual expected mask: five bitmaps and the oracle's blocks, bound by digest.
+        mask_raw = _dict(c['mask'], COMPARED_FIELDS, f'{at}.mask')
+        mask = {f: _mask_cells(mask_raw[f], f, f'{at}.mask.{f}') for f in COMPARED_FIELDS}
+        oracle_blocks = _distinct_strs(c['oracle_blocks'], f'{at}.oracle_blocks')
+        unknown = sorted(set(oracle_blocks) - set(declared_blocks))
+        if unknown:
+            raise EvidenceBindingRefused(f'{at}: oracle blocks {unknown} are not declared blocks {list(declared_blocks)}')
+        if _hex64(c['oracle_mask_sha256'], f'{at}.oracle_mask_sha256') != oracle_mask_sha256(mask_raw, oracle_blocks):
+            raise EvidenceBindingRefused(f'{at}: oracle_mask_sha256 is not the digest of its mask and blocks')
+        # Every reducer case the step names must be fully covered by the mask (the reducer's coverage rule).
+        for rid in reducer_ids:
+            entry = report['cases'][rid]
+            for fname, field, rows, columns in entry['facts']:
+                missing = _fact_cells(field, rows, columns) - mask[field]
+                if missing:
+                    raise EvidenceBindingRefused(f'{at}: the mask leaves {len(missing)} cell(s) of {field} required by '
+                                                 f'reducer case {rid!r} fact {fname!r} unasserted')
+            missing_blocks = sorted(set(entry['blocks']) - set(oracle_blocks))
+            if missing_blocks:
+                raise EvidenceBindingRefused(f'{at}: reducer case {rid!r} needs oracle blocks {missing_blocks}')
+        if whole:
+            # V3: whole means every compared cell of all five fields and every declared block, and the reviewed B07
+            # case of this lane kind. The seven oracle groups are not a whole view.
+            short = [f'{f} ({len(mask[f])} of {_field_cells(f)} cells)' for f in COMPARED_FIELDS
+                     if len(mask[f]) != _field_cells(f)]
+            if short:
+                raise EvidenceBindingRefused(f'{at}: a whole-view case asserts every compared cell; short: {short}')
+            if tuple(oracle_blocks) != tuple(declared_blocks):
+                raise EvidenceBindingRefused(f'{at}: a whole-view case names every declared block '
+                                             f'{list(declared_blocks)}, got {list(oracle_blocks)}')
+            b07 = B07_CASE_OF_LANE_KIND[decl['lane_kind']]
+            if b07 not in reducer_ids or not _is_b07_definition(b07, report['cases'][b07]):
+                raise EvidenceBindingRefused(f'{at}: a whole-view case names the reviewed B07 case {b07!r} of its lane '
+                                             'kind, with its reviewed definition')
         oracle = _hex64_or_none(c['oracle_sha256'], f'{at}.oracle_sha256')
         oracle_refusal = None if c['oracle_refusal'] is None else _named_code(c['oracle_refusal'],
                                                                               f'{at}.oracle_refusal')
         if (oracle is None) == (oracle_refusal is None):
             _fail(MalformedRecord, at, 'exactly one of oracle_sha256 and oracle_refusal is null')
-        cases.append({'case_id': case_id, 'keys': frozenset(keys), 'pointer': pointer, 'observer': observer,
-                      'step': step, 'whole_view': whole,
-                      'inputs': _reader_map(c['inputs'], f'{at}.inputs'),
-                      'full': _reader_map(c['full'], f'{at}.full'),
-                      'masked': _reader_map(c['masked'], f'{at}.masked'),
-                      'oracle': oracle, 'oracle_refusal': oracle_refusal,
-                      'differences': tuple(_strs(c['differences'], f'{at}.differences'))})
-    return tuple(cases), MappingProxyType(meta)
+        plan = _hex64_or_none(c['oracle_plan_sha256'], f'{at}.oracle_plan_sha256')
+        consumed = _hex64_or_none(c['oracle_consumed_sha256'], f'{at}.oracle_consumed_sha256')
+        if oracle is not None and (plan is None or consumed is None):
+            _fail(MalformedRecord, at, 'an oracle answer binds its plan and its consumed observer input')
+        case = {'case_id': case_id, 'keys': frozenset(keys), 'pointer': pointer, 'observer': observer, 'step': step,
+                'execution_step': execution_step, 'whole_view': whole, 'reducer_case_ids': reducer_ids,
+                'asserted': sum(len(mask[f]) for f in COMPARED_FIELDS) + len(oracle_blocks),
+                'inputs': _reader_map(c['inputs'], f'{at}.inputs'),
+                'full': _reader_map(c['full'], f'{at}.full'),
+                'masked': _reader_map(c['masked'], f'{at}.masked'),
+                'oracle': oracle, 'oracle_refusal': oracle_refusal,
+                'differences': tuple(_strs(c['differences'], f'{at}.differences'))}
+        case_at[address] = case
+        cases.append(case)
+    return tuple(cases), MappingProxyType(case_at), MappingProxyType(meta)
 
 
 _KEY_ENTRY_KEYS = ('kind', 'key', 'bridge', 'table_comparison', 'obligations', 'integration_lane')
@@ -1798,7 +2447,8 @@ def _member_lane(value: Any, where: str, scenarios: Mapping, legs: tuple) -> tup
 
 
 def _parse_member_evidence(value: Any, expected: Expected, scenarios: Mapping) -> Mapping:
-    """Per member: its NUM+P1+P2 integration lane and, for ability and item members, the four obligations."""
+    """Per member: its NUM+P1+P2 integration lane and, for ability and item members, the four obligations; the
+    numerical obligation must use the mutation or witness the reviewed specification chose (V8)."""
     out = {}
 
     def decl(pointer):
@@ -1848,6 +2498,20 @@ def _parse_member_evidence(value: Any, expected: Expected, scenarios: Mapping) -
             for name, v in (('mutation_leaf', leaf), ('witness', witness)):
                 if v is not None:
                     _str(v, f'{at}.obligations.numerical.{name}', ObligationEvidenceRefused)
+            chosen = expected.numerical_class.get(ref)
+            if chosen is not None:
+                cls, value = chosen
+                if cls == TABLE_CLASS:
+                    m = _TABLE_LEAF.fullmatch(leaf) if leaf is not None else None
+                    if m is None or m.group('path') not in value:
+                        _fail(ObligationEvidenceRefused, f'{at}.obligations.numerical',
+                              f'the reviewed specification chooses table: mutation_leaf is one of {list(value)} at '
+                              f'the member\'s vocabulary index ("<leaf>[<index>]"), got leaf {leaf!r} and witness '
+                              f'{witness!r}')
+                elif witness != value:
+                    _fail(ObligationEvidenceRefused, f'{at}.obligations.numerical',
+                          f'the reviewed specification chooses non_table witness {value!r}; the record names leaf '
+                          f'{leaf!r} and witness {witness!r}')
             public_obligations = {}
             for name, minimum in (('reveal', 0), ('downstream', 1)):
                 r = _dict(ob[name], ('lane', 'step'), f'{at}.obligations.{name}', ObligationEvidenceRefused)
@@ -1867,21 +2531,71 @@ def _parse_member_evidence(value: Any, expected: Expected, scenarios: Mapping) -
     return MappingProxyType(out)
 
 
+def _parse_declaration(value: Any) -> tuple:
+    """The declaration payload: ``(base, blocks, block keys)``."""
+    d = _dict(value, ('base', 'blocks'), 'declaration', DeclarationBindingRefused)
+    base = _dict(d['base'], V5_BASE_KEYS, 'declaration.base', DeclarationBindingRefused)
+    if base['observation_schema'] != V5_OBSERVATION_SCHEMA or base['training_schema'] != V5_TRAINING_SCHEMA:
+        raise DeclarationBindingRefused(f'declaration.base: must extend {V5_OBSERVATION_SCHEMA} / {V5_TRAINING_SCHEMA}, '
+                                        f'got {base["observation_schema"]!r} / {base["training_schema"]!r}')
+    _hex64(base['contract_descriptor_sha256'], 'declaration.base.contract_descriptor_sha256', DeclarationBindingRefused)
+    blocks = _list(d['blocks'], 'declaration.blocks', DeclarationBindingRefused, nonempty=False)
+    keys, names = [], set()
+    for i, b in enumerate(blocks):
+        at = f'declaration.blocks[{i}]'
+        b = _dict(b, DECLARATION_BLOCK_KEYS, at, DeclarationBindingRefused)
+        name = _str(b['name'], f'{at}.name', DeclarationBindingRefused)
+        version = _int(b['version'], f'{at}.version', 1, DeclarationBindingRefused)
+        if name in names:
+            raise DeclarationBindingRefused(f'{at}: block name {name!r} appears twice')
+        names.add(name)
+        keys.append(f'{name}.v{version}')
+    return dict(base), list(blocks), tuple(keys)
+
+
+def _check_artifacts(value: Any) -> dict:
+    a = _dict(value, ARTIFACTS, 'artifacts')
+    for k in ARTIFACTS:
+        _hex64(a[k], f'artifacts.{k}')
+    return a
+
+
+_EXECUTION_KEYS = ('numerical_run_id', 'public_run_id', 'scenario_set_sha256', 'admissions')
+
+
+def _execution_runs(value: Any) -> tuple:
+    e = _dict(value, _EXECUTION_KEYS, 'execution')
+    numerical = _hex64(e['numerical_run_id'], 'execution.numerical_run_id')
+    public = _hex64(e['public_run_id'], 'execution.public_run_id')
+    if numerical == public:
+        raise EvidenceBindingRefused('execution: the numerical and public runs are separately authenticated runs; their '
+                                     'run ids are equal')
+    return numerical, public
+
+
 def evidence_of(record: Mapping, expected: Expected) -> Evidence:
-    """Validate a decoded record's certificate against the expected coverage and index it. Structure only: missing,
-    extra, duplicate, unexpected or empty entries refuse here; verdicts are derived separately."""
+    """Validate a decoded record's certificate against the expected coverage and index it."""
     if type(expected) is not Expected:
         raise FamilyTableRefused(f'an Expected is required, got {type(expected).__name__}')
+    artifacts = _check_artifacts(record['artifacts'])
+    numerical_run, public_run = _execution_runs(record['execution'])
+    _, _, declared_blocks = _parse_declaration(record['declaration'])
     scenarios = _parse_scenarios(record['scenarios'], expected)
-    numerical, requirements, mutations = _parse_numerical(record['numerical'], scenarios)
-    public, controls, mixed, public_meta = _parse_public(record['public'], scenarios)
-    cases, reader_meta = _parse_three_reader(record['three_reader'], expected, public, scenarios)
+    numerical, requirements, deferred, mutations = _parse_numerical(record['numerical'], scenarios, numerical_run)
+    public, views, controls, mixed, public_meta = _parse_public(record['public'], scenarios, public_run)
+    cases, case_at, reader_meta = _parse_three_reader(record['three_reader'], expected, public, views, scenarios,
+                                                      artifacts, declared_blocks)
     members = _parse_member_evidence(record['keys'], expected, scenarios)
-    return Evidence(expected, MappingProxyType(scenarios), MappingProxyType(numerical), requirements, mutations,
-                    MappingProxyType(public), controls, mixed, public_meta, cases, reader_meta, members)
+    return Evidence(expected, MappingProxyType(scenarios), MappingProxyType(numerical), requirements, deferred,
+                    mutations, MappingProxyType(public), views, controls, mixed, public_meta, cases, case_at,
+                    reader_meta, members, declared_blocks, MappingProxyType(dict(artifacts)))
 
 
 # ---- Verdict derivation -------------------------------------------------------------------------------------------
+
+
+def _decl(ev: Evidence, pointer: tuple) -> dict:
+    return ev.scenarios[pointer[0]]['lanes'][pointer[1]]
 
 
 def _fills(decl: dict, member: tuple, branch: str, order: str | None, expected: Expected) -> bool:
@@ -1896,9 +2610,45 @@ def _cell_name(member: tuple, branch: str, order: str | None) -> str:
     return f'cell {member[1]}/{branch}/{order or "either"}'
 
 
+def _chance_reasons(lane: dict, decl: dict, at: str) -> list:
+    """V7: the lane's rolls derived against its pinned chance contract."""
+    thin, seen = [], {}
+    plan = decl['chance_plan']
+    for c in lane['chance']:
+        key = (c['step'], c['coordinate'])
+        if key in seen:
+            thin.append(f'{at}: roll {c["coordinate"]} at step {c["step"]} is recorded twice')
+            continue
+        seen[key] = c
+    for key, p in sorted(plan.items()):
+        c = seen.get(key)
+        where = f'{at}: roll {p["event"]}/{key[1]} at step {key[0]}'
+        if p['draw'] is None:
+            if c is not None:
+                thin.append(f'{where} was drawn where the scenario contract requires no draw')
+            continue
+        if c is None:
+            thin.append(f'{where}: required roll omitted')
+            continue
+        if (c['event'], c['role']) != (p['event'], p['role']):
+            thin.append(f'{where}: observed as {c["event"]}/{c["role"]}, the contract requires {p["event"]}/{p["role"]}')
+        if c['draw'] != p['draw']:
+            thin.append(f'{where}: drew {c["draw"]}, the contract requires {p["draw"]}')
+        if c['threshold'] != p['threshold']:
+            thin.append(f'{where}: inconsistent threshold {c["threshold"]!r}, the contract requires '
+                        f'{p["threshold"]!r} (outcome {p["outcome"]})')
+        if c['witnessed'] is not True:
+            thin.append(f'{where}: not witnessed')
+    for key in sorted(set(seen) - set(plan)):
+        thin.append(f'{at}: roll {key[1]} at step {key[0]} is not in the scenario contract (unplanned roll)')
+    if decl['branch'] == 'M' and not any(p['draw'] is not None and p['outcome'] == 'failure' for p in plan.values()):
+        thin.append(f'{at}: a miss lane without a failing threshold roll in its chance contract')
+    return thin
+
+
 def _numerical_lane_reasons(ev: Evidence, pointer: tuple) -> tuple:
     """``(failed, gap, thin)`` reasons of one numerical lane."""
-    lane, decl = ev.numerical[pointer], ev.scenarios[pointer[0]]['lanes'][pointer[1]]
+    lane, decl = ev.numerical[pointer], _decl(ev, pointer)
     at = f'numerical {pointer[0]}:{pointer[1]}'
     failed, gap, thin = [], [], []
     if lane['terminal'] in STATE_FAILED_STATUSES:
@@ -1915,7 +2665,6 @@ def _numerical_lane_reasons(ev: Evidence, pointer: tuple) -> tuple:
     if len({step for step, _ in lane['comparisons']}) != len(lane['comparisons']):
         gap.append(f'{at}: a state comparison step repeats')
     subject = decl['subject']
-    # A control lane of an ability or item family runs without its mechanic held: nothing of it may execute.
     self_control = subject is not None and subject[1] == 'control' and subject[0] == decl['mechanic']
     if not self_control and decl['mechanic'] not in lane['executed']:
         thin.append(f'{at}: declared mechanic {decl["mechanic"]} was not executed')
@@ -1923,10 +2672,7 @@ def _numerical_lane_reasons(ev: Evidence, pointer: tuple) -> tuple:
         thin.append(f'{at}: control subject {subject[0]} executed in its control lane')
     if decl['branch'] not in lane['witnesses']:
         thin.append(f'{at}: declared branch {decl["branch"]} was not witnessed')
-    if decl['branch'] == 'M' and not lane['chance']:
-        thin.append(f'{at}: a miss lane without its chance witness')
-    if not all(lane['chance']):
-        thin.append(f'{at}: a chance event was not witnessed')
+    thin += _chance_reasons(lane, decl, at)
     if subject is not None and subject[1] == 'holder' and subject[0] not in lane['executed']:
         thin.append(f'{at}: holder subject {subject[0]} was not executed')
     return failed, gap, thin
@@ -1938,16 +2684,16 @@ def _numerical_good(ev: Evidence) -> set:
 
 def derive_state_verdict(ev: Evidence) -> Derived:
     """The state verdict from the numerical ledger.
-    FAILED: a lane terminal MISMATCH, INITIAL_MISMATCH or ENGINE_INVALID_ACTION, or an unequal state comparison.
-    HARNESS_GAP: any other non-EXACT terminal, a deferred, truncated, placeholder or patched lane, unmapped state, a
-    missing or repeated comparison, or an errored mutation.
-    THIN: a declared mechanic not executed, a declared branch not witnessed, a miss lane without its chance witness,
-    an unwitnessed chance event, a holder subject not executed, no requirement, a derived requirement missing, of
-    another kind or unmet, an unmet requirement, no or undetected mutation, a full-set member of a move family with no
-    detected mutation attributed to it, an expected cell or holder subject with no good numerical lane, a member whose
-    integration lane is not good numerically or does not execute it, or an ability or item member whose control or
-    numerical obligation is not backed by good numerical lanes (and, for a table effect, by a detected mutation
-    attributed to it).
+    FAILED: a failed terminal or an unequal state comparison.
+    HARNESS_GAP: any other non-EXACT terminal, a flagged lane, unmapped state, a missing or repeated comparison, or an
+    errored mutation.
+    THIN: a declared mechanic or branch not witnessed, a roll that disagrees with the lane's chance contract (omitted,
+    unplanned, drawn where no draw is required, another draw or threshold, unwitnessed), a miss lane without a failing
+    roll, a derived requirement missing, of another kind, unmet, or met without a witness on a good numerical lane at
+    a compared step, an undetected mutation, a missing per-member mutation, an expected cell or holder subject without
+    a good lane, a member whose integration lane is not good, or an ability or item member whose numerical obligation
+    is unclassified by the specification or not backed by its chosen evidence (a detected mutation at the chosen leaf,
+    or the chosen non-table witness observed on its lane).
     PROVEN otherwise."""
     if type(ev) is not Evidence:
         raise MalformedRecord('derive_state_verdict needs an Evidence')
@@ -1963,28 +2709,41 @@ def derive_state_verdict(ev: Evidence) -> Derived:
     if gap:
         return Derived(HARNESS_GAP, tuple(gap))
     exp = ev.expected
+    good = _numerical_good(ev)
     if not ev.requirements:
         thin.append('no boundary or interaction requirement recorded')
-    recorded = {name: (kind, met) for name, kind, met, _ in ev.requirements}
+    recorded = {r['name']: r for r in ev.requirements}
     for name, kind in exp.requirements:
         if name not in recorded:
             thin.append(f'requirement {name!r} (derived from the specification) is not recorded')
-        elif recorded[name][0] != kind:
-            thin.append(f'requirement {name!r} is recorded as {recorded[name][0]}, the specification derives {kind}')
-    thin += [f'requirement {name} not met: {detail}' for name, _, met, detail in ev.requirements if met is not True]
-    # A mutation self-test is required of every move family, and of an ability or item family as soon as one member's
-    # numerical obligation names a table effect (a member with no table effect names a non-table witness instead).
-    needs_mutation = not exp.holder_family or any(
-        mev['obligations'] is not None and mev['obligations']['numerical'][1] is not None
-        for mev in ev.members.values())
+        elif recorded[name]['kind'] != kind:
+            thin.append(f'requirement {name!r} is recorded as {recorded[name]["kind"]}, the specification derives {kind}')
+    for r in ev.requirements:
+        if r['met'] is not True:
+            thin.append(f'requirement {r["name"]} not met: {r["detail"]}')
+            continue
+        if not r['witnesses']:
+            thin.append(f'requirement {r["name"]} is met with no witness bound to an observed lane and step')
+        for pointer, step in r['witnesses']:
+            steps = {s for s, _ in ev.numerical[pointer]['comparisons']} if pointer in ev.numerical else set()
+            if pointer not in good or step not in steps:
+                thin.append(f'requirement {r["name"]}: witness {list(pointer)} step {step} is not a compared step of a '
+                            'good numerical lane')
+    holder_mutation = any(c is not None and c[0] == TABLE_CLASS for c in exp.numerical_class.values())
+    needs_mutation = not exp.holder_family or holder_mutation
     if needs_mutation and not ev.mutations:
         thin.append('no mutation self-test')
     thin += [f'mutation {leaf} not detected' for leaf, _, detected, _ in ev.mutations if not detected]
-    attributed = {key for _, key, detected, errored in ev.mutations if detected and not errored}
+    good_mutations = [(leaf, key) for leaf, key, detected, errored in ev.mutations if detected and not errored]
+    attributed = {key for _, key in good_mutations}
     if not exp.holder_family:
         thin += [f'no detected mutation attributed to {ref}' for ref in exp.full_set if ref not in attributed]
-    good = _numerical_good(ev)
-    decls = {p: ev.scenarios[p[0]]['lanes'][p[1]] for p in good}
+        for ref, chosen in sorted(exp.numerical_class.items()):
+            if chosen is not None and chosen[0] == MOVE_ROW_CLASS and not any(
+                    key == ref and leaf.startswith(MOVE_ROW_LEAF_PREFIX) for leaf, key in good_mutations):
+                thin.append(f'member {ref}: the specification classifies it move_row; no detected own-row mutation '
+                            f'({MOVE_ROW_LEAF_PREFIX!r}<path>) is attributed to it')
+    decls = {p: _decl(ev, p) for p in good}
     for member, branch, order in exp.ordered_cells:
         if not any(_fills(d, member, branch, order, exp) for d in decls.values()):
             thin.append(f'{_cell_name(member, branch, order)}: no good numerical lane')
@@ -2003,21 +2762,39 @@ def derive_state_verdict(ev: Evidence) -> Derived:
             if pointer not in good:
                 thin.append(f'member {member}: control obligation {role} lane {list(pointer)} has no good numerical '
                             'result')
-        nlane, leaf, _witness = ob['numerical']
+        nlane, leaf, witness = ob['numerical']
         if nlane not in good or member not in ev.numerical[nlane]['executed']:
             thin.append(f'member {member}: numerical obligation lane {list(nlane)} has no good numerical result '
                         'executing it')
-        if leaf is not None and not any(m_leaf == leaf and key == member and detected and not errored
-                                        for m_leaf, key, detected, errored in ev.mutations):
-            thin.append(f'member {member}: numerical obligation mutation {leaf!r} is not a detected mutation '
-                        'attributed to it')
+        chosen = exp.numerical_class.get(member)
+        if chosen is None:
+            thin.append(f'member {member}: the reviewed specification does not classify its numerical obligation '
+                        '(spec.member_checks): the record cannot choose a mutation or a non-table witness')
+        elif chosen[0] == TABLE_CLASS:
+            if (leaf, member) not in good_mutations:
+                thin.append(f'member {member}: numerical obligation mutation {leaf!r} is not a detected mutation '
+                            'attributed to it')
+        elif nlane not in ev.numerical or chosen[1] not in ev.numerical[nlane]['effects']:
+            thin.append(f'member {member}: the non-table witness {chosen[1]!r} the specification chooses is not '
+                        f'observed on lane {list(nlane)}')
     return Derived(THIN, tuple(thin)) if thin else Derived(PROVEN, ())
+
+
+def _view_key(ev: Evidence, view: dict, observer: str) -> str | None:
+    """The comparison key of one view, recomputed from its five fields (V4)."""
+    if view['request_sha256'] is None:
+        return None
+    meta = ev.public_meta
+    return comparison_key(meta['contract_version'], OBSERVER_SIDE[observer], view['request_sha256'],
+                          view['owning_prefix_sha256'], meta['table_selection_sha256'])
 
 
 def _public_lane_reasons(ev: Evidence, pointer: tuple) -> tuple:
     """``(failed, thin)`` reasons of one public lane over both observers."""
-    decl, steps = ev.scenarios[pointer[0]]['lanes'][pointer[1]], ev.scenarios[pointer[0]]['steps']
+    decl, steps = _decl(ev, pointer), ev.scenarios[pointer[0]]['steps']
     failed, thin = [], []
+    subject = decl['subject']
+    self_control = subject is not None and subject[1] == 'control' and subject[0] == decl['mechanic']
     for observer in OBSERVERS:
         views = ev.public[pointer][observer]
         at = f'public {pointer[0]}:{pointer[1]} {observer}'
@@ -2044,16 +2821,26 @@ def _public_lane_reasons(ev: Evidence, pointer: tuple) -> tuple:
                 thin.append(f'{vat}: device {v["status"]} never earns PROVEN')
             if v['differences']:
                 failed.append(f'{vat}: differences {v["differences"]}')
+            other = ev.views.get((pointer, OBSERVERS[1 - OBSERVERS.index(observer)], v['step']))
+            if other is not None and other['first_mover'] != v['first_mover']:
+                thin.append(f'{vat}: the two observers record different first movers')
             if _excused(v, decl):
                 continue
             if v['boundary'] in COMPARED_BOUNDARIES and v['compared'] is not True:
                 thin.append(f'{vat}: view not compared')
             if v['refusal'] is not None:
                 thin.append(f'{vat}: required view refused ({v["refusal"]["kind"]})')
-        if not _compared_steps(views, decl):
+        if not _compared_steps(views):
             thin.append(f'{at}: no compared reader view')
         if decl['branch'] not in {v['observed_branch'] for v in views}:
             thin.append(f'{at}: declared branch {decl["branch"]} not observed')
+        observed = frozenset().union(*(v['execution_witnesses'] for v in views))
+        if not self_control and decl['mechanic'] not in observed:
+            thin.append(f'{at}: declared mechanic {decl["mechanic"]} never observed executing')
+        if subject is not None and subject[1] == 'holder' and subject[0] not in observed:
+            thin.append(f'{at}: holder subject {subject[0]} never observed executing')
+        if subject is not None and subject[1] == 'control' and subject[0] in observed:
+            thin.append(f'{at}: control subject {subject[0]} observed executing in its control lane')
     return failed, thin
 
 
@@ -2061,48 +2848,104 @@ def _public_good(ev: Evidence) -> set:
     return {p for p in ev.public if not any(_public_lane_reasons(ev, p))}
 
 
+def _case_full(case: dict | None) -> str | None:
+    if case is None:
+        return None
+    full = {case['full'][r] for r in READERS}
+    return next(iter(full)) if len(full) == 1 and None not in full else None
+
+
 def _control_reasons(ev: Evidence, control: dict, good: set) -> list:
+    """V5: a hidden-state control names its compared steps; its digests must equal the recomputed comparison keys,
+    the captured hidden-state digests and the cases' full views at those addresses."""
     a, b = control['lanes']
-    at = f'control {control["observer"]} {list(a)}/{list(b)}'
+    sa, sb = control['steps']
+    observer = control['observer']
+    at = f'control {observer} {list(a)}@{sa}/{list(b)}@{sb}'
     reasons = []
     if a not in good or b not in good:
         reasons.append(f'{at}: a control lane has no good public evidence')
-    da, db = (ev.scenarios[p[0]]['lanes'][p[1]] for p in (a, b))
-    if da['mechanic'] != db['mechanic']:
+    if _decl(ev, a)['mechanic'] != _decl(ev, b)['mechanic']:
         reasons.append(f'{at}: the two lanes declare different mechanics')
-    if control['public_input_sha256'][0] != control['public_input_sha256'][1]:
+    va, vb = ev.views.get((a, observer, sa)), ev.views.get((b, observer, sb))
+    if va is None or vb is None or not _is_compared(va) or not _is_compared(vb):
+        reasons.append(f'{at}: a named step is not a compared, unrefused view')
+        return reasons
+    keys = (_view_key(ev, va, observer), _view_key(ev, vb, observer))
+    if tuple(control['public_input_sha256']) != keys:
+        reasons.append(f'{at}: the public input digests are not the recomputed comparison keys of the named steps')
+    if keys[0] != keys[1]:
         reasons.append(f'{at}: the public inputs differ')
-    if control['hidden_state_sha256'][0] == control['hidden_state_sha256'][1]:
+    if tuple(control['hidden_state_sha256']) != (va['hidden_state_sha256'], vb['hidden_state_sha256']):
+        reasons.append(f'{at}: the hidden-state digests are not the captured ones of the named steps')
+    if va['hidden_state_sha256'] == vb['hidden_state_sha256']:
         reasons.append(f'{at}: the hidden states are equal')
+    fulls = (_case_full(ev.case_at.get((a, observer, sa))), _case_full(ev.case_at.get((b, observer, sb))))
+    if None in fulls or tuple(control['view_sha256']) != fulls:
+        reasons.append(f'{at}: the view digests are not the three readers\' agreed full views of the cases at the named '
+                       'steps')
     if control['view_sha256'][0] != control['view_sha256'][1]:
         reasons.append(f'{at}: the observer views differ (hidden state leaks)')
     return reasons
 
 
-def _mixed_reasons(ev: Evidence, group: dict, good: set) -> list:
+def _mixed_movers(ev: Evidence, group: dict) -> tuple:
+    """``(reasons, {lane: first mover})`` of a mixed-order group: the actual first movers captured at its step."""
     scenario = ev.scenarios[group['scenario']]
     at = f'mixed-order group {group["scenario"]} step {group["step"]}'
-    reasons = []
-    decls = [scenario['lanes'][j] for j in group['lanes']]
-    if any(d['lane_kind'] != RANDOM_ORDER for d in decls):
-        reasons.append(f'{at}: a lane is not a random-order lane')
-    if {d['user_order'] for d in decls} != set(USER_ORDERS):
-        reasons.append(f'{at}: does not hold both user orders')
+    reasons, movers = [], {}
     if group['step'] > scenario['steps']:
         reasons.append(f'{at}: after the scenario steps')
+    for j in group['lanes']:
+        pointer = (group['scenario'], j)
+        if scenario['lanes'][j]['lane_kind'] != RANDOM_ORDER:
+            reasons.append(f'{at}: lane {j} is not a random-order lane')
+        found = set()
+        for observer in OBSERVERS:
+            v = ev.views.get((pointer, observer, group['step']))
+            if v is None or not _is_compared(v):
+                reasons.append(f'{at}: lane {j} has no compared view for {observer} at the step')
+                continue
+            found.add(v['first_mover'])
+        if None in found or len(found) != 1:
+            reasons.append(f'{at}: lane {j} has no single captured first mover at the step')
+        else:
+            movers[j] = found.pop()
+    if set(movers.values()) != {0, 1}:
+        reasons.append(f'{at}: the captured first movers are {sorted(set(movers.values()))}, not both 0 and 1')
+    return reasons, movers
+
+
+def _mixed_reasons(ev: Evidence, group: dict, good: set) -> list:
+    reasons, _ = _mixed_movers(ev, group)
     if any((group['scenario'], j) not in good for j in group['lanes']):
-        reasons.append(f'{at}: a lane has no good public evidence')
+        reasons.append(f'mixed-order group {group["scenario"]} step {group["step"]}: a lane has no good public evidence')
     return reasons
+
+
+def _scripted_initial_cover(ev: Evidence, pointer: tuple, observer: str, view: dict, good: set) -> bool:
+    """Author ruling 2: an excused random-order initial boundary is covered by a scripted lane with the same team
+    whose initial view for that observer was compared under the same comparison key."""
+    key = _view_key(ev, view, observer)
+    teams = _decl(ev, pointer)['teams_sha256']
+    for other in good:
+        d = _decl(ev, other)
+        if d['lane_kind'] != SCRIPTED or d['teams_sha256'] != teams:
+            continue
+        v = ev.views.get((other, observer, 0))
+        if v is not None and _is_compared(v) and key is not None and _view_key(ev, v, observer) == key:
+            return True
+    return False
 
 
 def derive_public_verdict(ev: Evidence) -> Derived:
     """The public verdict from the per-lane, per-observer, per-step public ledger.
     FAILED: a view with unequal state, device B2_REFUSED, MISMATCH or STATE_DIVERGED, or differences.
-    THIN: a B2_LIMIT or NOT_COMPARED view (never PROVEN), an uncompared initial or request view, a refused view (but
-    the excused random-order initial boundary), a lane with no compared reader view, a missing step, initial or
-    owning request, a declared branch not observed, an invalid control or mixed-order group, or an expected cell,
-    subject role, member integration lane, control obligation, hidden-state control or required mixed-order group
-    without good evidence.
+    THIN: a B2_LIMIT or NOT_COMPARED view, an uncompared or refused required view (but the excused random-order
+    initial boundary, which needs a scripted control of the same initial decision), observers disagreeing on the first
+    mover, a declared mechanic, holder or branch never observed (or a control subject observed), an invalid control or
+    mixed-order group, or a missing expected cell, subject role, integration lane, control obligation, hidden-state
+    control or mixed-order group.
     PROVEN otherwise."""
     if type(ev) is not Evidence:
         raise MalformedRecord('derive_public_verdict needs an Evidence')
@@ -2115,7 +2958,13 @@ def derive_public_verdict(ev: Evidence) -> Derived:
         return Derived(FAILED, tuple(failed + thin))
     good = _public_good(ev)
     exp = ev.expected
-    decls = {p: ev.scenarios[p[0]]['lanes'][p[1]] for p in good}
+    decls = {p: _decl(ev, p) for p in good}
+    for pointer in sorted(ev.public):
+        for observer in OBSERVERS:
+            v = ev.public[pointer][observer][0]
+            if _excused(v, _decl(ev, pointer)) and not _scripted_initial_cover(ev, pointer, observer, v, good):
+                thin.append(f'public {pointer[0]}:{pointer[1]} {observer}: the excused random-order initial boundary '
+                            'has no scripted control of the same initial decision')
     for member, branch, order in exp.ordered_cells:
         if not any(_fills(d, member, branch, order, exp) for d in decls.values()):
             thin.append(f'{_cell_name(member, branch, order)}: no good public lane')
@@ -2152,7 +3001,7 @@ def derive_public_verdict(ev: Evidence) -> Derived:
         thin += reasons
         valid_groups += not reasons
     if exp.mixed_order_required and not valid_groups:
-        thin.append('no valid mixed-order step group (both user orders in one random-order step)')
+        thin.append('no valid mixed-order step group (both captured first movers in one random-order step)')
     return Derived(THIN, tuple(thin)) if thin else Derived(PROVEN, ())
 
 
@@ -2163,9 +3012,18 @@ def _case_reasons(ev: Evidence, case: dict, good: set) -> list:
         for reader in READERS:
             if case[field][reader] is None:
                 reasons.append(f'{at}: {reader} {field} view refused')
+    # V4: each reader consumed exactly the step's own input (the reducer's READER_INPUT_KEY rule).
+    view = ev.views[(case['pointer'], case['observer'], case['step'])]
+    key = _view_key(ev, view, case['observer'])
+    for reader in READERS:
+        if case['inputs'][reader] is not None and case['inputs'][reader] != key:
+            reasons.append(f'{at}: {reader} consumed an input other than the step\'s own request, observer, history, '
+                           'contract version and table selection (READER_INPUT_KEY)')
     full = {d for d in case['full'].values() if d is not None}
     if len(full) > 1:
         reasons.append(f'{at}: the three readers\' full views differ')
+    if case['asserted'] == 0:
+        reasons.append(f'{at}: the oracle mask asserts no cell; reader agreement alone never passes')
     if case['oracle_refusal'] is not None:
         reasons.append(f'{at}: the oracle refused ({case["oracle_refusal"]})')
     else:
@@ -2179,23 +3037,65 @@ def _case_reasons(ev: Evidence, case: dict, good: set) -> list:
     return reasons
 
 
+def _linked_execution(ev: Evidence, case: dict, member: tuple, *, strictly_after: bool = False) -> bool:
+    """V6: the case links an observed execution of ``member`` (its ``execution_step`` view witnesses it) and sits at
+    that step or at the first actionable request after it; ``strictly_after`` requires a later step (downstream)."""
+    e = case['execution_step']
+    if e is None:
+        return False
+    pointer, observer = case['pointer'], case['observer']
+    witness = ev.views.get((pointer, observer, e))
+    if witness is None or member not in witness['execution_witnesses']:
+        return False
+    if strictly_after and not e < case['step']:
+        return False
+    first = e if _is_compared(witness) else None
+    if first is None:
+        later = sorted(s for (p, o, s), v in ev.views.items() if p == pointer and o == observer and s > e
+                       and _is_compared(v))
+        first = later[0] if later else None
+    return case['step'] == first if not strictly_after else case['step'] > e
+
+
+def _terminal_only(ev: Evidence, pointer: tuple, observer: str, member: tuple) -> bool:
+    views = ev.public.get(pointer, {}).get(observer, ())
+    hits = [v for v in views if member in v['execution_witnesses']]
+    return bool(hits) and all(v['boundary'] == 'terminal' for v in hits)
+
+
+def _report_reasons(ev: Evidence) -> list:
+    """The bound reducer report: its schema, cohort result and the three B07 case definitions by name."""
+    report = ev.reader_meta['report']
+    reasons = []
+    if report['schema'] != REDUCER_SCHEMA:
+        reasons.append(f'reducer schema {report["schema"]!r}, expected {REDUCER_SCHEMA!r}')
+    if report['passed'] is not True or report['failures']:
+        reasons.append(f'reducer cohort did not pass: {list(report["failures"])[:5]}')
+    for case_id, kind in B07_CASES:
+        entry = report['cases'].get(case_id)
+        if entry is None:
+            reasons.append(f'reviewed B07 case {case_id!r} is absent from the reducer report')
+        elif not _is_b07_definition(case_id, entry):
+            reasons.append(f'reviewed B07 case {case_id!r} does not carry its reviewed definition (B07, {kind}, the '
+                           'five whole fields, no blocks)')
+        elif entry['joint_match'] < 1:
+            reasons.append(f'reviewed B07 case {case_id!r} has no fully matching compared step in the cohort')
+    return reasons
+
+
 def derive_three_reader_verdict(ev: Evidence) -> Derived:
-    """The three-reader verdict from the per-case digests. PASS only when all of the following hold:
-    the reducer schema is :data:`REDUCER_SCHEMA` and its verdict is PASS;
-    every case has all three readers' input, full and masked views (none refused), equal full views, an oracle answer
-    (no oracle refusal), masked views equal to the oracle, no difference, and a lane with good public evidence;
-    and the passing cases cover every key of the family, every full-set member for each observer, a whole view for
-    each observer, every member's integration lane for both observers, every ability or item member's reveal and
-    downstream steps for both observers, both user orders within one valid mixed-order group (when required), and both
-    lanes of one valid hidden-state control. Otherwise FAIL."""
+    """The three-reader verdict. PASS only when the bound reducer report has the reducer schema, passed with no
+    failure and carries the three reviewed B07 cases by name with a joint match each; every case has all three
+    readers' views, input keys equal to the recomputed comparison key of its step, equal full views, a non-empty mask,
+    an oracle answer equal to every masked view, no difference and a good lane; and the passing cases cover every key,
+    every full-set member per observer, a real whole view per observer, every member's integration lane per observer
+    at a linked execution (a terminal-only execution needs a separately linked case of the same branch), every holder
+    member's reveal (linked) and downstream (strictly after the execution) steps per observer, both captured first
+    movers within one valid mixed-order group (when required), and both steps of one valid hidden-state control.
+    Otherwise FAIL."""
     if type(ev) is not Evidence:
         raise MalformedRecord('derive_three_reader_verdict needs an Evidence')
-    reasons = []
-    meta = ev.reader_meta
-    if meta['reducer_schema'] != REDUCER_SCHEMA:
-        reasons.append(f'reducer schema {meta["reducer_schema"]!r}, expected {REDUCER_SCHEMA!r}')
-    if meta['reducer_verdict'] != REDUCER_PASS:
-        reasons.append(f'reducer verdict {meta["reducer_verdict"]!r}, not {REDUCER_PASS!r}')
+    reasons = _report_reasons(ev)
     good = _public_good(ev)
     passing = []
     for case in ev.cases:
@@ -2206,54 +3106,61 @@ def derive_three_reader_verdict(ev: Evidence) -> Derived:
     exp = ev.expected
     covered = set().union(*(c['keys'] for c in passing)) if passing else set()
     reasons += [f'key {ref} is in no passing case' for ref in sorted(exp.keys - covered)]
-    lane_of = lambda c: ev.scenarios[c['pointer'][0]]['lanes'][c['pointer'][1]]  # noqa: E731
     for observer in OBSERVERS:
         for member in exp.full_set:
-            if not any(c['observer'] == observer and lane_of(c)['mechanic'] == member for c in passing):
+            if not any(c['observer'] == observer and _decl(ev, c['pointer'])['mechanic'] == member
+                       and member in c['keys'] for c in passing):
                 reasons.append(f'full-set member {member[1]}: no passing case for {observer}')
         if not any(c['observer'] == observer and c['whole_view'] for c in passing):
             reasons.append(f'no passing whole-view case for {observer}')
 
-    def covers(member, pointer, observer, step=None):
+    def linked(member, pointer, observer, step=None, strictly_after=False):
         return any(c['pointer'] == pointer and c['observer'] == observer and member in c['keys']
-                   and (step is None or c['step'] == step) for c in passing)
+                   and (step is None or c['step'] == step)
+                   and _linked_execution(ev, c, member, strictly_after=strictly_after) for c in passing)
 
     for member, mev in sorted(ev.members.items()):
+        integration = mev['integration']
+        branch = _decl(ev, integration)['branch']
         for observer in OBSERVERS:
-            if not covers(member, mev['integration'], observer):
-                reasons.append(f'member {member}: no passing {observer} case on its {LANE_OBLIGATION} integration '
-                               f'lane {list(mev["integration"])}')
+            if not linked(member, integration, observer):
+                elsewhere = _terminal_only(ev, integration, observer, member) and any(
+                    c['observer'] == observer and member in c['keys'] and c['pointer'] in good
+                    and _decl(ev, c['pointer'])['branch'] == branch and _linked_execution(ev, c, member)
+                    for c in passing)
+                if not elsewhere:
+                    reasons.append(f'member {member}: no passing {observer} case on its {LANE_OBLIGATION} integration '
+                                   f'lane {list(integration)} linked to an observed execution (execution step or the '
+                                   'first actionable request after it)')
             ob = mev['obligations']
             if ob is None:
                 continue
             for name in ('reveal', 'downstream'):
                 pointer, step = ob[name]
-                if not covers(member, pointer, observer, step):
+                if not linked(member, pointer, observer, step, strictly_after=(name == 'downstream')):
                     reasons.append(f'member {member}: {name} obligation has no passing {observer} case at lane '
-                                   f'{list(pointer)} step {step}')
+                                   f'{list(pointer)} step {step} linked to an observed execution')
     at = {(c['pointer'], c['observer'], c['step']) for c in passing}
     if exp.mixed_order_required:
         mixed_ok = False
         for group in ev.mixed_order:
             if _mixed_reasons(ev, group, good):
                 continue
-            scenario = ev.scenarios[group['scenario']]
+            _, movers = _mixed_movers(ev, group)
             for observer in OBSERVERS:
-                orders = {scenario['lanes'][j]['user_order'] for j in group['lanes']
-                          if ((group['scenario'], j), observer, group['step']) in at}
-                mixed_ok = mixed_ok or orders == set(USER_ORDERS)
+                seen = {movers[j] for j in group['lanes']
+                        if ((group['scenario'], j), observer, group['step']) in at}
+                mixed_ok = mixed_ok or seen == {0, 1}
         if not mixed_ok:
-            reasons.append('no passing cases for both user orders within one valid mixed-order group')
+            reasons.append('no passing cases for both captured first movers within one valid mixed-order group')
     hidden_ok = False
     for control in ev.controls:
         if _control_reasons(ev, control, good):
             continue
-        a, b = control['lanes']
-        steps_a = {s for p, o, s in at if p == a and o == control['observer']}
-        steps_b = {s for p, o, s in at if p == b and o == control['observer']}
-        hidden_ok = hidden_ok or bool(steps_a & steps_b)
+        (a, b), (sa, sb), observer = control['lanes'], control['steps'], control['observer']
+        hidden_ok = hidden_ok or ((a, observer, sa) in at and (b, observer, sb) in at)
     if not hidden_ok:
-        reasons.append('no passing cases on both lanes of one valid hidden-state control at one step')
+        reasons.append('no passing cases at both named steps of one valid hidden-state control')
     return Derived(FAIL, tuple(reasons)) if reasons else Derived(PASS, ())
 
 
@@ -2263,10 +3170,10 @@ def derive_three_reader_verdict(ev: Evidence) -> Derived:
 class VerifiedRecord(NamedTuple):
     """What :func:`check_record` returns for a record that passed every check. Not an admission."""
     family: str
-    keys: frozenset              # {(kind, key), ...}
-    sha256: str                  # sha256 of the record bytes
-    verdict: Mapping             # the derived verdict (== REQUIRED_VERDICT)
-    mode: str                    # 'provisional' or 'final'; only 'final' can verify a receipt
+    keys: frozenset
+    sha256: str
+    verdict: Mapping
+    mode: str
 
 
 def _check_simulator(value: Any) -> None:
@@ -2284,10 +3191,40 @@ def _check_simulator(value: Any) -> None:
         raise SimulatorPinMismatch(f'simulator.certified is {sim["certified"]!r}, not true')
 
 
+_TABLE_COMPARISON_KEYS = ('projection', 'simulator', 'engine', 'handlers')
+
+
+def _check_table_comparison(value: Any, ref: tuple, at: str) -> None:
+    """V10: re-derive equality of the resolved simulator and compiled-engine row projections and check the handler
+    coverage. A record-supplied ``rows_equal`` is malformed."""
+    tc = _dict(value, _TABLE_COMPARISON_KEYS, f'{at}.table_comparison')
+    if tc['projection'] != MOVE_ROW_PROJECTION:
+        _fail(MalformedRecord, f'{at}.table_comparison.projection', f'must be {MOVE_ROW_PROJECTION!r}, got '
+                                                                    f'{tc["projection"]!r}')
+    sim = _dict(tc['simulator'], MOVE_ROW_FIELDS, f'{at}.table_comparison.simulator')
+    eng = _dict(tc['engine'], MOVE_ROW_FIELDS, f'{at}.table_comparison.engine')
+    if sim['id'] != bridge_key(*ref).simulator_ids[0]:
+        raise RidingArgumentRefused(f'{at}: the simulator row projection is the row of {sim["id"]!r}, not of '
+                                    f'{bridge_key(*ref).simulator_ids[0]!r}')
+    differing = [f for f in MOVE_ROW_FIELDS if _canonical(sim[f]) != _canonical(eng[f])]
+    if differing:
+        raise RidingArgumentRefused(f'{at}: its compiled engine row differs from the resolved simulator row in '
+                                    f'{differing}')
+    seen = set()
+    for i, h in enumerate(_list(tc['handlers'], f'{at}.table_comparison.handlers', nonempty=False)):
+        hat = f'{at}.table_comparison.handlers[{i}]'
+        h = _dict(h, ('scope', 'name', 'coverage'), hat)
+        scope = _choice(h['scope'], HANDLER_SCOPES, f'{hat}.scope')
+        name = _str(h['name'], f'{hat}.name')
+        if (scope, name) in seen:
+            _fail(MalformedRecord, hat, f'handler {scope}.{name} is listed twice')
+        seen.add((scope, name))
+        if h['coverage'] not in HANDLER_COVERAGE:
+            raise RidingArgumentRefused(f'{hat}: handler {scope}.{name} has coverage {h["coverage"]!r}, not one of '
+                                        f'{HANDLER_COVERAGE}')
+
+
 def _check_keys(record: dict, expected: Expected) -> frozenset:
-    """Key identity: the members exactly, each bridged; move members carry an equal compiled-row comparison and no
-    obligations; ability and item members carry obligations and no table comparison (their obligation evidence is
-    parsed with the certificate)."""
     entries = {}
     for i, raw in enumerate(_list(record['keys'], 'keys')):
         at = f'keys[{i}]'
@@ -2324,12 +3261,7 @@ def _check_keys(record: dict, expected: Expected) -> frozenset:
             continue
         if e['obligations'] is not None:
             raise ObligationEvidenceRefused(f'{at}: a move member carries no ability or item obligations')
-        tc = _dict(e['table_comparison'], ('rows_equal', 'unhandled_handlers'), f'{at}.table_comparison')
-        if tc['rows_equal'] is not True:
-            raise RidingArgumentRefused(f'{at}: its compiled engine row is not equal to the pinned simulator row')
-        if tc['unhandled_handlers'] != []:
-            raise RidingArgumentRefused(f'{at}: handlers outside the representative policy: '
-                                        f'{tc["unhandled_handlers"]!r}')
+        _check_table_comparison(e['table_comparison'], ref, at)
     return frozenset(entries)
 
 
@@ -2344,7 +3276,7 @@ def _check_engine(value: Any) -> None:
         _hex64(eng[k], f'engine.{k}')
 
 
-def _check_harness(value: Any) -> None:
+def _check_harness(value: Any) -> dict:
     h = _dict(value, ('name', 'version', 'policy_sha256', 'contract_sha256'), 'harness')
     if h['name'] != HARNESS_NAME:
         _fail(MalformedRecord, 'harness.name', f'must be {HARNESS_NAME!r}, got {h["name"]!r}')
@@ -2352,38 +3284,138 @@ def _check_harness(value: Any) -> None:
         _fail(MalformedRecord, 'harness.version', f'must be {HARNESS_VERSION}, got {h["version"]!r}')
     _hex64(h['policy_sha256'], 'harness.policy_sha256')
     _hex64(h['contract_sha256'], 'harness.contract_sha256')
+    return h
 
 
-def _check_artifacts(value: Any) -> dict:
-    a = _dict(value, ARTIFACTS, 'artifacts')
-    for k in ARTIFACTS:
-        _hex64(a[k], f'artifacts.{k}')
-    return a
-
-
-def _check_bindings(ev: Evidence, artifacts: dict) -> None:
-    bindings = ev.reader_meta['bindings']
-    if bindings['declaration_sha256'] != ev.public_meta['declaration_sha256']:
-        raise EvidenceBindingRefused('three_reader.bindings.declaration_sha256 differs from public.declaration_sha256')
-    if bindings['table_selection_sha256'] != ev.public_meta['table_selection_sha256']:
+def _check_joins(record: dict, ev: Evidence, sources: Mapping) -> None:
+    """V9: the harness policy and contract, the execution's scenarios, admissions and table rows, the reducer's source
+    bindings and every capture/report digest, joined against the closure and the bound artifacts. ``sources`` has
+    already been verified against the tree."""
+    artifacts = ev.artifacts
+    harness = record['harness']
+    for field, path in (('policy_sha256', HARNESS_POLICY_PATH), ('contract_sha256', HARNESS_CONTRACT_PATH)):
+        if harness[field] != sources.get(path):
+            raise EvidenceBindingRefused(f'harness.{field} is not the closure entry of {path}')
+    execution = record['execution']
+    if execution['scenario_set_sha256'] != scenario_set_sha256(record['scenarios']):
+        raise EvidenceBindingRefused('execution.scenario_set_sha256 is not the digest of the record\'s scenarios')
+    admissions = {}
+    for i, a in enumerate(_list(execution['admissions'], 'execution.admissions')):
+        at = f'execution.admissions[{i}]'
+        a = _dict(a, ('fragment', 'sha256'), at)
+        if type(a['fragment']) is not str or _ADMISSION_FRAGMENT.fullmatch(a['fragment']) is None:
+            _fail(MalformedRecord, f'{at}.fragment', 'must be gpu_engine/ported/<name>.json')
+        if a['fragment'] in admissions:
+            _fail(MalformedRecord, at, f'fragment {a["fragment"]} is listed twice')
+        if _hex64(a['sha256'], f'{at}.sha256') != sources.get(a['fragment']):
+            raise EvidenceBindingRefused(f'{at}: {a["fragment"]} is not that closure entry')
+        admissions[a['fragment']] = a['sha256']
+    exp = ev.expected
+    for r in ev.requirements:
+        if r['name'] in exp.reproofs:
+            if r['admission'] is None:
+                raise EvidenceBindingRefused(f'requirement {r["name"]}: a retired conditional re-proof links its '
+                                             'admission fragment')
+            fragment, digest = r['admission']
+            if admissions.get(fragment) != digest:
+                raise EvidenceBindingRefused(f'requirement {r["name"]}: admission {fragment} is not an admission of '
+                                             'this execution')
+        elif r['admission'] is not None:
+            raise EvidenceBindingRefused(f'requirement {r["name"]}: only a retired conditional re-proof links an '
+                                         'admission fragment')
+    if artifacts['table_rows'] != table_rows_sha256(record['keys']):
+        raise CaptureDigestMismatch('artifacts.table_rows is not the digest of the record\'s row projections')
+    meta = ev.reader_meta
+    if meta['report_sha256'] != meta['report_derived_sha256']:
+        raise CaptureDigestMismatch('three_reader.report_sha256 is not the digest of the bound report')
+    if meta['report_sha256'] != artifacts['reducer_report']:
+        raise CaptureDigestMismatch(f'three_reader.report_sha256 {meta["report_sha256"]} differs from '
+                                    f'artifacts.reducer_report {artifacts["reducer_report"]}')
+    if meta['report']['capture_sha256'] != artifacts['reader_capture']:
+        raise CaptureDigestMismatch('the reducer report reduced another capture than artifacts.reader_capture')
+    paths = {}
+    for name, (path, digest) in meta['report']['source_bindings'].items():
+        if sources.get(path) != digest:
+            raise EvidenceBindingRefused(f'reducer source binding {name}: {path}@{digest} is not a closure entry')
+        if path in paths:
+            raise EvidenceBindingRefused(f'reducer source bindings {paths[path]} and {name} name one source {path}: the '
+                                         'producers are not independent')
+        paths[path] = name
+    for name, path in (('live_python', LIVE_ADAPTER_PATH), (ORACLE_BINDING, PROVEN_ORACLE_PATH)):
+        if meta['report']['source_bindings'][name][0] != path:
+            raise EvidenceBindingRefused(f'reducer source binding {name} must be the reviewed {path}')
+    if meta['bindings']['table_selection_sha256'] != ev.public_meta['table_selection_sha256']:
         raise EvidenceBindingRefused('three_reader.bindings.table_selection_sha256 differs from '
                                      'public.table_selection_sha256')
-    if ev.reader_meta['report_sha256'] != artifacts['reducer_report']:
-        raise CaptureDigestMismatch(f'three_reader.report_sha256 {ev.reader_meta["report_sha256"]} differs from '
-                                    f'artifacts.reducer_report {artifacts["reducer_report"]}')
+    if ev.public_meta['execution']['execution_sha256'] != artifacts['public_execution']:
+        raise CaptureDigestMismatch('public.execution.execution_sha256 is not artifacts.public_execution')
+
+
+def _check_declaration(record: dict, ev: Evidence, pin: Any) -> None:
+    """Ruling 10: the declaration digest re-derived from the bound payload over the pinned current v5 base."""
+    base, blocks, keys = _parse_declaration(record['declaration'])
+    if pin is None:
+        raise DeclarationBindingRefused('no reviewed current v5 base is pinned (V5_BASE_CONTRACT_DESCRIPTOR_SHA256 is '
+                                        'None): no declaration digest verifies')
+    _hex64(pin, 'v5_base_pin', DeclarationBindingRefused)
+    if base['contract_descriptor_sha256'] != pin:
+        raise DeclarationBindingRefused(f'declaration.base is over v5 contract descriptor '
+                                        f'{base["contract_descriptor_sha256"]}, not the current base {pin}')
+    digest = declaration_sha256(base, blocks)
+    if ev.public_meta['declaration_sha256'] != digest:
+        raise DeclarationBindingRefused('public.declaration_sha256 is not the re-derived declaration digest')
+    if ev.reader_meta['bindings']['declaration_sha256'] != digest:
+        raise DeclarationBindingRefused('three_reader.bindings.declaration_sha256 is not the re-derived declaration '
+                                        'digest')
+    report = ev.reader_meta['report']
+    wanted = None if not blocks else digest
+    if report['declaration_sha256'] != wanted:
+        raise DeclarationBindingRefused(f'the reducer report carries declaration {report["declaration_sha256"]!r}; for '
+                                        f'{"no" if not blocks else "these"} declared blocks it carries {wanted!r}')
+    if tuple(report['declared_blocks']) != keys:
+        raise DeclarationBindingRefused(f'the reducer report declares blocks {list(report["declared_blocks"])}, the '
+                                        f'declaration {list(keys)}')
+
+
+def _check_eligibility(mode: str, ev: Evidence) -> None:
+    """V1 and V2."""
+    meta = ev.public_meta
+    ex = meta['execution']
+    if ex['platform'] != meta['backend']:
+        raise EligibilityRefused(f'public.backend {meta["backend"]!r} is not the execution platform {ex["platform"]!r}')
+    if ex['compiled'] != (meta['mode'] == COMPILED):
+        raise EligibilityRefused(f'public.mode {meta["mode"]!r} disagrees with the execution certificate (compiled '
+                                 f'{ex["compiled"]})')
+    if meta['mode'] == COMPILED and (ex['compiled_functions'] < 1 or ex['eager_step_calls'] != 0):
+        raise EligibilityRefused('an eager run labelled compiled: a compiled sweep has at least one compiled step '
+                                 f'function and no eager step call, got {ex["compiled_functions"]} and '
+                                 f'{ex["eager_step_calls"]}')
+    if mode == FINAL and (meta['mode'] != COMPILED or meta['backend'] != GPU):
+        raise EligibilityRefused(f'a final record needs the compiled GPU sweep\'s public evidence, got public.mode '
+                                 f'{meta["mode"]!r} on backend {meta["backend"]!r}')
+    exp = ev.expected
+    if set(ev.deferred) != set(exp.deferred):
+        raise DeferredObligationRefused(f'numerical.deferred must name exactly the unresolved deferred obligations '
+                                        f'{sorted(exp.deferred)}, got {sorted(ev.deferred)}')
+    recorded = {r['name'] for r in ev.requirements} & set(ev.deferred)
+    if recorded:
+        raise DeferredObligationRefused(f'deferred obligations {sorted(recorded)} are recorded as requirements')
+    if mode == FINAL and exp.deferred:
+        raise DeferredObligationRefused(f'a final record may not have unresolved deferred obligations: '
+                                        f'{sorted(exp.deferred)}')
 
 
 _UNSET = object()
 
 
-def check_record(record_bytes: bytes, *, root: str | Path | None = None,
-                 family_table_pin: Any = _UNSET) -> VerifiedRecord:
-    """Every check of a record except the receipt, the manifest and the final-mode gate (:func:`verify_receipt` adds
-    those). ``root`` is the tree everything is read from (default: this repository). ``family_table_pin`` defaults to
-    the literal :data:`FAMILY_TABLE_SHA256`. Returns a :class:`VerifiedRecord` or raises a named
+def check_record(record_bytes: bytes, *, root: str | Path | None = None, family_table_pin: Any = _UNSET,
+                 v5_base_pin: Any = _UNSET) -> VerifiedRecord:
+    """Every check of a record except the receipt, the manifest and the provisional-refusal gate. ``family_table_pin``
+    and ``v5_base_pin`` default to the literal pins. Returns a :class:`VerifiedRecord` or raises a named
     :class:`MechanicProofRefused`."""
     root = REPO_ROOT if root is None else Path(root)
     pin = FAMILY_TABLE_SHA256 if family_table_pin is _UNSET else family_table_pin
+    base_pin = V5_BASE_CONTRACT_DESCRIPTOR_SHA256 if v5_base_pin is _UNSET else v5_base_pin
     record = _loads(record_bytes, 'record', MalformedRecord)
     if type(record) is not dict:
         raise MalformedRecord('record: must be a JSON object')
@@ -2406,7 +3438,6 @@ def check_record(record_bytes: bytes, *, root: str | Path | None = None,
     mode = record['mode']
     if type(mode) is not str or mode not in RECORD_MODES:
         raise EligibilityRefused(f'record mode {mode!r} is not one of {RECORD_MODES}')
-    # The pinned, separately reviewed family specification.
     if pin is None:
         raise FamilyTableNotPinned('no reviewed family specification is pinned (FAMILY_TABLE_SHA256 is None): '
                                    'no record verifies')
@@ -2425,13 +3456,11 @@ def check_record(record_bytes: bytes, *, root: str | Path | None = None,
     keys = _check_keys(record, expected)
     _check_engine(record['engine'])
     _check_harness(record['harness'])
-    artifacts = _check_artifacts(record['artifacts'])
     ev = evidence_of(record, expected)
-    _check_bindings(ev, artifacts)
-    if mode == FINAL and ev.public_meta['mode'] != COMPILED:
-        raise EligibilityRefused(f'a final record needs the compiled sweep\'s public evidence, got public.mode '
-                                 f'{ev.public_meta["mode"]!r}')
     _check_sources(record['sources'], root)
+    _check_joins(record, ev, record['sources'])
+    _check_declaration(record, ev, base_pin)
+    _check_eligibility(mode, ev)
     derived = {'state': derive_state_verdict(ev), 'public': derive_public_verdict(ev),
                'three_reader': derive_three_reader_verdict(ev)}
     verdict = {k: d.verdict for k, d in derived.items()}
@@ -2457,7 +3486,7 @@ def _receipt_fields(receipt: Any) -> dict:
 
 
 def _verify_receipt_at(kind: str, key: str, receipt: Any, *, root: Path, manifest_path: Path,
-                       manifest_sha256: str, family_table_pin: Any = _UNSET) -> bool:
+                       manifest_sha256: str, family_table_pin: Any = _UNSET, v5_base_pin: Any = _UNSET) -> bool:
     key = check_key(kind, key)
     r = _receipt_fields(receipt)
     if r['harness'] != HARNESS_NAME:
@@ -2485,7 +3514,7 @@ def _verify_receipt_at(kind: str, key: str, receipt: Any, *, root: Path, manifes
     actual = _sha256(raw)
     if actual != r['record_sha256']:
         raise RecordHashMismatch(f'record {r["record"]} has sha256 {actual}, the receipt says {r["record_sha256"]}')
-    verified = check_record(raw, root=root, family_table_pin=family_table_pin)
+    verified = check_record(raw, root=root, family_table_pin=family_table_pin, v5_base_pin=v5_base_pin)
     if verified.family != family:
         raise MalformedRecord(f'record family {verified.family!r} does not match its file name {family!r}')
     if verified.mode != FINAL:
@@ -2499,7 +3528,7 @@ def _verify_receipt_at(kind: str, key: str, receipt: Any, *, root: Path, manifes
 def verify_receipt(kind: str, key: str, receipt: Any) -> bool:
     """THE REGISTERED VERIFIER of harness :data:`HARNESS_NAME`. Returns exactly ``True`` for a receipt whose final
     record is pinned in the committed manifest, hashes to ``record_sha256``, passes :func:`check_record` against this
-    tree and the pinned family specification, and covers ``(kind, key)``. Otherwise it raises a named
-    :class:`MechanicProofRefused`."""
+    tree, the pinned family specification and the pinned current v5 base, and covers ``(kind, key)``. Otherwise it
+    raises a named :class:`MechanicProofRefused`."""
     return _verify_receipt_at(kind, key, receipt, root=REPO_ROOT, manifest_path=MANIFEST_PATH,
                               manifest_sha256=MANIFEST_SHA256)
