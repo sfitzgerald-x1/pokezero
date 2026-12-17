@@ -528,14 +528,20 @@ def kick_crash_relay(crash, hp, *, focus_band):
     """([B] int32 relay, [B] bool reaches_bide) for a Jump Kick / High Jump Kick crash Damage event on its user.
 
     `crash` is the amount onMoveFail passes to this.damage (data/mods/gen3/moves.ts:364, :379; computed by the kick
-    owner, not here), after spreadDamage's clamp to >= 1 (sim/battle.ts:2147); `hp` the user's HP before it;
-    `focus_band` = held_extra.focus_band_event(..., roll=focus_band_crash_roll(...)).activated for this event
-    (priority -40, before Bide's -101). An activated Focus Band relays hp - 1; at hp 1 that is 0, which is falsy and
-    stops the event before Bide (sim/battle.ts:929-937), so `reaches_bide` is False there. The holder cannot be
-    under Endure at a crash (Endure's volatile only comes from using Endure, which is this turn's action)."""
+    owner, special_damage.crash_damage, not here). spreadDamage clamps only a NONZERO amount to >= 1 and lets an
+    initial 0 through (sim/battle.ts:2135, 2147), so the amount may be 0 (a cap floor(target.maxhp / 2) = 0, e.g.
+    Foresight-negated Shedinja; special_damage.CrashEvent). `hp` the user's HP before it; `focus_band` =
+    held_extra.focus_band_event(..., roll=focus_band_crash_roll(...)).activated for this event (priority -40, before
+    Bide's -101).
+    Two different zeroes (M03-amend3): an INITIAL relay of 0 is passed into runEvent('Damage') (sim/battle.ts:2155)
+    and dispatch stops only when a handler RETURNS a defined falsy value (sim/battle.ts:929-937), so a zero-amount
+    crash still reaches Bide, which adds 0 and records the source (data/moves.ts:1286-1291). An activated Focus Band
+    RETURNS hp - 1; at hp 1 that is 0, which stops the event before Bide, so `reaches_bide` is False only there.
+    The caller supplies the event mask separately (`crashed` in bide_crash). The holder cannot be under Endure at a
+    crash (Endure's volatile only comes from using Endure, which is this turn's action)."""
     crash, hp, band = _i32(crash), _i32(hp), _b(focus_band)
     relay = jnp.where(band, hp - 1, crash)
-    return relay, (hp > 0) & (relay != 0)
+    return relay, (hp > 0) & ~(band & (hp == 1))
 
 
 def bide_crash(table, lock, *, crash, hp, focus_band, crashed):

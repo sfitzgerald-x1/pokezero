@@ -798,6 +798,33 @@ class BehaviourTests(unittest.TestCase):
                                   hp=self.arr([50]), focus_band=self.b(False), crashed=self.b(True))
         self.assertEqual((int(none.bide_damage[0]), int(none.bide_source[0])), (0, -1))
 
+    def test_bide_zero_amount_kick_crash_takes_the_self_source(self):
+        """M03-amend3, two different zeroes. Lane 0: a holder with 20 stored from opposing source 2 suffers a crash
+        whose INITIAL amount is 0 (cap floor(target.maxhp / 2) = 0, special_damage.crash_damage). spreadDamage lets 0
+        through (sim/battle.ts:2135, 2147) into runEvent('Damage') (:2155), which stops only on a handler's RETURNED
+        falsy value (:929-937), so Bide's onDamage adds 0 and records the holder (data/moves.ts:1286-1291): total 20,
+        source 6, and with no later damage the release is 40 at the holder itself.
+        Lane 1 (control): an activated Focus Band at hp 1 RETURNS 0 and stops the event before Bide: nothing recorded,
+        the opposing source stays."""
+        lock = self.lock(*[{BI: ('bide', 2, 0, 1), 'damage': 20, 'source': 2}] * 2)
+        relay, reaches = self.lm.kick_crash_relay(self.arr([0, 9]), self.arr([100, 1]), focus_band=self.b(False, True))
+        self.assertEqual(np.asarray(relay).tolist(), [0, 0])
+        self.assertEqual(np.asarray(reaches).tolist(), [True, False])
+        out = self.lm.bide_crash(self.t, lock, crash=self.arr([0, 9]), hp=self.arr([100, 1]),
+                                 focus_band=self.b(False, True), crashed=self.b(True, True))
+        self.assertEqual(np.asarray(out.bide_damage).tolist(), [20, 20])
+        self.assertEqual(np.asarray(out.bide_source).tolist(), [6, 2])
+        out = out._replace(locked_counter=out.locked_counter.at[:, BI].set(1))
+        out, turn = self.lm.bide_before_move(self.t, out, eligible=self.b(True, True), can_act=self.b(True, True),
+                                             executing_bide=self.b(True, True), foe_active=self.arr([2, 2]))
+        self.assertEqual(np.asarray(turn.release).tolist(), [True, True])
+        self.assertEqual(np.asarray(turn.damage).tolist(), [40, 40])
+        self.assertEqual(np.asarray(turn.target).tolist(), [6, 2])
+        self.assertEqual(np.asarray(turn.self_target).tolist(), [True, False])
+        self.assertEqual(np.asarray(turn.retargeted).tolist(), [False, False])
+        for lane in (0, 1):
+            self.assert_no_lock(out, lane)
+
     def test_bide_self_source_ordinary_abort(self):
         """A self-sourced Bide is still removed by an ordinary abort (sleep, paralysis, flinch, a confusion
         self-hit: onMoveAborted, data/moves.ts:1326-1328), at either duration: no release, no self hit."""
