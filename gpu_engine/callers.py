@@ -4,7 +4,8 @@ Module only (Gen 3 batch M12-mod): the table builder, the `caller_pick` and `met
 pure pick functions, a statically unrolled caller-chain resolver, and the Mirror Move record (`attackedBy`) leaf
 updates. Nothing here is called by the step yet; the wire batch (W25) appends the leaves and streams and connects the
 functions to gpu_engine/transition.py. Design: docs/gen3/g10_callers_copy.md; leaves: docs/gen3/g07_volatile_bits.md
-1.2; streams: docs/gen3/g01_multi_hit.md 3.3.
+1.2 (last_attacked_move / last_attacker), plus prev_attacked_move / prev_attacker from the M12 amendment (`AttackRecord`;
+NEED REGISTRATION in g07, see g10_callers_copy.md section 2); streams: docs/gen3/g01_multi_hit.md 3.3.
 
 Simulator (Showdown 24c80eef, Gen 3 view = data/mods/gen3 over the inherited mods and data/):
 - Metronome: data/moves.ts:11794-11820 (accuracy true :11796, pp 10 :11800, target self :11817); flags
@@ -14,17 +15,21 @@ Simulator (Showdown 24c80eef, Gen 3 view = data/mods/gen3 over the inherited mod
   user knows; gravity and heal block do not exist in Gen 3; sort by num, then sample (:872-873); none -> false.
   ORDER: the candidates are sorted by `num` ascending (:872; Array.prototype.sort is stable, so ties would keep the
   moves.all() data-key order, sim/dex-moves.ts:670-678), and sample(items) = items[random(items.length)]
-  (sim/battle.ts:366-367, sim/prng.ts:132-137). So draw d picks the candidate of num-rank d % N. The table refuses two
-  candidates with the same num instead of guessing that tie order.
+  (sim/battle.ts:366-367, sim/prng.ts:132-137). The engine's draw d picks the candidate of num-rank d % N: the same
+  candidate law (uniform over the same ordered list), and a proof maps the simulator's sampled INDEX to a draw. It is
+  not a replay of a raw Showdown PRNG word: random(n) is floor(word * n / 2**32) (sim/prng.ts:91-103), not word % n.
+  The table refuses two candidates with the same num instead of guessing that tie order.
 - Hidden Power under Metronome: base 'hiddenpower' (data/moves.ts:8634-8650, num 237 :8635, flags.metronome :8643; no
   gen3-gen8 mod changes its flags; data/mods/gen7/moves.ts:376-379 clears isNonstandard) is ONE candidate. The typed
   'hiddenpower<type>' entries (data/moves.ts:8651 on) have flags {protect, mirror} (e.g. :8661, :8736) and
   placeholderFor 'Hidden Power', so the Move constructor gives every one of them the id 'hiddenpower'
   (sim/dex-moves.ts:479): none is a candidate of its own. useMove('hiddenpower', user) then takes the USER's hpType
-  (data/mods/gen3/moves.ts:351-354) and hpPower (data/mods/gen5/moves.ts:382-389), both from the user's IVs
-  (sim/pokemon.ts:430-432). The engine holds a Pokemon's Hidden Power as its typed id and resolves the type/power of
-  every hiddenpower* id from the actor's hidden_power_type / hidden_power_power (variable_moves.py:25,40-43), so the
-  module resolves a picked Hidden Power to the calling user's own typed id (`own_hidden_power`).
+  (data/mods/gen3/moves.ts:351-354) and hpPower (data/mods/gen5/moves.ts:382-389). hpType is the set's explicit
+  hpType when the set gives one, else the type computed from the IVs; hpPower always comes from the IVs
+  (sim/pokemon.ts:430-432: `this.hpType = set.hpType || hpData.type`). So the engine's hidden_power_type must
+  honour an explicit set hpType (or ingestion must reject a set whose hpType conflicts with its IVs). The engine
+  holds a Pokemon's Hidden Power as its typed id and resolves the type/power of every hiddenpower* id from the
+  actor's hidden_power_type / hidden_power_power (variable_moves.py:25,40-43), so the module resolves a picked Hidden Power to the calling user's own typed id (`own_hidden_power`).
   Because of the same id collapse, a vocabulary row named 'hiddenpower' can carry a placeholder's data (a loader
   keyed by m.id keeps whichever of the 17 entries comes last): the module therefore takes the Hidden Power candidate
   from HIDDEN_POWER_METRONOME / HIDDEN_POWER_NUM and the presence of any hiddenpower* id, never from that row's flags.
@@ -35,7 +40,10 @@ Simulator (Showdown 24c80eef, Gen 3 view = data/mods/gen3 over the inherited mod
 - Assist: data/moves.ts:608-642 (accuracy true :610, pp 20 :615, target self :639); flags data/mods/gen3/moves.ts:25
   {metronome, noassist, nosleeptalk}; onHit data/mods/gen4/moves.ts:47-70: every move slot of every OTHER member of
   the user's side (fainted members included, duplicates included) whose move lacks flags.noassist; sample; none ->
-  false.
+  false. The walk is over `side.pokemon`, the CURRENT party order: a switch-in swaps the incoming and outgoing
+  members' positions in that array (sim/battle-actions.ts:145-153), so after any switch it differs from the
+  engine's physical roster order. `assist_pick` therefore takes the party in that order (`party_order_moves`, with the
+  permutation supplied by the caller; M11d owns the shared party-order permutation).
 - Mirror Move: data/mods/gen3/moves.ts:428-446: flags {metronome, failencore, nosleeptalk, noassist} (:430), the base
   onTryHit removed (:431), target self (:445), accuracy true (data/moves.ts:12039). onHit (:432-444): lastAttackedBy =
   pokemon.getLastAttackedBy(); fail if there is none, its source has no lastMove, or no move id (:437-439); fail if the
@@ -49,10 +57,14 @@ Simulator (Showdown 24c80eef, Gen 3 view = data/mods/gen3 over the inherited mod
 - getLastAttackedBy is the last attackedBy entry (sim/pokemon.ts:951-954); gotAttacked pushes {source, move: move.id}
   (sim/pokemon.ts:938-949); Gen 3 tryMoveHit calls it only when the hit got through Invulnerability, accuracy, TryHit
   and immunity, and only for a target other than the user (data/mods/gen3/scripts.ts:486); field and side moves return
-  before it (:306-320). clearVolatile empties attackedBy and nulls lastMove (sim/pokemon.ts:1564,1572), at switch-out
-  (sim/battle-actions.ts:134) and at a faint (sim/battle.ts:2629). At each turn start, entries whose source is not
-  active are removed (sim/battle.ts:1737-1744). hasMove folds every hiddenpower* id onto 'hiddenpower'
-  (sim/pokemon.ts:1637-1646).
+  before it (:306-320). A Future Sight / Doom Desire impact (data/mods/gen4/moves.ts:569-585,
+  data/mods/gen3/moves.ts:231-243) lands from the slot condition's onEnd at residual (data/conditions.ts:395-419),
+  through the base trySpreadMoveHit (sim/battle-actions.ts:616-643), whose hit loop records gotAttacked with the
+  SETTER as source (:1053-1056), whether or not the setter is still active. clearVolatile empties attackedBy and nulls
+  lastMove (sim/pokemon.ts:1564,1572), at switch-out (sim/battle-actions.ts:134) and at a faint (sim/battle.ts:2629).
+  At each turn start, entries whose source is not active are removed (sim/battle.ts:1737-1744), so an OLDER entry can
+  outlive a newer one: the record leaves keep two entries (see `record_attack` / `turn_start_trim`). hasMove folds
+  every hiddenpower* id onto 'hiddenpower' (sim/pokemon.ts:1637-1646).
 - A called move: Gen 3 useMoveInner (data/mods/gen3/scripts.ts:138-286). It takes the caller's priority (:147-149),
   sets sourceEffect (:155-158), pays no PP; Pressure's extra PP goes to the IMMEDIATE caller's own slot
   (callerMoveForPressure, :198-210; deductPP finds the slot by id and does nothing when the user lacks it,
@@ -66,8 +78,8 @@ Caller chains (from the flags above; checked again at every table build by `max_
 - Nature Power always calls Swift;
 - the existing Sleep Talk (gpu_engine/sleep_talk.py) can call Nature Power (no nosleeptalk, no charge flag; Gen 3
   filter data/mods/gen3/moves.ts:565) and none of the other three.
-So the longest chain is Metronome -> Assist -> Nature Power -> Swift: three caller levels, not one (see RESULT of
-M12-mod: g10_callers_copy.md section 3 item 1 says one level). Each caller appears at most once in a chain (the graph
+So the longest chain is Metronome -> Assist -> Nature Power -> Swift: three caller levels, not one
+(g10_callers_copy.md section 3 item 1 now says so). Each caller appears at most once in a chain (the graph
 is acyclic), so each stream (`metronome`, `caller_pick`) and Nature Power's accuracy roll is consumed at most once per
 action, and the only accuracy roll in any chain is Nature Power's (the other three callers and Swift are accuracy true).
 
@@ -77,9 +89,14 @@ onModifyAccuracy), its own Compound Eyes, and its own Hustle (the Gen 3 Hustle c
 physical type: data/mods/gen3/abilities.ts:89-96). A miss prints -miss and ends the chain.
 
 Not represented here (the called move's own mechanics belong to the batches that own them): two-turn and locked
-callees (charge_move / locked_move for a move the user may not know, g10 section 3 item 2), Focus Punch and Counter as
-callees (the existing step already fails them when move != the queued move), Snatch and Magic Coat on a called move
-(M15), Bright Powder and Lax Incense on Nature Power's roll (I4), and Foresight's evasion clamp on that roll (M09a).
+callees (charge_move / locked_move for a move the user may not know, g10 section 3 item 2); Focus Punch, Counter and
+Mirror Coat as callees, whose own onTry gates decide them: a called Focus Punch fails only when the user already
+carries a lost-focus flag (data/mods/gen4/moves.ts:528-533, as gpu_engine/focus_punch.py `failed` reads FOCUS_LOST),
+not merely because no Focus Punch preparation was queued; Counter and Mirror Coat fail unless the user has their
+prepared volatile with a qualifying slot (data/moves.ts:3006-3009, :12009-12012). Focus Punch is ordinarily
+unreachable from these caller pools. Also not here: Snatch and Magic Coat on a called move (M15); Bright Powder and
+Lax Incense on Nature Power's roll (I4: the roll is against the user itself, so it reads the USER's own item, not the
+foe's); and Foresight's positive-evasion clamp on that roll (M09a).
 """
 from typing import NamedTuple
 
@@ -148,7 +165,8 @@ class CallerTable(NamedTuple):
 
 class Resolution(NamedTuple):
     move: jax.Array             # [B] int32 the move that finally executes (a failing caller when ok is False)
-    ok: jax.Array               # [B] bool every caller in the chain handed off (False: the chain stopped at `move`)
+    ok: jax.Array               # [B] bool every caller in the chain handed off (False: the chain stopped at `move`;
+                                # not an outer-action success flag: the reached callers were still executed)
     depth: jax.Array            # [B] int32 caller levels that handed off (0: the input move is not a caller here)
     chain: jax.Array            # [B,MAX_CALL_DEPTH+1] int32 every executed move in order, 0 after the last
     failed_kind: jax.Array      # [B] int32 the KIND_* of the caller that failed, 0 if none failed
@@ -239,7 +257,9 @@ def from_metadata(metadata, *, metronome_count=None, metronome_order=None):
 
     `metronome_count`: when given (the wire batch pins the simulator's Gen 3 count, 336), the table refuses a
     vocabulary whose flags give a different candidate count. `metronome_order`: the simulator's num-ordered candidate
-    ids; without it every candidate row must carry `num`. The table also refuses Nature Power without Swift, and a
+    ids; without it every candidate row must carry `num`. The module checks only that the given order names exactly
+    the candidates once each; it cannot check that the ORDER is the simulator's. A count match or a set match is not
+    an identity proof: the wire must pin the full ordered ids (or authoritative per-row nums) against the simulator. The table also refuses Nature Power without Swift, and a
     flag set whose caller chains are cyclic or deeper than MAX_CALL_DEPTH.
 
     Hidden Power is one candidate whenever the vocabulary holds any hiddenpower* id (module docstring); typed ids
@@ -331,8 +351,9 @@ def own_hidden_power(table, move, hp_type):
 def metronome_pick(table, draw, hp_type):
     """[B] (move, ok): sample(candidates) = candidates[draw % N] (data/mods/gen4/moves.ts:871-875).
 
-    The candidates are in the simulator's num order (from_metadata), so a draw picks the same move as the simulator's
-    random(N). Hidden Power resolves to the user's own typed id (`hp_type` [B]: the user's hidden_power_type).
+    The candidates are in the simulator's num order (from_metadata), so draw d picks the candidate of rank d % N, the
+    same uniform law over the same ordered list as the simulator's sample (not a replay of its raw PRNG word; module
+    docstring). Hidden Power resolves to the user's own typed id (`hp_type` [B]: the user's hidden_power_type).
     The candidate set ignores the user's own moves in Gen 3 (:866).
     """
     count = table.metronome_count
@@ -341,24 +362,49 @@ def metronome_pick(table, draw, hp_type):
     return move, jnp.broadcast_to(count > 0, index.shape)
 
 
-def assist_candidates(table, party_moves, user):
-    """[B,6,4] bool: Assist's candidate slots (data/mods/gen4/moves.ts:49-62): every slot of every party member other
-    than the user, fainted members included, holding a move without flags.noassist (empty slots, id 0, excluded)."""
-    party_moves = jnp.asarray(party_moves, jnp.int32)
-    other = jnp.arange(PARTY_SIZE)[None, :] != jnp.asarray(user, jnp.int32)[:, None]
+def party_order_moves(moves, party_order):
+    """[B,6,4] int32: a side's move slots re-indexed into Showdown's CURRENT party order.
+
+    `moves` [B,6,4]: the side's slots in the engine's physical roster order (state.moves[rows, side]).
+    `party_order` [B,6] int32: party_order[b, k] = the physical roster index of the member at side.pokemon[k] (a
+    permutation of 0..5). Showdown swaps the incoming and outgoing members' positions at every switch-in
+    (sim/battle-actions.ts:145-153), so this order is the caller's to track and supply (M11d owns the shared party-order
+    permutation); the module does not derive or check it.
+    """
+    moves = jnp.asarray(moves, jnp.int32)
+    order = jnp.asarray(party_order, jnp.int32)
+    return jnp.take_along_axis(moves, order[:, :, None], axis=1)
+
+
+def assist_candidates(table, ordered_party_moves, user_position):
+    """[B,6,4] bool, in PARTY-ORDER coordinates: Assist's candidate slots (data/mods/gen4/moves.ts:49-62): every slot of
+    every party member other than the user, fainted members included, holding a move without flags.noassist (empty
+    slots, id 0, excluded).
+
+    `ordered_party_moves` [B,6,4]: the user's side in Showdown's current party order (`party_order_moves`), NOT the
+    physical roster order. `user_position` [B]: the user's index in that same party order (in singles the active member
+    sits at side.pokemon[0] after any switch-in, sim/battle-actions.ts:151-152; the caller still supplies it)."""
+    party_moves = jnp.asarray(ordered_party_moves, jnp.int32)
+    other = jnp.arange(PARTY_SIZE)[None, :] != jnp.asarray(user_position, jnp.int32)[:, None]
     return other[:, :, None] & table.assist_callable[party_moves] & (party_moves > 0)
 
 
-def assist_pick(table, party_moves, user, draw, hp_type):
+def assist_pick(table, ordered_party_moves, user_position, draw, hp_type):
     """[B] (move, ok): sample(moves) over the candidate list, duplicates counted (data/mods/gen4/moves.ts:64-68).
 
-    `party_moves` [B,6,4] is the user's side's moves (state.moves[rows, side]); `user` [B] its active index; `draw` the
-    acting side's ChanceInputs.caller_pick. The count is at most 20, which divides CALLER_PICK_BOUND. A teammate's
-    Hidden Power is 'hiddenpower' to the simulator (module docstring), so a picked hiddenpower* id resolves to the
-    Assist user's own typed id (`hp_type` [B]: the user's hidden_power_type).
+    INPUT CONTRACT. `ordered_party_moves` [B,6,4]: the user's side's move slots in Showdown's CURRENT party order
+    (side.pokemon, which the simulator walks at :49), built by `party_order_moves(state.moves[rows, side], party_order)`
+    with the caller-supplied permutation. The raw physical roster order (state.moves[rows, side]) is wrong after any
+    switch (sim/battle-actions.ts:145-153 swaps positions). `user_position` [B]: the Assist user's index in that SAME
+    party order, not its physical roster index. The candidate list is members in party order, then slots in slot order
+    (:49-62), and draw r picks the (r % count)-th candidate of that list.
+
+    `draw`: the acting side's ChanceInputs.caller_pick. The count is at most 20, which divides CALLER_PICK_BOUND. A
+    teammate's Hidden Power is 'hiddenpower' to the simulator (module docstring), so a picked hiddenpower* id resolves to
+    the Assist user's own typed id (`hp_type` [B]: the user's hidden_power_type).
     """
-    eligible = assist_candidates(table, party_moves, user).reshape((-1, PARTY_SIZE * MOVE_SLOTS))
-    flat = jnp.asarray(party_moves, jnp.int32).reshape((-1, PARTY_SIZE * MOVE_SLOTS))
+    eligible = assist_candidates(table, ordered_party_moves, user_position).reshape((-1, PARTY_SIZE * MOVE_SLOTS))
+    flat = jnp.asarray(ordered_party_moves, jnp.int32).reshape((-1, PARTY_SIZE * MOVE_SLOTS))
     count = jnp.sum(eligible, axis=1, dtype=jnp.int32)
     ranks = jnp.cumsum(eligible, axis=1) - 1
     target = jnp.asarray(draw, jnp.int32) % jnp.maximum(1, count)
@@ -377,8 +423,10 @@ def has_move(table, moves, move):
 def mirror_move_pick(table, last_attacked_move, last_attacker, foe_last_move, foe_moves, hp_type):
     """[B] (move, ok) for the Gen 3 Mirror Move (data/mods/gen3/moves.ts:432-444).
 
-    `last_attacked_move` / `last_attacker` [B]: the user's record (leaves last_attacked_move / last_attacker of the
-    acting active; attacker = an opposing party index, -1 none). `foe_last_move` [B,6]: Showdown's lastMove of each
+    `last_attacked_move` / `last_attacker` [B]: the user's NEWEST attackedBy entry, getLastAttackedBy (AttackRecord
+    .move / .source of the acting active, i.e. leaves last_attacked_move / last_attacker; attacker = an opposing party
+    index, -1 none). The older entry kept in AttackRecord.prev_* is never read here: it matters only through
+    `turn_start_trim`. `foe_last_move` [B,6]: Showdown's lastMove of each
     opposing member (0 = null; the engine leaf that carries it is the wire batch's decision, README "last_move
     semantics"). `foe_moves` [B,6,4]: the opposing members' current move slots. `hp_type` [B]: the Mirror Move user's
     hidden_power_type; a recorded Hidden Power is 'hiddenpower' to the simulator (gotAttacked stores move.id,
@@ -407,19 +455,29 @@ def nature_power_hit(accuracy_stage, evasion_stage, roll, *, hustle=False, compo
                           roll, hustle=hustle, compound_eyes=compound_eyes, sand_veil=sand_veil)
 
 
-def resolve(table, move, *, metronome_draw, caller_pick_draw, party_moves, user, last_attacked_move, last_attacker,
-            foe_last_move, foe_moves, nature_power_hit, hp_type):
+def resolve(table, move, *, metronome_draw, caller_pick_draw, ordered_party_moves, user_position, last_attacked_move,
+            last_attacker, foe_last_move, foe_moves, nature_power_hit, hp_type):
     """Resolve the caller chain of the move about to execute, unrolled MAX_CALL_DEPTH times.
 
-    `move` [B]: the dispatched move after Sleep Talk's choice (Sleep Talk can call Nature Power). `nature_power_hit`
-    [B]: `nature_power_hit(...)` for the acting user. `hp_type` [B]: the acting user's hidden_power_type (a called
-    Hidden Power becomes the user's own typed id). Each caller's own pick depends only on its inputs, which nothing
-    in the chain changes (every caller is target self: no record, no damage), and each caller appears at most once per
-    chain, so the picks are computed once and selected per level.
+    `move` [B]: the dispatched move after Sleep Talk's choice (Sleep Talk can call Nature Power).
+    `ordered_party_moves` / `user_position`: Assist's inputs in Showdown's current party order (`assist_pick`'s input
+    contract). `last_attacked_move` / `last_attacker`: the NEWEST attackedBy entry (`record_attack`'s first pair).
+    `nature_power_hit` [B]: `nature_power_hit(...)` for the acting user. `hp_type` [B]: the acting user's
+    hidden_power_type (a called Hidden Power becomes the user's own typed id). Each caller's own pick depends only on
+    its inputs, which nothing in the chain changes (every caller is target self: no record, no damage), and each caller
+    appears at most once per chain, so the picks are computed once and selected per level. Computing a pick is not
+    consuming its draw: `metronome_used` / `caller_pick_used` mark the draws a REACHED caller sampled (a singleton
+    pool still samples; an empty pool does not).
+
+    The chain this permits (from the flags, `max_call_depth`): up to MAX_CALL_DEPTH = 3 caller levels, e.g.
+    Metronome -> Assist -> Nature Power -> Swift, and Metronome -> Mirror Move -> the mirrored move; a Sleep Talk that
+    picked Nature Power enters as `move` = Nature Power. `ok` False means a caller in the chain failed to hand off; it
+    is NOT a verdict on the outer action: a reached caller was still executed (PP, history) even when its inner call
+    fails.
     """
     move = jnp.asarray(move, jnp.int32)
     met_move, met_ok = metronome_pick(table, metronome_draw, hp_type)
-    ass_move, ass_ok = assist_pick(table, party_moves, user, caller_pick_draw, hp_type)
+    ass_move, ass_ok = assist_pick(table, ordered_party_moves, user_position, caller_pick_draw, hp_type)
     mir_move, mir_ok = mirror_move_pick(table, last_attacked_move, last_attacker, foe_last_move, foe_moves, hp_type)
     np_ok = jnp.asarray(nature_power_hit, bool)
     swift = jnp.broadcast_to(table.swift, move.shape)
@@ -467,32 +525,99 @@ def pressure_slot(user_moves, caller):
     return jnp.where(jnp.any(match, axis=1), jnp.argmax(match, axis=1), -1).astype(jnp.int32)
 
 
-def record_attack(last_attacked_move, last_attacker, side, target, move, source, recorded):
-    """gotAttacked (sim/pokemon.ts:938-949) into the [B,2,6] leaves: the target `target` [B] on `side` (the defending
-    side, a Python int or [B]) records the executed move id and the attacker's party index where `recorded` [B]
-    (data/mods/gen3/scripts.ts:486: the hit got through to moveHit, against a target other than the user). The move is
-    the executed (called) move, never its caller."""
-    rows = jnp.arange(last_attacked_move.shape[0])
-    old_move = last_attacked_move[rows, side, target]
-    old_source = last_attacker[rows, side, target]
-    return (last_attacked_move.at[rows, side, target].set(jnp.where(recorded, move, old_move)),
-            last_attacker.at[rows, side, target].set(jnp.where(recorded, source, old_source)))
+# ---- Mirror Move's attackedBy history (sim/pokemon.ts:938-954, sim/battle.ts:1737-1744)
+#
+# Showdown keeps a LIST per mon; Mirror Move reads its last entry, and the turn-start pruning removes entries whose
+# source is no longer active, so an older entry can become the last again. The counterexample to a single record: A sets
+# Future Sight (data/mods/gen4/moves.ts:553-587) or Doom Desire (data/mods/gen3/moves.ts:220-249) and switches to B; on
+# the impact turn B hits the Mirror Move user with Tackle; at residual A's delayed attack lands with A as source
+# (data/conditions.ts:395-419 -> sim/battle-actions.ts:616-643 -> :1053-1056); at the next turn start the inactive A's
+# entry is removed and B's Tackle is the last entry again.
+#
+# Representation: two entries per mon, exact in singles.
+#   (move, source):           the NEWEST entry (getLastAttackedBy; leaves last_attacked_move / last_attacker);
+#   (prev_move, prev_source): the newest entry whose source differs from the newest entry's source
+#                             (leaves prev_attacked_move / prev_attacker; 0 / -1 when there is none).
+# Invariant: prev is empty when the newest is empty, and prev_source != source otherwise.
+#
+# Why two suffice in singles (INFERRED from the READ lines named):
+# 1. After a turn-start pruning every surviving entry has the same source: the one opposing active (sim/battle.ts:
+#    1737-1744 keeps `attack.source.isActive`; a mon's only attackers are opponents, sim/battle-actions.ts:1054,
+#    data/mods/gen3/scripts.ts:486), so only that source's newest entry matters.
+# 2. Between two turn starts, new entries come from (a) the opposing side's one move action of the turn, whose user is
+#    the turn-start opposing active X (a switch or Baton Pass is that side's whole action; a mon dragged or sent in
+#    mid-turn has no action that turn; the user's own Roar / Whirlwind are priority -6, after the foe's action, and a
+#    foe Roar / Whirlwind / Pursuit that hits the user is followed by the user's own departure, which clears its
+#    list), and (b) at most one delayed impact, source A (one 'futuremove' slot condition per slot: data/mods/gen4/
+#    moves.ts:559 fails on an existing one, data/conditions.ts:389-394), landing at residual after every move action
+#    and before the next turn start.
+# So between prunings the list holds entries of at most two sources, {X, A}, and the two entries kept are the newest of
+# each. The pruning keeps whichever matches the turn-start opposing active Y (X's newest, A's, or none), which is what
+# Showdown's last surviving entry is. When A is still active (A == Y), A's Future Sight / Doom Desire entry stays last
+# and Mirror Move fails through noMirror (data/mods/gen3/moves.ts:433-435, :440).
 
 
-def clear_record(last_attacked_move, last_attacker, side, index, eligible):
-    """clearVolatile's attackedBy = [] (sim/pokemon.ts:1572) for the mon `index` [B] on `side`: switch-out (entry.depart)
-    and faint. Values: 0 and -1 (g07_volatile_bits.md 1.2)."""
-    rows = jnp.arange(last_attacked_move.shape[0])
-    return (last_attacked_move.at[rows, side, index].set(jnp.where(eligible, 0, last_attacked_move[rows, side, index])),
-            last_attacker.at[rows, side, index].set(jnp.where(eligible, -1, last_attacker[rows, side, index])))
+class AttackRecord(NamedTuple):
+    move: jax.Array         # [B,2,6] int32 newest entry's move id, 0 none (leaf last_attacked_move)
+    source: jax.Array       # [B,2,6] int32 newest entry's source, an opposing party index, -1 none (last_attacker)
+    prev_move: jax.Array    # [B,2,6] int32 newest entry from a source other than `source`, 0 none (prev_attacked_move)
+    prev_source: jax.Array  # [B,2,6] int32 that entry's source, -1 none (prev_attacker)
 
 
-def turn_start_trim(last_attacked_move, last_attacker, active):
-    """sim/battle.ts:1737-1744 at each turn start: drop a record whose source is not the opposing active.
+def empty_record(batch):
+    """AttackRecord with no entries (team build): moves 0, sources -1."""
+    zeros = jnp.zeros((batch, 2, PARTY_SIZE), jnp.int32)
+    none = jnp.full((batch, 2, PARTY_SIZE), -1, jnp.int32)
+    return AttackRecord(zeros, none, zeros, none)
 
-    The leaves hold the latest entry only. In singles an older entry cannot outlive a newer one here: every entry's
-    source is the opposing active of its turn, and a mon that leaves is inactive at the next turn start, before any
-    newer source could have attacked (INFERRED; see RESULT of M12-mod). `active` [B,2]."""
-    foe_active = jnp.asarray(active, jnp.int32)[:, ::-1]
-    stale = (last_attacker >= 0) & (last_attacker != foe_active[:, :, None])
-    return jnp.where(stale, 0, last_attacked_move), jnp.where(stale, -1, last_attacker)
+
+def record_attack(record, side, target, move, source, recorded):
+    """gotAttacked (sim/pokemon.ts:938-949) into the AttackRecord: the target `target` [B] on `side` (the defending
+    side, a Python int or [B]) records the executed move id `move` [B] and the attacker's party index `source` [B]
+    where `recorded` [B].
+
+    Two write sites use it: an ordinary hit (data/mods/gen3/scripts.ts:486: the hit got through to moveHit, against a
+    target other than the user; the move is the executed (called) move, never its caller), and a Future Sight /
+    Doom Desire impact (sim/battle-actions.ts:1053-1056 with source = the SETTER, active or not, move 'futuresight' /
+    'doomdesire'). A new entry from the newest entry's own source replaces it; one from another source pushes the
+    newest entry down to `prev` (see the comment above AttackRecord)."""
+    rows = jnp.arange(record.move.shape[0])
+    move = jnp.asarray(move, jnp.int32)
+    source = jnp.asarray(source, jnp.int32)
+    recorded = jnp.asarray(recorded, bool)
+    old_move = record.move[rows, side, target]
+    old_source = record.source[rows, side, target]
+    old_prev_move = record.prev_move[rows, side, target]
+    old_prev_source = record.prev_source[rows, side, target]
+    shift = recorded & (source != old_source)
+    return AttackRecord(
+        record.move.at[rows, side, target].set(jnp.where(recorded, move, old_move)),
+        record.source.at[rows, side, target].set(jnp.where(recorded, source, old_source)),
+        record.prev_move.at[rows, side, target].set(jnp.where(shift, old_move, old_prev_move)),
+        record.prev_source.at[rows, side, target].set(jnp.where(shift, old_source, old_prev_source)))
+
+
+def clear_record(record, side, index, eligible):
+    """clearVolatile's attackedBy = [] (sim/pokemon.ts:1572) for the mon `index` [B] on `side` where `eligible` [B]:
+    switch-out (entry.depart, Baton Pass included: attackedBy is not copied) and faint. Both entries -> 0 / -1."""
+    rows = jnp.arange(record.move.shape[0])
+    eligible = jnp.asarray(eligible, bool)
+    def clear(leaf, value):
+        return leaf.at[rows, side, index].set(jnp.where(eligible, value, leaf[rows, side, index]))
+    return AttackRecord(clear(record.move, 0), clear(record.source, -1), clear(record.prev_move, 0),
+                        clear(record.prev_source, -1))
+
+
+def turn_start_trim(record, active):
+    """sim/battle.ts:1737-1744 at each ACTUAL turn start (not a request resume): remove every entry whose source is not
+    the opposing active `active` [B,2] (party indices; side s's record is trimmed against side 1-s's active).
+
+    The newest entry survives if its source is that active; else `prev` becomes the newest if ITS source is; else no
+    entry survives. Afterwards every surviving entry has one source, so `prev` is always emptied (exact in singles:
+    comment above AttackRecord)."""
+    foe = jnp.asarray(active, jnp.int32)[:, ::-1][:, :, None]
+    keep = (record.source >= 0) & (record.source == foe)
+    promote = ~keep & (record.prev_source >= 0) & (record.prev_source == foe)
+    move = jnp.where(keep, record.move, jnp.where(promote, record.prev_move, 0))
+    source = jnp.where(keep, record.source, jnp.where(promote, record.prev_source, -1))
+    return AttackRecord(move, source, jnp.zeros_like(record.prev_move), jnp.full_like(record.prev_source, -1))

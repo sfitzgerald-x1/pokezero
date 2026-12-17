@@ -10,7 +10,7 @@ Design note for M12 (callers), M13 (copy and change), M15 (Snatch, Magic Coat) a
 | Move | Gen 3 view (READ) | Behaviour |
 |---|---|---|
 | Metronome | `data/mods/gen4/moves.ts:859-878` | candidates: every move that is standard or `Unobtainable`, has `flags.metronome`, and passes the gravity and heal-block filters (neither exists in Gen 3). The "not a move the user knows" filter applies only in Gens 2 and 4 (`![2,4].includes(this.gen)`), so **Gen 3 can call a move the user knows** (`:866`). Sorted by `num`, then `sample` (`:872-873`). Then `useMove(randomMove, pokemon)` |
-| Assist | `data/mods/gen3/moves.ts:23-26` (flags) + `data/mods/gen4/moves.ts:45-71` | candidates: every move slot of every **other** party member, duplicates included, without `flags.noassist` (`:48-63`). `sample`, then `useMove` |
+| Assist | `data/mods/gen3/moves.ts:23-26` (flags) + `data/mods/gen4/moves.ts:45-71` | candidates: every move slot of every **other** party member, duplicates included, without `flags.noassist` (`:48-63`), walked in the **current** `side.pokemon` order, which every switch-in permutes (READ `sim/battle-actions.ts:145-153`); `callers.assist_pick` takes the party in that order plus the user's position in it (`party_order_moves`, permutation supplied by the caller). `sample`, then `useMove` |
 | Mirror Move | `data/mods/gen3/moves.ts:428-446` | `lastAttackedBy = pokemon.getLastAttackedBy()`. Fails if there is no entry, the source has no `lastMove`, the move is on the Gen 3 `noMirror` list (`:433-435`), or the source no longer `hasMove` it (`:440`). Otherwise `useMove(lastAttackedBy.move, pokemon)`. Target self |
 | Nature Power | `data/mods/gen3/moves.ts:447-453` | accuracy 95; `useMove('swift', target)` |
 
@@ -79,9 +79,23 @@ Fixed in `g07_volatile_bits.md` 1.1 and 1.2. Restated:
 |---|---|---|---|---|
 | `last_attacked_move` | [B,2,6] int32, 0 | `getLastAttackedBy().move` | 0 | 0 |
 | `last_attacker` | [B,2,6] int32, -1 | its `source` as an opposing party index (Mirror Move checks that source's `lastMove` and `hasMove`) | -1 | -1 |
+| `prev_attacked_move` | [B,2,6] int32, 0 | the newest `attackedBy` entry whose source differs from `last_attacker` (M12 amendment, below). **NEEDS ALLOCATION IN g07** | 0 | 0 |
+| `prev_attacker` | [B,2,6] int32, -1 | that entry's source, as an opposing party index. **NEEDS ALLOCATION IN g07** | -1 | -1 |
 | `mimic_slot` | [B,2,6] int32, -1 | the overwritten slot. **Superseded by `mimic_restore` (2.1), NEEDS ALLOCATION IN g07** | revert: write `mimic` back into `moves[slot]` with `pp = mimic_pp`, then -1 | -1 |
 | `mimic_pp` | [B,2,6] int32, 0 | Mimic's own PP at the time of the overwrite (the base slot object keeps it: `baseMoveSlots` holds the original object, READ `sim/pokemon.ts:1541`, `data/mods/gen4/moves.ts:894`). **Superseded by `mimic_restore` (2.1)** | 0 | 0 |
 | `SNATCH` bit 23, `MAGIC_COAT` bit 24 | volatile | turn-local | cleared | cleared |
+
+**Mirror Move history (M12 amendment).** A single record is not enough. The turn-start pruning (READ `sim/battle.ts:1737-1744`) can remove a newer entry and leave an older one last. Example: A sets Future Sight or Doom Desire and switches to B. On the impact turn, B hits the Mirror Move user. At residual the delayed attack lands with A as its source (READ `data/conditions.ts:395-419`, `sim/battle-actions.ts:616-643`, `:1053-1056`). At the next turn start, A's entry is removed and B's hit is last again.
+
+The module keeps two entries per mon in `callers.AttackRecord`: the newest, and the newest from another source. This is exact in singles (INFERRED; the argument is in `callers.py` above `AttackRecord`):
+- after each pruning only one source survives;
+- between prunings, entries come only from the turn-start foe's one action and at most one delayed impact.
+
+Rules for the two new leaves:
+- not Baton-copied;
+- cleared, both pairs, wherever the first pair is cleared;
+- trimmed at the actual turn start, not on a request resume;
+- no chance state, so suspension needs nothing.
 
 Proposed by the M13 amendment, **NEEDS ALLOCATION IN g07** (g07 is not edited here):
 
@@ -182,12 +196,19 @@ New stream, proposed for `g01_multi_hit.md` 3.3 (**NEEDS ALLOCATION IN g01**):
 
 ## 3. Dispatch design (W25, W26, W27)
 
-1. **One level of recursion, statically unrolled.** The step today dispatches one move id per actor. A caller resolves to a callee id **before** the main move block:
+1. **Up to three caller levels, statically unrolled** (amended after the M12 review; the earlier "one level" claim was wrong). The step today dispatches one move id per actor. A caller resolves to a callee id **before** the main move block:
    - Metronome, Assist and Mirror Move pick an id;
    - Nature Power always picks Swift;
    - the callee then runs through the same block with `called=True` (no PP, the caller's priority, `sourceEffect` set).
-   
-   A callee that is itself a caller fails or is excluded: Metronome's list excludes callers through `flags.metronome`, Assist through `noassist`, Mirror Move through `noMirror`. So one unrolled level is exact (INFERRED from those flag lists; M12 must verify every Gen 3 caller lacks the flag that would let it be called).
+
+   Callers can call callers. With the Gen 3 flags (READ `gpu_engine/callers.py` module docstring, "Caller chains"):
+   - Metronome can call Assist, Mirror Move and Nature Power (all three have `flags.metronome`);
+   - Assist can call Nature Power (no `noassist`), but not Metronome, Assist or Mirror Move;
+   - Mirror Move can call none of the four (all are on `noMirror`);
+   - Nature Power always calls Swift;
+   - Sleep Talk can call Nature Power.
+
+   So `callers.resolve` permits **Metronome → Assist → Nature Power → Swift** (three caller levels) and **Metronome → Mirror Move → the mirrored move**, and a Sleep Talk that picked Nature Power enters it as Nature Power. `resolve` unrolls `MAX_CALL_DEPTH = 3` levels. Each caller appears at most once per chain, because the caller graph is acyclic. `from_metadata` checks the depth and acyclicity again at every table build (`max_call_depth`; it refuses `CALLER_CYCLE` and a depth above 3). `Resolution.ok` False means a caller failed to hand off. It is not an outer-action success flag: a reached caller has still executed.
 2. **Charge and lock moves as callees.** A called Fly or Thrash sets `charge_move` / `locked_move` to a move the user may not know. `state.usable_moves` already maps an unknown charge move to slot 0 (READ `state.py:197-198`). G2 and G3 must give `locked_move` the same treatment.
 3. **Snatch and Magic Coat** hook the target's move:
    - Snatch at PrepareHit of any `snatch`-flag move;
@@ -204,7 +225,7 @@ New stream, proposed for `g01_multi_hit.md` 3.3 (**NEEDS ALLOCATION IN g01**):
 2. **M13-mod** (wave 8): `gpu_engine/copy_moves.py`.
 3. **M15-mod** (wave 8): `gpu_engine/reflect_steal.py`.
 4. **W25-M12-wire**:
-   1. `state.py`: `last_attacked_move`, `last_attacker`;
+   1. `state.py`: `last_attacked_move`, `last_attacker`, and (once g07 allocates them) `prev_attacked_move`, `prev_attacker` (section 2, M12 amendment);
    2. `transition.py`: the `gotAttacked` write site, called-move dispatch, `ChanceInputs.caller_pick` and `metronome`;
    3. `request_law.py` / `state.usable_moves` for called charge or lock moves;
    4. `fidelity.py` / `v2e_regress.py` mirrors;

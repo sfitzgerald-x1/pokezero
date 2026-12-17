@@ -488,8 +488,8 @@ class BehaviourTests(unittest.TestCase):
         a = self.arr
         return self.c.resolve(
             self.t, a([ix(x['move']) for x in lanes]), metronome_draw=a([x['met'] for x in lanes]),
-            caller_pick_draw=a([x['pick'] for x in lanes]), party_moves=a([x['party'] for x in lanes]),
-            user=a([x['user'] for x in lanes]), last_attacked_move=a([x['last'] for x in lanes]),
+            caller_pick_draw=a([x['pick'] for x in lanes]), ordered_party_moves=a([x['party'] for x in lanes]),
+            user_position=a([x['user'] for x in lanes]), last_attacked_move=a([x['last'] for x in lanes]),
             last_attacker=a([x['attacker'] for x in lanes]), foe_last_move=a([x['foe_last'] for x in lanes]),
             foe_moves=a([x['foe_moves'] for x in lanes]), nature_power_hit=a([x['np_hit'] for x in lanes], bool),
             hp_type=a([x['hp'] for x in lanes]))
@@ -590,6 +590,38 @@ class BehaviourTests(unittest.TestCase):
         party = self.party(['assist', 'fixturea'], ['metronome', 'sleeptalk'], ['mirrormove'])
         _, ok = self.c.assist_pick(self.t, self.arr([party]), self.arr([0]), self.arr([7]), self.arr([0]))
         self.assertEqual(np.asarray(ok).tolist(), [False])
+
+    def test_assist_follows_party_order_not_roster_order(self):
+        """data/mods/gen4/moves.ts:49-62 walks side.pokemon, and every switch-in swaps the incoming and outgoing
+        members' positions in it (sim/battle-actions.ts:145-153). The same physical roster in different party orders
+        therefore picks different moves for the same draw. Roster (physical order): 0 fixtureb, 1 fixturea, 2 swift,
+        3 curse.
+        - order A, identity (user = physical 0 at position 0): candidates fixturea, swift, curse;
+        - order B, [0, 3, 1, 2, 4, 5] (user at position 0): candidates curse, fixturea, swift;
+        - order C, [2, 1, 0, 3, 4, 5]: physical 2 switched in for physical 0, which Showdown swaps into positions 0 and 2
+          (:151-153); the user (physical 2) is at position 0, candidates fixturea, fixtureb, curse. Read in raw roster
+          order with the user's physical index 2, the same draw 1 would pick fixturea instead of fixtureb."""
+        c = self.c
+        roster = self.party(['fixtureb'], ['fixturea'], ['swift'], ['curse'])
+        ident, b_order, c_order = [0, 1, 2, 3, 4, 5], [0, 3, 1, 2, 4, 5], [2, 1, 0, 3, 4, 5]
+        orders = [ident, b_order, ident, b_order, c_order]
+        draws = [0, 0, 1, 1, 1]
+        ordered = c.party_order_moves(self.arr([roster] * len(orders)), self.arr(orders))
+        got = np.asarray(ordered)
+        self.assertEqual(got[1].tolist(), [roster[i] for i in b_order])            # the gather is party_order[k]
+        self.assertEqual(got[4].tolist(), [roster[i] for i in c_order])
+        move, ok = c.assist_pick(self.t, ordered, self.arr([0] * len(orders)), self.arr(draws),
+                                 self.arr([0] * len(orders)))
+        self.assertEqual([MOVES[i] for i in np.asarray(move).tolist()],
+                         ['fixturea', 'curse', 'swift', 'fixturea', 'fixtureb'])
+        self.assertTrue(np.asarray(ok).all())
+        # The same draw with the raw roster order and the physical user index picks a different move (the old contract).
+        raw, _ = c.assist_pick(self.t, self.arr([roster]), self.arr([2]), self.arr([1]), self.arr([0]))
+        self.assertEqual(MOVES[int(np.asarray(raw)[0])], 'fixturea')
+        # Through resolve: Assist with the ordered party.
+        out = self.run_lanes([lane(move='assist', party=got[i].tolist(), pick=draws[i]) for i in range(len(orders))])
+        self.assertEqual([MOVES[i] for i in np.asarray(out.move).tolist()],
+                         ['fixturea', 'curse', 'swift', 'fixturea', 'fixtureb'])
 
     # ---- Mirror Move
     def mirror(self, cases, hp=None):
@@ -735,26 +767,112 @@ class BehaviourTests(unittest.TestCase):
         self.assertEqual(np.asarray(slot).tolist(), [-1, 1, -1])
 
     # ---- the record leaves
+    def cell(self, rec, side=1, index=0):
+        """[(move, source, prev_move, prev_source)] per lane for the mon `index` on `side`."""
+        fields = [np.asarray(f)[:, side, index].tolist() for f in rec]
+        return [tuple(v) for v in zip(*fields)]
+
     def test_record_clear_and_trim(self):
-        j = self.j
-        b = 2
-        last = j.zeros((b, 2, 6), j.int32)
-        attacker = j.full((b, 2, 6), -1, j.int32)
-        last, attacker = self.c.record_attack(last, attacker, 1, self.arr([0, 3]), self.mv('fixturea', 'swift'),
-                                              self.arr([2, 4]), self.arr([True, False], bool))
-        self.assertEqual(int(last[0, 1, 0]), ix('fixturea'))
-        self.assertEqual(int(attacker[0, 1, 0]), 2)
-        self.assertEqual(int(last[1, 1, 3]), 0)                     # not recorded
-        self.assertEqual(int(attacker[1, 1, 3]), -1)
+        rec = self.c.empty_record(2)
+        self.assertEqual(rec._fields, ('move', 'source', 'prev_move', 'prev_source'))
+        for leaf, fill in zip(rec, (0, -1, 0, -1)):
+            self.assertEqual((leaf.shape, str(leaf.dtype)), ((2, 2, 6), 'int32'))
+            self.assertTrue((np.asarray(leaf) == fill).all())
+        rec = self.c.record_attack(rec, 1, self.arr([0, 3]), self.mv('fixturea', 'swift'), self.arr([2, 4]),
+                                   self.arr([True, False], bool))
+        self.assertEqual(self.cell(rec)[0], (ix('fixturea'), 2, 0, -1))      # the first entry pushes down nothing
+        self.assertEqual(self.cell(rec, 1, 3)[1], (0, -1, 0, -1))           # not recorded
         # Turn start: side 1's record survives while its source (side 0's index 2) is active, else it is dropped.
-        kept = self.c.turn_start_trim(last, attacker, self.arr([[2, 0], [0, 0]]))
-        self.assertEqual(int(kept[0][0, 1, 0]), ix('fixturea'))
-        dropped = self.c.turn_start_trim(last, attacker, self.arr([[5, 0], [0, 0]]))
-        self.assertEqual(int(dropped[0][0, 1, 0]), 0)
-        self.assertEqual(int(dropped[1][0, 1, 0]), -1)
-        cleared = self.c.clear_record(last, attacker, 1, self.arr([0, 0]), self.arr([True, True], bool))
-        self.assertEqual(int(cleared[0][0, 1, 0]), 0)
-        self.assertEqual(int(cleared[1][0, 1, 0]), -1)
+        kept = self.c.turn_start_trim(rec, self.arr([[2, 0], [0, 0]]))
+        self.assertEqual(self.cell(kept)[0], (ix('fixturea'), 2, 0, -1))
+        dropped = self.c.turn_start_trim(rec, self.arr([[5, 0], [0, 0]]))
+        self.assertEqual(self.cell(dropped)[0], (0, -1, 0, -1))
+        cleared = self.c.clear_record(rec, 1, self.arr([0, 0]), self.arr([True, True], bool))
+        self.assertEqual(self.cell(cleared)[0], (0, -1, 0, -1))
+
+    def test_record_update_law(self):
+        """The two kept entries are the newest and the newest from another source (sim/pokemon.ts:938-954 push / last;
+        sim/battle.ts:1737-1744 prune). Entries a (source 2), b (source 5), c (source 2): the list is [a, b, c]; Showdown
+        keeps [b] when 5 is active at turn start, [a, c] (last c) when 2 is, nothing otherwise. A same-source entry
+        replaces the newest without pushing it down. clear_record empties both entries."""
+        c = self.c
+        rec = c.empty_record(4)
+        step = lambda r, name, src: c.record_attack(r, 1, self.arr([0] * 4), self.mv(*[name] * 4), self.arr([src] * 4),
+                                                    self.arr([True] * 4, bool))
+        rec = step(rec, 'fixturea', 2)
+        rec = step(rec, 'fixturea', 2)                                       # same source: replaces, no push
+        self.assertEqual(self.cell(rec)[0], (ix('fixturea'), 2, 0, -1))
+        rec = step(rec, 'swift', 5)
+        self.assertEqual(self.cell(rec)[0], (ix('swift'), 5, ix('fixturea'), 2))
+        rec = step(rec, 'fixtureb', 2)
+        self.assertEqual(self.cell(rec)[0], (ix('fixtureb'), 2, ix('swift'), 5))
+        trimmed = c.turn_start_trim(rec, self.arr([[5, 0], [2, 0], [3, 0], [5, 0]]))
+        self.assertEqual(self.cell(trimmed), [(ix('swift'), 5, 0, -1), (ix('fixtureb'), 2, 0, -1), (0, -1, 0, -1),
+                                              (ix('swift'), 5, 0, -1)])
+        cleared = c.clear_record(rec, 1, self.arr([0] * 4), self.arr([True, False, True, False], bool))
+        self.assertEqual(self.cell(cleared)[0], (0, -1, 0, -1))
+        self.assertEqual(self.cell(cleared)[1], (ix('fixtureb'), 2, ix('swift'), 5))
+        # The other side and the other members are untouched.
+        for leaf, fill in zip(rec, (0, -1, 0, -1)):
+            rest = np.asarray(leaf).copy()
+            rest[:, 1, 0] = fill
+            self.assertTrue((rest == fill).all())
+
+    def test_mirror_move_after_a_delayed_attack(self):
+        """M12 amendment, the reviewer's counterexample and its controls. Foe side 0, Mirror Move user side 1 index 0.
+        A (foe 0) set Future Sight (data/mods/gen4/moves.ts:553-587) or Doom Desire (data/mods/gen3/moves.ts:220-249).
+        On the impact turn the turn-start foe active hits the user with fixturea (standing in for Tackle); at residual
+        the delayed attack lands with A as source (data/conditions.ts:395-419, sim/battle-actions.ts:616-643,
+        :1053-1056). At the next turn start Showdown prunes entries of inactive sources (sim/battle.ts:1737-1744).
+        Lanes:
+          0 Future Sight, A switched to B (foe 1): B's fixturea survives the pruning and Mirror Move replays it;
+          1 the same with Doom Desire;
+          2 Future Sight, A stayed in and hit with fixturea: A's Future Sight entry is last and survives, so Mirror
+            Move fails through noMirror (data/mods/gen3/moves.ts:433-435), although A has a lastMove and knows it;
+          3 the same with Doom Desire;
+          4 Future Sight, B hit, and a third member C (foe 2) is active at the turn start: nothing survives.
+        The single-record helper failed lanes 0 and 1: the delayed entry overwrote fixturea, then the pruning emptied
+        the record. The 'futuresight' / 'doomdesire' rows here carry no flags (test fixture); only their noMirror
+        membership is a simulator fact."""
+        c = self.c
+        moves = MOVES + ['doomdesire', 'futuresight']
+        t = c.from_metadata(metadata(moves))
+        fs, dd, tackle = moves.index('futuresight'), moves.index('doomdesire'), ix('fixturea')
+        self.assertTrue(bool(t.no_mirror[fs]) and bool(t.no_mirror[dd]))
+        n = 5
+        delayed = [fs, dd, fs, dd, fs]
+        hitter = [1, 1, 0, 0, 1]                           # the impact turn's opposing active, which hits the user
+        user_active = [0] * n
+        rec = c.empty_record(n)
+        rec = c.turn_start_trim(rec, self.arr([[h, u] for h, u in zip(hitter, user_active)]))   # impact turn start
+        zeros = self.arr([0] * n)
+        rec = c.record_attack(rec, 1, zeros, self.arr([tackle] * n), self.arr(hitter), self.arr([True] * n, bool))
+        rec = c.record_attack(rec, 1, zeros, self.arr(delayed), self.arr([0] * n), self.arr([True] * n, bool))
+        # Right after the impact, getLastAttackedBy is the delayed attack in every lane.
+        self.assertEqual(self.cell(rec), [(fs, 0, tackle, 1), (dd, 0, tackle, 1), (fs, 0, 0, -1), (dd, 0, 0, -1),
+                                          (fs, 0, tackle, 1)])
+        next_active = [1, 1, 0, 0, 2]
+        rec = c.turn_start_trim(rec, self.arr([[a, u] for a, u in zip(next_active, user_active)]))
+        self.assertEqual(self.cell(rec), [(tackle, 1, 0, -1), (tackle, 1, 0, -1), (fs, 0, 0, -1), (dd, 0, 0, -1),
+                                          (0, -1, 0, -1)])
+        # Mirror Move: each opposing member's lastMove and slots as they stand at that turn.
+        foe_last, foe_moves = [], []
+        for lane_ in range(n):
+            last = [0] * 6
+            last[next_active[lane_]] = tackle                # the active foe has moved (lastMove non-null)
+            slots = [[0] * 4 for _ in range(6)]
+            slots[0] = [delayed[lane_], tackle, 0, 0]       # A knows its delayed move and fixturea
+            slots[1] = [tackle, 0, 0, 0]
+            foe_last.append(last)
+            foe_moves.append(slots)
+        move, ok = c.mirror_move_pick(t, rec.move[:, 1, 0], rec.source[:, 1, 0], self.arr(foe_last),
+                                      self.arr(foe_moves), self.arr([0] * n))
+        self.assertEqual(np.asarray(ok).tolist(), [True, True, False, False, False])
+        self.assertEqual(np.asarray(move).tolist()[:2], [tackle, tackle])
+        # Control lanes fail only through noMirror: the same record with a non-noMirror move would be mirrored.
+        _, ok_plain = c.mirror_move_pick(t, self.arr([tackle, tackle]), self.arr([0, 0]), self.arr(foe_last[2:4]),
+                                         self.arr(foe_moves[2:4]), self.arr([0, 0]))
+        self.assertEqual(np.asarray(ok_plain).tolist(), [True, True])
 
     # ---- streams and tracing
     def keys(self, n):
@@ -785,8 +903,8 @@ class BehaviourTests(unittest.TestCase):
         lanes = [lane(move='naturepower'), lane(move='metronome', met=FIXTURE_METRONOME.index('swift'))]
         a = self.arr
         fn = jax.jit(lambda mv, md, pd, hit: self.c.resolve(
-            self.t, mv, metronome_draw=md, caller_pick_draw=pd, party_moves=a([x['party'] for x in lanes]),
-            user=a([0, 0]), last_attacked_move=a([0, 0]), last_attacker=a([-1, -1]), foe_last_move=a([[0] * 6] * 2),
+            self.t, mv, metronome_draw=md, caller_pick_draw=pd, ordered_party_moves=a([x['party'] for x in lanes]),
+            user_position=a([0, 0]), last_attacked_move=a([0, 0]), last_attacker=a([-1, -1]), foe_last_move=a([[0] * 6] * 2),
             foe_moves=a([x['foe_moves'] for x in lanes]), nature_power_hit=hit, hp_type=a([0, 0])))
         out = fn(self.mv('naturepower', 'metronome'), a([0, FIXTURE_METRONOME.index('swift')]), a([0, 0]),
                  a([True, True], bool))
