@@ -671,6 +671,7 @@ FRAGMENT_DELTAS = {
     'm11a.json': ('W03', _ids('move', 'eruption waterspout endeavor superfang falseswipe'), ()),
     # Gen 3 batch W03b (X24 literal delta): its own fragment admits exactly Psywave, completing M11a, and retires nothing.
     'm11a_psywave.json': ('W03b', _ids('move', 'psywave'), ()),
+    'm01.json': ('W05', _ids('move', 'armthrust barrage bonerush bulletseed cometpunch doublekick doubleslap furyattack furyswipes iciclespear pinmissile rockblast spikecannon triplekick twineedle'), ()),
     # Gen 3 batch W04 (M05): the four side-condition setters; Brick Break's B00 conditional is retired (its id stays admitted).
     'm05.json': ('W04', _ids('move', 'reflect lightscreen mist safeguard'), ('B00:brickbreak',)),
     'm16.json': ('M16', _ids('move', 'helpinghand followme'), ()),
@@ -964,6 +965,90 @@ class W03bFragmentTests(unittest.TestCase):
         self.assertNotIn('psywave', {f.id for f in found})
         with self.assertRaisesRegex(ported.PortedFragmentError, r'retires W03:psywave, which names 0 conditionals'):
             ported.build(fragments + [('zz_w21.json', fragment('W21', retires=['W03:psywave']))])
+
+
+# Gen 3 batch W05 (M01): the fifteen admitted moves (fourteen multihit members plus Double Kick) and the two held items
+# refused with each of them until I4 (W21).
+W05_MOVES = ('armthrust', 'barrage', 'bonerush', 'bulletseed', 'cometpunch', 'doublekick', 'doubleslap', 'furyattack',
+             'furyswipes', 'iciclespear', 'pinmissile', 'rockblast', 'spikecannon', 'triplekick', 'twineedle')
+W05_REFUSED_ITEMS = ('focusband', 'kingsrock')
+
+
+class W05FragmentTests(unittest.TestCase):
+    """gpu_engine/ported/m01.json (WIRE-RULINGS M01), batch W05: it admits exactly the fifteen moves, retires nothing,
+    refuses Focus Band and King's Rock against each MOVE subject under W05:<move>:invalid_with:item:<x> (W21 retires
+    them), does not touch Bonemerang (B00's), and the list without it refuses every member."""
+
+    FILE = 'm01.json'
+
+    @classmethod
+    def setUpClass(cls):
+        folder = ROOT / 'gpu_engine' / 'ported'
+        cls.doc = ported.loads_fragment((folder / cls.FILE).read_text(encoding='utf-8'))
+        cls.plist = ported.load()
+        cls.without = _list_without(cls.FILE)
+        cls.vocabulary = vocabulary_for(cls.plist, *EXTRA)
+        cls.pool = Pool(cls.plist)
+        cls.pool.vocabulary = cls.vocabulary
+
+    def m(self, team, slot, **kw):
+        return self.pool.member(team, slot, **kw)
+
+    def test_the_fragment_admits_exactly_the_fifteen_and_retires_nothing(self):
+        d = self.doc
+        self.assertEqual((d['schema'], d['batch']), (ported.SCHEMA, 'W05'))
+        self.assertEqual(fragment_admissions(d), _ids('move', W05_MOVES))
+        self.assertEqual(sorted(row['id'] for row in d['moves']), sorted(W05_MOVES))
+        self.assertEqual((d['abilities'], d['items']), ([], []))
+        self.assertEqual(d['noop'], {'moves': [], 'abilities': [], 'items': []})
+        self.assertEqual(d.get('retires', []), [])
+        self.assertEqual({r['id']: (r['kind'], r['invalid_with']) for r in d['conditional']},
+                         {move: ('move', {'items': list(W05_REFUSED_ITEMS)}) for move in W05_MOVES})
+        for rule in d['conditional']:
+            with self.subTest(move=rule['id']):
+                self.assertIn('W21', rule['reason'])
+                self.assertIn(f"W05:{rule['id']}", rule['reason'])
+        self.assertEqual(self.plist.moves - self.without.moves, frozenset(W05_MOVES))
+        self.assertEqual(self.without.moves - self.plist.moves, frozenset())
+        self.assertEqual(set(self.plist.retired), set(self.without.retired))
+        self.assertNotIn(('move', 'bonemerang'), fragment_admissions(d))
+        self.assertIn('bonemerang', self.without.moves)
+
+    def test_each_member_is_admitted_and_refused_under_the_list_without_this_fragment(self):
+        for move in W05_MOVES:
+            with self.subTest(move=move):
+                pool = [self.m(0, 0, moves=(move, 'tackle'))]
+                self.assertEqual(ported.unported(pool, self.vocabulary, ported=self.plist), ())
+                self.assertEqual(ported.unported(pool, self.vocabulary, ported=self.without),
+                                 (ported.Finding(0, 0, 'move', move, 'unported'),))
+
+    def test_both_item_restrictions_name_the_move_the_item_and_batch_w05(self):
+        for move in W05_MOVES:
+            for item in W05_REFUSED_ITEMS:
+                with self.subTest(move=move, item=item):
+                    for pool in ([self.m(0, 0, moves=(move,)), self.m(1, 0, moves=('tackle',), item=item)],
+                                 [self.m(0, 0, moves=(move,), item=item)]):
+                        found = ported.unported(pool, self.vocabulary, ported=self.plist)
+                        self.assertIn(ported.Finding(0, 0, 'move', move, f'W05:{move}:invalid_with:item:{item}'), found)
+        # Negative control: the same pools with Leftovers raise no member finding.
+        for move in W05_MOVES:
+            with self.subTest(move=move, item='leftovers'):
+                found = ported.unported([self.m(0, 0, moves=(move,)), self.m(1, 0, moves=('tackle',), item='leftovers')],
+                                        self.vocabulary, ported=self.plist)
+                self.assertEqual(found, ())
+
+    def test_a_fragment_without_the_focus_band_refusal_admits_a_focus_band_pool(self):
+        """Mutation control (fragment omitting Focus Band): the same fragment with Focus Band dropped from every rule no
+        longer refuses a member next to Focus Band, so the literal rule above is what refuses it."""
+        mutated = json.loads(json.dumps(self.doc))
+        for rule in mutated['conditional']:
+            rule['invalid_with'] = {'items': ['kingsrock']}
+        fragments = [(name, doc) for name, doc in _fragments() if name != self.FILE] + [(self.FILE, mutated)]
+        weakened = ported.build(fragments)
+        pool = [self.m(0, 0, moves=('furyswipes',)), self.m(1, 0, moves=('tackle',), item='focusband')]
+        rule = ported.Finding(0, 0, 'move', 'furyswipes', 'W05:furyswipes:invalid_with:item:focusband')
+        self.assertIn(rule, ported.unported(pool, self.vocabulary, ported=self.plist))
+        self.assertNotIn(rule, ported.unported(pool, self.vocabulary, ported=weakened))
 
 
 # Gen 3 batch W04 (M05): the four admitted setters, the retired B00 rule, and every pool-level refusal, literal.

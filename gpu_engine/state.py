@@ -125,6 +125,10 @@ class BattleState(NamedTuple):
     # the random_power stream ([B,2], bound 30300, salt 2828427). Saved with the other blocks when a turn is suspended, zero
     # otherwise; a resumed step replays it, so a queued actor's Psywave reads the value it would have read unsuspended.
     random_power_draws: jax.Array      # [B,2] int32, saved ChanceInputs.random_power while suspended; 0 otherwise
+    # Gen 3 batch W05 (WIRE-RULINGS M01.R1/R5, X22, P12; g01_multi_hit.md 3.3): the saved suspended-turn copy of the
+    # multihit stream ([B,2,20], salt 2645751; column bounds multihit.MULTIHIT_BOUNDS). Saved like random_power_draws when
+    # a turn is suspended, zero otherwise; a resumed step replays it. Not a volatile: no Baton copy, no faint reset.
+    multihit_draws: jax.Array          # [B,2,20] int32, saved ChanceInputs.multihit while suspended; 0 otherwise
 
 
 def empty_state(batch_size: int, *, seed: int = 0) -> BattleState:
@@ -178,7 +182,8 @@ def empty_state(batch_size: int, *, seed: int = 0) -> BattleState:
         queued_run_switch=jnp.zeros((b,2),jnp.bool_),
         attract_source=jnp.full((b,2,6),-1,jnp.int32),
         reflect_counter=side(),light_screen_counter=side(),safeguard_counter=side(),mist_counter=side(),
-        random_power_draws=side())
+        random_power_draws=side(),
+        multihit_draws=jnp.zeros((b,2,20),jnp.int32))
 
 
 def bench_indices(active: jax.Array) -> jax.Array:

@@ -46,6 +46,9 @@ from . import forecast as forecasting
 from . import ohko as ohko_rules
 from . import formula_moves as formula_rules
 from . import side_conditions as side_rules
+from . import multihit as multihit_rules
+from . import held_extra as held_rules
+from .markers import FORESIGHT as _W05_FORESIGHT
 from . import request_law
 from .effects import MoveEffects, from_metadata as effects_from_metadata, stall_success, cure_team, weather_healing
 from .state import FLINCH, FOCUS_PUNCH, FOCUS_LOST, BattleState, bench_indices, empty_state, forced_seats, legal_actions, usable_moves
@@ -90,6 +93,11 @@ class MoveTable(NamedTuple):
     ohko: ohko_rules.OhkoTable | None = None
     formula_moves: formula_rules.FormulaMoveTable | None = None
     side_conditions: side_rules.SideConditionTable | None = None
+    # Gen 3 batch W05 (WIRE-RULINGS M01): the multi-hit rows (count, Triple Kick power and re-rolled accuracy, Twineedle's
+    # per-hit secondary, per-hit contact incl. Double Kick) and the held_extra rows Triple Kick's later accuracy reads
+    # (held_extra.accuracy_hit: Bright Powder / Lax Incense). Appended with a None default; None runs no W05 hit loop.
+    multihit: multihit_rules.MultiHitTable | None = None
+    held_extra: held_rules.HeldExtraTable | None = None
 
 
 def tables_from_metadata(metadata: dict) -> MoveTable:
@@ -127,7 +135,8 @@ def tables_from_metadata(metadata: dict) -> MoveTable:
         repeating.from_metadata(metadata),focusing.from_metadata(metadata),charging.from_metadata(metadata),public_port.compile_tables(metadata),
         infatuation=infatuation.from_metadata(metadata),transform=shift.from_metadata(metadata),
         forecast=forecasting.from_metadata(metadata),ohko=ohko_rules.from_metadata(metadata),
-        formula_moves=formula_rules.from_metadata(metadata),side_conditions=side_rules.from_metadata(metadata))
+        formula_moves=formula_rules.from_metadata(metadata),side_conditions=side_rules.from_metadata(metadata),
+        multihit=multihit_rules.from_metadata(metadata),held_extra=held_rules.from_metadata(metadata))
 
 
 def state_from_pool(pool, team_indices, *, seed=0, table=None) -> BattleState:
@@ -196,6 +205,15 @@ def _lum_update(state,table,eligible,_status_trace=None,*,_device_public=None,_i
         device_public.item_changes(_device_public,_device_before,state,jnp.broadcast_to(jnp.asarray(eligible),(state.hp.shape[0],)))
     if _status_trace is not None:return state,_status_trace
     return state
+
+
+def _w05_update(state,table,eligible,*,_device_public=None):
+    """Gen 3 batch W05: the per-hit Update of a multi-hit move (data/mods/gen3/scripts.ts:472, eachEvent('Update') after
+    EACH hit; WIRE-RULINGS M01.R2). Exactly the step's existing post-move Update handlers (_lum_update with
+    _infatuation_update=False, as the post-move call): no new Update handler is added here (W09 owns the rest). Gen 3 pinch
+    berries are residual-only (items.consume_pinch), so they are not Update handlers. `eligible` [B] is the hit that ran.
+    A named function so the per-hit call sites are countable and replaceable by tests."""
+    return _lum_update(state,table,eligible,_device_public=_device_public,_infatuation_update=False)
 
 
 def _white_herb(state,table,side,eligible,*,_device_public=None):
@@ -460,6 +478,9 @@ class ChanceInputs(NamedTuple):
     # Gen 3 batch W03b (WIRE-RULINGS X10): the ONE random_power stream, [B,2] uniform [0,30300), salt 2828427
     # (random_power.random_power_chance, re-exported by formula_moves); Psywave reads 50 + v % 101. W15 reuses it.
     random_power: jax.Array | None = None  # [B,2]; None means the value sample_chance_inputs draws
+    # Gen 3 batch W05 (WIRE-RULINGS M01.R1/R5, X22; g01_multi_hit.md 3.3): the multihit stream, [B,2,20], salt 2645751,
+    # column bounds 8 | 16 x8 | 100 x3 | 60 x4 | 4 x4 (multihit.MULTIHIT_BOUNDS). The ACTING side's row, 1-based by hit.
+    multihit: jax.Array | None = None  # [B,2,20]; None means the value sample_chance_inputs draws
 
 
 # Fidelity patch R (design 2.1): ChanceInputs.effect is fold_in(step key, EFFECT_SALT), drawn from the same
@@ -505,7 +526,8 @@ def sample_chance_inputs(state: BattleState) -> ChanceInputs:
             key,jnp.uint32(982451653)+count.astype(jnp.uint32)),(2,),0,2))(
                 state.keys,state.replacement_count),
         jax.vmap(lambda key:jax.random.randint(jax.random.fold_in(key,314159),(),0,2))(state.keys),
-        effect=effect_chance(keys),shed_skin=shed_skin_chance(keys),random_power=formula_rules.random_power_chance(keys))
+        effect=effect_chance(keys),shed_skin=shed_skin_chance(keys),random_power=formula_rules.random_power_chance(keys),
+        multihit=multihit_rules.multihit_chance(keys))
 
 
 def action_mask(state,table):
@@ -738,6 +760,11 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     random_power_draws=chance_inputs.random_power
     if random_power_draws is None:random_power_draws=formula_rules.random_power_chance(splits[:,1])
     random_power_draws=jnp.where(resuming[:,None],state.random_power_draws,random_power_draws)
+    # Gen 3 batch W05 (M01.R5, X22): the multihit stream, exactly like random_power_draws above: a caller without it gets
+    # what sample_chance_inputs draws from these keys (its own fold_in, no key advance), a resumed turn replays its copy.
+    multihit_draws=chance_inputs.multihit
+    if multihit_draws is None:multihit_draws=multihit_rules.multihit_chance(splits[:,1])
+    multihit_draws=jnp.where(resuming[:,None,None],state.multihit_draws,multihit_draws)
     # Replacement requests do not consume another ordinary-turn chance block.
     # A separate counted fold-in distinguishes repeated hazard-KO entry ties.
     entry_ties = chance_inputs.entry_ties
@@ -1411,6 +1438,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         phase1_num,phase1_den = (1,1)
         if table.absorption is not None:
             phase1_num,phase1_den = absorb.damage_phase1(table.absorption,typ,_active(work.volatile,work,side))
+        # Gen 3 batch W05: the base power before the BasePower chain, which each later hit of a multi-hit move re-enters
+        # (multihit.hit_power, then combat.base_power with the user's HP at that hit).
+        _w05_power0=power
         if table.combat is not None:
             # Fidelity tier D: the attacker's pinch ability joins Thick Fat's BasePower chain (combat.base_power).
             power = traits.base_power(table.combat,_active(work.ability,work,foe),typ,power,
@@ -1795,6 +1825,12 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             _public_trace=execution_accounting.capture_direct_hit_write(_public_trace,_direct_ticket,
                 side,work.active[rows,side],work.active[rows,foe],move,_direct_write,
                 requested=_direct_requested & (_direct_write.new_hp!=0) & ~no_damage_callbacks.scheduled(_no_damage_pending,_direct_write),data=_direct_hit_context.data)
+        # Gen 3 batch W05 (WIRE-RULINGS M01.R2): the lanes whose move runs the W05 hit loop below: a multihit member
+        # (multihit.hits != 0) or a per-hit contact row (Double Kick, multihit.PER_HIT_CONTACT_ROWS). Every other move,
+        # Bonemerang included, keeps the single-hit / second-hit path unchanged. The hit loop needs damage_moves.hits.
+        _w05_move=jnp.zeros_like(acts)
+        if table.multihit is not None and table.damage_moves is not None:
+            _w05_move=(table.multihit.hits[move]!=0) | table.multihit.contact_per_hit[move]
         if table.damage_moves is not None:
             # Bonemerang (data/moves.ts multihit:2; design R.2). Gen 3's tryMoveHit (data/mods/gen3/scripts.ts)
             # rolls accuracy once, then hits while `i < hits && target.hp && pokemon.hp`: a first-hit KO ends the
@@ -1806,7 +1842,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # hit and a -hitcount (no tracker reads it). Downstream (Focus Punch, the end-of-move Color Change for a
             # hit 2 that is the first to reach the Pokemon, the faint cancellation) reads the final hit, which reaches
             # the Pokemon exactly when either hit did.
-            _second=(acts & hit & ~immune & (table.damage_moves.hits[move]>1)
+            # Gen 3 batch W05: the multi-hit members and Double Kick run the W05 hit loop below; this keeps Bonemerang.
+            _second=(acts & hit & ~immune & (table.damage_moves.hits[move]>1) & ~_w05_move
                 & (_active(work.hp,work,foe)>0) & (_active(work.hp,work,side)>0))
             # DamagingHit runs after each hit (sim/battle-actions.ts spreadMoveHit): Color Change retypes a target
             # that hit 1 damaged and left standing, before hit 2's getDamage reads the type (Kecleon after Rock Slide:
@@ -1835,6 +1872,141 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             dealt=jnp.where(_second,_dealt2,dealt)
             hits_sub=jnp.where(_second,_sub2,hits_sub)
             foe_hp=jnp.where(_second,_foe_hp2,foe_hp)
+        # Gen 3 batch W05: the step-local secondary table with Twineedle's row (multihit.SECONDARY_ROWS: 20% psn,
+        # data/moves.ts:20153-20156); identical to table.secondary on every other row. Its only reader is the per-hit
+        # Twineedle secondary below; the post-move secondaries.apply excludes W05 lanes.
+        _w05_sec=table.secondary
+        if table.secondary is not None and table.multihit is not None:
+            _w05_sec=table.secondary._replace(
+                chance=jnp.where(table.multihit.per_hit_secondary,multihit_rules.TWINEEDLE_CHANCE,table.secondary.chance),
+                status=jnp.where(table.multihit.per_hit_secondary,m.PSN,table.secondary.status))
+        _w05_total_damage=jnp.zeros_like(dealt)
+        _w05_hit_count=jnp.zeros_like(dealt)
+        if table.multihit is not None and table.damage_moves is not None:
+            # Gen 3 batch W05 (WIRE-RULINGS M01.R2-R4, X7.10, X22; the multihit module's per-hit loop contract): Gen 3's
+            # tryMoveHit loop (data/mods/gen3/scripts.ts:412-476). Accuracy, Protect, TryHit and the immunity ran once
+            # above; hit 1's crit/damage (draws[s][4], draws[s][5]), Substitute / Endure capacity, Counter record and
+            # damage reveal ran above as for any move. Per hit, in order: [hits 2+] the loop guard (target HP, user HP,
+            # user sleep unless the source is sleep-usable, the previous hit ran; scripts.ts:431-432) BEFORE Triple Kick's
+            # re-rolled accuracy (:436-462, multihit cols 9/10); crit and damage (hit 2 effect[s][0/1], hit h>=3 multihit
+            # cols 2h-5/2h-4) with this hit's BasePower chain, modifiers, statuses and types; Substitute / Endure capacity
+            # (Focus Band is refused, ported/m01.json); then for every hit: Twineedle's secondary after ModifySecondaries
+            # (sim/battle-actions.ts:1396-1411; hit 1 secondary[s], hit 2 multihit col 11), DamagingHit (contact
+            # abilities: hit 1 phazing[s] / effect[s][2], hit h multihit cols 10+h / 14+h; Color Change), and the Update
+            # (scripts.ts:472; the existing Update handlers only, _w05_update). A Substitute hit does not stop the loop
+            # (moveHit returns undefined, sim/battle-actions.ts:1430-1436). Counter / Mirror Coat keep the LAST hit that
+            # reached the Pokemon (:470, :486); `_w05_total_damage` sums the real damage (totalDamage, :471; Shell Bell is
+            # W21's and refused here); dealt / hits_sub / foe_hp end as the last hit's, as Bonemerang's do. Recoil, the
+            # post-move Update and the rest of the move run once after the loop. Every W05 lane is UNKNOWN on the
+            # lifecycle tape (no per-hit owner; fail closed).
+            if table.held_extra is None:
+                raise ValueError('W05: MoveTable.multihit requires MoveTable.held_extra (Triple Kick later accuracy)')
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & _w05_move)
+            _w05_rows=multihit_draws[rows,side]
+            _w05_effect=effect_draws[rows,side]
+            _w05_ran=acts & hit & ~immune & _w05_move
+            _w05_count=multihit_rules.hit_count(table.multihit,move,_w05_rows[:,multihit_rules.COUNT_COLUMN],
+                default=table.damage_moves.hits[move])
+            _w05_total_damage=jnp.where(_w05_ran & ~hits_sub,dealt,0)
+            _w05_hit_count=_w05_ran.astype(dealt.dtype)
+
+            def _w05_after_hit(work,h,ran,dealt_h,sub_h):
+                """Steps 5-8 of hit `h` (1-based, static): secondary, DamagingHit (contact, Color Change), Update."""
+                if table.secondary is not None:
+                    if h<=2:
+                        _ev=multihit_rules.secondary_event(table.multihit,move,h,ran,sub_h,secondary_draws[rows,side],
+                            _w05_rows,shield_dust=table.secondary.dust[_active(work.ability,work,foe)])
+                        work=secondaries.apply(work,side,move,_ev.roll,_w05_sec,eligible=_ev.drawn,
+                            effective_weather=effective_weather,substitute_hit=sub_h,item_table=table.items,
+                            _device_public=_device_public)
+                    _ce=multihit_rules.contact_event(table.multihit,move,h,ran,dealt_h,sub_h,phazing_draws[rows,side],
+                        _w05_effect,_w05_rows)
+                    work=secondaries.apply_contact(work,side,move,_ce.roll,table.secondary,eligible=_ce.eligible,
+                        item_table=table.items,_device_public=_device_public,sleep_roll=_ce.sleep_roll,
+                        infatuation_table=table.infatuation)
+                    work=secondaries.apply_color_change(work,side,typ,table.secondary,
+                        eligible=ran & ~sub_h & (dealt_h>0),_device_public=_device_public)
+                return _w05_update(work,table,ran,_device_public=_device_public)
+
+            work=_w05_after_hit(work,1,_w05_ran,dealt,hits_sub)
+            _w05_running=_w05_ran
+            for _w05_h in range(2,multihit_rules.MAX_HITS+1):
+                _w05_run=multihit_rules.next_hit(_w05_h,_w05_count,_w05_running,target_hp=_active(work.hp,work,foe),
+                    user_hp=_active(work.hp,work,side),user_asleep=_active(work.status,work,side)==m.SLP,
+                    sleep_usable=sleep_usable)
+                if _w05_h<=3:
+                    # Lock-On / Mind Reader's sure hit (markers.sure_hit_pair) needs a lock_on_target leaf this base does
+                    # not carry, and no admitted move sets lockon: False here (W11 binds it). Foresight is read from the
+                    # target's volatile bit (no admitted move sets it at this base either).
+                    _w05_run&=multihit_rules.later_hit_accuracy(table.multihit,move,_w05_h,accuracy,
+                        _active(work.boosts,work,side)[:,5],_active(work.boosts,work,foe)[:,6],_w05_rows,
+                        held_table=table.held_extra,target_item=_active(work.item,work,foe),
+                        foresight=(_active(work.volatile,work,foe) & jnp.uint32(_W05_FORESIGHT))!=0,
+                        sure_hit=jnp.zeros_like(acts),hustle=hustle_accuracy,compound_eyes=compound_eyes,sand_veil=sand_veil)
+                _w05_as=_active(work.stats,work,side);_w05_ds=_active(work.stats,work,foe)
+                _w05_ab=_active(work.boosts,work,side);_w05_db=_active(work.boosts,work,foe)
+                _w05_power=multihit_rules.hit_power(table.multihit,move,_w05_h,_w05_power0)
+                _w05_an,_w05_ad=(1,1);_w05_dn,_w05_dd=(1,1)
+                if table.items is not None:
+                    _w05_an,_w05_ad=held.attack_modifier(table.items,_active(work.item,work,side),
+                        _active(work.species,work,side),physical,move_type=typ)
+                    _w05_dn,_w05_dd=held.defense_modifier(table.items,_active(work.item,work,foe),
+                        _active(work.species,work,foe),physical)
+                if table.combat is not None:
+                    _w05_power=traits.base_power(table.combat,_active(work.ability,work,foe),typ,_w05_power,
+                        attacker_ability=_active(work.ability,work,side),hp=_active(work.hp,work,side),
+                        max_hp=_active(work.max_hp,work,side))
+                    _w05_an,_w05_ad=traits.attack_modifier(table.combat,_active(work.ability,work,side),
+                        _active(work.status,work,side),physical,item_num=_w05_an,item_den=_w05_ad,
+                        foe_ability=_active(work.ability,work,foe),foe_hp=_active(work.hp,work,foe))
+                    _w05_dn,_w05_dd=traits.defense_modifier(table.combat,_active(work.ability,work,foe),
+                        _active(work.status,work,foe),physical,item_num=_w05_dn,item_den=_w05_dd)
+                # getDamage reads the target's CURRENT types (a Color Change on an earlier hit; sim/battle-actions.ts).
+                _w05_types=_active(work.types,work,foe)
+                _w05_num=table.type_num[typ,_w05_types[:,0]]*table.type_num[typ,_w05_types[:,1]]
+                _w05_den=table.type_den[typ,_w05_types[:,0]]*table.type_den[typ,_w05_types[:,1]]
+                _w05_crit_roll,_w05_damage_roll=multihit_rules.hit_rolls(_w05_h,chance,_w05_effect,_w05_rows)
+                _w05_crit=_w05_crit_roll==0
+                if table.critical is not None:
+                    _w05_crit=crits.is_critical(table.critical,move,_active(work.ability,work,foe),_w05_crit_roll,
+                        item=_active(work.item,work,side),species=_active(work.species,work,side))
+                _w05_damage=m.gen3_damage(level=_active(work.level,work,side),power=_w05_power,
+                    attack=jnp.where(physical,_w05_as[:,1],_w05_as[:,3]),
+                    defense=jnp.where(physical,_w05_ds[:,2],_w05_ds[:,4]),
+                    attack_stage=jnp.where(physical,_w05_ab[:,0],_w05_ab[:,2]),
+                    defense_stage=jnp.where(physical,_w05_db[:,1],_w05_db[:,3]),
+                    physical=physical,critical=_w05_crit,halve_defense=explodes & physical,hustle=hustle,
+                    attack_num=_w05_an,attack_den=_w05_ad,defense_num=_w05_dn,defense_den=_w05_dd,
+                    weather_num=weather_num,weather_den=weather_den,phase1_num=phase1_num,phase1_den=phase1_den,
+                    stab=jnp.any(own_types==typ[:,None],axis=1) & (typ!=0),typeless=typ==0,
+                    burned=_active(work.status,work,side)==m.BRN,guts=guts,
+                    effectiveness_num=_w05_num,effectiveness_den=_w05_den,immune=_w05_num==0,
+                    roll=85+_w05_damage_roll,screen=_w04_screen)
+                _w05_hp=_active(work.hp,work,foe);_w05_sub=_active(work.substitute_hp,work,foe)
+                _w05_hits_sub=(_w05_sub>0) & ~bypass_sub
+                _w05_capacity=jnp.where(_w05_hits_sub,_w05_sub,
+                    jnp.where(enduring[rows,foe],jnp.maximum(0,_w05_hp-1),_w05_hp))
+                _w05_dealt=jnp.where(_w05_run,jnp.minimum(_w05_capacity,_w05_damage),0)
+                _w05_foe_hp=_w05_hp-jnp.where(_w05_hits_sub,0,_w05_dealt)
+                work=work._replace(hp=_set_active(work.hp,work,foe,_w05_foe_hp),
+                    substitute_hp=_set_active(work.substitute_hp,work,foe,_w05_sub-jnp.where(_w05_hits_sub,_w05_dealt,0)))
+                if _device_public is not None:
+                    device_public.damage(_device_public,work,side,jnp.where(_w05_hits_sub,0,_w05_dealt),
+                        jnp.where(_w05_hits_sub,0,_w05_dealt),_w05_run)
+                    device_public.negative_hp_line(_device_public,work,foe,_w05_run & ~_w05_hits_sub & (_w05_dealt>0),
+                        source_class=device_public.negative_items.HP_ACTION)
+                    device_public.observe(_device_public,work,_w05_run)
+                _w05_taken=_w05_run & ~_w05_hits_sub & (_w05_dealt>0)
+                _taken_amount=_taken_amount.at[rows,foe].set(jnp.where(_w05_taken,_w05_dealt,_taken_amount[rows,foe]))
+                _taken_kind=_taken_kind.at[rows,foe].set(jnp.where(_w05_taken,
+                    jnp.where(physical | table.damage_moves.hidden_power[move],1,2),_taken_kind[rows,foe]))
+                dealt=jnp.where(_w05_run,_w05_dealt,dealt)
+                hits_sub=jnp.where(_w05_run,_w05_hits_sub,hits_sub)
+                foe_hp=jnp.where(_w05_run,_w05_foe_hp,foe_hp)
+                _w05_total_damage=_w05_total_damage+jnp.where(_w05_run & ~_w05_hits_sub,_w05_dealt,0)
+                _w05_hit_count=_w05_hit_count+_w05_run.astype(dealt.dtype)
+                work=_w05_after_hit(work,_w05_h,_w05_run,_w05_dealt,_w05_hits_sub)
+                _w05_running=_w05_run
         if table.focus_punch is not None:
             work=focusing.hit(work,side,move,table.focus_punch,eligible=acts & hit & ~immune & ~hits_sub)
         # Gen 3 floors recoil from actual damage, including capped sub damage.
@@ -2544,14 +2716,17 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             if table.weather is not None:
                 effective_weather=climate.effective(table.weather,work.weather,
                     work.ability[rows[:,None],sides,work.active],work.hp[rows[:,None],sides,work.active])
+            # Gen 3 batch W05: a W05 lane ran its secondaries per hit (the hit loop above); it is excluded here, and the
+            # non-lifecycle call reads _w05_sec (equal to table.secondary on every non-Twineedle row) so that removing the
+            # exclusion would visibly re-run Twineedle's row.
             if _lifecycle_trace:
                 work,_public_trace=secondaries.apply(work,side,move,secondary_draws[rows,side],table.secondary,
-                    eligible=acts & hit & ~immune,effective_weather=effective_weather,
+                    eligible=acts & hit & ~immune & ~_w05_move,effective_weather=effective_weather,
                     substitute_hit=hits_sub,item_table=table.items,_status_trace=_public_trace,
                     _secondary_status_context=_direct_hit_context if _direct_hit_context is not None and _direct_hit_registered else None,_device_public=_device_public)
             else:
-                work=secondaries.apply(work,side,move,secondary_draws[rows,side],table.secondary,
-                    eligible=acts & hit & ~immune,effective_weather=effective_weather,
+                work=secondaries.apply(work,side,move,secondary_draws[rows,side],_w05_sec,
+                    eligible=acts & hit & ~immune & ~_w05_move,effective_weather=effective_weather,
                     substitute_hit=hits_sub,item_table=table.items,_device_public=_device_public)
         if table.secondary is not None:
             # Fidelity patch B: Iron Tail's Def drop, Steel Wing's and Meteor Mash's self boost and Signal Beam's
@@ -2589,8 +2764,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                     jnp.where(thawed,0,_active(work.status_counter,work,foe))))
         if table.secondary is not None:
             if _lifecycle_trace:
+                # Gen 3 batch W05: a W05 lane ran its contact event per hit (the hit loop above): excluded here.
                 work,_public_trace = secondaries.apply_contact(work,side,move,phazing_draws[rows,side],table.secondary,
-                    eligible=acts & hit & (dealt>0) & ~hits_sub,item_table=table.items,_status_trace=_public_trace,
+                    eligible=acts & hit & (dealt>0) & ~hits_sub & ~_w05_move,item_table=table.items,_status_trace=_public_trace,
                     _rough_skin_context=_direct_hit_context if _direct_hit_context is not None and _direct_hit_registered else None,
                     _rough_skin_capture=(kernel_risks.CapturedDirectHit(_direct_hit_context,_direct_ticket,side,
                         work.active[rows,side],work.active[rows,foe],move,_direct_write)
@@ -2599,16 +2775,17 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             else:
                 # Fidelity tier D: an Effect Spore sleep lasts 2+effect[s][2], the attacker's column (secondary.apply_contact).
                 work = secondaries.apply_contact(work,side,move,phazing_draws[rows,side],table.secondary,
-                    eligible=acts & hit & (dealt>0) & ~hits_sub,item_table=table.items,_device_public=_device_public,
+                    eligible=acts & hit & (dealt>0) & ~hits_sub & ~_w05_move,item_table=table.items,_device_public=_device_public,
                     sleep_roll=effect_draws[rows,side,2],infatuation_table=table.infatuation)
         if table.secondary is not None:
             if _lifecycle_trace:
+                # Gen 3 batch W05: a W05 lane ran Color Change per hit (the hit loop above): excluded here.
                 work,_public_trace=secondaries.apply_color_change(work,side,typ,table.secondary,
-                    eligible=acts & hit & (dealt>0) & ~hits_sub,_status_trace=_public_trace,
+                    eligible=acts & hit & (dealt>0) & ~hits_sub & ~_w05_move,_status_trace=_public_trace,
                     _direct_hit_context=_direct_hit_context if _direct_hit_context is not None and _direct_hit_registered else None,move=move,_device_public=_device_public)
             else:
                 work=secondaries.apply_color_change(work,side,typ,table.secondary,
-                    eligible=acts & hit & (dealt>0) & ~hits_sub,_device_public=_device_public)
+                    eligible=acts & hit & (dealt>0) & ~hits_sub & ~_w05_move,_device_public=_device_public)
         if _lifecycle_trace:work,_public_trace=_lum_update(work,table,live & move_context,_public_trace,_device_public=_device_public,_infatuation_update=False)
         else:work = _lum_update(work,table,live & move_context,_device_public=_device_public,_infatuation_update=False)
         # Gen3 applies contact DamagingHit (and immediate Lum cure) before
@@ -3366,6 +3543,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         shed_skin_draws=jnp.where(defer_residual[:,None],shed_skin_draws,0))
     # Gen 3 batch W03b (X10, W03b condition 2): the one saved suspended-turn copy of the random_power stream, zero otherwise.
     work = work._replace(random_power_draws=jnp.where(defer_residual[:,None],random_power_draws,0))
+    # Gen 3 batch W05 (M01.R5): the saved suspended-turn copy of the multihit stream, zero otherwise (as random_power_draws).
+    work = work._replace(multihit_draws=jnp.where(defer_residual[:,None,None],multihit_draws,0))
     if _lifecycle_trace:
         from . import engine_baton_pass_callbacks as baton_callbacks
         _public_trace=baton_callbacks.finalize_request(_public_trace,work)

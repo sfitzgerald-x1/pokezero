@@ -223,6 +223,37 @@ def _queued_psywave_reachable(table, data):
     return any(0 <= move < len(flags) and flags[move] for move in data["moves"][actor][active])
 
 
+def _multihit_flags(table):
+    """Gen 3 batch W05: per move, whether the step's W05 hit loop runs it (transition.py `_w05_move`: multihit.hits != 0,
+    or multihit.contact_per_hit, i.e. the members and Double Kick), as a host tuple of bools; () for a table (or host
+    dictionary) without the multihit group."""
+    group = table.get("multihit") if isinstance(table, dict) else getattr(table, "multihit", None)
+    if group is None:
+        return ()
+    get = (lambda name: group.get(name)) if isinstance(group, dict) else (lambda name: getattr(group, name, None))
+    hits, contact = get("hits"), get("contact_per_hit")
+    if hits is None:
+        return ()
+    hits = hits.tolist() if hasattr(hits, "tolist") else list(hits)
+    contact = [False] * len(hits) if contact is None else (contact.tolist() if hasattr(contact, "tolist") else list(contact))
+    return tuple(bool(h != 0 or c) for h, c in zip(hits, contact))
+
+
+def _queued_multihit_reachable(table, data):
+    """Gen 3 batch W05 (condition 7): whether the resumed step can EXECUTE a W05 hit-loop move, the only reader of the
+    saved multihit_draws copy (transition.py: multihit_draws = where(resuming, state.multihit_draws, fresh)). Same
+    conservative predicate as _queued_psywave_reachable: a live queued actor (0/1) whose ACTIVE knows such a move (its
+    charge move, queued slot, Encore lock and Sleep Talk callables are all moves of that active). conditioned_future's
+    capsule (CAPSULE_FIELDS, its key) does not carry multihit_draws and is not this batch's file, so such a root cannot be
+    conditioned on the replayed draws: refused by name, never planned on a fresh draw."""
+    actor = data["queued_actor"]
+    if actor not in (0, 1):
+        return False
+    flags = _multihit_flags(table)
+    active = data["active"][actor]
+    return any(0 <= move < len(flags) and flags[move] for move in data["moves"][actor][active])
+
+
 def plan_for_suspension(state, index, actions, table, metadata, *, certificate,
                         cap, native_module=None, search_module=None):
     """Bind legality and all four fresh entry-tie cases before JAX executes.
@@ -262,6 +293,12 @@ def plan_for_suspension(state, index, actions, table, metadata, *, certificate,
             return refuse("SAVED_RANDOM_POWER_QUEUED_PSYWAVE", "The queued actor's active knows Psywave (W03b): the resumed "
                 "step replays the saved random_power_draws copy (X10), which the native resume wire (CAPSULE_FIELDS) cannot "
                 "carry, so the native successor cannot be conditioned on the same roll")
+        # Gen 3 batch W05 (condition 7): the saved multihit_draws copy is replayed by a resumed W05 hit loop; neither the
+        # capsule key nor the native resume wire binds it, so a queued actor that can execute a W05 row is refused.
+        if _queued_multihit_reachable(table, data):
+            return refuse("SAVED_MULTIHIT_QUEUED_MEMBER", "The queued actor's active knows a multi-hit move or Double Kick "
+                "(W05): the resumed step replays the saved multihit_draws copy (M01.R5), which neither the conditioned "
+                "capsule key nor the native resume wire (CAPSULE_FIELDS) carries")
         from .transition import action_mask
         # The actual supplied table participates in legality. No native-value
         # equality test is used to hide deterministic table divergences.

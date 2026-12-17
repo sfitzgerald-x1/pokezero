@@ -155,6 +155,22 @@ def _random_power_reachable(table, selected):
     return any(_random_power_seats(table, selected))
 
 
+def _multihit_count(table, move):
+    """Gen 3 batch W05: whether DamageMoveTable.hits gives `move` more than one hit (a fixed count > 1, or
+    multihit.RANGE_2_5 = -1 for the [2,5] sample). A host table without the field has none."""
+    count = _opt(table, "damage_moves", "hits", move, 1)
+    return count > 1 or count < 0
+
+
+def _multihit_seats(table, selected):
+    """Gen 3 batch W05: per seat, the sorted moves of its closed selected set that run the W05 hit loop (transition.py,
+    `_w05_move`): a multihit member (multihit.hits != 0) or a per-hit contact row (multihit.contact_per_hit, Double Kick).
+    Bonemerang is neither and keeps its effect.{s}.0/1 declaration. A host table without `multihit` has none."""
+    return tuple(tuple(sorted(move for move in selected[s] if _opt(table, "multihit", "hits", move, 0) != 0
+                              or _opt(table, "multihit", "contact_per_hit", move, False)))
+                 for s in range(2))
+
+
 def _formula_random_damage(table, move):
     """Gen 3 batch W03: whether a move reads the crit and damage-roll draws through the ordinary damage path.
     Eruption / Water Spout (formula_moves.hp_scaled) do at every HP: the scaled base power is at least 1
@@ -251,7 +267,13 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
             return refuse('CONTACT_PHAZING_OVERLAP',
                 'The shared auxiliary stream requires mutually exclusive dispatched moves')
         # Fidelity tier D: the contact abilities read one roll per action; a multi-hit contact move would need one per hit.
-        if any(_at(t, 'secondary', 'contact', move) and _opt(t, 'damage_moves', 'hits', move, 1) > 1
+        # Gen 3 batch W05 amendment (M01.R2/R4): a multi-hit contact row the W05 hit loop runs per hit (multihit
+        # contact_per_hit: the contact members and Double Kick) reads one contact roll per hit (hit 1 phazing[s], hits 2-5
+        # multihit cols 12-15); only a contact row with a multi-hit count (a fixed count > 1, or -1 = [2,5]) OUTSIDE that
+        # route still makes the table inconsistent. A state that can execute a W05 row is refused below
+        # (MULTIHIT_COORDINATE_UNDECLARED).
+        if any(_at(t, 'secondary', 'contact', move) and _multihit_count(t, move)
+               and not _opt(t, 'multihit', 'contact_per_hit', move, False)
                for move in range(moves_count)):
             return refuse('CONTACT_MULTIHIT',
                 'One contact-ability roll per action cannot serve a DamagingHit per hit')
@@ -296,6 +318,13 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
             changed = before != tuple(tuple(sorted(x)) for x in selected)
         # Gen 3 batch W03b amendment: computed on the CLOSED set (Sleep Talk callables and Encore included), declared below.
         random_power_seats = _random_power_seats(t, selected)
+        # Gen 3 batch W05 (M01.R2, X22, condition 7): a seat whose CLOSED selected set holds a W05 hit-loop row reads the
+        # multihit stream (count col 0, crit/damage cols 1-6, Triple Kick accuracy 9/10, Twineedle 11, contact 12-15,
+        # sleep 16-19), which has no finite_law coordinate here (finite_law.COORDINATES is not this batch's file), and the
+        # step's hit 2+ contact / Effect Spore reads move off phazing / effect.{s}.2. Refused whole, never declared in part.
+        multihit_seats = _multihit_seats(t, selected)
+        if any(multihit_seats):
+            return refuse("MULTIHIT_COORDINATE_UNDECLARED", repr(multihit_seats))
 
         # A reachable Trace entrant may gain the opposing current ability.
         # Close both seats together before declaring an existing chance axis
