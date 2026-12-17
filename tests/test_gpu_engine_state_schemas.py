@@ -91,6 +91,10 @@ class StateSchemaTests(unittest.TestCase):
             g.decode_state(wrong, lay)
         bad_layout = copy.deepcopy(layout(g.PRE_SUSPENSION_FIELDS))
         bad_layout.update(layout(g.SUSPENSION_QUEUE_FIELDS)); bad_layout.update(layout(g.ATTRACT_SOURCE_FIELDS))
+        # Gen 3 batch W04: a layout must be the packet's own field set or the complete current one (STATE_FIELDS, with
+        # the four side-condition counters), else the earlier 'literal complete ...' refusal fires first.
+        bad_layout.update(layout(g.SIDE_CONDITION_FIELDS))
+        self.assertEqual(set(bad_layout), g.STATE_FIELDS)
         bad_layout['attract_source']['shape'] = [2]
         with self.assertRaisesRegex(ValueError, 'attract_source'):
             g.decode_state(packet(g.PRE_SUSPENSION_FIELDS), bad_layout)
@@ -137,9 +141,34 @@ class StateSchemaTests(unittest.TestCase):
             g.decode_state(bad_shape, lay)
         bad_layout = copy.deepcopy(layout(g.PRE_SUSPENSION_FIELDS))
         bad_layout.update(layout(g.SUSPENSION_QUEUE_FIELDS)); bad_layout.update(layout(g.ATTRACT_SOURCE_FIELDS))
+        bad_layout.update(layout(g.SIDE_CONDITION_FIELDS))   # W04: the complete current layout (see above)
+        self.assertEqual(set(bad_layout), g.STATE_FIELDS)
         bad_layout['queued_run_switch']['dtype'] = 'int32'
         with self.assertRaisesRegex(ValueError, 'queued_run_switch'):
             g.decode_state(packet(g.PRE_SUSPENSION_FIELDS), bad_layout)
+
+    def test_a_packet_or_layout_lacking_a_side_condition_leaf_refuses(self):
+        # finite_gameplay_comparison._state_values (:140-141): a field set outside STATE_SCHEMAS, or a layout that is
+        # neither the packet's fields nor STATE_FIELDS, refuses with 'literal complete actual state packet required'.
+        lay = dict(r._state_layout())
+        self.assertEqual(set(lay), g.STATE_FIELDS)
+        # Positive controls: the complete current packet decodes, and a historical packet under the complete current
+        # layout decodes with the four counters zero (restore_state).
+        current = g.decode_state(packet(g.STATE_FIELDS), lay)
+        historical = g.decode_state(packet(g.PRE_SUSPENSION_FIELDS), layout(g.STATE_FIELDS))
+        for name in g.SIDE_CONDITION_FIELDS:
+            self.assertEqual(np.asarray(getattr(current, name)).tolist(), [[0, 0]], name)
+            self.assertEqual(np.asarray(getattr(historical, name)).dtype, np.dtype('int32'), name)
+            self.assertEqual(np.asarray(getattr(historical, name)).tolist(), [[0, 0]], name)
+        for name in g.SIDE_CONDITION_FIELDS:
+            with self.subTest(missing=name):
+                short = packet(g.STATE_FIELDS); del short[name]
+                with self.assertRaisesRegex(ValueError, 'literal complete actual state packet required'):
+                    g.decode_state(short, lay)
+                # A complete current packet under a layout lacking the leaf refuses the same way.
+                short_layout = layout(g.STATE_FIELDS); del short_layout[name]
+                with self.assertRaisesRegex(ValueError, 'literal complete actual state packet required'):
+                    g.decode_state(packet(g.STATE_FIELDS), short_layout)
 
 
 class OrdinaryPanelRootTests(unittest.TestCase):

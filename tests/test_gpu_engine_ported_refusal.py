@@ -836,7 +836,11 @@ class W03FragmentTests(unittest.TestCase):
 # Gen 3 batch W04 (M05): the four admitted setters, the retired B00 rule, and every pool-level refusal, literal.
 W04_MOVES = ('reflect', 'lightscreen', 'mist', 'safeguard')
 W04_CALLERS = ('magiccoat', 'metronome', 'sleeptalk', 'snatch')
-W04_REFUSALS = {
+# The refusals gpu_engine/ported/m05.json carries now (m05.json:19, :22, :25, :28): after W04b each setter keeps only the
+# caller / stealer restriction (W25 retires the callers, W27 Snatch and Magic Coat).
+W04_REFUSALS = {move: {'moves': list(W04_CALLERS)} for move in W04_MOVES}
+# The W04 refusals as committed before W04b (the operands W04b's replacement rules dropped, plus the callers).
+W04_HISTORICAL_REFUSALS = {
     'reflect': {'moves': list(W04_CALLERS)},
     'lightscreen': {'moves': ['magiccoat', 'metronome', 'pursuit', 'sleeptalk', 'snatch']},
     'mist': {'moves': ['acid', 'aurorabeam', 'bubble', 'bubblebeam', 'constrict', 'crunch', 'crushclaw', 'icywind', 'irontail',
@@ -850,12 +854,31 @@ W04_REFUSALS = {
                             'spark', 'thunder', 'thunderbolt', 'thunderpunch', 'thundershock', 'waterpulse', 'zapcannon'],
                   'abilities': ['effectspore', 'flamebody', 'poisonpoint', 'static', 'synchronize']},
 }
+# Every operand W04b retired, by literal name (W04_HISTORICAL_REFUSALS minus the committed rule; the W04b report's
+# "Dropped operands": Light Screen pursuit; Mist the secondary-drop moves and Intimidate; Safeguard the secondary
+# status / confusion moves and the five contact / Synchronize abilities). Reflect retired nothing.
+W04_RETIRED = {
+    'reflect': {},
+    'lightscreen': {'moves': ['pursuit']},
+    'mist': {'moves': ['acid', 'aurorabeam', 'bubble', 'bubblebeam', 'constrict', 'crunch', 'crushclaw', 'icywind', 'irontail',
+                       'lusterpurge', 'mistball', 'mudshot', 'mudslap', 'muddywater', 'octazooka', 'psychic', 'rocksmash',
+                       'rocktomb', 'shadowball'],
+             'abilities': ['intimidate']},
+    'safeguard': {'moves': ['blazekick', 'blizzard', 'bodyslam', 'confusion', 'dizzypunch', 'dragonbreath', 'dynamicpunch',
+                            'ember', 'fireblast', 'firepunch', 'flamethrower', 'flamewheel', 'heatwave', 'icebeam', 'icepunch',
+                            'lick', 'poisonfang', 'poisonsting', 'poisontail', 'powdersnow', 'psybeam', 'sacredfire',
+                            'secretpower', 'signalbeam', 'sludge', 'sludgebomb', 'smog', 'spark', 'thunder', 'thunderbolt',
+                            'thunderpunch', 'thundershock', 'waterpulse', 'zapcannon'],
+                  'abilities': ['effectspore', 'flamebody', 'poisonpoint', 'static', 'synchronize']},
+}
 
 
 class W04FragmentTests(unittest.TestCase):
     """gpu_engine/ported/m05.json: Reflect, Light Screen, Mist and Safeguard are admitted; B00's Brick Break conditional
     is retired (Brick Break next to a screen is admitted, and still refused under the list without m05.json); each
-    pool-level refusal names its subject and operand; an unrelated existing pool is unaffected."""
+    pool-level refusal m05.json still carries (the caller / stealer restrictions W25 / W27 retire) names its subject and
+    operand; each operand W04b retired is admitted next to its setter now and refused under the pre-W04b rules; an
+    unrelated existing pool is unaffected."""
 
     @classmethod
     def setUpClass(cls):
@@ -864,7 +887,18 @@ class W04FragmentTests(unittest.TestCase):
         cls.plist = ported.load()
         cls.without = ported.build([(p.name, ported.loads_fragment(p.read_text(encoding='utf-8')))
                                     for p in sorted(folder.glob('*.json')) if p.name != 'm05.json'])
-        cls.vocabulary = vocabulary_for(cls.plist, *EXTRA)
+        # The same fragments with m05.json's conditionals restored to their pre-W04b operands (the refused-before control).
+        historical = []
+        for p in sorted(folder.glob('*.json')):
+            doc = ported.loads_fragment(p.read_text(encoding='utf-8'))
+            if p.name == 'm05.json':
+                for rule in doc['conditional']:
+                    rule['invalid_with'] = json.loads(json.dumps(W04_HISTORICAL_REFUSALS[rule['id']]))
+            historical.append((p.name, doc))
+        cls.historical = ported.build(historical)
+        # The retired operands are no longer referenced by the list, so they are added to the vocabulary explicitly.
+        retired = [(key, name) for operands in W04_RETIRED.values() for key, names in operands.items() for name in names]
+        cls.vocabulary = vocabulary_for(cls.plist, *EXTRA, *retired)
         cls.pool = Pool(cls.plist)
         cls.pool.vocabulary = cls.vocabulary
 
@@ -883,6 +917,29 @@ class W04FragmentTests(unittest.TestCase):
         self.assertLessEqual(set(W04_MOVES), self.plist.moves)
         self.assertIn(('B00', 'brickbreak'), self.plist.retired)
         self.assertIn('brickbreak', self.plist.moves)
+        # W04b replaced the conditionals in place (ported.py retires whole conditionals only): each W04 rule is active,
+        # none is retired, and the three replaced rules say so (m05.json:23, :26, :29); Reflect's is unchanged (:20).
+        active = {(r.batch, r.id): r for r in self.plist.rules}
+        for move in W04_MOVES:
+            self.assertEqual(active[('W04', move)].invalid_with, (('move', frozenset(W04_CALLERS)),))
+            self.assertNotIn(('W04', move), self.plist.retired)
+        reasons = {r['id']: r['reason'] for r in self.doc['conditional']}
+        self.assertEqual({m for m in W04_MOVES if reasons[m].startswith('W04b REPLACEMENT RULE')},
+                         {'lightscreen', 'mist', 'safeguard'})
+        # The retirements, as an exact literal list per setter and operand kind: the pre-W04b operands minus the
+        # committed rule is exactly W04_RETIRED (no more, no fewer), and no caller was retired.
+        for move in W04_MOVES:
+            with self.subTest(move=move):
+                kinds = set(W04_HISTORICAL_REFUSALS[move]) | set(W04_REFUSALS[move])
+                dropped = {k: sorted(set(W04_HISTORICAL_REFUSALS[move].get(k, ())) - set(W04_REFUSALS[move].get(k, ())))
+                           for k in kinds}
+                self.assertEqual({k: v for k, v in dropped.items() if v}, W04_RETIRED[move])
+                for k in kinds:
+                    self.assertLessEqual(set(W04_REFUSALS[move].get(k, ())), set(W04_HISTORICAL_REFUSALS[move].get(k, ())))
+                self.assertFalse(set(W04_CALLERS) & set(W04_RETIRED[move].get('moves', ())))
+        # Nothing but the conditional operands differs between the committed list and the pre-W04b control.
+        self.assertEqual((self.plist.moves, self.plist.abilities, self.plist.items, self.plist.retired),
+                         (self.historical.moves, self.historical.abilities, self.historical.items, self.historical.retired))
 
     def test_each_setter_is_admitted_alone(self):
         for move in W04_MOVES:
@@ -914,6 +971,24 @@ class W04FragmentTests(unittest.TestCase):
                     pool = (self.m(0, 0, moves=(move,)), self.m(1, 0, moves=('tackle',), ability=ability))
                     self.assertIn(ported.Finding(0, 0, 'move', move, f'W04:{move}:invalid_with:ability:{ability}'),
                                   self.found(*pool))
+        # Every operand W04b retired: refused by name under the pre-W04b rules, and no W04 finding at all now (so an
+        # operand still refused, or any other W04 refusal of the pool, fails).
+        def w04(found):
+            return [f for f in found if f.rule.startswith('W04:')]
+        for move, operands in W04_RETIRED.items():
+            for other in operands.get('moves', ()):
+                with self.subTest(move=move, retired=other):
+                    for pool in ((self.m(0, 0, moves=(move,)), self.m(1, 0, moves=(other,))),
+                                 (self.m(0, 0, moves=(move, other)),)):
+                        self.assertIn(ported.Finding(0, 0, 'move', move, f'W04:{move}:invalid_with:move:{other}'),
+                                      self.found(*pool, plist=self.historical))
+                        self.assertEqual(w04(self.found(*pool)), [])
+            for ability in operands.get('abilities', ()):
+                with self.subTest(move=move, retired=ability):
+                    pool = (self.m(0, 0, moves=(move,)), self.m(1, 0, moves=('tackle',), ability=ability))
+                    self.assertIn(ported.Finding(0, 0, 'move', move, f'W04:{move}:invalid_with:ability:{ability}'),
+                                  self.found(*pool, plist=self.historical))
+                    self.assertEqual(w04(self.found(*pool)), [])
 
     def test_unported_callers_stay_refused_on_their_own(self):
         for other in ('magiccoat', 'metronome', 'snatch'):
