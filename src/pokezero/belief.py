@@ -545,6 +545,10 @@ class PublicBattleBeliefEngine:
         # belief key -> the ability the mon is currently RUNNING (Trace copies onto the tracer).
         # Distinct from `revealed_ability`, which stays the mon's own set ability.
         self._running_ability: dict[str, str] = {}
+        # belief key -> the normalized types a public ``|-start|X|typechange|T`` gave the active mon (Color Change,
+        # Conversion), until ``-end typechange`` or it leaves the field. Read only by Curse's Pressure target
+        # (``_pressure_targets_foe``): Curse is foe-targeted exactly when its user is Ghost by its CURRENT types.
+        self._type_change: dict[str, frozenset[str]] = {}
         # Reachability instrumentation for the Pressure branch of `_charge_move_use`. A PP
         # differential that reports "0 violations" proves nothing unless the branch it is meant to
         # cover actually ran, and the branch this counts -- a foe-targeted move whose wire target
@@ -716,6 +720,23 @@ class PublicBattleBeliefEngine:
                     ),
                 )
             return
+
+        if (
+            event_type in {"-start", "-end"}
+            and actor_slot
+            and _normalize_identifier(primary or "") == "typechange"
+        ):
+            # ``|-start|p2a: Kecleon|typechange|Ghost|[from] ability: Color Change`` (and Conversion's untagged
+            # form): the holder's CURRENT types, which decide Curse's Pressure target (``_pressure_targets_foe``).
+            # Falls through: nothing else in this method reads a typechange line.
+            holder = self._active_belief(actor_slot)
+            if holder is not None:
+                if event_type == "-start" and secondary:
+                    self._type_change[holder.key] = frozenset(
+                        _normalize_identifier(part) for part in str(secondary).split("/") if part.strip()
+                    )
+                elif event_type == "-end":
+                    self._type_change.pop(holder.key, None)
 
         if (
             event_type == "-singleturn"
@@ -1473,6 +1494,7 @@ class PublicBattleBeliefEngine:
         twin._sleep_clause_holder = dict(self._sleep_clause_holder)
         twin._leftovers_healed_this_turn = set(self._leftovers_healed_this_turn)
         twin._running_ability = dict(self._running_ability)
+        twin._type_change = dict(self._type_change)
         twin._pressure_charge_counts = Counter(self._pressure_charge_counts)
         twin._in_residual_phase = self._in_residual_phase
         twin._hp_after_actions = dict(self._hp_after_actions)
@@ -1679,7 +1701,7 @@ class PublicBattleBeliefEngine:
         # slot for any move whose animation is suppressed, so it is not a usable signal. See
         # _NEVER_PRESSURED_POOL_MOVES.
         normalized_for_target = _normalize_identifier(move_id)
-        foe_targeted = normalized_for_target not in _NEVER_PRESSURED_POOL_MOVES
+        foe_targeted = _pressure_targets_foe(normalized_for_target, user_is_ghost=self._is_ghost(belief))
         opposing = self._active_belief(_other_side(belief.showdown_slot))
         # The ability the opposing mon is currently RUNNING, which is not always the one it was
         # revealed with: Trace copies the target's ability onto the TRACER, and the tracer then
@@ -1709,6 +1731,15 @@ class PublicBattleBeliefEngine:
         uses[normalized] = uses.get(normalized, 0) + charge
         return self._replace_belief(belief, move_uses=tuple(sorted(uses.items())))
 
+    def _is_ghost(self, belief: RevealedPokemonBelief) -> bool:
+        """Whether ``belief``'s active mon is Ghost by its CURRENT public types: a public typechange if one stands,
+        else its species' own types. (A transformed mon charges no PP here at all, so Transform's copied types are not
+        needed.)"""
+        changed = self._type_change.get(belief.key)
+        if changed is not None:
+            return "ghost" in changed
+        return _normalize_species(belief.species) in _GEN3_GHOST_SPECIES
+
     def _charge_called_pressure_pp(
         self,
         belief: RevealedPokemonBelief,
@@ -1725,7 +1756,8 @@ class PublicBattleBeliefEngine:
         (data/mods/gen3/scripts.ts:176) Sleep Talk is excluded and nothing extra is charged. Only
         this case depends on the revision, so only this case needs one.
         """
-        foe_targeted = _normalize_identifier(called_move_id) not in _NEVER_PRESSURED_POOL_MOVES
+        # The called move's target is decided as for a selected one: Curse by the Sleep Talk user's current types.
+        foe_targeted = _pressure_targets_foe(called_move_id, user_is_ghost=self._is_ghost(belief))
         opposing = self._active_belief(_other_side(belief.showdown_slot))
         opposing_ability = ""
         if opposing is not None:
@@ -1793,6 +1825,8 @@ class PublicBattleBeliefEngine:
         self._stay_locked_move.pop(belief.key, None)
         # A traced ability does not survive leaving the field.
         self._running_ability.pop(belief.key, None)
+        # Nor does a type change: switching in restores the species' own types.
+        self._type_change.pop(belief.key, None)
         condition_status = _status_token_from_condition(condition)
         if belief.status_on_exit and condition_status is None:
             # Natural Cure elimination: carried a status out, returned clean, and no public
@@ -2501,7 +2535,8 @@ _TRICK_EFFECT = re.compile(r"move: Trick(?![\w-])")
 # saw. Missing an entry here only costs narrowing (it degrades to "undetermined"), never soundness.
 #
 # Reachability in gen3 randbats, measured against the pool (220 species) rather than assumed --
-# THREE OF THE FIVE ARE DEAD ENTRIES, kept for correctness-by-construction, and a reader has to be
+# TWO OF THE FIVE ARE DEAD ENTRIES (Hail, Rain Dish; Ingrain became reachable in the engine's worlds
+# with wire batch W13), kept for correctness-by-construction, and a reader has to be
 # able to tell which. An earlier revision of this list deleted the reachability notes entirely,
 # which left live and dead entries indistinguishable:
 #   * Wish       -- LIVE. 16 pool species carry it.
@@ -2524,13 +2559,27 @@ _TRICK_EFFECT = re.compile(r"move: Trick(?![\w-])")
 #
 #     Behaviourally inert here (10/3 and 8 are both pre-slot, and the ability is pool-unreachable),
 #     but it was presented as the corrected reading, which is how a wrong engine fact gets inherited.
-#   * Ingrain    -- unreachable. No pool set carries the move.
+#   * Ingrain 10/1 -- REACHABLE in the engine's worlds since wire batch W13 (gpu_engine/ported/m09b.json
+#     admits the move, though no gen3 randbats pool set carries it). Its
+#     residual heal is pre-item, and the device leg classifies it so (HP_PRE_ITEM at the Ingrain residual
+#     in gpu_engine/transition.py). The tag is the BARE name, `[from] Ingrain`, never
+#     `[from] move: Ingrain`: the heal is the volatile's own `this.heal(baseMaxhp / 16)`
+#     (data/moves.ts:9629-9631), the volatile is a Condition built from the move
+#     (sim/dex-conditions.ts:694-699) whose fullname is its bare name (sim/dex-data.ts:125; only a
+#     Move gets the `move: ` prefix, sim/dex-moves.ts:480), and battle.heal prints
+#     `[from] ${effect.fullname}` for a non-Move effect (sim/battle.ts:2323-2331). An earlier revision
+#     spelled it `[from] move: Ingrain`, which no simulator line contains, so every Ingrain heal fell to
+#     the residual-phase discard default while the device updated on it (HP_PRE_ITEM).
+#     (`-start|X|move: Ingrain` at data/moves.ts:9626 does carry the prefix, but it is not an HP line.)
+#   Wish is the exception that keeps its prefix: gen3 inherits gen4's Wish, whose condition prints
+#   its own `-heal|X|hp|[from] move: Wish|[wisher] ...` (data/mods/gen4/moves.ts:1529) after
+#   battle.heal stays silent for `wish` (sim/battle.ts:2318-2319).
 _PRE_ITEM_SLOT_RESIDUAL_HP_TAGS = (
     "[from] move: Wish",
     "[from] Sandstorm",
     "[from] Hail",
     "[from] ability: Rain Dish",
-    "[from] move: Ingrain",
+    "[from] Ingrain",
 )
 
 # Residual sources on the SAME Pokemon whose subOrder puts them at or after the item slot, so the
@@ -2550,14 +2599,28 @@ _PRE_ITEM_SLOT_RESIDUAL_HP_TAGS = (
 #     400 games / 2 seeds), so two tags cover all three conditions. A third `"[from] tox"` entry was
 #     dropped rather than kept as belt: it never matches, and as a bare substring it would also
 #     match any future `[from] tox…` effect name, which is a way to be wrong for free.
-#   * Nightmare 10/7        -- unreachable. `data/mods/gen4/moves.ts` nightmare sets 10/7; no pool
-#     set carries the move.
-#   * Curse 10/8            -- unreachable. `data/mods/gen4/moves.ts` curse sets 10/8, but only the
-#     GHOST-type branch inflicts the residual, and none of the 5 pool Curse carriers (Dunsparce,
-#     Miltank, Muk, Regirock, Snorlax) is Ghost -- they all get the stat-drop branch. The 6 pool
-#     Ghost species never carry Curse.
+#   * Nightmare 10/7        -- REACHABLE in the engine's worlds since wire batch W13 (no gen3 randbats
+#     pool set carries the move). `data/mods/gen4/moves.ts:987-994` nightmare sets 10/7, so its
+#     residual `[from] Nightmare` is post-item; the device leg classifies it HP_POST_ITEM (keep).
+#   * Curse 10/8            -- REACHABLE in the engine's worlds since wire batch W13.
+#     `data/mods/gen4/moves.ts:282-286` curse sets 10/8, so the residual `[from] Curse` is post-item
+#     (device HP_POST_ITEM, keep). Only the GHOST-type branch inflicts the residual: none of the 5 pool
+#     Curse carriers (Dunsparce, Miltank, Muk, Regirock, Snorlax) is Ghost, but a Ghost user in the
+#     engine's worlds (a Ghost species, a Color Change to Ghost, a Transform into one) reaches it.
+#     The branch's initial cost, the user's own `-damage|USER|hp` with no `[from]` (sim/battle.ts:2241-
+#     2292 directDamage), is ACTION-phase: it falls to the phase rule below (update), as the device's
+#     HP_ACTION cost line does.
 #   * partiallytrapped 10/9 -- LIVE, barely. `data/mods/gen4/conditions.ts` partiallytrapped sets
-#     10/9; Shuckle's Wrap is the pool's only source.
+#     10/9; Shuckle's Wrap is the pool's only source, and Bind, Clamp, Fire Spin, Whirlpool and
+#     Sand Tomb inflict the same condition. Its residual damage is NOT tagged
+#     by the condition's name: spreadDamage special-cases it (sim/battle.ts:2176-2178) as
+#     `-damage|X|hp|[from] <the trapping move's fullname>|[partiallytrapped]`, i.e.
+#     `[from] move: Bind|[partiallytrapped]` and so on -- never `[from] partiallytrapped`. So it is
+#     recognised by the explicit `[partiallytrapped]` FIELD of a `-damage` line
+#     (`_is_partial_trap_damage`), which covers every trapping move; the `[from] move: Wrap` entry
+#     below is kept so Wrap's classification is unchanged whatever the field reads. An earlier
+#     `"[from] partiallytrapped"` entry was dropped: no simulator line contains it, so it matched
+#     nothing while Bind, Clamp, Fire Spin, Whirlpool and Sand Tomb fell to the discard default.
 #
 # An earlier version of this list said the sub-orders of Curse, Nightmare and Wrap "are not
 # established here". They are, at the three sites cited above; the uncertainty was in the reading,
@@ -2570,8 +2633,27 @@ _AT_OR_AFTER_ITEM_SLOT_RESIDUAL_HP_TAGS = (
     "[from] Nightmare",
     "[from] Curse",
     "[from] move: Wrap",
-    "[from] partiallytrapped",
 )
+
+# The protocol field spreadDamage appends to every partial-trap residual damage line
+# (sim/battle.ts:2177-2178). The `-end|X|<move>|[partiallytrapped]` lines (data/conditions.ts:240,
+# :246) carry it too, but they are not HP lines, so only a `-damage` line counts.
+_PARTIAL_TRAP_FIELD = "[partiallytrapped]"
+
+
+def _is_partial_trap_damage(raw_line: str) -> bool:
+    """Whether ``raw_line`` is a ``-damage`` line carrying the ``[partiallytrapped]`` field.
+
+    A whole-field match on the ``|``-split line, not a substring test: the field is exact on the
+    wire, and a substring would also accept a hypothetical ``[from] ...partiallytrapped...`` tag.
+    """
+    parts = raw_line.split("|")
+    return (
+        len(parts) > 2
+        and parts[1] == "-damage"
+        and any(field.strip() == _PARTIAL_TRAP_FIELD for field in parts[3:])
+    )
+
 
 # Sources that are ACTION-PHASE ONLY in gen3, so the tag settles it the other way.
 #
@@ -2671,8 +2753,11 @@ def _hp_snapshot_action(raw_line: Optional[str], *, in_residual_phase: bool) -> 
         return _HP_SNAPSHOT_DISCARD
     if any(tag in raw_line for tag in _ACTION_PHASE_ONLY_HP_TAGS):
         return _HP_SNAPSHOT_UPDATE
-    if any(tag in raw_line for tag in _AT_OR_AFTER_ITEM_SLOT_RESIDUAL_HP_TAGS):
-        # Residual-only effects, so the tag settles it without the phase (see that tuple's note).
+    if _is_partial_trap_damage(raw_line) or any(
+        tag in raw_line for tag in _AT_OR_AFTER_ITEM_SLOT_RESIDUAL_HP_TAGS
+    ):
+        # Residual-only effects, so the tag (or the partial-trap field) settles it without the
+        # phase (see that tuple's note).
         return _HP_SNAPSHOT_KEEP
     if not in_residual_phase:
         # Action phase: recoil, drain, Spikes chip on entry, Rest, Recover, direct damage. All of it
@@ -2827,22 +2912,51 @@ def _append_evidence(
 # derivation here did read only the shared file, and "it happened not to matter this time" is not a
 # method.
 #
-# Curse is the one move whose dex target lies: `sim/pokemon.ts:998-1004` retargets it to
-# `nonGhostTarget` (self) unless the user is Ghost, and all five pool carriers -- Muk (Poison),
-# Snorlax, Dunsparce, Miltank (Normal), Regirock (Rock) -- are non-Ghost, so in this pool it is
-# always self-targeted. Listed with that reachability note rather than resolved from the user's
-# type, which the belief engine does not carry.
+# Curse is the one move whose dex target lies: its `onModifyMove` (data/mods/gen4/moves.ts:271-281,
+# inherited by Gen 3; shared data/moves.ts:3279-3285) sets `move.target = 'self'` unless the user
+# is Ghost, and Gen 3's useMove runs that ModifyMove before the DeductPP loop
+# (data/mods/gen3/scripts.ts:163-210). A `self` target puts only the user in `pressureTargets`, and
+# Pressure's onDeductPP returns nothing for `target === source` (data/mods/gen4/abilities.ts:377-380).
+# All five pool carriers -- Muk (Poison), Snorlax, Dunsparce, Miltank (Normal), Regirock (Rock) --
+# are non-Ghost, so this set lists Curse's NON-GHOST form, which every consumer of the set reads.
+# This module's own ledger resolves the Ghost form from the user's current public types
+# (`_pressure_targets_foe`; `PublicBattleBeliefEngine._is_ghost`), as the device hook
+# (gpu_engine/engine_device_public_hooks.move) and the engine (gpu_engine/pressure.cost) do.
+#
+# Ingrain (target "self", data/moves.ts:9641) is outside the gen3 randbats pool but reachable in the
+# engine's worlds since wire batch W13; it was missing, so an Ingrain into Pressure charged 2.
 _NEVER_PRESSURED_POOL_MOVES = frozenset({
     # target: "self"
     "agility", "batonpass", "bellydrum", "bulkup", "calmmind", "destinybond", "dragondance",
-    "endure", "milkdrink", "moonlight", "morningsun", "protect", "recover", "refresh", "rest",
-    "slackoff", "sleeptalk", "softboiled", "substitute", "swordsdance", "synthesis", "tailglow",
-    "wish",
+    "endure", "ingrain", "milkdrink", "moonlight", "morningsun", "protect", "recover", "refresh",
+    "rest", "slackoff", "sleeptalk", "softboiled", "substitute", "swordsdance", "synthesis",
+    "tailglow", "wish",
     # target: "allyTeam"
     "aromatherapy", "healbell",
-    # retargeted to self for every pool carrier (see above)
+    # Curse's non-Ghost form (see above; the Ghost form is resolved by _pressure_targets_foe)
     "curse",
 })
+
+# Every Gen 1-3 species with the Ghost type (Gen 3 dex): the Gastly line, Misdreavus, Sableye, Shedinja, the
+# Shuppet and Duskull lines. Only Curse's Pressure target reads it. Kept STATIC (no simulator data is loaded at
+# runtime); tests/test_pressure_pp_charge.py (GhostSpeciesMatchTheGen3DexTest) asserts it equals the pinned dex's
+# Gen 1-3 Ghost species, Gen 1-3 delimited by sim/dex-species.ts:341-360's own gen rule, types through the gen3 mod
+# chain.
+_GEN3_GHOST_SPECIES = frozenset({
+    "gastly", "haunter", "gengar", "misdreavus", "sableye", "shedinja", "shuppet", "banette", "duskull",
+    "dusclops",
+})
+
+
+def _pressure_targets_foe(move_id: str, *, user_is_ghost: bool) -> bool:
+    """Whether a used (or Sleep-Talk-called) move puts the opposing active in ``pressureTargets``.
+
+    Curse by its user's CURRENT Ghost type (the comment above ``_NEVER_PRESSURED_POOL_MOVES``);
+    every other move by that set."""
+    normalized = _normalize_identifier(move_id)
+    if normalized == "curse":
+        return bool(user_is_ghost)
+    return normalized not in _NEVER_PRESSURED_POOL_MOVES
 
 
 def _trace_copy_source(raw_line: str) -> tuple[bool, Optional[str]]:

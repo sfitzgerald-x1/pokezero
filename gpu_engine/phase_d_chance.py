@@ -20,6 +20,7 @@ from pathlib import Path
 from . import future_state as mapping
 from . import mechanics
 from .finite_law import Axis, COORDINATES, Observation, PSYWAVE_MODULUS, Plan as FinitePlan
+from .residual_volatiles import FAINT_CLEAR as RESIDUAL_VOLATILE_BITS   # Gen 3 batch W13 (_residual_ties_reachable)
 
 
 # Literal consumer inventory of the reviewed transition source. A coordinate
@@ -211,6 +212,44 @@ def _random_power_reachable(table, selected):
     return any(_random_power_seats(table, selected))
 
 
+# Gen 3 batch W13 (WIRE-RULINGS X12, M09b.R1; g01_multi_hit.md 3.2 row residual_ties): the order-10 Ingrain, Nightmare
+# and Curse pairs read ChanceInputs.residual_ties columns 0, 1 and 2 (transition.py's tie concatenation) whenever both
+# actives hold the same kind at equal Speed. finite_law.COORDINATES registers no residual_ties coordinate, so this
+# planner REFUSES the whole root wherever that stream can be read this step (W03b's named-predicate pattern), instead of
+# declaring an axis it cannot name. Conservative: a whole-party test, not the closed selected set. Same text as
+# chance_consumers._residual_ties_reachable (the consumer program is copied unchanged between the two planners).
+RESIDUAL_TIES_MOVES = frozenset(("ingrain", "nightmare"))
+RESIDUAL_TIES_CURSE = "curse"
+# Ways a Curse user can be Ghost-type at use other than its own typing: Color Change (a Ghost-type hit), Trace (copying
+# Color Change), Transform (copying a Ghost). Callers (Metronome, Assist, Mimic, Sketch) are unwired (callers.py is
+# module-only), so they cannot reach these moves yet; their wire batch must extend this predicate.
+RESIDUAL_TIES_GHOST_ABILITIES = frozenset(("colorchange", "trace"))
+RESIDUAL_TIES_GHOST_MOVES = frozenset(("transform",))
+RESIDUAL_TIES_BITS = RESIDUAL_VOLATILE_BITS   # ROOTED | NIGHTMARE | CURSED (bits 3, 18, 19), residual_volatiles.FAINT_CLEAR
+
+
+def _residual_ties_reachable(metadata, data):
+    """Gen 3 batch W13: whether this root's step can read ChanceInputs.residual_ties. True if any party member of either
+    side knows Ingrain or Nightmare; or knows Curse while a Ghost-type Curse is possible (any party member is Ghost-type,
+    has Color Change or Trace, or knows Transform); or any party member already holds bit 3, 18 or 19 (an active holder's
+    residual reads its pair's tie; a benched holder is cleared by departure, so this over-refuses only stale bits)."""
+    names = metadata["vocabulary"]["moves"]
+    types = metadata["vocabulary"]["types"]
+    abilities = metadata["vocabulary"].get("abilities", ())
+    ghost = types.index("ghost") if "ghost" in types else -1
+    known = {names[move] for s in range(2) for p in range(6) for move in data["moves"][s][p] if 0 <= move < len(names)}
+    if known & RESIDUAL_TIES_MOVES:
+        return True
+    if any(int(data["volatile"][s][p]) & RESIDUAL_TIES_BITS for s in range(2) for p in range(6)):
+        return True
+    if RESIDUAL_TIES_CURSE in known:
+        ghostly = any(ghost >= 0 and ghost in tuple(data["types"][s][p]) for s in range(2) for p in range(6))
+        copying = any(0 <= data["ability"][s][p] < len(abilities) and abilities[data["ability"][s][p]]
+                      in RESIDUAL_TIES_GHOST_ABILITIES for s in range(2) for p in range(6))
+        return ghostly or copying or bool(known & RESIDUAL_TIES_GHOST_MOVES)
+    return False
+
+
 def _formula_random_damage(table, move):
     """Gen 3 batch W03: whether a move reads the crit and damage-roll draws through the ordinary damage path.
     Eruption / Water Spout (formula_moves.hp_scaled) do at every HP: the scaled base power is at least 1
@@ -298,6 +337,10 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
             # A resumed suspended turn replays its saved blocks (residual_draws.., and effect_draws at transition.py:
             # 583-585), never fresh coordinates: conditional_law plans those roots. The input mapper refuses them first.
             return refuse("SUSPENDED_ROOT_SAVED_BLOCKS", "A pending-residual root reads its saved draws and effect blocks")
+        if _residual_ties_reachable(metadata, data):
+            # Gen 3 batch W13: refused whole, before any axis is planned (no residual_ties coordinate is registered).
+            return refuse("RESIDUAL_TIES_COORDINATE_UNREGISTERED", "Ingrain, Nightmare or Ghost Curse is reachable, so the "
+                "order-10 residual pairs may read ChanceInputs.residual_ties (columns 0-2), which finite_law does not register")
         t = _host(table._asdict() if hasattr(table, "_asdict") else table)
         if not isinstance(t, dict):
             return refuse("UNRECOGNIZED_KERNEL_TABLE", "MoveTable or an exact host dictionary required")

@@ -673,6 +673,9 @@ FRAGMENT_DELTAS = {
     'm11a_psywave.json': ('W03b', _ids('move', 'psywave'), ()),
     # Gen 3 batch W04 (M05): the four side-condition setters; Brick Break's B00 conditional is retired (its id stays admitted).
     'm05.json': ('W04', _ids('move', 'reflect lightscreen mist safeguard'), ('B00:brickbreak',)),
+    # Gen 3 batch W13 (M09b): Ingrain, Memento, Nightmare; Curse's B00 Ghost-form conditional is retired (curse stays
+    # admitted by B00's own conditional, as brickbreak did; the fragment does not list curse).
+    'm09b.json': ('W13', _ids('move', 'ingrain memento nightmare'), ('B00:curse',)),
     'm16.json': ('M16', _ids('move', 'helpinghand followme'), ()),
     'r1.json': ('R1', _ids('move', 'blazekick dragonbreath ember flamewheel heatwave lick poisonfang poisonsting '
                                    'poisontail powdersnow secretpower sludge smog spark thundershock zapcannon astonish '
@@ -964,6 +967,66 @@ class W03bFragmentTests(unittest.TestCase):
         self.assertNotIn('psywave', {f.id for f in found})
         with self.assertRaisesRegex(ported.PortedFragmentError, r'retires W03:psywave, which names 0 conditionals'):
             ported.build(fragments + [('zz_w21.json', fragment('W21', retires=['W03:psywave']))])
+
+
+class W13FragmentTests(unittest.TestCase):
+    """gpu_engine/ported/m09b.json (WIRE-RULINGS M09b), batch W13: it admits exactly Ingrain, Memento and Nightmare, does
+    NOT list Curse (B00 admits it), retires B00:curse (gpu_engine/ported/b00_baseline.json:362-364), and a Ghost-type
+    Curse holder (own type, Color Change, Trace, Transform) is admitted under the loaded list but refused without m09b."""
+
+    FILE = 'm09b.json'
+    MEMBERS = ('ingrain', 'memento', 'nightmare')
+
+    @classmethod
+    def setUpClass(cls):
+        folder = ROOT / 'gpu_engine' / 'ported'
+        cls.doc = ported.loads_fragment((folder / cls.FILE).read_text(encoding='utf-8'))
+        cls.plist = ported.load()
+        cls.without = _list_without(cls.FILE)
+        cls.vocabulary = vocabulary_for(cls.plist, *EXTRA, ('abilities', 'colorchange'))
+        cls.pool = Pool(cls.plist)
+        cls.pool.vocabulary = cls.vocabulary
+
+    def m(self, team, slot, **kw):
+        return self.pool.member(team, slot, **kw)
+
+    def test_the_fragment_admits_exactly_the_three_and_retires_b00_curse(self):
+        d = self.doc
+        self.assertEqual((d['schema'], d['batch']), (ported.SCHEMA, 'W13'))
+        self.assertEqual(fragment_admissions(d), _ids('move', 'ingrain memento nightmare'))
+        self.assertEqual([row['id'] for row in d['moves']], list(self.MEMBERS))
+        self.assertEqual((d['abilities'], d['items'], d['conditional']), ([], [], []))
+        self.assertEqual(d['noop'], {'moves': [], 'abilities': [], 'items': []})
+        self.assertEqual(d['retires'], ['B00:curse'])
+        self.assertEqual(self.plist.moves - self.without.moves, frozenset(self.MEMBERS))
+        self.assertIn(('B00', 'curse'), self.plist.retired)
+        self.assertNotIn(('B00', 'curse'), self.without.retired)
+
+    def test_curse_is_not_listed_by_the_fragment(self):
+        # Mutation negative "fragment admitting curse in moves": listing curse would make it a shared admission with B00.
+        named = {row['id'] for row in self.doc['moves']} | set(self.doc['noop']['moves'])
+        self.assertNotIn('curse', named)
+        self.assertNotIn(('move', 'curse'), fragment_admissions(self.doc))
+        self.assertIn('curse', self.plist.moves)   # still admitted, by B00's own conditional
+
+    def test_ghost_curse_holders_are_admitted_only_with_this_fragment(self):
+        holders = (dict(species='gengar', types=('ghost',), moves=('curse',)),
+                   dict(species='kecleon', moves=('curse',), ability='colorchange'),
+                   dict(species='ditto', moves=('curse', 'transform')))
+        for kw in holders:
+            with self.subTest(holder=kw):
+                self.assertEqual(ported.unported([self.m(0, 0, **kw)], self.vocabulary, ported=self.plist), ())
+                found = ported.unported([self.m(0, 0, **kw)], self.vocabulary, ported=self.without)
+                self.assertTrue(any(f.id == 'curse' and f.rule.startswith('B00:curse:invalid_if_holder') for f in found))
+
+    def test_each_member_is_admitted_and_refused_without_the_fragment(self):
+        for move in self.MEMBERS:
+            with self.subTest(move=move):
+                self.assertEqual(ported.unported([self.m(0, 0, moves=(move, 'tackle'))], self.vocabulary,
+                                                 ported=self.plist), ())
+                self.assertEqual(ported.unported([self.m(0, 0, moves=(move, 'tackle'))], self.vocabulary,
+                                                 ported=self.without),
+                                 (ported.Finding(0, 0, 'move', move, 'unported'),))
 
 
 # Gen 3 batch W04 (M05): the four admitted setters, the retired B00 rule, and every pool-level refusal, literal.

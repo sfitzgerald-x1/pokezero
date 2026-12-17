@@ -223,6 +223,39 @@ def _queued_psywave_reachable(table, data):
     return any(0 <= move < len(flags) and flags[move] for move in data["moves"][actor][active])
 
 
+# Gen 3 batch W13 (WIRE-RULINGS X12, M09b; W13 condition 3): the saved residual_ties copy. A resumed step replays
+# state.residual_tie_draws verbatim (transition.py: residual_tie_draws = where(resuming, state.residual_tie_draws, fresh)),
+# and the order-10 Ingrain / Nightmare / Curse pairs read its columns 0-2. Neither the native resume wire (CAPSULE_FIELDS,
+# frozen) nor conditioned_future's suspended key (_complete_key) carries that copy yet, so a root whose resumed step can
+# read it is refused whole, by name, before any native case is evaluated (as W03b refused random_power before its binding).
+SAVED_RESIDUAL_TIES_MOVES = frozenset(("ingrain", "nightmare"))
+SAVED_RESIDUAL_TIES_GHOST_ABILITIES = frozenset(("colorchange", "trace"))
+SAVED_RESIDUAL_TIES_GHOST_MOVES = frozenset(("transform",))
+SAVED_RESIDUAL_TIES_BITS = (1 << 3) | (1 << 18) | (1 << 19)   # residual_volatiles.FAINT_CLEAR (ROOTED|NIGHTMARE|CURSED), restated without importing JAX
+
+
+def _saved_residual_ties_reachable(metadata, data):
+    """Gen 3 batch W13: whether a resumed step from this root can read the saved residual_tie_draws copy. The same
+    conservative whole-party test as chance_consumers._residual_ties_reachable: any party member of either side knows
+    Ingrain or Nightmare; or knows Curse while a Ghost-type Curse is possible (a Ghost-type member, a Color Change or Trace
+    holder, or a Transform user); or any member already holds bit 3, 18 or 19."""
+    names = metadata["vocabulary"]["moves"]
+    types = metadata["vocabulary"]["types"]
+    abilities = metadata["vocabulary"].get("abilities", ())
+    ghost = types.index("ghost") if "ghost" in types else -1
+    known = {names[move] for s in range(2) for p in range(6) for move in data["moves"][s][p] if 0 <= move < len(names)}
+    if known & SAVED_RESIDUAL_TIES_MOVES:
+        return True
+    if any(int(data["volatile"][s][p]) & SAVED_RESIDUAL_TIES_BITS for s in range(2) for p in range(6)):
+        return True
+    if "curse" in known:
+        ghostly = any(ghost >= 0 and ghost in tuple(data["types"][s][p]) for s in range(2) for p in range(6))
+        copying = any(0 <= data["ability"][s][p] < len(abilities) and abilities[data["ability"][s][p]]
+                      in SAVED_RESIDUAL_TIES_GHOST_ABILITIES for s in range(2) for p in range(6))
+        return ghostly or copying or bool(known & SAVED_RESIDUAL_TIES_GHOST_MOVES)
+    return False
+
+
 def plan_for_suspension(state, index, actions, table, metadata, *, certificate,
                         cap, native_module=None, search_module=None):
     """Bind legality and all four fresh entry-tie cases before JAX executes.
@@ -262,6 +295,10 @@ def plan_for_suspension(state, index, actions, table, metadata, *, certificate,
             return refuse("SAVED_RANDOM_POWER_QUEUED_PSYWAVE", "The queued actor's active knows Psywave (W03b): the resumed "
                 "step replays the saved random_power_draws copy (X10), which the native resume wire (CAPSULE_FIELDS) cannot "
                 "carry, so the native successor cannot be conditioned on the same roll")
+        if _saved_residual_ties_reachable(metadata, data):
+            return refuse("SAVED_RESIDUAL_TIES_UNBOUND", "Ingrain, Nightmare or Ghost Curse is reachable (W13): the resumed "
+                "step replays the saved residual_tie_draws copy (order-10 pair ties), which neither the native resume wire "
+                "(CAPSULE_FIELDS) nor the suspended key (conditioned_future) carries")
         from .transition import action_mask
         # The actual supplied table participates in legality. No native-value
         # equality test is used to hide deterministic table divergences.

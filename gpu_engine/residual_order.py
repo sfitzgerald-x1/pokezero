@@ -20,22 +20,27 @@ position a kind's events take, over every Speed gap that can give its own order 
 enumeration of the step's own keys (the fixed Yawn draw is enumerated too, which can only widen its set). At any other
 position the kind's event mask is all false. To cut the traced step's size, Fidelity M2's R1 emits the Wrap and Yawn
 handler blocks only at POSITIONS['wrap'] and POSITIONS['yawn'], and R2 does the same for the five older handlers (Speed
-Boost, Leftovers and the pinch berries, Leech Seed, brn/psn/tox, Encore): 19 of their 70 position slots. In lifecycle mode
+Boost, Leftovers and the pinch berries, Leech Seed, brn/psn/tox, Encore): 20 of their 100 position slots (19 of 70 before
+Gen 3 batch W13 added the Ingrain, Nightmare and Curse kinds, whose blocks are emitted only at their own POSITIONS too;
+each new kind's group holds at most one handler per side: X12's closure). In lifecycle mode
 Encore still runs at every position (its kernel-risk branch counts each visit), and without the entry table so does every
 older handler (transition.py's _all_positions).
 """
 import itertools
 import types
 
-KINDS = ('ability', 'heal', 'seed', 'status', 'wrap', 'encore', 'yawn')
+KINDS = ('ability', 'heal', 'seed', 'status', 'wrap', 'encore', 'yawn', 'ingrain', 'nightmare', 'curse')
 # Speed Boost and Shed Skin (mutually exclusive ability handlers, subOrder 3), Leftovers and the pinch berries (4), Leech Seed (5), brn/psn/tox (6), partiallytrapped (9),
-# Encore (14) and Yawn (19), side 0's event then side 1's.
+# Encore (14) and Yawn (19), side 0's event then side 1's. Gen 3 batch W13 (WIRE-RULINGS M09b.R1, X12) appends Ingrain (1),
+# Nightmare (7) and Curse (8) (data/mods/gen4/moves.ts:703-704, 991-992, 284-285) as events 14-19, after the existing
+# fourteen, so every older event index (and transition.py's tie concatenation for them) is unchanged. Each new kind has
+# one event per side and its own tie pair (7, 8, 9), fed by ChanceInputs.residual_ties columns 0, 1, 2.
 EVENT_KIND = ('ability', 'ability', 'heal', 'heal', 'seed', 'seed', 'status', 'status', 'wrap', 'wrap', 'encore', 'encore',
-              'yawn', 'yawn')
-EVENT_SIDES = (0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1)
-EVENT_SUBORDER = (3, 3, 4, 4, 5, 5, 6, 6, 9, 9, 14, 14, 19, 19)
+              'yawn', 'yawn', 'ingrain', 'ingrain', 'nightmare', 'nightmare', 'curse', 'curse')
+EVENT_SIDES = (0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1)
+EVENT_SUBORDER = (3, 3, 4, 4, 5, 5, 6, 6, 9, 9, 14, 14, 19, 19, 1, 1, 7, 7, 8, 8)
 # The tie draw each event reads: pair k's two events take draw_k ^ EVENT_SIDES[e], complementary bits.
-TIE_PAIR = (0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6)
+TIE_PAIR = (0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9)
 SPEED_MULTIPLIER = 64
 SUBORDER_STRIDE = 2
 EVENTS = len(EVENT_KIND)
@@ -59,7 +64,8 @@ def kind_events(kind):
 
 def is_kind(event, kind):
     """The step's event-kind mask for an event index (an int or an integer array). One-sided at the list's ends, so the
-    comparisons are M2's own: event < 2, (event >= 2) & (event < 4), ..., event >= 12."""
+    comparisons are M2's own: event < 2, (event >= 2) & (event < 4), ..., and since W13 (event >= 12) & (event < 14) for
+    Yawn and event >= 18 for Curse, the list's new last kind."""
     first, stop = kind_events(kind)
     if first == 0:return event < stop
     if stop == EVENTS:return event >= first
@@ -93,7 +99,11 @@ def reachable_positions():
     return {kind: frozenset(found[kind]) for kind in KINDS}
 
 
-# The gating sets, derived from the constants above: ability 0, 1, 7; heal 1, 2, 3, 8; seed 2, 4, 5, 9; status 3, 6, 7, 10;
-# wrap 4, 8, 9, 11; encore 5, 10, 11, 12; yawn 6, 12, 13 (26 of the 98 position x kind slots). Read-only (a mapping proxy of
-# frozensets), so nothing can change the gating sets at runtime.
+# The gating sets, derived from the constants above (Gen 3 batch W13: 20 events; a kind of subOrder rank r among the ten
+# takes r, 10+r, 2r and 2r+1): ingrain 0, 1, 10; ability 1, 2, 3, 11; heal 2, 4, 5, 12; seed 3, 6, 7, 13;
+# status 4, 8, 9, 14; nightmare 5, 10, 11, 15; curse 6, 12, 13, 16; wrap 7, 14, 15, 17; encore 8, 16, 17, 18;
+# yawn 9, 18, 19 (38 of the 200 position x kind slots; the five older R2 handlers hold 20 of their 100). The span of
+# subOrder*SUBORDER_STRIDE + tie is 39 - 2 = 37 < SPEED_MULTIPLIER = 64, so a Speed gap of 1 still decides every
+# cross-side comparison and speed_gaps() stays (-1, 0, 1). Read-only (a mapping proxy of frozensets), so nothing can
+# change the gating sets at runtime.
 POSITIONS = types.MappingProxyType(reachable_positions())

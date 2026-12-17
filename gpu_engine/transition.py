@@ -18,6 +18,7 @@ import jax.numpy as jnp
 from . import engine_pinch_item_callbacks as pinch_callbacks
 import numpy as np
 from . import residual_order
+from . import residual_volatiles   # Gen 3 batch W13: Ingrain, Nightmare, Ghost Curse, Memento (M09b module, frozen)
 from . import mechanics as m
 from . import action_history as history
 from . import items as held
@@ -90,6 +91,8 @@ class MoveTable(NamedTuple):
     ohko: ohko_rules.OhkoTable | None = None
     formula_moves: formula_rules.FormulaMoveTable | None = None
     side_conditions: side_rules.SideConditionTable | None = None
+    # Gen 3 batch W13 (WIRE-RULINGS M09b): name-keyed rows of residual_volatiles. None keeps every old trajectory.
+    residual_volatiles: residual_volatiles.ResidualVolatileTable | None = None
 
 
 def tables_from_metadata(metadata: dict) -> MoveTable:
@@ -127,7 +130,8 @@ def tables_from_metadata(metadata: dict) -> MoveTable:
         repeating.from_metadata(metadata),focusing.from_metadata(metadata),charging.from_metadata(metadata),public_port.compile_tables(metadata),
         infatuation=infatuation.from_metadata(metadata),transform=shift.from_metadata(metadata),
         forecast=forecasting.from_metadata(metadata),ohko=ohko_rules.from_metadata(metadata),
-        formula_moves=formula_rules.from_metadata(metadata),side_conditions=side_rules.from_metadata(metadata))
+        formula_moves=formula_rules.from_metadata(metadata),side_conditions=side_rules.from_metadata(metadata),
+        residual_volatiles=residual_volatiles.from_metadata(metadata))
 
 
 def state_from_pool(pool, team_indices, *, seed=0, table=None) -> BattleState:
@@ -161,7 +165,29 @@ def _set_active(value, state, side, update):
     return value.at[rows, side, state.active[rows, side]].set(update)
 
 
+def _nightmare_sync(before,after,*,_device_public=None):
+    """Gen 3 batch W13 (WIRE-RULINGS M09b.R1; g07_volatile_bits.md bit 18): Nightmare lives only through one unbroken sleep.
+
+    Called right after each status-writing site with the state before and after that site. On every party slot whose
+    status changed there, residual_volatiles.nightmare_after_status clears NIGHTMARE: a sleep that ended (cureStatus /
+    clearStatus print `-end|X|Nightmare|[silent]`, sim/pokemon.ts:1697-1703, 1778-1783) or a new sleep that started
+    (data/mods/gen3/conditions.ts:16-18). A slot whose status did not change keeps its bits, so the clear is local to its
+    site. The public tracker drops the 'nightmare' bag entry where an active loses the bit (B2: -end discards it,
+    src/pokezero/showdown.py:5355-5356; the [silent] tag is not filtered there)."""
+    changed=before.status!=after.status
+    cleared=residual_volatiles.nightmare_after_status(after.volatile,after.status,
+        sleep_started=(before.status!=m.SLP)&(after.status==m.SLP))
+    volatile=jnp.where(changed,cleared,after.volatile)
+    if _device_public is not None:
+        for side in range(2):
+            ended=(((_active(after.volatile,after,side)&jnp.uint32(residual_volatiles.NIGHTMARE))!=0)
+                & ((_active(volatile,after,side)&jnp.uint32(residual_volatiles.NIGHTMARE))==0))
+            device_public.volatile(_device_public,after,side,'nightmare',jnp.zeros_like(ended),ended)
+    return after._replace(volatile=volatile)
+
+
 def _lum_update(state,table,eligible,_status_trace=None,*,_device_public=None,_infatuation_update=True,_source_update=None):
+    _nightmare_before=state   # Gen 3 batch W13: a Lum Berry's sleep cure ends Nightmare (_nightmare_sync below)
     if _device_public is not None:_device_before=state
     if _status_trace is not None:
         from . import engine_status_callbacks as status_callbacks
@@ -194,6 +220,7 @@ def _lum_update(state,table,eligible,_status_trace=None,*,_device_public=None,_i
                 _active(state.rest_origin,state,side) & (result.status==m.SLP)))
     if _device_public is not None:
         device_public.item_changes(_device_public,_device_before,state,jnp.broadcast_to(jnp.asarray(eligible),(state.hp.shape[0],)))
+    state=_nightmare_sync(_nightmare_before,state,_device_public=_device_public)
     if _status_trace is not None:return state,_status_trace
     return state
 
@@ -460,6 +487,10 @@ class ChanceInputs(NamedTuple):
     # Gen 3 batch W03b (WIRE-RULINGS X10): the ONE random_power stream, [B,2] uniform [0,30300), salt 2828427
     # (random_power.random_power_chance, re-exported by formula_moves); Psywave reads 50 + v % 101. W15 reuses it.
     random_power: jax.Array | None = None  # [B,2]; None means the value sample_chance_inputs draws
+    # Gen 3 batch W13 (g01_multi_hit.md 3.2 residual_ties; WIRE-RULINGS X12): the order-10 residual pair ties of the new
+    # kinds, [B,8] bound 2, salt RESIDUAL_TIES_SALT. Columns 0 Ingrain, 1 Nightmare, 2 Curse (read by W13); 3 Uproar,
+    # 4 Taunt, 5 Disable, 6 the delayed order-11 pair, 7 spare (frozen by VERDICT-WAVE-PLAN-V3, unread until their waves).
+    residual_ties: jax.Array | None = None  # [B,8]; None means the value sample_chance_inputs draws
 
 
 # Fidelity patch R (design 2.1): ChanceInputs.effect is fold_in(step key, EFFECT_SALT), drawn from the same
@@ -473,11 +504,24 @@ EFFECT_SALT = 1732050
 EFFECT_BOUNDS = (16, 16, 4, 2, 2)
 INFATUATION_SALT = 2236067
 SHED_SKIN_SALT = 2449489
+# Gen 3 batch W13: ChanceInputs.residual_ties, fold_in(step key, 3872983) (g01_multi_hit.md 3.2 row residual_ties), its
+# own fold_in from the same split key, so no existing field and no key advance reads it. Distinct from 271828, 1618033,
+# 1414213, 314159, 982451653+n, 1732050, 2236067, 2449489 and 2828427 (random_power).
+RESIDUAL_TIES_SALT = 3872983
+RESIDUAL_TIES_COLUMNS = 8
+RESIDUAL_TIES_BOUND = 2
+RESIDUAL_TIE_COLUMN = {"ingrain": 0, "nightmare": 1, "curse": 2}   # W13's readers; 3..7 belong to later waves
 
 
 def shed_skin_chance(keys):
     """Independent residual stream; preserves every previously sampled coordinate."""
     return jax.vmap(lambda key:jax.random.randint(jax.random.fold_in(key,SHED_SKIN_SALT),(2,),0,100))(keys)
+
+
+def residual_ties_chance(keys):
+    """Gen 3 batch W13: ChanceInputs.residual_ties [B,8] in {0,1} from the step's split keys (split(state.keys,2)[:,1])."""
+    return jax.vmap(lambda key:jax.random.randint(jax.random.fold_in(key,RESIDUAL_TIES_SALT),(RESIDUAL_TIES_COLUMNS,),0,
+        RESIDUAL_TIES_BOUND))(keys)
 
 
 def effect_chance(keys):
@@ -505,7 +549,8 @@ def sample_chance_inputs(state: BattleState) -> ChanceInputs:
             key,jnp.uint32(982451653)+count.astype(jnp.uint32)),(2,),0,2))(
                 state.keys,state.replacement_count),
         jax.vmap(lambda key:jax.random.randint(jax.random.fold_in(key,314159),(),0,2))(state.keys),
-        effect=effect_chance(keys),shed_skin=shed_skin_chance(keys),random_power=formula_rules.random_power_chance(keys))
+        effect=effect_chance(keys),shed_skin=shed_skin_chance(keys),random_power=formula_rules.random_power_chance(keys),
+        residual_ties=residual_ties_chance(keys))
 
 
 def action_mask(state,table):
@@ -679,7 +724,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 raise ValueError('owning birth record and original static weather profile required')
             _weather_hp_record=_weather_observer_context[0]
     batch = state.hp.shape[0]
-    shapes = ((batch,2,12),(batch,2),(batch,2),(batch,2),(batch,2),(batch,),(batch,2,5),(batch,2),(batch,2))
+    shapes = ((batch,2,12),(batch,2),(batch,2),(batch,2),(batch,2),(batch,),(batch,2,5),(batch,2),(batch,2),(batch,8))
     for index,(value,shape) in enumerate(zip(chance_inputs,shapes,strict=True)):
         if value is None and index>=6:continue   # optional streams derive from keys
         compatible=(index==6 and value is not None and value.shape==(batch,2,4))
@@ -738,6 +783,11 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     random_power_draws=chance_inputs.random_power
     if random_power_draws is None:random_power_draws=formula_rules.random_power_chance(splits[:,1])
     random_power_draws=jnp.where(resuming[:,None],state.random_power_draws,random_power_draws)
+    # Gen 3 batch W13: the residual_ties stream, the same way: sampled from these keys when absent, and a resumed suspended
+    # turn replays its saved copy (state.residual_tie_draws) verbatim, so the order-10 list it sorts is the original one.
+    residual_tie_draws=chance_inputs.residual_ties
+    if residual_tie_draws is None:residual_tie_draws=residual_ties_chance(splits[:,1])
+    residual_tie_draws=jnp.where(resuming[:,None],state.residual_tie_draws,residual_tie_draws)
     # Replacement requests do not consume another ordinary-turn chance block.
     # A separate counted fold-in distinguishes repeated hazard-KO entry ties.
     entry_ties = chance_inputs.entry_ties
@@ -814,9 +864,11 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 & ~initial_loaf)
             _faint_before_hp=work.hp
             if _device_public is not None:_device_pursuit_before=work
+            _nightmare_before=work   # Gen 3 batch W13: the intercept's Effect Spore sleep on the pursuer
             work,used,fainted,_contact_reveals = intercepts.intercept(work,side,slot[:,side],moves[:,side],
                 draws[:,side],table,eligible=eligible,contact_roll=phazing_draws[:,side],
                 sleep_roll=effect_draws[:,side,2],_reveal_masks=True)   # tier D: an Effect Spore sleep's 2+effect[s][2]
+            work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)
             if _device_public is not None and device_public.set_posterior_enabled(_device_public):
                 # Use the hard support after the tagged move declaration, before contact ability or item reveals.
                 # The read-only snapshot preserves the normal tracker write order, including with narrowing enabled.
@@ -1176,12 +1228,14 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             _public_trace=status_callbacks.changed(_public_trace,side,work.active[rows,side],old_status,
                 before.status,jnp.where(old_status==m.SLP,status_callbacks.WAKE,status_callbacks.THAW),
                 eligible=eligible & (old_status!=m.NONE) & (before.status==m.NONE))
+        _nightmare_before=work   # Gen 3 batch W13: the natural wake (slp's onBeforeMove cureStatus) ends Nightmare
         work=talking.before_move(work,side,before.status,eligible=eligible,sleep_usable=sleep_usable)
         for name, value in (("status", before.status), ("status_counter", before.counter),
                             ("confusion_counter", before.confusion_counter)):
             current = getattr(work, name)
             work = work._replace(**{name: _set_active(current, work, side,
                 jnp.where(eligible, value, _active(current, work, side)))})
+        work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)
         if _lifecycle_trace:
             _public_trace,_sleep_blocked_capture=sleep_blocked_callbacks.finish(_public_trace,_sleep_blocked_pending,work,before)
             _public_trace,_before_move_blocked_capture=before_move_blocked_callbacks.finish(_public_trace,_before_move_blocked_pending,work,before)
@@ -1257,7 +1311,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         if _device_public is not None:
             device_public.observe(_device_public,work,eligible)
             device_public.move(_device_public,work,side,caller_move,caller_acts,
-                pp_use=~charge_locked & ~struggle[rows,side],original=not False)
+                pp_use=~charge_locked & ~struggle[rows,side],original=not False,pressure_table=table.pressure)
         if table.sleep_talk is not None:
             called,usable=talking.choose(table.sleep_talk,_active(work.moves,work,side),
                 _active(work.pp,work,side),sleep_talk_draws[rows,side])
@@ -1309,7 +1363,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             acts &= ~blocked
             explodes=acts & table.self_destruct.move[move]
         if _device_public is not None:
-            device_public.move(_device_public,work,side,move,_called_line,pp_use=False,count_turn=False,caller_move=caller_move)
+            device_public.move(_device_public,work,side,move,_called_line,pp_use=False,count_turn=False,caller_move=caller_move,
+                pressure_table=table.pressure)
         if _lifecycle_trace:
             from . import engine_self_move_callbacks as self_move_callbacks
             _self_move_context=_direct_hit_context if _direct_hit_context is not None and _direct_hit_registered else None
@@ -1951,6 +2006,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 _rest_write_ready=self_move_callbacks.rest_write_supported(_public_trace,_rest_pending,rest)
                 _public_trace=status_callbacks.unknown(_public_trace,rest&~_rest_write_ready)
             hp = jnp.where(rest,max_hp,hp)
+            _nightmare_before=work   # Gen 3 batch W13: Rest's new sleep (setStatus slp) ends Nightmare
             work = work._replace(hp=_set_active(work.hp,work,side,hp),
                 status=_set_active(work.status,work,side,
                     jnp.where(rest,m.SLP,_active(work.status,work,side))),
@@ -1960,6 +2016,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                     jnp.where(rest,0,_active(work.sleep_skipped,work,side))),
                 rest_origin=_set_active(work.rest_origin,work,side,
                     jnp.where(rest,True,_active(work.rest_origin,work,side))))
+            work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)
             # Refresh (data/moves.ts:14924-14927) fails on no status, slp or frz; otherwise
             # cureStatus() clears par/brn/psn/tox with its toxic stage. Published by observe below.
             _refresh_status=_active(work.status,work,side)
@@ -2061,7 +2118,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 _public_trace,_self_boost_pending=self_boost_callbacks.begin(_public_trace,work,side,move,caller_move,boosts,
                     _direct_hit_context if _direct_hit_registered else None,effects,eligible=caller_acts)
             # Curse's table row is the non-Ghost form (gen4 onModifyMove, inherited by Gen 3).
-            # A Ghost-type user would take the unported Ghost form: keep its stages (placeholder).
+            # A Ghost-type user takes the Ghost form (Gen 3 batch W13: residual_volatiles.curse_use below): keep its stages.
             _curse_ghost=(acts & effects.curse[move]
                 & jnp.any(_active(work.types,work,side)==effects.ghost_type,axis=1))
             _curse_kept=boosts
@@ -2115,6 +2172,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 _public_trace=kernel_risks.branch_on_tape(_public_trace,kernel_risks.Branch.BELLY_DRUM,
                     acts & effects.belly_drum[move],active=live,captured_belly_drum=_belly_capture)
             if _device_public is not None:_device_party_before=work
+            _nightmare_before=work   # Gen 3 batch W13: Heal Bell's cureStatus of a sleeper ends Nightmare
             if _lifecycle_trace:
                 from . import engine_heal_bell_callbacks as heal_bell_callbacks
                 _public_trace,_heal_bell_pending=heal_bell_callbacks.begin(_public_trace,work,side,move,
@@ -2129,6 +2187,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                     acts & effects.heal_bell[move],active=live,captured_heal_bell=_heal_bell_capture)
             else:
                 work=cure_team(work,side,effects,eligible=acts & effects.heal_bell[move])
+            work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)
             # Aromatherapy: -cureteam, every living statused member of the user's side,
             # Soundproof holders included (gen4 onHit inherited by Gen 3); never fails.
             from .effects import cure_party
@@ -2136,7 +2195,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             if _lifecycle_trace:
                 _public_trace=status_callbacks.unknown(_public_trace,_aromatherapy
                     & jnp.any((work.hp[rows,side]>0) & (work.status[rows,side]!=m.NONE),axis=1))
+            _nightmare_before=work   # Gen 3 batch W13: and Aromatherapy's
             work=cure_party(work,side,effects,eligible=_aromatherapy)
+            work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)
             if _device_public is not None:
                 device_public.party_cure(_device_public,_device_party_before,work,side,_aromatherapy)
             if _device_public is not None:
@@ -2215,6 +2276,69 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             if _device_public is not None:
                 device_public.reveal_ability(_device_public,work,foe,_drop_lands
                     & jnp.any(_drop_blocked & (jnp.clip(_drop_old+_drop,-6,6)!=_drop_old),axis=1))
+            if table.residual_volatiles is not None:
+                # Gen 3 batch W13 (WIRE-RULINGS M09b): the four members' move effects, through residual_volatiles' lane
+                # functions. `move` is the post-Sleep-Talk move; `hit` already holds accuracy (true for all four in Gen 3)
+                # and Protect (protectable: Nightmare and Memento, not Curse or Ingrain); Status moves ignore type immunity
+                # (data/mods/gen3/scripts.ts:329-331), so `immune` is not read. None of the four has bypasssub.
+                _w13=table.residual_volatiles
+                # Ingrain (data/moves.ts:9614-9645): the user's ROOTED bit; an existing one fails (no onRestart).
+                # -start|USER|move: Ingrain. The trap and drag-out gates are state.py's and phazing.py's ROOTED reads.
+                _w13_ingrain=residual_volatiles.ingrain_use(_w13,move,volatile=_active(work.volatile,work,side),acts=acts)
+                work=work._replace(volatile=_set_active(work.volatile,work,side,_w13_ingrain.volatile))
+                # Nightmare (data/moves.ts:12706-12734): an asleep target without a Substitute; -start|TARGET|Nightmare.
+                _w13_nightmare=residual_volatiles.nightmare_use(_w13,move,target_volatile=_active(work.volatile,work,foe),
+                    target_status=_active(work.status,work,foe),target_hp=_active(work.hp,work,foe),
+                    target_substitute_hp=_active(work.substitute_hp,work,foe),hit=hit,acts=acts)
+                work=work._replace(volatile=_set_active(work.volatile,work,foe,_w13_nightmare.volatile))
+                # Ghost Curse (data/moves.ts:3269-3311, data/mods/gen4/moves.ts:268-288): Ghost by the user's CURRENT types
+                # (Color Change, Trace and Transform write work.types). The volatile first (-start|TARGET|Curse|[of] USER),
+                # then directDamage(maxhp/2) on the user (sim/battle.ts:2241-2292: no Damage event, -damage|USER|hp with no
+                # [from]); the user may faint. A Substitute or an existing curse fails it with no cost. The stages were
+                # kept above (_curse_ghost); the non-Ghost form is effects.CURSE_BOOSTS' self boosts, unchanged.
+                _w13_curse=residual_volatiles.curse_use(_w13,move,user_types=_active(work.types,work,side),
+                    user_hp=_active(work.hp,work,side),user_max_hp=_active(work.max_hp,work,side),
+                    target_volatile=_active(work.volatile,work,foe),target_hp=_active(work.hp,work,foe),
+                    target_substitute_hp=_active(work.substitute_hp,work,foe),hit=hit,acts=acts)
+                work=work._replace(volatile=_set_active(work.volatile,work,foe,_w13_curse.target_volatile))
+                work=work._replace(hp=_set_active(work.hp,work,side,_w13_curse.user_hp))
+                # Memento (data/moves.ts:11630-11648): Atk -2, SpA -2 on the target, capped first; then the target's
+                # Clear Body / White Smoke / Hyper Cutter (effects.drop_block) on the capped deltas, then Mist on what is
+                # left (WIRE-RULINGS M09b.R2: the ability's holder has Speed, the side none); then selfdestruct ifHit faints
+                # the user whenever the move hit (sim/battle-actions.ts:1346-1348), whatever the drop did. Protect (in
+                # `hit`) and a Substitute fail the move: no drop and no faint.
+                _w13_old=_active(work.boosts,work,foe)
+                _w13_block=effects.drop_block[_active(work.ability,work,foe)]
+                _w13_memento=residual_volatiles.memento_use(_w13,move,target_boosts=_w13_old,drop_block=_w13_block,
+                    target_hp=_active(work.hp,work,foe),target_substitute_hp=_active(work.substitute_hp,work,foe),
+                    user_hp=_active(work.hp,work,side),hit=hit,acts=acts)
+                _w13_request=jnp.where(_w13_block & (_w13.memento_boosts[move]<0),0,_w13.memento_boosts[move])
+                if table.side_conditions is not None:
+                    _w13_mist=side_rules.mist_gate(side_rules.from_state(work),foe,_w13_request,target_stages=_w13_old,
+                        other_mon=_w13_memento.lands,effect_kind=side_rules.EFFECT_MOVE)
+                    _w13_request=jnp.where(_w13_memento.lands[:,None],_w13_mist.boosts,_w13_request)
+                    if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w13_mist.activated)
+                work=work._replace(boosts=_set_active(work.boosts,work,foe,jnp.where(_w13_memento.lands[:,None],
+                    jnp.clip(_w13_old+_w13_request,-6,6),_w13_old)))
+                if _device_public is not None:
+                    device_public.volatile(_device_public,work,side,'ingrain',_w13_ingrain.started,_w13_ingrain.started)
+                    device_public.volatile(_device_public,work,foe,'nightmare',_w13_nightmare.started,_w13_nightmare.started)
+                    device_public.volatile(_device_public,work,foe,'curse',_w13_curse.started,_w13_curse.started)
+                    # The cost's -damage|USER|hp (no [from]) is damage TAKEN by the user, as src/pokezero/showdown.py:3911-3934
+                    # counts every -damage (a KO's 0 fnt included); it is never DEALT: the move window's actor is the
+                    # damaged mon itself (:3936-3941), so no device_public.damage call either.
+                    device_public.hp_line(_device_public,work,side,_w13_curse.cost>0,source_class=device_public.HP_ACTION)
+                    device_public.reveal_ability(_device_public,work,foe,_w13_memento.blocked)
+                    device_public.observe(_device_public,work,_w13_memento.lands)
+                # The Memento user's faint, after the drop (no HP line: faint only, as Self-Destruct's).
+                work=work._replace(hp=_set_active(work.hp,work,side,
+                    jnp.where(_w13_memento.lands,_w13_memento.user_hp,_active(work.hp,work,side))))
+                if _device_public is not None:
+                    device_public.observe(_device_public,work,_w13_memento.lands,record_damage=False)
+                if _lifecycle_trace:
+                    # No owning lifecycle receipt exists for these lines yet: every executing member is UNKNOWN (fail closed).
+                    _public_trace=status_callbacks.unknown(_public_trace,acts & (_w13.ingrain[move] | _w13.nightmare[move]
+                        | _w13.memento[move] | _w13_curse.ghost))
             if effects.confuse is not None and table.secondary is not None:
                 # Mechanics batch 1: Swagger's primary volatileStatus confusion, after its boosts (runMoveEffects).
                 # The same gates as the boosts above (Protect and accuracy in `hit`, a Substitute fails it, status
@@ -2382,6 +2506,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             if _lifecycle_trace:
                 _public_trace=status_callbacks.changed(_public_trace,foe,work.active[rows,foe],
                     _active(work.status,work,foe),status,status_callbacks.PRIMARY,eligible=apply_status)
+            _nightmare_before=work   # Gen 3 batch W13: a primary sleep (Spore, Hypnosis, ...) is a new sleep start
             work = work._replace(status=_set_active(work.status,work,foe,
                 jnp.where(apply_status,status,_active(work.status,work,foe))),
                 status_counter=_set_active(work.status_counter,work,foe,
@@ -2391,6 +2516,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                     jnp.where(apply_status,0,_active(work.sleep_skipped,work,foe))),
                 rest_origin=_set_active(work.rest_origin,work,foe,
                     jnp.where(apply_status,False,_active(work.rest_origin,work,foe))))
+            work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)
             if _device_public is not None:
                 device_public.observe(_device_public,work,acts)
                 if table.secondary is not None:
@@ -2456,12 +2582,14 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                         work.active[rows,side],work.active[rows,foe],move,_sleep_powder_attempt)
                         if _sleep_powder_context is not None else None))
             if table.secondary is not None:
+                _nightmare_before=work   # Gen 3 batch W13: Synchronize / the status berries inside after_status_event
                 if _lifecycle_trace:
                     work,_public_trace=secondaries.after_status_event(work,side,foe,status,table.secondary,
                         applied=apply_status,item_table=table.items,_status_trace=_public_trace,_device_public=_device_public)
                 else:
                     work=secondaries.after_status_event(work,side,foe,status,table.secondary,
                         applied=apply_status,item_table=table.items,_device_public=_device_public)
+                work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)
         if table.sustain is not None:
             if _lifecycle_trace:
                 from . import engine_leech_seed_callbacks as leech_callbacks
@@ -2539,6 +2667,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 _public_trace,_encore_capture=encore_callbacks.finish(_public_trace,_encore_pending,work)
                 _public_trace=kernel_risks.branch_on_tape(_public_trace,kernel_risks.Branch.ENCORE,
                     acts & hit & table.encore.move[move],active=live,captured_encore=_encore_capture)
+        _nightmare_before=work   # Gen 3 batch W13: secondary statuses and their berry cures (secondaries.apply)
         if table.secondary is not None:
             effective_weather=work.weather
             if table.weather is not None:
@@ -2553,6 +2682,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 work=secondaries.apply(work,side,move,secondary_draws[rows,side],table.secondary,
                     eligible=acts & hit & ~immune,effective_weather=effective_weather,
                     substitute_hit=hits_sub,item_table=table.items,_device_public=_device_public)
+        work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)
         if table.secondary is not None:
             # Fidelity patch B: Iron Tail's Def drop, Steel Wing's and Meteor Mash's self boost and Signal Beam's
             # confusion, on the same roll (one secondary entry per move); confusion lasts 2+draws[s][7].
@@ -2587,6 +2717,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 jnp.where(thawed,m.NONE,_active(work.status,work,foe))),
                 status_counter=_set_active(work.status_counter,work,foe,
                     jnp.where(thawed,0,_active(work.status_counter,work,foe))))
+        _nightmare_before=work   # Gen 3 batch W13: an Effect Spore sleep on the attacker (apply_contact) is a new sleep
         if table.secondary is not None:
             if _lifecycle_trace:
                 work,_public_trace = secondaries.apply_contact(work,side,move,phazing_draws[rows,side],table.secondary,
@@ -2601,6 +2732,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 work = secondaries.apply_contact(work,side,move,phazing_draws[rows,side],table.secondary,
                     eligible=acts & hit & (dealt>0) & ~hits_sub,item_table=table.items,_device_public=_device_public,
                     sleep_roll=effect_draws[rows,side,2],infatuation_table=table.infatuation)
+        work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)
         if table.secondary is not None:
             if _lifecycle_trace:
                 work,_public_trace=secondaries.apply_color_change(work,side,typ,table.secondary,
@@ -2778,7 +2910,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         work=_clear_fainted_boosts(work,_faint_before_hp,eligible=live & move_context)
         if table.transform is not None and table.effects is not None:
             # Gen < 5 eachEvent('Update') after the action (sim/battle.ts:2938): a copied curing ability or Own Tempo acts now.
+            _nightmare_before=work   # Gen 3 batch W13: a copied Insomnia / Vital Spirit wakes the user (cureStatus)
             work,_transform_cured,_transform_unconfused=shift.update_cure(work,side,_transform_copied,table.entry)
+            work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)
             if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_transform_cured|_transform_unconfused)
             if _device_public is not None:
                 # -activate|X|ability: ... (B2 ignores a transformed mon's ability claim), then -curestatus or -end confusion.
@@ -2913,13 +3047,19 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     # and the old events keep their relative order (subOrder*2+tie <= 29 < 32). An equal-Speed Wrap pair takes effect[0][3];
     # the inert Yawn pair (each handler touches only its holder) the fixed tie `sides`. The constants live in residual_order:
     # a position is a rank of all 14 keys and the loop never reorders (its invariants a, b), so POSITIONS gates each handler.
+    # Gen 3 batch W13 (WIRE-RULINGS M09b.R1, X12): Ingrain (subOrder 1), Nightmare (7) and Curse (8) join as events 14-19
+    # (20 events), each pair tied by its own residual_ties column; the multiplier 64 still exceeds the span 2*19+1-2 = 37.
     _all_positions = _lifecycle_trace and table.entry is None   # R2: lifecycle mode without Speed Boost's accounting call
     event_sides = jnp.array(residual_order.EVENT_SIDES)
     event_suborder = jnp.array(residual_order.EVENT_SUBORDER)
     tie = jnp.concatenate((draws[:,1,0,None] ^ sides,
         draws[:,0,9,None] ^ sides,draws[:,0,10,None] ^ sides,draws[:,1,9,None] ^ sides,
         effect_draws[:,0,3,None] ^ sides,draws[:,1,11,None] ^ sides,
-        jnp.broadcast_to(sides,(draws.shape[0],2))),axis=1)
+        jnp.broadcast_to(sides,(draws.shape[0],2)),
+        # Gen 3 batch W13 (X12): events 14-19, Ingrain, Nightmare, Curse, each pair on its own residual_ties column
+        # (RESIDUAL_TIE_COLUMN: 0, 1, 2), never an existing draws/effect column.
+        residual_tie_draws[:,0,None] ^ sides,residual_tie_draws[:,1,None] ^ sides,
+        residual_tie_draws[:,2,None] ^ sides),axis=1)
     event_keys = residual_order.event_key(end_speed[:,event_sides],event_suborder[None,:],tie)
     event_order = jnp.argsort(event_keys,axis=1)
     for order in range(residual_order.EVENTS):
@@ -2933,6 +3073,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         wrap_event = residual_order.is_kind(event,'wrap')
         encore_event = residual_order.is_kind(event,'encore')
         yawn_event = residual_order.is_kind(event,'yawn')
+        ingrain_event = residual_order.is_kind(event,'ingrain')
+        nightmare_event = residual_order.is_kind(event,'nightmare')
+        curse_event = residual_order.is_kind(event,'curse')
         battle_continues = jnp.all(jnp.any(work.hp > 0, axis=2), axis=1)
         eligible = residual_ready & battle_continues
         if _device_public is not None:_device_residual_before=work
@@ -2967,9 +3110,11 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                     & table.entry.shed_skin[_active(work.ability,work,side)] & (shed_skin_draws[rows,side]<33))
                 if _lifecycle_trace:
                     _public_trace=status_callbacks.unknown(_public_trace,_shed_skin_cure)
+                _nightmare_before=work
                 work=work._replace(**{name:_set_active(getattr(work,name),work,side,
                     jnp.where(_shed_skin_cure,jnp.zeros_like(_active(getattr(work,name),work,side)),_active(getattr(work,name),work,side)))
                     for name in ('status','status_counter','sleep_skipped','rest_origin')})
+                work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)   # W13: a Shed Skin sleep cure
                 if _device_public is not None:
                     device_public.reveal_ability(_device_public,work,side,_shed_skin_cure)
                     device_public.observe(_device_public,work,_shed_skin_cure)
@@ -3219,6 +3364,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # and Safeguard is not consulted. slp's onStart (data/mods/gen3/conditions.ts) rolls random(2,6) with no active
             # move: 2+effect[side][2], the drowsy mon's side. A Lum Berry cures it at once (AfterSetStatus).
             _yawn_counter=_active(work.yawn_counter,work,side)
+            _nightmare_before=work   # W13: the Yawn sleep and its after_status_event (Lum) below, synced after both
             _yawn_holder=eligible & yawn_event & (_active(work.hp,work,side)>0) & (_yawn_counter>0)
             work=work._replace(yawn_counter=_set_active(work.yawn_counter,work,side,jnp.where(_yawn_holder,_yawn_counter-1,_yawn_counter)))
             from .effects import sleep_clause_blocked as _yawn_clause
@@ -3240,6 +3386,40 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                     work=secondaries.after_status_event(work,1-side,side,jnp.full_like(side,m.SLP),table.secondary,
                         applied=_yawn_sleep,item_table=table.items,_device_public=_device_public)
             elif _device_public is not None:device_public.observe(_device_public,work,_yawn_sleep)
+            work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)
+        if order in residual_order.POSITIONS['ingrain']:   # W13: elsewhere no ingrain event sorts here
+            # Gen 3 batch W13: Ingrain's onResidual (data/moves.ts:9629-9631; 10/1, data/mods/gen4/moves.ts:703-704). A living
+            # ROOTED holder below max HP heals max(1, floor(maxhp/16)), capped: -heal|X|hp|[from] Ingrain (bare name; a pre-item
+            # HP line: belief.py's pre-item tag list). Silent at full HP (sim/battle.ts:2308). A fainted holder is skipped.
+            if table.residual_volatiles is not None:
+                _ingrain=residual_volatiles.ingrain_residual(_active(work.volatile,work,side),_active(work.hp,work,side),
+                    _active(work.max_hp,work,side),eligible=eligible & ingrain_event)
+                work=work._replace(hp=_set_active(work.hp,work,side,_ingrain.hp))
+                if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,eligible & ingrain_event
+                    & ((_active(work.volatile,work,side)&jnp.uint32(residual_volatiles.ROOTED))!=0))
+                if _device_public is not None:
+                    device_public.hp_line(_device_public,work,side,_ingrain.amount>0,source_class=device_public.HP_PRE_ITEM)
+        if order in residual_order.POSITIONS['nightmare']:   # W13: elsewhere no nightmare event sorts here
+            # Gen 3 batch W13: Nightmare's onResidual (data/moves.ts:12725-12728; 10/7, data/mods/gen4/moves.ts:991-992):
+            # max(1, floor(maxhp/4)), capped at the HP: -damage|X|hp|[from] Nightmare (post-item, belief.py:2570). The residual
+            # does not re-check sleep; the bit is cleared wherever the sleep ends (_nightmare_sync).
+            if table.residual_volatiles is not None:
+                _nightmare=residual_volatiles.nightmare_residual(_active(work.volatile,work,side),_active(work.hp,work,side),
+                    _active(work.max_hp,work,side),eligible=eligible & nightmare_event)
+                work=work._replace(hp=_set_active(work.hp,work,side,_nightmare.hp))
+                if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_nightmare.amount>0)
+                if _device_public is not None:
+                    device_public.hp_line(_device_public,work,side,_nightmare.amount>0,source_class=device_public.HP_POST_ITEM)
+        if order in residual_order.POSITIONS['curse']:   # W13: elsewhere no curse event sorts here
+            # Gen 3 batch W13: Curse's onResidual (data/moves.ts:3303-3305; 10/8, data/mods/gen4/moves.ts:284-285):
+            # max(1, floor(maxhp/4)), capped: -damage|X|hp|[from] Curse (post-item, belief.py:2571).
+            if table.residual_volatiles is not None:
+                _curse=residual_volatiles.curse_residual(_active(work.volatile,work,side),_active(work.hp,work,side),
+                    _active(work.max_hp,work,side),eligible=eligible & curse_event)
+                work=work._replace(hp=_set_active(work.hp,work,side,_curse.hp))
+                if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_curse.amount>0)
+                if _device_public is not None:
+                    device_public.hp_line(_device_public,work,side,_curse.amount>0,source_class=device_public.HP_POST_ITEM)
         # R2: in lifecycle mode Encore runs at every position (its kernel-risk branch counts each visit).
         if order in residual_order.POSITIONS['encore'] or _lifecycle_trace:
             if table.encore is not None:
@@ -3263,7 +3443,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                     jnp.where(_active(work.encore_counter,work,side)>0,_active(work.encore_move,work,side),0)))
         # fieldEvent runs faintMessages after EACH callback. Preserve a Forecast reveal even when Castform faints in
         # a later callback, and latch its lifecycle refusal before later residual handlers qualify their writes.
-        if order in residual_order.POSITIONS['seed'] | residual_order.POSITIONS['status'] | residual_order.POSITIONS['wrap']:
+        if order in (residual_order.POSITIONS['seed'] | residual_order.POSITIONS['status'] | residual_order.POSITIONS['wrap']
+                | residual_order.POSITIONS['nightmare'] | residual_order.POSITIONS['curse']):   # W13: two more damaging kinds
             work,_public_trace=_forecast(work,table,eligible,fainted_since=_faint_before_hp,_public_trace=_public_trace,
                 _lifecycle=_lifecycle_trace,_device_public=_device_public)
         work=_clear_fainted_boosts(work,_faint_before_hp,eligible=eligible)
@@ -3326,9 +3507,10 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     # Fidelity B: the same clearVolatile ends confusion (reachable since Signal Beam starts it) and the Choice
     # lock (choicelock), so a forced-replacement request sees neither; departure clears both later anyway.
     work=work._replace(**{name:jnp.where(work.hp>0,getattr(work,name),0) for name in ("confusion_counter","choice_move")})
-    # clearVolatile at the faint also ends Destiny Bond (design 2.4) and volatiles['truant'] (24c80eef).
+    # clearVolatile at the faint also ends Destiny Bond (design 2.4) and volatiles['truant'] (24c80eef), and (Gen 3 batch
+    # W13, g07_volatile_bits.md bits 3, 18, 19) ingrain, nightmare and curse: residual_volatiles.FAINT_CLEAR.
     work=work._replace(volatile=jnp.where(work.hp>0,work.volatile,
-        work.volatile & jnp.uint32(~(DESTINY_BOND|TRUANT)&0xffffffff)))
+        work.volatile & jnp.uint32(~(DESTINY_BOND|TRUANT|residual_volatiles.FAINT_CLEAR)&0xffffffff)))
     # Fidelity M1: and mustrecharge (design 2.4).
     work=work._replace(recharge_counter=jnp.where(work.hp>0,work.recharge_counter,0))
     # Fidelity M2: and perishsong, yawn and partiallytrapped (design 2.4). A trapper's faint leaves its target's trap
@@ -3366,6 +3548,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         shed_skin_draws=jnp.where(defer_residual[:,None],shed_skin_draws,0))
     # Gen 3 batch W03b (X10, W03b condition 2): the one saved suspended-turn copy of the random_power stream, zero otherwise.
     work = work._replace(random_power_draws=jnp.where(defer_residual[:,None],random_power_draws,0))
+    # Gen 3 batch W13: and of the residual_ties stream (all eight columns, verbatim), zero otherwise.
+    work = work._replace(residual_tie_draws=jnp.where(defer_residual[:,None],residual_tie_draws,0))
     if _lifecycle_trace:
         from . import engine_baton_pass_callbacks as baton_callbacks
         _public_trace=baton_callbacks.finalize_request(_public_trace,work)

@@ -1,10 +1,11 @@
 """R1 and R2 (Fidelity M2's compile-size restructures): the residual event positions that gate every residual handler.
 
-transition.step_with_chance emits each order-10 residual handler only where its events can sort, residual_order.POSITIONS:
-Speed Boost 0, 1, 7; Leftovers and the pinch berries 1, 2, 3, 8; Leech Seed 2, 4, 5, 9; brn/psn/tox 3, 6, 7, 10; Wrap 4, 8,
-9, 11 (R1); Encore 5, 10, 11, 12; Yawn 6, 12, 13 (R1). That is exact only under two invariants, checked here on
-transition.py's own source:
-(a) a position is a rank among all 14 keys whether or not its event is active: no sentinel key for an inactive event, and
+transition.step_with_chance emits each order-10 residual handler only where its events can sort, residual_order.POSITIONS.
+Gen 3 batch W13 appended Ingrain (subOrder 1), Nightmare (7) and Curse (8) as events 14-19 (20 events, ten kinds):
+Ingrain 0, 1, 10; Speed Boost 1, 2, 3, 11; Leftovers and the pinch berries 2, 4, 5, 12; Leech Seed 3, 6, 7, 13; brn/psn/tox
+4, 8, 9, 14; Nightmare 5, 10, 11, 15; Curse 6, 12, 13, 16; Wrap 7, 14, 15, 17 (R1); Encore 8, 16, 17, 18; Yawn 9, 18, 19
+(R1). That is exact only under two invariants, checked here on transition.py's own source:
+(a) a position is a rank among all 20 keys whether or not its event is active: no sentinel key for an inactive event, and
     the loop visits every position (no compaction);
 (b) Speed and the tie are fixed before the loop, and nothing inside the loop reorders.
 The reachable position x kind table is recomputed by brute force from the step's own constants and key function (imported,
@@ -24,11 +25,14 @@ import unittest
 from gpu_engine import residual_order as ro
 
 ROOT = Path(__file__).resolve().parents[1]
-WRAP, YAWN = {4, 8, 9, 11}, {6, 12, 13}
-# Every kind's positions (R2 gates the five older handlers on these too).
-EXPECTED = {'ability': {0, 1, 7}, 'heal': {1, 2, 3, 8}, 'seed': {2, 4, 5, 9}, 'status': {3, 6, 7, 10}, 'wrap': WRAP,
-            'encore': {5, 10, 11, 12}, 'yawn': YAWN}
+WRAP, YAWN = {7, 14, 15, 17}, {9, 18, 19}
+# Every kind's positions (R2 gates the five older handlers on these too; W13 its three kinds). A kind of subOrder rank r
+# among the ten takes r and 10+r (unequal Speed) and 2r, 2r+1 (equal Speed, either tie bit).
+EXPECTED = {'ingrain': {0, 1, 10}, 'ability': {1, 2, 3, 11}, 'heal': {2, 4, 5, 12}, 'seed': {3, 6, 7, 13},
+            'status': {4, 8, 9, 14}, 'nightmare': {5, 10, 11, 15}, 'curse': {6, 12, 13, 16}, 'wrap': WRAP,
+            'encore': {8, 16, 17, 18}, 'yawn': YAWN}
 OLD = ('ability', 'heal', 'seed', 'status', 'encore')
+W13 = ('ingrain', 'nightmare', 'curse')
 # Faster, slower and equal: every ordered pair of these end_speed values, small and large gaps included.
 SPEEDS = (0, 1, 2, 31, 63, 64, 65, 200, 201, 2000)
 
@@ -42,7 +46,10 @@ def brute_force():
         keys = [ro.event_key(speed[ro.EVENT_SIDES[e]], ro.EVENT_SUBORDER[e], draw[ro.TIE_PAIR[e]] ^ ro.EVENT_SIDES[e])
                 for e in range(ro.EVENTS)]
         distinct &= len(set(keys)) == ro.EVENTS
-        for e in range(ro.EVENTS):table[ro.EVENT_KIND[e]].add(sum(k < keys[e] for k in keys))
+        # Rank = number of smaller keys; with distinct keys that is the position in sorted order (W13: 20 events, so the
+        # quadratic count is replaced by one sort per case).
+        for position, e in enumerate(sorted(range(ro.EVENTS), key=keys.__getitem__)):
+            table[ro.EVENT_KIND[e]].add(sum(k < keys[e] for k in keys) if not distinct else position)
         cases += 1
     return table, cases, distinct
 
@@ -50,6 +57,10 @@ def brute_force():
 def step_source():
     tree = ast.parse((ROOT / 'gpu_engine' / 'transition.py').read_text())
     return next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'step_with_chance')
+
+
+def module_body():
+    return ast.parse((ROOT / 'gpu_engine' / 'transition.py').read_text()).body
 
 
 def same(node, source):
@@ -69,7 +80,7 @@ class ConstantsTests(unittest.TestCase):
     def test_event_tables_are_one_event_per_side_per_kind(self):
         """Each kind owns two adjacent events, side 0's then side 1's (the step's `side = event % 2`), at one subOrder and one
         shared tie draw; the pairs' subOrders differ; is_kind (the step's masks) names exactly EVENT_KIND."""
-        self.assertEqual(ro.EVENTS, 14)
+        self.assertEqual(ro.EVENTS, 20)
         self.assertEqual(ro.EVENT_SIDES, tuple(e % 2 for e in range(ro.EVENTS)))
         for kind in ro.KINDS:
             first, stop = ro.kind_events(kind)
@@ -79,21 +90,28 @@ class ConstantsTests(unittest.TestCase):
         self.assertEqual(len(set(ro.EVENT_SUBORDER)), len(ro.KINDS));self.assertEqual(len(set(ro.TIE_PAIR)), len(ro.KINDS))
         for e in range(ro.EVENTS):
             self.assertEqual([kind for kind in ro.KINDS if ro.is_kind(e, kind)], [ro.EVENT_KIND[e]], e)
-        self.assertEqual(ro.EVENT_SUBORDER, (3, 3, 4, 4, 5, 5, 6, 6, 9, 9, 14, 14, 19, 19))
+        self.assertEqual(ro.EVENT_SUBORDER, (3, 3, 4, 4, 5, 5, 6, 6, 9, 9, 14, 14, 19, 19, 1, 1, 7, 7, 8, 8))
         # R1 review: pin which handler each event runs and which draw its pair shares, not only the subOrders. A swapped
         # label (e.g. 'status' <-> 'encore') would run brn/psn/tox at subOrder 14 and Encore at 6, and still pass the rest.
+        # Gen 3 batch W13: the three new kinds are appended (events 14-19), so every older event index is unchanged.
         self.assertEqual(ro.EVENT_KIND, ('ability', 'ability', 'heal', 'heal', 'seed', 'seed', 'status', 'status',
-                                         'wrap', 'wrap', 'encore', 'encore', 'yawn', 'yawn'))
-        self.assertEqual(ro.TIE_PAIR, (0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6))
+                                         'wrap', 'wrap', 'encore', 'encore', 'yawn', 'yawn',
+                                         'ingrain', 'ingrain', 'nightmare', 'nightmare', 'curse', 'curse'))
+        self.assertEqual(ro.TIE_PAIR, (0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9))
         self.assertEqual({ro.EVENT_KIND[e]: ro.EVENT_SUBORDER[e] for e in range(ro.EVENTS)},
-                         {'ability': 3, 'heal': 4, 'seed': 5, 'status': 6, 'wrap': 9, 'encore': 14, 'yawn': 19})
+                         {'ability': 3, 'heal': 4, 'seed': 5, 'status': 6, 'wrap': 9, 'encore': 14, 'yawn': 19,
+                          'ingrain': 1, 'nightmare': 7, 'curse': 8})
+        # W13 mutation negatives: Ingrain at subOrder 7 (Nightmare's) or Nightmare/Curse sharing one tie pair fails the
+        # literals above and the distinct-subOrder / distinct-pair counts.
+        self.assertEqual(ro.kind_events('ingrain'), (14, 16));self.assertEqual(ro.kind_events('curse'), (18, 20))
+        self.assertNotEqual(ro.TIE_PAIR[16], ro.TIE_PAIR[18])
 
     def test_key_separation_premise(self):
         """The multiplier exceeds the span of subOrder*2+tie (so Speed decides every cross-side comparison) and every key is
         distinct, for every Speed relation and tie draw: the order is a strict total order."""
         parts = [ro.event_key(0, suborder, tie) for suborder in ro.EVENT_SUBORDER for tie in (0, 1)]
         self.assertEqual(parts, [suborder * 2 + tie for suborder in ro.EVENT_SUBORDER for tie in (0, 1)])
-        self.assertEqual((ro.SPEED_MULTIPLIER, max(parts) - min(parts), max(parts)), (64, 33, 39))
+        self.assertEqual((ro.SPEED_MULTIPLIER, max(parts) - min(parts), max(parts)), (64, 37, 39))   # W13: min is Ingrain's 2
         self.assertGreater(ro.SPEED_MULTIPLIER, max(parts) - min(parts))
         self.assertEqual(ro.event_key(1, 0, 0) - ro.event_key(0, 0, 0), -ro.SPEED_MULTIPLIER)   # faster sorts first
         table, cases, distinct = brute_force()
@@ -105,10 +123,11 @@ class ConstantsTests(unittest.TestCase):
     def test_gating_sets_equal_the_brute_force_table(self):
         table, _, _ = brute_force()
         self.assertEqual(table['wrap'], WRAP);self.assertEqual(table['yawn'], YAWN)
-        self.assertEqual(table, EXPECTED)   # all seven kinds (R2)
+        self.assertEqual(table, EXPECTED)   # all ten kinds (R2, W13)
         self.assertEqual({kind: set(positions) for kind, positions in ro.POSITIONS.items()}, table)
-        self.assertEqual(sum(len(positions) for positions in table.values()), 26)   # of 7 x 14
-        self.assertEqual(sum(len(table[kind]) for kind in OLD), 19)                 # R2: of the older handlers' 5 x 14
+        self.assertEqual(sum(len(positions) for positions in table.values()), 38)   # of 10 x 20
+        self.assertEqual(sum(len(table[kind]) for kind in OLD), 20)                 # R2: of the older handlers' 5 x 20
+        self.assertEqual(sum(len(table[kind]) for kind in W13), 11)                 # W13: Ingrain 3, Nightmare 4, Curse 4
         for position in range(ro.EVENTS):                                            # each position holds at most 2 kinds
             self.assertIn(len([kind for kind in ro.KINDS if position in table[kind]]), (1, 2), position)
         self.assertEqual(set(ro.POSITIONS['wrap']), WRAP);self.assertEqual(set(ro.POSITIONS['yawn']), YAWN)
@@ -131,7 +150,7 @@ class ConstantsTests(unittest.TestCase):
         for speed in itertools.product(SPEEDS, repeat=2):
             for value in (-1, 2, 3, 15, 98, 99, 100):
                 # Every pair wide, and the v5 fixtures' mix: wide draws, a sampled Wrap bit and the fixed Yawn draw.
-                for bits in ((value,) * len(pairs), (value, value, value, value, 0, value, 0)):
+                for bits in ((value,) * len(pairs), (value, value, value, value, 0, value, 0, value, value, value)):
                     draw = dict(zip(pairs, bits))
                     keys = [ro.event_key(speed[ro.EVENT_SIDES[e]], ro.EVENT_SUBORDER[e], draw[ro.TIE_PAIR[e]] ^ ro.EVENT_SIDES[e])
                             for e in range(ro.EVENTS)]
@@ -177,10 +196,22 @@ class StepSourceTests(unittest.TestCase):
         # R1 review: the derivation assumes every tie is one bit, draw ^ side (complementary per pair; the Yawn pair's fixed
         # `sides`). Pin the step's tie expression and the bounds of every column it reads, so a wider column (e.g. a
         # 0..99 roll) cannot widen a kind's positions past the gated sets unnoticed.
+        # Gen 3 batch W13: the Ingrain, Nightmare and Curse pairs read residual_ties columns 0, 1, 2 (bound 2), appended
+        # after the older seven pairs; no existing draws / effect column is reused (mutation negative: reading a tie from
+        # an existing column fails this literal).
         tie_source = ('tie = jnp.concatenate((draws[:,1,0,None] ^ sides, draws[:,0,9,None] ^ sides,draws[:,0,10,None] ^ sides,'
                       'draws[:,1,9,None] ^ sides, effect_draws[:,0,3,None] ^ sides,draws[:,1,11,None] ^ sides,'
-                      ' jnp.broadcast_to(sides,(draws.shape[0],2))),axis=1)')
+                      ' jnp.broadcast_to(sides,(draws.shape[0],2)),'
+                      ' residual_tie_draws[:,0,None] ^ sides,residual_tie_draws[:,1,None] ^ sides,'
+                      ' residual_tie_draws[:,2,None] ^ sides),axis=1)')
         self.assertTrue(same(self.assignment('tie'), tie_source), ast.unparse(self.assignment('tie')))
+        # The residual_ties stream is bound 2 (transition.RESIDUAL_TIES_BOUND, read from the module's source, not imported).
+        ties_bound = next(ast.literal_eval(n.value) for n in module_body() if isinstance(n, ast.Assign)
+                          and any(isinstance(t, ast.Name) and t.id == 'RESIDUAL_TIES_BOUND' for t in n.targets))
+        self.assertEqual(ties_bound, 2)
+        columns = next(ast.literal_eval(n.value) for n in module_body() if isinstance(n, ast.Assign)
+                       and any(isinstance(t, ast.Name) and t.id == 'RESIDUAL_TIE_COLUMN' for t in n.targets))
+        self.assertEqual(columns, {'ingrain': 0, 'nightmare': 1, 'curse': 2})
         self.assertTrue(same(self.assignment('sides'), 'sides = jnp.arange(2)[None, :]'), ast.unparse(self.assignment('sides')))
         module = ast.parse((ROOT / 'gpu_engine' / 'transition.py').read_text())
         bounds = [ast.literal_eval(n.args[0]) for n in ast.walk(module) if isinstance(n, ast.Call)
@@ -232,15 +263,25 @@ class StepSourceTests(unittest.TestCase):
             form('heal'),                                   # the status gate's elif: the heal-only HP write
             form('heal', every), form('status', every),     # the device observe (heal) and hp_line (status)
             form('heal', every), form('status', every), form('heal', every), form('seed', every),
-            form('wrap'), form('yawn'), form('encore', '_lifecycle_trace'),
-            "order in residual_order.POSITIONS['seed'] | residual_order.POSITIONS['status'] | residual_order.POSITIONS['wrap']"])
+            form('wrap'), form('yawn'),
+            form('ingrain'), form('nightmare'), form('curse'),   # Gen 3 batch W13: like Wrap and Yawn, no clause, no else
+            form('encore', '_lifecycle_trace'),
+            "order in residual_order.POSITIONS['seed'] | residual_order.POSITIONS['status'] | residual_order.POSITIONS['wrap']"
+            " | residual_order.POSITIONS['nightmare'] | residual_order.POSITIONS['curse']"])
         # Forecast observes a suppressor faint at each lethal callback boundary, before a later handler can faint
         # its recipient. It adds no handler or ordering key to the residual list.
         self.assertEqual([ast.unparse(n.func) for n in ast.walk(found[-1]) if isinstance(n, ast.Call)],['_forecast'])
         self.assertTrue(same(self.assignment('_all_positions'), '_all_positions = _lifecycle_trace and table.entry is None'))
         self.assertIn(self.assignment('_all_positions'), self.before)
         for block, kind in zip(found, kinds):
-            if kind in ('wrap', 'yawn'):self.assertEqual(block.orelse, [], kind)
+            if kind in ('wrap', 'yawn') + W13:self.assertEqual(block.orelse, [], kind)
+        # W13: each new kind's block calls its own residual_volatiles function on its own mask, once.
+        for kind in W13:
+            block = found[kinds.index(kind)]
+            calls = [ast.unparse(n) for n in ast.walk(block) if isinstance(n, ast.Call)
+                     and ast.unparse(n.func) == f'residual_volatiles.{kind}_residual']
+            self.assertEqual(len(calls), 1, kind)
+            self.assertIn(f'eligible=eligible & {kind}_event', calls[0], kind)
         # The v2e_regress M2 recorder keys on the Wrap block's locals: its one HP-line call with use=_wrap_tick sits there.
         wrap, yawn = found[kinds.index('wrap')], found[kinds.index('yawn')]
         wrap_lines = [n for n in ast.walk(ast.Module(body=self.loop.body, type_ignores=[])) if isinstance(n, ast.Call)

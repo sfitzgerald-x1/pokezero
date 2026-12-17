@@ -28,7 +28,7 @@ never-pressured set that are not self-evident, and the second producer of a runn
 """
 import unittest
 
-from _showdown_root import requires_showdown, showdown_root_str
+from _showdown_root import DECEMBER_SHOWDOWN_REVISION, engine_showdown_root, requires_showdown, showdown_root_str
 
 from pokezero.belief import PublicBattleBeliefEngine
 from pokezero.showdown import parse_showdown_replay
@@ -303,7 +303,9 @@ class NeverPressuredSetMatchesThePoolTest(unittest.TestCase):
         )
 
     def test_every_pool_curse_carrier_is_still_non_ghost(self) -> None:
-        """Curse is in the set only because `nonGhostTarget` retargets it for these carriers."""
+        """Curse is in the set as its NON-GHOST form (self-targeted: data/mods/gen4/moves.ts:271-281); the set's
+        readers other than pokezero.belief's own ledger take every Curse as that form, which holds while every pool
+        carrier is non-Ghost."""
         import json
         import os
         import re
@@ -356,9 +358,161 @@ class NeverPressuredSetMatchesThePoolTest(unittest.TestCase):
         self.assertEqual(
             ghosts,
             [],
-            "a Ghost-type Curse carrier is in the pool, so Curse is FOE-targeted for it and "
-            "must leave _NEVER_PRESSURED_POOL_MOVES",
+            "a Ghost-type Curse carrier is in the pool, so its Curse is FOE-targeted (Pressure doubles it). "
+            "pokezero.belief's own ledger already resolves that from the user's current types "
+            "(_pressure_targets_foe), so 'curse' STAYS in _NEVER_PRESSURED_POOL_MOVES as the non-Ghost form; "
+            "but the set's other readers (gpu_engine/public_moves.py, src/pokezero/own_moves.py, "
+            "gpu_engine/phase_d_constructor_rules.py, gpu_engine/constructor_worlds.py) read only the set and "
+            "would charge this carrier's Curse single: they need the type-aware rule before this pool is used",
         )
+
+
+class GhostSpeciesMatchTheGen3DexTest(unittest.TestCase):
+    """`pokezero.belief._GEN3_GHOST_SPECIES` is a STATIC list; this asserts it EQUALS the pinned dex (24c80eef).
+
+    The root is the PINNED one, never `showdown_root()` (which may resolve an April or any other checkout): it is
+    `engine_showdown_root()` (tests/_showdown_root.py:64-81), the same call and the same policy as the sibling
+    pinned-root mechanics tests (e.g. tests/test_gpu_engine_pressure.py:95 calls `engine_showdown_root_str()` inside the
+    test body with no skip on the root). That helper FAILS CLOSED -- an unset `POKEZERO_ENGINE_SHOWDOWN_ROOT` or a root
+    without data/ and dist/sim/dex.js raises RuntimeError, so the test errors with the helper's message; it never skips.
+    The helper checks presence only, not the revision, so this class also reads the root's checked-out commit with
+    `pokezero.local_showdown.checkout_simulator_revision` (git metadata, standard library only) and requires it to be
+    `DECEMBER_SHOWDOWN_REVISION`. A git-less export has no readable commit; tests/_showdown_root.py records no provenance
+    for such an export, so it FAILS with a message saying so (no fallback to another root, no skip).
+
+    Delimiting Gen 1-3 (the Gen 3 dex). A species entry of data/pokedex.ts is in it exactly when its gen, computed as
+    the simulator computes it, is 1, 2 or 3: an explicit `gen:` field wins (sim/dex-data.ts:129); otherwise, for
+    num >= 1 only, sim/dex-species.ts:341-360 -- num >= 906 or a Paldea forme 9; num >= 810 or forme Gmax / Galar /
+    Galar-Zen / Hisui 8; num >= 722 or an Alola* / Starter forme 7; num >= 650 or a Mega (forme includes 'Mega',
+    :330) / Primal (:331) forme 6; num >= 494 5; num >= 387 4; num >= 252 3; num >= 152 2; else 1. So Gengar-Mega,
+    Sableye-Mega, Banette-Mega, Absol-Mega-Z (Mega, 6), Marowak-Alola (7), Typhlosion-Hisui and Corsola-Galar (8) are
+    outside it although their num is <= 386, and num <= 0 entries (CAP, Pokestar, MissingNo.) have no gen at all.
+
+    Types are resolved along the gen3 mod chain (data/mods/gen3/scripts.ts:2 inherit gen4, gen4 -> gen5 -> gen6 ->
+    gen7 -> gen8 -> the base data), first layer with a `types:` field wins: e.g. Clefairy is Normal there
+    (data/mods/gen5/pokedex.ts:66-68), not Fairy. A species is Ghost when "Ghost" is among those types. Species ids
+    are the dex keys (lowercase alphanumeric), the same normalization the constant uses.
+    """
+
+    MOD_CHAIN = ("gen3", "gen4", "gen5", "gen6", "gen7", "gen8")
+
+    @staticmethod
+    def _blocks(path):
+        """Top-level `\\tid: {` blocks of a dex file, brace-matched (the sibling class's parser)."""
+        import os
+        import re
+
+        if not os.path.exists(path):
+            return {}
+        text = open(path, encoding="utf-8").read()
+        out = {}
+        for match in re.finditer(r"^\t([a-z0-9]+): \{$", text, re.M):
+            index, depth = match.end() - 1, 0
+            while index < len(text):
+                if text[index] == "{":
+                    depth += 1
+                elif text[index] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                index += 1
+            out[match.group(1)] = text[match.end():index]
+        return out
+
+    @staticmethod
+    def _field(body, name, pattern):
+        import re
+
+        found = re.search(r"^\t\t" + name + r": " + pattern + r",$", body, re.M)
+        return None if found is None else found.group(1)
+
+    @classmethod
+    def _gen(cls, body):
+        """The simulator's gen of one species entry (sim/dex-data.ts:129; sim/dex-species.ts:330-331, 341-360)."""
+        explicit = cls._field(body, "gen", r"(\d+)")
+        if explicit is not None:
+            return int(explicit)
+        num_text = cls._field(body, "num", r"(-?\d+)")
+        num = 0 if num_text is None else int(num_text)
+        if num < 1:
+            return None
+        forme = cls._field(body, "forme", r'"([^"]*)"') or ""
+        if num >= 906 or "Paldea" in forme:
+            return 9
+        if num >= 810 or forme in ("Gmax", "Galar", "Galar-Zen", "Hisui"):
+            return 8
+        if num >= 722 or forme.startswith("Alola") or forme == "Starter":
+            return 7
+        if num >= 650 or "Mega" in forme or forme == "Primal":
+            return 6
+        if num >= 494:
+            return 5
+        if num >= 387:
+            return 4
+        if num >= 252:
+            return 3
+        if num >= 152:
+            return 2
+        return 1
+
+    def _pinned_root(self):
+        """The pinned December root, revision-verified; every failure names its cause (never a skip, never a fallback)."""
+        from pokezero.local_showdown import checkout_simulator_revision
+
+        root = engine_showdown_root()   # raises RuntimeError (fail closed) when unset or not a built checkout
+        revision = checkout_simulator_revision(root)
+        if revision is None:
+            self.fail(
+                f"the engine Showdown root {root} has no readable git revision (a git-less export?). "
+                "tests/_showdown_root.py records no provenance for a git-less export, so its revision cannot be "
+                f"verified against DECEMBER_SHOWDOWN_REVISION {DECEMBER_SHOWDOWN_REVISION}; point "
+                "POKEZERO_ENGINE_SHOWDOWN_ROOT at a git checkout of that commit"
+            )
+        self.assertEqual(
+            revision,
+            DECEMBER_SHOWDOWN_REVISION,
+            f"the engine Showdown root {root} is at {revision}, not the pinned DECEMBER_SHOWDOWN_REVISION",
+        )
+        return str(root)
+
+    def _dex(self):
+        import os
+
+        root = self._pinned_root()
+        base = self._blocks(os.path.join(root, "data", "pokedex.ts"))
+        self.assertTrue(base, "no species blocks parsed from data/pokedex.ts")
+        layers = [self._blocks(os.path.join(root, "data", "mods", g, "pokedex.ts")) for g in self.MOD_CHAIN] + [base]
+
+        def types_of(species):
+            for layer in layers:
+                body = layer.get(species)
+                if body is None:
+                    continue
+                found = self._field(body, "types", r"\[([^\]]*)\]")
+                if found is not None:
+                    return [t.strip().strip('"') for t in found.split(",") if t.strip()]
+            return None
+
+        return base, types_of
+
+    def test_the_static_ghost_list_equals_the_gen3_dex(self) -> None:
+        from pokezero.belief import _GEN3_GHOST_SPECIES
+
+        base, types_of = self._dex()
+        # POSITIVE CONTROLS before the equality: the gen rule and the mod chain must each be seen to work, or an
+        # empty / over-wide derivation would compare against the constant meaninglessly.
+        gens = {species: self._gen(base[species]) for species in
+                ("gengar", "gengarmega", "marowakalola", "typhlosionhisui", "corsolagalar", "deoxys", "drifloon")}
+        self.assertEqual(gens, {"gengar": 1, "gengarmega": 6, "marowakalola": 7, "typhlosionhisui": 8,
+                                "corsolagalar": 8, "deoxys": 3, "drifloon": 4})
+        self.assertEqual(types_of("clefairy"), ["Normal"], "the gen5 mod's type override was not applied")
+        self.assertIn("Ghost", types_of("gengar") or [], "type extraction cannot see that Gengar is Ghost")
+
+        unresolved = sorted(s for s, body in base.items() if self._gen(body) in (1, 2, 3) and types_of(s) is None)
+        self.assertEqual(unresolved, [], "Gen 1-3 species with no resolvable types")
+        derived = {s for s, body in base.items()
+                   if self._gen(body) in (1, 2, 3) and "Ghost" in (types_of(s) or [])}
+        self.assertEqual(derived, set(_GEN3_GHOST_SPECIES))
 
 
 if __name__ == "__main__":  # pragma: no cover
