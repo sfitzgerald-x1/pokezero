@@ -16,8 +16,12 @@ Kinds of check:
 R4 amend:
 - Pursuit's switch-out intercept applies the CURRENT holder's Black Glasses, including one received by Trick
   (PursuitTransferTests); r4.json no longer carries the Black Glasses/Pursuit conditional (FragmentTests);
-- Apicot and Ganlon produce exact FULL events with owning receipts; at the +6 cap the berry is eaten numerically and the
-  callback refuses the row (PinchFullOwningTests, SourceTextTests.test_pinch_berry_at_the_cap).
+- Apicot and Ganlon produce exact FULL events with owning receipts (PinchFullOwningTests).
+R4 amend 2:
+- at the +6 cap all five stat berries are eaten and emit the simulator's '-enditem|<mon>|<Berry>|[eat]' then
+  '-boost|<mon>|<stat>|0' (SIM_CAP_LINES): a zero-delta owned receipt, a delta-0 semantic BOOST and the FULL cap schema,
+  for each side holding the berry and both owners (PinchFullOwningTests.test_all_five_berries_at_the_cap_both_owners,
+  SourceTextTests.test_pinch_berry_at_the_cap); Ganlon's not-eaten controls sit beside Apicot's.
 """
 from copy import deepcopy
 import importlib.util
@@ -59,6 +63,25 @@ SIM_TYPE_ITEMS = {
 SIM_PINCH = {
     'apicotberry': (3, 'spd', 13, 276),   # data/mods/gen3/items.ts:13-23 (residual 10/4, hp <= maxhp/4); data/items.ts:276-278
     'ganlonberry': (1, 'def', 102, 2412),  # data/mods/gen3/items.ts:102-112; data/items.ts:2412-2414
+}
+# The three berries implemented before R4, same layout (Gen 3 residual entries and base onEat).
+SIM_PINCH_OLDER = {
+    'liechiberry': (0, 'atk', 176, 3418),  # data/mods/gen3/items.ts:176-186; data/items.ts:3418-3420
+    'petayaberry': (2, 'spa', 280, 4577),  # data/mods/gen3/items.ts:280-290; data/items.ts:4577-4579
+    'salacberry': (4, 'spe', 307, 5526),   # data/mods/gen3/items.ts:307-317; data/items.ts:5526-5528
+}
+# The exact public lines the simulator prints when a stat berry is eaten with its stat already at +6 ({mon} is the
+# holder's 'p1a: <Species>' / 'p2a: <Species>' ident):
+# - '|-enditem|{mon}|<Berry>|[eat]': eatItem, sim/pokemon.ts:1806 (no boost precondition, :1802-1805);
+# - '|-boost|{mon}|<stat>|0': onEat's this.boost({<stat>: 1}) is capped to 0 by getCappedBoost (sim/battle.ts:2067;
+#   sim/pokemon.ts:1237), boostBy is 0, and an Item effect takes the non-secondary, non-self branch
+#   this.add(msg, target, boostName, boostBy) (sim/battle.ts:2113-2114): no '[from] item:' suffix.
+SIM_CAP_LINES = {
+    'liechiberry': ('|-enditem|{mon}|Liechi Berry|[eat]', '|-boost|{mon}|atk|0'),
+    'petayaberry': ('|-enditem|{mon}|Petaya Berry|[eat]', '|-boost|{mon}|spa|0'),
+    'salacberry': ('|-enditem|{mon}|Salac Berry|[eat]', '|-boost|{mon}|spe|0'),
+    'apicotberry': ('|-enditem|{mon}|Apicot Berry|[eat]', '|-boost|{mon}|spd|0'),
+    'ganlonberry': ('|-enditem|{mon}|Ganlon Berry|[eat]', '|-boost|{mon}|def|0'),
 }
 # Clamperl items: (hook, factor, gen4 entry line). data/mods/gen4/items.ts, both test pokemon.species.name === 'Clamperl'.
 SIM_SPECIES_ITEMS = {
@@ -216,15 +239,38 @@ class SourceTextTests(unittest.TestCase):
                 self.assertNotIn('TryEatItem', body)
                 self.assertNotIn('TryEatItem', base)
 
+    def test_older_pinch_berries(self):
+        """Liechi/Petaya/Salac: the same Gen 3 residual entry and an unconditional onEat boost of 1 (SIM_PINCH_OLDER)."""
+        for name, (_, stat, line, eat_line) in SIM_PINCH_OLDER.items():
+            with self.subTest(item=name):
+                at, body = self.block(self.gen3, name)
+                self.assertEqual(at, line)
+                for text in ('onUpdate: undefined', 'onResidualOrder: 10', 'onResidualSubOrder: 4',
+                             'pokemon.hp <= pokemon.maxhp / 4', 'pokemon.eatItem();'):
+                    self.assertIn(text, body)
+                lines = self.base.splitlines()
+                self.assertEqual(lines[eat_line - 1].strip(), 'onEat(pokemon) {')
+                self.assertEqual(lines[eat_line].strip(), f'this.boost({{ {stat}: 1 }});')
+                _, base = self.block(self.base, name)
+                self.assertNotIn('TryEatItem', body)
+                self.assertNotIn('TryEatItem', base)
+
     def test_pinch_berry_at_the_cap(self):
-        """R4 amend: at +6 the simulator still eats the berry and prints a zero boost (no [from]).
+        """R4 amend 2: at +6 the simulator still eats the berry and prints a zero boost (no [from]): SIM_CAP_LINES.
 
         eatItem (sim/pokemon.ts:1791-1832) prints -enditem and runs onEat with no boost precondition; boost()
         caps the request (sim/battle.ts:2067, getCappedBoost sim/pokemon.ts:1231-1240 clamps to 0 at +6), so boostBy is 0
-        and the non-secondary, non-self branch adds '-boost|<mon>|<stat>|0' (sim/battle.ts:2113-2114). The engine's
-        numerical path matches (items.consume_pinch eats at the cap and leaves the stage at 6, ModifierTests.
-        test_consume_pinch); the FULL writer has no cap schema and the pinch callback refuses that row
-        (PinchFullOwningTests)."""
+        and the non-secondary, non-self branch adds '-boost|<mon>|<stat>|0' (sim/battle.ts:2113-2114). The engine eats
+        the berry at the cap (items.consume_pinch, ModifierTests.test_consume_pinch), the callback owns a zero-delta
+        receipt, and FULL emits the cap pair (PinchFullOwningTests)."""
+        lines = self.pokemon.splitlines()
+        self.assertEqual(lines[1806 - 1].strip(), "this.battle.add('-enditem', this, item, '[eat]');")
+        self.assertEqual(lines[1237 - 1].strip(), 'cappedBoost[boostName] = this.battle.clampIntRange(this.boosts[boostName] '
+                         '+ boost, -6, 6) - this.boosts[boostName];')
+        blines = self.battle.splitlines()
+        self.assertEqual(blines[2067 - 1].strip(), 'boost = target.getCappedBoost(boost);')
+        self.assertEqual(blines[2113 - 1].strip(), '} else if (!isSecondary && !isSelf) {')
+        self.assertEqual(blines[2114 - 1].strip(), 'this.add(msg, target, boostName, boostBy);')
         start = self.pokemon.index('\teatItem(force?: boolean')
         end = self.pokemon.index('\n\t}\n', start)
         eat = self.pokemon[start:end]
@@ -576,8 +622,9 @@ class PinchFullOwningTests(unittest.TestCase):
 
     A successful +1 emits the simulator's pair '-enditem|<mon>|<Berry>|[eat]' (sim/pokemon.ts:1806) and
     '-boost|<mon>|<stat>|1|[from] item: <Berry>' (sim/battle.ts:2099-2100) with an owning receipt. At the +6 cap the
-    simulator still eats the berry and prints '-boost|<mon>|<stat>|0' (sim/battle.ts:2067,2113-2114): the numerical path
-    eats it (stage stays 6) and the callback refuses the row (refusal bit 256, no event), as for the three older berries."""
+    simulator still eats the berry and prints SIM_CAP_LINES (sim/pokemon.ts:1806; sim/battle.ts:2067,2113-2114): the
+    numerical path eats it (stage stays 6), the callback owns a zero-delta receipt (old 6, new 6) and both owners' FULL
+    frames carry the cap pair, for all five berries on either side."""
     BERRIES = PinchCompileTests.BERRIES
 
     @classmethod
@@ -627,14 +674,15 @@ class PinchFullOwningTests(unittest.TestCase):
         cls.fold = staticmethod(jax.jit(lambda s, fr, p: full.project_and_fold(s, fr, cls.runtime['public'].device, p,
                                                                               cls.catalog)))
 
-    def component(self):
+    def component(self, berries, hp, capped, ineligible=(), refusal=None):
+        """One residual pinch call per row; side = row % 2. capped: rows whose berry stat starts at +6."""
         import jax
         import jax.numpy as j
         from gpu_engine import engine_execution_completeness as ex, engine_kernel_frame_risk as risk
         from gpu_engine import engine_full_v4_event_device as full, engine_lifecycle_callbacks as life
         from gpu_engine import engine_pinch_item_callbacks as cb, items, v4_encoder as v4
         from test_gpu_engine_gameplay_stream_comparison import state as literal_state
-        b = 8;rows = j.arange(b);zero = j.zeros(b, j.int32);yes = j.ones(b, bool);actor = rows % 2
+        b = len(berries);rows = j.arange(b);zero = j.zeros(b, j.int32);yes = j.ones(b, bool);actor = rows % 2
         s = literal_state()
         s = jax.tree.map(lambda v: j.broadcast_to(v, (b,)+v.shape[1:]) if hasattr(v, 'shape') and v.ndim and v.shape[0] == 1
                          else v, s)
@@ -659,14 +707,13 @@ class PinchFullOwningTests(unittest.TestCase):
         tape = ex.begin_on_tape(tape, ex.initialize(cursor.stream_id, compiled=account), account.device, active=yes)
         carry = risk.begin_frame_device(risk.initialize_device(tape.stream_id, r.device), tape, r.device, active=yes)
         tape = tape._replace(execution=tape.execution._replace(risks=risk.Context(carry, r.device)),
-                             refusal=j.array([1]*7+[257], j.int32))
+                             refusal=j.array([1]*b if refusal is None else refusal, j.int32))
         names = self.metadata['vocabulary']['items']
-        # Rows: Apicot (side 0) and Ganlon (side 1) uncapped; the same two at +6 (SpD for Apicot, Def for Ganlon);
-        # Apicot above the threshold (26/100), fainted, ineligible; Ganlon on an already-refused row.
-        item = j.array([names.index(n) for n in ('apicotberry', 'ganlonberry', 'apicotberry', 'ganlonberry', 'apicotberry',
-                                                 'apicotberry', 'apicotberry', 'ganlonberry')], j.int32)
-        hp = j.array([25, 25, 25, 25, 26, 0, 25, 25], j.int32);maximum = zero+100
-        old = j.zeros((b, 7), j.int32).at[2, 3].set(6).at[3, 1].set(6);eligible = yes.at[6].set(False)
+        item = j.array([names.index(n) for n in berries], j.int32)
+        hp = j.array(hp, j.int32);maximum = zero+100
+        old = np.zeros((b, 7), np.int32)
+        for row in capped:old[row, self.BERRIES[berries[row]][1]] = 6
+        old = j.asarray(old);eligible = j.array([row not in ineligible for row in range(b)])
         tape, p = cb.begin(tape, s, actor, item, old, hp, maximum, self.table.items, self.runtime['direct_hit_context'],
                            eligible=eligible)
         after_item, after_boosts = jax.jit(lambda a, z, h: items.consume_pinch(self.table.items, a, z, h, maximum,
@@ -674,46 +721,103 @@ class PinchFullOwningTests(unittest.TestCase):
         tape = cb.finish(tape, p, after_item, after_boosts)
         return s, initial.cursor, consumers, tape, after_item, after_boosts
 
+    def expected_words(self, lines, who):
+        """public_wire's own projection of the simulator lines for the holder on side who."""
+        from gpu_engine import public_wire, v4_encoder as v4
+        ids = {side: f'p{side+1}a: '+self.catalog.species.names[side+1] for side in (0, 1)}
+        wire, _ = public_wire.project_lines(public_wire.WireState(),
+            [f'|switch|{ids[side]}|{self.catalog.species.names[side+1]}, L80, M|100/100' for side in (0, 1)]
+            + ['|turn|1'], **v4.wire_kwargs(self.catalog))
+        _, packets = public_wire.project_lines(wire, [line.format(mon=ids[who]) for line in lines],
+                                               **v4.wire_kwargs(self.catalog))
+        return np.asarray([e.words() for p in packets for e in p.events], np.int32)
+
+    def fold_rows(self, s, cursor, consumers, tape, keep):
+        """Both owners' FULL projections of the receipts on rows < keep (later rows' receipts are dropped)."""
+        import jax.numpy as j
+        from gpu_engine import engine_lifecycle_callbacks as life
+        b = len(tape.count)
+        clean = tape._replace(count=j.where(j.arange(b) < keep, tape.count, 0))
+        frame = life.LifecycleResult(s, clean.cursor, clean, life.snapshot(cursor), life.snapshot(clean.cursor),
+                                     j.zeros(b, bool), j.zeros(b, j.int32))
+        return [self.fold(stream, frame, pub) for stream, pub in consumers]
+
     def test_compiled_keys(self):
         keys = np.asarray(self.runtime['public'].device.pinch_items)
         names = self.metadata['vocabulary']['items']
+        self.assertEqual(keys.shape, (len(names), 2))
         for n in self.BERRIES:
-            self.assertGreater(int(keys[names.index(n)]), 0, n)
-        self.assertEqual(int(keys[0]), 0)
+            # Column 0: the +1 pair; column 1: the +6 cap pair (SIM_CAP_LINES). Distinct schemas.
+            self.assertGreater(int(keys[names.index(n), 0]), 0, n)
+            self.assertGreater(int(keys[names.index(n), 1]), 0, n)
+            self.assertNotEqual(int(keys[names.index(n), 0]), int(keys[names.index(n), 1]), n)
+        for i, n in enumerate(names):
+            if n not in self.BERRIES:
+                self.assertEqual(keys[i].tolist(), [0, 0], n)
 
     def test_apicot_ganlon_owning_and_exact_full_words(self):
-        import jax.numpy as j
-        from gpu_engine import engine_lifecycle_callbacks as life, engine_pinch_item_callbacks as cb, public_wire
-        from gpu_engine import v4_encoder as v4
-        s, cursor, consumers, tape, new, boosts = self.component()
+        from gpu_engine import engine_pinch_item_callbacks as cb
+        # Rows (side = row % 2): Apicot (side 0) and Ganlon (side 1) uncapped; the same two at +6 (SpD for Apicot, Def
+        # for Ganlon); Apicot above the threshold (26/100), fainted, ineligible; Ganlon on an already-refused row; then
+        # Ganlon's not-eaten controls beside Apicot's: above the threshold (26/100), fainted, ineligible.
+        berries = ('apicotberry', 'ganlonberry', 'apicotberry', 'ganlonberry', 'apicotberry', 'apicotberry', 'apicotberry',
+                   'ganlonberry', 'ganlonberry', 'ganlonberry', 'ganlonberry')
+        s, cursor, consumers, tape, new, boosts = self.component(
+            berries, [25, 25, 25, 25, 26, 0, 25, 25, 26, 0, 25], capped=(2, 3), ineligible=(6, 10),
+            refusal=[1]*7+[257]+[1]*3)
         names = self.metadata['vocabulary']['items']
-        apicot = names.index('apicotberry')
-        self.assertEqual(cb.owned(tape, 0).tolist(), [True, True, False, False, False, False, False, True])
-        self.assertEqual(tape.count.tolist(), [1, 1, 0, 0, 0, 0, 0, 1])
-        self.assertEqual(np.asarray(new).tolist(), [0, 0, 0, 0, apicot, apicot, apicot, 0])
+        apicot, ganlon = names.index('apicotberry'), names.index('ganlonberry')
+        self.assertEqual(cb.owned(tape, 0).tolist(), [True]*4+[False]*3+[True]+[False]*3)
+        self.assertEqual(tape.count.tolist(), [1]*4+[0]*3+[1]+[0]*3)
+        self.assertEqual(np.asarray(new).tolist(), [0, 0, 0, 0, apicot, apicot, apicot, 0, ganlon, ganlon, ganlon])
         self.assertEqual((int(boosts[0, 3]), int(boosts[1, 1]), int(boosts[7, 1])), (1, 1, 1))
-        # +6: eaten, the stage stays at the cap (the simulator's eatItem + capped boost); the callback refuses the row.
+        # +6: eaten, the stage stays at the cap (the simulator's eatItem + capped boost); an owned zero-delta receipt.
         self.assertEqual((int(boosts[2, 3]), int(boosts[3, 1])), (6, 6))
-        self.assertNotEqual(int(tape.refusal[2]) & 256, 0)
-        self.assertNotEqual(int(tape.refusal[3]) & 256, 0)
+        self.assertEqual(np.asarray(tape.words[2:4, 0, 7:9]).tolist(), [[6, 6], [6, 6]])
+        self.assertEqual(np.asarray(tape.words[0:2, 0, 7:9]).tolist(), [[0, 1], [0, 1]])
+        # Not eaten (Apicot rows 4-6, Ganlon rows 8-10): item kept, no stage change, no receipt, no refusal.
+        for row in (4, 5, 6, 8, 9, 10):
+            self.assertEqual(np.asarray(boosts[row]).tolist(), [0]*7, row)
+            self.assertEqual(int(tape.refusal[row]), 1, row)
+        self.assertEqual((int(tape.refusal[2]), int(tape.refusal[3])), (1, 1))
         self.assertEqual(int(tape.refusal[7]), 257)
-        clean = tape._replace(count=j.where(j.arange(8) < 2, tape.count, 0))
-        frame = life.LifecycleResult(s, clean.cursor, clean, life.snapshot(cursor), life.snapshot(clean.cursor),
-                                     j.zeros(8, bool), j.zeros(8, j.int32))
-        for owner, (stream, pub) in enumerate(consumers):
-            r = self.fold(stream, frame, pub)
-            self.assertEqual(r.projection.error[:2].tolist(), [0, 0], owner)
-            for row in range(2):
-                ids = {side: f'p{side+1}a: '+self.catalog.species.names[side+1] for side in (0, 1)}
-                wire, _ = public_wire.project_lines(public_wire.WireState(),
-                    [f'|switch|{ids[side]}|{self.catalog.species.names[side+1]}, L80, M|100/100' for side in (0, 1)]
-                    + ['|turn|1'], **v4.wire_kwargs(self.catalog))
-                name = ('Apicot Berry', 'Ganlon Berry')[row];stat = ('spd', 'def')[row];who = row % 2
-                _, packets = public_wire.project_lines(wire, [f'|-enditem|{ids[who]}|{name}|[eat]',
-                    f'|-boost|{ids[who]}|{stat}|1|[from] item: {name}'], **v4.wire_kwargs(self.catalog))
-                want = np.asarray([e.words() for p in packets for e in p.events], np.int32)
+        for owner, r in enumerate(self.fold_rows(s, cursor, consumers, tape, 4)):
+            self.assertEqual(r.projection.error[:4].tolist(), [0, 0, 0, 0], owner)
+            for row in range(4):
+                name, stat = (('Apicot Berry', 'spd'), ('Ganlon Berry', 'def'))[row % 2]
+                lines = ((f'|-enditem|{{mon}}|{name}|[eat]', f'|-boost|{{mon}}|{stat}|1|[from] item: {name}') if row < 2
+                         else SIM_CAP_LINES[berries[row]])
+                want = self.expected_words(lines, row % 2)
                 actual = np.asarray(r.projection.frames.words[:, row])[np.asarray(r.projection.frames.valid[:, row])]
-                np.testing.assert_array_equal(actual, want)
+                np.testing.assert_array_equal(actual, want, (owner, row))
+
+    def test_all_five_berries_at_the_cap_both_owners(self):
+        """Each of the five berries held at +6 in its stat, once on each side; both owners see SIM_CAP_LINES."""
+        from gpu_engine import engine_pinch_item_callbacks as cb
+        berries = tuple(n for n in self.BERRIES for _ in (0, 1))
+        b = len(berries)
+        s, cursor, consumers, tape, new, boosts = self.component(berries, [25]*b, capped=range(b))
+        self.assertEqual(cb.owned(tape, 0).tolist(), [True]*b)
+        self.assertEqual(tape.count.tolist(), [1]*b)
+        self.assertEqual(np.asarray(new).tolist(), [0]*b)
+        self.assertEqual(tape.refusal.tolist(), [1]*b)
+        for row, n in enumerate(berries):
+            stage = self.BERRIES[n][1]
+            self.assertEqual(np.asarray(boosts[row]).tolist(), [6 if k == stage else 0 for k in range(7)], n)
+            # The receipt: holder side, item, stat, old 6, new 6.
+            self.assertEqual(int(tape.words[row, 0, 1]), row % 2, n)
+            self.assertEqual(np.asarray(tape.words[row, 0, 5:10]).tolist(),
+                             [self.metadata['vocabulary']['items'].index(n), stage, 6, 6, 0], n)
+        # A forged cap receipt is not owned: a stage past the cap, or a changed old stage.
+        for col, value in ((8, 7), (8, 5), (7, 5)):
+            bad = tape._replace(words=tape.words.at[0, 0, col].set(value))
+            self.assertFalse(bool(cb.owned(bad, 0)[0]), (col, value))
+        for owner, r in enumerate(self.fold_rows(s, cursor, consumers, tape, b)):
+            self.assertEqual(r.projection.error.tolist(), [0]*b, owner)
+            for row, n in enumerate(berries):
+                want = self.expected_words(SIM_CAP_LINES[n], row % 2)
+                actual = np.asarray(r.projection.frames.words[:, row])[np.asarray(r.projection.frames.valid[:, row])]
+                np.testing.assert_array_equal(actual, want, (owner, n, row % 2))
 
 
 if __name__ == '__main__':

@@ -1,7 +1,11 @@
 """Same-call original residual pinch item/boost transaction (RAW46, Site4).
 
-Only original Gen3 Liechi/Petaya/Salac/Apicot/Ganlon successful uncapped +1 writes. Neither
-private HP nor an inferred final-state transaction is projected publicly.
+Only original Gen3 Liechi/Petaya/Salac/Apicot/Ganlon writes: +1 below the cap, or a zero-delta
+write when the stat is already +6. At the cap eatItem still prints -enditem and runs onEat with no
+boost precondition (sim/pokemon.ts:1802-1808); boost() caps the request to 0 (sim/battle.ts:2067,
+sim/pokemon.ts:1231-1240) and, for an Item effect, prints '-boost|<mon>|<stat>|0' without [from]
+(sim/battle.ts:2111-2114). Neither private HP nor an inferred final-state transaction is projected
+publicly.
 """
 import hashlib,json,subprocess
 from pathlib import Path
@@ -94,7 +98,7 @@ def begin(tape,state,side,item,boosts,hp,maximum,table,context,*,eligible):
     safe=j.clip(side,0,1);physical=state.active[rows,safe]
     good=_bound(tape,context)&j.all(table.pinch_stat==d.stats)&(item>0)&(item<len(d.stats))&(stat>=0)
     good &= (side>=0)&(side<2)&(physical==tape.cursor.physical_active[rows,safe])&tape.cursor.initialized&(tape.cursor.phase==0)&(tape.turn==tape.cursor.turn)
-    good &= (maximum>0)&(maximum<=1000000)&(hp<=maximum)&j.all((boosts>=-6)&(boosts<=6),axis=1)&(boosts[rows,j.clip(stat,0,6)]<6)
+    good &= (maximum>0)&(maximum<=1000000)&(hp<=maximum)&j.all((boosts>=-6)&(boosts<=6),axis=1)
     tape,ticket=ex.open_attempt(tape,ex.Site.PINCH_ITEM,side,active=requested)
     return tape,Pending(context,ticket,side,physical,item,boosts,requested,good)
 
@@ -113,7 +117,7 @@ def owned(tape,index,*,stage=2):
         life._typed(getattr(tape,name),(8,),j.uint32);life._typed(getattr(t,name),(8,),j.uint32)
         good &= j.all(getattr(t,name)==getattr(tape,name))
     good &= (at>=0)&(at<tape.count)&(raw[:,0]==PINCH_ITEM)&(raw[:,1]>=0)&(raw[:,1]<2)&(raw[:,2]>=0)&(raw[:,2]<6)&j.all(raw[:,1:3]==raw[:,3:5],axis=1)
-    good &= (item>0)&(item<len(t.pinch_stats))&(stat>=0)&(stat==t.pinch_stats[safe])&(raw[:,7]>=-6)&(raw[:,7]<6)&(raw[:,8]==raw[:,7]+1)&(raw[:,9]==0)
+    good &= (item>0)&(item<len(t.pinch_stats))&(stat>=0)&(stat==t.pinch_stats[safe])&(raw[:,7]>=-6)&(raw[:,7]<=6)&(raw[:,8]==j.minimum(raw[:,7]+1,6))&(raw[:,9]==0)
     good &= (claim>0)&(claim<=l.count)&(l.site[rows,slot]==int(ex.Site.PINCH_ITEM))&(l.side[rows,slot]==raw[:,1])&(l.stage[rows,slot]==stage)&(l.start[rows,slot]==at)
     good &= j.where(stage==1,tape.count==at+1,l.end[rows,slot]==at+1)
     good &= (tape.event_turn[rows,pos]==l.turn[rows,slot])&(tape.event_phase[rows,pos]==l.phase[rows,slot])&j.all(tape.event_generation[rows,pos]==l.generation[rows,slot],axis=1)
@@ -127,7 +131,7 @@ def finish(tape,p,item,boosts):
     b=len(tape.count);rows=j.arange(b);life._typed(item,(b,),j.int32);life._typed(boosts,(b,7),j.int32)
     d=p.context.data.pinch_item;stat=d.stats[j.clip(p.item,0,len(d.stats)-1)]
     old=p.boosts[rows,j.clip(stat,0,6)];new=boosts[rows,j.clip(stat,0,6)]
-    good=p.valid&_bound(tape,p.context)&(item==0)&(new==old+1)&j.all(boosts==p.boosts+(j.arange(7)==stat[:,None]),axis=1)
+    good=p.valid&_bound(tape,p.context)&(item==0)&(new==j.minimum(old+1,6))&j.all(boosts==j.where(j.arange(7)==stat[:,None],j.minimum(p.boosts+1,6),p.boosts),axis=1)
     l=tape.execution.ledger;slot,same=ex._ticket(l,p.ticket)
     good &= same&(l.turn[rows,slot]==tape.cursor.turn)&(l.phase[rows,slot]==tape.cursor.phase)&j.all(l.generation[rows,slot]==tape.cursor.generation,axis=1)&(p.physical==tape.cursor.physical_active[rows,j.clip(p.side,0,1)])
     room=(tape.count>=0)&(tape.count<tape.words.shape[1]);pos=j.clip(tape.count,0,tape.words.shape[1]-1)

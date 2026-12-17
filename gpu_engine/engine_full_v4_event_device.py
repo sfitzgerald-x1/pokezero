@@ -376,18 +376,20 @@ def compile_adapter(metadata, projector, *, catalog, direct_hit_compiled=None):
     recoil_damage=np.array([add(f'|-damage|{ident[0]}|71/100'+(' '+token if token else '')+
         f'|[from] Recoil|[of] {ident[1]}',inputs.Kind.CONDITION) for token in tokens],np.int32)
     if int(lower.device.recoil_move)>0 and not np.all(recoil_damage):raise ValueError('FULL writer lacks exact Gen3 Recoil/of schemas')
-    pinch_items=np.zeros(len(metadata["vocabulary"]["items"]),np.int32)
+    # Column 0: the successful +1 pair; column 1: the +6 cap pair.
+    pinch_items=np.zeros((len(metadata["vocabulary"]["items"]),2),np.int32)
     # Gen 3 batch R4 amend: Apicot (data/items.ts:276-278 boost spd 1) and Ganlon (data/items.ts:2412-2414 boost def 1)
     # take the same successful +1 pair as Liechi/Petaya/Salac (eatItem's -enditem, sim/pokemon.ts:1806, then the Item
-    # boost line, sim/battle.ts:2099-2100). At the +6 cap the simulator still eats the berry and prints
-    # -boost|<mon>|<stat>|0 without [from] (sim/battle.ts:2067,2113-2114); the pinch callback refuses that row
-    # (engine_pinch_item_callbacks.begin), so no cap schema is compiled here.
+    # boost line, sim/battle.ts:2099-2100). At the +6 cap the simulator still eats the berry (no boost precondition in
+    # eatItem, sim/pokemon.ts:1802-1808) and boost() caps the request to 0 (sim/battle.ts:2067; sim/pokemon.ts:1231-1240),
+    # so the Item effect takes the zero branch: -boost|<mon>|<stat>|0 without [from] (sim/battle.ts:2111-2114).
     for i,item in enumerate(metadata["vocabulary"]["items"]):
         if item in {"liechiberry":"atk","petayaberry":"spa","salacberry":"spe","apicotberry":"spd","ganlonberry":"def"}:
             stat={"liechiberry":"atk","petayaberry":"spa","salacberry":"spe","apicotberry":"spd","ganlonberry":"def"}[item]
             name={"liechiberry":"Liechi Berry","petayaberry":"Petaya Berry","salacberry":"Salac Berry",
                 "apicotberry":"Apicot Berry","ganlonberry":"Ganlon Berry"}[item]
-            pinch_items[i]=add((f"|-enditem|{ident[0]}|{name}|[eat]",f"|-boost|{ident[0]}|{stat}|1|[from] item: {name}"),inputs.Kind.BOOST)
+            pinch_items[i,0]=add((f"|-enditem|{ident[0]}|{name}|[eat]",f"|-boost|{ident[0]}|{stat}|1|[from] item: {name}"),inputs.Kind.BOOST)
+            pinch_items[i,1]=add((f"|-enditem|{ident[0]}|{name}|[eat]",f"|-boost|{ident[0]}|{stat}|0"),inputs.Kind.BOOST)
     rough_skin_damage=np.zeros(7,np.int32)
     if 'roughskin' in metadata['vocabulary']['abilities']:
         rough_skin_damage=np.array([add(f'|-damage|{ident[0]}|71/100'+(' '+token if token else '')+
@@ -694,7 +696,7 @@ def project_device(state, tape, before_registry, after_registry, tables, *, weat
     causal.base._shape(tables.toxic_no_effect,(7,),jnp.int32)
     causal.base._shape(tables.recoil_damage,(7,),jnp.int32)
     causal.base._shape(tables.pinch_items,tables.pinch_items.shape,jnp.int32)
-    if tables.pinch_items.ndim!=1 or not len(tables.pinch_items):raise ValueError("original pinch item namespace required")
+    if tables.pinch_items.ndim!=2 or not len(tables.pinch_items) or tables.pinch_items.shape[1]!=2:raise ValueError("original pinch item namespace required")
     causal.base._shape(tables.rough_skin_damage,(7,),jnp.int32)
     causal.base._shape(tables.intimidate,(),jnp.int32)
     causal.base._shape(tables.entry_spikes_damage,(7,),jnp.int32)
@@ -877,7 +879,9 @@ def project_device(state, tape, before_registry, after_registry, tables, *, weat
         key=jnp.where(spikes,tables.spikes,key)
         key=jnp.where(trace_copy,tables.trace_copy[jnp.clip(tape.words[:,index,2],0,tables.trace_copy.shape[0]-1)],key)
         key=jnp.where(color_change,tables.color_change[jnp.clip(tape.words[:,index,8],0,17)],key)
-        key=jnp.where(pinch,tables.pinch_items[jnp.clip(tape.words[:,index,5],0,len(tables.pinch_items)-1)],key)
+        # An owned receipt with new==old is the +6 cap write (engine_pinch_item_callbacks.owned): its zero-boost schema.
+        key=jnp.where(pinch,tables.pinch_items[jnp.clip(tape.words[:,index,5],0,len(tables.pinch_items)-1),
+            (tape.words[:,index,8]==tape.words[:,index,7]).astype(jnp.int32)],key)
         key=jnp.where(bulk_up,tables.bulk_up[jnp.clip(tape.words[:,index,4],0,1)],key)
         sb_raw=tape.words[:,index]
         key=jnp.where(self_boost,tables.self_boost[jnp.clip(sb_raw[:,4],0,6),jnp.clip(sb_raw[:,6]-sb_raw[:,5],0,2)],key)

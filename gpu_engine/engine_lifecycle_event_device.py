@@ -1146,7 +1146,9 @@ def project_device(state, tape, before_registry, after_registry, tables, *, weat
         semantic=jnp.where(self_boost[:,None],self_boost_semantic,semantic)
         baton_semantic=jnp.stack((jnp.full_like(z,int(inputs.Kind.NONPROC)),semantic_sequence,turn,phase,absent,absent,absent,absent,z,z,z,z,z,z,z,z),axis=1)
         semantic=jnp.where((baton|whirlwind)[:,None],baton_semantic,semantic)
-        pinch_payload=jnp.stack((actor_enc,raw[:,6],jnp.ones_like(z),jnp.full_like(z,public_mon_state.DELTA),z,z,z,z),axis=1)
+        # Owned receipts carry new==old+1 below the cap and new==old==6 at it (engine_pinch_item_callbacks.owned): the
+        # delta is 1 or 0, the simulator's '-boost|<mon>|<stat>|0' at +6 (sim/battle.ts:2067,2111-2114).
+        pinch_payload=jnp.stack((actor_enc,raw[:,6],raw[:,8]-raw[:,7],jnp.full_like(z,public_mon_state.DELTA),z,z,z,z),axis=1)
         pinch_semantic=jnp.concatenate((jnp.stack((jnp.full_like(z,int(inputs.Kind.BOOST)),semantic_sequence,turn,phase,absent,absent,actor_side,actor_slot),axis=1),pinch_payload),axis=1)
         semantic=jnp.where(pinch[:,None],pinch_semantic,semantic)
         color_payload=jnp.stack((status_enc,jnp.full_like(z,2),tables.color_categories[jnp.clip(raw[:,8],0,17)],z,z,z,z,z),axis=1)

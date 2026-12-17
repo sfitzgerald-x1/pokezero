@@ -54,7 +54,9 @@ class PinchItemOwningTests(unittest.TestCase):
   tape=cb.finish(tape,p,after_item,after_boosts)
   return s,initial.cursor,consumers,tape,p,after_item,after_boosts,opened
  def test_original_write_mixed_boundaries_both_full_exact_words(self):
-  s,cursor,consumers,tape,p,new,boosts,opened=self.component();self.assertEqual(cb.owned(tape,0).tolist(),[True,True,True,False,False,False,False,True]);self.assertEqual(tape.count.tolist(),[1,1,1,0,0,0,0,1]);self.assertEqual(new[3].item(),0);self.assertEqual(boosts[3,2].item(),6);self.assertNotEqual(int(tape.refusal[3])&256,0);self.assertEqual(int(tape.refusal[7]),257)
+  # Row 3 (Petaya at +6 SpA): the simulator eats it and prints a zero boost (sim/pokemon.ts:1802-1808,
+  # sim/battle.ts:2067,2111-2114), so the cap write is owned (one receipt, no refusal bit 256).
+  s,cursor,consumers,tape,p,new,boosts,opened=self.component();self.assertEqual(cb.owned(tape,0).tolist(),[True,True,True,True,False,False,False,True]);self.assertEqual(tape.count.tolist(),[1,1,1,1,0,0,0,1]);self.assertEqual(new[3].item(),0);self.assertEqual(boosts[3,2].item(),6);self.assertEqual(int(tape.refusal[3])&256,0);self.assertEqual(int(tape.refusal[7]),257)
   clean=tape._replace(count=j.where(j.arange(8)<3,tape.count,0))
   frame=life.LifecycleResult(s,clean.cursor,clean,life.snapshot(cursor),life.snapshot(clean.cursor),j.zeros(8,bool),j.zeros(8,j.int32))
   for owner,(stream,pub)in enumerate(consumers):
