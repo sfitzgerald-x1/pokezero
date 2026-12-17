@@ -216,9 +216,15 @@ class BehaviourTests(unittest.TestCase):
     def b(self, *values):
         return self.j.asarray(values, bool)
 
-    def lock(self, move=(0,), counter=(0,), aux=(0,), damage=(0,), source=(-1,)):
+    def lock(self, move=(0,), counter=None, aux=None, damage=None, source=None):
+        """A [n] Lock, n = len(move). An omitted leaf is filled per lane with its empty value (0, bide_source -1, as
+        empty_lock), so every leaf has the same shape and an unchanged lock compares equal lane by lane."""
+        n = len(move)
         ids = [MOVES.index(m) if isinstance(m, str) else m for m in move]
-        return self.lm.Lock(self.arr(ids), self.arr(counter), self.arr(aux), self.arr(damage), self.arr(source))
+        leaves = [counter or (0,) * n, aux or (0,) * n, damage or (0,) * n, source or (-1,) * n]
+        for leaf in leaves:
+            self.assertEqual(len(leaf), n, 'every Lock leaf needs one value per lane')
+        return self.lm.Lock(self.arr(ids), *(self.arr(leaf) for leaf in leaves))
 
     def rows(self, lock):
         return [np.asarray(x).tolist() for x in lock]
