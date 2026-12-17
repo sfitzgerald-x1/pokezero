@@ -38,7 +38,7 @@ class DoubleEdgeSourceBindingTests(unittest.TestCase):
              'phase_d_chance.py':('c7e35b5286d7caba2aae21fdab95ce4dd02e0a2dfb08d35f32515dadbe24f00d','599a80f2ad9b394df38aad2121d6ee48f761412119e0523777a835949a1be7b9'),
              'conditional_law.py':('2058172422a814d27726d356cbdf481f033c09f0da865886cf7453ee78ab4b76','9991db50f025f662b47e60baf128794e8b02e1c9ef22d3915dc6d0b3181dd561'),
              'engine_source_frame_witness.py':('70c3126ea94b45ba5b6d21f94fc8856e4455011333d78c10e0ecfd1c818a9be1','903730bb83aba800020917a624d34f6ebcf62405d9040f6747b16fe333230c53'),
-             'ordinary_law.py':('96caa3e1eb0b5ecfc5d41bac1a32430ddbcdb68124e54eac3e38eeff93a0f6cd','c2b144268ffcb2bbe3d0fc83adfe87b54e0dc457712f8660b2b71be2aa72a78e'),
+             'ordinary_law.py':('a6e9ed31d7b96d7b608c7bcabd5e7897a99176f9af9b862e9a7cb92ad1442a71','91f9b82c08e15a2cdc7c08d46d9dbee5280cd118e67b0da83f0e3293f5f373cf'),
   }
   constants={'SOURCE_PINS','MAPPING_PINS','DOMAIN_PINS','KERNEL_PINS','DOMAIN_SHA256','KERNEL_SHA256'}
   for file in ('chance_consumers.py','chance_consumers_pins.py','ordinary_law.py','conditional_law.py',
