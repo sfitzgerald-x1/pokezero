@@ -304,14 +304,79 @@ def test_orphan_meta_and_family_list_mismatch_are_reported():
 
 
 def test_residue_is_left_for_the_converter():
-    """An unknown lane key and an unknown lead stay as authored; validate names them."""
+    """An unknown lane key and an undefined alias stay as authored; validate names them (gen3-PV9: g1 is now a real
+    lane parameter, so the unknown key here is a made-up one)."""
     group = _bare()
-    group["FAM1"]["tackle.S.first"]["g1"] = "M"
+    group["FAM1"]["tackle.S.first"]["colour"] = "M"
     group["FAM1"]["tackle.S.first"]["p2"] = "SNOR_TF:safeguard"
     doc = psg.assemble(_base(), group)
-    assert doc["families"]["FAM1"]["tackle.S.first"]["g1"] == "M"
+    assert doc["families"]["FAM1"]["tackle.S.first"]["colour"] == "M"
     errs = ps.schema_errors(doc)
-    assert "LANE_KEY_UNKNOWN: families.FAM1.tackle.S.first: 'g1'" in errs
+    assert "LANE_KEY_UNKNOWN: families.FAM1.tackle.S.first: 'colour'" in errs
+    assert any(e.startswith("LEAD_UNKNOWN: families.FAM1.tackle.S.first.p2: 'SNOR_TF:safeguard'") for e in errs)
+
+
+# ---- Library notes (gen3-PV9) ----------------------------------------------------------------------------------------------
+
+def test_unreferenced_note_like_library_entries_move_to_the_note():
+    group = _bare()
+    group["_meta"]["lead_library"] = {"stats_note": "stat text", "formulas": "formula text"}
+    group["_meta"]["team_library_additions"]["B1G_note"] = "bench text"
+    group["_meta"]["macros"] = dict({name: "doc" for name in ps.MACRO_NAMES}, stall_rows_note="no macro")
+    group["_meta"]["shapes_added"]["ENTRY_PTR"] = "as the pilot"
+    doc = psg.assemble(_base(), group)
+    ps.validate(doc)
+    notes = doc["note"]["library_notes"]
+    assert notes["lead_library"] == {"lead_library.stats_note": "stat text", "lead_library.formulas": "formula text"}
+    assert notes["team_library"]["_meta.team_library_additions.B1G_note"] == "bench text"
+    assert notes["macros"] == {"macros.stall_rows_note": "no macro"}
+    assert notes["shapes"] == {"_meta.shapes_added.ENTRY_PTR": "as the pilot"}
+    for lib, name in (("lead_library", "stats_note"), ("team_library", "B1G_note"), ("macros", "stall_rows_note"),
+                      ("shapes", "ENTRY_PTR")):
+        assert name not in doc[lib]
+        assert any(f.startswith(f"GROUP_LIBRARY_NOTE_MOVED: {lib}.{name}:") for f in psg.assembly_findings(doc))
+
+
+def test_note_like_entry_that_a_lane_references_stays_and_refuses():
+    group = _bare()
+    group["_meta"]["shapes_added"]["S_HIT"] = "as the pilot"                # FAM1's lane uses sh S_HIT
+    group["_meta"]["lead_library"] = {"PTR": "a text lead"}
+    group["FAM2"]["tackle.N.first"]["p2"] = "PTR"
+    errors = _refusal(_base(), group)
+    assert "GROUP_LIBRARY_CONFLICT: shapes.S_HIT" in errors
+    doc = psg.assemble(_base(), group, resolutions={"shapes.S_HIT": "base"})
+    assert doc["lead_library"]["PTR"] == "a text lead"                     # stays: the converter names it
+    assert any(e.startswith("SET_MALFORMED: lead_library.PTR") for e in ps.schema_errors(doc))
+    assert doc["shapes"]["S_HIT"] == _base()["shapes"]["S_HIT"]
+
+
+def test_alias_definitions_and_converter_note_keys_are_not_moved():
+    group = _bare()
+    group["_meta"]["lead_library"] = {"SNOR_TF:<moves>": "['Snorlax', 'Thick Fat', '', [<moves>, 'splash']] text",
+                                      "speeds_note": "note"}
+    doc = psg.assemble(_base(), group)
+    assert "SNOR_TF:<moves>" in doc["lead_library"] and doc["lead_library"]["speeds_note"] == "note"
+    assert "library_notes" not in doc["note"] or "lead_library" not in doc["note"]["library_notes"]
+    ps.validate(doc)
+
+
+def test_library_references_reads_lanes_and_default_bench():
+    families = {"F": {"_meta": {"sh": "NOT_A_LANE"}, "a.S.first": {"p1": "J:tackle", "p2": "X", "b1": "B9",
+                                                                     "sh": "S", "plan": ["HIT0@1:95", ["row"]]}}}
+    refs = psg.library_references(families, {"bench": ["B1", "B2"]})
+    assert refs["lead_library"] == {"J:tackle", "X"}
+    assert refs["team_library"] == {"B9", "B1", "B2"}
+    assert refs["shapes"] == {"S"}
+    assert refs["macros"] == {"HIT0@1:95"}
+
+
+def test_resolved_away_keeps_the_losing_text():
+    group = _bare()
+    group["_meta"]["shapes_added"]["S_HIT"] = {"witness": {"damaged": True}, "sim": ["group:1"]}
+    doc = psg.assemble(_base(), group, resolutions={"shapes.S_HIT": "base"})
+    away = doc["note"]["resolved_away"]["shapes.S_HIT"]
+    assert away["kept"] == "base" and away["group"]["sim"] == ["group:1"] and away["base"] == _base()["shapes"]["S_HIT"]
+    assert doc["shapes"]["S_HIT"] == _base()["shapes"]["S_HIT"]
 
 
 # ---- Purity, determinism, lanes unchanged ---------------------------------------------------------------------------------

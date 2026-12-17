@@ -535,6 +535,226 @@ def test_driver_digest_is_the_same_for_str_and_int_script_keys():
     assert ps.driver_sha256(as_json, 0) == ps.driver_sha256(run["capture"], 0)
 
 
+# ---- gen3-PV9: annotations never reach identity ---------------------------------------------------------------------------
+
+def _identity_parts(run):
+    """Everything of a run that is hashed or played: the capture scenario and the run input (identity, events, plan)."""
+    return run["capture"], run["run_input"]
+
+
+def test_lane_note_changes_no_capture_and_no_digest():
+    plain = ps.expand(_doc({"D01a": _d01a_family()}), "D01a")
+    family = _d01a_family()
+    family["tackle.S.first"]["note"] = "NOTE-TEXT-ONE"
+    family["tackle.RO.tie0"]["note"] = "NOTE-TEXT-TWO"
+    noted = ps.expand(_doc({"D01a": family}), "D01a")
+    assert len(plain["runs"]) == len(noted["runs"])
+    for a, b in zip(plain["runs"], noted["runs"]):
+        assert _identity_parts(a) == _identity_parts(b)
+        sa, sb = a["run_input"]["scenario_identity"], b["run_input"]["scenario_identity"]
+        for i in range(len(sa["lanes"])):
+            for key in ("teams_sha256", "driver_sha256"):
+                assert sa["lanes"][i][key] == sb["lanes"][i][key]
+            assert mp.canonical_sha256(sa["lanes"][i]["force"]) == mp.canonical_sha256(sb["lanes"][i]["force"])
+            assert ps.capture_join_key(b["capture"], i, b["lane_kind"]) == ps.capture_join_key(a["capture"], i,
+                                                                                              a["lane_kind"])
+        text = json.dumps(_identity_parts(b))
+        assert "NOTE-TEXT" not in text                                   # cannot reach any hashed structure
+        assert {k: v for k, v in a.items() if k != "lane_notes"} == {k: v for k, v in b.items() if k != "lane_notes"}
+    notes = {n: t for run in noted["runs"] for n, t in run["lane_notes"].items()}
+    assert notes == {"tackle.S.first": "NOTE-TEXT-ONE", "tackle.RO.tie0": "NOTE-TEXT-TWO"}
+    assert all(run["lane_notes"] == {} for run in plain["runs"])
+
+
+def test_lane_note_is_written_only_to_the_run_input_part(tmp_path):
+    family = _d01a_family()
+    family["tackle.S.first"]["note"] = "NOTE-TEXT-ONE"
+    exp = ps.expand(_doc({"D01a": family}), "D01a")
+    ps.write_outputs(exp, tmp_path)
+    part = json.loads((tmp_path / "D01a" / "tackle.scripted.run_input.json").read_text())
+    assert part["lane_notes"] == {"tackle.S.first": "NOTE-TEXT-ONE"}
+    assert "NOTE-TEXT" not in json.dumps(part["scenario_identity"])
+    assert "NOTE-TEXT" not in (tmp_path / "D01a" / "tackle.scripted.capture.json").read_text()
+
+
+def test_lane_note_must_be_a_str():
+    doc = _doc({"D01a": {"tackle.S.first": _lane(note={"x": 1})}})
+    assert _has(ps.schema_errors(doc), "LANE_NOTE_MALFORMED", "tackle.S.first.note")
+
+
+@pytest.mark.parametrize("note", ["a str", {"any": ["object", 1]}, {}])
+def test_top_level_note_is_str_or_object_and_never_inspected(note):
+    doc = _doc({"D01a": _d01a_family()})
+    doc["note"] = note
+    assert ps.schema_errors(doc) == []
+    reference = _doc({"D01a": _d01a_family()})
+    del reference["note"]
+    assert ps.expand(doc, "D01a") == ps.expand(reference, "D01a")
+
+
+@pytest.mark.parametrize("note", [["a", "list"], 3, None])
+def test_top_level_note_of_another_type_is_refused(note):
+    doc = _doc()
+    doc["note"] = note
+    assert _has(ps.schema_errors(doc), "NOTE_MALFORMED")
+
+
+def test_meta_annotation_keys_are_accepted_and_change_nothing():
+    meta = dict(D01A_META, boundary_map={"boundary:x:0": "text"}, member_checks=["a"], sim=["x.ts:1"],
+                numerical_controls={"k": 1})
+    doc = _doc({"D01a": _d01a_family()}, {"D01a": meta})
+    assert ps.schema_errors(doc) == []
+    assert ps.expand(doc, "D01a")["runs"] == ps.expand(_doc({"D01a": _d01a_family()}), "D01a")["runs"]
+
+
+def test_unsupported_meta_key_is_refused_by_name():
+    meta = dict(D01A_META, scenarios={"tackle.scripted": {"move": "tackle", "steps": 1}})
+    errors = ps.schema_errors(_doc(meta={"D01a": meta}))
+    assert _has(errors, "META_KEY_UNSUPPORTED", "'scenarios'")
+    assert not _has(errors, "META_KEY_UNKNOWN")
+
+
+def test_every_meta_key_class_is_disjoint():
+    assert not ps.META_KEYS & ps.META_ANNOTATION_KEYS
+    assert not (ps.META_KEYS | ps.META_ANNOTATION_KEYS) & set(ps.META_KEYS_UNSUPPORTED)
+
+
+def test_mixed_order_entry_may_carry_a_note():
+    meta = dict(D01A_META, mixed_order=[{"step": 1, "lanes": ["tackle.RO.tie0", "tackle.RO.tie1"], "note": "why"}])
+    exp = ps.expand(_doc({"D01a": _d01a_family()}, {"D01a": meta}), "D01a")
+    ro = next(r for r in exp["runs"] if r["scenario"] == "tackle.random_order")
+    assert ro["run_input"]["mixed_order"] == [{"step": 1, "lanes": [0, 1]}]
+
+
+# ---- gen3-PV9: real lane parameters ---------------------------------------------------------------------------------------
+
+def test_gender_reaches_the_capture_set_and_the_teams_digest():
+    plain = ps.expand(_doc(), "D01a")["runs"][0]
+    gendered = ps.expand(_doc({"D01a": {"tackle.S.first": _lane(g1="F", g2="M")}}), "D01a")["runs"][0]
+    case = gendered["capture"]["lane_cases"][0]
+    assert case["teams"][0][0]["gender"] == "F" and case["teams"][1][0]["gender"] == "M"
+    assert all("gender" not in m for team in case["teams"] for m in team[1:])          # leads only
+    assert "gender" not in plain["capture"]["lane_cases"][0]["teams"][0][0]            # unchanged without g<n>
+    a = plain["run_input"]["scenario_identity"]["lanes"][0]["teams_sha256"]
+    b = gendered["run_input"]["scenario_identity"]["lanes"][0]["teams_sha256"]
+    assert a != b
+    sid = gendered["run_input"]["scenario_identity"]
+    assert ps.capture_join_key(gendered["capture"], 0, "scripted") == ps.declaration_join_key(sid, 0)
+
+
+@pytest.mark.parametrize("value", ["m", "X", 1, None, ""])
+def test_malformed_gender_is_refused(value):
+    doc = _doc({"D01a": {"tackle.S.first": _lane(g2=value)}})
+    assert _has(ps.schema_errors(doc), "GENDER_MALFORMED", "tackle.S.first.g2")
+
+
+@pytest.mark.parametrize("value", [-1, 256, "0", 1.0, True])
+def test_malformed_happiness_is_refused(value):
+    doc = _doc({"D01a": {"tackle.S.first": _lane(hap1=value)}})
+    assert _has(ps.schema_errors(doc), "HAPPINESS_MALFORMED", "tackle.S.first.hap1")
+
+
+def test_happiness_is_valid_but_the_lane_is_refused_unsupported():
+    doc = _doc({"D01a": {"tackle.S.first": _lane(hap1=0),
+                         "tackle.H.b": _lane(b2="B2H", hap2=255, blocked="GAPS.md G27 (happiness)")}})
+    assert ps.schema_errors(doc) == []
+    report = ps.expand(doc, "D01a")["report"]
+    assert report["runnable"] == []
+    assert _codes(report, "tackle.S.first") == ["LANE_PARAMETER_UNSUPPORTED"]
+    detail = report["refused"][0]["refusals"][0]["detail"]
+    assert detail.startswith("hap1: ")
+    blocked = report["blocked"][0]
+    assert [f["code"] for f in blocked["static_findings"]] == ["LANE_PARAMETER_UNSUPPORTED"]
+    assert blocked["static_findings"][0]["detail"].startswith("hap2: ")
+
+
+# ---- gen3-PV9: parameterised aliases ----------------------------------------------------------------------------------------
+
+SNOR_TF = "['Snorlax', 'Thick Fat', '', [<moves>, 'splash']] (Spe 117). Used where a lane needs Thick Fat."
+
+
+def test_parameterised_alias_expands_from_its_definition():
+    doc = _doc({"D01a": {"tackle.S.first": _lane(p2="SNOR_TF:safeguard")}})
+    doc["lead_library"]["SNOR_TF:<moves>"] = SNOR_TF
+    assert ps.schema_errors(doc) == []
+    assert ps.lead_set(doc, "SNOR_TF:safeguard,rest") == ("Snorlax", "Thick Fat", "", ["safeguard", "rest", "splash"])
+    case = ps.expand(doc, "D01a")["runs"][0]["capture"]["lane_cases"][0]
+    assert case["teams"][1][0] == {"species": "Snorlax", "moves": ["safeguard", "splash"], "ability": "Thick Fat",
+                                   "item": "", "level": 100}
+
+
+def test_parameterised_alias_without_extra_moves_and_with_an_item():
+    doc = _doc()
+    doc["lead_library"]["HOLD:<moves>"] = "['Snorlax', 'Thick Fat', 'Leftovers', [<moves>]]"
+    assert ps.schema_errors(doc) == []
+    assert ps.lead_set(doc, "HOLD:splash") == ("Snorlax", "Thick Fat", "Leftovers", ["splash"])
+
+
+@pytest.mark.parametrize("value", ["Snorlax with Thick Fat", ["Snorlax", "Thick Fat", "", ["splash"]],
+                                   "['Snorlax', 'Thick Fat', '', ['splash']]"])
+def test_malformed_alias_definition_is_refused(value):
+    doc = _doc()
+    doc["lead_library"]["SNOR_TF:<moves>"] = value
+    assert _has(ps.schema_errors(doc), "ALIAS_MALFORMED", "SNOR_TF:<moves>")
+
+
+def test_undefined_alias_is_refused_and_other_colon_keys_are_reserved():
+    doc = _doc({"D01a": {"tackle.S.first": _lane(p2="SNOR_TF:safeguard")}})
+    doc["lead_library"]["X:y"] = list(BLISSEY)
+    errors = ps.schema_errors(doc)
+    assert _has(errors, "LEAD_UNKNOWN", "SNOR_TF:safeguard")
+    assert _has(errors, "LEAD_MALFORMED", "lead_library.X:y")
+
+
+# ---- gen3-PV9: step options and one-pass schema errors -----------------------------------------------------------------------
+
+def test_p1_replacements_pass_the_schema_and_are_refused_at_expand():
+    lane = _lane(s=[["tackle", "splash", {"p1_replacements": ["switch 2"]}]])
+    doc = _doc({"D01a": {"tackle.S.first": lane}})
+    assert ps.schema_errors(doc) == []
+    assert "NEEDS_SCRIPTED_SWITCH" in _codes(ps.expand(doc, "D01a")["report"], "tackle.S.first")
+
+
+def test_schema_errors_reports_every_independent_error_in_one_pass():
+    doc = _doc({"D01a": {"tackle.S.first": _lane(colour="red", br="Q", g1="x"),
+                         "bad name!": _lane(hap1=300)}})
+    doc["extra"] = 1
+    doc["defaults"]["flavour"] = 1
+    del doc["defaults"]["pad"]
+    doc["lead_library"]["FOO:<moves>"] = "not a template"
+    errors = ps.schema_errors(doc)
+    for code, fragment in (("TOP_KEY_UNKNOWN", "'extra'"), ("DEFAULT_KEY_UNKNOWN", "'flavour'"),
+                           ("DEFAULT_KEY_MISSING", "'pad'"), ("ALIAS_MALFORMED", "FOO"),
+                           ("LANE_KEY_UNKNOWN", "'colour'"), ("BRANCH_UNKNOWN", "'Q'"),
+                           ("GENDER_MALFORMED", "g1"), ("LANE_NAME_MALFORMED", "bad name!"),
+                           ("HAPPINESS_MALFORMED", "bad name!.hap1")):
+        assert _has(errors, code, fragment), (code, errors)
+    with pytest.raises(ps.ScenarioSchemaError) as exc:
+        ps.validate(doc)
+    assert exc.value.errors == errors                                   # still refused as a whole
+
+
+def test_missing_and_malformed_sections_do_not_hide_lane_errors():
+    doc = _doc({"D01a": {"tackle.S.first": _lane(br="Q", p2="NOBODY")}})
+    del doc["macros"]
+    doc["shapes"] = ["not", "an", "object"]
+    errors = ps.schema_errors(doc)
+    assert _has(errors, "TOP_KEY_MISSING", "'macros'")
+    assert _has(errors, "SECTION_MALFORMED", "shapes")
+    assert _has(errors, "BRANCH_UNKNOWN", "'Q'")
+    assert _has(errors, "LEAD_UNKNOWN", "NOBODY")
+    assert not _has(errors, "SHAPE_UNKNOWN")                              # needs the shapes section: skipped
+
+
+def test_missing_lane_key_does_not_hide_the_other_lane_checks():
+    lane = _lane(ord="third", p1="NOBODY")
+    del lane["plan"]
+    errors = ps.schema_errors(_doc({"D01a": {"tackle.S.first": lane}}))
+    assert _has(errors, "LANE_KEY_MISSING", "'plan'")
+    assert _has(errors, "ORDER_UNKNOWN", "'third'")
+    assert _has(errors, "LEAD_UNKNOWN", "NOBODY")
+
+
 # ---- CLI ----------------------------------------------------------------------------------------------------------------
 
 def test_cli_check_prints_counts(tmp_path, capsys):

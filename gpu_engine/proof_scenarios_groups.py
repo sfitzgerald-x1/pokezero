@@ -25,8 +25,11 @@ Rules. Each refusal raises :class:`GroupAssemblyError`, which lists every findin
    group's entries come from the library itself and from the addition keys in LIBRARY_ADDITION_KEYS (at the top level
    or in ``_meta``). If one name maps to two different values, the group is refused
    (``GROUP_LIBRARY_CONFLICT: <library>.<name>``) unless the caller resolves that name explicitly with
-   ``resolutions={'<library>.<name>': 'base' | 'group'}``. A name the group adds is kept. A library key that starts
-   with ``_`` is an author's note: it goes to the note, not into the library.
+   ``resolutions={'<library>.<name>': 'base' | 'group'}``; the value not kept is recorded in ``note.resolved_away``.
+   A name the group adds is kept. A library key that starts with ``_`` is an author's note: it goes to the note, not
+   into the library. So does (gen3-PV9) a group entry that cannot be a set, bench, shape or macro
+   (:func:`is_library_note`) when no lane references it (:func:`library_references`): it moves to
+   ``note.library_notes`` (``GROUP_LIBRARY_NOTE_MOVED``). A referenced entry stays and is refused as before.
 3. Families. A top-level key is a family id when it is not an envelope key, not ``note`` / ``family_meta`` /
    ``families``, not an addition key, does not start with ``_``, and its value is an object of lanes. A family moves
    under ``families`` unchanged. Any other such key is carried in the note (``GROUP_TOP_KEY_NOT_FAMILY``). A
@@ -36,8 +39,8 @@ Rules. Each refusal raises :class:`GroupAssemblyError`, which lists every findin
    metas for one id are refused (``GROUP_META_CONFLICT``). A meta key that starts with ``_`` and is not a converter
    sentinel goes to the note. A family with no meta is NOT given one: ``FAMILY_META_MISSING`` is recorded, and the
    converter reports META_MISSING. A meta whose id is not a family goes to the note (``FAMILY_META_ORPHAN``).
-5. ``_meta`` and ``_findings`` are kept in ``note``. The converter's schema allows ``note`` and never reads or
-   type-checks it (proof_scenarios.schema_errors), so the output ``note`` is an object (NOTE_SCHEMA). It carries the
+5. ``_meta`` and ``_findings`` are kept in ``note``. The converter's schema allows a ``note`` that is a str or an object
+   and never reads it for identity (proof_scenarios.schema_errors), so the output ``note`` is an object (NOTE_SCHEMA). It carries the
    base note, the group's top-level note, ``_meta``, ``_findings``, every other ``_`` top-level key, the moved notes and
    the assembly findings. :func:`findings` returns ``_meta`` and ``_findings`` as a list for review.
 
@@ -108,14 +111,70 @@ def _group_value(group: dict, meta: dict, key: str, errors: list) -> tuple:
     return False, None
 
 
-def _merge_library(lib, base_value, parts, resolutions, used, errors, notes) -> dict:
-    """The base library plus every group part. A different value under one name is refused unless resolved."""
+def _lanes(families: dict):
+    """(family id, lane name, lane) of every lane-like object in the families (an in-family meta is not a lane)."""
+    for fid, body in families.items():
+        if type(body) is not dict:
+            continue
+        for name, lane in body.items():
+            if _underscore(name) or name in IN_FAMILY_META_KEYS or type(lane) is not dict:
+                continue
+            yield fid, name, lane
+
+
+def library_references(families: dict, defaults) -> dict:
+    """Every library name a lane (or the defaults) can use, per library: lead_library <- lane p1 / p2 strings;
+    team_library <- lane b1 / b2 and defaults.bench; shapes <- lane sh; macros <- lane plan strings (a plan names a
+    macro instance, never a template, so a macro key is referenced only when a plan string equals it)."""
+    refs = {lib: set() for lib in LIBRARY_KEYS}
+    for _, _, lane in _lanes(families):
+        for key, lib in (('p1', 'lead_library'), ('p2', 'lead_library'), ('b1', 'team_library'),
+                         ('b2', 'team_library'), ('sh', 'shapes')):
+            if _is_str(lane.get(key)):
+                refs[lib].add(lane[key])
+        if type(lane.get('plan')) is list:
+            refs['macros'].update(x for x in lane['plan'] if _is_str(x))
+    if type(defaults) is dict and type(defaults.get('bench')) is list:
+        refs['team_library'].update(x for x in defaults['bench'] if _is_str(x))
+    return refs
+
+
+def is_library_note(lib: str, name: str, value) -> bool:
+    """True when the entry cannot be a set, a bench, a shape or a macro, so it can only be review text (gen3-PV9):
+    team_library: not a list; shapes: not an object; macros: a key that is not a converter macro template (a macro
+    body is always a str, so the key decides); lead_library: a str under a key that is not an alias documentation key
+    (J:<moves>, Z:<moves>), not a converter note key (speeds_note) and not a parameterised alias definition
+    (NAME:<moves>). Everything else stays in the library, where the converter checks it."""
+    if lib == 'team_library':
+        return type(value) is not list
+    if lib == 'shapes':
+        return type(value) is not dict
+    if lib == 'macros':
+        return name not in ps.MACRO_NAMES
+    if lib == 'lead_library':
+        return (_is_str(value) and name not in ps.ALIAS_DOC_KEYS and name not in ps.LEAD_LIBRARY_NOTE_KEYS
+                and not ps.is_alias_definition_key(name))
+    return False
+
+
+def _merge_library(lib, base_value, parts, resolutions, used, errors, notes, refs=frozenset(), found=None,
+                   resolved_away=None) -> dict:
+    """The base library plus every group part. A different value under one name is refused unless resolved. A group
+    entry that :func:`is_library_note` and that no lane references moves to the note (GROUP_LIBRARY_NOTE_MOVED); a
+    referenced one stays, so the converter (or a conflict) still names it."""
+    found = found if found is not None else []
+    resolved_away = resolved_away if resolved_away is not None else {}
     out = copy.deepcopy(base_value) if type(base_value) is dict else {}
     seen = {}                                                    # name -> (source, value), from the group
     for source, part in parts:
         for name, value in part.items():
             if _underscore(name):
                 notes.setdefault(lib, {})[f'{source}.{name}'] = copy.deepcopy(value)
+                continue
+            if name not in refs and is_library_note(lib, name, value):
+                notes.setdefault(lib, {})[f'{source}.{name}'] = copy.deepcopy(value)
+                found.append(f'GROUP_LIBRARY_NOTE_MOVED: {lib}.{name}: not a {lib} entry and no lane references it; '
+                             f'carried in note.library_notes.{lib}')
                 continue
             ref = f'{lib}.{name}'
             if name in seen:
@@ -130,6 +189,9 @@ def _merge_library(lib, base_value, parts, resolutions, used, errors, notes) -> 
                     errors.append(f'GROUP_LIBRARY_CONFLICT: {ref}')
                     continue
                 used.add(ref)
+                # The losing text is review material (often the group's sim citations): kept, never used.
+                resolved_away[ref] = {'kept': choice, 'base': copy.deepcopy(out[name]),
+                                      'group': copy.deepcopy(value), 'group_source': source}
                 if choice == 'base':
                     continue
             out[name] = copy.deepcopy(value)
@@ -172,7 +234,14 @@ def assemble(base: dict, group: dict, *, resolutions: dict | None = None) -> dic
         if 'defaults' in base:
             doc['defaults'] = copy.deepcopy(base['defaults'])
 
-    # 2. Libraries: base plus group, refusing an unresolved different value.
+    # 2. Libraries: base plus group, refusing an unresolved different value. The lanes' references are read first (from
+    # the same family candidates as step 3) so that only an unreferenced note-like entry moves to the note.
+    candidates = {k: v for k, v in group.items()
+                  if k not in NOTE_SOURCE_KEYS and not _underscore(k) and k not in NOT_FAMILY_KEYS and _is_family(v)}
+    if type(group.get('families')) is dict:
+        candidates.update({f'families.{k}': v for k, v in group['families'].items()})
+    refs = library_references(candidates, doc.get('defaults'))
+    resolved_away = {}
     for lib in LIBRARY_KEYS:
         parts = []
         present, value = _group_value(group, meta, lib, errors)
@@ -190,7 +259,8 @@ def assemble(base: dict, group: dict, *, resolutions: dict | None = None) -> dic
                 else:
                     found.append(f'GROUP_ADDITION_MALFORMED: {where}{add}: not an object; ignored')
         if parts:
-            doc[lib] = _merge_library(lib, base.get(lib), parts, resolutions, used, errors, notes)
+            doc[lib] = _merge_library(lib, base.get(lib), parts, resolutions, used, errors, notes, refs[lib], found,
+                                      resolved_away)
         elif lib in base:
             doc[lib] = copy.deepcopy(base[lib])
 
@@ -293,6 +363,7 @@ def assemble(base: dict, group: dict, *, resolutions: dict | None = None) -> dic
             note[out_key] = value
     if used:
         note['resolutions'] = {ref: resolutions[ref] for ref in sorted(used)}
+        note['resolved_away'] = {ref: resolved_away[ref] for ref in sorted(resolved_away)}
     note['assembly_findings'] = found
     doc['note'] = note
     doc['family_meta'] = family_meta

@@ -27,6 +27,24 @@ in the report with their reason, by lane name.
 
 Pool and filler filters (move_proof FILLER_EXCLUDED) are never applied (GAPS G22).
 
+Annotations and lane parameters (gen3-PV9). A key is either an ANNOTATION (free text, derivations, bookkeeping: accepted,
+carried for review, never read for any capture field and never part of any digest) or a PARAMETER (it changes what a
+lane's battle is: it must reach the capture scenario and the teams / force / driver digests, or the lane is refused).
+
+* Annotations: the top-level ``note`` (a str or an object; never inspected), the lane ``note`` (a str; copied into the
+  run input part's ``lane_notes`` only), every family-meta key in META_ANNOTATION_KEYS (never read), and a ``note`` in a
+  ``mixed_order`` entry. Unknown keys still refuse by name; there is no "ignore unknown keys".
+* Parameters: ``g1`` / ``g2`` (the lead's gender M / F / N) become the lead set's ``gender``, which effect_probe.cjs
+  ``fill`` copies into the Showdown set (``if (set.gender) out.gender = set.gender``) and ``prepare`` turns into the
+  engine's explicit gender row; it is therefore part of teams_sha256. ``hap1`` / ``hap2`` (happiness 0..255) are
+  validated, but ``fill`` builds the set from species, level, moves, item, ability, evs, ivs, nature and gender only, so a
+  happiness cannot reach the simulator today: such a lane is refused ``LANE_PARAMETER_UNSUPPORTED: hap1`` (never faked).
+* Family-meta keys in META_KEYS_UNSUPPORTED carry battle-defining data the converter does not read yet; they refuse
+  (``META_KEY_UNSUPPORTED``) instead of being dropped.
+* Parameterised lead aliases: besides the built-in ``J:<ids>`` and ``Z:<ids>``, a lead_library key ``NAME:<moves>``
+  whose value is a str that starts with the template ``['Species', 'Ability', 'Item', [<moves>(, 'move')*]]`` defines
+  ``NAME:<ids>`` (moves = the ids, then the template's extra moves). Any other value refuses ``ALIAS_MALFORMED``.
+
 Standard library only at import time (plus mechanic_proof and mechanic_proof_verify, which are stdlib only); no JAX.
 
     python -m gpu_engine.proof_scenarios FILE --check [--family F]
@@ -92,11 +110,23 @@ _MACRO_RX = (
 TOP_KEYS = frozenset({'schema', 'note', 'simulator_commit', 'format', 'defaults', 'macros', 'team_library',
                       'lead_library', 'shapes', 'family_meta', 'families'})
 TOP_REQUIRED = ('schema', 'defaults', 'macros', 'team_library', 'lead_library', 'shapes', 'family_meta', 'families')
+SECTIONS = ('defaults', 'macros', 'team_library', 'lead_library', 'shapes', 'family_meta', 'families')
 DEFAULT_KEYS = frozenset({'level', 'user_side', 'lane_kind', 'bench', 'subject', 'pad'})
 SHAPE_KEYS = frozenset({'witness', 'sim'})
 LANE_KEYS = frozenset({'sc', 'kind', 'br', 'ord', 'subj', 'p1', 'p2', 'lv1', 'lv2', 'iv1', 'iv2', 'b1', 'b2', 's', 'f',
-                       'plan', 'sh', 'sim', 'req', 'risk', 'blocked', 'proposed'})
+                       'plan', 'sh', 'sim', 'req', 'risk', 'blocked', 'proposed', 'note', 'g1', 'g2', 'hap1', 'hap2'})
 LANE_REQUIRED = ('sc', 'br', 'ord', 'p1', 'p2', 's', 'f', 'plan', 'sh')
+# Lane keys that never reach a capture field or a digest (review text). 'note' goes to the run input part only.
+LANE_ANNOTATION_KEYS = frozenset({'note', 'sim', 'req', 'risk'})
+# The lead's gender (g1 / g2): effect_probe.cjs fill copies set.gender; prepare maps N/M/F to the engine gender row.
+GENDERS = ('M', 'F', 'N')
+# Lane parameters the capture side cannot carry today. Validated, never faked: the lane is refused by name.
+UNSUPPORTED_LANE_PARAMETERS = {
+    'hap1': 'happiness of the p1 lead: effect_probe.cjs fill builds the set from species, level, moves, item, ability, '
+            'evs, ivs, nature and gender only, so set.happiness never reaches Showdown (it keeps its default); the '
+            'capture side needs fill to copy happiness (and the engine row to carry it) first',
+    'hap2': 'happiness of the p2 lead: as hap1',
+}
 IMPOSSIBLE_KEYS = frozenset({'impossible', 'reason'})
 META_KEYS = frozenset({
     'shape', 'spec', 'subject', 'full_set', 'cited', 'lane_branches', 'pairs_per_member', 'cells', 'impossible',
@@ -105,9 +135,29 @@ META_KEYS = frozenset({
     'secondary_chance', 'confusion_rows', 'scenario_rule', 'duration_source', 'spec_gap', 'blocked', 'proposed_extra',
     'mechanic', 'host_move', 'holder', 'obligations', 'witness_rule', 'order_gap', 'runnable_today', 'host_moves',
     'member_lane_rule', 'not_authored', 'hp_arithmetic'})
+# Family-meta ANNOTATIONS used by the group files (gen3-PV9): free text, derivations, obligation-to-lane maps and
+# bookkeeping. The converter reads only mechanic, host_move, host_moves, lane_branches, impossible, controls and
+# mixed_order; nothing outside this module and proof_scenarios_groups reads family_meta (Grep of gpu_engine). These keys
+# are accepted and never read, so they cannot reach a capture field or a digest.
+META_ANNOTATION_KEYS = frozenset({
+    'order_design', 'proposed_not_counted', 'how_struggle_is_reached', 'boundaries', 'recoil', 'boundary_map',
+    'member_check_map', 'proposed', 'draws_note', 'member_check_impossible', 'data_read', 'crit_rule', 'hp_notes',
+    'member_checks', 'gender_rule', 'hp_note', 'runnable_today_after_G1', 'sim', 'slow_user_note', 'damage_arithmetic',
+    'blocked_count', 'gen3_definition', 'users', 'cross_family_status', 'gen3_handler', 'ro_note', 'type_route',
+    'I_route', 'pinch_arithmetic', 'happiness', 'band_design', 'bp_arithmetic', 'dropped', 'teams', 'arithmetic',
+    'gen3_semantics', 'branch_reading', 'order_route', 'order_rule_read', 'downstream_blocker', 'threshold_arithmetic',
+    'gen3_note', 'hp_method', 'speeds', 'H', 'unresolved_note', 'numerical_controls', 'trigger_read', 'gender_note',
+    'representative_witnesses', 'crit_arithmetic'})
+# Family-meta keys that carry battle-defining data the converter does not read yet. Accepting them as annotations
+# would silently override the authors (the scenario move seeds move_proof's random tape), so they refuse by name.
+META_KEYS_UNSUPPORTED = {
+    'scenarios': 'per-scenario {move, steps, lane_kind, proposed}: the scenario move seeds move_proof._random_tape and '
+                 'is the identity move, so it needs a real converter field (refused, not ignored)',
+}
 CONTROL_KEYS = frozenset({'observer', 'lanes', 'step', 'note'})
-MIXED_KEYS = frozenset({'step', 'lanes', 'blocked'})
-SCRIPT_OPTION_KEYS = frozenset({'p2_replacements'})
+MIXED_KEYS = frozenset({'step', 'lanes', 'blocked', 'note'})
+# Step options are scripted replacements (GAPS G2): accepted by the schema, never emitted (NEEDS_SCRIPTED_SWITCH).
+SCRIPT_OPTION_KEYS = frozenset({'p1_replacements', 'p2_replacements'})
 SENTINEL_KEYS = frozenset({'_end_meta', '_end_families'})
 STATS = frozenset({'hp', 'atk', 'def', 'spa', 'spd', 'spe'})
 
@@ -122,7 +172,10 @@ _LANE_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9_\-]*(\.[A-Za-z0-9_\-]+)*')
 _SCENARIO_NAME = re.compile(r'[a-z0-9][a-z0-9_\-]*(\.[a-z0-9_\-]+)*')
 _MOVE_ID = re.compile(r'[a-z0-9]+')
 _SWITCH = re.compile(r'switch:[A-Za-z0-9 .\'\-]+')
-_ALIAS = re.compile(r'([JZ]):([a-z0-9]+(?:,[a-z0-9]+)*)')
+_ALIAS = re.compile(r'([A-Z][A-Z0-9_]*):([a-z0-9]+(?:,[a-z0-9]+)*)')
+_ALIAS_DEF_KEY = re.compile(r'([A-Z][A-Z0-9_]*):<moves>')
+_ALIAS_TEMPLATE = re.compile(r"\['([^'\[\]]+)', '([^'\[\]]+)', '([^'\[\]]*)', \[<moves>((?:, '[a-z0-9]+')*)\]\]")
+_QUOTED_MOVE = re.compile(r"'([a-z0-9]+)'")
 _GAP = re.compile(r'\bG([0-9]+)\b')
 _HOST_MOVE = re.compile(r'\s*([a-z0-9]+)')
 
@@ -190,14 +243,38 @@ def _set_errors(value, where, *, bench=False) -> list:
     return errs
 
 
+def is_alias_definition_key(key) -> bool:
+    """A lead_library key that names a parameterised alias: ``NAME:<moves>`` (J:<moves> and Z:<moves> included)."""
+    return type(key) is str and _ALIAS_DEF_KEY.fullmatch(key) is not None
+
+
+def alias_definition(doc, name):
+    """(species, ability, item, extra moves) of the alias NAME, or None. J and Z are built in (their lead_library text
+    is documentation, checked by ALIAS_DRIFT); any other NAME is defined by the lead_library key ``NAME:<moves>``, whose
+    str value starts with ``['Species', 'Ability', 'Item', [<moves>(, 'move')*]]``."""
+    if name in ALIASES:
+        species, ability, item = ALIASES[name]
+        return species, ability, item, ('splash',)
+    lib = doc.get('lead_library') if type(doc) is dict and type(doc.get('lead_library')) is dict else {}
+    text = lib.get(f'{name}:<moves>')
+    m = _ALIAS_TEMPLATE.match(text) if type(text) is str else None
+    if m is None:
+        return None
+    return m.group(1), m.group(2), m.group(3), tuple(_QUOTED_MOVE.findall(m.group(4)))
+
+
 def _lead_spec_errors(doc, spec, where) -> list:
     if type(spec) is str:
-        if _ALIAS.fullmatch(spec):
-            return []
+        m = _ALIAS.fullmatch(spec)
+        if m:
+            if alias_definition(doc, m.group(1)) is not None:
+                return []
+            return [f'LEAD_UNKNOWN: {where}: {spec!r}: alias {m.group(1)}:<moves> is neither built in (J, Z) nor '
+                    'defined by a lead_library template']
         lib = doc.get('lead_library') if type(doc.get('lead_library')) is dict else {}
         if spec in lib and type(lib[spec]) is list:
             return []
-        return [f'LEAD_UNKNOWN: {where}: {spec!r} is neither a lead-library set nor an alias J:<ids> / Z:<ids>']
+        return [f'LEAD_UNKNOWN: {where}: {spec!r} is neither a lead-library set nor an alias NAME:<ids>']
     return _set_errors(spec, where)
 
 
@@ -234,41 +311,50 @@ def _script_errors(script, where) -> list:
     return errs
 
 
-def _lane_errors(doc, family, name, lane) -> list:
+def _sections(doc) -> dict:
+    """Each object-valued top-level section, or None when it is absent or not an object (reported elsewhere)."""
+    return {k: (doc[k] if type(doc.get(k)) is dict else None) for k in SECTIONS}
+
+
+def _lane_errors(doc, family, name, lane, sections=None) -> list:
+    """Every independent finding on one lane in one pass: an unknown or missing key does not stop the other checks;
+    a check that needs a missing key (or a missing section) is skipped, because its absence is already reported."""
+    sections = sections if sections is not None else _sections(doc)
     where = f'families.{family}.{name}'
-    if _LANE_NAME.fullmatch(name) is None:
-        return [f'LANE_NAME_MALFORMED: {where}']
+    errs = []
+    if type(name) is not str or _LANE_NAME.fullmatch(name) is None:
+        errs.append(f'LANE_NAME_MALFORMED: {where}')
     if type(lane) is not dict:
-        return [f'LANE_MALFORMED: {where}: must be an object']
+        return errs + [f'LANE_MALFORMED: {where}: must be an object']
     if 'impossible' in lane:
-        errs = [f'LANE_KEY_UNKNOWN: {where}: {k!r} (an impossible entry holds only impossible and reason)'
-                for k in sorted(set(lane) - IMPOSSIBLE_KEYS)]
+        errs += [f'LANE_KEY_UNKNOWN: {where}: {k!r} (an impossible entry holds only impossible and reason)'
+                 for k in sorted(set(lane) - IMPOSSIBLE_KEYS)]
         for k in ('impossible', 'reason'):
             if type(lane.get(k)) is not str or not lane.get(k):
                 errs.append(f'IMPOSSIBLE_MALFORMED: {where}: {k} must be a non-empty str')
         return errs
-    errs = [f'LANE_KEY_UNKNOWN: {where}: {k!r}' for k in sorted(set(lane) - LANE_KEYS)]
+    errs += [f'LANE_KEY_UNKNOWN: {where}: {k!r}' for k in sorted(set(lane) - LANE_KEYS)]
     errs += [f'LANE_KEY_MISSING: {where}: {k!r}' for k in LANE_REQUIRED if k not in lane]
-    if errs:
-        return errs
-    if type(lane['sc']) is not str or _SCENARIO_NAME.fullmatch(lane['sc']) is None:
+    if 'sc' in lane and (type(lane['sc']) is not str or _SCENARIO_NAME.fullmatch(lane['sc']) is None):
         errs.append(f'SCENARIO_NAME_MALFORMED: {where}: {lane["sc"]!r}')
     kind = lane.get('kind', 'scripted')
     if kind == 'recorded':
         errs.append(f'LANE_KIND_RECORDED: {where}: an authored lane has a script; only a recorded stream is recorded')
     elif kind not in AUTHORED_LANE_KINDS:
         errs.append(f'LANE_KIND_UNKNOWN: {where}: {kind!r}')
-    if lane['br'] not in mpv.LANE_BRANCHES:
+    if 'br' in lane and lane['br'] not in mpv.LANE_BRANCHES:
         errs.append(f'BRANCH_UNKNOWN: {where}: {lane["br"]!r} is not one of {mpv.LANE_BRANCHES}')
-    if lane['ord'] not in mpv.USER_ORDERS:
+    if 'ord' in lane and lane['ord'] not in mpv.USER_ORDERS:
         errs.append(f'ORDER_UNKNOWN: {where}: {lane["ord"]!r}')
     if 'subj' in lane and lane['subj'] is not None:
         s = lane['subj']
         if (type(s) is not dict or set(s) != {'kind', 'key', 'role'} or s['kind'] not in mpv.HOLDER_KINDS
                 or type(s['key']) is not str or not s['key'] or s['role'] not in mpv.SUBJECT_ROLES):
             errs.append(f'SUBJECT_MALFORMED: {where}: {{kind: {mpv.HOLDER_KINDS}, key, role: {mpv.SUBJECT_ROLES}}}')
+    team_library = sections['team_library']
     for side in ('1', '2'):
-        errs += _lead_spec_errors(doc, lane[f'p{side}'], f'{where}.p{side}')
+        if f'p{side}' in lane:
+            errs += _lead_spec_errors(doc, lane[f'p{side}'], f'{where}.p{side}')
         lv = lane.get(f'lv{side}')
         if lv is not None and (not _is_int(lv) or not 1 <= lv <= 100):
             errs.append(f'LEVEL_MALFORMED: {where}.lv{side}: an int 1..100')
@@ -277,19 +363,30 @@ def _lane_errors(doc, family, name, lane) -> list:
                                or any(not _is_int(v) or not 0 <= v <= 31 for v in iv.values())):
             errs.append(f'IV_MALFORMED: {where}.iv{side}: {{stat: 0..31}} over {sorted(STATS)}')
         b = lane.get(f'b{side}')
-        if b is not None and (type(b) is not str or b not in doc['team_library']):
+        if b is not None and team_library is not None and (type(b) is not str or b not in team_library):
             errs.append(f'BENCH_UNKNOWN: {where}.b{side}: {b!r}')
-    errs += _script_errors(lane['s'], f'{where}.s')
-    f = lane['f']
-    if type(f) is not dict or any(type(k) is not str or not _is_int(v) for k, v in f.items()):
-        errs.append(f'FORCE_MALFORMED: {where}.f: {{coordinate: int}}')
-    if type(lane['plan']) is not list:
-        errs.append(f'PLAN_MALFORMED: {where}.plan: a list')
-    else:
-        for i, item in enumerate(lane['plan']):
-            errs += _plan_item_errors(item, f'{where}.plan[{i}]')
-    if type(lane['sh']) is not str or lane['sh'] not in doc['shapes']:
+        if f'g{side}' in lane and (type(lane[f'g{side}']) is not str or lane[f'g{side}'] not in GENDERS):
+            errs.append(f'GENDER_MALFORMED: {where}.g{side}: one of {GENDERS} (the p{side} lead set gender)')
+        hap = lane.get(f'hap{side}')
+        if f'hap{side}' in lane and (not _is_int(hap) or not 0 <= hap <= 255):
+            errs.append(f'HAPPINESS_MALFORMED: {where}.hap{side}: an int 0..255')
+    if 's' in lane:
+        errs += _script_errors(lane['s'], f'{where}.s')
+    if 'f' in lane:
+        f = lane['f']
+        if type(f) is not dict or any(type(k) is not str or not _is_int(v) for k, v in f.items()):
+            errs.append(f'FORCE_MALFORMED: {where}.f: {{coordinate: int}}')
+    if 'plan' in lane:
+        if type(lane['plan']) is not list:
+            errs.append(f'PLAN_MALFORMED: {where}.plan: a list')
+        else:
+            for i, item in enumerate(lane['plan']):
+                errs += _plan_item_errors(item, f'{where}.plan[{i}]')
+    if 'sh' in lane and sections['shapes'] is not None and (type(lane['sh']) is not str
+                                                             or lane['sh'] not in sections['shapes']):
         errs.append(f'SHAPE_UNKNOWN: {where}.sh: {lane["sh"]!r}')
+    if 'note' in lane and type(lane['note']) is not str:
+        errs.append(f'LANE_NOTE_MALFORMED: {where}.note: a str (review text, never part of any identity)')
     if 'sim' in lane and not _str_list(lane['sim']):
         errs.append(f'SIM_MALFORMED: {where}.sim: a list of str')
     if 'req' in lane and type(lane['req']) is not str and not _str_list(lane['req']):
@@ -309,7 +406,10 @@ def _meta_errors(fid, meta) -> list:
     where = f'family_meta.{fid}'
     if type(meta) is not dict:
         return [f'META_MALFORMED: {where}: must be an object']
-    errs = [f'META_KEY_UNKNOWN: {where}: {k!r}' for k in sorted(set(meta) - META_KEYS)]
+    errs = [f'META_KEY_UNKNOWN: {where}: {k!r}'
+            for k in sorted(set(meta) - META_KEYS - META_ANNOTATION_KEYS - set(META_KEYS_UNSUPPORTED))]
+    errs += [f'META_KEY_UNSUPPORTED: {where}: {k!r}: {META_KEYS_UNSUPPORTED[k]}'
+             for k in sorted(set(meta) & set(META_KEYS_UNSUPPORTED))]
     m = meta.get('mechanic')
     if m is not None and (type(m) is not dict or set(m) != {'kind', 'key'} or m['kind'] not in mpv.KINDS
                           or type(m['key']) is not str or not m['key']):
@@ -345,68 +445,72 @@ def _meta_errors(fid, meta) -> list:
 
 
 def schema_errors(doc) -> list:
-    """Every schema finding of an authored document (empty when valid)."""
+    """Every schema finding of an authored document (empty when valid), in ONE pass (gen3-PV9): an unknown or missing
+    top-level key, a malformed section or a missing default does not hide the findings of the other sections. A check
+    that needs an absent or malformed section is skipped, because that absence is already reported. A document with
+    any finding is still refused as a whole (validate raises)."""
     if type(doc) is not dict:
         return ['DOC_MALFORMED: the authored file must be a JSON object']
     errs = [f'TOP_KEY_UNKNOWN: {k!r}' for k in sorted(set(doc) - TOP_KEYS)]
     errs += [f'TOP_KEY_MISSING: {k!r}' for k in TOP_REQUIRED if k not in doc]
-    if errs:
-        return errs
-    if doc['schema'] != AUTHORED_SCHEMA:
+    if 'schema' in doc and doc['schema'] != AUTHORED_SCHEMA:
         errs.append(f'SCHEMA_MISMATCH: schema must be {AUTHORED_SCHEMA!r}, got {doc["schema"]!r}')
     if 'format' in doc and doc['format'] != MOVE_PROOF_FORMAT:
         errs.append(f'FORMAT_MISMATCH: move_proof plays {MOVE_PROOF_FORMAT!r}, the file names {doc["format"]!r}')
-    sections = [f'SECTION_MALFORMED: {k} must be an object'
-                for k in ('defaults', 'macros', 'team_library', 'lead_library', 'shapes', 'family_meta', 'families')
-                if type(doc[k]) is not dict]
-    if sections:
-        return errs + sections
-    d = doc['defaults']
-    default_keys = [f'DEFAULT_KEY_UNKNOWN: {k!r}' for k in sorted(set(d) - DEFAULT_KEYS)]
-    default_keys += [f'DEFAULT_KEY_MISSING: {k!r}' for k in sorted(DEFAULT_KEYS - set(d))]
-    errs += default_keys
-    if default_keys:
-        return errs                     # lanes read the defaults; nothing below is checkable without them
-    if not _is_int(d['level']) or not 1 <= d['level'] <= 100:
-        errs.append('DEFAULT_MALFORMED: level must be an int 1..100')
-    if d['user_side'] not in (0, 1) or not _is_int(d['user_side']):
-        errs.append('DEFAULT_MALFORMED: user_side must be 0 or 1')
-    if d['lane_kind'] != 'scripted':
-        errs.append('DEFAULT_MALFORMED: lane_kind must be scripted (random_order lanes say so)')
-    if (not _str_list(d['bench']) or len(d['bench']) != 2
-            or any(b not in doc['team_library'] for b in d['bench'])):
-        errs.append('DEFAULT_MALFORMED: bench must name two team_library keys (p1, p2)')
-    if d['subject'] is not None:
-        errs.append('DEFAULT_MALFORMED: subject must be null')
-    if (not _str_list(d['pad']) or len(d['pad']) != 2
-            or any(not p.startswith('move:') or _MOVE_ID.fullmatch(p[5:]) is None for p in d['pad'])):
-        errs.append('DEFAULT_MALFORMED: pad must be [move:<id>, move:<id>]')
-    errs += [f'MACRO_UNKNOWN: macros.{k!r}' for k in sorted(set(doc['macros']) - set(MACRO_NAMES))]
-    errs += [f'MACRO_MISSING: macros.{k!r}' for k in MACRO_NAMES if k not in doc['macros']]
-    for key, rows in doc['team_library'].items():
+    # The top-level note is review text: a str or an object, never inspected further and never part of any identity.
+    if 'note' in doc and type(doc['note']) not in (str, dict):
+        errs.append('NOTE_MALFORMED: note: a str or an object (review text, never part of any identity)')
+    errs += [f'SECTION_MALFORMED: {k} must be an object' for k in SECTIONS if k in doc and type(doc[k]) is not dict]
+    sec = _sections(doc)
+    d = sec['defaults']
+    if d is not None:
+        errs += [f'DEFAULT_KEY_UNKNOWN: {k!r}' for k in sorted(set(d) - DEFAULT_KEYS)]
+        errs += [f'DEFAULT_KEY_MISSING: {k!r}' for k in sorted(DEFAULT_KEYS - set(d))]
+        if 'level' in d and (not _is_int(d['level']) or not 1 <= d['level'] <= 100):
+            errs.append('DEFAULT_MALFORMED: level must be an int 1..100')
+        if 'user_side' in d and (d['user_side'] not in (0, 1) or not _is_int(d['user_side'])):
+            errs.append('DEFAULT_MALFORMED: user_side must be 0 or 1')
+        if 'lane_kind' in d and d['lane_kind'] != 'scripted':
+            errs.append('DEFAULT_MALFORMED: lane_kind must be scripted (random_order lanes say so)')
+        if 'bench' in d and (not _str_list(d['bench']) or len(d['bench']) != 2
+                             or (sec['team_library'] is not None
+                                 and any(b not in sec['team_library'] for b in d['bench']))):
+            errs.append('DEFAULT_MALFORMED: bench must name two team_library keys (p1, p2)')
+        if 'subject' in d and d['subject'] is not None:
+            errs.append('DEFAULT_MALFORMED: subject must be null')
+        if 'pad' in d and (not _str_list(d['pad']) or len(d['pad']) != 2
+                           or any(not p.startswith('move:') or _MOVE_ID.fullmatch(p[5:]) is None for p in d['pad'])):
+            errs.append('DEFAULT_MALFORMED: pad must be [move:<id>, move:<id>]')
+    if sec['macros'] is not None:
+        errs += [f'MACRO_UNKNOWN: macros.{k!r}' for k in sorted(set(sec['macros']) - set(MACRO_NAMES))]
+        errs += [f'MACRO_MISSING: macros.{k!r}' for k in MACRO_NAMES if k not in sec['macros']]
+    for key, rows in (sec['team_library'] or {}).items():
         if type(rows) is not list or len(rows) != 5:
             errs.append(f'BENCH_MALFORMED: team_library.{key}: five bench sets (teams are six, GAPS G21)')
             continue
         for i, row in enumerate(rows):
             errs += _set_errors(row, f'team_library.{key}[{i}]', bench=True)
-    lib = doc['lead_library']
-    for key, value in lib.items():
+    for key, value in (sec['lead_library'] or {}).items():
         if key in ALIAS_DOC_KEYS:
             if type(value) is not str or not all(w in value for w in ALIAS_DOC_KEYS[key]):
                 errs.append(f'ALIAS_DRIFT: lead_library.{key}: the converter expands it as {ALIASES[key[0]]}')
         elif key in LEAD_LIBRARY_NOTE_KEYS:
             if type(value) is not str:
                 errs.append(f'LEAD_MALFORMED: lead_library.{key}: a note is a str')
-        elif _ALIAS.fullmatch(key) or key[:2] in ('J:', 'Z:'):
-            errs.append(f'LEAD_MALFORMED: lead_library.{key}: alias syntax is reserved')
+        elif is_alias_definition_key(key):
+            if type(value) is not str or _ALIAS_TEMPLATE.match(value) is None:
+                errs.append(f"ALIAS_MALFORMED: lead_library.{key}: a parameterised alias is a str starting "
+                            f"['Species', 'Ability', 'Item', [<moves>(, 'move')*]]")
+        elif ':' in key:
+            errs.append(f'LEAD_MALFORMED: lead_library.{key}: alias syntax is reserved (define NAME:<moves>)')
         else:
             errs += _set_errors(value, f'lead_library.{key}')
-    for key, shape in doc['shapes'].items():
+    for key, shape in (sec['shapes'] or {}).items():
         if type(shape) is not dict:
             errs.append(f'SHAPE_MALFORMED: shapes.{key}')
         else:
             errs += [f'SHAPE_KEY_UNKNOWN: shapes.{key}: {k!r}' for k in sorted(set(shape) - SHAPE_KEYS)]
-    for fid, meta in doc['family_meta'].items():
+    for fid, meta in (sec['family_meta'] or {}).items():
         if fid in SENTINEL_KEYS:
             if meta is not None:
                 errs.append(f'SENTINEL_MALFORMED: family_meta.{fid} must be null')
@@ -414,7 +518,7 @@ def schema_errors(doc) -> list:
         if _FAMILY_ID.fullmatch(fid) is None:
             errs.append(f'FAMILY_ID_MALFORMED: family_meta.{fid!r}')
         errs += _meta_errors(fid, meta)
-    for fid, lanes in doc['families'].items():
+    for fid, lanes in (sec['families'] or {}).items():
         if fid in SENTINEL_KEYS:
             if lanes is not None:
                 errs.append(f'SENTINEL_MALFORMED: families.{fid} must be null')
@@ -422,13 +526,14 @@ def schema_errors(doc) -> list:
         if _FAMILY_ID.fullmatch(fid) is None:
             errs.append(f'FAMILY_ID_MALFORMED: families.{fid!r}')
             continue
-        if fid not in doc['family_meta'] or type(doc['family_meta'][fid]) is not dict:
+        if sec['family_meta'] is not None and (fid not in sec['family_meta']
+                                               or type(sec['family_meta'][fid]) is not dict):
             errs.append(f'META_MISSING: families.{fid} has no family_meta entry')
         if type(lanes) is not dict:
             errs.append(f'FAMILY_MALFORMED: families.{fid} must be an object of lanes')
             continue
         for name, lane in lanes.items():
-            errs += _lane_errors(doc, fid, name, lane)
+            errs += _lane_errors(doc, fid, name, lane, sec)
     return errs
 
 
@@ -555,22 +660,26 @@ def lead_set(doc: dict, spec) -> tuple:
     if type(spec) is str:
         m = _ALIAS.fullmatch(spec)
         if m:
-            species, ability, item = ALIASES[m.group(1)]
-            return species, ability, item, m.group(2).split(',') + ['splash']
+            species, ability, item, extras = alias_definition(doc, m.group(1))
+            return species, ability, item, m.group(2).split(',') + list(extras)
         spec = doc['lead_library'][spec]
     species, ability, item, moves = spec
     return species, ability, item, list(moves)
 
 
-def team_member(species, ability, item, moves, level, ivs=None) -> dict:
+def team_member(species, ability, item, moves, level, ivs=None, gender=None) -> dict:
     """An authored set as effect_probe.cjs fill reads it (READ :55-67). The level is always explicit: fill's default is
-    the species' random-battle level, not 100. EVs are fill's. No gender: fill keeps an explicit one only."""
+    the species' random-battle level, not 100. EVs are fill's. Gender only when authored (g1 / g2): fill copies an
+    explicit one (``if (set.gender) out.gender``) and otherwise leaves Showdown's own choice, so a set without g<n> is
+    byte-identical to the one before gen3-PV9 and its teams_sha256 is unchanged."""
     moves = list(dict.fromkeys(moves))                          # G26: J:splash would repeat splash
     if not 1 <= len(moves) <= 4:
         raise _LaneRefused([('TEAM_MOVES', f'{species}: {len(moves)} distinct moves (1..4)')])
     out = {'species': species, 'moves': moves, 'ability': ability, 'item': item, 'level': level}
     if ivs:
         out['ivs'] = dict(ivs)
+    if gender is not None:
+        out['gender'] = gender
     return out
 
 
@@ -581,7 +690,8 @@ def build_teams(doc: dict, lane: dict) -> list:
     for side in (0, 1):
         n = str(side + 1)
         species, ability, item, moves = lead_set(doc, lane[f'p{n}'])
-        team = [team_member(species, ability, item, moves, lane.get(f'lv{n}', d['level']), lane.get(f'iv{n}'))]
+        team = [team_member(species, ability, item, moves, lane.get(f'lv{n}', d['level']), lane.get(f'iv{n}'),
+                            lane.get(f'g{n}'))]
         for row in doc['team_library'][lane.get(f'b{n}', d['bench'][side])]:
             team.append(team_member(row[0], row[1], row[2], row[3], row[4] if len(row) == 5 else d['level']))
         if len(team) != 6:
@@ -631,7 +741,8 @@ def _mechanic_and_move(meta: dict, member: str) -> tuple:
 
 def _convert_lane(doc: dict, meta: dict, name: str, lane: dict) -> dict:
     """An authored lane -> the internal record both outputs are built from, or _LaneRefused naming every finding."""
-    refusals = []
+    refusals = [('LANE_PARAMETER_UNSUPPORTED', f'{key}: {UNSUPPORTED_LANE_PARAMETERS[key]}')
+                for key in sorted(UNSUPPORTED_LANE_PARAMETERS) if key in lane]
     member = name.split('.')[0]
     kind = lane.get('kind', doc['defaults']['lane_kind'])
     branch, order = lane['br'], lane['ord']
@@ -670,7 +781,8 @@ def _convert_lane(doc: dict, meta: dict, name: str, lane: dict) -> dict:
         raise _LaneRefused(refusals)
     return {'name': name, 'sc': lane['sc'], 'kind': kind, 'member': member, 'move': move, 'mechanic': mechanic,
             'branch': branch, 'user_order': order, 'user_side': doc['defaults']['user_side'], 'subject': subject,
-            'teams': teams, 'commands': commands, 'force': force, 'plan': plan, 'sh': lane['sh']}
+            'teams': teams, 'commands': commands, 'force': force, 'plan': plan, 'sh': lane['sh'],
+            'note': lane.get('note')}
 
 
 def _findings(doc, meta, name, lane) -> list:
@@ -747,7 +859,9 @@ def _build_run(family: str, scenario: str, steps: int, records: list) -> dict:
             'capture': capture, 'lane_kinds': {scenario: kind}, 'case_ids': {scenario: [B07_CASE_BY_KIND[kind]]},
             'run_input': {'scenario_identity': identity, 'required_events': required, 'case_plan': case_plan,
                           'controls': [], 'mixed_order': []},
-            'case_plan_unfilled': list(CASE_PLAN_UNFILLED), 'run_input_not_produced': list(RUN_INPUT_NOT_PRODUCED)}
+            'case_plan_unfilled': list(CASE_PLAN_UNFILLED), 'run_input_not_produced': list(RUN_INPUT_NOT_PRODUCED),
+            # Review text only: outside 'capture' and 'run_input', so it reaches no digest and no identity.
+            'lane_notes': {r['name']: r['note'] for r in records if r.get('note') is not None}}
 
 
 def _refused(report, name, refusals):
@@ -855,7 +969,7 @@ def write_outputs(expansion: dict, out_dir) -> list:
             'case_ids': run['case_ids']}
         files[base / f'{run["scenario"]}.run_input.json'] = dict(
             run['run_input'], schema=RUN_INPUT_PART_SCHEMA, case_plan_unfilled=run['case_plan_unfilled'],
-            run_input_not_produced=run['run_input_not_produced'])
+            run_input_not_produced=run['run_input_not_produced'], lane_notes=run.get('lane_notes', {}))
     files[base / 'report.json'] = {'schema': REPORT_SCHEMA, 'family': expansion['family'],
                                    'counts': counts(expansion['report']), **expansion['report']}
     existing = [str(p) for p in files if p.exists()]
