@@ -1,0 +1,331 @@
+"""Gen 3 Low Kick, Fury Cutter, Beat Up, High Jump Kick and Jump Kick (batch M11d-mod): table builder and pure
+functions, not yet wired into the step.
+
+Design notes: docs/gen3/g11_low_kick_weight.md (Low Kick weight data), docs/gen3/g07_volatile_bits.md 1.2 and 2 (the
+Fury Cutter counter leaves), docs/gen3/g01_multi_hit.md 1.2 and 3.3 (Beat Up's hits and chance columns).
+
+State (per g07 1.2; the wire batch appends the leaves, this module never reads BattleState):
+- `fury_cutter_mult` [B,2,6] int32, default 0: furycutter effectState.multiplier; 0 means no volatile, else 1..16.
+- `fury_cutter_turns` [B,2,6] int32, default 0: furycutter effectState.duration (2 at each start/restart).
+- Beat Up needs Showdown's current `side.pokemon` order (see beat_up_hitters). BattleState has no such leaf; the wire
+  batch must add one (this disagrees with g01 section 2, which says Beat Up needs no leaf).
+Callers pass every per-mon value explicitly.
+
+Species data: Low Kick needs the target's weighthg and Beat Up needs Gen 3 base Atk and base Def. The pool header
+carries none of them (gpu_engine/generate_teams.cjs:62-82). from_metadata therefore takes an explicit mapping
+species id -> (weighthg, base atk, base def) in the simulator's Gen 3 view and refuses (raises) if any vocabulary
+species is missing; it never substitutes a default (g11 section 2). The mapping is generated mechanically from the
+pinned simulator (Dex.mod('gen3')); base stats DO differ from data/pokedex.ts for some species (for example Pikachu's
+Def is 30 in data/mods/gen5/pokedex.ts:52, 40 in data/pokedex.ts:536), so a raw pokedex read is wrong for base stats.
+
+Simulator (Pokemon Showdown at the pinned commit; Gen 3 view):
+- Low Kick: data/moves.ts:10449-10488 (accuracy 100, basePower 0, basePowerCallback :10453-10471 on
+  target.getWeight(): >= 2000 -> 120, >= 1000 -> 100, >= 500 -> 80, >= 250 -> 60, >= 100 -> 40, else 20; pp 20,
+  Fighting); data/mods/gen7/moves.ts:534-537 removes the Dynamax onTryHit. getWeight = max(1, ModifyWeight(weighthg))
+  (sim/pokemon.ts:706-709); weighthg = weightkg * 10 (sim/dex-species.ts:322), set at setSpecies (sim/pokemon.ts:1418)
+  and copied from the donor inside transformInto (sim/pokemon.ts:1291, :1313). The only ModifyWeight handlers are
+  Heavy Metal and Light Metal (data/abilities.ts:1859-1867, :2334-2341; abilities num 134/135), Float Stone
+  (data/items.ts:2189-2200, gen 5) and Autotomize (data/mods/gen5/moves.ts:54-59), none in the Gen 3 vocabulary.
+- Fury Cutter: data/moves.ts:6311-6343 (accuracy 95, pp 20, Bug; basePowerCallback :6315-6322 adds the volatile when
+  it is absent or move.hit === 1, then BP = clampIntRange(basePower * multiplier, 1, 160); condition duration 2,
+  onStart multiplier 1, :6328-6339); data/mods/gen4/moves.ts:540-551 (basePower 10; onRestart doubles the multiplier
+  while it is < 16 and resets duration to 2); data/mods/gen3/moves.ts:325-330 (onHit: source.addVolatile, i.e. a
+  restart). A single-hit move has move.hit 0 (sim/dex.ts:320; Gen 3 sets move.hit only inside its multihit loop,
+  data/mods/gen3/scripts.ts:415-433), so the callback adds the volatile only when it is absent. The callback runs in
+  getDamage (sim/battle-actions.ts:1675-1677), i.e. only when the move reaches damage calculation. Residual
+  decrements the duration and ends the volatile at 0 (sim/battle.ts:530-537; a fainted holder is skipped, :527-529).
+- Beat Up: data/mods/gen3/moves.ts:31-56 (onModifyMove: type '???', category Special, allies = side.pokemon filtered
+  by !fainted && !status -- the user itself included only when it has no status -- and multihit = allies.length;
+  condition: the user's SpA is the next ally's species base Atk and the target's SpD is its species base Def, each
+  with event.modifier reset to 1, priority -101); data/mods/gen4/moves.ts:72-78 (basePower 10, basePowerCallback 10
+  per hit while allies remain); data/moves.ts:1150-1172 (accuracy 100, pp 10). With 0 allies multihit is 0 (falsy),
+  so Gen 3 takes the single moveHit path (data/mods/gen3/scripts.ts:415, :477-479) and getDamage returns null from
+  the callback (sim/battle-actions.ts:1678): no damage. Hits run in side.pokemon order while target.hp and
+  pokemon.hp (data/mods/gen3/scripts.ts:431); each hit is its own getDamage (crit and damage roll).
+  side.pokemon is reordered at every switch-in: the incoming and the outgoing active swap positions
+  (sim/battle-actions.ts:145, :151-153).
+- High Jump Kick: data/moves.ts:8904-8920 (accuracy 90, Fighting); data/mods/gen4/moves.ts:672-682 (pp 20);
+  data/mods/gen3/moves.ts:357-367 (basePower 85; onMoveFail: if target.runImmunity('Fighting'), damage =
+  getDamage(source, target, move, true) and the user takes clampIntRange(damage / 2, 1, floor(target.maxhp / 2))).
+- Jump Kick: data/moves.ts:9845-9862 (accuracy 95, Fighting); data/mods/gen4/moves.ts:707-717 (pp 25);
+  data/mods/gen7/moves.ts:488-491 (isNonstandard null); data/mods/gen3/moves.ts:372-382 (basePower 70; the same
+  onMoveFail as High Jump Kick).
+  MoveFail fires in Gen 3 useMoveInner only when tryMoveHit returned a falsy result (data/mods/gen3/scripts.ts:267-279):
+  a miss, Protect, an immunity, a failed TryHit or Invulnerability. It does not fire when the move never reaches
+  tryMoveHit (no target or a fainted target, :256-266; a failed TryMove, :212-215; any BeforeMove failure). The crash
+  is battle.damage on the user with the move as effect (sim/battle.ts:2229-2238, spreadDamage :2147-2171) and is
+  capped at the user's HP by pokemon.damage (sim/pokemon.ts:1618-1628). Note the cap is half the TARGET's max HP.
+"""
+from typing import Mapping, NamedTuple
+
+import jax
+import jax.numpy as jnp
+
+from . import mechanics as m
+
+# Low Kick (data/moves.ts:10456-10468): (minimum weighthg, base power), checked from the top; below 100 it is 20.
+LOW_KICK_STEPS = ((2000, 120), (1000, 100), (500, 80), (250, 60), (100, 40))
+LOW_KICK_FLOOR_POWER = 20
+FURY_CUTTER_BASE_POWER = 10        # data/mods/gen4/moves.ts:542
+FURY_CUTTER_MAX_MULTIPLIER = 16    # data/mods/gen4/moves.ts:546 doubles while < 16
+FURY_CUTTER_DURATION = 2           # data/moves.ts:6329 and data/mods/gen4/moves.ts:549
+FURY_CUTTER_POWER_CAP = 160        # data/moves.ts:6319 clampIntRange(..., 1, 160)
+BEAT_UP_POWER = 10                 # data/mods/gen4/moves.ts:74-78
+MAX_BEAT_UP_HITS = 6               # a side has at most six Pokemon
+CRASH_MOVES = ("highjumpkick", "jumpkick")
+
+
+class SpecialDamageTable(NamedTuple):
+    low_kick: jax.Array     # [M] bool, Low Kick
+    fury_cutter: jax.Array  # [M] bool, Fury Cutter
+    beat_up: jax.Array      # [M] bool, Beat Up
+    crash: jax.Array        # [M] bool, High Jump Kick and Jump Kick (Gen 3 onMoveFail crash)
+    weight_hg: jax.Array    # [S] int32, Gen 3 species weighthg; 0 only for the '_none' row
+    base_atk: jax.Array     # [S] int32, Gen 3 species base Atk; 0 only for the '_none' row
+    base_def: jax.Array     # [S] int32, Gen 3 species base Def; 0 only for the '_none' row
+
+
+def from_metadata(metadata, species_data: Mapping[str, tuple]):
+    """Move flags from vocabulary names; species columns from `species_data` (id -> (weighthg, atk, def)).
+
+    Fails closed: raises ValueError if a vocabulary species other than '_none' is missing from species_data or has a
+    value that is not a positive int (g11 section 2: no default weight).
+    """
+    moves = metadata["vocabulary"]["moves"]
+    species = metadata["vocabulary"]["species"]
+    missing = [name for name in species if name != "_none" and name not in species_data]
+    if missing:
+        raise ValueError("special_damage: species data missing for vocabulary species: " + ", ".join(missing))
+    rows = []
+    for name in species:
+        if name == "_none":
+            rows.append((0, 0, 0))
+            continue
+        row = tuple(species_data[name])
+        if len(row) != 3 or any(type(v) is not int or v <= 0 for v in row):
+            raise ValueError(f"special_damage: species data for {name} must be three positive ints, got {row!r}")
+        rows.append(row)
+    weight, atk, dfn = zip(*rows)
+    return SpecialDamageTable(
+        jnp.asarray([name == "lowkick" for name in moves]),
+        jnp.asarray([name == "furycutter" for name in moves]),
+        jnp.asarray([name == "beatup" for name in moves]),
+        jnp.asarray([name in CRASH_MOVES for name in moves]),
+        jnp.asarray(weight, jnp.int32), jnp.asarray(atk, jnp.int32), jnp.asarray(dfn, jnp.int32))
+
+
+# ---------------------------------------------------------------- Low Kick
+
+def target_weight_hg(table, species, transformed, transform_species):
+    """target.getWeight() for the opposing active: max(1, weighthg) (sim/pokemon.ts:706-709).
+
+    A transformed target carries the donor's weighthg (sim/pokemon.ts:1313, inside transformInto); BattleState keeps
+    the original in `species` and the donor's in `transform_species` (gpu_engine/state.py:102-105).
+    """
+    own = table.weight_hg[species]
+    donor = table.weight_hg[transform_species]
+    return jnp.maximum(1, jnp.where(jnp.asarray(transformed), donor, own))
+
+
+def low_kick_power(weight_hg):
+    """basePowerCallback (data/moves.ts:10453-10471) on an integer weighthg."""
+    weight = jnp.asarray(weight_hg)
+    power = jnp.full(weight.shape, LOW_KICK_FLOOR_POWER, jnp.int32)
+    for minimum, bp in reversed(LOW_KICK_STEPS):
+        power = jnp.where(weight >= minimum, bp, power)
+    return power
+
+
+# ---------------------------------------------------------------- Fury Cutter
+
+def fury_cutter_power(multiplier):
+    """BP = clampIntRange(10 * multiplier, 1, 160) (data/moves.ts:6319, basePower 10 from data/mods/gen4/moves.ts:542).
+
+    `multiplier` is the user's leaf BEFORE this use; 0 (no volatile) reads as 1 because the callback first adds the
+    volatile, whose onStart sets multiplier 1 (data/moves.ts:6316-6317, :6330-6332).
+    """
+    mult = jnp.asarray(multiplier)
+    mult = jnp.where(mult > 0, mult, 1)
+    return jnp.clip(FURY_CUTTER_BASE_POWER * mult, 1, FURY_CUTTER_POWER_CAP)
+
+
+class FuryCutter(NamedTuple):
+    multiplier: jax.Array  # fury_cutter_mult after the event
+    turns: jax.Array       # fury_cutter_turns after the event
+
+
+def fury_cutter_use(table, move, multiplier, turns, *, damage_calculated, on_hit):
+    """The user's volatile through one use: the basePowerCallback, then the Gen 3 onHit.
+
+    `damage_calculated`: getDamage ran for this target (accuracy, immunity, TryHit and Protect passed; a hit on a
+    Substitute still computes damage). It adds the volatile when absent: multiplier 1, duration 2 (data/moves.ts:
+    6316-6317, :6329-6332). `on_hit`: the move's onHit ran (data/mods/gen3/moves.ts:327-329), adding the volatile again:
+    a restart doubles the multiplier while it is < 16 and resets the duration to 2 (data/mods/gen4/moves.ts:545-550);
+    on an absent volatile it would start it instead. A miss runs neither, so the volatile simply ages out
+    (fury_cutter_residual).
+    """
+    mult, left = jnp.asarray(multiplier), jnp.asarray(turns)
+    is_fc = table.fury_cutter[move]
+    start = is_fc & jnp.asarray(damage_calculated) & (mult <= 0)
+    mult = jnp.where(start, 1, mult)
+    left = jnp.where(start, FURY_CUTTER_DURATION, left)
+    hit = is_fc & jnp.asarray(on_hit)
+    restart = hit & (mult > 0)
+    fresh = hit & (mult <= 0)
+    mult = jnp.where(restart & (mult < FURY_CUTTER_MAX_MULTIPLIER), mult * 2, mult)
+    mult = jnp.where(fresh, 1, mult)
+    left = jnp.where(hit, FURY_CUTTER_DURATION, left)
+    return FuryCutter(mult, left)
+
+
+def fury_cutter_residual(multiplier, turns, *, eligible):
+    """Residual duration tick (sim/battle.ts:530-537): -1, and at 0 the volatile ends (multiplier 0).
+
+    `eligible`: the holder is a living active (a fainted holder's handlers are skipped, sim/battle.ts:527-529).
+    """
+    mult, left = jnp.asarray(multiplier), jnp.asarray(turns)
+    tick = jnp.asarray(eligible) & (left > 0)
+    left = jnp.where(tick, left - 1, left)
+    ended = tick & (left == 0)
+    return FuryCutter(jnp.where(ended, 0, mult), left)
+
+
+def fury_cutter_clear(multiplier, turns, *, eligible):
+    """clearVolatile at switch-out and at a faint ends furycutter. Baton Pass copies it (no noCopy on the condition,
+    data/moves.ts:6328-6339, data/mods/gen4/moves.ts:543-551; sim/pokemon.ts:1270-1274 copies multiplier and duration),
+    so the wire batch copies both leaves to the recipient before clearing the passer."""
+    mult, left = jnp.asarray(multiplier), jnp.asarray(turns)
+    e = jnp.asarray(eligible)
+    return FuryCutter(jnp.where(e, 0, mult), jnp.where(e, 0, left))
+
+
+# ---------------------------------------------------------------- Beat Up
+
+class BeatUpHitters(NamedTuple):
+    slots: jax.Array  # [...,6] physical party indices in hit order, -1 after the last hitter
+    count: jax.Array  # [...] number of hits (0: the move deals no damage)
+
+
+def beat_up_hitters(party_order, hp, status):
+    """move.allies (data/mods/gen3/moves.ts:37): side.pokemon in its CURRENT order, keeping members that are not
+    fainted and have no major status. The user is one of them only if it has no status.
+
+    `party_order` [...,6]: physical party indices in Showdown's side.pokemon order (-1 for an empty position). It starts
+    as the team order and changes at every switch-in, where the incoming and the outgoing active swap positions
+    (sim/battle-actions.ts:145, :151-153); BattleState does not hold it (wire batch). `hp`, `status` [...,6] are by
+    physical index (status 0 = none, gpu_engine/mechanics.py:16).
+    """
+    order = jnp.asarray(party_order)
+    safe = jnp.clip(order, 0, 5)
+    alive = jnp.take_along_axis(jnp.asarray(hp), safe, axis=-1) > 0
+    clean = jnp.take_along_axis(jnp.asarray(status), safe, axis=-1) == m.NONE
+    valid = (order >= 0) & alive & clean
+    position = jnp.arange(order.shape[-1])
+    key = jnp.where(valid, position, position + order.shape[-1])
+    ranked = jnp.argsort(key, axis=-1)
+    slots = jnp.take_along_axis(order, ranked, axis=-1)
+    keep = jnp.take_along_axis(valid, ranked, axis=-1)
+    return BeatUpHitters(jnp.where(keep, slots, -1), jnp.sum(valid, axis=-1))
+
+
+def beat_up_stats(table, party_species, hitters, target_species):
+    """Per-hit (attack, defense) for Beat Up: each hitter's species base Atk (onModifySpA returns it with
+    event.modifier 1, data/mods/gen3/moves.ts:42-49) and the target's species base Def (onFoeModifySpD,
+    :50-54). Both read set.species, i.e. the original species, which BattleState keeps in `species` even while
+    transformed (gpu_engine/state.py:102-105). `party_species` [...,6] by physical index; returns [...,6] attack
+    (0 where no hitter) and [...] defense.
+    """
+    slots = hitters.slots
+    species = jnp.take_along_axis(jnp.asarray(party_species), jnp.clip(slots, 0, 5), axis=-1)
+    attack = jnp.where(slots >= 0, table.base_atk[species], 0)
+    return attack, table.base_def[jnp.asarray(target_species)]
+
+
+def beat_up_hit_damage(*, level, attack, defense, critical, roll, phase1_num=1, phase1_den=1, screen=False):
+    """One Beat Up hit: Gen 3 getDamage with BP 10, the replaced stats, Special and type '???'.
+
+    '???' gets no STAB (data/mods/gen3/scripts.ts:97), neutral effectiveness and no immunity (sim/pokemon.ts:2267),
+    and no weather modifier; Special is never burn-halved (:59). Boost stages are irrelevant because the stat events
+    replace the whole stat (event.modifier 1). `critical` and `roll` (85..100) are this hit's own draws: hit 1
+    draws[s][4]/[s][5], hit 2 effect[s][0]/[s][1], hits 3-6 the multihit stream columns 1-8 (g01 3.3).
+    `phase1_*`/`screen` pass through the ModifyDamagePhase1 chain (Light Screen once M05 is wired).
+    """
+    return m.gen3_damage(level=level, power=BEAT_UP_POWER, attack=attack, defense=defense,
+        physical=False, critical=critical, typeless=True, phase1_num=phase1_num, phase1_den=phase1_den,
+        screen=screen, roll=roll)
+
+
+class BeatUpOutcome(NamedTuple):
+    hp: jax.Array          # target HP after the hits
+    hits: jax.Array        # hits that ran (the -hitcount value; 0 when count was 0)
+    total: jax.Array       # sum of damage dealt (move.totalDamage)
+    last: jax.Array        # damage of the last hit that ran (what gotAttacked records, scripts.ts:470, :486)
+
+
+def beat_up_apply_unsubstituted(target_hp, hit_damage, count):
+    """The Gen 3 hit loop (data/mods/gen3/scripts.ts:431-473) against a target with NO Substitute: hit i runs while
+    i < count and the target has HP; each hit removes min(damage, hp) (sim/pokemon.ts:1618-1628). Endure, Focus Band
+    and a Substitute are the caller's (the existing per-hit capacity rule, transition.py Bonemerang block).
+    `hit_damage` [...,6] in hit order.
+    """
+    hp = jnp.asarray(target_hp)
+    dmg = jnp.asarray(hit_damage)
+    count = jnp.asarray(count)
+    hits = jnp.zeros_like(hp)
+    total = jnp.zeros_like(hp)
+    last = jnp.zeros_like(hp)
+    for i in range(MAX_BEAT_UP_HITS):
+        runs = (i < count) & (hp > 0)
+        dealt = jnp.where(runs, jnp.minimum(hp, dmg[..., i]), 0)
+        hp = hp - dealt
+        hits = hits + runs.astype(hits.dtype)
+        total = total + dealt
+        last = jnp.where(runs, dealt, last)
+    return BeatUpOutcome(hp, hits, total, last)
+
+
+# ---------------------------------------------------------------- High Jump Kick / Jump Kick
+
+def crash_applies(table, move, *, reached_try_move_hit, landed, fighting_immune):
+    """Gen 3 onMoveFail runs and damages the user (data/mods/gen3/moves.ts:360-366, :375-381).
+
+    `reached_try_move_hit`: useMoveInner called tryMoveHit (the move executed with a living target; not stopped by
+    BeforeMove, TryMove or a missing target, data/mods/gen3/scripts.ts:212-215, :256-267). `landed`: tryMoveHit
+    returned a truthy result (accuracy passed, no Protect, no immunity, TryHit passed; a Substitute hit counts as
+    landed). `fighting_immune`: the target's current types are immune to Fighting (target.runImmunity('Fighting'),
+    sim/pokemon.ts:2259-2276) -- type immunity only, not Wonder Guard.
+    """
+    return (table.crash[move] & jnp.asarray(reached_try_move_hit) & ~jnp.asarray(landed)
+        & ~jnp.asarray(fighting_immune))
+
+
+def crash_damage(full_damage, target_max_hp):
+    """clampIntRange(damage / 2, 1, floor(target.maxhp / 2)) (data/mods/gen3/moves.ts:364, :379).
+
+    `full_damage` is getDamage(source, target, move, true): the ordinary Gen 3 damage against that target with its own
+    crit and damage roll, before any Substitute, Endure or immunity-from-TryHit. clampIntRange floors, then raises to
+    the minimum, then lowers to the maximum (order matters only when floor(maxhp/2) is 0).
+    """
+    half = jnp.asarray(full_damage) // 2
+    return jnp.minimum(jnp.maximum(half, 1), jnp.asarray(target_max_hp) // 2)
+
+
+def apply_crash(user_hp, amount, *, applies):
+    """battle.damage on the user (sim/battle.ts:2147-2171, sim/pokemon.ts:1618-1628): no effect at 0 HP or for a
+    0 amount; otherwise HP falls by the amount, floored at 0 (a 0 result is a faint the caller resolves)."""
+    hp, amount = jnp.asarray(user_hp), jnp.asarray(amount)
+    hurt = jnp.asarray(applies) & (hp > 0) & (amount > 0)
+    return jnp.where(hurt, jnp.maximum(0, hp - amount), hp)
+
+
+# ---------------------------------------------------------------- base power resolution
+
+def resolve_power(table, move, power, *, target_weight, fury_cutter_multiplier):
+    """basePowerCallback results for the batch, before the BasePower event (sim/battle-actions.ts:1675-1708).
+
+    Low Kick: low_kick_power(target_weight); Fury Cutter: fury_cutter_power(the user's leaf before this use);
+    Beat Up: 10 per hit. Every other move keeps `power` (High Jump Kick and Jump Kick have fixed metadata power).
+    """
+    power = jnp.where(table.low_kick[move], low_kick_power(target_weight), power)
+    power = jnp.where(table.fury_cutter[move], fury_cutter_power(fury_cutter_multiplier), power)
+    return jnp.where(table.beat_up[move], BEAT_UP_POWER, power)
