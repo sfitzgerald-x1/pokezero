@@ -462,14 +462,17 @@ class TransitionTests(unittest.TestCase):
 
     # -- W01 amendment 2: public reveals on the device leg (transition.step_with_public) ---------------------------------
     def device(self, lanes, draws=()):
+        """Eager (jax.disable_jit), as tests/test_gpu_engine_knocked_item_strip.py's DevicePossessionStripTests.play and
+        the effect probe's light-tier device mode run step_with_public: its CPU compile peaks above 16 GiB even on an
+        authored table; op by op it is the same engine code, nothing compiled."""
         import jax
         import jax.numpy as j
-        if 'public' not in self.jitted:
-            table = self.table
-            self.jitted['public'] = jax.jit(lambda st, a, tk, c: self.t.step_with_public(st, a, table, tk, chance_inputs=c))
-        init = self.t.initialize_with_public(self.build(lanes), self.table)
-        self.assertFalse(np.asarray(init.trackers.shown_ability)[:, 1].any())
-        out = self.jitted['public'](init.state, j.zeros((N, 2), j.int32), init.trackers, self.chance(draws=draws))
+        table = self.table
+        with jax.disable_jit():
+            init = self.t.initialize_with_public(self.build(lanes), table)
+            self.assertFalse(np.asarray(init.trackers.shown_ability)[:, 1].any())
+            out = self.t.step_with_public(init.state, j.zeros((N, 2), j.int32), table, init.trackers,
+                                          chance_inputs=self.chance(draws=draws))
         self.assertFalse(bool(np.asarray(out.step.invalid_actions).any()))
         return out
 
