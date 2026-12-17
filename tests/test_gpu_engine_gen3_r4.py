@@ -119,7 +119,11 @@ class IdentityTests(unittest.TestCase):
         # A vocabulary without a type item still needs no type vocabulary.
         plain = items.from_metadata({'vocabulary': dict(items=['_none', 'apicotberry', 'deepseatooth'],
                                                         species=['_none'])})
-        self.assertEqual(np.asarray(plain.boost_q12).tolist(), [0, 0])
+        # One entry per vocabulary item, and none of the three is a type item (items.TYPE_BOOST_ITEMS), so _boost_q12
+        # writes 0 at each: '_none' is no item; Apicot Berry is a pinch berry (data/mods/gen3/items.ts:13-23, no
+        # onModifyAtk/onModifySpA); Deep Sea Tooth is a Clamperl-only chainModify(2) that reads no move type
+        # (data/mods/gen4/items.ts:110-117), held in deep_sea_tooth, not in boost_q12.
+        self.assertEqual(np.asarray(plain.boost_q12).tolist(), [0, 0, 0])
         with self.assertRaisesRegex(ValueError, 'type vocabulary'):
             items.from_metadata({'vocabulary': dict(items=['_none', 'seaincense'], species=['_none'])})
 
