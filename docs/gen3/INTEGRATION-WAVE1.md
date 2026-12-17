@@ -6,6 +6,13 @@ Scope: the wave-1 closure verdict's gate **"Integration manifest and reversibili
 dropped-edit negatives; per-step planner partitions and conditioned identities; refusal-retirement reconciliation; and
 complete intermediate layouts with round-trip and rejection evidence.
 
+**Round-2 ruling.** The wave-1 round-2 review at `5eb6a88870` (verdict: AMEND; wave 1 is not yet closed) accepted the
+frozen values of sections 2 and 5 by name, and accepted the actual three-step chain plus the complete reconstructed
+logical layouts as a **pilot-wave exception, with no re-cut** (section 8, FINDING 1). This exception is not repeated:
+from W05 onward, complete integration boundaries are required. The same review accepted all 48 source-pin sites; they
+were applied as one reviewed refresh in the dedicated pin commit after `5eb6a88870`. The items that remain open are
+listed in section 8.
+
 Every entry below can be reproduced from the tree, by a named test in `tests/test_gpu_engine_gen3_int_wave1_manifest.py`
 (written "test `Class.test_name`") or by a named command. A value that only a run can produce is marked
 **TO BE FILLED BY RUN** with its command. No digest in this file was invented. The author ran nothing: no test, Python
@@ -77,12 +84,20 @@ a field by position is **not** checked here; see section 9.
 | W15 (M11c wire) | Module verdict: ACCEPT. Wave-batches verdict: W15 **accepted with named changes**. Binding W15 rulings: items 1-5 | `docs/gen3/WIRE-RULINGS.md:93-95`, `:1525`, `:1534-1539` |
 | Wave 1 integration | Wave-1 closure verdict on `eddbfb4585`: **AMEND, not closed** (this manifest answers its second gate) | (reviewer's verdict; not in the tree) |
 
-The integration base and the two standalone batch heads that were merged are **TO BE FILLED BY RUN:**
+The integration base and the two standalone batch heads that were merged are given by
 `git rev-parse 2effffe5cd99ba4044d620488d910ceb45c6f0b4^1 2effffe5cd99ba4044d620488d910ceb45c6f0b4^2 4bda9fbbb7507555d3c64f54840c79109b1d0c87^2`.
-They go into `FROZEN_COMMITS` for acceptance by name. Until then, test `GitHistoryTests.test_frozen_commits` fails with
-"REFERENCE NEEDED". W13's own test names its predecessor as `34576d9e8c`, the parent of the W13 wire commit
-`e8aacd551` (`tests/test_gpu_engine_gen3_w13.py:721`). Whether that commit is also the first parent of the W13 merge
-is answered by the same command.
+The values in `FROZEN_COMMITS` were accepted by name in the wave-1 round-2 review (section 3):
+
+| Key | Accepted value | Revision |
+|---|---|---|
+| `base` | `a9d9c3e766ba2421c2d8dbb122357cc9b3ab19ea` | `2effffe5c^1` |
+| `W13 head` | `6bb2b6777c4807e61815b3af45d3da95e5e5f226` | `2effffe5c^2` |
+| `W15 head` | `186e709476d4e9124964676e91696cd1dd42ef8b` | `4bda9fbbb^2` |
+
+Test `GitHistoryTests.test_frozen_commits` compares `git rev-parse` of each revision with these values. W13's own test
+names its predecessor as `34576d9e8c`, the parent of the W13 wire commit `e8aacd551`
+(`tests/test_gpu_engine_gen3_w13.py:721`). Whether that commit is also the first parent of the W13 merge is answered
+by the same command.
 
 ## 3. Actual integration order
 
@@ -92,8 +107,8 @@ First-parent order of `gen3/int-wave1` through the reviewed head, from the packa
 
 | # | Commit | Subject | Changes a structure of section 0? |
 |---|---|---|---|
-| 1 | `2effffe5c` | Merge gen3/wave-W13 (M09b) | **yes: step "W13"** |
-| 2 | `4bda9fbbb` | Merge W15 | **yes: step "W15"** |
+| 1 | `2effffe5c` | Merge gen3/wave-W13 (M09b) | **yes: step "W13"**. INCOMPLETE historical step (not an executable closure point) |
+| 2 | `4bda9fbbb` | Merge W15 | **yes: step "W15"**. INCOMPLETE historical step (not an executable closure point) |
 | 3 | `5277e85e4` | Integrate wave-1 chance streams, mirrors, compatibility layer (g3-int1-A) | **yes: step "W13-binding"** |
 | 4-13 | `05aeeff47` … `eddbfb458` | Pressure rules (B, C), table-gate leaves (D), test repairs (E-I, pp), manifest v2 (i10) | no (INFERRED from the session reports' file lists; checked per commit by `test_each_step_commit_has_exactly_the_declared_layout`) |
 
@@ -133,13 +148,15 @@ every structure except the planners'.
 
 | Step | Commit | Predecessor digest | Step digest |
 |---|---|---|---|
-| base | `2effffe5c^1` | none | TO BE FILLED BY RUN: `python -B -m tests.test_gpu_engine_gen3_int_wave1_manifest --print-digests` |
-| W13 | `2effffe5c` | the base's digest | TO BE FILLED BY RUN (same command) |
-| W15 | `4bda9fbbb` | W13's digest | TO BE FILLED BY RUN (same command) |
-| W13-binding | `5277e85e4` | W15's digest | TO BE FILLED BY RUN (same command) |
+| base | `2effffe5c^1` | none | `0d9dba4f119669d88db47b40aa2a352afbdf26efec1f00790b843a42b9c9892b` |
+| W13 | `2effffe5c` | the base's digest | `bf3dd3d791a66363497adfcae5f4afa58f7952a9324f039ff8a0e6a6d84f0d4e` |
+| W15 | `4bda9fbbb` | W13's digest | `0c9deada74dba8060b04a73683e1ec4ef9c3fda3350ef088656a50495ef63502` |
+| W13-binding | `5277e85e4` | W15's digest | `c44060ee51e3e26a1da1c3f9af5e4d765dafa85161ab5a1bff945a0f56e4dee3` |
 
-The printed values go into `FROZEN_STEP_DIGESTS`, for acceptance by name. Until then
-`PredecessorDigestTests.test_frozen_step_digests` fails with "REFERENCE NEEDED".
+These are the `FROZEN_STEP_DIGESTS` accepted by name in the wave-1 round-2 review (section 3). The command that prints
+them is `python -B -m tests.test_gpu_engine_gen3_int_wave1_manifest --print-digests`; test
+`PredecessorDigestTests.test_frozen_step_digests` compares its records with these values. The W13 and W15 rows are
+INCOMPLETE historical steps (section 8, FINDING 1): their records stay frozen as history, not as bound laws.
 
 Evidence (tests in `tests/test_gpu_engine_gen3_int_wave1_manifest.py`):
 - `ChainTests.test_the_actual_chain_composes_and_reconstructs_latest_first`. The base plus the deltas in the actual
@@ -232,11 +249,18 @@ current layout, a misplaced W13 leaf and a malformed `[1,7]` copy are all refuse
    item: the fidelity panel, `v5_hypothetical_batch._chance`, `decode_chance`, `ChanceControl.begin` and
    `ordinary_panel._batched`. W13's binding landed only in `5277e85e4`, after W15. So "complete intermediate layouts",
    read as layouts at consecutive integrated commits, **cannot be satisfied by this history**. Read as the frozen
-   allocation's layouts (section 7), they are satisfied and tested. **Question:** does the reviewer accept the
-   reconstructed logical layouts (base; W13 complete; W13 + W15) with the actual three-step chain as the reversibility
-   evidence, or must the branch be re-cut so that each integrated commit (W13 complete, then W15) is itself complete?
+   allocation's layouts (section 7), they are satisfied and tested. **Ruling (round-2 review, section 3):** the actual
+   three-step chain plus the complete reconstructed logical layouts are accepted as a **pilot-wave exception, with no
+   re-cut**. W13's binding and W15's additions commute on the structures concerned, and the actual history stays
+   distinguished by the intermediate digests and predecessor checks. W15 adds no state leaf, so the 82- and 83-field
+   layouts of section 7 are the two complete state layouts. `2effffe5c` and `4bda9fbbb` are **INCOMPLETE historical
+   steps**: they are never bound laws and never independently executable closure points. For W05 onward, complete
+   integration boundaries are required. The residual evidence the ruling asks for (actual planner declarations at each
+   boundary on both mirrors, the logical-complete W13 and W13 + W15 identities, later first-parent commits through the
+   candidate, and the positional-consumer audit) is in `tests/test_gpu_engine_gen3_int_wave1_manifest_supplement.py`,
+   outside the frozen digest body. Its two frozen values are still REFERENCE NEEDED (section 10).
 2. **The standalone verdict texts are not in the repository.** Section 2 names them as `WIRE-RULINGS.md` records them.
-   The merged standalone heads are TO BE FILLED BY RUN.
+   The merged standalone heads are now accepted by name (section 2).
 3. **Commuting steps are invisible to a layout checker.** "W13-binding" and W15 touch disjoint structures. Only the
    step digests (frozen once accepted) and the per-commit git test distinguish the actual order from a commuted one
    (section 5).
@@ -245,13 +269,32 @@ current layout, a misplaced W13 leaf and a malformed `[1,7]` copy are all refuse
    tree now has 10 fields, and the g3-int1-A report says `_chance` gained the tenth shape. INFERRED: that test fails
    until a third declared delta (W13's `residual_ties`) is added after `RANDOM_POWER_EDITS`. The g3-int1-A report
    listed it as stale. It is part of the verdict's "declared V5 constructor deltas" (Inherited guards), not of this
-   manifest.
+   manifest. **Round-2 review, section 2:** the declared delta `RESIDUAL_TIES_EDITS` over W03b was accepted with all
+   three edits (the `ChanceInputs` shape, the bound, and `residual_ties` in the optional-field predicate).
+5. **Still HELD after round 2: the discrete table digest.** The candidate
+   `PINNED_TABLES_DISCRETE_SHA256 = 3f3ce8853866279a47c6f92afd6ad44381b174fb428424b70d7999988c46572d` is held by name
+   (round-2 review, section 4). The attribution was accepted, but the pin waits for the historical reconstruction: each
+   predecessor's observation tree rebuilt in its original traversal order and hashed with that predecessor's
+   `table_gate._digest`, giving the three full historical digests in order, with an omitted-replacement negative, the
+   added rows' specification checks and both initial-state digests preserved. This hold is independent of the 48
+   source-pin sites.
+6. **Open production carry finding A: the move-proof driver tape** (round-2 review, section 5). The tape built in
+   `gpu_engine/move_proof.py` lacks the `random_power` and `residual_ties` streams, so the driver can fail on a move
+   that reads neither. Blocking for wave 1; it needs a driver-to-`Engine.chance` test and a real `_run_scenario`
+   ordinary/resume smoke with an omitted-stream mutation.
+7. **Open production carry finding B: mixed optional chance blocks** (round-2 review, section 5). Depth-1 admits
+   optional appended streams independently per world, but stacking requires identical tree structures, so a current
+   block and a lawful historical block in one chunk can both be admitted and then fail. Blocking for wave 1; it needs
+   a two-world grid test (both orderings, one-row and two-row chunks) against individual execution or a named,
+   chunk-independent refusal.
 
 ## 9. What this does not cover
 
-- The planners' structures at the base and merge commits are not compared by git. Their pre-integration source shape
-  was not read. They are checked on the current tree only, and attributed to steps by the declarations above.
-- "No consumer reads a field by position" (wave plan v3.1 section 4) is not proven here.
+- The planners' structures at the base and merge commits are not compared by the manifest's own git test. The
+  supplement (`tests/test_gpu_engine_gen3_int_wave1_manifest_supplement.py`) compares them through history: the actual
+  declarations at each boundary, on both mirrors, and the later first-parent commits through the candidate.
+- "No consumer reads a field by position" (wave plan v3.1 section 4) is audited by the supplement's positional-consumer
+  audit, against a declared inventory of four sites; it is not proven by the manifest itself.
 - The table-gate added-leaf registry (`gpu_engine/table_gate.py`, g3-int1-D) is a separate allocation under the
   verdict's B3 gate. It is not a structure here.
 - Stream identity is not repeated here: old streams unchanged, salts distinct, exact `residual_ties` samples. That is
@@ -267,3 +310,11 @@ current layout, a misplaced W13 leaf and a malformed `[1,7]` copy are all refuse
   `FROZEN_STEP_DIGESTS`.
 - `git rev-parse 2effffe5cd99ba4044d620488d910ceb45c6f0b4^1 2effffe5cd99ba4044d620488d910ceb45c6f0b4^2 4bda9fbbb7507555d3c64f54840c79109b1d0c87^2`
   prints the three values for `FROZEN_COMMITS`.
+- `POKEZERO_REQUIRE_GIT_HISTORY=1 python -B -m pytest -q tests/test_gpu_engine_gen3_int_wave1_manifest_supplement.py`.
+  The same history rule applies. `POKEZERO_WAVE1_CANDIDATE` names the candidate if it is not HEAD. Until the reviewer
+  accepts its two frozen values, `LogicalIdentityTests.test_frozen_logical_identity_digests` and
+  `SupplementGitHistoryTests.test_frozen_planner_boundary_digest` fail with "REFERENCE NEEDED".
+- `python -B -m tests.test_gpu_engine_gen3_int_wave1_manifest_supplement --print-logical-identities` prints
+  `LOGICAL_IDENTITY_DIGESTS` (no git needed).
+- `python -B -m tests.test_gpu_engine_gen3_int_wave1_manifest_supplement --print-planner-boundaries` prints
+  `PLANNER_BOUNDARY_DIGEST` and the planner declarations at each boundary (needs the branch history).
