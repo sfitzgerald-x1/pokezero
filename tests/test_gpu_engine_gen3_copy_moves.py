@@ -1,8 +1,9 @@
 """Gen 3 batch M13-mod: copy and change moves in the module gpu_engine/copy_moves.py (not wired yet).
 
 Members: Mimic, Sketch, Role Play, Skill Swap, Conversion, Conversion 2, Camouflage, Psych Up (census group G10,
-design docs/gen3/g10_callers_copy.md; leaves `mimic_slot`/`mimic_pp` from docs/gen3/g07_volatile_bits.md 1.2). The
-wire batch (W26) adds the leaves and the call sites.
+design docs/gen3/g10_callers_copy.md; proposed leaves `mimic_restore`, `pp_ups`, `last_used_move`/`last_used_type` and
+the `conversion_type` chance stream in g10 2.1-2.4, NEEDS ALLOCATION IN g07 / g01). The wire batch (W26) adds the
+leaves and the call sites.
 
 Four kinds of check:
 - rows: the module's constants and each member's table cells against the simulator's numbers, written here as
@@ -69,6 +70,7 @@ OTHER = {
     'tackle': ('normal', 35, {}), 'thunderbolt': ('electric', 15, {}), 'thunderwave': ('electric', 20, {}),
     'ember': ('fire', 25, {}), 'surf': ('water', 15, {}), 'recover': ('normal', 20, {}),
     'shadowball': ('ghost', 15, {}),
+    'hydropump': ('water', 5, {}),  # data/moves.ts:9083 pp 5 (data/mods/gen5/moves.ts:463-466 changes basePower only)
     'curse': ('_none', 10, {}),  # Gen 3 Curse is '???' (data/mods/gen4/moves.ts:287), id 0 in the metadata
     # data/mods/gen3/moves.ts:613: Struggle {..., failmimic, nosketch}.
     'struggle': ('normal', 1, {'contact': 1, 'protect': 1, 'failmimic': 1, 'nosketch': 1}),
@@ -89,21 +91,41 @@ SIM_MIMIC_PP_CAP = 5
 # Trace and Forecast {} in Gen 3 (data/mods/gen3/abilities.ts:242, :87).
 SIM_FAIL_ROLE_PLAY = {'wonderguard'}
 SIM_FAIL_SKILL_SWAP = {'wonderguard'}
-# dex.types.names() order (sim/dex-data.ts:319-340): data/typechart.ts keys (:2-458), without Fairy (Gen 3 'Future',
-# data/mods/gen5/typechart.ts:71-74) and Stellar (0 against every type, data/typechart.ts:435-456, never a candidate).
-SIM_TYPE_NAMES = ['bug', 'dark', 'dragon', 'electric', 'fighting', 'fire', 'flying', 'ghost', 'grass', 'ground',
-                  'ice', 'normal', 'poison', 'psychic', 'rock', 'steel', 'water']
+# Gen 3 dex.types.all() order (sim/dex-data.ts:334-342), traced by hand through the mod load (sim/dex.ts:717-731: a
+# mod's own typechart keys first, then each missing parent key appended in the parent's order; a mod without a
+# typechart file reuses its parent's table, :720-722). Chain gen3 -> gen4 -> gen5 -> gen6 -> gen7 -> gen8 -> base
+# (data/mods/gen{3,4,5,6,7}/scripts.ts:2; gen8/scripts.ts:1-3 has no parent). Files: gen5/typechart.ts electric :2,
+# grass :24, steel :46, fairy :71; gen6/typechart.ts dark :2; gen8/typechart.ts stellar :2; then data/typechart.ts
+# key order (bug :2, dragon :52, fighting :126, fire :151, flying :177, ghost :202, ground :253, ice :279, normal :306,
+# poison :329, psychic :356, rock :381, water :458). NOT alphabetical: sorting reproduces the M13 review defect.
+SIM_TYPE_ALL = ['electric', 'grass', 'steel', 'fairy', 'dark', 'stellar', 'bug', 'dragon', 'fighting', 'fire',
+                'flying', 'ghost', 'ground', 'ice', 'normal', 'poison', 'psychic', 'rock', 'water']
+# dex.types.names() (sim/dex-data.ts:319-325) drops isNonstandard: Fairy (gen5/typechart.ts:73) and Stellar
+# (gen8/typechart.ts:4), both 'Future'.
+SIM_TYPE_NAMES = ['electric', 'grass', 'steel', 'dark', 'bug', 'dragon', 'fighting', 'fire', 'flying', 'ghost',
+                  'ground', 'ice', 'normal', 'poison', 'psychic', 'rock', 'water']
+# The M13 reviewer's two anchors, checked against the chart lines in SIM_CHART_CELLS and the order above.
+SIM_CONVERSION2_VS_ELECTRIC = ['electric', 'grass', 'dragon', 'ground']
+SIM_CONVERSION2_VS_NORMAL = ['steel', 'ghost', 'rock']
+# Salts in use or reserved in docs/gen3/g01_multi_hit.md 3.3 and transition.py (as tests/test_gpu_engine_gen3_callers.py
+# lists them), plus caller_pick and metronome.
+OTHER_SALTS = (271828, 1618033, 1414213, 314159, 982451653, 1732050, 2236067, 2449489, 2645751, 2828427, 3162277,
+               3316624, 3464101, 3605551, 3741657, 3872983, 4123105, 4242640, 4358898)
+# sim/pokemon.ts:382: 3 PP Ups unless noPPBoosts; Gen 3 noPPBoosts holders data/moves.ts:16564 (Sketch), :18225
+# (Struggle).
+SIM_PP_UPS = 3
+SIM_NO_PP_BOOSTS = {'sketch', 'struggle'}
 # The chart cells these tests use (attack, defend) -> multiplier; every other cell is 1 in the test chart.
 SIM_CHART_CELLS = {
     ('normal', 'ghost'): 0,        # data/typechart.ts:216 ghost damageTaken Normal 3
     ('normal', 'rock'): 0.5,       # data/typechart.ts:396 rock damageTaken Normal 2
     ('normal', 'steel'): 0.5,      # data/mods/gen5/typechart.ts:63 steel damageTaken Normal 2
-    ('ghost', 'dark'): 0.5,        # data/typechart.ts:38 dark damageTaken Ghost 2
+    ('ghost', 'dark'): 0.5,        # data/mods/gen6/typechart.ts:14 dark damageTaken Ghost 2 (Gen 3's dark entry)
     ('ghost', 'normal'): 0,        # data/typechart.ts:316 normal damageTaken Ghost 3
     ('ghost', 'steel'): 0.5,       # data/mods/gen5/typechart.ts:59 steel damageTaken Ghost 2
     ('electric', 'dragon'): 0.5,   # data/typechart.ts:57 dragon damageTaken Electric 2
     ('electric', 'electric'): 0.5, # data/mods/gen5/typechart.ts:8 electric damageTaken Electric 2
-    ('electric', 'grass'): 0.5,    # data/mods/gen5/typechart.ts:33 grass damageTaken Electric 2
+    ('electric', 'grass'): 0.5,    # data/mods/gen5/typechart.ts:30 grass damageTaken Electric 2
     ('electric', 'ground'): 0,     # data/typechart.ts:259 ground damageTaken Electric 3
 }
 
@@ -152,8 +174,15 @@ class RowTests(unittest.TestCase):
         self.assertEqual(set(self.c.CANT_SUPPRESS), set())
         self.assertEqual(set(self.c.ENDS_FLASH_FIRE), {'flashfire'})            # data/abilities.ts:1352-1354
         self.assertEqual(set(self.c.ENDS_WEATHER_SUPPRESSION), {'airlock', 'cloudnine'})  # :100-103, :553-556
-        self.assertEqual(self.c.CALLER_PICK_BOUND, math.lcm(*range(1, 21)))
-        self.assertEqual(self.c.CALLER_PICK_SALT, 3162277)
+        # Conversion's own type stream (g10_callers_copy.md 2.4): bound lcm(1..17), a salt no other stream uses.
+        self.assertEqual(self.c.CONVERSION_TYPE_BOUND, 12252240)
+        self.assertEqual(math.lcm(*range(1, 18)), 12252240)
+        self.assertEqual(self.c.CONVERSION_TYPE_SALT, 4472135)
+        self.assertNotIn(self.c.CONVERSION_TYPE_SALT, OTHER_SALTS)
+        self.assertFalse(hasattr(self.c, 'CALLER_PICK_SALT'))  # the shared caller_pick draw is gone from this module
+        self.assertEqual(list(self.c.GEN3_TYPE_NAMES), SIM_TYPE_NAMES)
+        self.assertEqual(self.c.PP_UPS, SIM_PP_UPS)
+        self.assertEqual(set(self.c.NO_PP_BOOSTS), SIM_NO_PP_BOOSTS)
         self.assertEqual(self.c.MEMBERS, BATCH)
 
     def test_each_member_has_exactly_its_own_cell(self):
@@ -211,10 +240,22 @@ class RowTests(unittest.TestCase):
         self.assertEqual(rows.shape, (len(TYPES), 17))
         self.assertFalse(rows[0].any())  # '???' resists nothing
         names = lambda attack: [TYPES[order[i]] for i in np.flatnonzero(rows[T[attack]])]
-        self.assertEqual(names('normal'), ['ghost', 'rock', 'steel'])
-        self.assertEqual(names('ghost'), ['dark', 'normal', 'steel'])
-        self.assertEqual(names('electric'), ['dragon', 'electric', 'grass', 'ground'])
+        self.assertEqual(names('normal'), SIM_CONVERSION2_VS_NORMAL)
+        self.assertEqual(names('normal'), ['steel', 'ghost', 'rock'])
+        self.assertEqual(names('ghost'), ['steel', 'dark', 'normal'])
+        self.assertEqual(names('electric'), SIM_CONVERSION2_VS_ELECTRIC)
+        self.assertEqual(names('electric'), ['electric', 'grass', 'dragon', 'ground'])
         self.assertEqual(names('fire'), [])
+
+    def test_pp_boost_column(self):
+        got = {MOVES[i] for i in np.flatnonzero(np.asarray(self.t.no_pp_boosts))}
+        self.assertEqual(got, SIM_NO_PP_BOOSTS)
+
+    def test_type_vocabulary_must_be_the_gen3_types(self):
+        meta = metadata()
+        meta['vocabulary']['types'] = [('fairy' if t == 'dark' else t) for t in TYPES]
+        with self.assertRaises(ValueError):
+            self.c.from_metadata(meta)
 
     def test_identity_only_the_batch_cells_change(self):
         renamed = [m if m not in BATCH else f'unknown{i}' for i, m in enumerate(MOVES)]
@@ -269,7 +310,10 @@ class SimulatorDataTests(unittest.TestCase):
     def test_conversion2_rows_follow_the_simulator_chart(self):
         from gpu_engine import copy_moves
         type_chart = self.all['typeChart']
-        names = [t for t in sorted(type_chart) if t not in ('fairy', 'stellar')]
+        # move_proof.py:300-302 fills typeChart from gen3.types.all() in order and JSON keeps that key order.
+        # Never sort it: sorting reproduces the alphabetical-order defect of the M13 review.
+        self.assertEqual(list(type_chart), SIM_TYPE_ALL)
+        names = [t for t in type_chart if t not in ('fairy', 'stellar')]  # both isNonstandard 'Future' in Gen 3
         self.assertEqual(names, SIM_TYPE_NAMES)
         cells = {}
         for attack in TYPES[1:]:
@@ -283,6 +327,10 @@ class SimulatorDataTests(unittest.TestCase):
             with self.subTest(attack=attack):
                 want = [t for t in SIM_TYPE_NAMES if type_chart[t].get(attack.capitalize(), 0) in (2, 3)]
                 self.assertEqual([TYPES[order[i]] for i in np.flatnonzero(rows[T[attack]])], want)
+        # The reviewer's anchors on the real Gen 3 chart.
+        got = lambda attack: [TYPES[order[i]] for i in np.flatnonzero(rows[T[attack]])]
+        self.assertEqual(got('electric'), ['electric', 'grass', 'dragon', 'ground'])
+        self.assertEqual(got('normal'), ['steel', 'ghost', 'rock'])
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
@@ -302,12 +350,23 @@ class BehaviourTests(unittest.TestCase):
 
     # Mimic -------------------------------------------------------------------------------------------------------
     def run_mimic(self, cases):
-        """cases: (moves, pp, transformed, last, sub_hp, eligible, move); mimic leaves start at (-1, 0)."""
+        """cases: (moves, pp, transformed, last, sub_hp, eligible, move); mimic_restore starts at [-1]*4."""
         cols = list(zip(*cases))
         n = len(cases)
         return self.c.mimic(self.t, self.a([M[x] for x in cols[6]]), self.a([[M[x] for x in r] for r in cols[0]]),
-            self.a(cols[1]), self.a([-1] * n), self.a([0] * n), self.a(cols[2]), self.a([M[x] for x in cols[3]]),
+            self.a(cols[1]), self.a([[-1] * 4] * n), self.a(cols[2]), self.a([M[x] for x in cols[3]]),
             self.a(cols[4]), eligible=self.a(cols[5]))
+
+    def mimic1(self, moves, pp, restore, last):
+        """One eligible, untransformed Mimic against a target without Substitute."""
+        return self.c.mimic(self.t, self.a([M['mimic']]), self.a([[M[x] for x in moves]]), self.a([pp]),
+                            self.a([restore]), self.a([False]), self.a([M[last]]), self.a([0]),
+                            eligible=self.a([True]))
+
+    def sketch1(self, moves, pp, restore, last):
+        return self.c.sketch(self.t, self.a([M['sketch']]), self.a([[M[x] for x in moves]]), self.a([pp]),
+                             self.a([restore]), self.a([False]), self.a([M[last]]), self.a([0]),
+                             eligible=self.a([True]))
 
     def test_mimic_copies_into_the_mimic_slot_with_pp_min_5(self):
         user = ['mimic', 'tackle', 'ember', 'surf']
@@ -317,8 +376,9 @@ class BehaviourTests(unittest.TestCase):
         self.assertEqual(self.ints(r.moves), [[M['thunderbolt'], M['tackle'], M['ember'], M['surf']],
                                               [M['tackle'], M['ember'], M['recover'], 0]])
         self.assertEqual(self.ints(r.pp), [[5, 56, 40, 24], [56, 40, 5, 0]])
-        self.assertEqual(self.ints(r.mimic_slot), [0, 2])
-        self.assertEqual(self.ints(r.mimic_pp), [9, 7])  # Mimic's own PP, kept by baseMoveSlots
+        # Mimic's own PP, kept by baseMoveSlots, recorded on the overwritten slot only.
+        self.assertEqual(self.ints(r.mimic_restore), [[9, -1, -1, -1], [-1, -1, 7, -1]])
+        self.assertEqual(np.asarray(r.written).tolist(), [[True, False, False, False], [False, False, True, False]])
 
     def test_mimic_failures(self):
         user = ['mimic', 'tackle', 'ember', 'hiddenpowerfire']
@@ -340,36 +400,75 @@ class BehaviourTests(unittest.TestCase):
         self.assertEqual(np.asarray(r.success).tolist(), [False] * len(cases))
         self.assertEqual(self.ints(r.moves), [[M[x] for x in c[0]] for c in cases])
         self.assertEqual(self.ints(r.pp), [c[1] for c in cases])
-        self.assertEqual(self.ints(r.mimic_slot), [-1] * len(cases))
+        self.assertEqual(self.ints(r.mimic_restore), [[-1] * 4] * len(cases))
+        self.assertFalse(np.asarray(r.written).any())
 
     def test_mimic_revert_restores_mimic_with_its_pp(self):
         user = ['mimic', 'tackle', 'ember', 'surf']
         r = self.run_mimic([(user, [9, 56, 40, 24], False, 'thunderbolt', 0, True, 'mimic')] * 3)
         pp = r.pp.at[:, 0].set(2)  # the copied move was used three times
-        back = self.c.mimic_revert(self.t, r.moves, pp, r.mimic_slot, r.mimic_pp,
-                                   eligible=self.a([True, False, True]))
+        back = self.c.mimic_revert(self.t, r.moves, pp, r.mimic_restore, eligible=self.a([True, False, True]))
         self.assertEqual(self.ints(back.moves), [[M[x] for x in user], [M['thunderbolt'], M['tackle'], M['ember'],
                                                  M['surf']], [M[x] for x in user]])
         self.assertEqual(self.ints(back.pp), [[9, 56, 40, 24], [2, 56, 40, 24], [9, 56, 40, 24]])
-        self.assertEqual(self.ints(back.mimic_slot), [-1, 0, -1])
-        self.assertEqual(self.ints(back.mimic_pp), [0, 9, 0])
+        self.assertEqual(self.ints(back.mimic_restore), [[-1] * 4, [9, -1, -1, -1], [-1] * 4])
         # No Mimic copy recorded: nothing to restore, the leaves stay at their defaults.
-        idle = self.c.mimic_revert(self.t, self.a([[M['tackle'], 0, 0, 0]]), self.a([[3, 0, 0, 0]]), self.a([-1]),
-                                   self.a([0]), eligible=self.a([True]))
+        idle = self.c.mimic_revert(self.t, self.a([[M['tackle'], 0, 0, 0]]), self.a([[3, 0, 0, 0]]),
+                                   self.a([[-1] * 4]), eligible=self.a([True]))
         self.assertEqual(self.ints(idle.moves), [[M['tackle'], 0, 0, 0]])
         self.assertEqual(self.ints(idle.pp), [[3, 0, 0, 0]])
+        self.assertEqual(self.ints(idle.mimic_restore), [[-1] * 4])
 
     def test_mimic_revert_on_party_shapes(self):
         j = self.j
         moves = j.full((1, 2, 6, 4), M['tackle'], j.int32)
         pp = j.full((1, 2, 6, 4), 10, j.int32)
-        slot = j.full((1, 2, 6), -1, j.int32).at[0, 1, 3].set(2)
-        saved = j.zeros((1, 2, 6), j.int32).at[0, 1, 3].set(4)
-        back = self.c.mimic_revert(self.t, moves, pp, slot, saved, eligible=j.ones((1, 2, 6), j.bool_))
+        restore = j.full((1, 2, 6, 4), -1, j.int32).at[0, 1, 3, 2].set(4)
+        back = self.c.mimic_revert(self.t, moves, pp, restore, eligible=j.ones((1, 2, 6), j.bool_))
         self.assertEqual(int(back.moves[0, 1, 3, 2]), M['mimic'])
         self.assertEqual(int(back.pp[0, 1, 3, 2]), 4)
         self.assertEqual(int((np.asarray(back.moves) != M['tackle']).sum()), 1)
-        self.assertEqual(self.ints(back.mimic_slot), [[[-1] * 6, [-1] * 6]])
+        self.assertEqual(int((np.asarray(back.pp) != 10).sum()), 1)
+        self.assertTrue((np.asarray(back.mimic_restore) == -1).all())
+
+    def test_second_temporary_mimic_through_sketch(self):
+        """Sketch copies Mimic (gen3 moves.ts:403-405 no nosketch; gen4 moves.ts:1208 checks the CURRENT slots, where
+        the first Mimic is overwritten), then the sketched Mimic overwrites itself (gen4 :891, first current 'mimic').
+        clearVolatile restores both base slots (sim/pokemon.ts:1541), each with its own PP."""
+        # 1. Mimic (7 PP, 6 after its deduction) copies Thunderbolt into slot 0.
+        r = self.mimic1(['mimic', 'sketch', 'tackle', 'ember'], [6, 1, 56, 40], [-1, -1, -1, -1], 'thunderbolt')
+        self.assertTrue(bool(r.success[0]))
+        self.assertEqual(self.ints(r.mimic_restore), [[6, -1, -1, -1]])
+        # 2. The foe used Mimic; Sketch (0 PP after its deduction) copies it permanently into slot 1, pp 10.
+        s = self.sketch1(['thunderbolt', 'sketch', 'tackle', 'ember'], [5, 0, 56, 40], [6, -1, -1, -1], 'mimic')
+        self.assertTrue(bool(s.success[0]))
+        self.assertEqual(self.ints(s.moves), [[M['thunderbolt'], M['mimic'], M['tackle'], M['ember']]])
+        self.assertEqual(self.ints(s.pp), [[5, 10, 56, 40]])
+        self.assertEqual(self.ints(s.mimic_restore), [[6, -1, -1, -1]])
+        # 3. The sketched Mimic (9 PP after its deduction) copies Surf into slot 1: a SECOND record.
+        r = self.mimic1(['thunderbolt', 'mimic', 'tackle', 'ember'], [5, 9, 56, 40], [6, -1, -1, -1], 'surf')
+        self.assertTrue(bool(r.success[0]))
+        self.assertEqual(self.ints(r.moves), [[M['thunderbolt'], M['surf'], M['tackle'], M['ember']]])
+        self.assertEqual(self.ints(r.pp), [[5, 5, 56, 40]])
+        self.assertEqual(self.ints(r.mimic_restore), [[6, 9, -1, -1]])
+        # 4. Departure: both slots return to Mimic with their own PP.
+        back = self.c.mimic_revert(self.t, r.moves, r.pp, r.mimic_restore, eligible=self.a([True]))
+        self.assertEqual(self.ints(back.moves), [[M['mimic'], M['mimic'], M['tackle'], M['ember']]])
+        self.assertEqual(self.ints(back.pp), [[6, 9, 56, 40]])
+        self.assertEqual(self.ints(back.mimic_restore), [[-1] * 4])
+
+    def test_two_base_mimics_overwrite_the_first_current_one(self):
+        """After step 4 above both base slots are Mimic. Using slot 1's Mimic overwrites slot 0 (indexOf, gen4
+        moves.ts:891), whose PP is the record; the next Mimic overwrites slot 1."""
+        r = self.mimic1(['mimic', 'mimic', 'tackle', 'ember'], [6, 8, 56, 40], [-1] * 4, 'surf')
+        self.assertEqual(self.ints(r.moves), [[M['surf'], M['mimic'], M['tackle'], M['ember']]])
+        self.assertEqual(self.ints(r.pp), [[5, 8, 56, 40]])
+        self.assertEqual(self.ints(r.mimic_restore), [[6, -1, -1, -1]])
+        r = self.mimic1(['surf', 'mimic', 'tackle', 'ember'], [5, 7, 56, 40], [6, -1, -1, -1], 'thunderbolt')
+        self.assertEqual(self.ints(r.moves), [[M['surf'], M['thunderbolt'], M['tackle'], M['ember']]])
+        self.assertEqual(self.ints(r.mimic_restore), [[6, 7, -1, -1]])
+        back = self.c.mimic_revert(self.t, r.moves, r.pp, r.mimic_restore, eligible=self.a([True]))
+        self.assertEqual(self.ints(back.pp), [[6, 7, 56, 40]])
 
     # Sketch ------------------------------------------------------------------------------------------------------
     def test_sketch(self):
@@ -389,7 +488,7 @@ class BehaviourTests(unittest.TestCase):
         n = len(cases)
         cols = list(zip(*cases))
         r = self.c.sketch(self.t, self.a([M['sketch']] * n), self.a([[M[x] for x in user]] * n), self.a([pp] * n),
-                          self.a([1] * n), self.a([6] * n), self.a(cols[1]), self.a([M[x] for x in cols[0]]),
+                          self.a([[-1, 6, -1, -1]] * n), self.a(cols[1]), self.a([M[x] for x in cols[0]]),
                           self.a(cols[2]), eligible=self.a(cols[3]))
         self.assertEqual(np.asarray(r.success).tolist(), [True, True] + [False] * (n - 2))
         self.assertEqual(self.ints(r.moves)[0], [M['thunderbolt'], M['tackle'], 0, 0])
@@ -397,9 +496,33 @@ class BehaviourTests(unittest.TestCase):
         self.assertEqual(self.ints(r.moves)[1], [M['metronome'], M['tackle'], 0, 0])
         self.assertEqual(self.ints(r.pp)[1], [10, 56, 0, 0])
         self.assertEqual(self.ints(r.moves)[2:], [[M[x] for x in user]] * (n - 2))
-        # Sketch never touches the Mimic leaves.
-        self.assertEqual(self.ints(r.mimic_slot), [1] * n)
-        self.assertEqual(self.ints(r.mimic_pp), [6] * n)
+        # Sketch never touches the Mimic records.
+        self.assertEqual(self.ints(r.mimic_restore), [[-1, 6, -1, -1]] * n)
+        self.assertEqual(np.asarray(r.written).tolist(), [[True, False, False, False]] * 2 + [[False] * 4] * (n - 2))
+
+    def test_sketched_slot_keeps_the_sketch_slot_pp_ups(self):
+        """Sketch's slot has ppUps 0 (data/moves.ts:16564 noPPBoosts; sim/pokemon.ts:382), and the sketched slot keeps
+        it (data/mods/gen4/moves.ts:1218): calculatePP(5-PP move, 0) = 5, not 8 (sim/battle.ts:2407-2412)."""
+        pp_ups = self.c.constructor_pp_ups(self.t, self.a([[M['sketch'], M['tackle'], M['surf'], 0]]))
+        self.assertEqual(self.ints(pp_ups), [[0, 3, 3, 0]])
+        s = self.sketch1(['sketch', 'tackle', 'surf', '_none'], [0, 56, 24, 0], [-1] * 4, 'hydropump')
+        self.assertTrue(bool(s.success[0]))
+        self.assertEqual(self.ints(s.moves), [[M['hydropump'], M['tackle'], M['surf'], 0]])
+        self.assertEqual(self.ints(s.pp), [[5, 56, 24, 0]])  # pp = move.pp (:1217)
+        # maxpp: Hydro Pump 5 (ppUps 0), Tackle 35*8/5 = 56, Surf 15*8/5 = 24, empty 0.
+        self.assertEqual(self.ints(self.c.slot_max_pp(self.t, s.moves, pp_ups)), [[5, 56, 24, 0]])
+        # The same move in a set slot (ppUps 3): 5*8/5 = 8.
+        self.assertEqual(self.ints(self.c.slot_max_pp(self.t, self.a([[M['hydropump'], 0, 0, 0]]),
+                                                      self.a([[3, 0, 0, 0]]))), [[8, 0, 0, 0]])
+        # Transformed (sim/pokemon.ts:1341, calculatePP(move, this.ppUps[i] || 0)) into Surf, Hydro Pump, Tackle,
+        # Thunderbolt with the user's constructor ppUps [0, 3, 3, 0]: 15, 8, 56, 15.
+        moves = self.a([[M['surf'], M['hydropump'], M['tackle'], M['thunderbolt']]])
+        self.assertEqual(self.ints(self.c.slot_max_pp(self.t, moves, pp_ups)), [[15, 8, 56, 15]])
+        # A Mimic copy takes the Mimic slot's ppUps (data/mods/gen4/moves.ts:898): 8 from a set Mimic, 5 from a
+        # sketched Mimic (its slot's ppUps is Sketch's 0). Struggle is noPPBoosts: 1 either way.
+        self.assertEqual(self.ints(self.c.slot_max_pp(self.t, self.a([[M['hydropump'], M['hydropump'], M['struggle'],
+                                                                       M['struggle']]]), self.a([[3, 0, 3, 0]]))),
+                         [[8, 5, 1, 1]])
 
     # Role Play / Skill Swap --------------------------------------------------------------------------------------
     def ab(self, names):
@@ -484,10 +607,18 @@ class BehaviourTests(unittest.TestCase):
     def test_conversion2_picks_a_resisting_type_in_name_order(self):
         r = self.conv2('thunderbolt', 'electric', ['electric', '_none'], [0, 1, 2, 3, 4])
         self.assertTrue(np.asarray(r.success).all())
-        # dragon, electric, grass, ground: the user's own Electric is NOT excluded in Gen 3
-        self.assertEqual(self.ints(r.new_type), [T['dragon'], T['electric'], T['grass'], T['ground'], T['dragon']])
+        # electric, grass, dragon, ground (Gen 3 names() order): the user's own Electric is NOT excluded in Gen 3
+        self.assertEqual(self.ints(r.new_type), [T['electric'], T['grass'], T['dragon'], T['ground'], T['electric']])
         r = self.conv2('shadowball', 'ghost', ['water', 'ice'], [0, 1, 2])
-        self.assertEqual(self.ints(r.types), [[T['dark'], 0], [T['normal'], 0], [T['steel'], 0]])
+        self.assertEqual(self.ints(r.types), [[T['steel'], 0], [T['dark'], 0], [T['normal'], 0]])
+
+    def test_conversion2_reviewer_anchors(self):
+        """M13 review: against Electric the candidates are Electric, Grass, Dragon, Ground in that order; against
+        Normal: Steel, Ghost, Rock. Draw k picks the k-th candidate (sample over draw % n)."""
+        r = self.conv2('thunderbolt', 'electric', ['water', '_none'], [0, 1, 2, 3])
+        self.assertEqual([TYPES[i] for i in self.ints(r.new_type)], ['electric', 'grass', 'dragon', 'ground'])
+        r = self.conv2('tackle', 'normal', ['water', '_none'], [0, 1, 2])
+        self.assertEqual([TYPES[i] for i in self.ints(r.new_type)], ['steel', 'ghost', 'rock'])
 
     def test_conversion2_uses_the_resolved_type_and_struggle_is_normal(self):
         # Hidden Power: lastMoveUsed.type after onModifyMove (data/mods/gen3/moves.ts:352) is the user's HP type.
@@ -495,7 +626,7 @@ class BehaviourTests(unittest.TestCase):
         self.assertEqual(self.ints(r.new_type), [T['ground']])
         # Struggle reads as Normal (data/mods/gen3/moves.ts:147) whatever type was recorded (its '???').
         r = self.conv2('struggle', '_none', ['water', '_none'], [0, 1, 2])
-        self.assertEqual(self.ints(r.new_type), [T['ghost'], T['rock'], T['steel']])
+        self.assertEqual(self.ints(r.new_type), [T['steel'], T['ghost'], T['rock']])
 
     def test_conversion2_failures(self):
         cases = [self.conv2('_none', '_none', ['water', '_none'], [0]),            # no lastMoveUsed
@@ -532,22 +663,46 @@ class BehaviourTests(unittest.TestCase):
         move, typ = self.c.clear_last_used(self.a([5, 6]), self.a([3, 4]), eligible=self.a([True, False]))
         self.assertEqual((self.ints(move), self.ints(typ)), ([0, 6], [0, 4]))
 
+    def test_record_last_used(self):
+        move, typ = self.c.record_last_used(self.a([5, 6, 0]), self.a([3, 4, 0]), self.a([M['struggle'], 9, 7]),
+                                            self.a([0, T['fire'], T['ghost']]), eligible=self.a([True, False, True]))
+        self.assertEqual((self.ints(move), self.ints(typ)), ([M['struggle'], 6, 7], [0, 4, T['ghost']]))
+
     def test_pick_is_uniform_over_the_bound(self):
-        bound = self.c.CALLER_PICK_BOUND
-        for n in range(1, 21):
+        bound = self.c.CONVERSION_TYPE_BOUND
+        for n in range(1, 18):
             self.assertEqual(bound % n, 0, n)
-        for n in (1, 2, 3, 4, 17):
+        # 240 consecutive draws: draw % n; for n = 17, 240 = 14 * 17 + 2, so ranks 0 and 1 get 15 and the rest 14.
+        want = {1: [240], 2: [120, 120], 3: [80, 80, 80], 4: [60, 60, 60, 60], 17: [15, 15] + [14] * 15}
+        for n, counts_want in want.items():
             with self.subTest(n=n):
                 mask = self.j.zeros((240, 17), self.j.bool_).at[:, :n].set(True)
                 index, ok = self.c.pick(mask, self.j.arange(240))
                 self.assertTrue(np.asarray(ok).all())
-                counts = np.bincount(np.asarray(index), minlength=n)[:n]
-                self.assertEqual(counts.tolist(), [240 // n] * n if 240 % n == 0 else counts.tolist())
+                counts = np.bincount(np.asarray(index), minlength=17)
+                self.assertEqual(counts.tolist(), counts_want + [0] * (17 - n))
                 self.assertEqual(self.ints(index[:n]), list(range(n)))
+        # One whole cycle of 17 * 14 = 238 draws over 17 candidates: exactly 14 each.
+        mask = self.j.ones((238, 17), self.j.bool_)
+        index, _ = self.c.pick(mask, self.j.arange(238))
+        self.assertEqual(np.bincount(np.asarray(index), minlength=17).tolist(), [14] * 17)
         index, ok = self.c.pick(self.a([[False, True, False, True]]), self.a([3]))
         self.assertEqual((self.ints(index), np.asarray(ok).tolist()), ([3], [True]))
         _, ok = self.c.pick(self.a([[False] * 4]), self.a([3]))
         self.assertFalse(bool(ok[0]))
+
+    def test_conversion_type_stream_is_independent_of_caller_pick(self):
+        """Assist samples the move (data/mods/gen4/moves.ts:65), then Conversion / Conversion 2 sample the type
+        (data/mods/gen3/moves.ts:133, :157). With Assist's two Conversion candidates and two types, a shared draw
+        would allow only (0,0) and (1,1); separate streams reach all four (g10_callers_copy.md 2.4)."""
+        from gpu_engine import callers
+        keys = self.jax.random.split(self.jax.random.PRNGKey(0), 64)
+        assist = np.asarray(callers.caller_pick_chance(keys))
+        typ = np.asarray(self.c.conversion_type_chance(keys))
+        self.assertEqual(typ.shape, (64, 2))
+        self.assertTrue(((typ >= 0) & (typ < 12252240)).all())
+        self.assertEqual({(int(a) % 2, int(b) % 2) for a, b in zip(assist.ravel(), typ.ravel())},
+                         {(0, 0), (0, 1), (1, 0), (1, 1)})
 
     def test_jit_matches_eager(self):
         t, c, j = self.t, self.c, self.j
@@ -558,9 +713,9 @@ class BehaviourTests(unittest.TestCase):
         abil = self.ab(['flashfire', 'levitate'])
 
         def run(moves, pp, types, boosts, abil):
-            r = c.mimic(t, moves[:, 0], moves, pp, j.array([-1, -1]), j.array([0, 0]), j.array([False, False]),
+            r = c.mimic(t, moves[:, 0], moves, pp, j.full((2, 4), -1, j.int32), j.array([False, False]),
                         j.array([M['surf'], M['tackle']]), j.array([0, 0]), eligible=j.array([True, True]))
-            back = c.mimic_revert(t, r.moves, r.pp, r.mimic_slot, r.mimic_pp, eligible=j.array([True, True]))
+            back = c.mimic_revert(t, r.moves, r.pp, r.mimic_restore, eligible=j.array([True, True]))
             conv = c.conversion(t, j.array([M['conversion']] * 2), moves, types, j.array([1, 2]),
                                 eligible=j.array([True, True]))
             conv2 = c.conversion2(t, j.array([M['conversion2']] * 2), types, j.array([M['thunderbolt'], 0]),
@@ -578,7 +733,8 @@ class BehaviourTests(unittest.TestCase):
         self.assertEqual(self.ints(eager[0])[0], [M['surf'], M['thunderbolt'], M['ember'], M['tackle']])
         self.assertEqual(self.ints(eager[2]), [True, False])  # the second user already knows Tackle
         self.assertEqual(self.ints(eager[3])[0], [M['mimic'], M['thunderbolt'], M['ember'], M['tackle']])
-        self.assertEqual(self.ints(eager[7]), [[T['grass'], 0], [T['water'], T['ice']]])
+        # draw 2 over [electric, grass, dragon, ground] (Gen 3 names() order) is Dragon
+        self.assertEqual(self.ints(eager[7]), [[T['dragon'], 0], [T['water'], T['ice']]])
 
 
 if __name__ == '__main__':
