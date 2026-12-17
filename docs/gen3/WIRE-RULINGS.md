@@ -10,9 +10,9 @@ Markings (see `README.md`):
 
 Nothing was run to write this note.
 
-**Batch ids.** The verdict-B sections were first written with INFERRED ids, because the plan's batch list could not be opened then. The verdict-A amendment READ the plan's batch list and **confirms** every id: W02-M02, W03-M11a, W04-M05, W05-M01, W07-M04, W08-M07, **W09-I1**, W10-M08, W11-M09a, W12-M11b, W13-M09b, W14-M09c, W15-M11c, W16-M09d, W17-M11d, W21-I4, W24-M10, W27-M15. The central-step fix W01 (Soundproof by flag, Glare immunity) precedes them all. Wave order, earliest first: W01, W02, W03, W04, W05, W06 (M03), W07, W08, W09, W10, W11, W12, W13, W14, W15, W16, W17, ..., W21, ..., W24, ..., W27. Where a rule says "whichever batch lands first", this order decides it.
+**Batch ids.** The verdict-B sections were first written with INFERRED ids, because the plan's batch list could not be opened then. The verdict-A amendment READ the plan's batch list and **confirms** every id. The third-review amendment READ it again, whole, and found no wrong id. It replaced the remaining "INFERRED" labels on the verdict-B *Batch* lines with the full confirmed ids. Ids: W02-M02-wire, W03-M11a-wire, W04-M05-wire, W05-M01-wire, **W06-M03-wire**, W07-M04-wire, W08-M07-wire, **W09-I1-wire**, W10-M08-wire, W11-M09a-wire, W12-M11b-wire, W13-M09b-wire, W14-M09c-wire, W15-M11c-wire, W16-M09d-wire, W17-M11d-wire, W18-F-CRIT, W19-I2, W20-I3, **W21-I4-wire**, W22-I6, W23-A2, W24-M10-wire, **W25-M12-wire**, **W26-M13-wire**, W27-M15-wire. The central-step fix W01 (Soundproof by flag, Glare immunity) precedes them all. Wave order, earliest first: W01 (wave 2), W02 (3), W03 (4), W04 (5), W05 (6), W06 (7), W07 (8), W08 (9), W09 (10), W10 (11), W11 (12), W12 (13), W13 (14), W14 (15), W15 (16), W16 (17), W17 (18), W18 (19), W19 (20), W20 (21), W21 (22), W22 (23), W23 (24), W24 (25), W25 (26), W26 (27), W27 (28). R1 (rows-only, secondary rows) is a wave-1 batch, not a wire batch. Where a rule says "whichever batch lands first", this order decides it.
 
-**Adding sections.** Each module has one `## <module>` section with the same four parts: *Batch*, *Rules*, *Proof*, *Notes*. Verdict A and the W01 verdict are appended under "Modules, verdict A ... and the W01 central-step verdict". Their cross-batch items are X7-X15. Any later verdict appends a new `##` section at the end and continues from X16. Do not renumber existing rules. Cite a rule as `<module>.R<n>`, for example `M11b.R1`.
+**Adding sections.** Each module has one `## <module>` section with the same four parts: *Batch*, *Rules*, *Proof*, *Notes*. Verdict A and the W01 verdict are appended under "Modules, verdict A ... and the W01 central-step verdict". Their cross-batch items are X7-X15. The third review (M03, M13, I4) and the R1 chance-planner ruling are appended under "Modules, third review ...". Their cross-batch items are X16-X20. Any later verdict appends a new `##` section before "Open design questions" and continues from X21. Do not renumber existing rules. Cite a rule as `<module>.R<n>`, for example `M11b.R1`. The rows-only batch R1's rules are cited `R1.R<n>`.
 
 ---
 
@@ -20,7 +20,7 @@ Nothing was run to write this note.
 
 ### M09c: power markers (Charge, Mud Sport, Water Sport, Rage)
 
-*Batch:* W14 (INFERRED from the verdict's "W14 must use ...").
+*Batch:* W14-M09c-wire (first INFERRED from the verdict's "W14 must use ..."; confirmed against the plan's batch list).
 
 *Rules:*
 1. **Lost focus clears Charge.** A Focus Punch that loses focus still reaches AfterMove, so Charge (bit 14) is cleared. Gen 3 inherits Gen 4's Focus Punch: `beforeMoveCallback` is removed and the lost-focus check moves to `onTry`, which returns null inside `useMove` (`data/mods/gen4/moves.ts:521-534` [V]). AfterMove runs after `useMove` whatever the result (`sim/battle-actions.ts:365-369` [V]). Charge's AfterMove and MoveAborted handlers remove it for any move id other than `charge` (`data/mods/gen8/moves.ts:59-73` [V]). The comments at `power_markers.py:40-42,184-185` and `tests/test_gpu_engine_gen3_power_markers.py:225` say the opposite and must be corrected. A behaviour test is needed: Charge, then Focus Punch hit during charge, then Charge is gone.
@@ -32,7 +32,7 @@ Nothing was run to write this note.
 
 ### M09d: Stockpile, Spit Up, Swallow
 
-*Batch:* W16 (INFERRED from the verdict's "W16's Try gate").
+*Batch:* W16-M09d-wire (first INFERRED from the verdict's "W16's Try gate"; confirmed against the plan's batch list).
 
 *Rules:*
 1. **Consume layers only for an executed Spit Up.** The AfterMove layer removal must not be gated by `caller_acts` with the selected `move` alone. A Sleep Talk selection of a zero-PP Spit Up prints `cant ... nopp` and returns before `useMove` (`data/mods/gen3/moves.ts:572-577` [V]), so it must keep its layers. A Spit Up that is actually called reaches AfterMove even after a miss, Protect or immunity (`sim/battle-actions.ts:365-369` [V], `:414-416` [V]), and its layers are removed. See X3.
@@ -43,7 +43,7 @@ Nothing was run to write this note.
 
 ### M10: item transfer (Thief, Covet, Recycle, Trick, Mail)
 
-*Batch:* W24 (includes I7) (`g09_item_state.md:3`).
+*Batch:* W24-M10-wire (includes I7, the shared no-op item id) (`g09_item_state.md:3`; confirmed against the plan's batch list).
 
 *Rules:*
 1. **`last_item` is `[B,2]` by active position.** On every switch-in that replaces an active Pokémon, a fainted one included, Gen 3 moves `lastItem` from the old active to the new one and clears the old value (`sim/battle-actions.ts:145-150` [V]). The value stays with the position through faint replacement, switching, phazing and Baton Pass. No departure, faint or Baton handler resets it. The corrected `g09_item_state.md` section 2 has the details.
@@ -56,7 +56,7 @@ Nothing was run to write this note.
 
 ### M11b: gated moves (Dream Eater, Snore, Fake Out, Smelling Salts, Revenge, Weather Ball)
 
-*Batch:* W12 (INFERRED from the verdict's "Register `active_move_actions` before W12"). Verdict: **AMEND**.
+*Batch:* W12-M11b-wire (first INFERRED from the verdict's "Register `active_move_actions` before W12"; confirmed against the plan's batch list). Verdict: **AMEND**.
 
 *Rules:*
 1. **Dream Eater bypasses Liquid Ooze.** Gen 3's Liquid Ooze reverses `drain` and `leechseed` heals only when `this.activeMove?.id !== 'dreameater'` (`data/mods/gen4/abilities.ts:274-283` [V]). Today `transition.py:1662-1668` [V] reverses every qualifying drain against Ooze. The wire, or a module-level exemption, must let Dream Eater heal normally against a sleeping Liquid Ooze target. Every other eligible drain keeps the Ooze reversal. A behaviour test must check the HP direction, not just the denominator (the existing test, `tests/test_gpu_engine_gen3_gated_moves.py:278-282`, does not).
@@ -68,7 +68,7 @@ Nothing was run to write this note.
 
 ### M11c: random power (Magnitude, Present, Tri Attack)
 
-*Batch:* W15 (`g01_multi_hit.md:158`). Verdict: ACCEPT.
+*Batch:* W15-M11c-wire (confirmed against the plan's batch list). Verdict: ACCEPT.
 
 *Rules:*
 1. **One stream.** Use the G01 `random_power` stream (`[B,2]`, bound 30300, salt 2828427, `g01_multi_hit.md` section 3). Psywave (M11a) shares it (X2). Magnitude and Present draw before accuracy. Tri Attack's status choice depends on its 20% secondary event and is not the same roll as that event.
@@ -80,7 +80,7 @@ Nothing was run to write this note.
 
 ### M11d: special damage (Low Kick, Fury Cutter, Beat Up, High Jump Kick, Jump Kick)
 
-*Batch:* W17 (`g11_low_kick_weight.md:55`).
+*Batch:* W17-M11d-wire (confirmed against the plan's batch list).
 
 *Rules:*
 1. **Crash damage goes through the Damage event.** Both kicks deal crash damage with the move as its effect, so Showdown runs the user's Damage event (`sim/battle.ts:2155-2171` [V], `:2229-2238` [V]). Focus Band can save the crashing user at 1/10 (`data/items.ts:2271-2276` [V]: it checks `effect?.effectType === 'Move'`). `special_damage.py:313-320` subtracts HP directly. Route crash damage through the I4 survival gate with its own eligible draw, or refuse that interaction explicitly until I4 is wired.
@@ -94,7 +94,7 @@ Nothing was run to write this note.
 
 ### M15: Magic Coat and Snatch
 
-*Batch:* W27 (`g10_callers_copy.md:119`).
+*Batch:* W27-M15-wire (confirmed against the plan's batch list).
 
 *Rules:*
 1. **Snatch comes before move-specific Try gates.** Order: TryMove (`data/mods/gen3/scripts.ts:212-215` [V]), then the move's own PrepareHit, then Snatch's `onAnyPrepareHit`, then the original move's Try (`:292-304` [V]: `singleEvent('PrepareHit')` then `runEvent('PrepareHit')` then `singleEvent('Try')`). Do not reject the original user's Rest, Stockpile or Swallow before Snatch. Re-run the stolen move's gates for the snatcher. See X1.
@@ -154,6 +154,7 @@ Nothing was run to write this note.
 - `active_move_actions` and `party_order` are registered in `g07_volatile_bits.md` 1.3 (reuse of the request-order permutation is OPEN).
 - `last_item` is `[B,2]` with the frozen vocabulary (`g09_item_state.md`).
 - M04 supplies Magnitude/Dig. M05 supplies screens and Safeguard.
+- Third review: no bit collision. M03 uses Defense Curl bit 11. M13 manipulates the existing Flash Fire bit 1 and interacts with Truant bit 8. I4 uses the existing flinch and Focus Punch gates and adds no bit. The leaves, counters and chance coordinates that the fix sessions proposed since are **not allocated**. They are listed under "Open design questions" (P1-P13) and in `g07_volatile_bits.md` section 5 ("PROPOSED, NOT APPROVED"), with a collision check.
 
 **X6. One-hit-KO with Lock-On against a semi-invulnerable target** (first reviewer, early finding on `gpu_engine/ohko.py`).
 - In Gen 3 `tryMoveHit`, Lock-On's `onSourceInvulnerability` returns 0. This passes the `hitResult === false` check (`data/mods/gen3/scripts.ts:322-327` [V]).
@@ -287,7 +288,7 @@ UNCONFIRMED positions:
 | existing | Truant toggle | 27 | `gen3/abilities.ts:256` [V] |
 | **M08** (W10) | Disable duration | **none (last)**, subOrder 2 | Gen 3 deletes Gen 4's 10/13 (`gen3/moves.ts:210-211` [V]) |
 | **M03** (W06) | Thrash-family `lockedmove` | **none (last)** | `data/conditions.ts:257` [V] has no order |
-| M03 (W06) | Bide, Rollout | **UNCONFIRMED** | not traced |
+| M03 (W06) | Bide, Rollout, Ice Ball | **none (last)**, the third review's ruling (M03.R5) | The base conditions have no order (`data/moves.ts:1279-1285` [V] Bide, `:15414-15427` [V] Rollout). The Gen 3/Gen 4 overrides of these entries were not traced for an order: INFERRED none |
 | M09a, M11d | Lock-On, Fury Cutter durations | none (last) | INFERRED: duration-only conditions |
 
 **X13. A stolen (Snatch) setter applies to the effective user.**
@@ -301,6 +302,59 @@ UNCONFIRMED positions:
 - W05-M01 must expose the per-hit point. W09 must not add its berries only at the post-move site.
 
 **X15. W01's certification rules bind every central-step batch.** W01.R1-R4 (below) apply to every later wire batch, not just W01.
+
+*X16-X20 come from the third module review (M03, M13, I4) and the R1 ruling. Markings as above. [V] here means the third-review amendment's author re-opened the line.*
+
+**X16. Locks and lifecycle are shared, not per batch.** The third review's list. Each pairing is one implementation, and the batch that lands second extends what the first wired. It does not write a parallel path.
+- **M03 (W06) with M04 (W07): hard-lock selection.** A single `getLockedMove` decides. It is `priorityEvent('LockMove')` (`sim/pokemon.ts:970-973` [V]), and `twoturnmove` and `mustrecharge` also answer it (M03 fix session, `data/conditions.ts:317-319,377`, [NV] here). W06 wires the concurrent-lock choice (M03.R1, M03.R3), and W07 adds its charge to the same choice. Neither may give `charge_move` absolute precedence, as `transition.py:761-762` does today (citation from the reviewer and the M03 fix session; Open design questions P3).
+- **M03 with M08 (W10): history and BeforeMove ordering.** A lock's executed move, the Encore OverrideAction (`sim/battle-actions.ts:284-292` [V]) and the `last_move` that Disable, Torment and Encore read follow one record. A lock's BeforeMove effects take their X7 position 2 slots.
+- **M03 with M09b (W13) and I1 (W09): sleep and cure.** Uproar blocks sleep at **every** setter, including Rest, Yawn and Effect Spore (M03.R4). Its wake clears Nightmare (bit 18, M09b) and the sleep bookkeeping, as a berry cure does (I1.R4).
+- **M03 with M11b (W12): action accounting.** A Bide release dispatched inside BeforeMove, a locked turn, and an Encore-overridden turn are each one `runMove` for `active_move_actions` (M11b.R2). A move called from a lock's caller is a `useMove` and does not increment it.
+- **M03 with M12 (W25) and M15 (W27): called and stolen execution.** A caller (Metronome) can start a lock on a move the actor does not know (M03.R1, R3). A stolen move runs for the snatcher (X13).
+- **M13 (W26) preserves the original move identity for M08.** An overwritten slot (Mimic, Sketch) is not reinterpreted as the move M08 recorded. `CopyResult.written` marks the overwritten slot. Clear its disabled/used state and invalidate Encore and history slot interpretations (M13.R3), and keep M08's recorded Disable id (Open design questions P11).
+- **M11d (W17) party order is Assist's candidate order.** M12's Assist walks the party in Showdown's current `side.pokemon` order. So the `party_order` decision (Open design question 4) also binds W25.
+
+**X17. Nested draws are independent.**
+- M13's Conversion / Conversion 2 type pick and M12's caller pick (`assist_pick` / `caller_pick_chance`) **cannot share one sample** when Assist calls Conversion. Showdown samples the called move, then samples the type again independently (`data/mods/gen3/moves.ts:133,157` [V]). Two candidates at each stage with a shared draw would forbid half the outcomes (reviewer M13 item 2). The proposed separate coordinate is `conversion_type` (Open design questions P7b). The `caller_pick` row in `g01_multi_hit.md` 3.3 must drop Conversion and Conversion 2 when that is approved.
+- The same rule applies to any other caller → callee pair that each sample: Metronome → Conversion, Sleep Talk → Conversion, and a caller's pick → a called lock's duration.
+- **M03's duration reuse is reconsidered for overlapping caller effects.** The old claim "no other `draws[s][7]` consumer on a locked turn" is withdrawn (reviewer M03 item 1). The proposal is in P4.
+- Every independent draw consumed after a suspension is saved like `shed_skin_draws` (`g01_multi_hit.md` 3.2 rule 4).
+
+**X18. The held item seen by later events is never cached for the turn.** M10 (W24) changes the held item mid-turn (Thief/Covet at AfterHit, Trick, Recycle, consumption). Every later reader re-reads the current holder and item at its own event:
+- Focus Band at each Damage event;
+- Shell Bell at AfterMoveSecondarySelf;
+- Bright Powder and Lax Incense at each accuracy roll, including delayed impacts (I4 caller table row 3: "apply current evasion items at impact");
+- Quick Claw at each speed sort;
+- berries at each Update.
+
+The one exception is the simulator's own: King's Rock is decided from the user's item **at ModifyMove**, once per move (`data/mods/gen3/items.ts:140-150` [V]; I4.R2). A King's Rock stolen mid-move does not remove the secondary already appended.
+
+**X19. I4's helpers are the ONE shared path.**
+- `held_extra.accuracy_hit` is the item-aware accuracy path for M01 Triple Kick's later hits, M07 delayed impacts and M09a sure-hit (X11). The `future_attack.hit` and `multihit.later_hit_accuracy` revisions take its inputs as required keywords (fix-session reports, repository lines not re-verified here).
+- `held_extra.focus_band_activates` (or `focus_band_event` where the draw/activation split is needed) and `held_extra.capacity` are the one survival path for:
+  - M01 and M11d Beat Up per hit;
+  - M02 OHKO damage;
+  - M03 locked-move damage;
+  - M07 impacts;
+  - M11a False Swipe (post-cap damage);
+  - M11d crash;
+  - the existing Pursuit interception (`pursuit.py:89-99`, reviewer citation);
+  - the confusion self-hit.
+- No batch writes its own Focus Band or capacity arithmetic.
+- **X11's Focus Band observation is confirmed by the I4 review** (item 2). The random check is the first operand, before the HP and Move tests (`data/items.ts:2273` [V]). A zero relay from an earlier handler stops the event first (`sim/battle.ts:929-937` [V]).
+- Only Move-effect lethal events can activate. The engine therefore gives activation-capable events their own coordinates and reads no coordinate for non-Move events. INFERRED from `:2273`, and the reviewer's "independent coordinates are not evidence of identical seed consumption": seed-position parity is not claimed.
+
+**X20. A success that changes a later draw in the same turn is declared in BOTH chance planners (R1 ruling, generalised).**
+- Applies to every row any batch adds or changes whose **success** changes a random draw read later in the same turn:
+  - an accuracy or evasion drop that lands before the opposing attack (primary `effects.target_boosts` and secondary `secondary.target_drops`);
+  - a confusion (duration, the later self-hit check and its damage roll);
+  - a flinch (its own roll, and the foe's already-declared coordinates becoming unread);
+  - a status that adds a later draw (paralysis's full-paralysis check, freeze's thaw check, sleep, and the residual order of two statused seats);
+  - and the new draws of the third review: lock fatigue confusion, Conversion's type, Focus Band's confusion and crash columns, and the per-hit contact columns.
+- It must be declared in **both** `gpu_engine/chance_consumers.py` and `gpu_engine/phase_d_chance.py` (the latter is a copy of the former's consumer program).
+- Test the draw-producing move **before** the consumer, in **both speed orders**, through the real `plan_for_state` of both planners. Do not supply the draws directly. Include a failure control (the effect's roll fails) and an immunity/ability control.
+- Over-declaring a cut the step never reaches only splits a cell and is safe (INFERRED, R1 fix report). Under-declaring is a planner error.
+- This extends W01.R1 (X15). R1 was blocked before merge for omitting Muddy Water and Octazooka's accuracy drops (R1.R1).
 
 ---
 
@@ -519,9 +573,186 @@ Same format as verdict B. Markings: [V] means this amendment's author re-opened 
 
 ---
 
+## Modules, third review (M03, M13, I4) and the R1 chance-planner ruling
+
+Same format. [V] means the third-review amendment's author re-opened the simulator line at the pinned export. [NV] means it was cited by the reviewer or a fix session and not re-opened. Repository lines are the reviewer's or the fix sessions', and were not re-verified unless marked. Every new leaf, counter and chance coordinate below is **PROPOSED, NOT APPROVED**. Each one is referenced by its P-number in "Open design questions". No wire batch codes against a P-item until the reviewer rules on it.
+
+### M03: locked moves (Thrash, Outrage, Petal Dance, Rollout, Ice Ball, Defense Curl, Uproar, Bide)
+
+*Batch:* W06-M03-wire (wave 7). Verdict: **AMEND**. The module amendment since then reports items 1-4 CLOSED at module level and the call sites WIRE-ONLY.
+
+*Rules:*
+1. **Concurrent locks are real; represent them or refuse them explicitly.**
+   - The reviewer's reachable sequence:
+     1. Metronome calls Uproar.
+     2. A slower foe Encores Metronome.
+     3. Next turn, OverrideAction turns the forced Uproar back into Metronome (`sim/battle-actions.ts:284-292` [V]).
+     4. That Metronome can call Rollout or Thrash.
+   - Gen 3 Metronome has no `failencore` (`data/mods/gen4/moves.ts:859-861` [V]; Encore's start test `:405-411` [V]).
+   - `addVolatile` writes only its own key (`sim/pokemon.ts:2006-2031` [V]), so the first lock is not removed.
+   - The locked move is `priorityEvent('LockMove')` (`sim/pokemon.ts:970-973` [V]). The M03 fix session INFERRED from stable sorting and handler insertion order that **the oldest present LockMove volatile decides**, `twoturnmove` and `mustrecharge` included. W06 confirms this by simulator comparison.
+   - Representing them needs P1-P3. An explicit refusal is permitted pending proof, but it is **not** full-run completion.
+   - The blanket claim "there cannot be another duration consumer on a locked turn" is withdrawn (P4).
+2. **Bide and the confusion self-hit: accumulate, then abort and clear.**
+   - Confusion damage has `effectType: 'Move'` and the holder as source (`data/mods/gen4/conditions.ts:77-84` [V]), so Bide's Damage handler adds it transiently (`data/moves.ts:1286-1291` [V]).
+   - Confusion then returns false from BeforeMove (`:84` [V]). That triggers MoveAborted (`sim/battle-actions.ts:312-320` [V]), and Bide's `onMoveAborted` removes Bide (`data/moves.ts:1326-1328` [V]).
+   - There is no 64-damage self release. Store no self source value: `bide_source` stays 0..5 or -1 (`g07_volatile_bits.md:73` unchanged).
+3. **Wire the actual locked identity before priority, target and Focus Punch preparation.**
+   - Use the module's `locked_choice`, not slot 0, which is a transport fallback. `transition.py:758-776` today substitutes only `charge_move` (reviewer citation).
+   - Respect the later Encore OverrideAction. The overridden move keeps the original priority and gets a random target (`sim/battle-actions.ts:282-291` [V]).
+   - Return **one** locked choice, not every duplicate slot (`sim/pokemon.ts:994-1005` [V]; `sim/side.ts:683-698` [NV]).
+   - While any lock volatile exists, the turn is PP-exempt whatever move executes (module `pp_exempt`; M03 fix report).
+4. **Bide release and the Uproar wake are their own event sites.**
+   - **Bide** releases **inside BeforeMove** (base body `data/moves.ts:1292-1322` [V]; Gen 3 override `data/mods/gen3/moves.ts:64-98` [NV]). It goes through `tryMoveHit` directly, not a normal `runMove` (`:1320` [V]).
+   - The release pays no further PP. It respects ordinary accuracy, Protect, Ghost immunity and Substitute.
+   - It retargets an inactive source to the current foe (`:1301-1308` [V]).
+   - It emits no ordinary AfterMoveSecondarySelf, so no new King's Rock secondary and no Shell Bell (I4.R2).
+   - **Uproar** wakes after a successful TryHit and the natural-immunity check, before Substitute and damage (X7 positions 8-10).
+   - Sleep is blocked at **every** setter, including Rest, Yawn and Effect Spore (M03 fix report: Rest `data/moves.ts:14989`, Yawn `:21168`, Effect Spore `data/mods/gen3/abilities.ts:48-49`, `onAnySetStatus` `data/moves.ts:20260-20269`, all [NV] here).
+   - The wake clears Nightmare and the sleep bookkeeping (X16).
+   - Defense Curl is Snatchable and is not Baton-copied (`data/moves.ts:3436-3444` [NV]; `noCopy` at `:3442`, READ in G07).
+5. **State and lifecycle.**
+   - Bit 11 is uncontested. Clear every lock on departure and faint.
+   - Uproar ticks at 10/11. Thrash family, Rollout, Ice Ball and Bide tick in the unnumbered residual tail (X12).
+   - Preserve duration draws through suspension.
+   - A new lock must not silently replace the existing charge/recharge, Encore, Choice or action-history rules (X16).
+6. **Baton Pass and locks: PROPOSED, the reviewer rules.** The M03 fix session found that none of the five lock conditions is `noCopy`, so an Encore-overridden Metronome that calls Baton Pass hands the lock to the recipient (INFERRED reachable; its citations `data/conditions.ts:253-286`, `sim/pokemon.ts:1267-1274` are [NV] here). That contradicts the old "leave the leaves out of `baton.py`". X8's table has no M03 row until the reviewer rules (P1).
+
+*Proof:* both rampage lengths. First, middle and final miss, and Protect. Fatigue with sleep, Own Tempo and already confused. Both five-hit sequences with and without Defense Curl. Substitute. Soundproof and Ghost against Uproar. Each sleep setter. Bide with multi-hit and delayed damage, a failed release, a replacement source, the confusion abort, and 0 PP. An unknown called move. The Encore/Metronome concurrent-lock counterexample.
+
+*Notes:* the module now has one slot per volatile key (lockedmove 0, rollout 1, iceball 2, uproar 3, bide 4; READ grep `gpu_engine/locked_moves.py:106-117`). Its tests were rewritten by the fix session and were not run by anyone in that session.
+
+### M13: copy and change (Mimic, Sketch, Role Play, Skill Swap, Conversion, Conversion 2, Camouflage, Psych Up)
+
+*Batch:* W26-M13-wire (wave 27). Verdict: **AMEND**. Transform is an existing engine mechanism, not an M13 member. Only its interaction with Mimic and Sketch was reviewed.
+
+*Rules:*
+1. **Conversion 2 samples in `dex.types.names()` order, never sorted.**
+   - Gen 3's type table is built child-first, with missing parent entries appended in the parent's order (`sim/dex.ts:724-731` [V]).
+   - The M13 fix session traced the Gen 3 order as: Electric, Grass, Steel, Dark, Bug, Dragon, Fighting, Fire, Flying, Ghost, Ground, Ice, Normal, Poison, Psychic, Rock, Water. Its typechart line citations are [NV] here.
+   - Reviewer anchors: against Electric the candidates are **Electric, Grass, Dragon, Ground**; against Normal they are **Steel, Ghost, Rock**.
+   - The loop is `for (const typeName of this.dex.types.names())` (`data/mods/gen3/moves.ts:148` [V]). Struggle is read as Normal (`:147` [V]).
+   - Emit the order in metadata, or use a pinned literal verified against that API. The module now carries a pinned literal (`copy_moves.GEN3_TYPE_NAMES`, fix report).
+2. **Conversion's type draw is independent of the caller's pick** (X17). Showdown samples the type at `data/mods/gen3/moves.ts:133` (Conversion) and `:157` (Conversion 2) [V], separately from Assist's own sample. Do not pass `caller_pick` to Conversion. The proposed separate stream and its saved copy for suspended actors are P7b.
+3. **Constructor PP Ups survive copying.**
+   - Sketch starts with zero PP Ups, and its copied slot keeps that zero. A sketched 5-PP move has max 5, not 8, including after switch and Transform (reviewer citations `data/moves.ts:16564`, `sim/pokemon.ts:382-394`, `gen4/moves.ts:1217-1218`, `sim/battle.ts:2407-2412`, [NV] here).
+   - `berries.py:155-168` infers PP Ups from the current move and must read immutable constructor provenance instead (P6).
+   - A newly written slot clears its disabled/used state and invalidates stale Encore and history slot interpretations (X16).
+4. **No silent overwrite of the Mimic restore record.**
+   - Sketch can copy Mimic (no `nosketch`; reviewer `gen3/moves.ts:403-405`, [NV]). After the first Mimic has left the current slots, a second temporary Mimic is reachable.
+   - Support several temporary restores (P5), or enforce the restriction explicitly. The fix session chose support because it did not check the admitted pools.
+5. **History leaves are distinct from `last_move`.**
+   - Conversion 2 reads `lastMoveUsed` (`data/mods/gen3/moves.ts:142-147` [V]), the use-time object (`gen3/scripts.ts:144-163`, [V] in the verdict-B amendment).
+   - Keep it distinct from `last_move` (diagnostic caller identity, `gpu_engine/state.py:52`, READ), including failed calls, failed Sleep Talk selections and overwritten slots.
+   - Beat Up is typeless, Hidden Power is resolved, Weather Ball follows the weather, and Struggle is Normal for Conversion 2.
+   - Revert Transform **before** Mimic on departure and faint. Do not Baton-copy these leaves (P7a).
+6. **Ability replacement order.**
+   - Run Flash Fire removal and WeatherChange **before** installing the new abilities (reviewer citations `data/abilities.ts:100-103,553-556,1352-1354`, `sim/battle.ts:1357-1365`, [NV]).
+   - Keep Truant's existing clock. Do not synthesise SwitchIn.
+   - In Gen 3, Role Play and Skill Swap trigger no Intimidate and no Trace Start. Skill Swap does not publicly announce both abilities.
+7. **Stolen Camouflage and Psych Up** apply to the effective user (X13). Psych Up copies all seven stages and not Focus Energy.
+
+*Proof:* every copy failure flag. Protect versus bypass, and Substitute. Hidden Power aliases. PP and Leppa. A temporary copy before Transform, departure and faint. Permanent Sketch. Multiple overwrites. Ability swaps with Wonder Guard, Forecast, Flash Fire, Truant and Natural Cure. Every Conversion 2 candidate rank after Electric and Normal. Typeless, Struggle, Weather Ball and Hidden Power history. Independent nested draws. Stolen Camouflage and Psych Up. All seven stages without copying Focus Energy.
+
+### I4: held effects (Bright Powder, Lax Incense, Macho Brace, Quick Claw, Focus Band, King's Rock, Shell Bell)
+
+*Batch:* W21-I4-wire (wave 22). Verdict: **ACCEPT WITH NAMED CHANGES**. Scope Lens belongs to F-CRIT (W18), not I4.
+
+*Caller table (the reviewer's ruling; binding).* Which caller uses which helper, with what inputs:
+
+| Caller (wire batch) | Interface as written | Required use |
+|---|---|---|
+| M01 multi-hit (W05) and M11d Beat Up (W17) | **Yes** | Hit selectors 1-6 use independent King's Rock and Focus Band columns (`held_extra` columns 0-5 and 6-11). Recalculate capacity and effects from the **current** HP, item and Substitute on each hit, and stop on an actual KO. The selector takes a Python integer: use a statically unrolled loop, or array indexing compatible with the chosen loop. The amended `_hit_column` also accepts a scalar or `[B]` array (I4 fix report). |
+| M11d kick crash (W17) | **Activation helper yes; chance contract incomplete** | `focus_band_activates` takes the user's HP, item and damage. Allocate an explicit crash event, or formally define mutually exclusive reuse of the actor's unused hit-1 Band draw on a crashing miss. The fix session proposes a separate column 14 (P9). Both kicks pass a Move effect (`data/mods/gen3/moves.ts:360-365,375-380` [V]: `this.damage(..., source, source, move)`). |
+| M07 delayed attacks (W08) | **Yes** | Column 12, independent and indexed by the **landing target's side**. Pass `enduring=False`. Check the actual Substitute and the current holder before HP loss. Both impacts are Move effects (reviewer `gen3/moves.ts:235-244`, `gen4/moves.ts:573-582,434-438`, [NV]). Apply the current evasion items at impact (`gen4/scripts.ts:122-169`; X11, X18). |
+| M11a False Swipe (W03) | **Yes, with preprocessed damage** | Feed the damage **after** False Swipe's −20 cap, before Focus Band's −40 test. Never pass raw lethal damage to the activation helper. Keep Substitute separate (`data/moves.ts:5154-5157`, `data/items.ts:2271-2276` [V]; M11a.R3). |
+
+*Rules:*
+1. **Focus Band can save a holder from its own confusion self-hit.**
+   - Gen 3 confusion calls `this.damage(..., {effectType: 'Move'})` (`data/mods/gen4/conditions.ts:77-83` [V]), which reaches the Damage event.
+   - Supply an eligible self-damage draw: the fix session proposes column 13 (P9).
+   - An activation **prevents** the engine's confusion self-KO cancellation at `transition.py:1209-1216` (reviewer citation).
+   - The old prohibition at `held_extra.py:328-329` is removed (fix report).
+2. **Draw is not activation, and event order is preserved.**
+   - Focus Band's `randomChance(1, 10)` precedes the lethal and Move predicates (`data/items.ts:2273` [V]). Non-lethal hits and non-Move Damage events consume rolls without activating.
+   - A preceding zero relay (Endure at 1 HP, False Swipe's cap) stops later handlers (`sim/battle.ts:929-937` [V]).
+   - **King's Rock** is appended during ModifyMove from the user's item at that time (`data/mods/gen3/items.ts:140-150` [V]), not from a post-hit item re-read. Its secondary can draw against a null (Substitute) target (reviewer `sim/battle-actions.ts:1123-1126,1396-1409`).
+   - Preserve event order in the comparator. Forced independent coordinates are not evidence of identical simulator seed consumption (X19).
+   - **No King's Rock flinch on Twineedle**: the Gen 3 list at `data/mods/gen3/items.ts:142` [V] has no `twineedle`. `g01_multi_hit.md:42` must be corrected by its owner. The I4 fix session could not edit it.
+   - **Bide's release** goes directly through `tryMoveHit`, not ModifyMove (`data/moves.ts:1320` [V]). It inherits no new King's Rock secondary and no Shell Bell AfterMoveSecondarySelf (M03.R4).
+3. **Quick Claw: sentinel −1, one shared draw.**
+   - The roll is made when a move request is built (`sim/battle.ts:1832` [V]: `if (this.gen === 3) this.quickClawRoll = this.randomChance(1, 5)`), so lead entry has no roll. The `false` start value at `:273` is the reviewer's citation, [NV].
+   - Keep the one battle-wide draw through resumed actions, the residual and replacement sorting. Priority still wins.
+   - A fainted holder keeps its Quick Claw speed: `isActive=false` suppresses ordinary ModifySpe dispatch, but Gen 3 `hasItem` does not suppress inactive holders (reviewer citations `sim/battle.ts:1077-1079,2629-2632`, `sim/pokemon.ts:900-907,1918-1924`, [NV]).
+   - Publish no fabricated Quick Claw activation line. The state leaf is P8.
+4. **Alternate paths.**
+   - Pursuit interception goes through Focus Band and Shell Bell (`pursuit.py:89-99`).
+   - Every later Triple Kick roll and every future impact goes through `accuracy_hit` (X11, X19).
+   - Preserve the existing no-item plane.
+   - Gen 3 Minimize does **not** grant guaranteed accuracy (M09a.R2). The misleading comment at `held_extra.py:265` is corrected (fix report).
+   - The residual guards limited to 10000 (`transition.py:2677,2691`) must admit 65535 and tied lucky holders.
+5. **State.**
+   - No volatile bit.
+   - Register `quick_claw_draw [B]` and the final `held_extra [B,2,N]` layout in G01/G13, keeping salts 3464101 (`quick_claw`) and 4242640 (`held_extra`). The fix session's N = 15 is proposed (P8, P9).
+   - The cached accuracy table is lazy. No import-time battle mutation was found.
+
+*Proof:* literal fractional and integer accuracy thresholds. Hustle, Compound Eyes and Sand Veil. Later Triple Kick hits and delayed impacts. Macho Brace rounding. Quick Claw at lead, turn one, replacement and residual, and in ties. Every survival caller above, plus confusion and Pursuit. 1 HP and Endure. King's Rock on double-secondary moves versus Shield Dust, Inner Focus and Focus Punch. A Substitute break. Shell Bell with overkill, partial-hit sums, recoil and a recoil KO.
+
+*Notes:* the I4 fix session left open whether Bide's **charging** use (in the King's Rock list, through ModifyMove) consumes a King's Rock roll in the simulator. W21 traces it.
+
+### R1: secondary rows (rows-only batch, wave 1): the chance-planner ruling
+
+*Batch:* R1 (rows-only, `gpu_engine/secondary.py`). Verdict: **ACCEPT WITH NAMED CHANGES**. It binds every wire batch through X20.
+
+*Rules:*
+1. **Secondary accuracy drops are declared in both planners. Blocking before merge.**
+   - Muddy Water and Octazooka lower accuracy through `secondary.target_drops`: `data/moves.ts:12417-12420` [V] Muddy Water (entry at `:12408` [V]), `:12955-12958` [V] Octazooka (entry at `:12945` [V]).
+   - The W01 amendment declared only `effects.target_boosts`.
+   - The R1 fix session added the term at `gpu_engine/chance_consumers.py:331` and `gpu_engine/phase_d_chance.py:383` (READ by grep here, both lines present). Mud-Slap, outside the 37 rows, gains the same cut.
+   - Test a **successful drop before the opposing attack**, in both orders, with failure and immunity controls. Clear Body, White Smoke and Keen Eye delete accuracy drops; Hyper Cutter does not (R1 fix report, citing `data/abilities.ts:523-537,5484-5498,1941-1950,2260-2269`, [NV] here).
+   - That session's planner tests depend on the authored fixture and the FAKE native module. It ran none of them.
+2. **Oracle membership.** The extended secondary oracle is independent for values, not for membership. Keep a fixed required-id assertion for the original catalogue, so a deletion cannot shrink both sides silently. The R1 fix added an 18-id `REQUIRED` list to `tests/gpu_secondary_oracle.cjs` (ids INFERRED from `secondary.py:23-44`, per that report).
+3. **Pins.** Exactly eight replacements are approved: the `secondary.py` pin in six tables and the `engine_secondary_status_callbacks.py` pin in one, as the verdict lists them. No other cumulative pin is approved. The R1 chance fix changes `chance_consumers.py` and `phase_d_chance.py`, so their pins need a **new** approval (README rule 7). Workers never edit pin values.
+
+*Proof:* the three unresolved public-status cases and battle comparisons remain unproven (verdict).
+
+---
+
 ## Open design questions
 
-1. **Psywave's fractional damage against a Substitute** (M11a.R1). Exactness requires storing Substitute HP as a non-integer, or as an exact rational with a fixed denominator: the level/100 scale of the callback. Today Substitute HP is an integer leaf. Choose between (a) a fixed-point Substitute HP leaf, with the denominator chosen so every Psywave value is exact; (b) a refusal of Psywave against a Substitute at levels other than 100, recorded in the refusal list, which does not meet the full-run goal. Owner decision. No leaf is registered until it is made.
-2. **Multi-hit per-hit contact draw layout** (M01.R1). This is being redesigned in `docs/gen3/g01_multi_hit.md` by another worker. Follow that note; it is not restated here.
-3. **Disabled-move identity payload** (M08.R3). Whether a G07 payload is needed when every matching slot disappears is being settled in `docs/gen3/g06_move_restriction.md` by another worker. Follow that note.
-4. **Party order** (M11d.R2). The choice between the `party_order` leaf and threading `engine_request_order`'s permutation is OPEN (`g07_volatile_bits.md` 1.3). W17 decides.
+Questions 1-3 were answered by fix-session proposals since. Those proposals, and every other new leaf, counter and chance coordinate the fix sessions proposed, are in the table below. **Nothing in the table is approved.** A reviewer rules on it next. Until then no wire batch appends these leaves or draws these coordinates, and `g07_volatile_bits.md` lists them only in its section 5, "PROPOSED, NOT APPROVED".
+
+1. **Psywave's fractional damage against a Substitute** (M11a.R1). Answered by proposal **P10**. The Psywave callback is `(random(50,151) · level) / 100`, so every exact value is a multiple of 1/100 (fix session, from `data/moves.ts:14297-14313`, [NV] here). The refusal option (b) remains available but does not meet the full-run goal.
+2. **Multi-hit per-hit contact draw layout** (M01.R1). Answered by proposal **P12**. Note: `g01_multi_hit.md` section 3.3 already shows the 20-column `multihit` layout, written there by the M01 fix session. This table treats it as PROPOSED until the reviewer rules.
+3. **Disabled-move identity payload** (M08.R3). Answered by proposal **P11**. The fix session showed that the id can outlive every matching slot, through a double Transform.
+4. **Party order** (M11d.R2). **Still OPEN.** No fix session proposed anything. W17 chooses between the `party_order` leaf and threading `engine_request_order`'s permutation (`g07_volatile_bits.md` 1.3). X16 adds that the choice also gives W25 Assist's candidate order.
+
+**Proposals awaiting the reviewer.**
+- "Draw width" is the number of chance coordinates the proposal adds to one turn's draw plan, both sides counted. A state leaf adds 0 draw width. Its storage is given separately, per mon (`[B,2,6]` position, 12 per battle row) or per battle row.
+- All widths are counts from the proposals' tables, not measurements.
+- "First batch" is the earliest wire batch in wave order that needs the item.
+
+| P | Source (fix session) | Proposal, one line | New leaf / bit / counter / chance coordinate: shape, reset | Draw width per turn | Storage added | First batch | STATUS |
+|---|---|---|---|---|---|---|---|
+| P1 | M03 fix session (review item 1) | One slot per lock volatile key, so concurrent locks are kept independently | **Reshape** existing `locked_move`, `locked_counter`, `locked_aux` from `[B,2,6]` to `[B,2,6,5]` int32 (slots: lockedmove, rollout, iceball, uproar, bide), default 0. A slot is zeroed when its volatile ends; all slots are zeroed at switch-out and faint. **Copied by Baton Pass** (M03.R6). No bit | 0 | +12 int32 per mon (+144 per row). Compression offered: `locked_aux` needs only 3 slots (−2); `locked_move` could shrink to a lockedmove-only `[B,2,6]` leaf (−4) | W06-M03-wire | PROPOSED |
+| P2 | M03 fix session (review item 1) | The oldest present LockMove answerer decides, by insertion stamp | New `locked_stamp` `[B,2,6,5]` int32, 0 = absent, set from the clock at insertion. New `lock_clock` `[B,2,6]` int32 counter, +1 per LockMove volatile added; reset to 0 only at switch-out and faint, not at per-slot removal. Both copied by Baton Pass. No bit | 0 | +6 int32 per mon (+72 per row). Alternative offered: compacted ranks 1..7 instead of a clock | W06-M03-wire | PROPOSED |
+| P3 | M03 fix session (review item 1) | Charge and recharge take part in the oldest-answerer choice, instead of `charge_move` winning absolutely | New `charge_stamp`, `recharge_stamp` `[B,2,6]` int32, default 0. Set by `take_stamp` when the existing charge / recharge starts; zeroed with `charge_move` / `recharge_counter` | 0 | +2 int32 per mon (+24 per row) | W06-M03-wire (W07-M04-wire reuses it) | PROPOSED |
+| P4 | M03 fix session (chance) | Fatigue confusion length gets its own draw, because with concurrent locks it can share a turn with an Uproar start | New chance coordinate `lock_fatigue_draw`: one per side, bound 4 (length 2 + draw), saved through suspension "with the residual block". **No salt and no saved-leaf name proposed.** The start draws (Thrash `trueDuration`, Uproar duration) stay on `draws[s][7]` | +2 (1 per side) | a saved copy, INFERRED `[B,2]` (+2 per row) | W06-M03-wire | PROPOSED (incomplete: salt and saved leaf to be named) |
+| P5 | M13 fix session (review item 4) | Several temporary Mimic restores per mon | New `mimic_restore` `[B,2,6,4]` int8, default −1 (−1 = no record, otherwise the PP the slot returns to Mimic with, 0..16). **Replaces** existing `mimic_slot` + `mimic_pp`. At switch-out and faint, after `transform.revert`, every slot ≥ 0 reverts to Mimic, then −1. Not Baton-copied | 0 | net 0 at int8 (48 bytes per row, replacing 2 × `[B,2,6]` int32); +144 bytes per row if kept int32 | W26-M13-wire | PROPOSED |
+| P6 | M13 fix session (review item 3) | Immutable constructor PP Ups per slot, so a Sketched slot's maximum PP is right | New `pp_ups` `[B,2,6,4]` int8, values {0, 3}, written once at team build (`constructor_pp_ups`). Never reset, never Baton-copied. `berries.py` `slot_max_pp` reads it | 0 | +48 bytes per row | W26-M13-wire. W09-I1-wire if an admitted set can hold both Sketch and Leppa (INFERRED, not checked) | PROPOSED |
+| P7a | M13 fix session (review item 5) | Showdown's `lastMoveUsed` history, kept apart from `last_move` | New `last_used_move` `[B,2,6]` int32, default 0. New `last_used_type` `[B,2,6]` int8, 0 = '???'. Both are written at use time, caller then callee; both are 0 at switch-out and faint; neither is Baton-copied | 0 | +60 bytes per row | W26-M13-wire | PROPOSED |
+| P7b | M13 fix session (review item 2) | Conversion / Conversion 2 type pick on its own stream, independent of `caller_pick` | New ChanceInputs `conversion_type` `[B,2]` int32, bound 12252240 = lcm(1..17), salt 4472135, drawn per step. New saved leaf `conversion_type_draws` `[B,2]` int32, overwritten at suspension and read on resume | +2 (1 per side) | +8 bytes per row (saved leaf); +8 per step input | W26-M13-wire | PROPOSED |
+| P8 | I4 fix session (review item 3) | Quick Claw "no roll" sentinel −1 | `quick_claw_draw` `[B]` int32, already named in `g01_multi_hit.md` 3.3 as the saved copy of `quick_claw`. **Changed default 0 → −1.** Set to the fresh draw on each step that answers a move request; kept on resumed and replacement-only steps; −1 at battle construction | 0 new (the `quick_claw` `[B]` coordinate, 1 per turn, already exists in G01) | +1 int32 per row | W21-I4-wire | PROPOSED (the reviewer named it; allocation not yet ruled) |
+| P9 | I4 fix session (review items 1, 2) | Final `held_extra` layout with its own confusion-self-hit and crash columns | ChanceInputs `held_extra` `[B,2,15]` int32, salt 4242640 (reserved in G01, shape TBD), drawn per step, **not saved**. Columns: 0-5 King's Rock hits 1-6 (bound 100); 6-11 Focus Band of the target, hits 1-6 (bound 10; Pursuit interception and Bide's release use hit 1); 12 delayed impact on the landing side; 13 confusion self-hit; 14 kick crash (each bound 10) | +30 for the whole stream (15 per side), of which +4 (2 per side) over the first 13-wide draft | none saved | W21-I4-wire. W03, W05, W08 and W17 precede it: each threads its column or refuses Focus Band / King's Rock holders until W21 (INFERRED from M11d.R1's "or refuse") | PROPOSED |
+| P10 | M11a fix session (review item 1) | Exact Psywave against a Substitute: keep the integer leaf as ceil(remaining HP) and add a 1/100 deficit | New `substitute_deficit` `[B,2,6]` int32, 0..99, so exact HP = (100 · `substitute_hp` − deficit) / 100. `substitute_hp` **changes meaning** to ceil(R): unchanged for integer histories. 0 at creation; zeroed when the Substitute breaks and wherever `substitute_hp` is cleared; copied with it by Baton Pass. Only a Psywave hit writes a non-zero deficit. Binary64 exact ties at levels that are not multiples of 25: refuse those lanes, or settle them by a host-side binary64 enumeration on the cluster | 0 | +12 int32 per row | W03-M11a-wire | PROPOSED |
+| P11 | M08 fix session (review item 3c) | Disable records the move id, which can outlive every matching slot | New `disable_move` `[B,2,6]` int32, default 0 (canonical id; Hidden Power ids fold to one). Set by `disable_start`, cleared at expiry (`disable_tick`), departure and faint. Not Baton-copied (`noCopy`). The existing `disabled` `[B,2,6,4]` becomes derived (`disable_mask`) | 0 (the Disable duration stays on `draws[s][7]`) | +12 int32 per row | W10-M08-wire | PROPOSED |
+| P12 | M01 fix session (review items 1, 3) | Independent contact events on hits 2-5 of the six contact multi-hit moves; the draws survive suspension | `multihit` ChanceInputs grows from `[B,2,12]` to `[B,2,20]`: columns 12-15 contact-ability roll of hits 2-5 (bound 60, the `phazing` law), columns 16-19 Effect Spore sleep length of hits 2-5 (bound 4). Hit 1 keeps `phazing[s]` / `effect[s][2]`. New saved leaf `multihit_draws` `[B,2,20]` int32 | +16 (8 per side). The whole `multihit` stream is 40 per turn | +40 int32 per row (saved leaf) | W05-M01-wire | PROPOSED (already written into `g01_multi_hit.md` 3.3 by that session) |
+| P13 | R1 chance-planner fix session | Declare `secondary.target_drops` accuracy/evasion changes in both planners | No new coordinate. A new observation cut on the existing `draws.{foe}.6` accuracy coordinate (`chance_consumers.py:331`, `phase_d_chance.py:383`) | 0 (cells split; no new axis) | none | R1, before merge (the verdict's blocking requirement); binds every later batch (X20) | requirement RULED (R1.R1); implementation and its pins PROPOSED, awaiting review and pin approval |
+
+Conflicts between proposals, and with existing allocations (details and the full collision check: `g07_volatile_bits.md` section 5):
+- **No two proposals want the same bit, the same leaf name or the same salt.** No proposal adds a volatile bit.
+- **P5 replaces existing allocations** (`mimic_slot`, `mimic_pp`, G07 1.2). **P1 reshapes existing allocations** (`locked_move`, `locked_counter`, `locked_aux`, G07 1.2, whose text says "at most one is active"). **P10 changes the meaning** of the existing `substitute_hp`. **P11 makes** the existing `disabled` derived. If approved, each one amends G07 1.2 or `state.py` semantics. None is a free addition.
+- **P7b overlaps the meaning** of G01's `caller_pick` row, which still lists Conversion and Conversion 2 as consumers. Approving P7b requires removing them from that row (X17).
+- **P1/P2 (Baton copies the locks)** contradict the G07 1.2 "see G2" Baton entries and the old G2 rule. X8 gets no M03 row until the reviewer rules.
+- **P4 has no salt.** The only spare salt G01 lists is 4358898, and no proposal claims it (P7b deliberately avoided it).
+- **P12 and P9 both serve multi-hit hits**, on different streams (`multihit` for contact abilities, `held_extra` for Focus Band and King's Rock). They do not overlap. Twineedle's hit-2 poison stays on the existing `multihit` column 11.

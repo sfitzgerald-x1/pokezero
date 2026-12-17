@@ -2,6 +2,8 @@
 
 Design note for batches M09a, M09b, M09c, M09d, M11b (`active_move_actions`, 1.3), M11d (Fury Cutter; `party_order`, 1.3), F-CRIT (Focus Energy), I3 (Lansat), M03 (Defense Curl), M08 (Torment, Imprison, Grudge) and M15 (Snatch, Magic Coat). **Section 1 is the one allocation table.** Every later batch uses it unchanged. A batch that needs a bit or a counter that is not in it must amend this note in its own review first. It must not take a spare bit silently.
 
+**Section 5 ("PROPOSED, NOT APPROVED") is not part of the allocation.** It lists leaves, counters and chance coordinates that fix sessions proposed after the module reviews, with a collision check. Nothing in section 5 may be appended to `BattleState` or drawn until a reviewer moves it into section 1.
+
 Conventions:
 - `file:line` paths starting `data/` or `sim/` are in the pinned Showdown export. Paths starting `gpu_engine/` are in this repository.
 - **READ** means I opened the cited lines. **INFERRED** means I deduced it from the cited lines and did not check it any other way.
@@ -86,7 +88,7 @@ Registered by amendment after the module review (verdict B, M11b item 2 and M11d
 
 | Leaf | Shape / dtype | Default | Owner (wire) | Meaning (simulator field) | Switch-in / switch-out | Faint | Baton |
 |---|---|---|---|---|---|---|---|
-| `active_move_actions` | [B,2] int32, by active position | 0 | M11b (W12, INFERRED id) | `pokemon.activeMoveActions` of the active Pokémon in that position. It is incremented once at the top of every `runMove` (READ `sim/battle-actions.ts:274`), including immobilized turns and switch-time Pursuit, and never by an inner `useMove`, a Snatch steal or a Magic Coat bounce. Read by Fake Out (`gated_moves.py:139-158`) | set to 0 on **every** switch-in, including faint replacement, phazing and Baton Pass (READ `sim/battle-actions.ts:158`) | the replacement's switch-in sets 0 | **not copied**: the Baton recipient's switch-in sets 0 (same line) |
+| `active_move_actions` | [B,2] int32, by active position | 0 | M11b (W12-M11b-wire; id confirmed against the plan's batch list) | `pokemon.activeMoveActions` of the active Pokémon in that position. It is incremented once at the top of every `runMove` (READ `sim/battle-actions.ts:274`), including immobilized turns and switch-time Pursuit, and never by an inner `useMove`, a Snatch steal or a Magic Coat bounce. Read by Fake Out (`gated_moves.py:139-158`) | set to 0 on **every** switch-in, including faint replacement, phazing and Baton Pass (READ `sim/battle-actions.ts:158`) | the replacement's switch-in sets 0 | **not copied**: the Baton recipient's switch-in sets 0 (same line) |
 | `party_order` | [B,2,6] int32 | the identity permutation `0..5` for present members, -1 for absent slots | M11d (W17) | the current order of Showdown's `side.pokemon`, as engine physical party indices. `party_order[b,s,0]` is the active Pokémon. On every installed switch, the incoming member and position 0 swap places (READ `sim/battle-actions.ts:145-153`). Read by Beat Up's ally iteration | on every installed switch (ordinary, forced, Baton, drag): swap position 0 and the incoming index's position, exactly as `engine_request_order.install_switch` does (READ `gpu_engine/engine_request_order.py:147-156`) | no change on faint. The replacement's installation swaps | positions follow the installation; nothing is copied |
 
 **`party_order`: reuse question OPEN.** What the code shows (READ):
@@ -223,3 +225,64 @@ Torment, Imprison and Grudge: `g06_move_restriction.md`. Snatch and Magic Coat: 
 3. Mud Sport and Water Sport in Gen 3 are volatiles that end when the user leaves (INFERRED from the volatile form). I did not confirm that `onAnyBasePower` on a volatile fires for the opponent's moves while the holder is active.
 4. Where Stomp's `minimize` flag comes from: I did not open its Gen 3 entry.
 5. Whether Snatch and Magic Coat should be bits or turn-local leaves depends on M15's dispatch design (G10). Bits 23 and 24 are reserved for them either way.
+
+---
+
+## 5. PROPOSED, NOT APPROVED
+
+> **Nothing in this section is allocated.** These are proposals from the fix sessions that followed the module reviews (M03, M13, I4, M11a, M08, M01). A reviewer rules on them next, from the table in `WIRE-RULINGS.md` "Open design questions" (same P-numbers). Until a proposal is moved into section 1 by that ruling, no batch appends it to `BattleState`, draws it, or treats it as binding. Sections 1.1-1.3 above are unchanged: no existing bit, counter or leaf is moved, renamed or renumbered by this section.
+
+Sources are the fix sessions' design tables. Each source names the design note that carries the details: `g02_locked_moves.md` section 2, `g10_callers_copy.md` sections 2.1-2.4, `g13_nature_quick_claw.md` section 2, `g06_move_restriction.md` section 2, `g01_multi_hit.md` section 3.3, and, for P10, the M11a fix session's proposal (`gpu_engine/formula_moves.py` `substitute_hit_exact`).
+
+### 5.1 Proposed per-mon and per-side leaves and counters
+
+| P | Leaf | Shape / dtype | Default | Owner (wire) | Meaning | Switch-out | Faint | Baton | Relation to an existing allocation |
+|---|---|---|---|---|---|---|---|---|---|
+| P1 | `locked_move`, `locked_counter`, `locked_aux` (**reshape**) | [B,2,6,5] int32 | 0 | M03 (W06) | per lock volatile slot (0 lockedmove, 1 rollout, 2 iceball, 3 uproar, 4 bide): move id, `duration`, `trueDuration`/`hitCount` | 0 (all slots) | 0 (all slots) | **copied** (proposed; G2 1.1a) | **Reshapes** the 1.2 rows of the same names, which are [B,2,6] and say "at most one is active". Approval amends those rows |
+| P2 | `locked_stamp` | [B,2,6,5] int32 | 0 (absent) | M03 (W06) | insertion order of each lock volatile, from `lock_clock` | 0 | 0 | copied | new name |
+| P2 | `lock_clock` | [B,2,6] int32 (counter) | 0 | M03 (W06) | +1 per LockMove volatile added; **not** reset at per-slot removal | 0 | 0 | copied | new name |
+| P3 | `charge_stamp`, `recharge_stamp` | [B,2,6] int32 | 0 | M03 (W06) | insertion stamp of the existing charge / recharge, for the oldest-answerer rule | zeroed with `charge_move` / `recharge_counter` | same | not stated by the proposal (OPEN) | pairs the existing `charge_move` (`state.py:57`) and `recharge_counter` (`state.py:95`) (READ grep) |
+| P5 | `mimic_restore` | [B,2,6,4] int8 | -1 | M13 (W26) | per slot: -1, or the PP the slot returns to Mimic with (0..16) | revert after `transform.revert`, then -1 | same | no | **Replaces** the 1.2 rows `mimic_slot` and `mimic_pp`. The old and new must not coexist |
+| P6 | `pp_ups` | [B,2,6,4] int8, values {0,3} | from the set at team build | M13 (W26); read by I1's `berries.py` | immutable constructor PP Ups per slot | never | never | n/a | new name. Overlaps in meaning with the Transform PP-Up inference that `engine_device_observation.py:117,412` describes (READ grep): one authority must be chosen |
+| P7a | `last_used_move` | [B,2,6] int32 | 0 | M13 (W26) | Showdown `lastMoveUsed.id` | 0 | 0 | no | new name. **Distinct** from the existing `last_move` (`state.py:52`, "diagnostic caller identity") and from 1.2's `last_attacked_move` |
+| P7a | `last_used_type` | [B,2,6] int8 | 0 (= '???') | M13 (W26) | `lastMoveUsed.type` after ModifyMove | 0 | 0 | no | new name |
+| P8 | `quick_claw_draw` | [B] int32 | **-1** | I4 (W21) | saved `quick_claw` roll for the turn; -1 = no roll | n/a | n/a | n/a | already named in G01 3.3 as `quick_claw`'s saved leaf. Only the default changes (0 → -1) |
+| P10 | `substitute_deficit` | [B,2,6] int32, 0..99 | 0 | M11a (W03) | 100·ceil(R) − 100·R for the exact remaining Substitute HP R | 0 (wherever `substitute_hp` is cleared) | 0 | copied with `substitute_hp` | new name. **Changes the meaning** of the existing `substitute_hp` (`state.py:66`) to ceil(R). Values are unchanged for integer histories |
+| P11 | `disable_move` | [B,2,6] int32 | 0 | M08 (W10) | Disable's `effectState.move`, canonical id | 0 | 0 | no (`noCopy`) | new name. The existing `disabled` [B,2,6,4] (`state.py:50`) becomes derived from it and the existing `disable_counter` (1.2) |
+
+### 5.2 Proposed chance coordinates and saved draw leaves (allocation belongs in G01 3.3)
+
+| P | Coordinate / saved leaf | Shape | Bound | Salt | Saved | Draw width per turn | Relation to an existing allocation |
+|---|---|---|---|---|---|---|---|
+| P4 | `lock_fatigue_draw` | one per side | 4 | **none proposed** | yes, "with the residual block" (leaf not named; INFERRED [B,2]) | +2 | overlaps in meaning `draws[s][7]` (confusion length 2 + d), which the proposal keeps for start draws only |
+| P7b | `conversion_type` / `conversion_type_draws` | [B,2] / [B,2] int32 | 12252240 | 4472135 | yes | +2 | G01's `caller_pick` row still lists Conversion and Conversion 2. They must be removed if P7b is approved |
+| P9 | `held_extra` | [B,2,15] int32 | cols 0-5: 100; 6-14: 10 | 4242640 (already reserved in G01) | no | +30 for the stream (G01 had it TBD); +4 over the 13-wide draft | fills G01's reserved row |
+| P12 | `multihit` cols 12-19 / `multihit_draws` | [B,2,20] / [B,2,20] int32 | 12-15: 60; 16-19: 4 | 2645751 (existing `multihit` salt) | yes | +16 (stream total 40) | G01 3.3 already shows this layout (written by the M01 fix session). Not approved here |
+
+### 5.3 Collision check
+
+How it was checked:
+- READ section 1.1 (bits 0-24, spare 25-30, reserved 31), 1.2 and 1.3 above.
+- READ `g01_multi_hit.md` 3.1 and 3.3 (streams and salts).
+- Grep of `gpu_engine/state.py`, which found no field named `locked_stamp`, `lock_clock`, `charge_stamp`, `recharge_stamp`, `mimic_restore`, `pp_ups`, `last_used_move`, `last_used_type`, `conversion_type`, `quick_claw`, `disable_move`, `substitute_deficit`, `multihit_draws`, `lock_fatigue` or `held_extra`.
+- READ of the `state.py` field list at `:33-116`.
+
+Findings:
+1. **Bits: no collision.** No proposal asks for a volatile bit. Bits 25-30 stay spare and bit 31 stays reserved. The third review confirmed M03 on bit 11, M13 touching only bits 1 and 8, and I4 on none.
+2. **Names: no collision.** No two proposals want the same leaf name. No proposed name is an existing `BattleState` field (grep above).
+3. **Salts: no collision.** The proposed salt 4472135 (P7b) is not among the salts G01 lists: 271828, 1618033, 1414213, 314159, 982451653+n, 1732050, 2236067, 2449489, 2645751, 2828427, 3162277, 3316624, 3464101, 3605551, 3741657, 3872983, 4123105, 4242640, and the spare 4358898. P9 uses the salt G01 reserved for it. P12 uses the existing `multihit` salt. P4 names no salt, so it cannot collide yet, but it is incomplete.
+4. **Overlapping meaning, which the reviewer must rule on:**
+   - P1 reshapes three 1.2 rows and drops their "at most one is active" rule.
+   - P5 replaces two 1.2 rows (`mimic_slot`, `mimic_pp`).
+   - P10 redefines `substitute_hp`.
+   - P11 makes `disabled` derived.
+   - P7b takes Conversion and Conversion 2 out of `caller_pick`.
+   - P6 supersedes the Transform PP-Up inference.
+   - P7a must stay distinct from `last_move` and `last_attacked_move`.
+   - P4's purpose is to stop sharing `draws[s][7]`.
+5. **Baton disagreement:** P1/P2 propose that Baton Pass copies the lock leaves, which contradicts the "see G2" entries in 1.2 and the earlier G2 rule. P3's Baton behaviour is not stated. The X8 union in `WIRE-RULINGS.md` gets no M03 row until the reviewer rules.
+6. **Storage, if all were approved** (counts from the proposals' tables, not measured):
+   - per mon: +18 int32 (P1, P2) and +2 int32 (P3);
+   - per battle row: +1 (P8), +12 (P10), +12 (P11), +40 (P12 saved), +2 (P7b saved) and +2 (P4 saved, INFERRED) int32, and +48 (P6) and +60 (P7a) bytes;
+   - P5 is net 0 at int8.
+   - Chance coordinates per turn: +2 (P4), +2 (P7b), +30 (P9; +4 over its draft) and +16 (P12).
