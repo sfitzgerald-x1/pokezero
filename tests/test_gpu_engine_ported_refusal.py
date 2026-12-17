@@ -861,7 +861,7 @@ W04_RETIRED = {
     'reflect': {},
     'lightscreen': {'moves': ['pursuit']},
     'mist': {'moves': ['acid', 'aurorabeam', 'bubble', 'bubblebeam', 'constrict', 'crunch', 'crushclaw', 'icywind', 'irontail',
-                       'lusterpurge', 'mistball', 'mudshot', 'mudslap', 'muddywater', 'octazooka', 'psychic', 'rocksmash',
+                       'lusterpurge', 'mistball', 'muddywater', 'mudshot', 'mudslap', 'octazooka', 'psychic', 'rocksmash',
                        'rocktomb', 'shadowball'],
              'abilities': ['intimidate']},
     'safeguard': {'moves': ['blazekick', 'blizzard', 'bodyslam', 'confusion', 'dizzypunch', 'dragonbreath', 'dynamicpunch',
