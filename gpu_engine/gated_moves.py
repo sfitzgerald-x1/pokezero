@@ -39,10 +39,33 @@ in getDamage the basePowerCallback runs at sim/battle-actions.ts:1675-1677, befo
   Cloud Nine / Air Lock (gpu_engine/weather.effective). The Gen 3 freeze thaw ignores Weather Ball's changed type
   (data/mods/gen3/conditions.ts:45-49), which the step's catalog-typed `absorption.fire_thaws` already does.
 
+- Liquid Ooze and Dream Eater: the Gen 3 Liquid Ooze handler is the gen4 mod's (data/mods/gen4/abilities.ts:274-283,
+  which replaces the onSourceTryHeal of the gen6 entry it inherits over). It reverses a 'drain' or 'leechseed' heal
+  only when `this.activeMove?.id !== 'dreameater'` (:279): Dream Eater's drain is NEVER reversed and heals its user
+  normally against a (necessarily sleeping) Liquid Ooze target. The step's present drain path (transition.py, the
+  `_ooze` mask) reverses every qualifying drain; the wire batch must AND it with `~liquid_ooze_exempt` (or use
+  `ooze_reverses` / `drain_hp` below). Every other drain keeps the Ooze reversal.
+
 Not represented here: nothing is approximated. Two members need state the step does not hold yet: Fake Out needs a
-per-side activeMoveActions count (a new BattleState leaf, see the batch RESULT) and Revenge needs a step-local
-"damaged by the foe's move this turn" record (no leaf: it lives and dies inside one ordinary turn, like the step's
-Counter record `_taken_amount`). Both are explicit arguments below.
+per-side activeMoveActions count and Revenge needs a step-local "damaged by the foe's move this turn" record (no leaf:
+it lives and dies inside one ordinary turn, like the step's Counter record `_taken_amount`). Both are explicit
+arguments below.
+
+Wiring contract for the activeMoveActions count (reviewer-ruled; registered before W12): a NEW BattleState leaf
+`active_move_actions`, int32 [B,2] by active position. It is incremented exactly ONCE per runMove
+(sim/battle-actions.ts:274), at the start of the move action and before any BeforeMove check, so an immobilised turn
+(full paralysis, sleep, freeze, flinch, recharge, confusion self-hit) counts, and Pursuit's switch-time run counts (it
+is a runMove: data/moves.ts:14436). An inner useMove (the move Sleep Talk, Metronome, Mirror Move or Assist calls; a
+Magic Coat bounce; a Snatch steal) is NOT a runMove and adds nothing. A turn whose move is cancelled by a Gen 3 faint
+(sim/battle.ts:2655-2664) adds nothing. It is reset to 0 on EVERY entrant (switchIn, sim/battle-actions.ts:158:
+voluntary switch, faint replacement, phazing, Baton Pass) and is never copied by Baton Pass. The step's `active_turns`
+must NEVER be substituted for it (see fake_out_fails).
+
+Wiring contract for Snore: Snore's sleep eligibility (`sleep_usable`: the user may act while asleep, and Gen 3's sleep
+condition counts the turn in skippedTime, data/mods/gen3/conditions.ts:35-38) is a SEPARATE mask from the Sleep Talk
+dispatch mask (transition.py's Sleep Talk call branch, keyed on Sleep Talk only). ORing Snore into the dispatch mask
+would make Snore call a random move. Snore keeps its own 30% flinch secondary, and King's Rock adds a separate 10%
+flinch secondary to Snore (data/mods/gen3/items.ts:138-150 lists 'snore'; not 'fakeout'), rolled independently.
 """
 from typing import NamedTuple
 
@@ -125,7 +148,12 @@ def with_flinch_rows(secondary_table, table):
 def sleep_usable(table, move):
     """[B] bool: Snore is sleepUsable (data/moves.ts:17165). The step ORs this into the `sleep_usable` it passes to
     mechanics.before_move and sleep_talk.before_move (the user acts while asleep; Gen 3's skippedTime counts the turn,
-    data/mods/gen3/conditions.ts:35-38), but NOT into the Sleep Talk call branch, which stays keyed on Sleep Talk."""
+    data/mods/gen3/conditions.ts:35-38), but NOT into the Sleep Talk call branch, which stays keyed on Sleep Talk.
+
+    Contract: this is Snore's sleep ELIGIBILITY only. It must stay a separate mask from the Sleep Talk DISPATCH mask
+    (the branch that picks and calls a random move); a lane where this is True must never dispatch Sleep Talk. The
+    skippedTime bookkeeping it implies is the same as Sleep Talk's, and King's Rock's separate 10% flinch secondary on
+    Snore (data/mods/gen3/items.ts:138-150) is independent of Snore's own 30% (FLINCH_CHANCE)."""
     return table.snore[move]
 
 
@@ -139,12 +167,18 @@ def snore_fails(table, move, user_status):
 def count_move_action(move_actions, ran):
     """[B,...] int32: activeMoveActions after a runMove (sim/battle-actions.ts:274). `ran` is the actor's move action
     running at all (a recharge, sleep, paralysis or flinch turn included; Pursuit's switch-time run included);
-    a cancelled, paused or switching actor adds nothing."""
+    a cancelled, paused or switching actor adds nothing.
+
+    Contract: `move_actions` is the registered BattleState leaf `active_move_actions` [B,2]. Call this exactly once
+    per runMove, including immobilisation and switch-time Pursuit; never for an inner useMove (a move called by Sleep
+    Talk or another caller, a Magic Coat bounce, a Snatch steal). Reset with reset_move_actions on every entrant. The
+    step's `active_turns` is never a substitute for this count."""
     return jnp.asarray(move_actions, jnp.int32) + jnp.asarray(ran, bool).astype(jnp.int32)
 
 
 def reset_move_actions(move_actions, entered):
-    """[B,...] int32: switchIn sets activeMoveActions to 0 (sim/battle-actions.ts:158) for the entrant."""
+    """[B,...] int32: switchIn sets activeMoveActions to 0 (sim/battle-actions.ts:158) for the entrant. `entered` is
+    True for EVERY entrant: voluntary switch, faint replacement, phazing and Baton Pass (no Baton copy)."""
     return jnp.where(jnp.asarray(entered, bool), 0, jnp.asarray(move_actions, jnp.int32))
 
 
@@ -174,9 +208,40 @@ def dream_eater_immune(table, move, target_status, target_substitute_hp):
 
 def drain_den(table, move, drain_den):
     """[B] int32: the move's drain denominator with Dream Eater's drain [1, 2] (data/moves.ts:4265); other rows keep
-    the step's `damage_moves.drain_den`. The step's drain path (damage_moves.drain_amount, Liquid Ooze) is exact for
-    [1, 2]."""
+    the step's `damage_moves.drain_den`. The step's drain AMOUNT (damage_moves.drain_amount) is exact for [1, 2], but
+    its Liquid Ooze reversal is NOT exact for Dream Eater: Dream Eater is exempt (liquid_ooze_exempt), which the wire
+    batch must honour."""
     return jnp.where(table.dream_eater[move], DREAM_EATER_DRAIN[1], jnp.asarray(drain_den, jnp.int32))
+
+
+def liquid_ooze_exempt(table, move):
+    """[B] bool: this move's drain is NOT reversed by Liquid Ooze. The gen4 Liquid Ooze onSourceTryHeal
+    (data/mods/gen4/abilities.ts:276-282, used by Gen 3) reverses a drain only when `this.activeMove?.id !==
+    'dreameater'` (:279), so Dream Eater heals its user normally against a Liquid Ooze target.
+
+    Wiring contract: the step's Liquid Ooze mask (transition.py `_ooze`) must be ANDed with `~liquid_ooze_exempt`;
+    Leech Seed and every other drain keep the reversal."""
+    return table.dream_eater[move]
+
+
+def ooze_reverses(table, move, drained, target_liquid_ooze):
+    """[B] bool: the lanes where Liquid Ooze reverses this drain into damage to the drainer: a drain happened
+    (`drained`), the target's active ability is Liquid Ooze, and the move is not exempt (liquid_ooze_exempt)."""
+    return (jnp.asarray(drained, bool) & jnp.asarray(target_liquid_ooze, bool)
+            & ~liquid_ooze_exempt(table, move))
+
+
+def drain_hp(table, move, user_hp, user_max_hp, drain, *, drained, target_liquid_ooze):
+    """(user_hp, reversed): the drainer's HP after a drain of `drain` HP (damage_moves.drain_amount of the damage
+    dealt), the same arithmetic as the step's drain path but with Dream Eater's Liquid Ooze exemption: a reversed drain
+    subtracts `drain` floored at 0 (even at full HP); an ordinary drain adds it capped at max HP. Lanes where
+    `drained` is False keep their HP."""
+    hp = jnp.asarray(user_hp, jnp.int32)
+    amount = jnp.asarray(drain, jnp.int32)
+    reversed_ = ooze_reverses(table, move, drained, target_liquid_ooze)
+    new = jnp.where(reversed_, jnp.maximum(0, hp - amount),
+                    jnp.minimum(jnp.asarray(user_max_hp, jnp.int32), hp + amount))
+    return jnp.where(jnp.asarray(drained, bool), new, hp), reversed_
 
 
 def power(table, move, base_power, *, target_status, damaged_by_target):

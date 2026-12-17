@@ -23,7 +23,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 HAS_JAX = bool(importlib.util.find_spec('jax'))
 BATCH_MOVES = ('charge', 'mudsport', 'watersport', 'rage')
-OTHER_MOVES = ('thunderbolt', 'flamethrower', 'surf', 'tackle', 'batonpass', 'sleeptalk', 'substitute')
+OTHER_MOVES = ('thunderbolt', 'flamethrower', 'surf', 'tackle', 'batonpass', 'sleeptalk', 'substitute', 'focuspunch')
 TYPES = ['_none', 'normal', 'fire', 'water', 'electric', 'grass', 'ice', 'fighting', 'poison', 'ground', 'flying',
          'psychic', 'bug', 'rock', 'ghost', 'dragon', 'dark', 'steel']
 MOVES = ['_none', *OTHER_MOVES, *BATCH_MOVES]
@@ -222,9 +222,24 @@ class ClearTests(unittest.TestCase):
         aborted = jnp.asarray([False, False, False, True, True, False, False])
         r = pm.clear_after_move(self.t, v, moves, after_move=after, aborted=aborted)
         # thunderbolt / tackle after AfterMove: cleared; Charge itself: kept; tackle aborted (MoveAborted): cleared;
-        # Charge aborted: kept; neither event (no PP, Focus Punch lost focus): kept; no Charge: nothing.
+        # Charge aborted: kept; neither event (the no-PP return, sim/battle-actions.ts:339-344): kept; no Charge:
+        # nothing. (A Focus Punch that lost focus is NOT a neither-event case: see the test below.)
         self.assertEqual(np.asarray(r.volatile).tolist(), [0, 0, c, 0, c, c, 0])
         self.assertEqual(np.asarray(r.ended).tolist(), [True, True, False, True, False, False, False])
+
+    def test_focus_punch_lost_focus_clears_charge(self):
+        """Gen 3 lost focus is Focus Punch's onTry returning null inside useMove (data/mods/gen4/moves.ts:521-534,
+        beforeMoveCallback removed at :527), so runMove reaches AfterMove (sim/battle-actions.ts:365-369) and Charge's
+        AfterMove handler (data/mods/gen8/moves.ts:59-73) removes it: after_move=True, aborted=False."""
+        pm, jnp = self.pm, self.jnp
+        c = pm.CHARGE
+        moves = jnp.asarray([MOVES.index('focuspunch'), MOVES.index('focuspunch')], jnp.int32)
+        v = jnp.asarray([c | 4, c], jnp.uint32)
+        # Lane 0: lost focus (after_move). Lane 1: the no-PP return, which runs neither event.
+        r = pm.clear_after_move(self.t, v, moves, after_move=jnp.asarray([True, False]),
+                                aborted=jnp.asarray([False, False]))
+        self.assertEqual(np.asarray(r.volatile).tolist(), [4, c])
+        self.assertEqual(np.asarray(r.ended).tolist(), [True, False])
 
     def test_charge_clear_keeps_other_bits(self):
         pm, jnp = self.pm, self.jnp

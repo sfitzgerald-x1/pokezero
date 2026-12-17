@@ -276,10 +276,46 @@ class BehaviourTests(unittest.TestCase):
         self.assertEqual(got.tolist(), [False, True, True, True, False, False])
 
     def test_dream_eater_drain_denominator(self):
+        """The denominator alone (data/moves.ts:4265); the HP direction is tested in the Liquid Ooze tests below."""
         moves = self.mv('dreameater', 'gigadrain', 'tackle')
         got = np.asarray(self.gm.drain_den(self.t, moves, self.arr([0, 2, 0])))
         self.assertEqual(got.tolist(), [2, 2, 0])
         self.assertEqual(got.dtype, np.int32)
+
+    # Liquid Ooze: data/mods/gen4/abilities.ts:276-282, `this.activeMove?.id !== 'dreameater'` at :279.
+    def test_liquid_ooze_exempt_marks_only_dream_eater(self):
+        got = np.asarray(self.gm.liquid_ooze_exempt(self.t, self.mv('dreameater', 'gigadrain', 'tackle', 'snore')))
+        self.assertEqual(got.tolist(), [True, False, False, False])
+
+    def test_dream_eater_heals_against_liquid_ooze_and_other_drains_are_reversed(self):
+        """Each lane: user HP / max HP, drain amount, target has Liquid Ooze. Dream Eater heals (capped at max HP);
+        Giga Drain against Liquid Ooze loses the same amount (floored at 0, even at full HP)."""
+        m = self.m
+        from gpu_engine import damage_moves
+        # 80 damage dealt to the Pokemon: drain floor(80 / 2) = 40 (damage_moves.drain_amount, sim/battle.ts gen<=4).
+        self.assertEqual(int(damage_moves.drain_amount(self.arr(80), self.j.asarray(False))), 40)
+        # The Dream Eater lanes' target sleeps with no Substitute, so the move is not immune (it lands and drains).
+        self.assertEqual(np.asarray(self.gm.dream_eater_immune(self.t, self.mv('dreameater'), self.arr([m.SLP]),
+                                                               self.arr([0]))).tolist(), [False])
+        moves = self.mv('dreameater', 'gigadrain', 'gigadrain', 'dreameater', 'dreameater', 'gigadrain',
+                        'dreameater', 'gigadrain')
+        hp = self.arr([100, 100, 100, 100, 190, 30, 100, 200])
+        max_hp = self.arr([200] * 8)
+        drain = self.arr([40] * 8)
+        drained = self.bools([True, True, True, True, True, True, False, True])
+        ooze = self.bools([True, True, False, False, True, True, True, True])
+        new_hp, reversed_ = self.gm.drain_hp(self.t, moves, hp, max_hp, drain, drained=drained,
+                                             target_liquid_ooze=ooze)
+        # lane 0 Dream Eater vs Ooze heals 100 -> 140; lane 1 Giga Drain vs Ooze 100 -> 60; lane 2 Giga Drain no Ooze
+        # 100 -> 140; lane 3 Dream Eater no Ooze 100 -> 140; lane 4 Dream Eater vs Ooze capped 190 -> 200; lane 5
+        # Giga Drain vs Ooze floored 30 -> 0; lane 6 no drain (e.g. immune) unchanged; lane 7 Giga Drain vs Ooze at
+        # full HP 200 -> 160.
+        self.assertEqual(np.asarray(new_hp).tolist(), [140, 60, 140, 140, 200, 0, 100, 160])
+        self.assertEqual(np.asarray(reversed_).tolist(), [False, True, False, False, False, True, False, True])
+        self.assertEqual(np.asarray(new_hp).dtype, np.int32)
+        got = self.gm.ooze_reverses(self.t, self.mv('dreameater', 'gigadrain'), self.bools([True, True]),
+                                    self.bools([True, True]))
+        self.assertEqual(np.asarray(got).tolist(), [False, True])
 
     # Smelling Salts data/moves.ts:17022-17025; Revenge data/moves.ts:15063-15069.
     def test_power_doubles_on_the_gate(self):

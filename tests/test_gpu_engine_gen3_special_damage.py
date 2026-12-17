@@ -333,18 +333,25 @@ class BehaviourTests(unittest.TestCase):
 
     def test_crash_gate(self):
         j = self.j
-        cases = [  # (move, reached, landed, fighting_immune) -> crash
-            ((self.HJK, True, False, False), True),    # miss or Protect
-            ((self.JK, True, False, False), True),
-            ((self.HJK, True, True, False), False),    # landed (a Substitute hit included)
-            ((self.HJK, True, False, True), False),    # Ghost target: runImmunity('Fighting') fails, no crash
-            ((self.HJK, False, False, False), False),  # never reached tryMoveHit (BeforeMove, no target)
-            ((self.CROSSCHOP, True, False, False), False),
+        cases = [  # (move, reached, landed, Ghost type immunity, Foresight) -> crash
+            ((self.HJK, True, False, False, False), True),    # miss or Protect
+            ((self.JK, True, False, False, False), True),
+            ((self.HJK, True, True, False, False), False),    # landed (a Substitute hit included)
+            ((self.HJK, True, False, True, False), False),    # Ghost target: runImmunity('Fighting') fails, no crash
+            ((self.HJK, True, False, True, True), True),      # Ghost under Foresight: immunity negated, crash
+            ((self.JK, True, False, True, True), True),
+            ((self.HJK, True, False, False, False), True),    # blocked by Wonder Guard only (onTryHit): crash
+            ((self.HJK, False, False, False, False), False),  # never reached tryMoveHit (BeforeMove, no target)
+            ((self.CROSSCHOP, True, False, False, False), False),
         ]
         a = list(zip(*[c[0] for c in cases]))
+        # NegateImmunity (sim/pokemon.ts:2272-2275) with Foresight's onNegateImmunity (data/moves.ts:6117-6119).
+        resolved = self.s.resolved_fighting_immunity(j.array(a[3]), j.array(a[4]))
+        self.assertEqual(np.asarray(resolved).tolist(), [False, False, False, True, False, False, False, False, False])
         got = np.asarray(self.s.crash_applies(self.t, j.array(a[0]), reached_try_move_hit=j.array(a[1]),
-                                              landed=j.array(a[2]), fighting_immune=j.array(a[3]))).tolist()
+                                              landed=j.array(a[2]), resolved_fighting_immune=resolved)).tolist()
         self.assertEqual(got, [c[1] for c in cases])
+        self.assertEqual(got, [True, True, False, False, True, True, True, False, False])
 
     def test_crash_damage_is_half_capped_by_target_half_max_hp(self):
         j = self.j
@@ -353,11 +360,40 @@ class BehaviourTests(unittest.TestCase):
         # floor(d/2) clamped to [1, floor(target.maxhp/2)]; Shedinja's max HP 1 gives a 0 cap.
         self.assertEqual(self.ints(self.s.crash_damage(full, target_max)), [50, 50, 1, 1, 150, 200, 0])
 
-    def test_apply_crash(self):
+    def test_crash_event_returns_the_amount_and_mask(self):
+        """battle.damage on the user (sim/battle.ts:2139-2171): skipped at 0 HP, no effect for 0; the Damage event
+        (Focus Band, data/items.ts:2271-2276) is the caller's, so crash_event subtracts nothing."""
         j = self.j
-        got = self.s.apply_crash(j.array([120, 30, 0, 120, 120]), j.array([50, 50, 50, 0, 50]),
-                                 applies=j.array([True, True, True, True, False]))
-        self.assertEqual(self.ints(got), [70, 0, 0, 120, 120])
+        user_hp = j.array([120, 30, 0, 120, 120, 50, 51])
+        ev = self.s.crash_event(user_hp, j.array([50, 50, 50, 0, 50, 50, 50]),
+                                applies=j.array([True, True, True, True, False, True, True]))
+        self.assertEqual(set(ev._fields), {'amount', 'applies', 'lethal'})          # no HP output
+        self.assertEqual(self.ints(ev.amount), [50, 50, 0, 0, 0, 50, 50])
+        self.assertEqual(np.asarray(ev.applies).tolist(), [True, True, False, False, False, True, True])
+        # lethal: amount >= user HP (Focus Band's `damage >= target.hp`, data/items.ts:2273).
+        self.assertEqual(np.asarray(ev.lethal).tolist(), [False, True, False, False, False, True, False])
+        self.assertEqual(self.ints(user_hp), [120, 30, 0, 120, 120, 50, 51])
+        # The no-item convenience (not for the full engine): pokemon.damage floored at 0.
+        self.assertEqual(self.ints(self.s.apply_crash_no_item(user_hp, ev)), [70, 0, 0, 120, 120, 0, 1])
+
+    def test_focus_band_eligible_crash_returns_amount_without_subtracting(self):
+        """A missed High Jump Kick into a Ghost under Foresight: it crashes (immunity negated). getDamage 400 against
+        a target with max HP 301 gives clampIntRange(200, 1, 150) = 150 (data/mods/gen3/moves.ts:364), lethal to a
+        100 HP user, so Focus Band's Damage handler is eligible; the module returns 150 and leaves HP to the caller."""
+        j = self.j
+        resolved = self.s.resolved_fighting_immunity(j.array([True]), j.array([True]))
+        crash = self.s.crash_applies(self.t, j.array([self.HJK]), reached_try_move_hit=j.array([True]),
+                                     landed=j.array([False]), resolved_fighting_immune=resolved)
+        self.assertEqual(np.asarray(crash).tolist(), [True])
+        amount = self.s.crash_damage(j.array([400]), j.array([301]))
+        self.assertEqual(self.ints(amount), [150])
+        ev = self.s.crash_event(j.array([100]), amount, applies=crash)
+        self.assertEqual((self.ints(ev.amount), np.asarray(ev.applies).tolist(), np.asarray(ev.lethal).tolist()),
+                         ([150], [True], [True]))
+        # What the caller's gate does when Focus Band activates: return target.hp - 1 (data/items.ts:2275) = 99,
+        # leaving the user at 1 HP (the caller's work, not this module's); without the band the user faints (the
+        # no-item convenience gives 0).
+        self.assertEqual(self.ints(self.s.apply_crash_no_item(j.array([100]), ev)), [0])
 
     # ---------------------------------------------------------- power resolution and jit
 
@@ -381,10 +417,10 @@ class BehaviourTests(unittest.TestCase):
         def run(moves, mult, turns, weight, full, target_max, user_hp, flags):
             fc = s.fury_cutter_use(t, moves, mult, turns, damage_calculated=flags, on_hit=flags)
             crash = s.crash_applies(t, moves, reached_try_move_hit=j.ones_like(flags), landed=flags,
-                                    fighting_immune=j.zeros_like(flags))
+                                    resolved_fighting_immune=j.zeros_like(flags))
+            ev = s.crash_event(user_hp, s.crash_damage(full, target_max), applies=crash)
             return (s.resolve_power(t, moves, j.zeros_like(mult), target_weight=weight, fury_cutter_multiplier=mult),
-                    fc.multiplier, fc.turns, crash,
-                    s.apply_crash(user_hp, s.crash_damage(full, target_max), applies=crash))
+                    fc.multiplier, fc.turns, crash, s.apply_crash_no_item(user_hp, ev), ev.amount, ev.lethal)
 
         eager = run(moves, mult, turns, weight, full, target_max, user_hp, flags)
         compiled = self.jax.jit(run)(moves, mult, turns, weight, full, target_max, user_hp, flags)
@@ -392,6 +428,8 @@ class BehaviourTests(unittest.TestCase):
             self.assertTrue(bool(j.array_equal(a, b)))
         self.assertEqual(self.ints(eager[0]), [120, 20, 0, 0])
         self.assertEqual(self.ints(eager[4]), [60, 60, 15, 15])
+        self.assertEqual(self.ints(eager[5]), [0, 0, 45, 45])                  # floor(90 / 2) = 45 <= 200 // 2
+        self.assertEqual(np.asarray(eager[6]).tolist(), [False, False, False, False])
 
     def test_works_on_batched_party_shapes(self):
         """The wire batch may call these on [B,2,6] leaves (e.g. the faint clear and the residual)."""

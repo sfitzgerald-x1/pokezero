@@ -11,6 +11,25 @@ State (per g07 1.2; the wire batch appends the leaves, this module never reads B
   batch must add one (this disagrees with g01 section 2, which says Beat Up needs no leaf).
 Callers pass every per-mon value explicitly.
 
+Wiring contract (reviewer-ruled, before W17):
+- Party order source: the order passed to beat_up_hitters must come from ONE authoritative source: either a registered
+  `party_order` leaf, or the single installed-switch permutation the engine already keeps
+  (gpu_engine/engine_request_order.py:147-156, `request_to_physical`). It cannot be recovered from HP and status
+  alone (sim/battle-actions.ts:145-153 swaps positions at every installation). The initial lead order and every
+  installation (voluntary switch, faint replacement, phazing, Baton Pass) must be verified against it.
+- Beat Up goes through M01's multi-hit PER-HIT path, one hit at a time, with Substitute, Endure, Focus Band, King's
+  Rock, the per-hit Update and last-hit (Counter / Revenge) bookkeeping applied per hit
+  (data/mods/gen3/scripts.ts:431-492). beat_up_apply_unsubstituted is a reference loop for a target with no
+  Substitute and no held-item/Endure intervention; it is NOT the general resolver. No eligible ally (count 0) means
+  no damage and no crit or damage draw.
+- Fury Cutter under a Substitute: damage is calculated (the basePowerCallback runs, `damage_calculated` True) but the
+  hit's target is nulled (sim/battle-actions.ts:1122-1126), so onHit does not run (:1255, :1337-1339; `on_hit`
+  False). A hit that KOs the Pokemon still reaches onHit (the target is not null, only at 0 HP): `on_hit` True.
+- Crash (High Jump Kick / Jump Kick): crash_event RETURNS the amount and the lanes where battle.damage is called on
+  the user; the caller routes that through the user's Damage event (the item survival gate: Focus Band) and only
+  then subtracts HP. crash_applies takes the RESOLVED Fighting-immunity mask (Foresight honoured; Wonder Guard is not
+  that immunity).
+
 Species data: Low Kick needs the target's weighthg and Beat Up needs Gen 3 base Atk and base Def. The pool header
 carries none of them (gpu_engine/generate_teams.cjs:62-82). from_metadata therefore takes an explicit mapping
 species id -> (weighthg, base atk, base def) in the simulator's Gen 3 view and refuses (raises) if any vocabulary
@@ -55,6 +74,14 @@ Simulator (Pokemon Showdown at the pinned commit; Gen 3 view):
   tryMoveHit (no target or a fainted target, :256-266; a failed TryMove, :212-215; any BeforeMove failure). The crash
   is battle.damage on the user with the move as effect (sim/battle.ts:2229-2238, spreadDamage :2147-2171) and is
   capped at the user's HP by pokemon.damage (sim/pokemon.ts:1618-1628). Note the cap is half the TARGET's max HP.
+  spreadDamage runs the user's Damage event first (sim/battle.ts:2155), and the crash's effect is a Move, so Focus
+  Band (data/items.ts:2271-2276: 1-in-10 draw, damage >= hp, effectType 'Move') can leave the crashing user at 1 HP.
+  The module therefore never subtracts crash HP for the full engine (crash_event); apply_crash_no_item is only for a
+  user whose item has no Damage handler.
+  target.runImmunity('Fighting') runs the NegateImmunity event (sim/pokemon.ts:2272-2275): a Ghost target under
+  Foresight (data/moves.ts:6117-6119) is NOT immune, so a missed kick into it crashes. Wonder Guard is an onTryHit
+  failure (data/mods/gen4/abilities.ts:586-599), not part of runImmunity, so a kick blocked only by Wonder Guard
+  (for example a Foresight'd Shedinja) does crash.
 """
 from typing import Mapping, NamedTuple
 
@@ -163,6 +190,10 @@ def fury_cutter_use(table, move, multiplier, turns, *, damage_calculated, on_hit
     a restart doubles the multiplier while it is < 16 and resets the duration to 2 (data/mods/gen4/moves.ts:545-550);
     on an absent volatile it would start it instead. A miss runs neither, so the volatile simply ages out
     (fury_cutter_residual).
+
+    Contract: a hit on a Substitute is damage_calculated=True, on_hit=False (the target is nulled before onHit,
+    sim/battle-actions.ts:1122-1126, :1255, :1337-1339). A hit that KOs the target is damage_calculated=True,
+    on_hit=True (a fainted target is still a target there).
     """
     mult, left = jnp.asarray(multiplier), jnp.asarray(turns)
     is_fc = table.fury_cutter[move]
@@ -214,6 +245,9 @@ def beat_up_hitters(party_order, hp, status):
     as the team order and changes at every switch-in, where the incoming and the outgoing active swap positions
     (sim/battle-actions.ts:145, :151-153); BattleState does not hold it (wire batch). `hp`, `status` [...,6] are by
     physical index (status 0 = none, gpu_engine/mechanics.py:16).
+
+    Contract: `party_order` comes from ONE authoritative source, a registered `party_order` leaf or the engine's
+    installed-switch permutation (gpu_engine/engine_request_order.py:147-156); never reconstructed from HP/status.
     """
     order = jnp.asarray(party_order)
     safe = jnp.clip(order, 0, 5)
@@ -267,6 +301,10 @@ def beat_up_apply_unsubstituted(target_hp, hit_damage, count):
     i < count and the target has HP; each hit removes min(damage, hp) (sim/pokemon.ts:1618-1628). Endure, Focus Band
     and a Substitute are the caller's (the existing per-hit capacity rule, transition.py Bonemerang block).
     `hit_damage` [...,6] in hit order.
+
+    NOT the general resolver: the wire batch resolves Beat Up through M01's per-hit multi-hit path (Substitute,
+    Endure, Focus Band, King's Rock, per-hit Update and last-hit bookkeeping per hit, data/mods/gen3/scripts.ts:
+    431-492). This is the reference form for the no-Substitute, no-intervention case only.
     """
     hp = jnp.asarray(target_hp)
     dmg = jnp.asarray(hit_damage)
@@ -286,17 +324,28 @@ def beat_up_apply_unsubstituted(target_hp, hit_damage, count):
 
 # ---------------------------------------------------------------- High Jump Kick / Jump Kick
 
-def crash_applies(table, move, *, reached_try_move_hit, landed, fighting_immune):
+def resolved_fighting_immunity(type_immune, foresight):
+    """[B] bool: target.runImmunity('Fighting') is false (sim/pokemon.ts:2259-2276). `type_immune`: the target's
+    current types give Fighting a 0 multiplier (Ghost). `foresight`: the target has the Foresight volatile, whose
+    onNegateImmunity (data/moves.ts:6117-6119) negates Ghost's Fighting immunity, so the result is False. Wonder Guard
+    is NOT this immunity and must not be passed in `type_immune`. The wire batch may instead pass M09a's own resolved
+    mask straight to crash_applies."""
+    return jnp.asarray(type_immune, bool) & ~jnp.asarray(foresight, bool)
+
+
+def crash_applies(table, move, *, reached_try_move_hit, landed, resolved_fighting_immune):
     """Gen 3 onMoveFail runs and damages the user (data/mods/gen3/moves.ts:360-366, :375-381).
 
     `reached_try_move_hit`: useMoveInner called tryMoveHit (the move executed with a living target; not stopped by
     BeforeMove, TryMove or a missing target, data/mods/gen3/scripts.ts:212-215, :256-267). `landed`: tryMoveHit
     returned a truthy result (accuracy passed, no Protect, no immunity, TryHit passed; a Substitute hit counts as
-    landed). `fighting_immune`: the target's current types are immune to Fighting (target.runImmunity('Fighting'),
-    sim/pokemon.ts:2259-2276) -- type immunity only, not Wonder Guard.
+    landed). `resolved_fighting_immune`: target.runImmunity('Fighting') is false AFTER the NegateImmunity event
+    (sim/pokemon.ts:2272-2275), i.e. the Foresight-resolved immunity (resolved_fighting_immunity), never the raw
+    type-chart product. Wonder Guard is not this immunity (it is an onTryHit failure, so it only makes `landed`
+    False and the kick crashes).
     """
     return (table.crash[move] & jnp.asarray(reached_try_move_hit) & ~jnp.asarray(landed)
-        & ~jnp.asarray(fighting_immune))
+        & ~jnp.asarray(resolved_fighting_immune, bool))
 
 
 def crash_damage(full_damage, target_max_hp):
@@ -310,12 +359,32 @@ def crash_damage(full_damage, target_max_hp):
     return jnp.minimum(jnp.maximum(half, 1), jnp.asarray(target_max_hp) // 2)
 
 
-def apply_crash(user_hp, amount, *, applies):
-    """battle.damage on the user (sim/battle.ts:2147-2171, sim/pokemon.ts:1618-1628): no effect at 0 HP or for a
-    0 amount; otherwise HP falls by the amount, floored at 0 (a 0 result is a faint the caller resolves)."""
-    hp, amount = jnp.asarray(user_hp), jnp.asarray(amount)
-    hurt = jnp.asarray(applies) & (hp > 0) & (amount > 0)
-    return jnp.where(hurt, jnp.maximum(0, hp - amount), hp)
+class CrashEvent(NamedTuple):
+    amount: jax.Array   # [B] int32, the crash damage battle.damage passes to the user's Damage event (0 off `applies`)
+    applies: jax.Array  # [B] bool, battle.damage on the user runs with a nonzero amount (user alive, amount > 0)
+    lethal: jax.Array   # [B] bool, applies and amount >= user HP: the Damage-event survival gate (Focus Band's
+                        #   `damage >= target.hp`, data/items.ts:2273) is eligible here; the caller draws and decides
+
+
+def crash_event(user_hp, amount, *, applies):
+    """The crash's battle.damage call on the user, RETURNED for the caller (no HP is subtracted here).
+
+    spreadDamage (sim/battle.ts:2139-2171) skips a user at 0 HP, runs the user's Damage event with the move as effect
+    (:2155; the kicks pass `move`, data/mods/gen3/moves.ts:364, :379), and only then calls pokemon.damage. The caller
+    must route `amount` on `applies` lanes through the item survival gate (Focus Band, data/items.ts:2271-2276, with
+    its own eligible draw) and subtract the gated amount itself. `applies` is crash_applies' mask."""
+    hp, amount = jnp.asarray(user_hp, jnp.int32), jnp.asarray(amount, jnp.int32)
+    hurt = jnp.asarray(applies, bool) & (hp > 0) & (amount > 0)
+    return CrashEvent(jnp.where(hurt, amount, 0), hurt, hurt & (amount >= hp))
+
+
+def apply_crash_no_item(user_hp, event):
+    """NOT FOR THE FULL ENGINE. Subtracts a crash_event's amount directly (pokemon.damage, sim/pokemon.ts:1618-1628:
+    floored at 0; a 0 result is a faint the caller resolves). Valid only when the crashing user holds no item with a
+    Damage handler (no Focus Band), i.e. when the Damage event cannot change the amount; the full item engine must
+    route crash_event through its survival gate instead."""
+    hp = jnp.asarray(user_hp, jnp.int32)
+    return jnp.where(event.applies, jnp.maximum(0, hp - event.amount), hp)
 
 
 # ---------------------------------------------------------------- base power resolution

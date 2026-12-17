@@ -39,7 +39,10 @@ replaces the parent's whole condition):
   sim/battle.ts:2063). The boost is capped at +6 (getCappedBoost, sim/battle.ts:2067).
 - BeforeMove / AfterMove: runMove runs BeforeMove; if it fails, MoveAborted (sim/battle-actions.ts:312-321). A move
   that passes BeforeMove and PP runs useMove, then AfterMove with the then-active move (:365-369). The no-PP return
-  (:339-344) and a beforeMoveCallback stop (Focus Punch's lost focus, :328-334) run neither.
+  (:339-344) and a beforeMoveCallback stop (:328-334) run neither. Focus Punch is NOT such a stop in Gen 3: the gen4
+  mod (inherited by Gen 3) sets `beforeMoveCallback: undefined` and moves lost focus to `onTry` returning null
+  (data/mods/gen4/moves.ts:521-534), which fails inside useMove (the Try event, data/mods/gen3/scripts.ts:302); runMove
+  then reaches AfterMove (sim/battle-actions.ts:365-369), so a Focus Punch that lost its focus DOES clear Charge.
 - Baton Pass: copyVolatileFrom copies every volatile without noCopy (sim/pokemon.ts:1270-1272). None of the four sets
   noCopy in Gen 3 (Mud/Water Sport: gen4 `noCopy: false`), so all four are copyable.
 - BasePower: the event's handlers chain in Q12, ((prev*next + 2048) >> 12) (sim/battle.ts:2354-2363), and runEvent
@@ -182,7 +185,13 @@ def clear_after_move(table, volatile, move, *, after_move, aborted):
     full paralysis, sleep, freeze, flinch, a confusion self-hit, Truant, a recharge turn). `move` [B]: the move the
     event names: the active move at AfterMove (for a called move, INFERRED the called move: runMove reads
     battle.activeMove, sim/battle-actions.ts:367), the chosen move at MoveAborted. Neither flag is set for the no-PP
-    return or Focus Punch's lost-focus stop, which run neither event, so Charge survives them.
+    return, which runs neither event, so Charge survives it. A Focus Punch that lost its focus fails at onTry inside
+    useMove (data/mods/gen4/moves.ts:527-533), so `after_move` IS set for it and Charge is cleared.
+
+    Contract (W14): `move` is the move ACTUALLY executed (reaching useMove / AfterMove), never the engine's selected
+    candidate of a Sleep Talk that failed to call anything (transition.py assigns the selected move even when it cannot
+    execute): a failed Sleep Talk names Sleep Talk itself. The switch-time Pursuit run is a runMove with its own
+    AfterMove and must be passed here too.
     """
     on = ((jnp.asarray(after_move, bool) | jnp.asarray(aborted, bool)) & ~table.is_charge[move]
           & _has(volatile, CHARGE))
@@ -220,6 +229,11 @@ def apply_base_power(power, q):
 
     The step must instead fold `q` into the existing BasePower chain (combat.base_power) so the event is applied once;
     this helper is the stand-alone form (and the value when no other handler applies).
+
+    Contract (W14): where the engine's BasePower chain exists (pinch abilities, Thick Fat: gpu_engine/combat.py), pass
+    that chain's factor as `previous_q` to base_power_q (or chain these factors into it) and apply ONE combined
+    rounding there. Never call apply_base_power in addition to that chain: two roundings can differ on odd base
+    powers.
     """
     return m.modify(power, q, 4096)
 
