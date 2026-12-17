@@ -34,11 +34,11 @@ from . import engine_request_source as source, v4_encoder, mechanics
 from .state import BattleState
 
 SCHEMA = 'pokezero.engine_weather_birth_speed_profile.v1'
-# Complete positive item union of pinned original gen3 randbat getItem, not
-# the much larger metadata vocabulary. None is a separate explicit math scope.
-SOURCE_ITEMS = ('choiceband', 'leftovers', 'liechiberry', 'lightball', 'lumberry',
-    'petayaberry', 'salacberry', 'silkscarf', 'souldew', 'stick', 'thickclub',
-    'twistedspoon', 'whiteherb')
+# Historical complete positive item union of pinned original gen3 randbat getItem (generator scope).
+SOURCE_ITEMS = ('choiceband', 'leftovers', 'liechiberry', 'lightball', 'lumberry', 'petayaberry', 'salacberry',
+    'silkscarf', 'souldew', 'stick', 'thickclub', 'twistedspoon', 'whiteherb')
+# Speed-math allowlist, NOT generator membership: + R4 Apicot/Ganlon (Def/SpD onEat only). None is separate.
+SPEED_MATH_ITEMS = SOURCE_ITEMS + ('apicotberry', 'ganlonberry')
 # The71 ability IDs in all1682 original source variants. The only immediate
 # ModifySpe hooks are Swift Swim/Chlorophyll (installed engine components).
 SOURCE_ABILITIES = tuple('airlock arenatrap battlearmor blaze chlorophyll clearbody cloudnine colorchange '
@@ -117,7 +117,7 @@ def compile_profile(metadata, *, catalog, engine_catalog, rules, allow_none_at_b
         raise ValueError('nonempty bound source variant inventory required')
     items = {normalize_id(v.item) for v in variants}
     abilities = {normalize_id(v.ability) for v in variants}
-    if (not items <= set(SOURCE_ITEMS) | ({''} if allow_none_at_birth else set())
+    if (not items <= set(SPEED_MATH_ITEMS) | ({''} if allow_none_at_birth else set())
             or not abilities <= set(SOURCE_ABILITIES) or '' in abilities
             or not items - {''} <= set(vocab['items'][1:])
             or not abilities <= set(vocab['abilities'][1:])):
