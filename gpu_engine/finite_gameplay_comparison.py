@@ -44,13 +44,19 @@ PRE_CURE_FIELDS = PRE_TRANSFORM_FIELDS | frozenset((
 # + the saved Shed Skin cure bank: the complete layout before PR 2's Gen 3 Spikes-KO switch-queue suspension leaves
 PRE_SUSPENSION_FIELDS = PRE_CURE_FIELDS | frozenset(('shed_skin_draws',))
 PRE_SWITCH_QUEUE_FIELDS = PRE_SUSPENSION_FIELDS   # backward-compatible alias
-# + Gen 3 Spikes-KO switch-queue suspension leaves (PR 2) and infatuation's recorded source (PR 3): the current layout.
-# PR 2's layout without the source was never released or retained, so it is not an accepted schema: current storage
-# always carries attract_source, and only the stamped historical layouts below decode with it neutral (-1).
+# + Gen 3 Spikes-KO switch-queue suspension leaves (PR 2) and infatuation's recorded source (PR 3): the complete layout
+# before Gen 3 batch W04's side-condition counters. PR 2's layout without the source was never released or retained, so
+# it is not an accepted schema: storage from PR 3 on always carries attract_source, and only the stamped layouts before
+# it decode with it neutral (-1).
 SUSPENSION_QUEUE_FIELDS = ('queued_switch_target', 'queued_run_switch')
 ATTRACT_SOURCE_FIELDS = ('attract_source',)
-STATE_FIELDS = PRE_SUSPENSION_FIELDS | frozenset(SUSPENSION_QUEUE_FIELDS) | frozenset(ATTRACT_SOURCE_FIELDS)
-STATE_SCHEMAS = (STATE_FIELDS, PRE_SUSPENSION_FIELDS, PRE_CURE_FIELDS, PRE_TRANSFORM_FIELDS)
+PRE_SIDE_CONDITION_FIELDS = PRE_SUSPENSION_FIELDS | frozenset(SUSPENSION_QUEUE_FIELDS) | frozenset(ATTRACT_SOURCE_FIELDS)
+# + Gen 3 batch W04's four [B,2] int32 side-condition counters (M05.R5), all four or none: the current layout. Every
+# layout above predates them, so each decodes with all four zero (no condition up); a layout carrying only some of them,
+# or the current layout with one missing, is not an accepted schema and refuses.
+SIDE_CONDITION_FIELDS = ('reflect_counter', 'light_screen_counter', 'safeguard_counter', 'mist_counter')
+STATE_FIELDS = PRE_SIDE_CONDITION_FIELDS | frozenset(SIDE_CONDITION_FIELDS)
+STATE_SCHEMAS = (STATE_FIELDS, PRE_SIDE_CONDITION_FIELDS, PRE_SUSPENSION_FIELDS, PRE_CURE_FIELDS, PRE_TRANSFORM_FIELDS)
 assert set(TRANSFORM_FIELDS) == PRE_CURE_FIELDS - PRE_TRANSFORM_FIELDS
 
 
@@ -134,7 +140,8 @@ def _state_values(packet, layout):
     if fields not in STATE_SCHEMAS or layout_fields not in (fields, STATE_FIELDS):
         raise ValueError('literal complete actual state packet required')
     for extra, kind, extra_shape in (('shed_skin_draws', 'int32', (2,)), ('queued_switch_target', 'int32', (2,)),
-                                     ('queued_run_switch', 'bool', (2,)), ('attract_source', 'int32', (2, 6))):
+                                     ('queued_run_switch', 'bool', (2,)), ('attract_source', 'int32', (2, 6)),
+                                     *((name, 'int32', (2,)) for name in SIDE_CONDITION_FIELDS)):
         if extra not in fields and extra in layout:
             spec = layout[extra]
             if tuple(spec['shape']) != extra_shape or np.dtype(spec['dtype']) != np.dtype(kind):
@@ -217,19 +224,29 @@ def historical_truant_volatile(values, *, rules=None):
     return out
 
 
+def no_side_conditions():
+    """The four Gen 3 side-condition counters of a recognised layout from before W04 (STATE_SCHEMAS[1:]): none was up,
+    because no engine before W04 could set one, so each is zero ([1,2] int32). Used only on restore_state's path."""
+    return {name: np.zeros((1, 2), np.int32) for name in SIDE_CONDITION_FIELDS}
+
+
 def _no_suspension_queue(values):
     """A layout from before PR 2's switch-queue suspension leaves: neutral defaults (-1, False), not a missing
     chance operand, so closed and suspended turns both decode. It also predates the infatuation source, bound once
-    (or refused) by historical_attract_source, and the TRUANT volatile bit, bound once (or refused) by
-    historical_truant_volatile."""
+    (or refused) by historical_attract_source, the TRUANT volatile bit, bound once (or refused) by
+    historical_truant_volatile, and W04's side-condition counters (zero)."""
     return {**values, 'volatile': historical_truant_volatile(values),
             'queued_switch_target': np.full((1, 2), -1, np.int32),
-            'queued_run_switch': np.zeros((1, 2), np.bool_), 'attract_source': historical_attract_source(values)}
+            'queued_run_switch': np.zeros((1, 2), np.bool_), 'attract_source': historical_attract_source(values),
+            **no_side_conditions()}
 
 
 def restore_state(values):
-    """Decode a validated older layout. Missing switch-queue suspension leaves are filled as inactive (-1, False);
-    missing saved chance operands (layouts before the Shed Skin bank) decode only on a closed turn."""
+    """Decode a validated older layout. The complete layout before W04 gains its four side-condition counters as zero;
+    missing switch-queue suspension leaves are filled as inactive (-1, False); missing saved chance operands (layouts
+    before the Shed Skin bank) decode only on a closed turn. Any other field set refuses."""
+    if values.keys() == PRE_SIDE_CONDITION_FIELDS:
+        return BattleState(**values, **no_side_conditions())
     if missing_saved_cure(values.keys()):
         return _restore_closed_state(values)
     if values.keys() != PRE_SUSPENSION_FIELDS:
@@ -240,7 +257,9 @@ def restore_state(values):
 def _restore_closed_state(values):
     # Both layouts before the saved cure bank lack it. A closed turn has no saved
     # residual operands. The pre-Transform kernel also has no Transform state.
-    # None of them has PR 2's switch-queue suspension leaves (inactive: -1, False).
+    # None of them has PR 2's switch-queue suspension leaves (inactive: -1, False) or W04's side-condition counters.
+    if set(values) not in (PRE_CURE_FIELDS, PRE_TRANSFORM_FIELDS):
+        raise ValueError('literal complete actual state packet required')
     if values['pending_residual'].any():
         raise ValueError('legacy suspended state lacks saved Shed Skin draws')
     values = dict(values)

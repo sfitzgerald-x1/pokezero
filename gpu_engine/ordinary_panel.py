@@ -182,6 +182,30 @@ def _batched(raw):
     # is bound once to the then-opposing living active (finite_gameplay_comparison.historical_attract_source), and any
     # living active native Truant holder's TRUANT volatile bit is bound from its old truant_loaf clock
     # (finite_gameplay_comparison.historical_truant_volatile), or the root is refused; the step never rebinds either.
+    # Gen 3 W04's four side-condition counters come all together or not at all. A root carrying only some of them (a
+    # partial layout, or the current layout with one missing) refuses. A root carrying none must be exactly one of the
+    # recognised historical layouts this loader has decoded: finite_gameplay_comparison.PRE_SIDE_CONDITION_FIELDS (the
+    # complete layout before W04), PRE_SUSPENSION_FIELDS, or PRE_SUSPENSION_FIELDS with the two queue leaves (the
+    # defaults above and the historical source binding below fill the rest). Only those gain the four counters as zero
+    # (no condition could be up before W04).
+    from .finite_gameplay_comparison import (PRE_SIDE_CONDITION_FIELDS, PRE_SUSPENSION_FIELDS, SIDE_CONDITION_FIELDS,
+                                             SUSPENSION_QUEUE_FIELDS)
+    present = [name for name in SIDE_CONDITION_FIELDS if name in raw]
+    if present and len(present) != len(SIDE_CONDITION_FIELDS):
+        raise ValueError('partial side-condition layout: refused')
+    if present:
+        # The current layout: every other leaf is required too (no queue default or historical source binding).
+        missing = sorted(PRE_SIDE_CONDITION_FIELDS - set(raw))
+        if missing:
+            raise KeyError(missing[0])
+    else:
+        missing = sorted(PRE_SUSPENSION_FIELDS - set(raw))
+        if missing:
+            raise KeyError(missing[0])   # a required leaf, as indexing it below always raised
+        if set(raw) not in (PRE_SIDE_CONDITION_FIELDS, PRE_SUSPENSION_FIELDS,
+                            PRE_SUSPENSION_FIELDS | frozenset(SUSPENSION_QUEUE_FIELDS)):
+            raise ValueError('saved root is not a recognised historical layout: refused')
+        raw = {**raw, **{name: [0, 0] for name in SIDE_CONDITION_FIELDS}}
     if 'attract_source' not in raw:
         from .finite_gameplay_comparison import historical_attract_source, historical_truant_volatile
         historical = {name: np.asarray([raw[name]]) for name in
@@ -192,7 +216,8 @@ def _batched(raw):
         raw = {**raw, 'attract_source': source[0].tolist(), 'volatile': volatile[0].tolist()}
     raw = {**{'queued_switch_target': [-1, -1], 'queued_run_switch': [False, False]}, **raw}
     return BattleState(**{name: np.asarray([raw[name]], dtype=np.uint32 if name in ('keys', 'volatile')
-        else np.int32 if name in ('queued_switch_target', 'attract_source') else np.bool_ if name == 'queued_run_switch'
+        else np.int32 if name in ('queued_switch_target', 'attract_source', *SIDE_CONDITION_FIELDS)
+        else np.bool_ if name == 'queued_run_switch'
         else None)
         for name in BattleState._fields})
 

@@ -166,9 +166,12 @@ class StepSourceTests(unittest.TestCase):
     def test_the_formula_table_is_appended_last_with_default_none(self):
         table = next(n for n in ast.walk(self.tree) if isinstance(n, ast.ClassDef) and n.name == 'MoveTable')
         fields = [s for s in table.body if isinstance(s, ast.AnnAssign)]
-        self.assertEqual(fields[-1].target.id, 'formula_moves')
+        # Gen 3 W04 appends side_conditions after formula_moves; both optional appended fields keep a None default.
+        self.assertEqual(fields[-1].target.id, 'side_conditions')
         self.assertIsInstance(fields[-1].value, ast.Constant);self.assertIsNone(fields[-1].value.value)
-        self.assertEqual(fields[-2].target.id, 'ohko')
+        self.assertEqual(fields[-2].target.id, 'formula_moves')
+        self.assertIsInstance(fields[-2].value, ast.Constant);self.assertIsNone(fields[-2].value.value)
+        self.assertEqual(fields[-3].target.id, 'ohko')
 
 
 TRANSITION_MOVES = ['_none', 'struggle', 'splash', 'tackle', 'eruption', 'waterspout', 'endeavor', 'superfang',
@@ -215,8 +218,9 @@ class TableRowTests(unittest.TestCase):
         cls.table = transition.tables_from_metadata(transition_metadata())
 
     def test_the_move_table_carries_the_formula_rows(self):
-        self.assertEqual(self.transition.MoveTable._fields[-1], 'formula_moves')
+        self.assertEqual(self.transition.MoveTable._fields[-2], 'formula_moves')
         self.assertIsNone(self.transition.MoveTable._field_defaults['formula_moves'])
+        self.assertIsNone(self.transition.MoveTable._field_defaults['side_conditions'])
         f = self.table.formula_moves
         want = {'hp_scaled': {'eruption', 'waterspout'}, 'endeavor': {'endeavor'}, 'half_hp': {'superfang'},
                 'false_swipe': {'falseswipe'},

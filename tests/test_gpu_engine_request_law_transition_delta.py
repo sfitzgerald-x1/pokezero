@@ -8,6 +8,7 @@ behaviour on a suspended boundary.
 """
 from __future__ import annotations
 
+import ast
 import hashlib
 from pathlib import Path
 import unittest
@@ -57,6 +58,43 @@ PART3_STATE_DELTA = (
      "        queued_switch_target=jnp.full((b,2),-1,jnp.int32),\n"
      "        queued_run_switch=jnp.zeros((b,2),jnp.bool_))\n"),
 )
+# (current text, previous text): Gen 3 batch W04's state.py edits (M05.R5: four [B,2] int32 side-condition counters
+# appended after attract_source, in the order reflect, light_screen, safeguard, mist, each zero in empty_state), undone
+# before PART3_STATE_DELTA. Each previous text is the corresponding current text of PART3_STATE_DELTA above.
+GEN3_W04_STATE_DELTA = (
+    ("    attract_source: jax.Array          # [B,2,6] int32, opposing party index 0..5 while ATTRACT is set; -1 otherwise\n"
+     "    # Gen 3 batch W04 (M05.R5; g04_side_conditions.md section 2): side conditions, each the sideConditions[id].duration on\n"
+     "    # side s (5 when set, -1 at its side residual, removed at 0). Kept across switch-out and faint; reset only by expiry\n"
+     "    # or, for the two screens, Brick Break. No chance stream. side_conditions.from_state/to_state map them by name.\n"
+     "    reflect_counter: jax.Array         # [B,2] int32, Reflect turns left (side residual order 1)\n"
+     "    light_screen_counter: jax.Array    # [B,2] int32, Light Screen turns left (side residual order 2)\n"
+     "    safeguard_counter: jax.Array       # [B,2] int32, Safeguard turns left (side residual order 4)\n"
+     "    mist_counter: jax.Array            # [B,2] int32, Mist turns left (side residual order 3)\n",
+     "    attract_source: jax.Array          # [B,2,6] int32, opposing party index 0..5 while ATTRACT is set; -1 otherwise\n"),
+    ("        attract_source=jnp.full((b,2,6),-1,jnp.int32),\n"
+     "        reflect_counter=side(),light_screen_counter=side(),safeguard_counter=side(),mist_counter=side())\n",
+     "        attract_source=jnp.full((b,2,6),-1,jnp.int32))\n"),
+)
+GEN3_W04_STATE_FIELDS = ('reflect_counter', 'light_screen_counter', 'safeguard_counter', 'mist_counter')
+# Plausible wrong W04 layouts (good text in the current state.py, bad replacement): field order, dtype, initial value.
+GEN3_W04_STATE_MUTANTS = {
+    'safeguard and mist swapped (field order)': (
+        "    safeguard_counter: jax.Array       # [B,2] int32, Safeguard turns left (side residual order 4)\n"
+        "    mist_counter: jax.Array            # [B,2] int32, Mist turns left (side residual order 3)\n",
+        "    mist_counter: jax.Array            # [B,2] int32, Mist turns left (side residual order 3)\n"
+        "    safeguard_counter: jax.Array       # [B,2] int32, Safeguard turns left (side residual order 4)\n"),
+    'reflect moved before attract_source (field order)': (
+        GEN3_W04_STATE_DELTA[0][0].split('    light_screen_counter')[0],
+        "    reflect_counter: jax.Array         # [B,2] int32, Reflect turns left (side residual order 1)\n"
+        + GEN3_W04_STATE_DELTA[0][0].split('    reflect_counter')[0]),
+    'light screen allocated bool (dtype)': (
+        "light_screen_counter=side(),", "light_screen_counter=jnp.zeros((b,2),jnp.bool_),"),
+    'mist allocated per mon (shape)': ("mist_counter=side())", "mist_counter=mon())"),
+    'reflect initialised to five (initial value)': (
+        "        reflect_counter=side(),", "        reflect_counter=jnp.full((b,2),5,jnp.int32),"),
+    'safeguard initialised to minus one (initial value)': (
+        "safeguard_counter=side(),", "safeguard_counter=jnp.full((b,2),-1,jnp.int32),"),
+}
 STATE_DELTA = (
     ("import jax\nimport jax.numpy as jnp\n\nfrom . import request_law\n", "import jax\nimport jax.numpy as jnp\n"),
     ('''    """[B,2] seats currently requested for a forced switch (gpu_engine.request_law: suspended seats excluded)."""
@@ -86,6 +124,19 @@ def undo(text, delta):
     return text
 
 
+def _w04_layout(text):
+    """(BattleState field names in order, empty_state's `side` allocator, the W04 leaves' empty_state initialisers)."""
+    tree = ast.parse(text)
+    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'BattleState')
+    fields = [s.target.id for s in cls.body if isinstance(s, ast.AnnAssign)]
+    function = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'empty_state')
+    side = next(s.value for s in function.body if isinstance(s, ast.Assign)
+                and any(isinstance(t, ast.Name) and t.id == 'side' for t in s.targets))
+    call = next(s.value for s in function.body if isinstance(s, ast.Return))
+    initial = {k.arg: ast.unparse(k.value) for k in call.keywords if k.arg in GEN3_W04_STATE_FIELDS}
+    return fields, ast.unparse(side), initial
+
+
 class DeclaredDeltaTests(unittest.TestCase):
     def test_transition_differs_from_its_previous_certification_only_by_the_declared_edits(self):
         # The later, separately declared Gen 3 W02 and W01, Part-3 and stored-speed deltas are undone first, latest first
@@ -95,9 +146,37 @@ class DeclaredDeltaTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(restored.encode()).hexdigest(), PREVIOUS_TRANSITION_SHA256)
 
     def test_state_differs_from_its_previous_pin_only_by_the_declared_edits(self):
+        # The later, separately declared Gen 3 W04 state edits are undone first, then Part 3, then the request law.
         current = (ROOT / 'gpu_engine/state.py').read_text()
-        restored = undo(undo(current, PART3_STATE_DELTA), STATE_DELTA)
+        restored = undo(undo(undo(current, GEN3_W04_STATE_DELTA), PART3_STATE_DELTA), STATE_DELTA)
         self.assertEqual(hashlib.sha256(restored.encode()).hexdigest(), PREVIOUS_STATE_SHA256)
+
+    def test_state_deltas_must_be_undone_latest_first(self):
+        # Part 3's empty_state pair names the attract_source line as the call's last keyword, which W04 changed, so
+        # undoing Part 3 before W04 cannot find it.
+        current = (ROOT / 'gpu_engine/state.py').read_text()
+        with self.assertRaises(AssertionError):
+            undo(current, PART3_STATE_DELTA)
+        # Undoing W04 twice also fails: its edits are present exactly once.
+        with self.assertRaises(AssertionError):
+            undo(undo(current, GEN3_W04_STATE_DELTA), GEN3_W04_STATE_DELTA)
+
+    def test_current_state_has_the_accepted_w04_layout(self):
+        fields, side, initial = _w04_layout((ROOT / 'gpu_engine/state.py').read_text())
+        self.assertEqual(fields[-5:], ['attract_source', *GEN3_W04_STATE_FIELDS])
+        self.assertEqual(side, 'lambda: jnp.zeros((b, 2), dtype=jnp.int32)')
+        self.assertEqual(initial, {name: 'side()' for name in GEN3_W04_STATE_FIELDS})
+
+    def test_w04_state_mutants_are_caught_by_the_declaration_and_the_layout(self):
+        current = (ROOT / 'gpu_engine/state.py').read_text()
+        accepted = _w04_layout(current)
+        for name, (good, bad) in GEN3_W04_STATE_MUTANTS.items():
+            with self.subTest(mutant=name):
+                self.assertEqual(current.count(good), 1)
+                changed = current.replace(good, bad)
+                with self.assertRaises(AssertionError):
+                    undo(undo(undo(changed, GEN3_W04_STATE_DELTA), PART3_STATE_DELTA), STATE_DELTA)
+                self.assertNotEqual(_w04_layout(changed), accepted)
 
     def test_mutants_of_the_declared_statements_are_caught_by_the_declaration(self):
         # The later, separately declared Gen 3 W02 and W01, Part-3 and stored-speed deltas are undone first, latest first
