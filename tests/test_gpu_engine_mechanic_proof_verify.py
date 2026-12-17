@@ -2075,6 +2075,34 @@ class FamilyTableTests(unittest.TestCase):
             with self.subTest(name), self.assertRaises(mpv.FamilyTableRefused):
                 mpv.parse_family_table(document)
 
+    def test_lettered_wire_batch_ids(self):
+        """A wire batch id is W + two digits with at most one lowercase letter suffix (W03b, W04b)."""
+        def with_batches(extra, wait=None):
+            def edit(d):
+                d['spec']['wire_batches'].update(extra)
+                if wait is not None:
+                    family_of(d, 'SG-reflect')['wire_batch'] = wait
+                    d['spec']['wire_batches'][wait] = d['spec']['wire_batches'].get(wait, f'{wait}-wire')
+            return changed(TABLE, edit)
+        for short in ('W03b', 'W04b'):
+            with self.subTest(short):
+                table = mpv.parse_family_table(with_batches({short: f'{short}-M02-wire'}, wait=short))
+                self.assertEqual(table.families['SG-reflect'].wire_batch, short)
+                self.assertIn(short, mpv.pending_wire_batches(table))
+        mpv.parse_family_table(with_batches({'W03b': 'W03b'}))     # the full name may be the id itself
+        refused = {'W3': 'W3-wire', 'W003': 'W003-wire', 'W03B': 'W03B-wire', 'W03bb': 'W03bb-wire',
+                   'W03-': 'W03--wire', 'w03b': 'w03b-wire'}
+        for short, full in refused.items():
+            with self.subTest(short), self.assertRaises(mpv.FamilyTableRefused):
+                mpv.parse_family_table(with_batches({short: full}))
+        # A full name must be the id or the id + '-': a two-digit id may not take a lettered sub-batch's name.
+        for short, full in (('W05', 'W05b-M01-wire'), ('W03b', 'W03bb-wire'), ('W03b', 'W03B-wire')):
+            with self.subTest(f'{short} -> {full}'), self.assertRaises(mpv.FamilyTableRefused):
+                mpv.parse_family_table(with_batches({short: full}))
+        # A WAIT family may not name a lettered id that spec.wire_batches does not list.
+        with self.assertRaises(mpv.FamilyTableRefused):
+            mpv.parse_family_table(changed(TABLE, lambda d: family_of(d, 'SG-reflect').update(wire_batch='W04b')))
+
     def test_expected_coverage(self):
         table = mpv.parse_family_table_bytes(table_bytes())
         d05 = mpv.expected_coverage(table, 'D05')
@@ -2158,10 +2186,22 @@ class RealFamilyRecordTests(_RealTree):
                     self.assertEqual(self.check(self.record(family)).family, family)
 
     def test_real_extension_cell(self):
+        # The verifier plans lanes for the full set only (representatives and UNRESOLVED members,
+        # mechanic_proof_verify.expected_coverage). Since the EQ merge D05 submission is REVIEWED_EQUIVALENCE, a cited
+        # member with no lane of its own, so the extension cell is taken on the representative doubleedge.
+        exp = mpv.expected_coverage(mpv.parse_family_table_bytes(self.raw), 'D05')
+        self.assertIn(('move', 'doubleedge'), exp.full_set)
+        self.assertNotIn(('move', 'submission'), exp.full_set)
         record = self.record('D05')
-        lane = lane_index(record, 'submission', 'X', 'second')
+        lane = lane_index(record, 'doubleedge', 'X', 'second')
         record['scenarios'][0]['lanes'][lane]['user_order'] = 'first'
-        self.assertNotProven(record, 'state', 'submission/X/second', 'THIN')
+        self.assertNotProven(record, 'state', 'doubleedge/X/second', 'THIN')
+
+    def test_real_cited_member_has_no_lane(self):
+        # Negative control for the fix above: a cited (non-full-set) member gets no planned lane.
+        record = self.record('D05')
+        with self.assertRaises(AssertionError):
+            lane_index(record, 'submission', 'X', 'second')
 
 
 class ImportRuleTests(unittest.TestCase):
@@ -2177,6 +2217,74 @@ class ImportRuleTests(unittest.TestCase):
                     self.assertEqual((node.level, node.module), (1, 'mechanics_pin'))
                 else:
                     self.assertIn(node.module.split('.')[0], allowed)
+
+
+class SimulatorCommitPinRefusalTests(unittest.TestCase):
+    """The family table's ``spec.simulator_commit`` must be a hex prefix of ENGINE_MECHANICS_REVISION. The branch now
+    raises FamilyTableRefused directly instead of calling ``_fail`` (ruling: a bare raise, so the replay structural
+    guard counts the revision branch as a refusal). The refusal itself is unchanged: same exception type, same
+    message ``_fail`` built, ``f'{where}: {message}'`` with where ``'family table.spec.simulator_commit'``."""
+
+    WHERE = 'family table.spec.simulator_commit'
+
+    def refusal(self, commit):
+        document = changed(TABLE, lambda d: d['spec'].update(simulator_commit=commit))
+        with self.assertRaises(mpv.FamilyTableRefused) as caught:
+            mpv.parse_family_table(document)
+        return caught.exception
+
+    def test_wrong_pin_refusal_type_and_message_are_unchanged(self):
+        # A well-formed hex prefix that is not a prefix of the pin: the first character flipped.
+        wrong = ('0' if ENGINE_MECHANICS_REVISION[0] != '0' else '1') + ENGINE_MECHANICS_REVISION[1:8]
+        self.assertFalse(ENGINE_MECHANICS_REVISION.startswith(wrong))
+        cases = {
+            'wrong prefix': (wrong, f"'{wrong}'"),
+            'not hex': ('not-a-commit', "'not-a-commit'"),
+            'too short': (ENGINE_MECHANICS_REVISION[:6], f"'{ENGINE_MECHANICS_REVISION[:6]}'"),
+            'not a str': (1234567, '1234567'),
+        }
+        for name, (commit, shown) in cases.items():
+            with self.subTest(name):
+                exc = self.refusal(commit)
+                # Exactly the base class, as _fail(FamilyTableRefused, ...) raised it; not a subclass.
+                self.assertIs(type(exc), mpv.FamilyTableRefused)
+                self.assertEqual(str(exc), f'{self.WHERE}: {shown} is not a prefix of the engine pin '
+                                           f'{ENGINE_MECHANICS_REVISION}')
+
+    def test_message_matches_what_fail_builds(self):
+        wrong = ('0' if ENGINE_MECHANICS_REVISION[0] != '0' else '1') + ENGINE_MECHANICS_REVISION[1:8]
+        with self.assertRaises(mpv.FamilyTableRefused) as via_fail:
+            mpv._fail(mpv.FamilyTableRefused, self.WHERE,
+                      f'{wrong!r} is not a prefix of the engine pin {ENGINE_MECHANICS_REVISION}')
+        exc = self.refusal(wrong)
+        self.assertEqual((type(exc), exc.args), (type(via_fail.exception), via_fail.exception.args))
+
+    def test_positive_control_prefixes_of_the_pin_parse(self):
+        for n in sorted({7, 8, 12, len(ENGINE_MECHANICS_REVISION)}):
+            if n > len(ENGINE_MECHANICS_REVISION) or n > 40:
+                continue
+            with self.subTest(n):
+                document = changed(TABLE, lambda d: d['spec'].update(simulator_commit=ENGINE_MECHANICS_REVISION[:n]))
+                table = mpv.parse_family_table(document)
+                self.assertIsNone(table.digest)
+                self.assertIn('D05', table.families)
+
+    def test_revision_branch_is_a_bare_raise(self):
+        """Structural: in _parse_top_spec the one If whose test names ENGINE_MECHANICS_REVISION has a body of exactly
+        one ``raise FamilyTableRefused(...)`` and no else (the shape the structural guard counts as a refusal)."""
+        tree = ast.parse(Path(mpv.__file__).read_text(encoding='utf-8'))
+        func = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == '_parse_top_spec')
+        branches = [n for n in ast.walk(func) if isinstance(n, ast.If)
+                    and any(isinstance(s, ast.Name) and s.id == 'ENGINE_MECHANICS_REVISION' for s in ast.walk(n.test))]
+        self.assertEqual(len(branches), 1)
+        branch = branches[0]
+        self.assertEqual(branch.orelse, [])
+        self.assertEqual(len(branch.body), 1)
+        stmt = branch.body[0]
+        self.assertIsInstance(stmt, ast.Raise)
+        self.assertIsInstance(stmt.exc, ast.Call)
+        self.assertIsInstance(stmt.exc.func, ast.Name)
+        self.assertEqual(stmt.exc.func.id, 'FamilyTableRefused')
 
 
 if __name__ == '__main__':

@@ -17,10 +17,10 @@ What is enforced:
   only REPRESENTATIVE members are representatives, DEFINITION_IDENTITY / REVIEWED_EQUIVALENCE need citations, and
   every ability and item member carries its four separately checkable obligations (control, numerical, reveal,
   downstream);
-- the merged equivalence review (EQ1..EQ5): the non-representative basis counts are 36 DEFINITION_IDENTITY, 127
-  REVIEWED_EQUIVALENCE and 60 UNRESOLVED; the UNRESOLVED members are exactly the literal list UNRESOLVED_MEMBERS; every
-  cited member carries an equivalence statement and path:line engine and sim citations, and no representative or
-  UNRESOLVED member carries a citation;
+- the merged equivalence review (EQ1..EQ5, amended by the split decisions EQS1..EQS5): the non-representative basis
+  counts are 36 DEFINITION_IDENTITY, 163 REVIEWED_EQUIVALENCE and 1 UNRESOLVED; the UNRESOLVED members are exactly the
+  literal list UNRESOLVED_MEMBERS (only A-singlesinert's Pickup); every cited member carries an equivalence statement
+  and path:line engine and sim citations, and no representative or UNRESOLVED member carries a citation;
 - the branch codes: base S F M P U I O H (no R), the extension codes D Y T E W X Z K L, S and O always; every
   unreachable (branch, order) pair names a required branch and a reason, and no branch is unreachable in both orders;
 - the named splits: Fly, Dig, Dive, Bounce, Sky Attack, Razor Wind, Skull Bash, Splash and Teleport are each alone in
@@ -30,7 +30,8 @@ What is enforced:
 - cross-family references and conditional re-proofs name real families and real waiting wire batches; the Brick Break,
   Curse, Stick and D08 Lock-On re-proofs are recorded on their owning families;
 - status agrees with what gpu_engine.ported admits now (W04 admitted Reflect, Light Screen, Mist and Safeguard, so S24,
-  SG-mist and SG-safeguard are TODAY); waiting families name a W04..W27 batch; Psywave waits on the owner's decision;
+  SG-mist and SG-safeguard are TODAY); waiting families name a W04..W27 batch or a declared lettered sub-batch (W +
+  two digits + one lowercase letter, e.g. W03b, W04b); Psywave waits on the owner's decision;
 - #noeffect is one key standing for the 54 no-effect names, with Mail separate;
 - code review B.2 (order model): spec.order_models gives every family but the owner-decision one an order subject
   (action, holder, entry_handler, residual_event) with its event-order witness (action_lines, entry_lines,
@@ -73,6 +74,10 @@ KINDS = ('move', 'ability', 'item')
 STATUSES = frozenset(('TODAY', 'WAIT', 'WAIT_OWNER_DECISION'))
 # The wire batches a waiting family may name: W04..W27 of the moves plan (W01, W02 and W03 have landed).
 WAITING_WIRE_BATCHES = frozenset(f'W{n:02d}' for n in range(4, 28))
+# A wire batch id is W + two digits, optionally followed by ONE lowercase letter for a sub-batch (W03b, W04b): the
+# mirror of the verifier's _SHORT_WIRE_BATCH. A lettered sub-batch is accepted only when spec.wire_batches declares it.
+WIRE_BATCH_ID_RE = re.compile(r'W[0-9]{2}[a-z]?')
+SUB_WIRE_BATCH_RE = re.compile(r'W[0-9]{2}[a-z]')
 BASE_CODES = frozenset('SFMPUIOH')          # R is unused: review decision 6 leaves no riders
 EXT_CODES = frozenset('DYTEWXZKL')
 ORDERS = ('first', 'second')
@@ -108,29 +113,17 @@ MEMBER_KEY_COUNT = 506                       # 368 family move keys + 76 abiliti
 # The merged equivalence review (five equivalence files, EQ1..EQ5): the basis of every non-representative member
 # after the merge. Per file (DEFINITION_IDENTITY / REVIEWED_EQUIVALENCE / UNRESOLVED): EQ1 1/34/10, EQ2 20/15/10,
 # EQ3 10/24/11, EQ4 5/19/20, EQ5 0/35/9; 223 members in all.
-MERGED_BASIS_COUNTS = {'DEFINITION_IDENTITY': 36, 'REVIEWED_EQUIVALENCE': 127, 'UNRESOLVED': 60}
+# Amended by the 60 split decisions (EQS1..EQS5) on the 60 UNRESOLVED members: 36 ATTACH (REVIEWED_EQUIVALENCE) and
+# 23 NEW_REPRESENTATIVE (the member leaves the non-representative count), 1 STILL_UNRESOLVED. Per file
+# (REVIEWED_EQUIVALENCE +, new representatives, UNRESOLVED -): EQS1 +4/6/-10, EQS2 +6/4/-10, EQS3 +8/3/-11,
+# EQS4 +15/5/-20, EQS5 +3/5/-8. DEFINITION_IDENTITY 36, REVIEWED_EQUIVALENCE 127 + 36 = 163, UNRESOLVED 60 - 59 = 1;
+# 200 non-representative members (223 - 23) and 306 representatives (283 + 23), 506 in all.
+MERGED_BASIS_COUNTS = {'DEFINITION_IDENTITY': 36, 'REVIEWED_EQUIVALENCE': 163, 'UNRESOLVED': 1}
 # Every member the review did not show equivalent to its family's representatives, with its family. Each keeps
 # the full case set until a reviewed amendment adds a representative or a split; none carries a citation.
+# Pickup stays UNRESOLVED (split decision EQS5: STILL_UNRESOLVED, pending the owner's ruling).
 UNRESOLVED_MEMBERS = (
-    ('A-plusminus', 'minus'), ('A-singlesinert', 'pickup'),
-    ('D01a', 'gust'), ('D01a', 'payday'), ('D01a', 'skyuppercut'),
-    ('D01b', 'aerialace'), ('D01b', 'feintattack'), ('D01b', 'magicalleaf'), ('D01b', 'shadowpunch'),
-    ('D01b', 'shockwave'),
-    ('D10', 'outrage'), ('D10', 'petaldance'),
-    ('D11', 'clamp'), ('D11', 'firespin'), ('D11', 'sandtomb'), ('D11', 'whirlpool'),
-    ('D13a', 'blizzard'), ('D13a', 'dragonbreath'),
-    ('D14', 'bite'), ('D14', 'extrasensory'), ('D14', 'needlearm'), ('D14', 'rollingkick'), ('D14', 'twister'),
-    ('D16a', 'crunch'), ('D16a', 'shadowball'),
-    ('D16b', 'bubblebeam'), ('D16b', 'constrict'), ('D16b', 'mudshot'), ('D16b', 'rocktomb'),
-    ('D16c', 'acid'), ('D16c', 'aurorabeam'), ('D16c', 'lusterpurge'), ('D16c', 'mistball'), ('D16c', 'muddywater'),
-    ('D16c', 'mudslap'), ('D16c', 'octazooka'),
-    ('D18', 'silverwind'), ('D19', 'psychoboost'), ('I-speciesdouble', 'thickclub'),
-    ('I-type', 'blackglasses'), ('I-type', 'charcoal'), ('I-type', 'dragonfang'), ('I-type', 'magnet'),
-    ('I-type', 'miracleseed'), ('I-type', 'mysticwater'), ('I-type', 'nevermeltice'), ('I-type', 'twistedspoon'),
-    ('S02', 'charm'), ('S02', 'cottonspore'), ('S02', 'faketears'), ('S02', 'featherdance'), ('S02', 'metalsound'),
-    ('S02', 'scaryface'), ('S02', 'screech'),
-    ('S04', 'teeterdance'), ('S15', 'frustration'), ('S19', 'covet'), ('S21', 'iceball'), ('S25', 'watersport'),
-    ('S26', 'doomdesire'),
+    ('A-singlesinert', 'pickup'),
 )
 CITATION_FIELDS = ('equivalence', 'engine', 'sim')
 # The verifier's path:line citation form for 'engine' and 'sim' (mechanic_proof_verify._CITATION, searched).
@@ -422,13 +415,20 @@ def check_cross_family(doc):
     return problems
 
 
+def declared_sub_batches(doc):
+    """The lettered sub-batch ids (W + two digits + one lowercase letter) that spec.wire_batches declares."""
+    return frozenset(n for n in doc['spec'].get('wire_batches', {})
+                     if isinstance(n, str) and SUB_WIRE_BATCH_RE.fullmatch(n))
+
+
 def check_reproofs(doc, required=REQUIRED_REPROOFS):
     problems = []
     found = set()
+    allowed = WAITING_WIRE_BATCHES | declared_sub_batches(doc)
     for fid, fam in doc['families'].items():
         for entry in fam['spec'].get('conditional_reproofs', []):
             batch = entry.get('wire_batch')
-            if batch not in WAITING_WIRE_BATCHES:
+            if batch not in allowed:
                 problems.append(f'{fid}: re-proof names wire batch {batch!r}, not a W04..W27 batch')
             if not (isinstance(entry.get('obligation'), str) and entry['obligation'].strip()):
                 problems.append(f'{fid}: re-proof at {batch!r} has no obligation')
@@ -440,15 +440,19 @@ def check_reproofs(doc, required=REQUIRED_REPROOFS):
 def check_wire_batches(doc):
     problems = []
     names = doc['spec'].get('wire_batches', {})
-    if set(names) != WAITING_WIRE_BATCHES:
-        problems.append('spec.wire_batches does not name exactly W04..W27')
+    subs = declared_sub_batches(doc)
+    if set(names) - subs != WAITING_WIRE_BATCHES:
+        problems.append('spec.wire_batches does not name exactly W04..W27 (plus lettered sub-batches such as W03b, '
+                        f'W04b): extra {sorted(set(names) - subs - WAITING_WIRE_BATCHES)}, '
+                        f'missing {sorted(WAITING_WIRE_BATCHES - set(names))}')
+    allowed = WAITING_WIRE_BATCHES | subs
     for fid, fam in doc['families'].items():
         status, batch = fam['status'], fam['wire_batch']
         if status not in STATUSES:
             problems.append(f'{fid}: unknown status {status!r}')
         elif status == 'TODAY' and batch is not None:
             problems.append(f'{fid}: TODAY family names wire batch {batch!r}')
-        elif status == 'WAIT' and batch not in WAITING_WIRE_BATCHES:
+        elif status == 'WAIT' and batch not in allowed:
             problems.append(f'{fid}: waiting family names wire batch {batch!r}, not a W04..W27 batch')
         elif status == 'WAIT_OWNER_DECISION':
             if batch is not None:
@@ -457,7 +461,7 @@ def check_wire_batches(doc):
             if not (isinstance(decision, str) and decision.strip()):
                 problems.append(f'{fid}: owner-decision family does not name its decision')
             candidate = fam['spec'].get('candidate_wire_batch')
-            if candidate is not None and candidate not in WAITING_WIRE_BATCHES:
+            if candidate is not None and candidate not in allowed:
                 problems.append(f'{fid}: candidate wire batch {candidate!r} is not a W04..W27 batch')
     return problems
 
@@ -1009,13 +1013,17 @@ class FamilyTableTests(unittest.TestCase):
         fam(doc, 'D14')['spec']['members']['headbutt']['basis'] = 'UNRESOLVED'
         self.assertFlags(check_member_specs(doc), "D14: 'headbutt' basis UNRESOLVED disagrees")
         doc = self.mutated()
-        fam(doc, 'D14')['spec']['members']['bite']['basis'] = 'REPRESENTATIVE'
-        self.assertFlags(check_member_specs(doc), "D14: 'bite' basis REPRESENTATIVE disagrees")
+        fam(doc, 'A-singlesinert')['spec']['members']['pickup']['basis'] = 'REPRESENTATIVE'
+        self.assertFlags(check_member_specs(doc), "A-singlesinert: 'pickup' basis REPRESENTATIVE disagrees")
         doc = self.mutated()
-        fam(doc, 'D14')['spec']['members']['bite']['basis'] = 'DEFINITION_IDENTITY'
-        self.assertFlags(check_member_specs(doc), "D14: 'bite' basis DEFINITION_IDENTITY lacks")
-        fam(doc, 'D14')['spec']['members']['bite'].update(equivalence='same flinch row', engine='a.py:1', sim='b.ts:2')
+        fam(doc, 'A-singlesinert')['spec']['members']['pickup']['basis'] = 'DEFINITION_IDENTITY'
+        self.assertFlags(check_member_specs(doc), "A-singlesinert: 'pickup' basis DEFINITION_IDENTITY lacks")
+        fam(doc, 'A-singlesinert')['spec']['members']['pickup'].update(equivalence='no singles effect', engine='a.py:1',
+                                                                      sim='b.ts:2')
         self.assertClean(check_member_specs(doc))  # positive control: a cited basis is accepted
+        doc = self.mutated()
+        fam(doc, 'D14')['spec']['members']['bite']['basis'] = 'REVIEWED_EQUIVALENCE'  # bite is a representative (EQS4)
+        self.assertFlags(check_member_specs(doc), "D14: 'bite' basis REVIEWED_EQUIVALENCE disagrees")
         doc = self.mutated()
         del fam(doc, 'A-static')['spec']['members']['static']['obligations']['reveal']
         self.assertFlags(check_member_specs(doc), "A-static: ability 'static' lacks its four obligations")
@@ -1042,19 +1050,35 @@ class FamilyTableTests(unittest.TestCase):
         s14 = fam(self.doc, 'S14')['spec']['members']['hiddenpowerfire']
         self.assertEqual(s14['basis'], 'DEFINITION_IDENTITY')
         self.assertEqual(s14['type'], 'Fire')                   # the merge kept the Hidden Power type and IVs
-        self.assertNotIn('equivalence', fam(self.doc, 'D14')['spec']['members']['bite'])
+        self.assertNotIn('equivalence', fam(self.doc, 'A-singlesinert')['spec']['members']['pickup'])
+        self.assertNotIn('equivalence', fam(self.doc, 'D14')['spec']['members']['bite'])   # a representative (EQS4)
+
+    def test_only_listed_members_are_unresolved(self):
+        """After the EQS1..EQS5 merge no member has basis UNRESOLVED except the listed one (Pickup)."""
+        unresolved = sorted((fid, key) for fid, f in self.doc['families'].items()
+                            for key, spec in f['spec'].get('members', {}).items() if spec.get('basis') == 'UNRESOLVED')
+        self.assertEqual(unresolved, [('A-singlesinert', 'pickup')])
+        self.assertEqual(UNRESOLVED_MEMBERS, (('A-singlesinert', 'pickup'),))
+        # Negative control: a member set back to UNRESOLVED is caught by the merged-record check.
+        doc = self.mutated()
+        doc['families']['S02']['spec']['members']['flash'] = {'basis': 'UNRESOLVED', 'lane': LANE}
+        problems = check_merged_records(doc)
+        self.assertFlags(problems, "UNRESOLVED members differ: extra [('S02', 'flash')], missing []")
+        self.assertFlags(problems, "non-representative basis counts {'DEFINITION_IDENTITY': 36, "
+                                   "'REVIEWED_EQUIVALENCE': 162, 'UNRESOLVED': 2}")
 
     def test_merged_equivalence_records_negative(self):
         doc = self.mutated()
-        bite = fam(doc, 'D14')['spec']['members']['bite']
-        bite.update(basis='REVIEWED_EQUIVALENCE', equivalence='same flinch row', engine='a.py:1', sim='b.ts:2')
+        pickup = fam(doc, 'A-singlesinert')['spec']['members']['pickup']
+        pickup.update(basis='REVIEWED_EQUIVALENCE', equivalence='no singles effect', engine='a.py:1', sim='b.ts:2')
         problems = check_merged_records(doc)
         self.assertFlags(problems, "non-representative basis counts {'DEFINITION_IDENTITY': 36, "
-                                   "'REVIEWED_EQUIVALENCE': 128, 'UNRESOLVED': 59}")
-        self.assertFlags(problems, "UNRESOLVED members differ: extra [], missing [('D14', 'bite')]")
+                                   "'REVIEWED_EQUIVALENCE': 164, 'UNRESOLVED': 0}")
+        self.assertFlags(problems, "UNRESOLVED members differ: extra [], missing [('A-singlesinert', 'pickup')]")
         doc = self.mutated()
-        fam(doc, 'D14')['spec']['members']['bite']['equivalence'] = 'not shown equivalent'
-        self.assertFlags(check_merged_records(doc), "D14: 'bite' basis UNRESOLVED carries citations ['equivalence']")
+        fam(doc, 'A-singlesinert')['spec']['members']['pickup']['equivalence'] = 'not shown equivalent'
+        self.assertFlags(check_merged_records(doc),
+                         "A-singlesinert: 'pickup' basis UNRESOLVED carries citations ['equivalence']")
         doc = self.mutated()
         fam(doc, 'D14')['spec']['members']['headbutt']['sim'] = 'data/moves.ts:8182'
         self.assertFlags(check_merged_records(doc), "D14: 'headbutt' basis REPRESENTATIVE carries citations ['sim']")
@@ -1148,6 +1172,36 @@ class FamilyTableTests(unittest.TestCase):
         doc = self.mutated()
         del doc['spec']['wire_batches']['W27']
         self.assertFlags(check_wire_batches(doc), 'spec.wire_batches does not name exactly W04..W27')
+
+    def test_lettered_wire_batch_ids(self):
+        """A wire batch id is W + two digits + at most one lowercase letter (W03b, W04b), as in the verifier."""
+        for good in ('W03b', 'W04b', 'W04', 'W27'):
+            self.assertIsNotNone(WIRE_BATCH_ID_RE.fullmatch(good), good)
+            self.assertIsNotNone(mpv._SHORT_WIRE_BATCH.fullmatch(good), good)
+        for bad in ('W3', 'W003', 'W03B', 'W03bb', 'w03b', 'W03-'):
+            self.assertIsNone(WIRE_BATCH_ID_RE.fullmatch(bad), bad)
+            self.assertIsNone(mpv._SHORT_WIRE_BATCH.fullmatch(bad), bad)
+        # Positive: declared lettered sub-batches may be named by a waiting family and by a re-proof.
+        doc = self.mutated()
+        doc['spec']['wire_batches'].update({'W03b': 'W03b-M02-wire', 'W04b': 'W04b-M05-wire'})
+        fam(doc, 'D03a')['wire_batch'] = 'W03b'
+        fam(doc, 'SG-curse')['spec']['conditional_reproofs'].append({'wire_batch': 'W04b', 'obligation': 'x'})
+        self.assertClean(check_wire_batches(doc))
+        self.assertClean(check_reproofs(doc))
+        # Negative: malformed ids in spec.wire_batches are refused.
+        for bad in ('W3', 'W003', 'W03B', 'W03bb'):
+            doc = self.mutated()
+            doc['spec']['wire_batches'][bad] = f'{bad}-wire'
+            self.assertFlags(check_wire_batches(doc), f"spec.wire_batches does not name exactly W04..W27 (plus lettered "
+                                                      f"sub-batches such as W03b, W04b): extra ['{bad}']")
+        # Negative: a family or re-proof naming a malformed or undeclared lettered id is refused.
+        for bad in ('W3', 'W003', 'W03B', 'W03bb', 'W04b'):
+            doc = self.mutated()
+            fam(doc, 'D03a')['wire_batch'] = bad
+            self.assertFlags(check_wire_batches(doc), f"D03a: waiting family names wire batch {bad!r}")
+            doc = self.mutated()
+            fam(doc, 'SG-curse')['spec']['conditional_reproofs'][0]['wire_batch'] = bad
+            self.assertFlags(check_reproofs(doc), f"SG-curse: re-proof names wire batch {bad!r}")
 
     def test_psywave_waits_on_the_owner_decision(self):
         psywave = fam(self.doc, 'SG-psywave')
@@ -1243,7 +1297,7 @@ class FamilyTableTests(unittest.TestCase):
                                                  if not w.startswith('frz:')]
         self.assertFlags(check_d13a(doc), 'D13a: no witness lane for status frz')
         doc = self.mutated()
-        for key in ('icebeam', 'icepunch', 'blizzard'):
+        for key in ('icebeam', 'icepunch'):   # Blizzard moved to D13d (EQS3)
             fam(doc, 'D13a')['spec']['members'][key]['witness'] = 'brn'
         self.assertFlags(check_d13a(doc), 'D13a: statuses witnessed')
 
@@ -1476,8 +1530,11 @@ class FamilyTableTests(unittest.TestCase):
         doc['spec']['member_checks']['A-guts']['guts']['numerical']['witness'] = 'damage'   # a leaf and a witness
         self.assertFlags(check_member_checks(doc), "A-guts: 'guts' table leaves")
         doc = self.mutated()
-        doc['spec']['member_checks']['A-plusminus']['plus']['numerical']['witness'] = ''
-        self.assertFlags(check_member_checks(doc), "A-plusminus: 'plus' names no non-table witness")
+        doc['spec']['member_checks']['A-singlesinert']['illuminate']['numerical']['witness'] = ''
+        self.assertFlags(check_member_checks(doc), "A-singlesinert: 'illuminate' names no non-table witness")
+        doc = self.mutated()   # A-plusminus is table-classified since EQS2 (.combat.plus / .combat.minus)
+        doc['spec']['member_checks']['A-plusminus']['plus']['numerical']['leaves'] = []
+        self.assertFlags(check_member_checks(doc), "A-plusminus: 'plus' table leaves")
         doc = self.mutated()
         doc['spec']['member_checks']['A-static']['static']['numerical'] = {'class': 'await_wire', 'wire_batch': 'W23'}
         self.assertFlags(check_member_checks(doc), "A-static: 'static' awaits 'W23', but the family is TODAY")

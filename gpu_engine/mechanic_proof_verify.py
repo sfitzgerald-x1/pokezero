@@ -135,6 +135,8 @@ amendment; each strictly validated when present)::
               | {class: "table", leaves: [path, ...]}       # ability/item: record mutation_leaf "<path>[<index>]"
               | {class: "non_table", witness: str}          # ability/item: the record names exactly this witness
               | {class: "await_wire", wire_batch: Wnn}      # ability/item: a TODAY family with one is not provable
+    # A wire batch id (a key of spec.wire_batches) is Wnn or Wnn + one lowercase letter (W03b); its full name is the id
+    # itself or the id + '-' + more.
 
 Each boundary case ``i`` (0-based, in table order) of member ``key`` derives the requirement ``boundary:<key>:<i>``
 (kind ``boundary``). The order models are parsed and cross-checked only: deriving each cell's order from the captured
@@ -450,8 +452,9 @@ _HEX40 = re.compile(r'[0-9a-f]{40}')
 _HEX_PREFIX = re.compile(r'[0-9a-f]{7,40}')
 _HEX_ANY = re.compile(r'[0-9a-f]*')
 _FAMILY_ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9_\-]*')
-_SHORT_WIRE_BATCH = re.compile(r'W[0-9]{2}')
-_WIRE_BATCH_NAME = re.compile(r'W[0-9]{2}(-[A-Za-z0-9]+)*')
+# A wire batch id is W + two digits, optionally followed by ONE lowercase letter for a sub-batch (W03b, W04b).
+_SHORT_WIRE_BATCH = re.compile(r'W[0-9]{2}[a-z]?')
+_WIRE_BATCH_NAME = re.compile(r'W[0-9]{2}[a-z]?(-[A-Za-z0-9]+)*')
 _CITATION = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_./\-]*\.[A-Za-z0-9]+:[0-9]+')
 _NAMED_CODE = re.compile(r'[A-Z][A-Z0-9_]*(:.*)?', re.S)
 _REL_PATH = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_.\-]*(/[A-Za-z0-9_][A-Za-z0-9_.\-]*)*')
@@ -1132,8 +1135,8 @@ def _parse_top_spec(value: Any, where: str) -> tuple:
     commit = spec['simulator_commit']
     if type(commit) is not str or _HEX_PREFIX.fullmatch(commit) is None \
             or not ENGINE_MECHANICS_REVISION.startswith(commit):
-        _fail(FamilyTableRefused, f'{where}.simulator_commit',
-              f'{commit!r} is not a prefix of the engine pin {ENGINE_MECHANICS_REVISION}')
+        raise FamilyTableRefused(f'{where}.simulator_commit: {commit!r} is not a prefix of the engine pin '
+                                 f'{ENGINE_MECHANICS_REVISION}')
     universe = _dict(spec['universe'], _UNIVERSE_KEYS, f'{where}.universe', FamilyTableRefused)
     counts = [universe[k] for k in _UNIVERSE_KEYS if k != 'shared_noeffect_key']
     if (any(type(n) is not int or n < 1 for n in counts) or universe['shared_noeffect_key'] != SHARED_ITEM_KEY
@@ -1155,9 +1158,9 @@ def _parse_top_spec(value: Any, where: str) -> tuple:
         _fail(FamilyTableRefused, f'{where}.wire_batches', 'must be a non-empty object of wire batch -> full name')
     for short, full in batches.items():
         if (_SHORT_WIRE_BATCH.fullmatch(short) is None or type(full) is not str
-                or _WIRE_BATCH_NAME.fullmatch(full) is None or not full.startswith(short)):
+                or _WIRE_BATCH_NAME.fullmatch(full) is None or not (full == short or full.startswith(short + '-'))):
             _fail(FamilyTableRefused, f'{where}.wire_batches',
-                  f'{short!r} -> {full!r} is not a W + two digits id with its full name')
+                  f'{short!r} -> {full!r} is not a W + two digits (+ optional lowercase letter) id with its full name')
     noeffect = _dict(spec['noeffect'], _NOEFFECT_KEYS, f'{where}.noeffect', FamilyTableRefused)
     if noeffect['key'] != SHARED_ITEM_KEY or type(noeffect['names_count']) is not int \
             or noeffect['names_count'] != len(NOEFFECT_NAMES):
@@ -1402,7 +1405,7 @@ def _parse_family(fid: Any, raw: Any, batches: Mapping, where: str) -> FamilyEnt
     if status == WAIT:
         if type(wire) is not str or wire not in batches:
             _fail(FamilyTableRefused, where, f'a WAIT family names its wire batch (a key of spec.wire_batches, W + two '
-                                             f'digits), got {wire!r}')
+                                             f'digits, optionally + one lowercase letter), got {wire!r}')
     elif wire is not None:
         _fail(FamilyTableRefused, where, f'a {status} family has wire_batch null, got {wire!r}')
     members = _table_refs(raw['members'], f'{where}.members')
