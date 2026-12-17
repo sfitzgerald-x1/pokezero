@@ -504,7 +504,8 @@ class SecondaryAccuracyStepTests(unittest.TestCase):
         from gpu_engine.state import BattleState, empty_state
         cls.t, cls.State, cls.empty = transition, BattleState, staticmethod(empty_state)
         cls.table = transition.tables_from_metadata(step_metadata())
-        cls.jitted = jax.jit(transition.step_with_chance)
+        # staticmethod: a jitted function stored on the class binds like a method, so self.jitted(...) would pass self.
+        cls.jitted = staticmethod(jax.jit(transition.step_with_chance))
         cls.cut, cls.plain = mechanics.accuracy_count(95, -1, 0), mechanics.accuracy_count(95, 0, 0)
         cls.own = mechanics.accuracy_count(85, 0, 0)
 
@@ -611,7 +612,8 @@ class SecondaryChancePlannerTests(unittest.TestCase):
         from test_gpu_engine_future_state import FAKE
         cls.planners = (chance_consumers, phase_d_chance)
         cls.secondary, cls.mapping, cls.mechanics = secondary, future_state, mechanics
-        cls.COORDINATES, cls.Observation, cls.partition = COORDINATES, Observation, partition
+        # staticmethod: partition is a plain function, so stored bare it would bind and receive `self` as `bound`.
+        cls.COORDINATES, cls.Observation, cls.partition = COORDINATES, Observation, staticmethod(partition)
         cls.fixture, cls.table = staticmethod(fixture), staticmethod(table)
         cls.construct = staticmethod(partial(future_state.native_input_from_jax, module=FAKE))
 

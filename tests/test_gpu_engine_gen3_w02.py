@@ -334,18 +334,46 @@ class ChanceDeclarationTests(StepHarness, unittest.TestCase):
 
     def test_ohko_reads_neither_the_crit_nor_the_damage_roll(self):
         """The same OHKO lanes (hits, misses, a level failure, a Substitute, an immunity, Sturdy) under different crit and
-        damage-roll columns give bitwise the same state; under a different accuracy column only the rolled lanes move."""
+        damage-roll columns give bitwise the same state; under a different accuracy column only the rolled lanes move.
+
+        The one exception is residual_draws: a KO pauses the turn for the forced switch (gpu_engine/transition.py:2662,
+        defer_residual includes ~active_alive; :3206 stores it as pending_residual), and on exactly those lanes the step
+        saves the turn's INPUT draws verbatim, zero on every other lane (:706-707 take chance_inputs.draws unchanged on a
+        fresh turn, :3211 saves them). That saved copy differs across the sweeps because the inputs differ, not because
+        the OHKO read them, so it is checked against the inputs instead of bitwise across sweeps."""
         lanes = [(HORNDRILL, {}), (FISSURE, levels(100, 80)), (SHEERCOLD, levels(80, 100)),
                  (GUILLOTINE, {'substitute_hp': [((1, 0), 80)]}), (HORNDRILL, {'types': [((1, 0, 0), GHOST)]}),
                  (HORNDRILL, {'ability': [((1, 0), STURDY)]}), (FISSURE, {'hp': [((1, 0), 7)]}), (HORNDRILL, {})]
         state = self.build(lanes)
         accuracy = [0, 49, 0, 0, 0, 0, 0, 99]
-        base = self.play(state, self.chance(N, accuracy=accuracy, crit=15, roll=15))
+        base_chance = self.chance(N, accuracy=accuracy, crit=15, roll=15)
+        base = self.play(state, base_chance)
+        # The KO lanes (0, 1, 6: the target's HP below is 0 there) are exactly the paused ones.
+        paused = np.asarray(base.pending_residual)
+        self.assertEqual(paused.tolist(), [True, True, False, False, False, False, True, False])
+        unread = np.ones(12, bool);unread[[4, 5]] = False     # every draws column but crit (4) and damage roll (5)
+        observable = ('hp', 'substitute_hp', 'forced_switch', 'pending_residual', 'done', 'winner')
         for crit, roll in ((0, 0), (0, 15), (15, 0), (7, 9)):
-            other = self.play(state, self.chance(N, accuracy=accuracy, crit=crit, roll=roll))
+            chance = self.chance(N, accuracy=accuracy, crit=crit, roll=roll)
+            other = self.play(state, chance)
             for field in base._fields:
+                if field == 'residual_draws':
+                    continue
                 with self.subTest(crit=crit, roll=roll, field=field):
                     np.testing.assert_array_equal(np.asarray(getattr(base, field)), np.asarray(getattr(other, field)))
+            # residual_draws is the verbatim INPUT block on paused lanes (crit and roll columns included), zero elsewhere.
+            for out, inputs in ((base, base_chance), (other, chance)):
+                with self.subTest(crit=crit, roll=roll, field='residual_draws.saved_inputs'):
+                    np.testing.assert_array_equal(np.asarray(out.residual_draws),
+                                                  np.where(paused[:, None, None], np.asarray(inputs.draws), 0))
+            with self.subTest(crit=crit, roll=roll, field='residual_draws.across_sweeps'):
+                b, o = np.asarray(base.residual_draws), np.asarray(other.residual_draws)
+                np.testing.assert_array_equal(b[:, :, unread], o[:, :, unread])
+                np.testing.assert_array_equal(b[~paused], o[~paused])
+            # The real claim: the OHKO's observable outcome does not depend on the crit or damage-roll column.
+            for name in observable:
+                with self.subTest(crit=crit, roll=roll, observable=name):
+                    np.testing.assert_array_equal(np.asarray(getattr(base, name)), np.asarray(getattr(other, name)))
         # Lane 2 is a level failure: no accuracy value changes it. Lanes 4 (immune) and 5 (Sturdy) land nothing either way.
         flipped = self.play(state, self.chance(N, accuracy=[99, 50, 99, 99, 99, 99, 99, 0]))
         self.assertEqual(self.at(base, 'hp', 1).tolist(), [0, 0, 320, 320, 320, 320, 0, 320])
