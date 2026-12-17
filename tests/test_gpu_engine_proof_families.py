@@ -17,6 +17,10 @@ What is enforced:
   only REPRESENTATIVE members are representatives, DEFINITION_IDENTITY / REVIEWED_EQUIVALENCE need citations, and
   every ability and item member carries its four separately checkable obligations (control, numerical, reveal,
   downstream);
+- the merged equivalence review (EQ1..EQ5): the non-representative basis counts are 36 DEFINITION_IDENTITY, 127
+  REVIEWED_EQUIVALENCE and 60 UNRESOLVED; the UNRESOLVED members are exactly the literal list UNRESOLVED_MEMBERS; every
+  cited member carries an equivalence statement and path:line engine and sim citations, and no representative or
+  UNRESOLVED member carries a citation;
 - the branch codes: base S F M P U I O H (no R), the extension codes D Y T E W X Z K L, S and O always; every
   unreachable (branch, order) pair names a required branch and a reason, and no branch is unreachable in both orders;
 - the named splits: Fly, Dig, Dive, Bounce, Sky Attack, Razor Wind, Skull Bash, Splash and Teleport are each alone in
@@ -25,8 +29,8 @@ What is enforced:
   spread whose Gen 3 derived type (sim/dex.ts:324-358) is its own type;
 - cross-family references and conditional re-proofs name real families and real waiting wire batches; the Brick Break,
   Curse, Stick and D08 Lock-On re-proofs are recorded on their owning families;
-- status agrees with what gpu_engine.ported admits now; waiting families name a W04..W27 batch; Psywave waits on the
-  owner's decision;
+- status agrees with what gpu_engine.ported admits now (W04 admitted Reflect, Light Screen, Mist and Safeguard, so S24,
+  SG-mist and SG-safeguard are TODAY); waiting families name a W04..W27 batch; Psywave waits on the owner's decision;
 - #noeffect is one key standing for the 54 no-effect names, with Mail separate;
 - code review B.2 (order model): spec.order_models gives every family but the owner-decision one an order subject
   (action, holder, entry_handler, residual_event) with its event-order witness (action_lines, entry_lines,
@@ -100,6 +104,39 @@ D03_SPECIAL = frozenset(('bulletseed', 'iciclespear'))
 REQUIRED_REPROOFS = frozenset((('SG-brickbreak', 'W04'), ('SG-curse', 'W13'), ('I-stick', 'W18'), ('D08', 'W11')))
 FAMILY_COUNT = 245                           # no reviewed split changed the family count (code review B.2)
 MEMBER_KEY_COUNT = 506                       # 368 family move keys + 76 abilities + 62 item keys
+
+# The merged equivalence review (five equivalence files, EQ1..EQ5): the basis of every non-representative member
+# after the merge. Per file (DEFINITION_IDENTITY / REVIEWED_EQUIVALENCE / UNRESOLVED): EQ1 1/34/10, EQ2 20/15/10,
+# EQ3 10/24/11, EQ4 5/19/20, EQ5 0/35/9; 223 members in all.
+MERGED_BASIS_COUNTS = {'DEFINITION_IDENTITY': 36, 'REVIEWED_EQUIVALENCE': 127, 'UNRESOLVED': 60}
+# Every member the review did not show equivalent to its family's representatives, with its family. Each keeps
+# the full case set until a reviewed amendment adds a representative or a split; none carries a citation.
+UNRESOLVED_MEMBERS = (
+    ('A-plusminus', 'minus'), ('A-singlesinert', 'pickup'),
+    ('D01a', 'gust'), ('D01a', 'payday'), ('D01a', 'skyuppercut'),
+    ('D01b', 'aerialace'), ('D01b', 'feintattack'), ('D01b', 'magicalleaf'), ('D01b', 'shadowpunch'),
+    ('D01b', 'shockwave'),
+    ('D10', 'outrage'), ('D10', 'petaldance'),
+    ('D11', 'clamp'), ('D11', 'firespin'), ('D11', 'sandtomb'), ('D11', 'whirlpool'),
+    ('D13a', 'blizzard'), ('D13a', 'dragonbreath'),
+    ('D14', 'bite'), ('D14', 'extrasensory'), ('D14', 'needlearm'), ('D14', 'rollingkick'), ('D14', 'twister'),
+    ('D16a', 'crunch'), ('D16a', 'shadowball'),
+    ('D16b', 'bubblebeam'), ('D16b', 'constrict'), ('D16b', 'mudshot'), ('D16b', 'rocktomb'),
+    ('D16c', 'acid'), ('D16c', 'aurorabeam'), ('D16c', 'lusterpurge'), ('D16c', 'mistball'), ('D16c', 'muddywater'),
+    ('D16c', 'mudslap'), ('D16c', 'octazooka'),
+    ('D18', 'silverwind'), ('D19', 'psychoboost'), ('I-speciesdouble', 'thickclub'),
+    ('I-type', 'blackglasses'), ('I-type', 'charcoal'), ('I-type', 'dragonfang'), ('I-type', 'magnet'),
+    ('I-type', 'miracleseed'), ('I-type', 'mysticwater'), ('I-type', 'nevermeltice'), ('I-type', 'twistedspoon'),
+    ('S02', 'charm'), ('S02', 'cottonspore'), ('S02', 'faketears'), ('S02', 'featherdance'), ('S02', 'metalsound'),
+    ('S02', 'scaryface'), ('S02', 'screech'),
+    ('S04', 'teeterdance'), ('S15', 'frustration'), ('S19', 'covet'), ('S21', 'iceball'), ('S25', 'watersport'),
+    ('S26', 'doomdesire'),
+)
+CITATION_FIELDS = ('equivalence', 'engine', 'sim')
+# The verifier's path:line citation form for 'engine' and 'sim' (mechanic_proof_verify._CITATION, searched).
+CITATION_RE = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_./\-]*\.[A-Za-z0-9]+:[0-9]+')
+# W04 (gpu_engine/ported/m05.json) admits Reflect, Light Screen, Mist and Safeguard: their families are TODAY.
+W04_ADMITTED_FAMILIES = ('S24', 'SG-mist', 'SG-safeguard')
 
 # Code review B.2: the order model, the reviewed infeasibility rules, and the per-member numerical classification.
 ORDER_SPEC_KEYS = frozenset(('order_subjects', 'order_witnesses', 'order_infeasibility_rules', 'numerical_classes',
@@ -313,6 +350,42 @@ def check_member_specs(doc):
             elif (not isinstance(obligations, dict) or tuple(sorted(obligations)) != tuple(sorted(OBLIGATION_KEYS))
                   or not all(isinstance(v, str) and v.strip() for v in obligations.values())):
                 problems.append(f'{fid}: {kind} {key!r} lacks its four obligations {OBLIGATION_KEYS}')
+    return problems
+
+
+def check_merged_records(doc):
+    """The merged equivalence records: the basis counts and the UNRESOLVED list above, verifier-form citations on
+    every cited member, and no citation on a representative or an UNRESOLVED member."""
+    problems = []
+    counts = Counter()
+    unresolved = []
+    for fid, fam in doc['families'].items():
+        reps = {k for _, k in refs(fam, 'representatives')}
+        for key, spec in fam['spec'].get('members', {}).items():
+            basis = spec.get('basis')
+            if key not in reps:
+                counts[basis] += 1
+            if basis == 'UNRESOLVED':
+                unresolved.append((fid, key))
+            present = [f for f in CITATION_FIELDS if f in spec]
+            if basis in CITED_BASES:
+                if not (isinstance(spec.get('equivalence'), str) and spec['equivalence'].strip()):
+                    problems.append(f'{fid}: {key!r} basis {basis} has no equivalence statement')
+                for f in ('engine', 'sim'):
+                    value = spec.get(f)
+                    if not isinstance(value, str) or CITATION_RE.search(value) is None:
+                        problems.append(f'{fid}: {key!r} {f} {value!r} is not a path:line citation')
+            elif present:
+                problems.append(f'{fid}: {key!r} basis {basis} carries citations {present}')
+    got = {b: counts[b] for b in MERGED_BASIS_COUNTS}
+    if got != MERGED_BASIS_COUNTS:
+        problems.append(f'non-representative basis counts {got}, expected {MERGED_BASIS_COUNTS}')
+    if sum(counts.values()) != sum(MERGED_BASIS_COUNTS.values()):
+        problems.append(f'{sum(counts.values())} non-representative members, expected '
+                        f'{sum(MERGED_BASIS_COUNTS.values())}')
+    if sorted(unresolved) != sorted(UNRESOLVED_MEMBERS):
+        problems.append(f'UNRESOLVED members differ: extra {sorted(set(unresolved) - set(UNRESOLVED_MEMBERS))}, '
+                        f'missing {sorted(set(UNRESOLVED_MEMBERS) - set(unresolved))}')
     return problems
 
 
@@ -956,6 +1029,45 @@ class FamilyTableTests(unittest.TestCase):
         del fam(doc, 'D05')['spec']['varying']
         self.assertFlags(check_member_specs(doc), 'D05: has non-representatives but no candidate_equivalence')
 
+    def test_merged_equivalence_records(self):
+        self.assertClean(check_merged_records(self.doc))
+        self.assertEqual(len(UNRESOLVED_MEMBERS), MERGED_BASIS_COUNTS['UNRESOLVED'])
+        self.assertEqual(len(set(UNRESOLVED_MEMBERS)), len(UNRESOLVED_MEMBERS))
+        self.assertEqual(sum(MERGED_BASIS_COUNTS.values()) + sum(len(f['representatives'])
+                                                                for f in self.doc['families'].values()),
+                         MEMBER_KEY_COUNT)
+        d01a = fam(self.doc, 'D01a')['spec']['members']
+        self.assertEqual(d01a['cut']['basis'], 'REVIEWED_EQUIVALENCE')
+        self.assertTrue(d01a['cut']['equivalence'].startswith('Representative'))
+        s14 = fam(self.doc, 'S14')['spec']['members']['hiddenpowerfire']
+        self.assertEqual(s14['basis'], 'DEFINITION_IDENTITY')
+        self.assertEqual(s14['type'], 'Fire')                   # the merge kept the Hidden Power type and IVs
+        self.assertNotIn('equivalence', fam(self.doc, 'D14')['spec']['members']['bite'])
+
+    def test_merged_equivalence_records_negative(self):
+        doc = self.mutated()
+        bite = fam(doc, 'D14')['spec']['members']['bite']
+        bite.update(basis='REVIEWED_EQUIVALENCE', equivalence='same flinch row', engine='a.py:1', sim='b.ts:2')
+        problems = check_merged_records(doc)
+        self.assertFlags(problems, "non-representative basis counts {'DEFINITION_IDENTITY': 36, "
+                                   "'REVIEWED_EQUIVALENCE': 128, 'UNRESOLVED': 59}")
+        self.assertFlags(problems, "UNRESOLVED members differ: extra [], missing [('D14', 'bite')]")
+        doc = self.mutated()
+        fam(doc, 'D14')['spec']['members']['bite']['equivalence'] = 'not shown equivalent'
+        self.assertFlags(check_merged_records(doc), "D14: 'bite' basis UNRESOLVED carries citations ['equivalence']")
+        doc = self.mutated()
+        fam(doc, 'D14')['spec']['members']['headbutt']['sim'] = 'data/moves.ts:8182'
+        self.assertFlags(check_merged_records(doc), "D14: 'headbutt' basis REPRESENTATIVE carries citations ['sim']")
+        doc = self.mutated()
+        fam(doc, 'D14')['spec']['members']['stomp']['engine'] = 'secondary row'
+        self.assertFlags(check_merged_records(doc), "D14: 'stomp' engine 'secondary row' is not a path:line citation")
+        doc = self.mutated()
+        del fam(doc, 'D14')['spec']['members']['stomp']['sim']
+        self.assertFlags(check_merged_records(doc), "D14: 'stomp' sim None is not a path:line citation")
+        doc = self.mutated()
+        fam(doc, 'D14')['spec']['members']['astonish']['equivalence'] = ' '
+        self.assertFlags(check_merged_records(doc), "D14: 'astonish' basis REVIEWED_EQUIVALENCE has no equivalence")
+
     def test_order_unreachable(self):
         self.assertClean(check_order_unreachable(self.doc))
 
@@ -1048,15 +1160,30 @@ class FamilyTableTests(unittest.TestCase):
     def test_status_matches_ported(self):
         self.assertClean(check_status_vs_ported(self.doc, self.admitted))
 
+    def test_w04_families_are_today(self):
+        for fid in W04_ADMITTED_FAMILIES:
+            family = fam(self.doc, fid)
+            self.assertEqual((family['status'], family['wire_batch']), ('TODAY', None), fid)
+            self.assertTrue(all(k in self.admitted[kind] for kind, k in refs(family)), fid)
+        self.assertNotIn('W04', {f['wire_batch'] for f in self.doc['families'].values()})
+
     def test_status_matches_ported_negative(self):
         doc = self.mutated()
         add_member(doc, 'D04a', 'move', 'doublekick')  # R3 did not admit Double Kick
         self.assertFlags(check_status_vs_ported(doc, self.admitted),
                          "D04a: TODAY family has unadmitted members ['doublekick']")
         doc = self.mutated()
-        add_member(doc, 'S24', 'move', 'brickbreak')  # admitted today under B00's conditional
+        add_member(doc, 'S25', 'move', 'brickbreak')  # admitted today: B00 lists it; M05 retired only its conditional
         self.assertFlags(check_status_vs_ported(doc, self.admitted),
-                         "S24: waiting family has admitted members ['brickbreak']")
+                         "S25: waiting family has admitted members ['brickbreak']")
+        doc = self.mutated()
+        fam(doc, 'S24').update(status='WAIT', wire_batch='W04')  # M05 (W04) admits Reflect and Light Screen
+        self.assertFlags(check_status_vs_ported(doc, self.admitted),
+                         "S24: waiting family has admitted members ['lightscreen', 'reflect']")
+        doc = self.mutated()
+        fam(doc, 'SG-safeguard').update(status='WAIT', wire_batch='W04')
+        self.assertFlags(check_status_vs_ported(doc, self.admitted),
+                         "SG-safeguard: waiting family has admitted members ['safeguard']")
         doc = self.mutated()
         fam(doc, 'A-raindish').update(status='TODAY', wire_batch=None)
         self.assertFlags(check_status_vs_ported(doc, self.admitted),
