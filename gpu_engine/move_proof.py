@@ -86,7 +86,17 @@ LANE_STATUSES_NOT_VERDICT = ('UNRESOLVED', 'UNRESOLVED_INITIAL_CHANCE', 'SHOWDOW
 # does not read (move_proof_contract.filler_allowed).
 FILLER_EXCLUDED = frozenset({'roar', 'whirlwind', 'sleeptalk', 'transform', 'batonpass', 'encore', 'focuspunch',
                              'perishsong', 'destinybond', 'trick', 'memento', 'counter', 'mirrorcoat', 'solarbeam',
-                             'wrap'})
+                             'wrap',
+                             # Gen 3 batch W04: the four timed side-condition setters. Their durations are now compared
+                             # (move_proof_contract.COMPARED_SIDE_DURATIONS), so filler_allowed admits them; but their
+                             # interactions outside transition.py (secondary statuses, confusion and drops, contact
+                             # abilities, Synchronize, entry abilities, the switch-out interception damage) are refused
+                             # at pool level until a later batch wires them (gpu_engine/ported/m05.json conditional),
+                             # and this harness reads no pool refusal. Kept out of filler, as before W04.
+                             'reflect', 'lightscreen', 'safeguard', 'mist'})
+# The lane status of a comparison the snapshot or the engine state cannot complete because a timed side condition's
+# duration is missing (_side_durations): a harness gap (move_proof_contract.state_verdict), never a silent zero.
+SIDE_DURATION_GAP = 'HARNESS_GAP:SIDE_CONDITION_DURATION'
 MIN_FILLER = 4
 
 # A side-1 Substitute raised early and re-raised after a break (Showdown fails a second one while the first stands).
@@ -830,10 +840,38 @@ WEATHER = ('', 'raindance', 'sunnyday', 'sandstorm', 'hail')   # Showdown field.
 assert set(VOLATILE_MAP) == mc.MAPPED_VOLATILES
 
 
+def _side_durations(side, sd, view):
+    """Differences of the four timed side conditions on `side` (pure): the simulator's sideConditions[id].duration, as
+    the bridge exports it in side_durations (absent condition -> 0), against the engine counter that
+    move_proof_contract.COMPARED_SIDE_DURATIONS names for that id, BY NAME. A duration the snapshot does not carry as an
+    int (no side_durations, a missing id, null), or an engine state without the named leaf, is a harness gap: a diff
+    carrying `gap`, which the caller turns into SIDE_DURATION_GAP, never compared as zero."""
+    out = []
+    durations = sd.get('side_durations')
+    for sim_id, leaf in mc.COMPARED_SIDE_DURATIONS.items():
+        field = f'{side}:{leaf}'
+        want = durations.get(sim_id) if type(durations) is dict else None
+        got = int(view[leaf][side]) if leaf in view else None
+        if type(want) is not int:
+            out.append(dict(field=field, showdown=want, engine=got,
+                            gap=f'simulator snapshot carries no {sim_id} duration on side {side}'))
+        elif got is None:
+            out.append(dict(field=field, showdown=want, engine=None, gap=f'engine state carries no {leaf} leaf'))
+        elif want != got:
+            out.append(dict(field=field, showdown=want, engine=got))
+    return out
+
+
+def _split_gaps(diffs):
+    """(differences, harness gaps) of one comparison (pure): the gap entries _side_durations marks are not differences."""
+    return [d for d in diffs if not d.get('gap')], [d for d in diffs if d.get('gap')]
+
+
 def _compare_full(ep, engine, view, snap, vocab, mask, unmapped):
     """The comparison contract (move_proof_contract.COMPARED): effect_probe.compare_lane with the transform fields
     (species, stats, types, ability, moves of every mon), then the volatile state of every living mon on and off the
-    field, the side conditions, Wish, the linked trap and the weather."""
+    field, the side conditions (layers, and the four timed durations by name), Wish, the linked trap and the weather.
+    Entries carrying `gap` are harness gaps, not differences (_split_gaps)."""
     diffs = ep.compare_lane(view, snap, vocab, mask=mask, destiny_bond=engine.destiny_bond, transform=True)
     # Documented difference class CC-FAINT (DEFERRED_CLASSES): the engine defers a fainted Color Change holder's type
     # reset to its replacement's arrival, as the play-time tracker does; the simulator resets it at the faint with no
@@ -855,6 +893,7 @@ def _compare_full(ep, engine, view, snap, vocab, mask, unmapped):
     for side in range(2):
         sd = snap['sides'][side];active = int(view['active'][side])
         check(f'{side}:spikes', sd.get('spikes', 0), int(view['spikes'][side]))
+        diffs.extend(_side_durations(side, sd, view))
         # Gen 3 Wish (data/mods/gen4/moves.ts) stores no HP: it heals the receiver's half; only its turns are state.
         wish = sd.get('wish')
         check(f'{side}:wish_turns', (wish or {}).get('duration') or 0, int(view['wish_counter'][side]))
@@ -1108,23 +1147,23 @@ def _run_scenario(ep, engine, showdown, metadata, scenario, move, contract, bloc
     and 'scenario_end' with the lane's final record. Every call is made whatever B2's diagnostic status is. Each event
     carries deep copies of the device public state and trackers (the whole host batch; ``lane`` is the row), the
     simulator reply piece of that lane (including the capture bridge's owning streams), the choices, actions and tape,
-    and read-only bindings to the engine and belief tables and the B2 catalog. Its mutations cannot reach the run. The
-    callback must return exactly True; anything else, or an exception, fails the run."""
+    and immutable bindings: opaque identity tokens (str) of the engine table, belief tables and B2 catalog, never the
+    objects. Its mutations cannot reach the run. The callback must return exactly True; anything else fails the run."""
     lanes = scenario['lanes']
     if lanes > engine.lanes:raise ValueError('scenario lanes exceed the engine batch')
     vocab = metadata['vocabulary']
     if capture is not None:
         if device is None:raise ValueError('capture requires the device leg (device=...)')
         if not callable(capture):raise TypeError('capture must be callable')
-        cap_jax = engine.inner.jax
-        cap_sim0 = [None] * lanes
-        cap_bindings = MappingProxyType(dict(table=engine.inner.table, belief_tables=device.belief_tables,
-                                             catalog=device.catalog,
+        cap_jax, cap_sim0 = engine.inner.jax, [None] * lanes
+        cap_token = lambda kind, x: f'{kind}:{type(x).__module__}.{type(x).__qualname__}@{id(x):x}'  # proof_capture.identity_token
+        cap_bindings = MappingProxyType(dict(table_token=cap_token('table', engine.inner.table), catalog_token=cap_token('catalog', device.catalog),
+                                             belief_tables_token=cap_token('belief_tables', device.belief_tables),
                                              vocabulary_sha256=hashlib.sha256(json.dumps(vocab, sort_keys=True).encode()).hexdigest()))
         def cap_copy(tree):
             return None if tree is None else cap_jax.tree_util.tree_map(lambda x: np.array(x, copy=True), tree)
         def cap_emit(boundary, i, rec, step, state=None, trackers=None, **extra):
-            event = dict(schema='pokezero.move_proof.capture_event.v1', boundary=boundary, scenario=scenario['name'],
+            event = dict(schema='pokezero.move_proof.capture_event.v2', boundary=boundary, scenario=scenario['name'],
                          move=scenario['move'], lane=i, lanes=lanes, engine_lanes=engine.lanes, step=step,
                          case=rec['case'], case_id=rec['case_id'], lane_status=rec['status'], live=bool(rec.get('live')),
                          lane_record=copy.deepcopy({k: v for k, v in rec.items() if k not in ('last', 'tail')}),
@@ -1186,12 +1225,13 @@ def _run_scenario(ep, engine, showdown, metadata, scenario, move, contract, bloc
     recs = []
     for i in range(lanes):
         initial_random = [e for e in audits[i] if e['kind'] in ('INITIAL_RANDOM', 'UNRESOLVED')]
-        d = _compare_full(ep, engine, ep.lane_view(arrays, i), snaps[i], vocab, mask[i], unmapped)
+        d, gaps = _split_gaps(_compare_full(ep, engine, ep.lane_view(arrays, i), snaps[i], vocab, mask[i], unmapped))
         case = _lane_case(scenario, i)
         rec = dict(lane=i, case=case['label'] if case else None, case_id=f"{scenario['name']}:{i}", status=None, steps=0, uses=0, first_divergence=None,
                    live=True, last=None, tail=snaps[i]['log_tail'])
         if initial_random:rec.update(status='UNRESOLVED_INITIAL_CHANCE', live=False, detail=initial_random[:3])
         elif d:rec.update(status='INITIAL_MISMATCH', live=False, first_divergence=dict(step='initial', diffs=d))
+        elif gaps:rec.update(status=SIDE_DURATION_GAP, live=False, detail=dict(step='initial', gaps=gaps))
         if device is not None:
             rec['device'] = dict(status=None, state_equal=initial_equal, steps_compared=0, steps=[], refusal=None, numeric=0)
             if rec['live']:device.compare(scenario, rec, 'initial', host_trackers, host_b2, i, vocab, channels0[i], state=host_state)
@@ -1302,7 +1342,7 @@ def _run_scenario(ep, engine, showdown, metadata, scenario, move, contract, bloc
                     for k in ('missed', 'protected', 'immune', 'failed', 'substitute', 'hit', 'crit'):
                         outcome_kinds[k] += out[k]
             snaps[i] = sd['snapshot'];rec['steps'] += 1;compared.append(i)
-            d = _compare_full(ep, engine, ep.lane_view(arrays, i), sd['snapshot'], vocab, mask[i], unmapped)
+            d, gaps = _split_gaps(_compare_full(ep, engine, ep.lane_view(arrays, i), sd['snapshot'], vocab, mask[i], unmapped))
             if d and all(x.get('deferred') for x in d):
                 # only a documented difference class: kept, attributed, and the lane goes on being compared
                 rec.setdefault('deferred', dict(cls=d[0]['deferred'], step=step, diffs=d, showdown_lines=fresh));d = []
@@ -1310,6 +1350,9 @@ def _run_scenario(ep, engine, showdown, metadata, scenario, move, contract, bloc
                 rec.update(status='MISMATCH', live=False, first_divergence=dict(step=step, choices=choices[i],
                            engine_actions=actions[i], tape=tapes[i], diffs=d, showdown_lines=fresh,
                            uses=rec['step_uses']));continue
+            if gaps:
+                # a boundary the comparison cannot complete: neither proving nor failing (state_verdict HARNESS_GAP)
+                rec.update(status=SIDE_DURATION_GAP, live=False, detail=dict(step=step, gaps=gaps, choices=choices[i]));continue
             if sd['snapshot']['ended'] or bool(arrays['done'][i]):rec['live'] = False
         if device is not None:
             first = set()
@@ -1328,7 +1371,7 @@ def _run_scenario(ep, engine, showdown, metadata, scenario, move, contract, bloc
                 if not live[i]:continue
                 cap_emit('step' if i in compared else 'lane_closed', i, rec, step, state=cap_state, trackers=host_trackers,
                          state_equal=bool(step_equal), simulator=results[i], choices=choices[i], actions=actions[i],
-                         tape=tapes[i], request_ok=request_ok[i], b2_status=rec['device']['status'])
+                         tape=tapes[i], request_ok=request_ok[i], b2_status=rec['device']['status'], log_tail_truncations=truncated)
     for bridge, _ in bridges[1:]:
         if bridge is not None:bridge.close()
     for rec in recs:
@@ -1345,7 +1388,7 @@ def _run_scenario(ep, engine, showdown, metadata, scenario, move, contract, bloc
             d['discrepancies'] = [x for x in d['steps'] if x['diffs']]     # complete: every step, field and channel
             d['steps'] = len(d['steps'])
     if capture is not None:
-        for i, rec in enumerate(recs):cap_emit('scenario_end', i, rec, None, b2_status=rec['device']['status'])
+        for i, rec in enumerate(recs):cap_emit('scenario_end', i, rec, None, b2_status=rec['device']['status'], log_tail_truncations=truncated)
     # Coverage only from lanes compared exactly to their end: a DEFERRED (CC-FAINT, TRACE-FAINT), unresolved, errored
     # or failed lane contributes nothing toward a requirement.
     cov = exact_lane_coverage(lane_cov, [r['status'] for r in recs])
@@ -2533,6 +2576,12 @@ def lane_details(results):
                 det = x.get('detail') or {}
                 at = f' step {det["step"]}' if 'step' in det else ''
                 out[st] = f'first in {where}{at}: choices {det.get("choices")}'
+            elif st == SIDE_DURATION_GAP:
+                det = x.get('detail') or {}
+                at = f' step {det["step"]}' if 'step' in det else ''
+                gaps = [g for g in det.get('gaps') or () if isinstance(g, dict)]
+                named = ', '.join(f'{g.get("field")} ({g.get("gap")})' for g in gaps[:4])
+                out[st] = f'first in {where}{at}: {named}' if named else f'first in {where}{at}'
     return out
 
 

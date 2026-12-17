@@ -162,6 +162,14 @@ function snapshot(battle) {
       spikes:side.sideConditions.spikes ? side.sideConditions.spikes.layers : 0,
       // not compared: the side's conditions by name (Safeguard and Mist silently stop a secondary in Gen 3)
       side_conditions:Object.keys(side.sideConditions).sort(),
+      // move_proof's comparison contract (Gen 3 batch W04): the remaining turns of the four timed side conditions,
+      // sideConditions[id].duration (set at sim/side.ts:428-438, decremented each Residual and removed at 0 by
+      // sim/battle.ts:530-537). An absent condition is 0; a present one without an integer duration is null, which
+      // move_proof reports as a harness gap, never as 0.
+      side_durations:Object.fromEntries(['reflect', 'lightscreen', 'safeguard', 'mist'].map(id => {
+        const state = side.sideConditions[id];
+        return [id, !state ? 0 : Number.isInteger(state.duration) ? state.duration : null];
+      })),
       action_pending:battle.queue.list.some(a => a.pokemon === side.active[0] && a.choice === 'move'),
       wish:wish ? {duration:wish.duration ?? null, hp:wish.hp ?? null} : null};
   });

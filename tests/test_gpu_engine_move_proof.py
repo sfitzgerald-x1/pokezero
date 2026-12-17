@@ -122,8 +122,9 @@ class ContractTests(unittest.TestCase):
     def test_defining_state(self):
         f = facts()
         self.assertEqual(mc.defining_state(f['moves']['swagger']), [('volatile confusion', True)])
-        self.assertEqual(mc.defining_state(f['moves']['reflect']), [('side condition reflect', False)])
-        self.assertFalse(mc.filler_allowed(f['moves']['reflect']))
+        self.assertEqual(mc.defining_state(f['moves']['reflect']), [('side condition reflect', True)])
+        self.assertTrue(mc.filler_allowed(f['moves']['reflect']))
+        self.assertIn('reflect', mp.FILLER_EXCLUDED)   # Gen 3 W04: compared, but kept out of filler (ported/m05.json)
         self.assertEqual(mc.defining_state(dict(f['moves']['protect'], volatileStatus='protect')),
                          [('volatile protect', True), ('stall counter', True)])
 

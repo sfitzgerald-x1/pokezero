@@ -124,9 +124,9 @@ class ModuleLiteralTests(unittest.TestCase):
 
 TRANSITION_MOVES = ['_none', 'struggle', 'splash', 'tackle', 'surf', 'brickbreak', 'reflect', 'lightscreen', 'mist',
                     'safeguard', 'protect', 'thunderwave', 'swagger', 'yawn', 'growl', 'screech', 'sandattack',
-                    'overheat', 'rest']
+                    'overheat', 'rest', 'batonpass']
 (STRUGGLE, SPLASH, TACKLE, SURF, BRICKBREAK, REFLECT, LIGHTSCREEN, MIST, SAFEGUARD, PROTECT, THUNDERWAVE, SWAGGER, YAWN,
- GROWL, SCREECH, SANDATTACK, OVERHEAT, REST) = range(1, 19)
+ GROWL, SCREECH, SANDATTACK, OVERHEAT, REST, BATONPASS) = range(1, 20)
 T_ABILITIES = ['_none', 'thickfat']
 
 
@@ -152,7 +152,8 @@ def transition_metadata():
             row('screech', 0, NORMAL, 'Status', 85, pm),
             row('sandattack', 0, 9, 'Status', 100, pm),
             row('overheat', 140, FIRE, 'Special', 90, pm, pp=5),
-            row('rest', 0, NORMAL, 'Status', True, {})]
+            row('rest', 0, NORMAL, 'Status', True, {}),
+            row('batonpass', 0, NORMAL, 'Status', True, {'metronome': 1}, pp=40)]   # data/moves.ts:1092-1100; pause / resume
     chart = np.ones((17, 17))   # [attacking type - 1][defending type - 1]
     chart[NORMAL - 1, GHOST - 1] = 0;chart[FIGHTING - 1, GHOST - 1] = 0
     return {'vocabulary': dict(moves=TRANSITION_MOVES, abilities=T_ABILITIES, items=['_none', 'leftovers'],
@@ -266,7 +267,7 @@ GHOSTLY = {'types': [((1, 0, 0), GHOST)]}
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
 class DurationTests(StepHarness, unittest.TestCase):
-    def test_each_setter_starts_five_turns_on_its_users_side_and_ends_after_the_fourth_residual(self):
+    def test_each_setter_starts_five_turns_on_its_users_side_and_ends_after_the_fifth_residual(self):
         """Set to 5 at the move, -1 at each residual from the same turn: 4, 3, 2, 1 after turns 1-4 and 0 (ended, -sideend)
         after turn 5 (data/moves.ts:14858; sim/battle.ts:530-537). Only the set field moves; the foe side stays 0."""
         import jax.numpy as j
@@ -315,6 +316,44 @@ class DurationTests(StepHarness, unittest.TestCase):
         self.assertEqual(self.side(s, 'reflect_counter', 1).tolist(), [2, 3])
         self.assertEqual(np.asarray(s.pending_residual).tolist(), [False, True])
         self.assertEqual(self.at(s, 'hp', 1).tolist(), [320, 0])
+
+    def test_a_paused_turn_ticks_once_when_it_completes(self):
+        """Reviewer ruling (Transition mechanics): a full Baton Pass pause / resume and a KO replacement / resume. The
+        side residual belongs to the original turn: the pausing step runs none (residual_ready excludes a paused turn
+        and a fainted active, transition.py:2771-2772), and the step that answers the switch request and completes the
+        turn runs it exactly once (the turn's residual action, sim/battle.ts:530-537).
+        Lane 0: side 0 (faster) uses Baton Pass; side 1's Splash stays queued; side 0 then passes to bench slot 1
+        (action 4). Lane 1: side 0's Tackle faints side 1's 1-HP active; side 1 replaces with bench slot 1 (action 4)
+        while side 0 waits. Lane 2 (control): Splash / Splash, no pause, so it ticks on each step.
+        Every lane holds Reflect 3 on side 0 and Light Screen 4 and Safeguard 1 on side 1, so Safeguard ends on the step
+        that completes the turn, never on the pause. A third, ordinary turn (everyone Splash) ticks once more."""
+        import jax.numpy as j
+        held = counters(reflect=(0, 3), lightscreen=(1, 4), safeguard=(1, 1))
+        lanes = [(BATONPASS, held), (TACKLE, merge(held, {'hp': [((1, 0), 1)]})), (SPLASH, held)]
+        chance = self.chance(len(lanes))
+        paused = self.play(self.build(lanes), chance)
+        self.assertEqual(np.asarray(paused.pending_residual).tolist(), [True, True, False])
+        self.assertEqual(self.side(paused, 'baton_pass', 0).tolist(), [True, False, False])
+        self.assertEqual(self.at(paused, 'hp', 1).tolist(), [320, 0, 320])
+        # No decrement on the pause (lanes 0 and 1); the control ticks.
+        self.assertEqual(self.side(paused, 'reflect_counter', 0).tolist(), [3, 3, 2])
+        self.assertEqual(self.side(paused, 'light_screen_counter', 1).tolist(), [4, 4, 3])
+        self.assertEqual(self.side(paused, 'safeguard_counter', 1).tolist(), [1, 1, 0])
+        resumed = self.play(paused, chance, actions=[[4, 0], [0, 4], [0, 0]])
+        self.assertEqual(np.asarray(resumed.pending_residual).tolist(), [False, False, False])
+        self.assertEqual(np.asarray(resumed.active).tolist(), [[1, 0], [0, 1], [0, 0]])
+        # Exactly one decrement on completing the paused turn (and one on the control's ordinary turn).
+        self.assertEqual(self.side(resumed, 'reflect_counter', 0).tolist(), [2, 2, 1])
+        self.assertEqual(self.side(resumed, 'light_screen_counter', 1).tolist(), [3, 3, 2])
+        self.assertEqual(self.side(resumed, 'safeguard_counter', 1).tolist(), [0, 0, 0])
+        for field in ('reflect_counter', 'light_screen_counter', 'safeguard_counter', 'mist_counter'):
+            other = 1 if field == 'reflect_counter' else 0
+            self.assertEqual(self.side(resumed, field, other).tolist(), [0, 0, 0], field)
+        self.assertEqual(self.side(resumed, 'mist_counter', 1).tolist(), [0, 0, 0])
+        after = self.play(resumed._replace(moves=j.full_like(resumed.moves, SPLASH)), chance)
+        self.assertEqual(np.asarray(after.pending_residual).tolist(), [False, False, False])
+        self.assertEqual(self.side(after, 'reflect_counter', 0).tolist(), [1, 1, 0])
+        self.assertEqual(self.side(after, 'light_screen_counter', 1).tolist(), [2, 2, 1])
 
     def test_the_side_residual_runs_with_wish_and_changes_nothing_else(self):
         """Orders 1-4 precede Wish (7) and weather (8). An expiring Reflect next to a landing Wish: the step equals the
@@ -459,35 +498,63 @@ class ChanceTests(StepHarness, unittest.TestCase):
         np.testing.assert_array_equal(np.asarray(base.residual_draws), 0)
 
 
+PLANNER_ACTIONS = (0, 1)   # side 0 its slot-0 move, side 1 Splash (slot 1 in SideConditionPlannerTests.root)
+PLANNER_CAP = 100_000_000
+# The four leaves, written out (state.py:116-123), and future_state's side names (future_state.py:179).
+SIDE_FIELDS = ('reflect_counter', 'light_screen_counter', 'safeguard_counter', 'mist_counter')
+SIDE_NAMES = ('side_one', 'side_two')
+
+
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
-class SideConditionPlannerTests(unittest.TestCase):
-    """Both planners through plan_for_state (as tests/test_gpu_engine_gen3_w03.py's FormulaPlannerTests call them). W04
-    adds no draw: the setters are accuracy true (no draws[s][6] cut, no crit or damage roll), Brick Break reads the
+class SideConditionPlannerTests(StepHarness, unittest.TestCase):
+    """Both planners (chance_consumers and phase_d_chance) through plan_for_state on REAL states: BattleStates built by
+    this file's harness from empty_state (so they carry the four W04 leaves) and their successors from the real jitted
+    step. Reviewer ruling T2: zero counters map; each nonzero counter on either side refuses; a counter that expired
+    through the step maps again; partial layouts and malformed counters refuse; a setter's successor carrying a live
+    condition is refused whole by the native law (ConsumerPlan.canonical_successor), never mapped with the counter
+    erased.
+
+    No native construction is patched. A refusal precedes native construction (future_state._prepare returns its gaps
+    before importing the native module, future_state.py:732-733, :742), so every refusal below is the planners' own
+    unpatched path. A mapped root needs a constructed native state: it is built explicitly with the authored native
+    stand-in (tests/test_gpu_engine_future_state.py FAKE) and handed to the planner as native_input, which the planner
+    re-checks against the JAX state (chance_consumers.py:203-211, phase_d_chance.py:258-266).
+
+    W04 adds no draw: the setters are accuracy true (no draws[s][6] cut, no crit or damage roll), Brick Break reads the
     ordinary accuracy, crit and damage-roll draws, and a host table carrying the side-condition rows declares exactly
-    what the same table without them declares. The planners refuse (CONSUMER_DOMAIN_DRIFT) until the reviewer refreshes
-    the source pins with side_conditions.py enrolled (its seed pin is '0')."""
+    what the same table without them declares. If the source pins are stale, every plan here refuses first with
+    CONSUMER_SOURCE_DRIFT / CONSUMER_DOMAIN_DRIFT (named in the failure message)."""
 
     @classmethod
     def setUpClass(cls):
-        from functools import partial
-        from gpu_engine import chance_consumers, future_state, phase_d_chance, side_conditions
-        from test_gpu_engine_chance_consumers import fixture, table
+        super().setUpClass()
+        from gpu_engine import chance_consumers, future_state, phase_d_chance
+        from test_gpu_engine_chance_consumers import table
         from test_gpu_engine_future_state import FAKE
         cls.planners = (chance_consumers, phase_d_chance)
-        cls.mapping, cls.sc = future_state, side_conditions
-        cls.fixture, cls.table = staticmethod(fixture), staticmethod(table)
-        cls.construct = staticmethod(partial(future_state.native_input_from_jax, module=FAKE))
+        cls.mapping, cls.fake = future_state, FAKE
+        cls.host_rows = staticmethod(table)
+        cls.meta = transition_metadata()
 
-    def plan(self, planner, move, *, wired=True):
-        from unittest.mock import patch
-        data, meta = self.fixture()
-        names = meta['vocabulary']['moves']
-        added = [m for m in (*SETTERS, 'brickbreak') if m not in names]
-        names += added
-        data['moves'][0][0][0] = names.index(move)
-        slots = [names[m] for m in data['moves'][1][0]]
-        actions = (0, slots.index('splash'))
-        t = self.table(meta)
+    def root(self, lanes):
+        """Real BattleStates (the harness's build: empty_state, 320 HP, level 100, side 0 faster); every mon's slots 1-3 are
+        Splash, Growl, Screech and side 1's slot 0 Tackle, so each public move string names one slot (future_state's
+        DUPLICATE_MOVE_ID guard). Side 0's slot 0 is the lane's move."""
+        import jax.numpy as j
+        s = self.build(lanes)
+        moves = np.array(s.moves)
+        moves[..., 1:] = (SPLASH, GROWL, SCREECH)
+        moves[:, 1, :, 0] = TACKLE
+        return s._replace(moves=j.asarray(moves, dtype=s.moves.dtype))
+
+    @staticmethod
+    def record(state, index):
+        """One lane of a real state as a plain host record (what a saved root is): {leaf: nested lists}."""
+        return {name: np.asarray(value)[index].tolist() for name, value in state._asdict().items()}
+
+    def host_table(self, *, wired=True):
+        names = self.meta['vocabulary']['moves']
+        t = self.host_rows(self.meta)
         for member in SETTERS:
             i = names.index(member)
             t['accuracy'][i], t['always_hit'][i], t['power'][i] = 100, True, 0
@@ -496,10 +563,27 @@ class SideConditionPlannerTests(unittest.TestCase):
         if wired:
             real = self.sc.from_metadata({'vocabulary': dict(moves=names)})
             t['side_conditions'] = {field: np.asarray(getattr(real, field)).tolist() for field in real._fields}
-        with patch.object(self.mapping, 'native_input_from_jax', side_effect=self.construct):
-            plan = planner.plan_for_state(data, None, actions, t, meta, cap=100_000_000)
+        return t
+
+    def native(self, state, index):
+        out = self.mapping.native_input_from_jax(state, index, self.meta, module=self.fake)
+        self.assertIsInstance(out, self.mapping.NativeInput, getattr(out, 'gaps', out))
+        return out
+
+    def plan(self, planner, state, index, *, wired=True):
+        plan = planner.plan_for_state(state, index, PLANNER_ACTIONS, self.host_table(wired=wired), self.meta,
+                                      cap=PLANNER_CAP, native_input=self.native(state, index))
         self.assertIsInstance(plan, planner.ConsumerPlan, getattr(plan, 'gaps', plan))
         return plan
+
+    def refused(self, planner, state, index, **kw):
+        out = planner.plan_for_state(state, index, PLANNER_ACTIONS, self.host_table(), self.meta, cap=PLANNER_CAP, **kw)
+        self.assertIsInstance(out, self.mapping.Refused, getattr(out, 'gaps', out))
+        return out
+
+    @staticmethod
+    def gaps(refused):
+        return [(g.field, g.code) for g in refused.gaps]
 
     @staticmethod
     def declared(plan):
@@ -509,30 +593,152 @@ class SideConditionPlannerTests(unittest.TestCase):
     def observations(plan):
         return {axis.coordinate: axis.observations for axis in plan.axes}
 
-    def test_setters_declare_no_accuracy_crit_or_damage_roll(self):
+    def test_the_mapper_names_the_four_leaves_and_the_ruling_text(self):
+        self.assertEqual(self.mapping.SIDE_CONDITION_FIELDS, SIDE_FIELDS)
+        self.assertEqual(self.mapping.SIDE_CONDITION_REASON,
+                         'Gen 3 side-condition durations are not yet validated by the native correspondence. '
+                         'Refuse any nonzero Reflect, Light Screen, Safeguard or Mist counter.')
+        self.assertEqual(SIDE_NAMES, self.mapping.SIDE_NAMES)
+
+    def test_zero_counters_map_in_both_planners(self):
+        moves = (REFLECT, LIGHTSCREEN, MIST, SAFEGUARD, BRICKBREAK, TACKLE)
+        state = self.root([(m, {}) for m in moves])
+        for name in SIDE_FIELDS:
+            self.assertFalse(np.asarray(getattr(state, name)).any(), name)
         for planner in self.planners:
-            for move in SETTERS:
+            for lane, move in enumerate(moves):
+                with self.subTest(planner=planner.__name__, move=TRANSITION_MOVES[move]):
+                    certificate = self.plan(planner, state, lane).native_input.certificate
+                    # The four leaves were read (inactive addresses carry them) and classified by the ruling's text.
+                    inactive = dict(certificate.inactive_addresses)
+                    self.assertEqual({name: inactive.get(name) for name in SIDE_FIELDS}, {name: (0, 0) for name in SIDE_FIELDS})
+                    policies = dict(certificate.field_policies)
+                    for name in SIDE_FIELDS:
+                        self.assertEqual(policies[name], self.mapping.SIDE_CONDITION_REASON)
+
+    def test_each_live_counter_on_either_side_refuses_in_both_planners(self):
+        cases = [(name, side, value) for name in FIELD for side in (0, 1) for value in (1, 5)]
+        state = self.root([(TACKLE, {})] + [(TACKLE, counters(**{name: (side, value)})) for name, side, value in cases])
+        supplied = self.native(state, 0)   # lane 0 holds no counter: the positive control, built for the bypass check
+        for planner in self.planners:
+            self.plan(planner, state, 0)
+        for lane, (name, side, value) in enumerate(cases, 1):
+            want = [(f'{SIDE_NAMES[side]}.{FIELD[name]}', 'SIDE_CONDITION_UNREPRESENTED')]
+            with self.subTest(field=FIELD[name], side=side, value=value):
+                self.assertEqual(int(self.side(state, FIELD[name], side)[lane]), value)
+                # The mapper itself, called as the planners call it (no native module: the refusal precedes it).
+                direct = self.mapping.native_input_from_jax(state, lane, self.meta)
+                self.assertIsInstance(direct, self.mapping.Refused, getattr(direct, 'gaps', direct))
+                self.assertEqual(self.gaps(direct), want)
+                self.assertEqual(direct.gaps[0].detail, self.mapping.SIDE_CONDITION_REASON)
+                for planner in self.planners:
+                    self.assertEqual(self.gaps(self.refused(planner, state, lane)), want, planner.__name__)
+                    # A supplied native input (constructed for the counter-free lane) does not bypass the refusal.
+                    self.assertIn(want[0], self.gaps(self.refused(planner, state, lane, native_input=supplied)),
+                                  planner.__name__)
+
+    def test_an_expired_counter_maps_again(self):
+        """Each counter at 1 on either side: the root refuses; Splash / Splash (actions 1, 1) ends it at this turn's
+        residual (sim/battle.ts:530-537), and the real successor maps in both planners."""
+        cases = [(name, side) for name in FIELD for side in (0, 1)]
+        root = self.root([(TACKLE, counters(**{name: (side, 1)})) for name, side in cases])
+        successor = self.play(root, self.chance(len(cases)), actions=[[1, 1]] * len(cases))
+        for name in SIDE_FIELDS:
+            self.assertEqual(np.asarray(getattr(successor, name)).tolist(), [[0, 0]] * len(cases), name)
+        self.assertFalse(np.asarray(successor.pending_residual).any())
+        for lane, (name, side) in enumerate(cases):
+            with self.subTest(field=FIELD[name], side=side):
+                self.assertEqual(self.gaps(self.mapping.native_input_from_jax(root, lane, self.meta)),
+                                 [(f'{SIDE_NAMES[side]}.{FIELD[name]}', 'SIDE_CONDITION_UNREPRESENTED')])
+                for planner in self.planners:
+                    self.plan(planner, successor, lane)
+
+    def test_partial_layouts_and_malformed_counters_refuse(self):
+        """One real root as a host record. A record with all four leaves or (the layout before W04) none maps; one with
+        some of them, a counter outside 0..5 or not an int, or a counter of the wrong shape refuses with its named code."""
+        base = self.record(self.root([(TACKLE, {})]), 0)
+        self.assertEqual({name: base[name] for name in SIDE_FIELDS}, {name: [0, 0] for name in SIDE_FIELDS})
+        historical = {k: v for k, v in base.items() if k not in SIDE_FIELDS}
+        partial_layout = [('side_conditions', 'PARTIAL_SIDE_CONDITION_LAYOUT')]
+        cases = [('only reflect_counter', dict(historical, reflect_counter=[0, 0]), partial_layout)]
+        for name in SIDE_FIELDS:
+            cases.append((f'without {name}', {k: v for k, v in base.items() if k != name}, partial_layout))
+            for side in (0, 1):
+                for bad in (-1, 6, True):
+                    value = [0, 0];value[side] = bad
+                    cases.append((f'{name}[{side}]={bad!r}', dict(base, **{name: value}),
+                                  [(f'{SIDE_NAMES[side]}.{name}', 'INVALID_SIDE_CONDITION_COUNTER')]))
+            cases.append((f'{name} of shape (3,)', dict(base, **{name: [0, 0, 0]}), [(name, 'INVALID_FIELD_SHAPE')]))
+        for planner in self.planners:
+            for label, record in (('current', base), ('historical', historical)):
+                with self.subTest(planner=planner.__name__, control=label):
+                    self.plan(planner, record, None)
+        for label, record, want in cases:
+            with self.subTest(case=label):
+                self.assertEqual(self.gaps(self.mapping.native_input_from_jax(record, None, self.meta)), want)
+                for planner in self.planners:
+                    self.assertEqual(self.gaps(self.refused(planner, record, None)), want, planner.__name__)
+
+    def test_a_setter_successor_carrying_a_live_condition_is_refused_whole(self):
+        """Each setter from a counter-free root (which maps): the real step leaves its counter at 4 on side 0 (5, then this
+        turn's residual). The plan's native law (canonical_successor) refuses that whole successor, keeping the live
+        counter in the refused record. Controls: the same successor with only that counter zeroed maps (so nothing else
+        refuses it, and a law that erased the counter would have mapped it), and a Tackle successor maps."""
+        import jax.numpy as j
+        moves = (REFLECT, LIGHTSCREEN, MIST, SAFEGUARD, TACKLE)
+        set_field = [FIELD[name] for name in SETTERS] + [None]   # SETTERS order: reflect, lightscreen, mist, safeguard
+        root = self.root([(m, {}) for m in moves])
+        successor = self.play(root, self.chance(len(moves)), actions=[list(PLANNER_ACTIONS)] * len(moves))
+        for lane, field in enumerate(set_field):
+            for name in SIDE_FIELDS:
+                self.assertEqual(np.asarray(getattr(successor, name))[lane].tolist(), [4 if name == field else 0, 0],
+                                 (lane, name))
+        for planner in self.planners:
+            for lane, field in enumerate(set_field):
+                with self.subTest(planner=planner.__name__, move=TRANSITION_MOVES[moves[lane]]):
+                    plan = self.plan(planner, root, lane)
+                    out = plan.canonical_successor(successor, lane)
+                    if field is None:
+                        self.assertIsInstance(out, self.mapping.CanonicalFuture, getattr(out, 'gaps', out))
+                        continue
+                    self.assertIsInstance(out, self.mapping.Refused, type(out).__name__)
+                    self.assertEqual(self.gaps(out), [(f'side_one.{field}', 'SIDE_CONDITION_UNREPRESENTED')])
+                    self.assertEqual(dict(out.raw_jax)[field], (4, 0))
+                    erased = successor._replace(**{field: j.zeros_like(getattr(successor, field))})
+                    control = plan.canonical_successor(erased, lane)
+                    self.assertIsInstance(control, self.mapping.CanonicalFuture, getattr(control, 'gaps', control))
+
+    def declaration_root(self):
+        moves = (*SETTERS, 'brickbreak', 'tackle')
+        return moves, self.root([(TRANSITION_MOVES.index(m), {}) for m in moves])
+
+    def test_setters_declare_no_accuracy_crit_or_damage_roll(self):
+        moves, state = self.declaration_root()
+        for planner in self.planners:
+            for lane, move in enumerate(moves[:4]):
                 with self.subTest(planner=planner.__name__, move=move):
-                    declared = self.declared(self.plan(planner, move))
+                    declared = self.declared(self.plan(planner, state, lane))
                     for coordinate in ('draws.0.4', 'draws.0.5', 'draws.0.6', 'draws.0.7'):
                         self.assertNotIn(coordinate, declared)
 
     def test_brick_break_declares_the_ordinary_hit_draws(self):
         from fractions import Fraction
         from gpu_engine import mechanics
+        moves, state = self.declaration_root()
         for planner in self.planners:
             with self.subTest(planner=planner.__name__):
-                plan = self.plan(planner, 'brickbreak')
+                plan = self.plan(planner, state, moves.index('brickbreak'))
                 self.assertLessEqual({'draws.0.4', 'draws.0.5', 'draws.0.6'}, self.declared(plan))
                 args = {o.argument for o in self.observations(plan)['draws.0.6']}
                 self.assertIn(Fraction(mechanics.accuracy_count(100, 0, 0)), args)
 
     def test_the_side_condition_rows_change_no_declaration(self):
+        moves, state = self.declaration_root()
         for planner in self.planners:
-            for move in (*SETTERS, 'brickbreak', 'tackle'):
+            for lane, move in enumerate(moves):
                 with self.subTest(planner=planner.__name__, move=move):
-                    self.assertEqual(self.observations(self.plan(planner, move)),
-                                     self.observations(self.plan(planner, move, wired=False)))
+                    self.assertEqual(self.observations(self.plan(planner, state, lane)),
+                                     self.observations(self.plan(planner, state, lane, wired=False)))
 
 
 if __name__ == '__main__':

@@ -8,9 +8,10 @@ side 0 uses its slot-0 move, side 1 Splash unless stated; no crit, maximum damag
 
 What is checked:
 - the move line of each setter (revealed and charged) for the shared carry;
-- placement and expiry: the carry has NO side-condition leaf today (no hook publishes -sidestart / -sideend; see RESULT
-  TOP, proposed change), so a world with an expiring Reflect publishes the same carry as one without: this pins the
-  present behaviour the proposal changes;
+- placement and expiry: no hook publishes -sidestart / -sideend today, so a world with an expiring Reflect publishes the
+  same carry as one without: this pins the present behaviour the v6 public carry (batch E1) will change;
+- version-scoped observations: v4 / v5 observations carry no side-condition column (reviewer ruling T4); the later
+  v6 carry is not prohibited;
 - a screened hit and a screened crit: the published HP facts for BOTH observers are the true (halved / unhalved) loss;
 - a blocked status (Safeguard) and a blocked stat drop (Mist): the carry's status and stages equal the true, unchanged
   ones, and differ from the unguarded controls;
@@ -86,7 +87,7 @@ class DeviceHarness(w04.StepHarness):
 
 
 class PlacementAndExpiryPublicTests(DeviceHarness, unittest.TestCase):
-    def test_the_move_line_is_published_and_no_side_condition_leaf_exists(self):
+    def test_the_move_line_is_published(self):
         lanes = [(REFLECT, {}), (LIGHTSCREEN, {}), (MIST, {}), (SAFEGUARD, {}), (REFLECT, counters(reflect=(0, 3)))]
         init, out, _ = self.device(lanes)
         self.assertEqual(self.a(out.step.state.reflect_counter)[:, 0].tolist(), [4, 0, 0, 0, 2])
@@ -94,10 +95,9 @@ class PlacementAndExpiryPublicTests(DeviceHarness, unittest.TestCase):
         self.assertEqual(moves[:, 0].tolist(), [REFLECT, LIGHTSCREEN, MIST, SAFEGUARD, REFLECT])
         self.assertFalse(moves[:, 1:].any())
         self.assertEqual(self.a(out.trackers.pp_used)[:, 0, 0, 0].tolist(), [1] * 5)
-        # No carry leaf names a side condition (the -sidestart / -sideend lines have no device consumer today).
-        for name in out.trackers._fields:
-            for word in ('screen', 'reflect', 'safeguard', 'mist', 'side_cond'):
-                self.assertNotIn(word, name.lower(), name)
+        # Which observation versions carry side-condition columns is checked by VersionScopedObservationTests below
+        # (v4 / v5 carry none). The device carry may gain a side-condition leaf (the v6 public carry, reviewer ruling
+        # T4 / batch E1); nothing here forbids it.
 
     def test_an_expiring_condition_publishes_the_same_carry_as_none(self):
         """Present behaviour pinned (RESULT TOP proposes the hook that changes it): Reflect ending at this residual on
@@ -167,6 +167,48 @@ class HiddenStateNonLeakTests(DeviceHarness, unittest.TestCase):
         np.testing.assert_array_equal(self.a(out_a.step.state.hp)[:, :, 0], self.a(out_b.step.state.hp)[:, :, 0])
         self.assert_same_carry(init_a.trackers, init_b.trackers)
         self.assert_same_carry(out_a.trackers, out_b.trackers)
+
+
+class VersionScopedObservationTests(unittest.TestCase):
+    """Reviewer ruling T4: no v4 / v5 observation column carries a side condition. The legacy writer still computes the
+    screen flags and the eight turn counters (src/pokezero/showdown.py NUMERIC_SELF_SCREENS ... NUMERIC_OPP_MIST_TURNS),
+    v3 drops them (V3_DROPPED_LEGACY_NUMERIC_INDICES, showdown.py:811-828), v4 keeps that drop
+    (V4_DROPPED_LEGACY_NUMERIC_INDICES, :1083-1087), and v5 appends belief tokens to the v4 rows with unchanged v4 widths
+    (src/pokezero/v5_contract.py:26-28, :288-291, :357-358). Scoped to v4 / v5: the v6 side-timer columns
+    (state.side_timers.v1) are a later contract and are not prohibited here. No JAX needed."""
+
+    @staticmethod
+    def side_condition_columns():
+        from pokezero import showdown as sd
+        return {sd.NUMERIC_SELF_SCREENS, sd.NUMERIC_OPP_SCREENS,
+                sd.NUMERIC_SELF_REFLECT_TURNS, sd.NUMERIC_SELF_LIGHT_SCREEN_TURNS, sd.NUMERIC_SELF_SAFEGUARD_TURNS,
+                sd.NUMERIC_SELF_MIST_TURNS, sd.NUMERIC_OPP_REFLECT_TURNS, sd.NUMERIC_OPP_LIGHT_SCREEN_TURNS,
+                sd.NUMERIC_OPP_SAFEGUARD_TURNS, sd.NUMERIC_OPP_MIST_TURNS}
+
+    def test_the_columns_are_real_writer_columns(self):
+        """Control: the ten names are ten distinct columns of the writer row v4 projects, so their absence below is a
+        real drop, not an empty check."""
+        from pokezero import showdown as sd
+        columns = self.side_condition_columns()
+        self.assertEqual(len(columns), 10)
+        self.assertLessEqual(columns, set(range(sd.V4_PRIVATE_WRITER_NUMERIC_FEATURE_COUNT)))
+
+    def test_v4_observations_carry_no_side_condition_column(self):
+        from pokezero import showdown as sd
+        columns = self.side_condition_columns()
+        self.assertLessEqual(columns, sd.V4_DROPPED_LEGACY_NUMERIC_INDICES)
+        self.assertFalse(columns & set(sd.V4_NUMERIC_LEGACY_INDEX_BY_NEW_INDEX))
+        for column in sorted(columns):
+            with self.subTest(column=column), self.assertRaises(ValueError):
+                sd.v4_numeric_index(column)
+
+    def test_v5_observations_keep_the_v4_numeric_row(self):
+        """v5's numeric row is v4's (same width; the belief tokens are appended rows, not columns), so it carries no
+        side-condition column either."""
+        from pokezero import showdown as sd
+        from pokezero import v5_contract as v5
+        self.assertEqual(v5.V4_SPEC.numeric_feature_count, v5.NUMERIC_FEATURES)
+        self.assertEqual(sd.V4_REPLAY_OBSERVATION_SPEC.numeric_feature_count, v5.NUMERIC_FEATURES)
 
 
 if __name__ == '__main__':

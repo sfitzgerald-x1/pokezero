@@ -37,13 +37,16 @@ class StateSchemaTests(unittest.TestCase):
             if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id.endswith('_FIELDS') for t in node.targets):
                 self.assertNotIn('BattleState', ast.unparse(node.value), ast.unparse(node))
         self.assertEqual(g.STATE_FIELDS, frozenset(BattleState._fields))
+        # Gen 3 batch W04: the layout before the four side-condition counters is PRE_SIDE_CONDITION_FIELDS (77 leaves);
+        # the current layout adds the four counters (81) and is a fifth accepted schema.
         self.assertEqual(g.PRE_SUSPENSION_FIELDS,
-                         g.STATE_FIELDS - set(g.SUSPENSION_QUEUE_FIELDS) - set(g.ATTRACT_SOURCE_FIELDS))
+                         g.PRE_SIDE_CONDITION_FIELDS - set(g.SUSPENSION_QUEUE_FIELDS) - set(g.ATTRACT_SOURCE_FIELDS))
         self.assertEqual(len(g.PRE_TRANSFORM_FIELDS), 67)
         self.assertEqual(len(g.PRE_CURE_FIELDS), 73)
         self.assertEqual(len(g.PRE_SUSPENSION_FIELDS), 74)
-        self.assertEqual(len(g.STATE_FIELDS), 77)
-        self.assertEqual(len(set(g.STATE_SCHEMAS)), 4)
+        self.assertEqual(len(g.PRE_SIDE_CONDITION_FIELDS), 77)
+        self.assertEqual(len(g.STATE_FIELDS), 81)
+        self.assertEqual(len(set(g.STATE_SCHEMAS)), 5)
         # PR 2's layout without the infatuation source was never released: current storage requires the leaf.
         self.assertNotIn(g.STATE_FIELDS - {'attract_source'}, g.STATE_SCHEMAS)
 

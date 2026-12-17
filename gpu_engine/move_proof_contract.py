@@ -1018,14 +1018,15 @@ COMPARED = (
     'every living mon on and off the field: stat stages, confusion, choice lock, Encore, Substitute HP, '
     'perish/yawn/partial-trap/recharge counters, Destiny Bond, Attract, Protect\'s stall counter, the mapped '
     'volatile set (a bench mon must hold none)',
-    'each side: active slot, Spikes layers, Wish (turns; Gen 3 stores no HP), the linked Mean Look / Block trap '
-    '(trapped and trapper), both legal-action masks',
+    'each side: active slot, Spikes layers, Wish (turns; Gen 3 stores no HP), the remaining turns of Reflect, Light '
+    'Screen, Safeguard and Mist (sideConditions[id].duration, absent as 0, mapped by name: COMPARED_SIDE_DURATIONS), '
+    'the linked Mean Look / Block trap (trapped and trapper), both legal-action masks',
     'field: weather and its remaining turns; winner',
 )
 NOT_COMPARED = (
     'protocol text and message order on the CPU leg (the device leg compares the public fields the model reads)',
     'volatiles of fainted mons',
-    'Reflect, Light Screen, Safeguard, Mist, Mud Sport, Water Sport, Future Sight, Taunt, Torment, Disable, '
+    'Mud Sport, Water Sport, Future Sight, Taunt, Torment, Disable, '
     'Foresight, Lock-On, Nightmare, Curse, Uproar, Rage, Bide, Imprison, Grudge, Snatch, Magic Coat, Charge, '
     'Stockpile and two-turn charge volatiles (moves that create them are not filler; a move '
     'under proof that defines one of them is HARNESS_GAP)',
@@ -1058,7 +1059,13 @@ TURN_LOCAL_SLOT = MappingProxyType({
                 "activePerHalf > 1 (data/moves.ts:6055-6057; run at data/mods/gen3/scripts.ts:302-304), so in singles "
                 "the slot condition is never created",
 })
-COMPARED_SIDE = MappingProxyType({'spikes': 'spikes'})
+# Gen 3 batch W04: simulator side condition id -> the engine leaf compared with its sideConditions[id].duration at every
+# request boundary, BY NAME. Each leaf is the [B,2] counter of gpu_engine/state.py (reflect_counter, light_screen_counter,
+# safeguard_counter, mist_counter); gpu_engine/side_conditions.py SET_MOVES / CODE_FIELD / STATE_FIELDS give the same
+# mapping, while its SideCounters tuple orders Mist before Safeguard, so no position is ever used.
+COMPARED_SIDE_DURATIONS = MappingProxyType({'reflect': 'reflect_counter', 'lightscreen': 'light_screen_counter',
+                                            'safeguard': 'safeguard_counter', 'mist': 'mist_counter'})
+COMPARED_SIDE = MappingProxyType({'spikes': 'spikes', **COMPARED_SIDE_DURATIONS})
 COMPARED_SLOT = MappingProxyType({'wish': 'wish'})
 
 

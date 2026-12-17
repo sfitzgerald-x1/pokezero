@@ -4,14 +4,19 @@
 Simulator-free and JAX-free: ``_run_scenario`` runs on authored stand-ins for the engine, the device leg and the
 capture bridge (same call surface, deterministic replies), with ``_compare_full`` replaced by an authored comparison.
 The production readers need JAX, the B2 catalog and the live Python backend; here the recorder is given test readers
-that derive their own input identity from the lines they were fed. Covered: None equivalence (the run and every call it
-makes are identical with and without a callback, including a callback that corrupts its event), initial and resumed
-turns, terminal and wait boundaries, early comparison failure, B2 refusal independence, padded lanes, callback failure,
-lost captures, named refusals for an absent live-Python view and oracle, the real oracle entry point
-(gpu_engine/proof_oracle.py expected_view) through the recorder with oracle refusals recorded in the verifier's
-named-code form, the live-Python reader against v6_live_python_view's call surface (capture_python_state, then
-complete_view returning fields and blocks) on a stand-in module, and (when the v6 reducer is importable) the written
-capture reduced by the reducer itself.
+that derive their own input identity from the lines they were fed (the training stand-in binds the device row it
+sliced, as the production reader does). The production training reader's ``view`` runs with its JAX observe replaced.
+Covered: None equivalence (the run and every call it makes are identical with and without a callback, including a
+callback that corrupts its event), immutable bindings (identity tokens, never a live table; a nested-mutation
+negative control), initial and resumed turns, terminal and wait boundaries, early comparison failure, B2 refusal
+independence, the per-boundary device status (five-step rule, joint across observers, never inherited), scenario end
+(early exhaustion refused, truncation and deferred differences kept), training input identity (swapped-state,
+swapped-lane and foreign-table controls), raw owning streams and the declared wire normalisation, the step identity
+fields, padded lanes, callback failure, lost captures, named refusals for an absent live-Python view and oracle, the
+real oracle entry point (gpu_engine/proof_oracle.py expected_view) through the recorder with oracle refusals recorded
+in the verifier's named-code form, the live-Python reader against v6_live_python_view's call surface
+(capture_python_state, then complete_view returning fields and blocks) on a stand-in module, and (when the v6 reducer
+is importable) the written capture reduced by the reducer itself.
 
     JAX_PLATFORMS=cpu python -B -m unittest tests.test_gpu_engine_proof_capture
 """
@@ -32,6 +37,7 @@ from unittest import mock
 
 import numpy as np
 
+from gpu_engine import effect_probe_device as epd
 from gpu_engine import mechanic_proof_verify as mpv
 from gpu_engine import move_proof as mp
 from gpu_engine import proof_capture as pc
@@ -45,6 +51,7 @@ CONTRACT = 'pokezero.training_contract.v5'
 MEMBER = dict(species='A0', ability='Static', item='', moves=['tackle'])
 TEAMS = [[dict(MEMBER, species=f'A{k}') for k in range(6)], [dict(MEMBER, species=f'B{k}') for k in range(6)]]
 MOVE = dict(name='Unused Move', id='unusedmove', target='normal')
+MASK = [True] + [False] * 8
 
 
 class FState(NamedTuple):
@@ -71,13 +78,19 @@ class FakeJax:
 
 
 class World:
-    """Authored battles: lane l's simulator log, owning streams and standing requests at boundary t (-1: initial)."""
+    """Authored battles: lane l's simulator log, owning streams and standing requests at boundary t (-1: initial).
+
+    ``b2_diff``: (lane, step) -> 'open' | 'allowed', a B2 difference the device stand-in records at that comparison.
+    ``state_unequal_clock``: the engine clock at which the device public state differs from the engine state.
+    ``win_at``: (lane, step) boundaries whose owning streams carry a battle-end line although the battle goes on."""
     def __init__(self, lanes=3, engine_lanes=4, steps=3, end_at=None, mismatch=(), pending=(), b2_refuse_from=None,
-                 wait=None, error_at=(), drop_owning=(), drop_request=(), wrong_standing=()):
+                 wait=None, error_at=(), drop_owning=(), drop_request=(), wrong_standing=(), b2_diff=None,
+                 state_unequal_clock=None, win_at=()):
         self.lanes, self.engine_lanes, self.steps = lanes, engine_lanes, steps
         self.end_at, self.mismatch, self.pending = dict(end_at or {}), set(mismatch), set(pending)
         self.b2_refuse_from, self.wait, self.error_at = b2_refuse_from, dict(wait or {}), set(error_at)
         self.drop_owning, self.drop_request, self.wrong_standing = set(drop_owning), set(drop_request), set(wrong_standing)
+        self.b2_diff, self.state_unequal_clock, self.win_at = dict(b2_diff or {}), state_unequal_clock, set(win_at)
         self.calls = []
 
     def ended(self, lane, t):
@@ -112,6 +125,7 @@ class World:
     def owning(self, lane, t):
         base = ['|start', '|switch|p1a: A0|A0|100/100', '|switch|p2a: B0|B0|100/100', '|turn|1'] if t < 0 \
             else self.step_lines(lane, t)
+        if (lane, t) in self.win_at:base = base + ['|win|p1']
         out = []
         for s in range(2):
             lines = list(base)
@@ -182,7 +196,10 @@ class FakeEngine:
 class FakeDevice:
     def __init__(self, world):
         self.world = world
-        self.dev = SimpleNamespace(trees_equal=lambda a, b: True)
+        def trees_equal(a, b):
+            clock = world.state_unequal_clock
+            return not (clock is not None and hasattr(a, 'clock') and int(np.asarray(a.clock)[0]) == clock)
+        self.dev = SimpleNamespace(trees_equal=trees_equal)
         self.belief_tables, self.catalog, self.narrowing = {'belief': np.zeros(2)}, object(), None
         self.b2 = SimpleNamespace(host=lambda: {'b2': 0})
 
@@ -193,12 +210,20 @@ class FakeDevice:
         self.world.calls.append(('feed', json.dumps(deltas)))
 
     def compare(self, scenario, record, step, trackers, b2, lane, vocab, channels=None, state=None):
+        """Effect_probe.Device.compare's record effects: a refusal sets the status and returns before counting; a
+        comparison counts once and keeps a step entry only when it has a difference."""
         self.world.calls.append(('compare', lane, step))
         d = record['device']
         if self.world.b2_refuse_from is not None and step != 'initial' and step >= self.world.b2_refuse_from:
             d.update(status='B2_REFUSED', refusal=dict(kind='WIRE_REFUSED'))
             return
         d['steps_compared'] += 1
+        kind = self.world.b2_diff.get((lane, step))
+        if kind is not None:
+            diff = dict(field='side0:hp_percent', b2=90, device=91)
+            d['steps'].append(dict(step=step, diffs=[diff] if kind == 'open' else [],
+                                   allowlisted=[dict(diff, reason='authored pinned explanation')] if kind == 'allowed'
+                                   else [], numeric=[]))
 
 
 class FakeBridge:
@@ -244,11 +269,14 @@ def scenario(lanes=3, steps=3, name='s1'):
                 policy=dict(prefer=[None, None], p_move=[0.0, 0.0], p_switch=[0.0, 0.0]))
 
 
-def run(world, capture=None, device=True):
+def run_with(world, engine, device, capture=None):
     with mock.patch.object(mp, '_compare_full', side_effect=world.compare):
-        return mp._run_scenario(FakeEP, FakeEngine(world), FakeBridge(world), dict(vocabulary=copy.deepcopy(VOCAB)),
-                                scenario(world.lanes, world.steps), MOVE, [], {}, FakeDevice(world) if device else None,
-                                capture=capture)
+        return mp._run_scenario(FakeEP, engine, FakeBridge(world), dict(vocabulary=copy.deepcopy(VOCAB)),
+                                scenario(world.lanes, world.steps), MOVE, [], {}, device, capture=capture)
+
+
+def run(world, capture=None, device=True):
+    return run_with(world, FakeEngine(world), FakeDevice(world) if device else None, capture)
 
 
 class Events(list):
@@ -293,8 +321,40 @@ class EchoReader:
                                   table_selection_sha256=pc.table_selection_sha256(SELECTION)))
 
 
+class DeviceEchoReader(EchoReader):
+    """The training stand-in: like the production reader it slices one device row from the hook event and reports
+    ``bound`` (row, observer, row digests, table digests and tokens, legal mask). Controls: ``row_shift`` encodes
+    another row while naming its own (swapped lane); ``stale_state`` keeps encoding the first event's state (swapped
+    state); ``tokens`` reports other table and catalog tokens (foreign tables); ``tables`` cycles table digests."""
+    def __init__(self, row_shift=0, stale_state=False, tokens=None, tables=None, fields=None):
+        super().__init__('training_device', fields=fields)
+        self.row_shift, self.stale_state, self.tokens, self.tables = row_shift, stale_state, tokens, tables
+        self.first_state, self.views = None, 0
+
+    def view(self, ctx):
+        got = super().view(ctx)
+        event = ctx['event']
+        state = event['state']
+        if self.stale_state:
+            if self.first_state is None:self.first_state = state
+            state = self.first_state
+        batch = event['engine_lanes']
+        row = (event['lane'] + self.row_shift) % batch
+        tokens = self.tokens or {k: event['bindings'][k] for k in ('table_token', 'catalog_token')}
+        tables = self.tables[self.views % len(self.tables)] if self.tables else ('d' * 64, 'e' * 64)
+        self.views += 1
+        got['consumed']['bound'] = dict(
+            lane_row=event['lane'], observer=ctx['observer'],
+            device_state_sha256=pc.tree_sha256(pc.slice_row(state, row, batch)),
+            trackers_sha256=pc.tree_sha256(pc.slice_row(event['trackers'], row, batch)),
+            observation_tables_sha256=tables[0], engine_table_sha256=tables[1],
+            legal_action_mask=list(MASK), legal_action_mask_sha256=pc.legal_mask_sha256(MASK), **tokens)
+        return got
+
+
 def echo_readers(**overrides):
     readers = {name: EchoReader(name) for name in pc.READERS}
+    readers['training_device'] = DeviceEchoReader()
     readers.update(overrides)
     return readers
 
@@ -362,7 +422,7 @@ class HookTests(unittest.TestCase):
             if 'tape' in event:event['tape']['draws'][0][0] = 1
             if 'actions' in event:event['actions'][:] = [8, 8]
             try:
-                event['bindings']['table'] = None
+                event['bindings']['table_token'] = None
             except TypeError:
                 attempts['bindings_refused'] += 1
             return True
@@ -393,18 +453,56 @@ class HookTests(unittest.TestCase):
         self.assertIs(other[1]['tape']['resuming'], False)
         self.assertNotEqual(other[1]['tape']['draws'], other[0]['tape']['draws'])
 
-    def test_bindings_are_the_run_tables_read_only(self):
-        events = Events()
-        world = World()
-        with mock.patch.object(mp, '_compare_full', side_effect=world.compare):
-            engine, device = FakeEngine(world), FakeDevice(world)
-            mp._run_scenario(FakeEP, engine, FakeBridge(world), dict(vocabulary=copy.deepcopy(VOCAB)), scenario(), MOVE,
-                             [], {}, device, capture=events)
+    def test_bindings_are_identity_tokens_never_live_objects(self):
+        world, events = World(), Events()
+        engine, device = FakeEngine(world), FakeDevice(world)
+        run_with(world, engine, device, events)
+        for event in events:
+            b = event['bindings']
+            self.assertIsInstance(b, MappingProxyType)
+            self.assertEqual(set(b), set(pc.BINDING_KEYS))
+            self.assertTrue(all(type(v) is str for v in b.values()))
+            for live in (engine.inner.table, device.catalog, device.belief_tables):
+                self.assertFalse(any(v is live for v in b.values()))
         b = events[0]['bindings']
-        self.assertIsInstance(b, MappingProxyType)
-        self.assertIs(b['table'], engine.inner.table)
-        self.assertIs(b['catalog'], device.catalog)
+        self.assertEqual(b['table_token'], pc.identity_token('table', engine.inner.table))
+        self.assertEqual(b['catalog_token'], pc.identity_token('catalog', device.catalog))
+        self.assertEqual(b['belief_tables_token'], pc.identity_token('belief_tables', device.belief_tables))
         self.assertEqual(b['vocabulary_sha256'], SELECTION['vocabulary_sha256'])
+        # a token names one object: another table of equal content has another token
+        self.assertNotEqual(b['table_token'], pc.identity_token('table', {'leaf': np.arange(3)}))
+
+    def test_nested_mutation_through_bindings_cannot_reach_the_run(self):
+        """Negative control: a callback that mutates whatever is nested inside every binding value. With live
+        table / catalog objects in the bindings (the pre-amendment hook) the engine table is overwritten."""
+        def nested(event):
+            for value in event['bindings'].values():
+                if isinstance(value, dict):
+                    for leaf in value.values():
+                        if isinstance(leaf, np.ndarray):leaf[...] = -1
+                    value['injected'] = True
+                elif isinstance(value, np.ndarray):
+                    value[...] = -1
+                elif hasattr(value, '__dict__') and not isinstance(value, type):
+                    value.injected = True
+            return True
+        plain_world, world = World(pending={(0, 1)}), World(pending={(0, 1)})
+        engine, device = FakeEngine(world), FakeDevice(world)
+        self.assertEqual(_dump(run(plain_world)), _dump(run_with(world, engine, device, nested)))
+        self.assertEqual(plain_world.calls, world.calls)
+        self.assertEqual(set(engine.inner.table), {'leaf'})
+        self.assertEqual(engine.inner.table['leaf'].tolist(), [0, 1, 2])
+        self.assertEqual(set(device.belief_tables), {'belief'})
+        self.assertEqual(device.belief_tables['belief'].tolist(), [0.0, 0.0])
+        self.assertFalse(hasattr(device.catalog, 'injected'))
+
+    def test_event_schema_and_truncation_count(self):
+        events = Events()
+        run(World(end_at={1: 1}), capture=events)
+        self.assertTrue(all(e['schema'] == pc.EVENT_SCHEMA for e in events))
+        for e in events.of('step') + events.of('scenario_end'):
+            self.assertIs(type(e['log_tail_truncations']), int)
+        self.assertNotIn('log_tail_truncations', events.of('initial')[0])
 
     def test_terminal_boundary(self):
         events = Events()
@@ -482,7 +580,9 @@ class RecorderTests(unittest.TestCase):
         self.assertEqual(lanes['t:s1:1']['closed'], dict(reason='TERMINAL', step=1))
         self.assertEqual(lanes['t:s1:2']['closed'], dict(reason='LANE_STATE_DIVERGED:MISMATCH', step=1))
         self.assertEqual(lanes['t:s1:2']['steps_not_run'], 1)
-        self.assertEqual(lanes['t:s1:0']['executed_moves'], [['Tackle'], ['Tackle']])
+        self.assertIs(lanes['t:s1:2']['truncated'], True)
+        self.assertIs(lanes['t:s1:0']['truncated'], False)
+        self.assertEqual(lanes['t:s1:0']['audit_executed_moves'], [['Tackle'], ['Tackle']])
         self.assertTrue(rec.summary['numerical_evidence'].startswith('REFUSED'))
 
     def test_view_metadata_binds_each_reader_input(self):
@@ -512,6 +612,7 @@ class RecorderTests(unittest.TestCase):
         self.assertEqual([(e['lane_key'], e['step'], e['observer']) for e in waits], [('t:s1:2', 0, 1)])
         self.assertIn('"wait": true', waits[0]['request_lines'][-1])
         self.assertFalse(any(v['metadata']['step_id'] == 't:s1:2:0:1' for v in rec.views))
+        self.assertEqual(waits[0]['device']['status'], 'EXACT')            # a WAIT boundary is still accounted
 
     def test_wait_disagreeing_with_the_standing_request_fails(self):
         with self.assertRaises(pc.ProofCaptureRefusal) as caught:
@@ -527,6 +628,14 @@ class RecorderTests(unittest.TestCase):
     def test_lane_closed_is_refused_by_name(self):
         rec, _ = run_recorded(World(error_at={(1, 1)}))
         self.assertEqual(rec.summary['refusal_codes'], {'LANE_CLOSED:SHOWDOWN_ERROR': 2})
+        # the closed step's raw owning lines are kept (raw stream and digest), and fed to no reader
+        closed = [e for e in rec.entries if e.get('code') == 'LANE_CLOSED:SHOWDOWN_ERROR']
+        raw = World().owning(1, 1)[0]
+        self.assertEqual(closed[0]['streams']['raw_delta_sha256'], pc.prefix_sha256(raw))
+        self.assertIsNone(closed[0]['streams']['adapted_delta_sha256'])
+        self.assertEqual(rec.lanes[('s1', 1)]['raw'][0][-len(raw):], raw)
+        self.assertIn('|-damage|p1a: A0|80/100', raw)
+        self.assertNotIn('|-damage|p1a: A0|80/100', rec.readers['wire_fold'].fed[('t:s1:1', 0)])
 
     def test_capture_continues_after_b2_refuses(self):
         rec, _ = run_recorded(World(b2_refuse_from=0))
@@ -557,8 +666,8 @@ class RecorderTests(unittest.TestCase):
             rec.finalize()
         self.assertEqual(caught.exception.code, 'LOST_SCENARIO_END')
         rec = recorder([scenario()])
-        rec(_copy_event(events.of('initial', 0)[0]))
-        rec(_copy_event(events.of('scenario_end', 0)[0]))
+        for e in events:
+            if e['lane'] == 0:rec(_copy_event(e))                # lane 0 complete, lanes 1 and 2 never opened
         with self.assertRaises(pc.ProofCaptureRefusal) as caught:
             rec.finalize()
         self.assertEqual(caught.exception.code, 'LOST_LANE')
@@ -571,6 +680,19 @@ class RecorderTests(unittest.TestCase):
         with self.assertRaises(pc.ProofCaptureRefusal) as caught:
             recorder([scenario()])(event)
         self.assertEqual(caught.exception.code, 'TABLE_SELECTION_MISMATCH')
+
+    def test_a_live_object_in_the_bindings_is_refused(self):
+        """Negative control: an event whose bindings carry a live table (the pre-amendment shape) is refused."""
+        events = Events()
+        run(World(), capture=events)
+        for bindings in (dict(events[0]['bindings'], table_token={'leaf': np.arange(3)}),
+                         dict(table={'leaf': np.arange(3)}, belief_tables={}, catalog=object(),
+                              vocabulary_sha256=SELECTION['vocabulary_sha256'])):
+            event = copy.deepcopy({k: v for k, v in events[0].items() if k != 'bindings'})
+            event['bindings'] = bindings
+            with self.subTest(keys=sorted(bindings)), self.assertRaises(pc.ProofCaptureRefusal) as caught:
+                recorder([scenario()])(event)
+            self.assertEqual(caught.exception.code, 'BINDINGS_NOT_IMMUTABLE')
 
     def test_random_order_views_need_a_mover(self):
         rec, _ = run_recorded(World(), kind='random_order')
@@ -613,6 +735,361 @@ class RecorderTests(unittest.TestCase):
         self.assertNotEqual(pc.hidden_state_sha256(a), pc.hidden_state_sha256(b))
 
 
+# ---------------------------------------------------------------------------------------------------- review #11
+
+class DeviceBoundaryTests(unittest.TestCase):
+    """The per-boundary device status (five-step rule), joint across observers, never copied or inherited."""
+
+    def device_at(self, rec, lane, step):
+        entries = [e for e in rec.entries if e['lane_key'] == f't:s1:{lane}' and e['step'] == step]
+        self.assertEqual(sorted(e['observer'] for e in entries), [0, 1])
+        self.assertEqual(entries[0]['device'], entries[1]['device'])     # B2 is joint: one record, both observers
+        return entries[0]['device'], entries
+
+    def test_each_boundary_carries_its_own_status(self):
+        rec, _ = run_recorded(World(lanes=1, steps=4, b2_refuse_from=2))
+        statuses = [self.device_at(rec, 0, s)[0]['status'] for s in ('initial', 0, 1, 2, 3)]
+        self.assertEqual(statuses, ['EXACT', 'EXACT', 'EXACT', 'B2_REFUSED', 'NOT_COMPARED'])
+        # the lane's final status is B2_REFUSED; the earlier boundaries are not copied from it
+        self.assertEqual(rec.summary['lanes']['t:s1:0']['final_b2_status'], 'B2_REFUSED')
+        exact = self.device_at(rec, 0, 1)[0]
+        self.assertEqual((exact['compared'], exact['b2_steps_compared_delta'], exact['refusal']), (True, 1, None))
+        refused = self.device_at(rec, 0, 2)[0]
+        self.assertIs(refused['refused_at_this_boundary'], True)
+        self.assertEqual(refused['refusal'], {'kind': 'WIRE_REFUSED'})
+        self.assertEqual(refused['b2_steps_compared_delta'], 0)
+        later, entries = self.device_at(rec, 0, 3)
+        self.assertEqual(later['not_compared_reason'], 'B2_STOPPED_AT_EARLIER_BOUNDARY:B2_REFUSED')
+        self.assertIsNone(later['refusal'])
+        self.assertIs(later['compared'], False)
+        # the observers' reader fields stay separate
+        self.assertNotEqual(entries[0]['comparison_key'], entries[1]['comparison_key'])
+
+    def test_open_and_allowlisted_differences(self):
+        rec, _ = run_recorded(World(lanes=1, steps=2, b2_diff={(0, 0): 'allowed', (0, 1): 'open'}))
+        allowed = self.device_at(rec, 0, 0)[0]
+        self.assertEqual(allowed['status'], 'EXACT')
+        self.assertIs(allowed['allowed_differences'], True)
+        self.assertEqual(allowed['discrepancies'], [])
+        self.assertEqual([a['reason'] for a in allowed['allowlisted']], ['authored pinned explanation'])
+        self.assertEqual(allowed['allowlisted_review'], pc.ALLOWLIST_REVIEW_NOTE)
+        mismatch = self.device_at(rec, 0, 1)[0]
+        self.assertEqual(mismatch['status'], 'MISMATCH')
+        self.assertEqual(mismatch['discrepancies'], [dict(field='side0:hp_percent', b2=90, device=91)])
+        self.assertEqual(self.device_at(rec, 0, 'initial')[0]['allowlisted'], [])
+
+    def test_state_divergence_is_first_and_persists(self):
+        rec, _ = run_recorded(World(lanes=1, steps=3, state_unequal_clock=2))
+        statuses = [self.device_at(rec, 0, s)[0]['status'] for s in ('initial', 0, 1, 2)]
+        self.assertEqual(statuses, ['EXACT', 'EXACT', 'STATE_DIVERGED', 'STATE_DIVERGED'])
+        diverged = self.device_at(rec, 0, 1)[0]
+        self.assertIs(diverged['compared'], True)                         # the comparison happened; it is still not EXACT
+        after = self.device_at(rec, 0, 2)[0]
+        self.assertEqual((after['state_equal'], after['state_equal_since_start']), (True, False))
+
+    def test_an_unperformed_comparison_is_never_exact(self):
+        rec, _ = run_recorded(World(lanes=2, steps=2, error_at={(1, 1)}, mismatch={(0, -1)}))
+        initial = self.device_at(rec, 0, 'initial')[0]
+        self.assertEqual((initial['status'], initial['not_compared_reason']),
+                         ('NOT_COMPARED', 'LANE_NOT_LIVE_AT_INITIAL:INITIAL_MISMATCH'))
+        closed = self.device_at(rec, 1, 1)[0]
+        self.assertEqual((closed['status'], closed['not_compared_reason']),
+                         ('NOT_COMPARED', 'LANE_CLOSED:SHOWDOWN_ERROR'))
+        self.assertTrue(all(e['device']['compared'] for e in rec.entries if e['device']['status'] == 'EXACT'))
+        self.assertEqual(set(rec.summary['device_boundary_statuses']), {'EXACT', 'NOT_COMPARED'})
+
+    def test_an_inconsistent_device_ledger_fails(self):
+        events = Events()
+        run(World(lanes=1, steps=2), capture=events)
+        for change, code in ((lambda d: d.update(steps_compared=d['steps_compared'] + 5), 'DEVICE_LEDGER_INCONSISTENT'),
+                             (lambda d: d.update(status='EXACT'), 'DEVICE_LEDGER_INCONSISTENT'),
+                             (lambda d: d['steps'].append(dict(step=7, diffs=[], allowlisted=[], numeric=[])),
+                              'DEVICE_LEDGER_INCONSISTENT'),
+                             (lambda d: d.clear(), 'DEVICE_RECORD_MISSING')):
+            rec = recorder([scenario(1, 2)])
+            rec(_copy_event(events.of('initial', 0)[0]))
+            bad = _copy_event(events.of('step', 0)[0])
+            change(bad['lane_record']['device'])
+            with self.subTest(code=code), self.assertRaises(pc.ProofCaptureRefusal) as caught:
+                rec(bad)
+            self.assertEqual(caught.exception.code, code)
+
+
+# ---------------------------------------------------------------------------------------------------- scenario end
+
+class ScenarioEndTests(unittest.TestCase):
+    def events(self, world):
+        events = Events()
+        run(world, capture=events)
+        return events
+
+    def test_early_exhaustion_is_refused(self):
+        """Negative control: the boundary just before scenario end is lost; the open lane is not STEPS_EXHAUSTED."""
+        events = self.events(World(lanes=1, steps=3))
+        rec = recorder([scenario(1, 3)])
+        for e in events:
+            if e['boundary'] == 'step' and e['step'] == 2:continue
+            if e['boundary'] == 'scenario_end':
+                with self.assertRaises(pc.ProofCaptureRefusal) as caught:
+                    rec(_copy_event(e))
+                self.assertEqual(caught.exception.code, 'EARLY_EXHAUSTION')
+            else:
+                rec(_copy_event(e))
+
+    def test_every_planned_boundary_exhausts(self):
+        rec = recorder([scenario(1, 3)])
+        for e in self.events(World(lanes=1, steps=3)):rec(_copy_event(e))
+        lane = rec.finalize()['lanes']['t:s1:0']
+        self.assertEqual(lane['closed'], dict(reason='STEPS_EXHAUSTED', step=2))
+        self.assertEqual((lane['steps_not_run'], lane['truncated'], lane['compared_steps']), (0, False, 3))
+
+    def test_scenario_end_disagreeing_with_the_closure_fails(self):
+        events = self.events(World(lanes=1, steps=2))
+        for change, code in ((lambda e: e.update(lane_status='MISMATCH'), 'SCENARIO_END_DISAGREES'),
+                             (lambda e: e['lane_record'].update(steps=1), 'LOST_BOUNDARY')):
+            rec = recorder([scenario(1, 2)])
+            for e in events[:-1]:rec(_copy_event(e))
+            end = _copy_event(events[-1])
+            change(end)
+            with self.subTest(code=code), self.assertRaises(pc.ProofCaptureRefusal) as caught:
+                rec(end)
+            self.assertEqual(caught.exception.code, code)
+
+    def test_deferred_and_truncation_are_kept(self):
+        events = self.events(World(lanes=1, steps=2))
+        rec = recorder([scenario(1, 2)])
+        for e in events[:-1]:rec(_copy_event(e))
+        end = _copy_event(events[-1])
+        end.update(lane_status='DEFERRED:CC-FAINT', log_tail_truncations=2)
+        end['lane_record']['deferred'] = dict(cls='CC-FAINT', step=1, diffs=[{'field': '0:0:hp'}], showdown_lines=['|x'])
+        rec(end)
+        lane = rec.finalize()['lanes']['t:s1:0']
+        self.assertEqual(lane['final_status'], 'DEFERRED:CC-FAINT')
+        self.assertEqual(lane['deferred'], dict(cls='CC-FAINT', step=1, diffs=[{'field': '0:0:hp'}]))
+        self.assertEqual(lane['log_tail_truncations'], 2)
+
+    def test_terminal_needs_the_simulator_witness(self):
+        """A lane the hook marks ended at a boundary the simulator does not show as ended is a failed closure."""
+        events = self.events(World(lanes=1, steps=2))
+        rec = recorder([scenario(1, 2)])
+        rec(_copy_event(events.of('initial', 0)[0]))
+        step = _copy_event(events.of('step', 0)[0])
+        step['live'] = False
+        rec(step)
+        end = _copy_event(events.of('scenario_end', 0)[0])
+        end['lane_record']['steps'] = 1
+        rec(end)
+        lane = rec.finalize()['lanes']['t:s1:0']
+        self.assertEqual(lane['closed'], dict(reason='LANE_ENDED_WITHOUT_SIMULATOR_TERMINAL', step=0))
+        self.assertEqual((lane['steps_not_run'], lane['truncated']), (1, True))
+
+
+# ---------------------------------------------------------------------------------------------------- training identity
+
+class TrainingIdentityTests(unittest.TestCase):
+    def training_refusals(self, rec):
+        return [e['reader_refusals'].get('training_device') for e in rec.entries if e['kind'] == 'VIEW']
+
+    def test_each_view_binds_its_own_device_row(self):
+        rec, _ = run_recorded(World(lanes=2, steps=1))
+        views = [e for e in rec.entries if e['kind'] == 'VIEW']
+        self.assertTrue(views and all(r is None for r in self.training_refusals(rec)))
+        for e in views:
+            bound = e['training_input']
+            self.assertEqual((bound['lane_row'], bound['observer']), (int(e['lane_key'][-1]), e['observer']))
+            self.assertEqual(bound['legal_action_mask'], MASK)
+        by_step = {}
+        for e in views:by_step.setdefault((e['step'], e['observer']), {})[e['lane_key']] = e['training_input']
+        for rows in by_step.values():
+            self.assertNotEqual(rows['t:s1:0']['device_state_sha256'], rows['t:s1:1']['device_state_sha256'])
+        a = [e['training_input']['device_state_sha256'] for e in views if e['step'] == 0 and e['lane_key'] == 't:s1:0']
+        self.assertEqual(len(set(a)), 1)                                  # both observers read the same row
+
+    def test_swapped_lane_is_refused(self):
+        rec, _ = run_recorded(World(lanes=2, steps=1), readers=echo_readers(training_device=DeviceEchoReader(row_shift=1)))
+        refusals = self.training_refusals(rec)
+        self.assertTrue(refusals and all(r.startswith('TRAINING_INPUT_IDENTITY') for r in refusals))
+        self.assertTrue(all(e['training_input'] is None for e in rec.entries if e['kind'] == 'VIEW'))
+        for view in rec.views:
+            keys = view['metadata']['reader_input_keys']
+            self.assertNotEqual(keys['training_device'], keys['wire_fold'])
+
+    def test_swapped_state_is_refused(self):
+        rec, _ = run_recorded(World(lanes=1, steps=2), readers=echo_readers(training_device=DeviceEchoReader(stale_state=True)))
+        by_step = {e['step']: e['reader_refusals'].get('training_device') for e in rec.entries if e['kind'] == 'VIEW'}
+        self.assertIsNone(by_step['initial'])
+        self.assertTrue(by_step[0].startswith('TRAINING_INPUT_IDENTITY') and by_step[1].startswith('TRAINING_INPUT_IDENTITY'))
+
+    def test_foreign_table_tokens_are_refused(self):
+        tokens = dict(table_token=pc.identity_token('table', {'leaf': np.arange(3)}),
+                      catalog_token=pc.identity_token('catalog', object()))
+        rec, _ = run_recorded(World(lanes=1, steps=1), readers=echo_readers(training_device=DeviceEchoReader(tokens=tokens)))
+        refusals = self.training_refusals(rec)
+        self.assertTrue(refusals and all('table_token' in r and 'catalog_token' in r for r in refusals))
+
+    def test_training_tables_may_not_change_within_a_run(self):
+        reader = DeviceEchoReader(tables=[('d' * 64, 'e' * 64), ('f' * 64, 'e' * 64)])
+        rec, _ = run_recorded(World(lanes=1, steps=1), readers=echo_readers(training_device=reader))
+        refusals = self.training_refusals(rec)
+        self.assertIsNone(refusals[0])
+        self.assertTrue(refusals[1].startswith('TRAINING_TABLES_CHANGED'))
+
+    def test_an_unbound_training_reader_is_refused(self):
+        rec, _ = run_recorded(World(lanes=1, steps=1), readers=echo_readers(training_device=EchoReader('training_device')))
+        self.assertTrue(all(r.startswith('TRAINING_INPUT_UNBOUND') for r in self.training_refusals(rec)))
+
+    def production_reader(self, engine_table, catalog, observation_tables, calls):
+        reader = pc.TrainingDeviceReader.__new__(pc.TrainingDeviceReader)
+        reader._bind(engine_table=engine_table, observation_tables=observation_tables, catalog=catalog,
+                     table_selection=SELECTION)
+
+        def observe(state, trackers, side):                               # stands in for the jitted encode
+            calls.append((state, trackers, side))
+            fields = {n: np.zeros((1,) + shape, dtype) for n, (shape, dtype) in pc.FIELDS.items()}
+            return SimpleNamespace(error=np.zeros(1, np.int32), **fields), np.array([MASK])
+        reader._observe = observe
+        return reader
+
+    def test_production_training_reader_binds_its_row_and_refuses_foreign_tables(self):
+        world, events = World(lanes=2, steps=1), Events()
+        engine, device = FakeEngine(world), FakeDevice(world)
+        device.catalog = SimpleNamespace(name='authored catalog')
+        run_with(world, engine, device, events)
+        tables, calls = dict(species=np.arange(4, dtype=np.int32)), []
+        reader = self.production_reader(engine.inner.table, device.catalog, tables, calls)
+        event = events.of('step', 1)[0]
+        ctx = dict(event=event, observer=1, own_request_sha256='a' * 64, owning_prefix_sha256='b' * 64)
+        bound = reader.view(ctx)['consumed']['bound']
+        self.assertEqual((bound['lane_row'], bound['observer']), (1, 1))
+        self.assertEqual(int(np.asarray(calls[0][0].lane)[0]), 1)       # it encoded row 1
+        self.assertEqual(bound['device_state_sha256'],
+                         pc.tree_sha256(pc.slice_row(event['state'], 1, event['engine_lanes'])))
+        self.assertEqual(bound['observation_tables_sha256'], pc.tree_sha256(tables))
+        self.assertEqual(bound['engine_table_sha256'], pc.tree_sha256(engine.inner.table))
+        self.assertEqual(bound['legal_action_mask'], MASK)
+        self.assertEqual(bound['table_token'], event['bindings']['table_token'])
+        # foreign tables: a reader bound to another table of equal content refuses
+        other = self.production_reader({'leaf': np.arange(3)}, device.catalog, tables, [])
+        with self.assertRaises(pc.ReaderRefusal) as caught:
+            other.view(ctx)
+        self.assertEqual(caught.exception.code, 'FOREIGN_TABLES')
+        # and the recorder accepts the production reader's bound input
+        rec = recorder([scenario(2, 1)], readers=echo_readers(training_device=reader))
+        for e in events:rec(_copy_event(e))
+        rec.finalize()
+        self.assertTrue(all(r is None for r in self.training_refusals(rec)))
+
+    def test_a_table_without_byte_identity_is_refused(self):
+        reader = pc.TrainingDeviceReader.__new__(pc.TrainingDeviceReader)
+        with self.assertRaises(pc.ProofCaptureRefusal) as caught:
+            reader._bind(engine_table={'leaf': np.arange(3)}, observation_tables=dict(x=object()), catalog=object(),
+                         table_selection=SELECTION)
+        self.assertEqual(caught.exception.code, 'TABLE_DIGEST')
+
+
+# ---------------------------------------------------------------------------------------------------- raw streams
+
+class NoisyWorld(World):
+    """The format lines of a real probe owning stream plus every declared normalisation class."""
+    def owning(self, lane, t):
+        out = super().owning(lane, t)
+        if t < 0:
+            head = ['|gametype|singles', '|gen|3', '|tier|[Gen 3] Custom Game', '|raw|<div>rules</div>', '|debug|x',
+                    epd.EV_LIMIT_WARNING]
+            return [head + side for side in out]
+        if t == 0:return [['|-nothing'] + side for side in out]
+        return out
+
+
+class StreamTests(unittest.TestCase):
+    def test_raw_streams_and_declared_omissions_are_kept(self):
+        world = NoisyWorld(lanes=1, steps=2, end_at={0: 1})
+        events = Events()
+        run(world, capture=events)
+        rec = recorder([scenario(1, 2)])
+        for e in events:rec(_copy_event(e))
+        rec.finalize()
+        entries = [e for e in rec.entries if e['observer'] == 0]
+        omitted = {e['step']: sorted({o['cls'] for o in e['streams']['omitted']}) for e in entries}
+        self.assertEqual(omitted, {'initial': ['DEBUG_LINE', 'EV_LIMIT_WARNING', 'RAW_INFOBOX', 'TIER_HEADER'],
+                                   0: ['NOTHING_MESSAGE'], 1: ['BATTLE_END']})
+        raw = [line for e in events if e['boundary'] in ('initial', 'step') for line in e['simulator']['owning'][0]]
+        last = entries[-1]['streams']
+        self.assertEqual(last['raw_prefix_sha256'], pc.prefix_sha256(raw))
+        self.assertEqual(last['adapted_prefix_sha256'], pc.prefix_sha256(epd.wire_lines(raw)))
+        self.assertEqual(last['raw_delta'][1], len(raw))
+        fed = rec.readers['wire_fold'].fed[('t:s1:0', 0)]
+        self.assertEqual(fed, epd.wire_lines(raw))                       # the readers get the normalised lines only
+        self.assertIn('|tier|[Gen 3] Random Battle', fed)
+        with tempfile.TemporaryDirectory() as folder:
+            out = pc.write_capture(rec, folder)
+            streams_bytes = (Path(folder) / 'streams.json').read_bytes()
+            ledger = json.loads((Path(folder) / 'ledger.json').read_text())
+        streams = json.loads(streams_bytes)
+        self.assertEqual(streams['lanes']['t:s1:0'][0]['raw'], raw)
+        self.assertEqual(streams['lanes']['t:s1:0'][0]['raw_sha256'], pc.prefix_sha256(raw))
+        self.assertEqual(hashlib.sha256(streams_bytes).hexdigest(), out['streams_sha256'])
+        self.assertEqual(ledger['streams_sha256'], out['streams_sha256'])
+        self.assertEqual([n['cls'] for n in ledger['normalisation']], list(pc.NORMALISATION_CLASSES))
+
+    def test_a_battle_end_line_at_a_live_boundary_fails(self):
+        with self.assertRaises(pc.ProofCaptureRefusal) as caught:
+            run_recorded(World(lanes=1, steps=2, win_at={(0, 0)}))
+        self.assertEqual(caught.exception.code, 'NORMALISATION_DROPPED_MODEL_EVENT')
+
+    def test_an_undeclared_adaptation_fails(self):
+        real = pc.adapt_owning
+        def dropping(lines):
+            return tuple(l for l in real(lines) if not l.startswith('|turn|'))
+        with mock.patch.object(pc, 'adapt_owning', side_effect=dropping):
+            with self.assertRaises(pc.ProofCaptureRefusal) as caught:
+                run_recorded(World(lanes=1, steps=1))
+        self.assertEqual(caught.exception.code, 'NORMALISATION_UNDECLARED')
+
+    def test_every_declared_class_is_what_wire_lines_changes(self):
+        samples = {'DEBUG_LINE': '|debug|x', 'RAW_INFOBOX': '|raw|<b>x</b>', 'NOTHING_MESSAGE': '|-nothing',
+                   'EV_LIMIT_WARNING': epd.EV_LIMIT_WARNING, 'BATTLE_END': '|win|p1', 'TIER_HEADER': '|tier|x'}
+        self.assertEqual(set(samples), set(pc.NORMALISATION_CLASSES))
+        self.assertEqual(pc.normalisation_class('|tie'), 'BATTLE_END')
+        for cls, line in samples.items():
+            self.assertEqual(pc.normalisation_class(line), cls)
+            self.assertEqual(epd.wire_lines([line]), [epd.TIER_LINE] if cls == 'TIER_HEADER' else [])
+        for line in ('|move|p1a: A0|Tackle|p2a: B0', '|turn|2', '|', '|request|{}', '|-damage|p2a: B0|50/100'):
+            self.assertIsNone(pc.normalisation_class(line))
+            self.assertEqual(epd.wire_lines([line]), [line])
+        for spec in pc.NORMALISATION:
+            self.assertTrue(spec['why'] and spec['readers'] and spec['action'] in ('omit', 'rewrite'))
+
+
+# ---------------------------------------------------------------------------------------------------- review #12, audit
+
+class StepIdentityTests(unittest.TestCase):
+    def test_raw_step_and_capture_indices_are_kept(self):
+        rec, _ = run_recorded(World(lanes=2, steps=2))
+        self.assertEqual([e['entry_index'] for e in rec.entries], list(range(len(rec.entries))))
+        indices = [e['capture_event_index'] for e in rec.entries]
+        self.assertEqual(indices, sorted(indices))
+        for e in rec.entries:
+            self.assertEqual(e['boundary_kind'], 'initial' if e['step'] == 'initial' else 'step')
+            self.assertEqual(e['boundary_ordinal'], 0 if e['step'] == 'initial' else e['step'] + 1)
+            self.assertEqual(e['step_id'], f"{e['lane_key']}:{e['step']}:{e['observer']}")
+        lane0 = [e for e in rec.entries if e['lane_key'] == 't:s1:0' and e['observer'] == 0]
+        self.assertEqual([e['lane_event_index'] for e in lane0], [0, 1, 2])
+        pairs = {}
+        for e in rec.entries:pairs.setdefault((e['lane_key'], e['step']), set()).add(e['capture_event_index'])
+        self.assertTrue(all(len(v) == 1 for v in pairs.values()))         # both observers: one hook event
+        self.assertEqual(rec.summary['events'], 2 * (1 + 2 + 1))
+        self.assertIsInstance(rec.summary['lanes']['t:s1:0']['scenario_end_capture_event_index'], int)
+
+    def test_branch_witnesses_are_labelled_audit_data(self):
+        rec, _ = run_recorded(World(lanes=1, steps=1))
+        self.assertTrue(all('witnesses' not in e and 'audit_branch_witnesses' in e for e in rec.entries))
+        step = [e for e in rec.entries if e['step'] == 0][0]
+        self.assertEqual([u['move'] for u in step['audit_branch_witnesses']], ['Tackle', 'Tackle'])
+        self.assertEqual(rec.summary['audit_witness_note'], pc.AUDIT_WITNESS_NOTE)
+        self.assertNotIn('executed_moves', rec.summary['lanes']['t:s1:0'])
+
+
 # ---------------------------------------------------------------------------------------------------- pieces
 
 class PieceTests(unittest.TestCase):
@@ -646,6 +1123,16 @@ class PieceTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, 'VIEW_FIELD_NOT_FLOAT32')
         with self.assertRaises(pc.ReaderRefusal):
             pc.canonical_view_fields(dict(ok, categorical_ids=np.full((29, 41), -1, np.int64)))
+
+    def test_tree_digest_refuses_leaves_without_byte_identity(self):
+        self.assertEqual(len(pc.tree_sha256(FTrackers(seen=np.zeros(2, np.int32)))), 64)
+        with self.assertRaises(ValueError):
+            pc.tree_sha256(dict(x=object()))
+
+    def test_plain_makes_hook_data_json_safe(self):
+        value = dict(a=np.int32(3), b=np.array([1.5, 2.0]), c={1, 2}, d=(np.bool_(True), float('nan')))
+        self.assertEqual(pc._plain(value), dict(a=3, b=[1.5, 2.0], c=[1, 2], d=[True, 'nan']))
+        json.dumps(pc._plain(value), allow_nan=False)
 
     def test_live_python_view_absent_is_refused_by_name(self):
         real = importlib.import_module
@@ -967,8 +1454,13 @@ class WrittenCaptureTests(unittest.TestCase):
             for step in doc['steps']:
                 blob = (Path(folder) / step['tensors']['path']).read_bytes()
                 self.assertEqual(hashlib.sha256(blob).hexdigest(), step['tensors']['sha256'])
-            ledger = json.loads((Path(folder) / 'ledger.json').read_text())
+            ledger_bytes = (Path(folder) / 'ledger.json').read_bytes()
+            ledger = json.loads(ledger_bytes)
+            self.assertEqual(hashlib.sha256(ledger_bytes).hexdigest(), out['ledger_sha256'])
+            self.assertEqual(ledger['schema'], pc.LEDGER_SCHEMA)
+            self.assertEqual(ledger['event_schema'], pc.EVENT_SCHEMA)
             self.assertEqual(ledger['capture_sha256'], out['capture_sha256'])
+            self.assertTrue(all(e['device']['status'] in pc.DEVICE_STATUSES for e in ledger['entries']))
             with self.assertRaises(pc.ProofCaptureRefusal) as caught:
                 pc.write_capture(rec, folder)
             self.assertEqual(caught.exception.code, 'OUTPUT_EXISTS')
@@ -1034,6 +1526,7 @@ class WrittenCaptureTests(unittest.TestCase):
             view['token_type_ids'][0] = 5
             return view
         readers = {name: EchoReader(name, fields=wrong) for name in pc.READERS}
+        readers['training_device'] = DeviceEchoReader(fields=wrong)
         script = _reducer_script()
         rec, _ = run_recorded(World(lanes=2, steps=1), readers=readers)
         with tempfile.TemporaryDirectory() as folder:
