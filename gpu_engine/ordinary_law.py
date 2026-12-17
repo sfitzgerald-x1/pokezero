@@ -56,14 +56,14 @@ DOMAIN_PINS = {
     'state.py': '352e7f16a3a950ba68034174b2add5a5fc7c521351bd49d69076fb1aa0c71cce',
     'sustain.py': '0b575a55f091312679058e0ab990116b1f2348f163654ae777e293c1e7b51b24',
     'transform.py': '5ff5f4613ec84b6ca7a72efec3ffd6b64dcf28d1f1672c633428a8e5dc45e20b',
-    'transition.py': '3dbd30e67531f517f93b36ae1650e8dc3495fc48e3bd6bc4f3167a573d26d2d9',
+    'transition.py': 'defd0f4c8693ef8adf44d698b09fa13806a9d210e6247e7ecb2805aa99bd39eb',
     'variable_moves.py': '0d3655aac5b547782457be46ebfee0b8b66ece3a360d05d4ec34cebbf801ea6d',
     'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',
 }
 # Filled only after reviewed implementation stabilizes; drift must refuse.
 MAPPING_PINS = {
     'carry_law.py': '19bb86991bc09212a46d849bdd3d7629044512c1d8b78f0e79487ddeae45237e',
-    'chance_consumers.py': '97b44917bc80d32c92b596e6dfdcc6e0d2c279d6b9bbb7a6dea6fac57b21be1f',
+    'chance_consumers.py': 'cea89a3a294e0f40343d3e1acd3939be3048ee494837d0724430b78d45130cdd',
     'conditioned_future.py': '959eb8dd38bd804f65e16f1783fcabbe48d7d8c86fc79c278e408ecb82856d2d',
     'fidelity_panel.py': '728c1d14c3cc5e95de63d6d3770d143263d58c0d5d7dec8a444b64c5b829099f',
     'finite_law.py': '6adba87e46cc027d0b45fe4e4d5602dd36ac3bb00e66156774e0705fcabb8231',
