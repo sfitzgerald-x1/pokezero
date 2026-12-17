@@ -40,7 +40,7 @@ KERNEL_PINS = {
     'phazing.py': '6a8d88029e6a17d0780f4eb5b2cac6393f482904f800485c7aec06a3b039c561',
     'pressure.py': '73eefb16678fedf1885a4e11cbc8954d15706592742caa6b0b673fb4d63d698c',
     'pursuit.py': '34bad2e78caea95bb3b3681f35595a22ebb268ed0cc2bda6d9a79cafce06c394',
-    'random_power.py': '0',
+    'random_power.py': '19de7a7ae880a2e0a937a415aa166d96fb672d2f26af4d78e4ad292c4db46a6f',
     'request_law.py': '9174bc93843dbd0b928d11b676f5039c17951192602b06a5343bd36d1d02ba67',
     'residual_order.py': 'd49fbd0f47ffe4fa1c98bba49eeaacfb5e16518c2ef938aa7ff311d996a0df94',
     'secondary.py': '8805a10d07bae723be7e301325047e7784466c00a910a5025632fc8c0e9b5932',
@@ -48,18 +48,18 @@ KERNEL_PINS = {
     'side_conditions.py': '607a10bdb10c1d92e7354d4df9239b7dbfc103adb741e0a18f248742a65aebfc',
     'sleep_talk.py': '968a78ddde87158b13f68dfcacc2158f07336d82c1be472d2283421e8583c154',
     'solar_beam.py': '5463e103392e24df7cc560003740b7e425aba766a0d1bba90ff4428606849155',
-    'state.py': '029bfc4047ca610cd134575fa38ed7ced1031bc14f52a8e35496b9e909428f84',
+    'state.py': '226f2b29145eb2cd7f540e0c61a11be2960126332febe4567d804f142b1b1fc6',
     'sustain.py': '0b575a55f091312679058e0ab990116b1f2348f163654ae777e293c1e7b51b24',
     'transform.py': '5ff5f4613ec84b6ca7a72efec3ffd6b64dcf28d1f1672c633428a8e5dc45e20b',
-    'transition.py': '4b63f24d95d86c933a838c64484028ce81705e00014797241c62ed23e50cbe65',
+    'transition.py': 'c24e7b7aa2c7411082aa3157147ee7664a58d4510d1723d713f4ffb21426f8cd',
     'variable_moves.py': '0d3655aac5b547782457be46ebfee0b8b66ece3a360d05d4ec34cebbf801ea6d',
     'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',
 }
 MAPPING_PINS = {
-    'conditioned_future.py': '959eb8dd38bd804f65e16f1783fcabbe48d7d8c86fc79c278e408ecb82856d2d',
+    'conditioned_future.py': '120ec01fd46b73441d167abc2518525169434d05092de06bff9dde3971608970',
     'fidelity_panel.py': '728c1d14c3cc5e95de63d6d3770d143263d58c0d5d7dec8a444b64c5b829099f',
-    'finite_law.py': '6adba87e46cc027d0b45fe4e4d5602dd36ac3bb00e66156774e0705fcabb8231',
-    'future_state.py': '9bd83971db67b2cd0b14b757d08051174a62d25f682b4728cc296a9fcea76cdb',
+    'finite_law.py': 'a1e36ba9e8e454b4084c9cd039d9da40cfdcd19232752985ff62267d9e93dd00',
+    'future_state.py': '66cf83dbd1b6ae851e368afd864da3d8e68212208537345f539f4ec5911b5cd6',
 }
 
 
