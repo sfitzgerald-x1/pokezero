@@ -110,6 +110,66 @@ def transition_metadata():
             'type_chart': chart.tolist()}
 
 
+# The frozen layouts W13 appends to (wave-1 integration: W13's additions are not required to be LAST, only to sit where the
+# frozen layout puts them, after everything that predates W13, with that prefix unchanged).
+# gpu_engine/state.py:33-127: BattleState through Gen 3 batch W03b's random_power_draws (:124-127), in declaration order;
+# W13's residual_tie_draws follows it (:128-132). The same set is finite_gameplay_comparison.PRE_RESIDUAL_TIES_FIELDS
+# ("the complete W03b layout: the current layout before Gen 3 batch W13's saved residual_ties copy", :65-66).
+PRE_W13_BATTLE_STATE = (
+    'species', 'level', 'hidden_power_type', 'hidden_power_power', 'happiness', 'gender', 'types', 'base_types', 'stats',
+    'hp', 'max_hp', 'status', 'status_counter', 'sleep_skipped', 'rest_origin', 'moves', 'pp', 'disabled', 'choice_move',
+    'last_move', 'last_action_kind', 'last_action_index', 'encore_move', 'encore_counter', 'charge_move', 'charge_counter',
+    'item', 'ability', 'base_ability', 'boosts', 'volatile', 'confusion_counter', 'protect_counter', 'substitute_hp',
+    'active', 'entry_pending', 'active_turns', 'trapped', 'trap_source', 'forced_switch', 'baton_pass', 'queued_actor',
+    'queued_actions', 'queued_stall', 'pending_residual', 'residual_draws', 'phazing_draws', 'secondary_draws',
+    'sleep_talk_draws', 'replacement_count', 'spikes', 'wish_counter', 'wish_amount', 'weather', 'weather_counter', 'turn',
+    'keys', 'done', 'winner', 'truant_loaf', 'item_knocked', 'effect_draws', 'recharge_counter', 'perish_counter',
+    'yawn_counter', 'partial_trap_counter', 'partial_trap_source',
+    'transformed', 'transform_species', 'transform_stats', 'transform_moves', 'transform_pp', 'transform_hidden_power',
+    'shed_skin_draws', 'queued_switch_target', 'queued_run_switch', 'attract_source',
+    'reflect_counter', 'light_screen_counter', 'safeguard_counter', 'mist_counter',
+    'random_power_draws')
+W13_STATE_LEAVES = ('residual_tie_draws',)          # state.py:128-132
+LATER_STATE_LEAVES = ()                             # no later wave's leaf is declared in state.py at this head
+# gpu_engine/transition.py:58-94: MoveTable through Gen 3 batch W04's side_conditions, in declaration order; W13's
+# residual_volatiles follows it (:95-96); W15's random_power is declared after it, "appended last" (:97-98).
+PRE_W13_MOVE_TABLE = (
+    'power', 'type', 'physical', 'accuracy', 'always_hit', 'priority', 'type_num', 'type_den', 'struggle',
+    'effects', 'items', 'weather', 'entry', 'absorption', 'combat', 'pressure', 'sustain', 'damage_moves',
+    'variable_moves', 'pursuit', 'baton', 'phazing', 'linked_traps', 'critical', 'secondary', 'sleep_talk',
+    'self_destruct', 'encore', 'focus_punch', 'solar_beam', 'public_port', 'infatuation', 'transform', 'forecast', 'ohko',
+    'formula_moves', 'side_conditions')
+W13_TABLE_FIELDS = ('residual_volatiles',)          # transition.py:95-96
+LATER_TABLE_FIELDS = ('random_power',)              # W15, declared after W13 (transition.py:97-98)
+
+
+def appended_layout_problems(names, prefix, own, later=()):
+    """What W13 guarantees in ANY later tree, as a list of violations (empty when it holds): the pre-W13 prefix is
+    unchanged and first; W13's own names sit exactly at the positions the frozen layout gives them (directly after the
+    prefix, in their order, each once); everything after them is a later append (no prefix or W13 name repeated there);
+    and any later wave's declared names that are present keep their declared order after W13's. The total length is not
+    fixed: later waves may append."""
+    names, prefix, own = list(names), list(prefix), list(own)
+    problems = []
+    if names[:len(prefix)] != prefix:
+        problems.append('pre-W13 layout changed: %r' % (names[:len(prefix)],))
+    at = len(prefix)
+    if names[at:at + len(own)] != own:
+        problems.append('W13 names not at %d..%d: %r' % (at, at + len(own) - 1, names[at:at + len(own)]))
+    for name in own:
+        if names.count(name) != 1:
+            problems.append('%s present %d times' % (name, names.count(name)))
+    tail = names[at + len(own):]
+    repeated = [n for n in tail if n in prefix or n in own]
+    if repeated:
+        problems.append('earlier names after the W13 append: %r' % (repeated,))
+    present = [n for n in later if n in names]
+    positions = [names.index(n) for n in present]
+    if positions != sorted(positions) or any(p < at + len(own) for p in positions):
+        problems.append('later-wave names out of the declared order: %r' % (list(zip(present, positions)),))
+    return problems
+
+
 def merge(*edits):
     out = {}
     for edit in edits:
@@ -170,10 +230,51 @@ class SourceTests(unittest.TestCase):
         self.assertIsNone(self.fields(self.transition, 'ChanceInputs')[-1].value.value)
 
     def test_the_state_leaf_is_last_and_the_table_field_appended(self):
+        """Wave-1 integration: the name is historical. W13's leaf and table field need not be last (W15's random_power is
+        declared after residual_volatiles, transition.py:97-98); they must sit at the frozen positions directly after the
+        unchanged pre-W13 layout (PRE_W13_BATTLE_STATE / PRE_W13_MOVE_TABLE above), each once, with later waves only
+        appended after them in their declared order."""
         names = [f.target.id for f in self.fields(self.state, 'BattleState')]
-        self.assertEqual(names[-2:], ['random_power_draws', 'residual_tie_draws'])
-        self.assertEqual([f.target.id for f in self.fields(self.transition, 'MoveTable')][-2:],
+        self.assertEqual(appended_layout_problems(names, PRE_W13_BATTLE_STATE, W13_STATE_LEAVES, LATER_STATE_LEAVES), [])
+        self.assertEqual(names.index('residual_tie_draws'), len(PRE_W13_BATTLE_STATE))
+        self.assertEqual(names[len(PRE_W13_BATTLE_STATE) - 1:len(PRE_W13_BATTLE_STATE) + 1],
+                         ['random_power_draws', 'residual_tie_draws'])
+        table = [f.target.id for f in self.fields(self.transition, 'MoveTable')]
+        self.assertEqual(appended_layout_problems(table, PRE_W13_MOVE_TABLE, W13_TABLE_FIELDS, LATER_TABLE_FIELDS), [])
+        self.assertEqual(table.index('residual_volatiles'), len(PRE_W13_MOVE_TABLE))
+        self.assertEqual(table[len(PRE_W13_MOVE_TABLE) - 1:len(PRE_W13_MOVE_TABLE) + 1],
                          ['side_conditions', 'residual_volatiles'])
+
+    def test_a_reordered_or_missing_w13_field_is_caught(self):
+        """The negative half of the test above: the same check refuses every mutated layout."""
+        state = list(PRE_W13_BATTLE_STATE) + list(W13_STATE_LEAVES)
+        table = list(PRE_W13_MOVE_TABLE) + list(W13_TABLE_FIELDS) + list(LATER_TABLE_FIELDS)
+        self.assertEqual(appended_layout_problems(state, PRE_W13_BATTLE_STATE, W13_STATE_LEAVES), [])
+        self.assertEqual(appended_layout_problems(state + ['a_later_leaf'], PRE_W13_BATTLE_STATE, W13_STATE_LEAVES), [])
+        self.assertEqual(appended_layout_problems(table, PRE_W13_MOVE_TABLE, W13_TABLE_FIELDS, LATER_TABLE_FIELDS), [])
+        mutants = {
+            'state leaf missing': (state[:-1], PRE_W13_BATTLE_STATE, W13_STATE_LEAVES, ()),
+            'state leaf before random_power_draws': (state[:-2] + [state[-1], state[-2]], PRE_W13_BATTLE_STATE,
+                                                     W13_STATE_LEAVES, ()),
+            'state leaf moved to the front': ([state[-1]] + state[:-1], PRE_W13_BATTLE_STATE, W13_STATE_LEAVES, ()),
+            'a leaf inserted before the state leaf': (state[:-1] + ['a_later_leaf', state[-1]], PRE_W13_BATTLE_STATE,
+                                                      W13_STATE_LEAVES, ()),
+            'state leaf duplicated': (state + ['residual_tie_draws'], PRE_W13_BATTLE_STATE, W13_STATE_LEAVES, ()),
+            'pre-W13 leaf dropped': ([n for n in state if n != 'mist_counter'], PRE_W13_BATTLE_STATE,
+                                     W13_STATE_LEAVES, ()),
+            'table field missing': ([n for n in table if n != 'residual_volatiles'], PRE_W13_MOVE_TABLE,
+                                    W13_TABLE_FIELDS, LATER_TABLE_FIELDS),
+            'W15 field before the W13 field': (list(PRE_W13_MOVE_TABLE) + ['random_power', 'residual_volatiles'],
+                                               PRE_W13_MOVE_TABLE, W13_TABLE_FIELDS, LATER_TABLE_FIELDS),
+            'table field before side_conditions': (list(PRE_W13_MOVE_TABLE[:-1]) + ['residual_volatiles', 'side_conditions',
+                                                   'random_power'], PRE_W13_MOVE_TABLE, W13_TABLE_FIELDS,
+                                                   LATER_TABLE_FIELDS),
+            'pre-W13 field repeated after the append': (table + ['side_conditions'], PRE_W13_MOVE_TABLE,
+                                                        W13_TABLE_FIELDS, LATER_TABLE_FIELDS),
+        }
+        for label, (names, prefix, own, later) in mutants.items():
+            with self.subTest(mutant=label):
+                self.assertNotEqual(appended_layout_problems(names, prefix, own, later), [])
 
     def test_salt_and_save_resume_lines(self):
         self.assertIn('RESIDUAL_TIES_SALT = 3872983', self.source)
@@ -270,7 +371,11 @@ class TableRowTests(unittest.TestCase):
     def test_rows(self):
         from gpu_engine import transition
         table = transition.tables_from_metadata(transition_metadata())
-        self.assertEqual(transition.MoveTable._fields[-1], 'residual_volatiles')
+        # Wave-1 integration: not "last" (W15's random_power follows it, transition.py:97-98) but at its frozen position
+        # directly after the unchanged pre-W13 table, with later waves appended in their declared order.
+        self.assertEqual(appended_layout_problems(transition.MoveTable._fields, PRE_W13_MOVE_TABLE, W13_TABLE_FIELDS,
+                                                  LATER_TABLE_FIELDS), [])
+        self.assertEqual(transition.MoveTable._fields.index('residual_volatiles'), len(PRE_W13_MOVE_TABLE))
         self.assertIsNone(transition.MoveTable._field_defaults['residual_volatiles'])
         rv = table.residual_volatiles
         for name in ('ingrain', 'nightmare', 'curse', 'memento'):

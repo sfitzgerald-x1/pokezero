@@ -45,10 +45,29 @@ class StateSchemaTests(unittest.TestCase):
         self.assertEqual(len(g.PRE_CURE_FIELDS), 73)
         self.assertEqual(len(g.PRE_SUSPENSION_FIELDS), 74)
         self.assertEqual(len(g.PRE_SIDE_CONDITION_FIELDS), 77)
-        self.assertEqual(len(g.STATE_FIELDS), 81)
-        self.assertEqual(len(set(g.STATE_SCHEMAS)), 5)
+        # Gen 3 batch W04's complete layout (81 leaves, formerly "the current layout") is PRE_RANDOM_POWER_FIELDS; batch
+        # W03b appends random_power_draws (82, PRE_RESIDUAL_TIES_FIELDS) and batch W13 appends residual_tie_draws (83, the
+        # current layout). Each generation is spelled out here, not derived from the module's own unions.
+        self.assertEqual(g.PRE_RANDOM_POWER_FIELDS,
+                         g.PRE_SIDE_CONDITION_FIELDS
+                         | {'reflect_counter', 'light_screen_counter', 'safeguard_counter', 'mist_counter'})
+        self.assertEqual(g.PRE_RESIDUAL_TIES_FIELDS, g.PRE_RANDOM_POWER_FIELDS | {'random_power_draws'})
+        self.assertEqual(g.STATE_FIELDS, g.PRE_RESIDUAL_TIES_FIELDS | {'residual_tie_draws'})
+        self.assertEqual(len(g.PRE_RANDOM_POWER_FIELDS), 81)
+        self.assertEqual(len(g.PRE_RESIDUAL_TIES_FIELDS), 82)
+        self.assertEqual(len(g.STATE_FIELDS), 83)
+        self.assertEqual(len(set(g.STATE_SCHEMAS)), 7)
+        # Newest first, every accepted generation exactly once.
+        self.assertEqual(g.STATE_SCHEMAS, (g.STATE_FIELDS, g.PRE_RESIDUAL_TIES_FIELDS, g.PRE_RANDOM_POWER_FIELDS,
+                                           g.PRE_SIDE_CONDITION_FIELDS, g.PRE_SUSPENSION_FIELDS, g.PRE_CURE_FIELDS,
+                                           g.PRE_TRANSFORM_FIELDS))
         # PR 2's layout without the infatuation source was never released: current storage requires the leaf.
         self.assertNotIn(g.STATE_FIELDS - {'attract_source'}, g.STATE_SCHEMAS)
+        self.assertNotIn(g.PRE_SUSPENSION_FIELDS | set(g.SUSPENSION_QUEUE_FIELDS), g.STATE_SCHEMAS)
+        # An appended leaf on an older layout is not an accepted schema (finite_gameplay_comparison.py:62-63, :71).
+        self.assertNotIn(g.PRE_SIDE_CONDITION_FIELDS | {'random_power_draws'}, g.STATE_SCHEMAS)
+        self.assertNotIn(g.PRE_RANDOM_POWER_FIELDS | {'residual_tie_draws'}, g.STATE_SCHEMAS)
+        self.assertNotIn(g.STATE_FIELDS - {'random_power_draws'}, g.STATE_SCHEMAS)
 
     def test_pre_suspension_closed_and_suspended_packets_decode_with_neutral_queue_fields(self):
         fields = g.PRE_SUSPENSION_FIELDS
@@ -94,6 +113,8 @@ class StateSchemaTests(unittest.TestCase):
         # Gen 3 batch W04: a layout must be the packet's own field set or the complete current one (STATE_FIELDS, with
         # the four side-condition counters), else the earlier 'literal complete ...' refusal fires first.
         bad_layout.update(layout(g.SIDE_CONDITION_FIELDS))
+        # Gen 3 batches W03b and W13: the complete current layout also carries the two saved chance copies.
+        bad_layout.update(layout(('random_power_draws',))); bad_layout.update(layout(('residual_tie_draws',)))
         self.assertEqual(set(bad_layout), g.STATE_FIELDS)
         bad_layout['attract_source']['shape'] = [2]
         with self.assertRaisesRegex(ValueError, 'attract_source'):
@@ -142,6 +163,7 @@ class StateSchemaTests(unittest.TestCase):
         bad_layout = copy.deepcopy(layout(g.PRE_SUSPENSION_FIELDS))
         bad_layout.update(layout(g.SUSPENSION_QUEUE_FIELDS)); bad_layout.update(layout(g.ATTRACT_SOURCE_FIELDS))
         bad_layout.update(layout(g.SIDE_CONDITION_FIELDS))   # W04: the complete current layout (see above)
+        bad_layout.update(layout(('random_power_draws',))); bad_layout.update(layout(('residual_tie_draws',)))  # W03b, W13
         self.assertEqual(set(bad_layout), g.STATE_FIELDS)
         bad_layout['queued_run_switch']['dtype'] = 'int32'
         with self.assertRaisesRegex(ValueError, 'queued_run_switch'):
