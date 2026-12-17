@@ -26,7 +26,7 @@ class FixedInputs:
 
 def _validate(snapshot):
     from .state import BattleState
-    from .transition import ChanceInputs, EFFECT_BOUNDS
+    from .transition import ChanceInputs, EFFECT_BOUNDS, RESIDUAL_TIES_COLUMNS
     from .engine_device_trackers import Trackers
     if (type(snapshot) is not FixedInputs or type(snapshot.state) is not BattleState
             or type(snapshot.trackers) is not Trackers or type(snapshot.chance) is not ChanceInputs):
@@ -44,10 +44,19 @@ def _validate(snapshot):
     for value in jax.tree.leaves((snapshot.state, snapshot.trackers)):
         if value.ndim < 1 or value.shape[0] != b:
             raise ValueError('every state/public carry leaf must have the same batch')
-    for key, value in zip(snapshot.chance._fields, snapshot.chance):
-        if key in ('effect','shed_skin') and value is None:continue  # optional streams derived from the keys
-        shape = (b, 2, 12) if key == 'draws' else (b,) if key == 'initial_tie' else (b, 2, len(EFFECT_BOUNDS)) if key == 'effect' else (b, 2)
-        if value.shape != shape or value.dtype != np.int32:
+    # Name-keyed, never zipped positionally: residual_ties is [B,8] (transition.ChanceInputs, RESIDUAL_TIES_COLUMNS).
+    shapes = dict(draws=(b, 2, 12), phazing=(b, 2), secondary=(b, 2), sleep_talk=(b, 2), entry_ties=(b, 2),
+        initial_tie=(b,), effect=(b, 2, len(EFFECT_BOUNDS)), shed_skin=(b, 2), random_power=(b, 2),
+        residual_ties=(b, RESIDUAL_TIES_COLUMNS))
+    if tuple(shapes) != ChanceInputs._fields:
+        raise ValueError('original complete int32 chance capsule required: undeclared '
+            + ','.join(sorted(set(shapes) ^ set(ChanceInputs._fields))))
+    for key in ChanceInputs._fields:
+        value = getattr(snapshot.chance, key)
+        # Only the appended streams the step derives from the keys when absent (effect, shed_skin, W03b random_power,
+        # W13 residual_ties) may be None; a resumed suspended row replays its saved copies from its own state.
+        if value is None and key in ('effect', 'shed_skin', 'random_power', 'residual_ties'): continue
+        if getattr(value, 'shape', None) != shapes[key] or getattr(value, 'dtype', None) != np.int32:
             raise ValueError('original complete int32 chance capsule required: '+key)
     if snapshot.trackers.observed_moves is None or snapshot.trackers.mon_features is None:
         raise ValueError('actual initialize_with_public tracker carry required')

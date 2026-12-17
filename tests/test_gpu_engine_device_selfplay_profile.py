@@ -12,7 +12,7 @@ import numpy as np
 
 from gpu_engine import device_selfplay_profile as p
 from gpu_engine.state import empty_state
-from gpu_engine.transition import ChanceInputs, EFFECT_BOUNDS
+from gpu_engine.transition import ChanceInputs, EFFECT_BOUNDS, RESIDUAL_TIES_COLUMNS
 from gpu_engine import engine_device_public_hooks as hooks
 
 
@@ -22,8 +22,9 @@ def fixture():
     s=s._replace(done=j.array([False,True,True,False]),species=mon(1),level=mon(80),
         hp=j.broadcast_to(j.arange(4,dtype=j.int32)[:,None,None]+50,(4,2,6)),max_hp=mon(100),gender=mon(1))
     public=hooks.initialize(s).trackers
-    chance=ChanceInputs(**{k:j.zeros((4,2,12)if k=='draws'else(4,)if k=='initial_tie'else(4,2,len(EFFECT_BOUNDS))if k=='effect'else(4,2),j.int32)
-        for k in ChanceInputs._fields})
+    # The real sampled shapes (transition.ChanceInputs / sample_chance_inputs): residual_ties is [B,8], not [B,2].
+    shapes=dict(draws=(4,2,12),initial_tie=(4,),effect=(4,2,len(EFFECT_BOUNDS)),residual_ties=(4,RESIDUAL_TIES_COLUMNS))
+    chance=ChanceInputs(**{k:j.zeros(shapes.get(k,(4,2)),j.int32) for k in ChanceInputs._fields})
     return p.FixedInputs(s,public,j.zeros((4,2),j.int32),chance,~s.done)
 
 
@@ -61,6 +62,28 @@ class DeviceSelfplayProfileTests(unittest.TestCase):
             wrong=p.FixedInputs(snapshot.state,snapshot.trackers,snapshot.actions,
                 snapshot.chance._replace(shed_skin=value),snapshot.active_rows)
             with self.assertRaisesRegex(ValueError,'shed_skin'):p.gather_tail(wrong)
+
+    def test_current_historical_and_malformed_chance_blocks(self):
+        # Verdict section 5: residual ties are [B,8]; None only for the key-derived appended streams.
+        from gpu_engine.transition import sample_chance_inputs
+        snapshot=fixture()
+        def check(chance):
+            return p._validate(p.FixedInputs(snapshot.state,snapshot.trackers,snapshot.actions,chance,snapshot.active_rows))
+        self.assertEqual(check(sample_chance_inputs(snapshot.state)),4)   # a real sampled ten-field block
+        self.assertEqual(check(snapshot.chance),4)
+        for historical in (ChanceInputs(*snapshot.chance[:8]),                       # before W03b: no random_power
+                           ChanceInputs(*snapshot.chance[:9]),                       # before W13: no residual_ties
+                           snapshot.chance._replace(random_power=None),
+                           snapshot.chance._replace(residual_ties=None)):
+            self.assertEqual(check(historical),4)
+        for name,value in (('residual_ties',j.zeros((4,2),j.int32)),('residual_ties',j.zeros((4,8),j.float32)),
+                           ('residual_ties',j.zeros((4,9),j.int32)),('random_power',j.zeros((4,8),j.int32)),
+                           ('random_power',j.zeros((4,2),j.float32))):
+            with self.subTest(name=name,shape=value.shape,dtype=str(value.dtype)),self.assertRaisesRegex(ValueError,name):
+                check(snapshot.chance._replace(**{name:value}))
+        for name in ('draws','phazing','secondary','sleep_talk','entry_ties','initial_tie'):
+            with self.subTest(required=name),self.assertRaisesRegex(ValueError,name):
+                check(snapshot.chance._replace(**{name:None}))
 
     def test_one_lower_compile_repeated_identical_input_and_blocked_intervals(self):
         jit=FakeJit();blocks=[];value=np.array([1,2],np.int32)

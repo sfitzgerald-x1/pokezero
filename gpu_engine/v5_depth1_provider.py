@@ -92,6 +92,33 @@ class GridCell:
             raise ValueError('exact address/world/root/action/reply grid cell required')
 
 
+# The appended ChanceInputs streams a step derives from its keys when absent (transition.step_with_chance: effect,
+# shed_skin, W03b random_power, W13 residual_ties), so None is lawful for these four only; the six original streams are
+# required. A resumed suspended root replays its saved copies from its own state, not from this input block.
+KEY_DERIVED_CHANCE=('effect','shed_skin','random_power','residual_ties')
+
+
+def grid_chance_shapes():
+    """Name-keyed [1,...] shape of every ChanceInputs field; never zipped positionally against the fields."""
+    return dict(draws=(1,2,12),phazing=(1,2),secondary=(1,2),sleep_talk=(1,2),entry_ties=(1,2),initial_tie=(1,),
+        effect=(1,2,len(transition.EFFECT_BOUNDS)),shed_skin=(1,2),random_power=(1,2),
+        residual_ties=(1,transition.RESIDUAL_TIES_COLUMNS))
+
+
+def check_grid_chance(chance):
+    """One world's original chance block: every present field by name; a malformed or undeclared field refuses by name."""
+    if type(chance) is not transition.ChanceInputs:raise ValueError('original chance block required')
+    shapes=grid_chance_shapes()
+    if tuple(shapes)!=transition.ChanceInputs._fields:
+        undeclared=sorted(set(transition.ChanceInputs._fields)^set(shapes))
+        raise ValueError('original B1 finite integer chance layout required: undeclared '+','.join(undeclared))
+    for name in transition.ChanceInputs._fields:
+        value=getattr(chance,name)
+        if value is None and name in KEY_DERIVED_CHANCE:continue
+        if getattr(value,'shape',None)!=shapes[name] or getattr(value,'dtype',None)!=j.int32:
+            raise ValueError('original B1 finite integer chance layout required: '+name)
+
+
 @dataclass(frozen=True)
 class GridBatch:
     roots:tuple
@@ -110,10 +137,7 @@ class GridBatch:
             address=root.root.address
             if address in shared and root.public is not shared[address]:raise ValueError('same world-independent public root carry required')
             shared[address]=root.public
-            if type(chance) is not transition.ChanceInputs:raise ValueError('original chance block required')
-            shapes=((1,2,12),(1,2),(1,2),(1,2),(1,2),(1,),(1,2,len(transition.EFFECT_BOUNDS)),(1,2))   # effect and Shed Skin may be derived from keys
-            if any(value.shape!=shape or value.dtype!=j.int32 for value,shape in zip(chance,shapes,strict=True) if value is not None):
-                raise ValueError('original B1 finite integer chance layout required')
+            check_grid_chance(chance)
         for cell in self.cells:
             if type(cell) is not GridCell or cell.root_index>=len(self.roots):raise ValueError('typed in-bounds grid root index required')
             root=self.roots[cell.root_index]

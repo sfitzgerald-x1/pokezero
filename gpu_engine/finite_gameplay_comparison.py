@@ -117,6 +117,12 @@ class ChanceControl:
         # action turn; not another RNG sample or reconstructed outcome.
         pending=bool(state.pending_residual[0])
         arrays={name:np.asarray(raw[name]) for name in raw}
+        # The appended W03b / W13 input streams, when present, are checked whole ([1,2] / [1,8], integral, in bound) even
+        # on a suspended turn that replays the saved copy instead: a malformed captured stream is refused, never sliced.
+        for name, shape, limit in (('random_power', (1, 2), 30300), ('residual_ties', (1, 8), 2)):
+            if name in arrays and (arrays[name].shape != shape or arrays[name].dtype.kind not in 'iu'
+                                   or np.any(arrays[name] < 0) or np.any(arrays[name] >= limit)):
+                raise ValueError('actual original finite chance operands required: '+name)
         draws=state.residual_draws[0] if pending else arrays['draws'][0]
         secondary=state.secondary_draws[0] if pending else arrays['secondary'][0]
         sleep=state.sleep_talk_draws[0] if pending else arrays['sleep_talk'][0]
@@ -173,12 +179,15 @@ def _state_values(packet, layout):
     layout_fields = set(layout)
     if fields not in STATE_SCHEMAS or layout_fields not in (fields, STATE_FIELDS):
         raise ValueError('literal complete actual state packet required')
+    # Every appended leaf the supplied layout declares is checked against its explicit committed shape/type, whether the
+    # packet carries it or not: a present leaf (e.g. W03b random_power_draws, W13 residual_tie_draws) is validated below
+    # against the layout, so a malformed layout with a matching malformed packet must refuse here, not decode.
     for extra, kind, extra_shape in (('shed_skin_draws', 'int32', (2,)), ('queued_switch_target', 'int32', (2,)),
                                      ('queued_run_switch', 'bool', (2,)), ('attract_source', 'int32', (2, 6)),
                                      *((name, 'int32', (2,)) for name in SIDE_CONDITION_FIELDS),
                                      *((name, 'int32', (2,)) for name in RANDOM_POWER_FIELDS),
                                      *((name, 'int32', (8,)) for name in RESIDUAL_TIES_FIELDS)):
-        if extra not in fields and extra in layout:
+        if extra in layout:
             spec = layout[extra]
             if tuple(spec['shape']) != extra_shape or np.dtype(spec['dtype']) != np.dtype(kind):
                 raise ValueError('actual state shape/type changed: ' + extra)
