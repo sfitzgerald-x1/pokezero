@@ -10,8 +10,11 @@ Four kinds of check:
   members' own cells;
 - simulator data (needs node and a built Showdown): the literals against gpu_engine/move_proof.load_facts, and the
   multihit rows over the whole Gen 3 move list;
-- behaviour: the 2-5 distribution, fixed counts, Triple Kick's per-hit power and accuracy, the per-hit roll columns,
-  Twineedle's per-hit secondary roll, the loop's stop rule, and the appended chance stream.
+- behaviour: the 2-5 distribution, fixed counts, Triple Kick's per-hit power and its item-aware later-hit accuracy
+  (Bright Powder, Lax Incense, Foresight, Lock-On), the per-hit roll columns, the per-hit contact-event coordinates
+  of the six contact members, Twineedle's per-hit poison roll (including a Substitute hit), the loop's stop rule
+  against literal outcomes, and the appended chance stream.
+Expected values are literals traced to the simulator lines cited at each test, never computed by the module.
 """
 import importlib.util
 import os
@@ -74,9 +77,12 @@ HIT_SAMPLE = (2, 2, 2, 3, 3, 3, 4, 5)
 TRIPLE_KICK_STEP = 10
 # data/moves.ts:20153-20156 `secondary: {chance: 20, status: 'psn'}`.
 TWINEEDLE_CHANCE, TWINEEDLE_STATUS = 20, 'psn'
-# docs/gen3/g01_multi_hit.md section 3.3 (the binding chance registry).
+# docs/gen3/g01_multi_hit.md section 3.3 (the binding chance registry, amended by the M01 review): cols 12-15 are the
+# contact-ability rolls of hits 2-5 (bound 60, as phazing[s]), cols 16-19 their Effect Spore sleep rolls (bound 4, as
+# effect[s][2]).
 MULTIHIT_SALT = 2645751
-MULTIHIT_BOUNDS = (8, 16, 16, 16, 16, 16, 16, 16, 16, 100, 100, 100)
+MULTIHIT_BOUNDS = (8, 16, 16, 16, 16, 16, 16, 16, 16, 100, 100, 100, 60, 60, 60, 60, 4, 4, 4, 4)
+CONTACT_MEMBERS = ('armthrust', 'cometpunch', 'doubleslap', 'furyattack', 'furyswipes', 'triplekick')
 # Salts already in use (transition.py sample_chance_inputs / EFFECT_SALT / INFATUATION_SALT / SHED_SKIN_SALT) and the
 # other g01 allocations.
 OTHER_SALTS = (271828, 1618033, 1414213, 314159, 982451653, 1732050, 2236067, 2449489, 2828427, 3162277, 3316624,
@@ -150,8 +156,7 @@ class RowTests(unittest.TestCase):
         row = np.asarray(self.t.contact_per_hit)
         want = [m in SIMULATOR and SIMULATOR[m]['contact'] for m in MOVES]
         self.assertEqual(row.tolist(), want)
-        self.assertEqual({m for m in BATCH_MOVES if SIMULATOR[m]['contact']},
-                         {'armthrust', 'cometpunch', 'doubleslap', 'furyattack', 'furyswipes', 'triplekick'})
+        self.assertEqual({m for m in BATCH_MOVES if SIMULATOR[m]['contact']}, set(CONTACT_MEMBERS))
 
     def test_module_constants_equal_the_simulator(self):
         self.assertEqual(self.mh.HIT_SAMPLE, HIT_SAMPLE)
@@ -161,6 +166,8 @@ class RowTests(unittest.TestCase):
         self.assertEqual(self.mh.MAX_HITS, max(HIT_SAMPLE))
         self.assertEqual(self.mh.MULTIHIT_SALT, MULTIHIT_SALT)
         self.assertEqual(self.mh.MULTIHIT_BOUNDS, MULTIHIT_BOUNDS)
+        self.assertEqual(self.mh.MULTIHIT_WIDTH, 20)
+        self.assertEqual(self.mh.TWINEEDLE_CHANCE, TWINEEDLE_CHANCE)
         self.assertNotIn(MULTIHIT_SALT, OTHER_SALTS)
 
     def test_metadata_length_mismatch_is_refused(self):
@@ -258,8 +265,12 @@ class BehaviourTests(unittest.TestCase):
     def setUpClass(cls):
         import jax.numpy as j
         from gpu_engine import mechanics, multihit
+        from gpu_engine import held_extra
         cls.j, cls.m, cls.mh = j, mechanics, multihit
         cls.t = multihit.from_metadata(metadata(MOVES))
+        # Item ids 0 none, 1 Bright Powder, 2 Lax Incense.
+        cls.held = held_extra.from_metadata({'vocabulary': dict(items=['_none', 'brightpowder', 'laxincense'],
+                                                                moves=list(MOVES))})
 
     def mv(self, *names):
         return self.j.asarray([MOVES.index(n) for n in names], self.j.int32)
@@ -304,20 +315,20 @@ class BehaviourTests(unittest.TestCase):
         """Hit 1 draws[4]/[5], hit 2 effect[0]/[1], hit h>=3 multihit[2h-5]/[2h-4] (g01 section 3.3)."""
         draws = self.arr([list(range(100, 112))])
         effect = self.arr([list(range(200, 205))])
-        multi = self.arr([list(range(300, 312))])
+        multi = self.arr([list(range(300, 320))])
         want = {1: (104, 105), 2: (200, 201), 3: (301, 302), 4: (303, 304), 5: (305, 306), 6: (307, 308)}
         for hit, pair in want.items():
             crit, dmg = self.mh.hit_rolls(hit, draws, effect, multi)
             self.assertEqual((int(crit[0]), int(dmg[0])), pair, hit)
         used = {c for h in range(3, 7) for c in (2 * h - 5, 2 * h - 4)}
-        self.assertEqual(used, set(range(1, 9)))                        # cols 1-8, disjoint from 0 and 9-11
+        self.assertEqual(used, set(range(1, 9)))                        # cols 1-8, disjoint from 0 and 9-19
         for bad in (0, 7, 2.0):
             with self.assertRaises(ValueError):
                 self.mh.hit_rolls(bad, draws, effect, multi)
 
     def test_accuracy_and_secondary_columns(self):
         draws = self.arr([list(range(100, 112))])
-        multi = self.arr([list(range(300, 312))])
+        multi = self.arr([list(range(300, 320))])
         self.assertEqual(int(self.mh.accuracy_roll(1, draws, multi)[0]), 106)
         self.assertEqual(int(self.mh.accuracy_roll(2, draws, multi)[0]), 309)
         self.assertEqual(int(self.mh.accuracy_roll(3, draws, multi)[0]), 310)
@@ -331,24 +342,144 @@ class BehaviourTests(unittest.TestCase):
     def test_triple_kick_rerolls_accuracy(self):
         """scripts.ts:436-462: hits 2 and 3 recompute accuracy 90 with the stages and roll randomChance(acc, 100)
         (random(100) < acc, sim/prng.ts:115-117); rows without multiaccuracy always pass."""
-        multi = np.zeros((4, 12), np.int32)
+        multi = np.zeros((4, 20), np.int32)
         multi[:, 9] = [89, 90, 0, 99]
         multi[:, 10] = [0, 0, 89, 90]
         multi = self.arr(multi)
         moves = self.mv('triplekick', 'triplekick', 'triplekick', 'armthrust')
         acc = self.arr([90, 90, 90, 100])
         zero = self.arr([0, 0, 0, 0])
-        h2 = np.asarray(self.mh.later_hit_accuracy(self.t, moves, 2, acc, zero, zero, multi))
-        h3 = np.asarray(self.mh.later_hit_accuracy(self.t, moves, 3, acc, zero, zero, multi))
+        kw = dict(held_table=self.held, target_item=zero)
+        h2 = np.asarray(self.mh.later_hit_accuracy(self.t, moves, 2, acc, zero, zero, multi, **kw))
+        h3 = np.asarray(self.mh.later_hit_accuracy(self.t, moves, 3, acc, zero, zero, multi, **kw))
         self.assertEqual(h2.tolist(), [True, False, True, True])
         self.assertEqual(h3.tolist(), [True, True, True, True])
-        # The same law as the step's first-hit accuracy (mechanics.accuracy_hit) at -1 accuracy: 90 * 3/4.
-        want = np.asarray(self.m.accuracy_hit(acc, self.arr([-1] * 4), zero, multi[:, 9]))
-        got = np.asarray(self.mh.later_hit_accuracy(self.t, moves, 2, acc, self.arr([-1] * 4), zero, multi))
-        self.assertEqual(got[:3].tolist(), want[:3].tolist())
-        self.assertTrue(got[3])
+        # Accuracy stage -1 (scripts.ts:441-446): 90 / (4/3) = 67.5 in binary64; random(100) < 67.5 hits on 0..67.
+        multi = np.zeros((4, 20), np.int32)
+        multi[:, 9] = [67, 68, 0, 99]
+        got = np.asarray(self.mh.later_hit_accuracy(self.t, moves, 2, acc, self.arr([-1] * 4), zero,
+                                                    self.arr(multi), **kw))
+        self.assertEqual(got.tolist(), [True, False, True, True])
         with self.assertRaises(ValueError):
-            self.mh.later_hit_accuracy(self.t, moves, 1, acc, zero, zero, multi)
+            self.mh.later_hit_accuracy(self.t, moves, 1, acc, zero, zero, multi, **kw)
+        with self.assertRaises(TypeError):                              # the target's item is a required input
+            self.mh.later_hit_accuracy(self.t, moves, 2, acc, zero, zero, multi)
+
+    def test_triple_kick_later_hits_read_evasion_items_foresight_and_lock_on(self):
+        """Hits 2 and 3 run ModifyAccuracy on the target (data/mods/gen3/scripts.ts:458) and the Accuracy event
+        (:459-461). Expected thresholds by hand from the simulator's binary64 arithmetic, roll = random(100) and the
+        test random(100) < accuracy (sim/prng.ts randomChance):
+        - no item: 90 -> hits on 0..89;
+        - Bright Powder `accuracy * 0.9` (data/mods/gen4/items.ts:30): 90 * 0.9 = 81.0 -> 0..80;
+        - Lax Incense `accuracy * 0.95` (data/mods/gen3/items.ts:169): 90 * 0.95 = 85.5 -> 0..85;
+        - evasion +1 (scripts.ts:451-452): 90 / (4/3) = 67.5, then Bright Powder 60.75 -> 0..60;
+        - Foresight turns evasion +1 into 0 (data/moves.ts:6120-6124): Bright Powder 81.0 again -> 0..80;
+        - Lock-On against this target: the Accuracy event returns true (data/moves.ts:10424-10426), no roll."""
+        T, F = True, False
+        BP, LAX = 1, 2
+        lanes = [  # (item, evasion stage, foresight, sure hit, roll, expected)
+            (0, 0, F, F, 89, T), (0, 0, F, F, 90, F),
+            (BP, 0, F, F, 80, T), (BP, 0, F, F, 81, F),
+            (LAX, 0, F, F, 85, T), (LAX, 0, F, F, 86, F),
+            (BP, 1, F, F, 60, T), (BP, 1, F, F, 61, F),
+            (BP, 1, T, F, 80, T), (BP, 1, T, F, 81, F),
+            (BP, 0, F, T, 99, T), (LAX, 1, F, T, 99, T),
+        ]
+        n = len(lanes)
+        item, eva, fs, sure, roll, want = (list(col) for col in zip(*lanes))
+        moves = self.mv(*['triplekick'] * n)
+        acc, zero = self.arr([90] * n), self.arr([0] * n)
+        for hit, col in ((2, 9), (3, 10)):
+            multi = np.zeros((n, 20), np.int32)
+            multi[:, col] = roll
+            got = np.asarray(self.mh.later_hit_accuracy(
+                self.t, moves, hit, acc, zero, self.arr(eva), self.arr(multi), held_table=self.held,
+                target_item=self.arr(item), foresight=self.arr(fs, bool), sure_hit=self.arr(sure, bool)))
+            self.assertEqual(got.tolist(), want, hit)
+
+    def test_accuracy_roll_read(self):
+        """The re-roll is drawn only for a running Triple Kick whose Accuracy event is not true (scripts.ts:459-461)."""
+        T, F = True, False
+        moves = self.mv('triplekick', 'triplekick', 'triplekick', 'armthrust')
+        got = np.asarray(self.mh.accuracy_roll_read(self.t, moves, 2, self.arr([T, T, F, T], bool),
+                                                    sure_hit=self.arr([F, T, F, F], bool)))
+        self.assertEqual(got.tolist(), [T, F, F, F])
+        for bad in (1, 4):
+            with self.assertRaises(ValueError):
+                self.mh.accuracy_roll_read(self.t, moves, bad, self.arr([T] * 4, bool))
+
+    def test_per_hit_contact_layout_for_each_contact_member(self):
+        """Each hit's DamagingHit has its own (contact roll, sleep roll) coordinates: hit 1 the step's phazing[s] and
+        effect[s][2], hits 2-5 multihit cols (12, 16), (13, 17), (14, 18), (15, 19) (g01 section 3.3). The coordinates
+        are distinct per hit, ordered by hit, and disjoint from the count, crit/damage, accuracy and secondary
+        columns (0-11)."""
+        self.assertEqual(self.mh.CONTACT_COLUMNS, {2: 12, 3: 13, 4: 14, 5: 15})
+        self.assertEqual(self.mh.SLEEP_COLUMNS, {2: 16, 3: 17, 4: 18, 5: 19})
+        self.assertEqual((self.mh.CONTACT_BOUND, self.mh.SLEEP_BOUND), (60, 4))
+        n = len(CONTACT_MEMBERS)
+        phazing = self.arr([400] * n)
+        effect = self.arr([list(range(200, 205))] * n)
+        multi = self.arr([list(range(300, 320))] * n)
+        want = {1: (400, 202), 2: (312, 316), 3: (313, 317), 4: (314, 318), 5: (315, 319)}
+        last_hit = {m: (3 if m == 'triplekick' else 5) for m in CONTACT_MEMBERS}
+        true, false = self.arr([True] * n, bool), self.arr([False] * n, bool)
+        moves = self.mv(*CONTACT_MEMBERS)
+        for hit, (roll, sleep) in want.items():
+            ev = self.mh.contact_event(self.t, moves, hit, true, self.arr([7] * n), false, phazing, effect, multi)
+            for i, move in enumerate(CONTACT_MEMBERS):
+                if hit > last_hit[move]:
+                    continue
+                with self.subTest(move=move, hit=hit):
+                    self.assertEqual((int(ev.roll[i]), int(ev.sleep_roll[i])), (roll, sleep))
+                    self.assertTrue(bool(ev.eligible[i]))
+        coords = [want[h] for h in range(1, 6)]
+        flat = [c for pair in coords for c in pair]
+        self.assertEqual(len(set(flat)), 10)                            # distinct per hit
+        self.assertEqual([c for c, _ in coords[1:]], [312, 313, 314, 315])
+        self.assertFalse({c - 300 for c in flat if 300 <= c < 320} & set(range(12)))
+        with self.assertRaises(ValueError):                              # Beat Up's hit 6 is not contact
+            self.mh.contact_rolls(6, phazing, effect, multi)
+
+    def test_contact_event_eligibility(self):
+        """No DamagingHit on a Substitute hit, on zero damage, on a hit that did not run (sim/battle-actions.ts:
+        1122-1126, 1171-1180; abilities' `damage &&`), or for a row that is not a contact member."""
+        T, F = True, False
+        moves = self.mv('furyswipes', 'furyswipes', 'furyswipes', 'furyswipes', 'bulletseed', 'twineedle', 'tackle',
+                        'doublekick')
+        n = 8
+        ev = self.mh.contact_event(
+            self.t, moves, 2, self.arr([T, T, T, F, T, T, T, T], bool), self.arr([7, 7, 0, 7, 7, 7, 7, 7]),
+            self.arr([F, T, F, F, F, F, F, F], bool), self.arr([1] * n), self.arr([[0] * 5] * n),
+            self.arr([[0] * 20] * n))
+        self.assertEqual(np.asarray(ev.eligible).tolist(), [T, F, F, F, F, F, F, F])
+
+    def test_twineedle_per_hit_poison_roll_including_substitute(self):
+        """One random(100) per hit (sim/battle-actions.ts:1403): hit 1 secondary[s], hit 2 multihit col 11. It is drawn
+        even when a Substitute took the hit (target null, not false: :1122-1126, :1399) but cannot reach the
+        Pokemon. The chance is 20 (data/moves.ts:20154): roll 19 passes, roll 20 fails; Serene Grace makes it 40."""
+        T, F = True, False
+        moves = self.mv('twineedle', 'twineedle', 'twineedle', 'armthrust')
+        secondary = self.arr([55, 19, 20, 5])
+        multi = np.zeros((4, 20), np.int32)
+        multi[:, 11] = [19, 20, 0, 99]
+        multi = self.arr(multi)
+        sub = self.arr([F, T, F, F], bool)
+        ran = self.arr([T, T, T, T], bool)
+        for hit, rolls in ((1, [55, 19, 20, 5]), (2, [19, 20, 0, 99])):
+            ev = self.mh.secondary_event(self.t, moves, hit, ran, sub, secondary, multi)
+            self.assertEqual(np.asarray(ev.roll).tolist(), rolls, hit)
+            self.assertEqual(np.asarray(ev.drawn).tolist(), [T, T, T, F], hit)
+            self.assertEqual(np.asarray(ev.reaches_target).tolist(), [T, F, T, F], hit)
+        # Substitute lane 1, hit 1: roll 19 would poison, but the Substitute took the hit.
+        ev = self.mh.secondary_event(self.t, moves, 1, ran, sub, secondary, multi)
+        self.assertTrue(bool(self.mh.poison_roll_passes(ev.roll)[1]))
+        self.assertFalse(bool(ev.reaches_target[1]))
+        # Hit 2 that did not run draws nothing.
+        ev = self.mh.secondary_event(self.t, moves, 2, self.arr([F, T, T, T], bool), sub, secondary, multi)
+        self.assertEqual(np.asarray(ev.drawn).tolist(), [F, T, T, F])
+        self.assertEqual(np.asarray(self.mh.poison_roll_passes(self.arr([19, 20, 39, 40]))).tolist(), [T, F, F, F])
+        self.assertEqual(np.asarray(self.mh.poison_roll_passes(self.arr([19, 20, 39, 40]),
+                                                               serene_grace=True)).tolist(), [T, T, T, F])
 
     def test_stop_rule(self):
         """scripts.ts:431-466 for hit 2 on eight lanes."""
@@ -366,54 +497,64 @@ class BehaviourTests(unittest.TestCase):
                 self.mh.next_hit(bad, self.arr([5]), self.arr([T], bool), target_hp=self.arr([1]),
                                  user_hp=self.arr([1]), user_asleep=self.arr([F], bool))
 
-    def reference_loop(self, count, target_hp, damage, accuracy_ok):
-        """data/mods/gen3/scripts.ts:431-466 written directly (no Substitute, user unharmed): returns hits run, HP."""
-        i = 0
-        while i < count and target_hp:
-            if i > 0 and not accuracy_ok[i]:
-                break
-            target_hp = max(0, target_hp - damage[i])
-            i += 1
-        return i, target_hp
+    def test_loop_with_literal_expectations(self):
+        """The module's hit_count, hit_power and next_hit chained as the wire batch will, against hand-traced literal
+        outcomes of data/mods/gen3/scripts.ts:415-472 (no module value feeds the expectation).
 
-    def test_loop_composed_from_the_module_equals_the_simulator_loop(self):
-        """The module's hit_count, hit_power and next_hit, chained as the wire batch will, against the reference loop
-        for every [2,5] index, three target HPs, and Triple Kick's re-roll outcomes."""
+        Literal inputs: the count is sample([2,2,2,3,3,3,4,5])[draw] (:420): draw 0 -> 2, 3 -> 3, 6 -> 4, 7 -> 5.
+        Fury Swipes' base power is 18 every hit (data/moves.ts:6347); Triple Kick's is 10, 20, 30 (:20048-20050). The
+        damage per hit is a stand-in equal to that power, written out literally, so the HP arithmetic is checkable
+        by hand. `user_hp` and `asleep` are the user's HP and sleep after hits 1..4 (read by the guard of hits 2..5):
+        a Rough Skin holder costs the user 1 per hit; an Effect Spore sleep after hit 2 stops the loop unless Sleep
+        Talk called the move (:429, :432)."""
+        T, F = True, False
+        FS = [18, 18, 18, 18, 18]
+        TK = [10, 20, 30, 0, 0]
+        awake = [F, F, F, F]
+        full = [9, 9, 9, 9]
+        cases = [  # (move, draw, count, target hp, damage, re-roll passes, user hp, asleep, sleep usable, ran, hp left)
+            ('furyswipes', 0, 2, 100, FS, (T,) * 5, full, awake, F, 2, 64),
+            ('furyswipes', 3, 3, 100, FS, (T,) * 5, full, awake, F, 3, 46),
+            ('furyswipes', 7, 5, 100, FS, (T,) * 5, full, awake, F, 5, 10),
+            ('furyswipes', 7, 5, 30, FS, (T,) * 5, full, awake, F, 2, 0),         # target faints on hit 2
+            ('furyswipes', 6, 4, 54, FS, (T,) * 5, full, awake, F, 3, 0),         # faints on hit 3 of 4
+            ('furyswipes', 7, 5, 100, FS, (T,) * 5, [1, 0, 0, 0], awake, F, 2, 64),   # Rough Skin KO after hit 2
+            ('furyswipes', 7, 5, 100, FS, (T,) * 5, full, [F, T, T, T], F, 2, 64),   # Effect Spore sleep after hit 2
+            ('furyswipes', 7, 5, 100, FS, (T,) * 5, full, [F, T, T, T], T, 5, 10),   # ... but called by Sleep Talk
+            ('triplekick', 0, 3, 100, TK, (T, T, T, T, T), full, awake, F, 3, 40),
+            ('triplekick', 0, 3, 100, TK, (T, F, T, T, T), full, awake, F, 1, 90),  # hit-2 re-roll miss
+            ('triplekick', 0, 3, 100, TK, (T, T, F, T, T), full, awake, F, 2, 70),  # hit-3 re-roll miss
+            ('triplekick', 0, 3, 25, TK, (T, T, T, T, T), full, awake, F, 2, 0),    # faints on hit 2
+        ]
         j, mh = self.j, self.mh
-        cases = []
-        for draw in range(8):
-            for hp in (12, 30, 100):
-                cases.append(('furyswipes', draw, hp, (True,) * 5))
-        for acc in ((True, True, True), (True, False, True), (True, True, False)):
-            for hp in (25, 60):
-                cases.append(('triplekick', 0, hp, acc + (True, True)))
-        for move, draw, hp, acc in cases:
-            with self.subTest(move=move, draw=draw, hp=hp, acc=acc):
+        for move, draw, want_count, hp, damage, acc, user_hp, asleep, usable, want_ran, want_left in cases:
+            with self.subTest(move=move, draw=draw, hp=hp, acc=acc, user_hp=user_hp, asleep=asleep, usable=usable):
                 mv = self.mv(move)
                 count = mh.hit_count(self.t, mv, self.arr([draw]))
-                power = self.arr([SIMULATOR[move]['basePower']])
-                damage = [int(mh.hit_power(self.t, mv, h, power)[0]) for h in range(1, 6)]
-                left, running, ran = hp - damage[0], j.asarray([True]), 1
-                left = max(0, left)
+                self.assertEqual(int(count[0]), want_count)
+                power = [int(mh.hit_power(self.t, mv, h, self.arr([SIMULATOR[move]['basePower']]))[0])
+                         for h in range(1, want_count + 1)]
+                self.assertEqual(power, damage[:want_count])
+                left, running, ran = max(0, hp - damage[0]), j.asarray([True]), 1
                 for h in range(2, 6):
-                    running = mh.next_hit(h, count, running, target_hp=self.arr([left]), user_hp=self.arr([1]),
-                                          user_asleep=j.asarray([False]),
-                                          accuracy_passed=j.asarray([acc[h - 1] if h <= 3 else True]))
+                    running = mh.next_hit(h, count, running, target_hp=self.arr([left]),
+                                          user_hp=self.arr([user_hp[h - 2]]),
+                                          user_asleep=j.asarray([asleep[h - 2]]), sleep_usable=j.asarray([usable]),
+                                          accuracy_passed=j.asarray([acc[h - 1]]))
                     if bool(running[0]):
                         left, ran = max(0, left - damage[h - 1]), h
-                want_ran, want_left = self.reference_loop(int(count[0]), hp, damage, acc)
                 self.assertEqual((ran, left), (want_ran, want_left))
 
     def test_multihit_stream_shape_bounds_and_independence(self):
         import jax
         keys = jax.vmap(lambda k: jax.random.split(k, 2))(jax.random.split(jax.random.PRNGKey(7), 64))[:, 1]
         draws = np.asarray(self.mh.multihit_chance(keys))
-        self.assertEqual(draws.shape, (64, 2, 12))
+        self.assertEqual(draws.shape, (64, 2, 20))
         self.assertTrue((draws >= 0).all())
         self.assertTrue((draws < np.asarray(MULTIHIT_BOUNDS)).all())
         again = np.asarray(self.mh.multihit_chance(keys))
         self.assertTrue((draws == again).all())                        # a pure function of the step key
-        base = np.asarray(jax.vmap(lambda k: jax.random.randint(k, (2, 12), 0, 100))(keys))
+        base = np.asarray(jax.vmap(lambda k: jax.random.randint(k, (2, 20), 0, 100))(keys))
         self.assertFalse((draws == base).all())                        # its own fold_in, not the `draws` key
 
     def test_jit_and_batched_shapes(self):

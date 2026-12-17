@@ -22,15 +22,40 @@ Gen 3 overrides `tryMoveHit` (READ `data/mods/gen3/scripts.ts:287-500`). The gen
    - It breaks if the user is asleep and the move is not sleep-usable (`:432`).
    - It sets `move.hit = i+1` (`:433`).
    - With `multiaccuracy`, hits 2 and later re-roll accuracy and break on a miss (`:436-463`).
-   - Each hit calls `moveHit` (`:465`). That runs `getDamage` per hit: a fresh crit roll (READ `sim/battle-actions.ts:1682-1701`) and a fresh damage roll (`randomizer`, READ `sim/battle.ts:2424-2427`). Secondaries also run per hit (INFERRED: `moveHit` is the per-hit entry point).
+   - Each hit calls `moveHit` (`:465`). That runs `getDamage` per hit: a fresh crit roll (READ `sim/battle-actions.ts:1682-1701`) and a fresh damage roll (`randomizer`, READ `sim/battle.ts:2424-2427`). Secondaries also run per hit (READ `sim/battle-actions.ts:1159-1160`, `:1396-1411`), and in Gen 3 so does DamagingHit (READ `:1189-1191`).
    - It breaks if `moveHit` returns false (`:466`).
+   - After each hit it records that hit's damage (`:470`), adds it to `totalDamage` (`:471`) and runs `eachEvent('Update')` (`:472`, READ).
 6. `-hitcount` gives the actual count (`:476`). Recoil uses the total (`:482-484`). `gotAttacked` records only the **last** hit's damage (`:470`, `:486`).
 7. AfterMoveSecondary runs once, after the loop (`:494-497`).
 
-Consequences (INFERRED from the loop):
-- A target that faints mid-loop stops the loop.
-- A Substitute that breaks mid-loop does not stop it: `moveHit` against a sub returns the sub damage, not false. I did not trace the sub-break path, so see open question 2.
+Consequences (READ from the loop unless marked):
+- A target that faints mid-loop stops the loop; so does a user at 0 HP (Rough Skin) and a user put to sleep (Effect Spore) unless Sleep Talk called the move (`:429-432`).
+- A Substitute that breaks mid-loop does not stop it. A Substitute hit returns `HIT_SUBSTITUTE` from the gen4 Substitute's `onTryPrimaryHit` (READ `data/mods/gen4/moves.ts:1309-1340`, which calls `getDamage` itself, so the crit and damage rolls are drawn), `spreadMoveHit` turns it into `true` with a `null` target (READ `sim/battle-actions.ts:1122-1126`), and `moveHit` returns `undefined`, not false (READ `:1435-1436`).
 - Crit and damage are drawn per hit.
+
+### 1.1a Draws of one hit, in order (amended by the M01 review)
+READ `data/mods/gen3/scripts.ts:431-472`, `sim/battle-actions.ts:1084-1193`, `:1396-1412`, `data/mods/gen3/abilities.ts`, `data/mods/gen3/conditions.ts:12`, `data/mods/gen4/abilities.ts:54-65`.
+
+1. Triple Kick hits 2 and 3 only: one `random(100)` for the re-rolled accuracy (`:461`). It is **not** drawn when the Accuracy event returns true (Lock-On / Mind Reader against this target, READ `data/moves.ts:10424-10426`).
+2. `getDamage`: the crit roll, then the damage roll (also when a Substitute takes the hit, see above).
+3. The Damage event: Focus Band's `random(10)` on the target (I4, `held_extra`; not on a Substitute hit).
+4. Secondaries: one `random(100)` per secondary, in array order: Twineedle's own psn first, then a King's Rock flinch the item pushed (I4). A Substitute hit leaves the target `null`, not `false`, and `secondaries` skips only `false` (READ `:1399`), so **Twineedle's roll is drawn on a Substitute hit**; the null target receives nothing (INFERRED: `moveHit(null)` has no target).
+5. DamagingHit, only when the hit's damage is a number on a non-null target (READ `:1171-1180`), so never on a Substitute hit. The target has one ability; each checks `damage && move.flags['contact']`:
+   - Static (`:224`), Poison Point (`:175`), Flame Body (`:55`), Cute Charm (`:20`): `randomChance(1, 3)`;
+   - Effect Spore (`:46`): `randomChance(1, 10)`, then `sample(['slp','par','psn'])` (`:48`), then for slp the slp `onStart`'s `random(2, 6)` (`data/mods/gen3/conditions.ts:12`);
+   - Rough Skin (`:202`) and Color Change (`data/mods/gen4/abilities.ts:54-65`, a DamagingHit handler in Gen 3/4): no draw.
+6. `Update` (`:472`): berries and the other Update handlers.
+
+The six contact members (Arm Thrust, Comet Punch, Double Slap, Fury Attack, Fury Swipes, Triple Kick) therefore need one contact event per hit. Beat Up is not contact (READ `data/moves.ts:1164`).
+
+### 1.1b Per-hit loop contract (the reviewer's ruling; binding on W05)
+- Run **Update after each hit**, not just a repeated damage calculation.
+- Resolve each hit's secondaries, DamagingHit / contact abilities, Color Change, berries and survival (Substitute, Endure, Focus Band) **before** the next hit's loop guard reads HP and status.
+- Record the last qualifying hit for Counter / Mirror Coat, and sum the actual damage separately for Shell Bell.
+- Do not double-run the old post-move hooks: rows handled per hit are excluded from the step's single post-move `secondaries.apply` and `secondaries.apply_contact` calls.
+- Twineedle draws an independent 20% roll per hit, even when a Substitute absorbs that hit (`sim/battle-actions.ts:1122-1126`, `:1396-1408`).
+- Preserve the existing Bonemerang / Double Kick path.
+- Save the new draws across an interrupted turn with a queued actor (leaf `multihit_draws`, section 3.3; pattern `transition.py:715-727`, `:3210-3211`).
 
 ### 1.2 Members
 
@@ -49,7 +74,7 @@ Consequences (INFERRED from the loop):
 | Rock Blast | `data/mods/gen4/moves.ts:1170-1173` accuracy 80 (READ); base `data/moves.ts:15202` (READ grep; identity INFERRED) | 2-5 | none |
 | Spike Cannon | `data/mods/gen7/moves.ts:909` (INFERRED); base `data/moves.ts:17501` (READ grep; identity INFERRED) | 2-5 | none |
 | Twineedle | `data/moves.ts:20142-20161` (READ); gen7 `:1056-1059` isNonstandard only (READ) | fixed 2 | `secondary: {chance: 20, status: 'psn'}` (`:20153-20156`), rolled per hit (INFERRED from 1.1) |
-| Triple Kick | `data/moves.ts:20044-20063` (READ) | fixed 3 | BP = 10 × `move.hit` (`:20048-20050`); `multiaccuracy` (`:20057`): hits 2 and 3 re-roll accuracy and stop on a miss (`gen3/scripts.ts:436-463`) |
+| Triple Kick | `data/moves.ts:20044-20063` (READ) | fixed 3 | BP = 10 × `move.hit` (`:20048-20050`); `multiaccuracy` (`:20057`): hits 2 and 3 re-roll accuracy and stop on a miss (`gen3/scripts.ts:436-463`). The re-roll reads the target's evasion through ModifyBoost (Foresight zeroes a positive stage, `data/moves.ts:6120-6124`), ModifyAccuracy on the target including Bright Powder ×0.9 (`data/mods/gen4/items.ts:24-31`) and Lax Incense ×0.95 (`data/mods/gen3/items.ts:164-170`), and the Accuracy event (Lock-On returns true, no roll). The module takes the item-aware law (`held_extra.accuracy_hit`), the Foresight bit and the Lock-On result as inputs |
 | Magnitude (M11c) | `data/moves.ts:10897-10940`; gen7 `:563-566` isNonstandard only (READ) | 1 | `random(100)`: <5 BP 10, <15 30, <35 50, <65 70, <85 90, <95 110, else 150 (`:10907-10930`). Hits Dig users ×2 (G3) |
 | Present (M11c) | `data/moves.ts:13924-13949` (READ) | 1 | `random(10)`: <2 heals the target 1/4 (`heal: [1,4]`, `infiltrates`); <6 BP 40; <9 BP 80; else BP 120 (`:13933-13945`) |
 | Tri Attack (M11c) | `data/moves.ts:19852-19871` (READ) | 1 | 20% secondary; `sample(['brn','par','frz'])` then `trySetStatus` (`:19861-19866`) |
@@ -115,7 +140,7 @@ W05 owns that change. The existing Bonemerang row (`hits 2`) keeps its meaning.
 
 | Field (appended to `ChanceInputs`) | Shape | Bounds | Salt | Consumers | Saved leaf |
 |---|---|---|---|---|---|
-| `multihit` | [B,2,12] | col0: 8; cols1-8: 16; cols9-11: 100 | **2645751** | col0: index into `[2,2,2,3,3,3,4,5]` (M01); cols1-8: crit and damage for hits 3, 4, 5, 6, as (crit, dmg) pairs (M01; Beat Up up to 6); col9 and col10: Triple Kick accuracy for hits 2 and 3; col11: Twineedle hit-2 secondary | no (inside the move) |
+| `multihit` | [B,2,20] | col0: 8; cols1-8: 16; cols9-11: 100; cols12-15: 60; cols16-19: 4 | **2645751** | col0: index into `[2,2,2,3,3,3,4,5]` (M01); cols1-8: crit and damage for hits 3, 4, 5, 6, as (crit, dmg) pairs (M01; Beat Up up to 6); col9 and col10: Triple Kick accuracy for hits 2 and 3; col11: Twineedle hit-2 secondary; cols12-15: the contact-ability roll of hits 2, 3, 4, 5 (the `phazing[s]` law: <20 for Static / Poison Point / Flame Body / Cute Charm; <6 for Effect Spore, status `[slp,par,psn][roll//2]`); cols16-19: the Effect Spore sleep length of hits 2, 3, 4, 5 (2 + roll, the `effect[s][2]` law) | **yes**: `multihit_draws` [B,2,20] (a queued actor's move can run in a resumed step) |
 | `random_power` | [B,2] | 30300 = lcm(100,10,101,3) | **2828427** | Magnitude `v%100`; Present `v%10`; Psywave `v%101` (+50); Tri Attack status `v%3` (index into brn, par, frz). One actor executes at most one of these per action (INFERRED) | no |
 | `caller_pick` | [B,2] | 232792560 = lcm(1..20) | **3162277** | Assist (≤ 20 teammate slots, READ `data/mods/gen4/moves.ts:47-69`); Conversion (≤ 4); Conversion 2 (≤ 17 types); Starf is **not** here | no |
 | `metronome` | [B,2] | `N_METRONOME`, a module constant | **3316624** | Metronome pick (READ `data/mods/gen4/moves.ts:859-878`). M12 computes N from the Gen 3 move list and **refuses at table build** if the vocabulary disagrees | no |
@@ -135,6 +160,9 @@ Draws that reuse existing columns, so no new stream (INFERRED: in each case the 
 - Future Sight / Doom Desire damage roll at use: `draws[s][5]`, with crit forced off (`willCrit: false`, READ `data/mods/gen4/moves.ts:565`, `data/mods/gen3/moves.ts:227`).
 - Hits 1 and 2 of every multi-hit move use the existing columns: hit 1 uses `draws[s][4]`/`[s][5]`, hit 2 uses `effect[s][0]`/`[s][1]`, exactly as Bonemerang does today (READ `transition.py:1428-1448`). Single-hit and Bonemerang trajectories stay unchanged.
 - Twineedle hit 1's secondary uses `secondary[s]`.
+- The contact event of hit 1 of every move keeps `phazing[s]` and `effect[s][2]` (READ `transition.py:2454-2465`). Hits 2-5 use `multihit` cols 12-15 and 16-19.
+
+Per-turn width (amended by the M01 review): the per-hit contact layout adds **8 coordinates per side, 16 per turn** (cols 12-19 on each side) over the earlier 12-column allocation. The whole `multihit` stream is 20 per side, 40 per turn, none of which the wired engine draws yet. For the exact-chance planners the new coordinates are `multihit.{s}.{12..15}` (observations as `phazing.{s}` for contact: `less_than` 20, 6, 4, 2) and `multihit.{s}.{16..19}` (as `effect.{s}.2`: the sleep value). Each is read only when that hit runs, is not a Substitute hit, deals damage, and the move is a contact member against a holder of the matching ability. Triple Kick's re-roll coordinate (cols 9, 10) is not read on a sure hit (Lock-On) or once the loop has stopped (`multihit.accuracy_roll_read`).
 
 ---
 
@@ -162,8 +190,8 @@ Draws that reuse existing columns, so no new stream (INFERRED: in each case the 
 
 ## 5. Open questions
 
-1. Does each Gen 3 multi-hit hit run secondaries and the King's Rock flinch independently? I inferred it from `moveHit` being per hit, without reading `moveHit` / `spreadMoveHit`.
-2. Substitute mid-loop: does the loop continue onto the real target after the Substitute breaks? I did not trace it. It matters for proof scenarios.
+1. Resolved (M01 review): each hit runs its secondaries, with their own `random(100)`, and DamagingHit (READ `sim/battle-actions.ts:1159-1160`, `:1189-1191`, `:1396-1411`); see 1.1a.
+2. Resolved (M01 review): the loop continues onto the real target after the Substitute breaks (see 1.1).
 3. Psywave's damage `random(50,151) × level / 100` is not floored in the callback (READ `data/moves.ts:14302`). I did not read where Showdown truncates a fractional damage value (`spreadDamage` / `damage`). M11a must read it before choosing the integer rule.
 4. Present's heal branch (`heal: [1,4]`, `infiltrates`): how a `heal` field on a damaging move with `basePower` 0 resolves in Gen 3 (`getDamage` returns `undefined` for BP 0, READ `sim/battle-actions.ts:1678`). M11c must trace it.
 5. `draws` column 9 has no consumer that I could find. It may be free for reuse, but I recommend leaving it alone: changing the use of an existing column re-correlates old trajectories.
