@@ -19,7 +19,7 @@ from pathlib import Path
 
 from . import future_state as mapping
 from . import mechanics
-from .finite_law import Axis, COORDINATES, Observation, Plan as FinitePlan
+from .finite_law import Axis, COORDINATES, Observation, PSYWAVE_MODULUS, Plan as FinitePlan
 
 
 # Literal consumer inventory of the reviewed transition source. A coordinate
@@ -59,6 +59,9 @@ CONSUMERS = {
     **{f"effect.{s}.4": ("mechanics.before_move: infatuation immobilizes before paralysis on draw<1",) for s in range(2)},
     "effect.0.3": ("transition residual partial-trap (Wrap) pair ordering, subOrder 9",),
     "effect.1.3": ("transition residual Perish pair ordering, order 12 (both ends resolve before faintMessages, so no Gen 3 outcome depends on it)",),
+    # Gen 3 batch W03b (X10): the appended random_power stream. Its only reader is Psywave's damageCallback, on the EXECUTING
+    # side's column (transition.py formula_rules.psywave_exact(level, random_power_draws[rows, side])), through r = 50 + v % 101.
+    **{f"random_power.{s}": ("transition Psywave damageCallback: r = 50 + draw % 101 (formula_moves.psywave_exact), the executing side's column; read even on a miss or immunity, over-declared there",) for s in range(2)},
 }
 
 # Changing any source that supplies the consumer/domain proof requires review.
@@ -79,7 +82,7 @@ SOURCE_PINS = {
     'transition.py': '4b63f24d95d86c933a838c64484028ce81705e00014797241c62ed23e50cbe65',
     'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',
 }
-DOMAIN_MODULES = tuple("absorption action_history baton combat critical damage_moves effects encore entry focus_punch forecast formula_moves infatuation items linked_traps mechanics ohko phazing pressure pursuit request_law residual_order secondary self_destruct side_conditions sleep_talk solar_beam state sustain transform transition variable_moves weather".split())
+DOMAIN_MODULES = tuple("absorption action_history baton combat critical damage_moves effects encore entry focus_punch forecast formula_moves infatuation items linked_traps mechanics ohko phazing pressure pursuit random_power request_law residual_order secondary self_destruct side_conditions sleep_talk solar_beam state sustain transform transition variable_moves weather".split())
 DOMAIN_PINS = {
     'absorption.py': '2d684602eb9aa69bc470b215c188533b0e1c4d8495dd5b71ca2508dc38f20623',
     'action_history.py': 'a47bdb2712f7eadaed12d91ede70be2ebe9f1c1ae3f70fe56495437997212407',
@@ -101,6 +104,7 @@ DOMAIN_PINS = {
     'phazing.py': '6a8d88029e6a17d0780f4eb5b2cac6393f482904f800485c7aec06a3b039c561',
     'pressure.py': '73eefb16678fedf1885a4e11cbc8954d15706592742caa6b0b673fb4d63d698c',
     'pursuit.py': '34bad2e78caea95bb3b3681f35595a22ebb268ed0cc2bda6d9a79cafce06c394',
+    'random_power.py': '0',
     'request_law.py': '9174bc93843dbd0b928d11b676f5039c17951192602b06a5343bd36d1d02ba67',
     'residual_order.py': 'd49fbd0f47ffe4fa1c98bba49eeaacfb5e16518c2ef938aa7ff311d996a0df94',
     'secondary.py': '8805a10d07bae723be7e301325047e7784466c00a910a5025632fc8c0e9b5932',
@@ -186,16 +190,25 @@ def _formula_fixed(table, move):
     return bool(_opt(table, "formula_moves", "endeavor", move, False) or _opt(table, "formula_moves", "half_hp", move, False))
 
 
-_RANDOM_POWER_REFUSAL = ("Psywave (W03b) reads the random_power stream (X10: [B,2], bound 30300, salt 2828427); "
-    "finite_law.COORDINATES has no random_power axis yet, so a reachable Psywave cannot be planned (g01_multi_hit.md 3.2 "
-    "rule 6: extend or refuse)")
+# Gen 3 batch W03b amendment (X10): the random_power axis is DECLARED, no longer refused. Psywave reads only
+# r = 50 + v % PSYWAVE_MODULUS (formula_moves.psywave_percent); 101 divides finite_law.RANDOM_POWER_BOUND (30300), so this
+# one observation partitions random_power.{s} into exactly 101 cells of mass 1/101: exact, not a class approximation.
+RANDOM_POWER_OBSERVATION = Observation("modulo", PSYWAVE_MODULUS)
+
+
+def _random_power_seats(table, selected):
+    """Gen 3 batch W03b: per seat, whether that seat's closed selected-move set (its chosen move plus every callable slot
+    a Sleep Talk it may execute can select, and an Encore lock) contains Psywave (formula_moves.psywave), the only move whose
+    callback reads the random_power stream. The step reads the EXECUTING side's column, so a seat's own Psywave declares
+    random_power.{that seat}, never the other one. A seat with no live move has an empty set. A host table without
+    formula_moves has none."""
+    return tuple(any(bool(_opt(table, "formula_moves", "psywave", move, False)) for move in selected[s])
+                 for s in range(2))
 
 
 def _random_power_reachable(table, selected):
-    """Gen 3 batch W03b: whether either seat's closed selected-move set (the chosen move plus every callable slot a
-    caller may select) contains Psywave (formula_moves.psywave), the only move whose callback reads the random_power
-    stream. A host table without formula_moves has none."""
-    return any(bool(_opt(table, "formula_moves", "psywave", move, False)) for side in selected for move in side)
+    """Whether either seat declares the random_power axis (any of _random_power_seats)."""
+    return any(_random_power_seats(table, selected))
 
 
 def _formula_random_damage(table, move):
@@ -337,8 +350,8 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
                 if any(_at(t, "phazing", "move", move) for move in selected[1-s]):
                     participants[s].update(p for p in range(6) if data["hp"][s][p] > 0)
             changed = before != tuple(tuple(sorted(x)) for x in selected)
-        if _random_power_reachable(t, selected):
-            return refuse("RANDOM_POWER_COORDINATE_UNREGISTERED", _RANDOM_POWER_REFUSAL)
+        # Gen 3 batch W03b amendment: computed on the CLOSED set (Sleep Talk callables and Encore included), declared below.
+        random_power_seats = _random_power_seats(t, selected)
 
         # A reachable Trace entrant may gain the opposing current ability.
         # Close both seats together before declaring an existing chance axis
@@ -554,6 +567,9 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
                 for p in participants[s]:
                     count = sum(bool(_at(t, "sleep_talk", "callable", move)) for move in data["moves"][s][p])
                     use(f"sleep_talk.{s}", Observation("modulo", max(1, count)))
+            # Gen 3 batch W03b amendment (X10): a Psywave this seat may execute reads its own random_power column.
+            if random_power_seats[s]:
+                use(f"random_power.{s}", RANDOM_POWER_OBSERVATION)
 
         # Binary physical coins stay binary unless all uses are immaterial by
         # source/domain proof. Do not infer inactivity from one rollout/order.
@@ -620,6 +636,9 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
         inactive("draws.0.9", "Selected item callbacks heal or boost only their own live holder; neither can KO, resurrect, or alter the frozen residual ordering or the other's callback")
         inactive("draws.1.11", "Encore residual callbacks change only own counter/lock and cannot KO or alter the other's callback")
         inactive("initial_tie", "Full input mapper refuses unresolved entry_pending; initialize has no eligible initial callback")
+        for s in range(2):
+            if not random_power_seats[s]:
+                inactive(f"random_power.{s}", "No Psywave in this seat's closed selected set (Sleep Talk callables and Encore lock included); Psywave's damageCallback is the stream's only reader in transition.py")
         if not observations["entry_ties.0"]:
             inactive("entry_ties.0", "Full input mapper refuses pending_residual; non-resuming second voluntary runSwitch tie (transition.py:992, chance_hooks.cjs:482-483) is read only on a double voluntary switch with an entry table")
         if any(_at(t, "phazing", "move", move) for choices in selected for move in choices):

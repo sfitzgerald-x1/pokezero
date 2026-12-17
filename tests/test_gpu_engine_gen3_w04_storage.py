@@ -25,7 +25,10 @@ from gpu_engine.state import BattleState, empty_state
 
 W04 = ('reflect_counter', 'light_screen_counter', 'safeguard_counter', 'mist_counter')
 CURRENT = frozenset(BattleState._fields)
-PRE_W04 = CURRENT - frozenset(W04)          # the complete layout before W04 (attract_source and the queue leaves kept)
+# Gen 3 batch W03b appended random_power_draws after W04, so the complete layout before W04 lacks it too
+# (tests/test_gpu_engine_gen3_w03b_storage.py covers that leaf's own pre/current schemas).
+W03B = ('random_power_draws',)
+PRE_W04 = CURRENT - frozenset(W04) - frozenset(W03B)   # the complete layout before W04 (attract_source and the queue leaves kept)
 LIVE = {'reflect_counter': [[5, 0]], 'light_screen_counter': [[0, 3]], 'safeguard_counter': [[1, 4]],
         'mist_counter': [[2, 2]]}
 

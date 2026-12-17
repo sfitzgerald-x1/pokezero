@@ -55,8 +55,16 @@ PRE_SIDE_CONDITION_FIELDS = PRE_SUSPENSION_FIELDS | frozenset(SUSPENSION_QUEUE_F
 # layout above predates them, so each decodes with all four zero (no condition up); a layout carrying only some of them,
 # or the current layout with one missing, is not an accepted schema and refuses.
 SIDE_CONDITION_FIELDS = ('reflect_counter', 'light_screen_counter', 'safeguard_counter', 'mist_counter')
-STATE_FIELDS = PRE_SIDE_CONDITION_FIELDS | frozenset(SIDE_CONDITION_FIELDS)
-STATE_SCHEMAS = (STATE_FIELDS, PRE_SIDE_CONDITION_FIELDS, PRE_SUSPENSION_FIELDS, PRE_CURE_FIELDS, PRE_TRANSFORM_FIELDS)
+# The complete W04 layout: the current layout before Gen 3 batch W03b's saved random_power copy.
+PRE_RANDOM_POWER_FIELDS = PRE_SIDE_CONDITION_FIELDS | frozenset(SIDE_CONDITION_FIELDS)
+# + Gen 3 batch W03b's one saved suspended-turn copy of ChanceInputs.random_power (X10; [B,2] int32, [0, 30300), zero
+# when the turn is not suspended): the current layout. Every layout above predates it and decodes with it zero, which
+# is exact: no engine before W03b dispatched Psywave (its only reader), so no saved turn could queue one. A layout
+# carrying the leaf must be exactly the current one; the leaf on any older layout is not an accepted schema and refuses.
+RANDOM_POWER_FIELDS = ('random_power_draws',)
+STATE_FIELDS = PRE_RANDOM_POWER_FIELDS | frozenset(RANDOM_POWER_FIELDS)
+STATE_SCHEMAS = (STATE_FIELDS, PRE_RANDOM_POWER_FIELDS, PRE_SIDE_CONDITION_FIELDS, PRE_SUSPENSION_FIELDS, PRE_CURE_FIELDS,
+                 PRE_TRANSFORM_FIELDS)
 assert set(TRANSFORM_FIELDS) == PRE_CURE_FIELDS - PRE_TRANSFORM_FIELDS
 
 
@@ -92,7 +100,9 @@ class ChanceControl:
     def begin(self, captured, layout):
         state=decode_state(captured['before']['state'],layout);raw=captured['chance']
         legacy={'draws','phazing','secondary','sleep_talk','entry_ties','initial_tie'}
-        if set(raw) not in (legacy,legacy|{'effect'},legacy|{'shed_skin'},legacy|{'effect','shed_skin'}):
+        # Gen 3 batch W03b amendment: a capture made after W03b may also carry the appended random_power stream.
+        optional=set(raw)-{'random_power'}
+        if optional not in (legacy,legacy|{'effect'},legacy|{'shed_skin'},legacy|{'effect','shed_skin'}):
             raise ValueError('complete original ChanceInputs required')
         # These are the original kernel's saved-array selectors on a suspended
         # action turn; not another RNG sample or reconstructed outcome.
@@ -126,6 +136,13 @@ class ChanceControl:
             if cure.shape!=(2,) or cure.dtype.kind not in 'iu' or np.any(cure<0) or np.any(cure>=100):
                 raise ValueError('actual original finite chance operands required')
             value['shed_skin']=cure.tolist()
+        if 'random_power' in raw:
+            # The saved copy on a suspended turn (state.random_power_draws), else the step's input; chance_hooks.cjs
+            # answers Psywave's random(50, 151) with 50 + v % 101 from it.
+            power=state.random_power_draws[0] if pending else arrays['random_power'][0]
+            if power.shape!=(2,) or power.dtype.kind not in 'iu' or np.any(power<0) or np.any(power>=30300):
+                raise ValueError('actual original finite chance operands required')
+            value['random_power']=power.tolist()
         self.control.write_text(json.dumps(value));return value
 
     def end(self):
@@ -141,7 +158,8 @@ def _state_values(packet, layout):
         raise ValueError('literal complete actual state packet required')
     for extra, kind, extra_shape in (('shed_skin_draws', 'int32', (2,)), ('queued_switch_target', 'int32', (2,)),
                                      ('queued_run_switch', 'bool', (2,)), ('attract_source', 'int32', (2, 6)),
-                                     *((name, 'int32', (2,)) for name in SIDE_CONDITION_FIELDS)):
+                                     *((name, 'int32', (2,)) for name in SIDE_CONDITION_FIELDS),
+                                     *((name, 'int32', (2,)) for name in RANDOM_POWER_FIELDS)):
         if extra not in fields and extra in layout:
             spec = layout[extra]
             if tuple(spec['shape']) != extra_shape or np.dtype(spec['dtype']) != np.dtype(kind):
@@ -230,23 +248,33 @@ def no_side_conditions():
     return {name: np.zeros((1, 2), np.int32) for name in SIDE_CONDITION_FIELDS}
 
 
+def no_random_power():
+    """W03b's saved random_power copy for a recognised layout from before W03b (STATE_SCHEMAS[1:]): zero ([1,2] int32),
+    the value the step itself writes on every turn that is not suspended. Exact for those layouts: no earlier engine
+    dispatched Psywave, the copy's only reader, so no saved turn queued one. Used only on restore_state's path."""
+    return {name: np.zeros((1, 2), np.int32) for name in RANDOM_POWER_FIELDS}
+
+
 def _no_suspension_queue(values):
     """A layout from before PR 2's switch-queue suspension leaves: neutral defaults (-1, False), not a missing
     chance operand, so closed and suspended turns both decode. It also predates the infatuation source, bound once
     (or refused) by historical_attract_source, the TRUANT volatile bit, bound once (or refused) by
-    historical_truant_volatile, and W04's side-condition counters (zero)."""
+    historical_truant_volatile, W04's side-condition counters (zero) and W03b's saved random_power copy (zero)."""
     return {**values, 'volatile': historical_truant_volatile(values),
             'queued_switch_target': np.full((1, 2), -1, np.int32),
             'queued_run_switch': np.zeros((1, 2), np.bool_), 'attract_source': historical_attract_source(values),
-            **no_side_conditions()}
+            **no_side_conditions(), **no_random_power()}
 
 
 def restore_state(values):
-    """Decode a validated older layout. The complete layout before W04 gains its four side-condition counters as zero;
-    missing switch-queue suspension leaves are filled as inactive (-1, False); missing saved chance operands (layouts
-    before the Shed Skin bank) decode only on a closed turn. Any other field set refuses."""
+    """Decode a validated older layout. The complete W04 layout gains W03b's saved random_power copy as zero; the
+    complete layout before W04 also gains its four side-condition counters as zero; missing switch-queue suspension
+    leaves are filled as inactive (-1, False); missing saved chance operands (layouts before the Shed Skin bank) decode
+    only on a closed turn. Any other field set refuses."""
+    if values.keys() == PRE_RANDOM_POWER_FIELDS:
+        return BattleState(**values, **no_random_power())
     if values.keys() == PRE_SIDE_CONDITION_FIELDS:
-        return BattleState(**values, **no_side_conditions())
+        return BattleState(**values, **no_side_conditions(), **no_random_power())
     if missing_saved_cure(values.keys()):
         return _restore_closed_state(values)
     if values.keys() != PRE_SUSPENSION_FIELDS:

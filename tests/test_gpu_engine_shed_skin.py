@@ -125,7 +125,9 @@ class ExactLawTests(unittest.TestCase):
         self.assertEqual(len(cases),4)
         self.assertEqual(sorted(c.mass for c in cases),sorted([Fraction(33,100)**2,Fraction(67,100)**2,
             Fraction(33*67,10000),Fraction(33*67,10000)]))
-        self.assertEqual(COORDINATES[-2:],(('shed_skin.0',100),('shed_skin.1',100)))
+        # Gen 3 batch W03b (X10) appends exactly the random_power pair; the shed_skin pair sits immediately before it.
+        self.assertEqual(COORDINATES[-2:],(('random_power.0',30300),('random_power.1',30300)))
+        self.assertEqual(COORDINATES[-4:-2],(('shed_skin.0',100),('shed_skin.1',100)))
         self.assertEqual(len(chance_fields(dict(cases[0].values))['shed_skin']),2)
 
 if __name__=='__main__':unittest.main()

@@ -144,9 +144,11 @@ def compare_saved(measured, pool, catalog, *, showdown_root, node, native_seed_s
     capture = tuple(np.asarray(witness[name]) for name in required)
     if any(value.shape[0] != len(ids) for value in (*arrays.values(), *capture)):
         raise ValueError('original saved constructor batch shape required')
-    # Every accepted layout other than the current one, including the complete layout before Gen 3 W04's side-condition
-    # counters (PRE_SIDE_CONDITION_FIELDS), is restored by restore_state, which alone zero-fills those counters; a
-    # partial layout, or the current layout with a field missing, is not in STATE_SCHEMAS and was refused above.
+    # Every accepted layout other than the current one, including the complete W04 layout before Gen 3 W03b's saved
+    # random_power copy (PRE_RANDOM_POWER_FIELDS) and the complete layout before W04's side-condition counters
+    # (PRE_SIDE_CONDITION_FIELDS), is restored by restore_state, which alone zero-fills those leaves; a partial layout,
+    # the current layout with a field missing, or an older layout carrying random_power_draws is not in STATE_SCHEMAS
+    # and was refused above.
     legacy = set(state_packet) != STATE_FIELDS
     # Only layouts before the saved Shed Skin bank lack chance operands; a layout from before PR 2's
     # switch-queue suspension leaves lacks only those neutral fields (-1, False) and decodes on closed and suspended turns.

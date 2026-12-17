@@ -10,9 +10,17 @@ Engine changes under test:
   ordinary damage roll; against a Substitute it removes min(substitute HP, floor(level * r / 100)) with no minimum of 1;
   the stream is saved as state.random_power_draws when the turn is suspended and replayed by the resuming step;
 - gpu_engine/state.py / future_state.py: BattleState.random_power_draws [B,2] (the one saved copy) and its policy;
-- gpu_engine/chance_consumers.py and phase_d_chance.py: a reachable Psywave is refused
-  (RANDOM_POWER_COORDINATE_UNREGISTERED: finite_law has no random_power axis); conditional_law.py refuses a suspended
-  root whose party knows Psywave (SAVED_RANDOM_POWER_UNBOUND).
+- W03b amendment: gpu_engine/finite_law.py appends the random_power.{s} axes (bound 30300) and chance_fields carries the
+  stream; gpu_engine/chance_consumers.py and phase_d_chance.py DECLARE random_power.{s} with the one observation
+  v % 101 exactly when a Psywave is in seat s's closed selected-move set (Sleep Talk callables and Encore included),
+  replacing the W03b refusal RANDOM_POWER_COORDINATE_UNREGISTERED; conditioned_future.py binds random_power_draws into
+  every suspended key (SAVED_RANDOM_POWER), and conditional_law.py retires SAVED_RANDOM_POWER_UNBOUND, refusing only a
+  queued actor whose active knows Psywave (SAVED_RANDOM_POWER_QUEUED_PSYWAVE); the constructor mirrors
+  (device_recorded_reencoding, v5_hypothetical_batch, effect_probe) carry the stream.
+- W03b amendment part 3: gpu_engine/random_power.py itself is enrolled in both planner domain lists, KERNEL_MODULES, the
+  four per-module pin tables and the witness SOURCE_PINS (seed '0'); the queued-Psywave refusal is kept because the native
+  resume wire (CAPSULE_FIELDS / conditioned_resume.rs) cannot carry the saved copy; Sleep Talk's controls (called move on
+  both sides, the user's level, the acting seat's draw, Pressure PP) are source / table level.
 
 Simulator (Showdown 24c80eef, Gen 3 view):
 - Psywave data/moves.ts:14297-14313: basePower 0 (:14300), damageCallback (this.random(50, 151) * pokemon.level) / 100
@@ -114,22 +122,203 @@ class W03bHarness(w03.StepHarness):
 
 
 class FragmentTests(unittest.TestCase):
-    """gpu_engine/ported/m11a.json: Psywave admitted with the two refusals; the five W03 entries unchanged (no JAX)."""
+    """gpu_engine/ported/m11a_psywave.json (batch W03b): Psywave admitted with the two refusals; m11a.json is W03's five
+    (no JAX)."""
     def test_psywave_entry_and_refusals(self):
-        doc = w03.fragment_doc('m11a.json')
-        self.assertEqual(doc['batch'], 'W03')
+        doc = w03.fragment_doc('m11a_psywave.json')
+        self.assertEqual(doc['batch'], 'W03b')
         moves = {e['id']: e for e in doc['moves']}
-        self.assertEqual(set(moves), {*w03.BATCH_MOVES, 'psywave'})
+        self.assertEqual(set(moves), {'psywave'})
         self.assertEqual((moves['psywave']['family'], moves['psywave']['source'], moves['psywave']['test']),
                          ('single', 'data/moves.ts:14297', 'tests/test_gpu_engine_gen3_w03b.py'))
         conditional = {c['id']: (c['kind'], c['invalid_with']) for c in doc['conditional']}
-        self.assertEqual(conditional, {m: ('move', {'items': ['focusband', 'kingsrock']})
-                                       for m in (*w03.BATCH_MOVES, 'psywave')})
+        self.assertEqual(conditional, {'psywave': ('move', {'items': ['focusband', 'kingsrock']})})
         self.assertEqual((doc['abilities'], doc['items'], doc['retires']), ([], [], []))
         self.assertEqual(doc['noop'], {'moves': [], 'abilities': [], 'items': []})
+        # W03's own fragment holds its five moves only (W03b verdict TOP 5).
+        self.assertEqual({e['id'] for e in w03.fragment_doc('m11a.json')['moves']}, set(w03.BATCH_MOVES))
         # No caller is admitted by this batch (W03b condition 1).
         for caller in ('metronome', 'mirrormove', 'assist', 'sleeptalk'):
             self.assertNotIn(caller, moves)
+
+
+class SourceEnrolmentTests(unittest.TestCase):
+    """W03b verdict section 1, correction 2: gpu_engine/random_power.py itself (the sampler and its constants) is enrolled in
+    both planner domain lists, conditional_law.KERNEL_MODULES, the four per-module pin tables and the frame witness's
+    SOURCE_PINS, each in its own order convention (alphabetical: between pursuit and request_law). The seeds are '0' until
+    the runner refreshes them (tests/_source_pins.py reads the tables from text; no engine import, no JAX)."""
+    def test_random_power_is_enrolled_in_every_list_and_table(self):
+        import _source_pins as pins
+        for file, listing in (('chance_consumers.py', 'DOMAIN_MODULES'), ('phase_d_chance.py', 'DOMAIN_MODULES'),
+                              ('conditional_law.py', 'KERNEL_MODULES')):
+            with self.subTest(listing=f'{file}:{listing}'):
+                names = pins.modules(file, listing)
+                self.assertEqual(names, sorted(names))
+                self.assertEqual(names.count('random_power'), 1)
+                i = names.index('random_power')
+                self.assertEqual(names[i-1:i+2], ['pursuit', 'random_power', 'request_law'])
+                self.assertEqual(len(names), pins.PIN_COUNTS[('chance_consumers_pins.py', 'DOMAIN_PINS')])
+        for (file, var), (holder, listing) in pins.DOMAIN_TABLES.items():
+            with self.subTest(table=f'{file}:{var}'):
+                self.assertEqual(list(pins.table(file, var)), [n + '.py' for n in pins.modules(holder, listing)])
+                self.assertIn('random_power.py', pins.table(file, var))
+                self.assertEqual(len(pins.table(file, var)), pins.PIN_COUNTS[(file, var)])
+        witness = pins.table('engine_source_frame_witness.py', 'SOURCE_PINS')
+        self.assertIn('random_power.py', witness)
+        self.assertEqual(list(witness), sorted(witness))
+        self.assertEqual(len(witness), pins.PIN_COUNTS[('engine_source_frame_witness.py', 'SOURCE_PINS')])
+
+    def test_the_enrolled_file_is_the_sampler(self):
+        """Negative control on what is pinned: the constants and the sampler are defined in random_power.py, and
+        formula_moves.py only re-exports them, so pinning formula_moves.py alone would not cover them."""
+        tree = ast.parse((ROOT / 'gpu_engine' / 'random_power.py').read_text(encoding='utf-8'))
+        defined = {n.name for n in tree.body if isinstance(n, ast.FunctionDef)} | {
+            t.id for n in tree.body if isinstance(n, ast.Assign) for t in n.targets if isinstance(t, ast.Name)}
+        self.assertTrue({'random_power_chance', 'RANDOM_POWER_BOUND', 'RANDOM_POWER_SALT'} <= defined, defined)
+        formula = ast.parse((ROOT / 'gpu_engine' / 'formula_moves.py').read_text(encoding='utf-8'))
+        self.assertNotIn('random_power_chance', {n.name for n in formula.body if isinstance(n, ast.FunctionDef)})
+
+
+class CapsuleWireTests(unittest.TestCase):
+    """W03b verdict section 3, first qualification, and why SAVED_RANDOM_POWER_QUEUED_PSYWAVE is KEPT: the native resume
+    wire cannot carry the saved copy. conditioned_future.CAPSULE_FIELDS is that wire's schema, and the Rust boundary
+    (rust/pokezero-search/src/conditioned_resume.rs) accepts exactly its fields plus version 1 / schema. When both sides
+    carry random_power_draws, this test fails and the refusal must be retired with it (source-level, no JAX, no build)."""
+    def test_the_wire_has_no_saved_random_power_and_the_refusal_stays(self):
+        tree = ast.parse((ROOT / 'gpu_engine' / 'conditioned_future.py').read_text(encoding='utf-8'))
+        fields = next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign)
+                      and any(isinstance(t, ast.Name) and t.id == 'CAPSULE_FIELDS' for t in n.targets))
+        self.assertNotIn('random_power_draws', fields)
+        self.assertEqual(len(fields), 13)
+        rust = (ROOT / 'rust' / 'pokezero-search' / 'src' / 'conditioned_resume.rs').read_text(encoding='utf-8')
+        self.assertIn('const FIELDS: [&str; 15] = [', rust)      # the 13 capsule fields + version + schema
+        self.assertNotIn('random_power', rust)
+        self.assertIn('value["version"] != json!(1)', rust)
+        law = (ROOT / 'gpu_engine' / 'conditional_law.py').read_text(encoding='utf-8')
+        self.assertIn('refuse("SAVED_RANDOM_POWER_QUEUED_PSYWAVE"', law)
+
+    def test_the_saved_copy_is_still_bound_in_identity(self):
+        """The JAX-side binding stays complete: the saved copy is validated in _check_binding, in the native input's
+        construction and in every suspended key (the third and fifth call sites below)."""
+        source = (ROOT / 'gpu_engine' / 'conditioned_future.py').read_text(encoding='utf-8')
+        self.assertEqual(source.count('_saved_random_power(dict(value.raw_jax))'), 1)      # _check_binding
+        self.assertIn('resumed_random_power if dict(carry)["pending_residual"] else (0, 0)', source)
+        self.assertIn('SAVED_RANDOM_POWER: saved_random_power', source)
+
+
+class SleepTalkControlTests(unittest.TestCase):
+    """W03b verdict TOP 7: Sleep Talk stays eligible to call Psywave, conditioned on these controls (source / table level;
+    nothing compiled, no JAX). The engine's numerical dispatch replaces the executing move with the called one
+    (transition.py: move=jnp.where(sleep_usable,called,move)) BEFORE Psywave's row, level and draw are read; Pressure
+    charges the called move's extra PP to Sleep Talk's slot (data/mods/gen3/scripts.ts:196-210). Simulator: Gen 3 Sleep
+    Talk calls this.actions.useMove(randomMove.move, pokemon) (data/mods/gen3/moves.ts:557-578, flags nosleeptalk / charge
+    excluded :565), and useMoveInner sets activeMove / activePokemon to the called move and the sleeping user
+    (data/mods/gen3/scripts.ts:161; sim/battle.ts:385-388), so Psywave's damageCallback reads the user's level and the
+    adapter's seat(this) is the user's side."""
+    @classmethod
+    def setUpClass(cls):
+        cls.source = (ROOT / 'gpu_engine' / 'transition.py').read_text(encoding='utf-8')
+        cls.tree = ast.parse(cls.source)
+
+    def assigns(self, name):
+        return sorted((n for n in ast.walk(self.tree) if isinstance(n, ast.Assign)
+                       and any(isinstance(t, ast.Name) and t.id == name for t in n.targets)), key=lambda n:n.lineno)
+
+    def segment(self, node):
+        return ''.join(ast.get_source_segment(self.source, node).split())
+
+    def test_the_called_move_is_the_executing_move_when_psywave_is_read(self):
+        moves = self.assigns('move')
+        self.assertEqual([self.segment(n) for n in moves], ['move=moves[rows,side]', 'move=jnp.where(sleep_usable,called,move)'])
+        dispatch = moves[-1]
+        row, = self.assigns('_w03b_psywave')
+        hit, = self.assigns('_w03b_psywave_hit')
+        self.assertEqual(self.segment(row), '_w03b_psywave=table.formula_moves.psywave[move]')
+        # Order: the Sleep Talk dispatch, then Psywave's row, then its damage; no later reassignment of `move`.
+        self.assertLess(dispatch.lineno, row.lineno)
+        self.assertLess(row.lineno, hit.lineno)
+        self.assertFalse(any(dispatch.lineno < n.lineno <= hit.lineno for n in moves[:-1]))
+        # The called move comes from the executing user's own active moves and its own Sleep Talk draw.
+        called, = [n for n in ast.walk(self.tree) if isinstance(n, ast.Assign)
+                   and any(isinstance(t, ast.Tuple) and [getattr(e, 'id', None) for e in t.elts] == ['called', 'usable']
+                           for t in n.targets)]
+        self.assertEqual(self.segment(called), 'called,usable=talking.choose(table.sleep_talk,_active(work.moves,work,side),'
+                                               '_active(work.pp,work,side),sleep_talk_draws[rows,side])')
+        self.assertLess(called.lineno, dispatch.lineno)
+
+    def test_proper_level_and_the_acting_seats_draw_on_both_sides(self):
+        """The executing user's level (_active(work.level, work, side)) and the acting seat's random_power column
+        (random_power_draws[rows, side]); `side` is the acting seat of the two-iteration action loop
+        (for order in range(2): side = jnp.where(order == 0, first, 1 - first)), so both seats run the same line.
+        Negative controls: neither the foe's level nor the foe's column is read."""
+        hit, = self.assigns('_w03b_psywave_hit')
+        text = self.segment(hit)
+        self.assertEqual(text, '_w03b_psywave_hit=formula_rules.psywave_exact(_active(work.level,work,side),'
+                               'random_power_draws[rows,side])')
+        self.assertNotIn('foe', text)
+        loops = [n for n in ast.walk(self.tree) if isinstance(n, ast.For) and isinstance(n.target, ast.Name)
+                 and n.target.id == 'order' and n.lineno < hit.lineno <= n.end_lineno]
+        self.assertEqual(len(loops), 1, 'Psywave must be read inside the one per-seat action loop')
+        seats = [self.segment(n) for n in loops[0].body if isinstance(n, ast.Assign)
+                 and any(isinstance(t, ast.Name) and t.id == 'side' for t in n.targets)]
+        self.assertEqual(seats, ['side=jnp.where(order==0,first,1-first)'])
+        # The resumed step's draw is the saved copy (both seats' columns), never another axis.
+        self.assertIn('random_power_draws=jnp.where(resuming[:,None],state.random_power_draws,random_power_draws)',
+                      self.source.replace(' ', ''))
+
+    def test_pressure_charges_the_called_psywave_to_sleep_talk(self):
+        """Pressure: Psywave targets the foe (not in pressure.NON_FOE_MOVES), so a Sleep-Talk-called Psywave into a living
+        Pressure foe costs Sleep Talk's slot one extra PP; the cost is computed on the CALLED move after the dispatch."""
+        pressure = ast.parse((ROOT / 'gpu_engine' / 'pressure.py').read_text(encoding='utf-8'))
+        node = next(n for n in pressure.body if isinstance(n, ast.Assign)
+                    and any(isinstance(t, ast.Name) and t.id == 'NON_FOE_MOVES' for t in n.targets))
+        non_foe = set(node.value.args[0].func.value.value.split())    # frozenset("""...""".split())
+        self.assertNotIn('psywave', non_foe)
+        self.assertIn('sleeptalk', non_foe)                       # control: the caller itself is not foe-targeting
+        extra, = self.assigns('called_extra')
+        self.assertEqual(self.segment(extra), 'called_extra=pp_cost.cost(table.pressure,move,_active(work.types,work,side),'
+                                              '_active(work.ability,work,foe),_active(work.hp,work,foe))-1')
+        self.assertGreater(extra.lineno, self.assigns('move')[-1].lineno)
+        caller, = self.assigns('caller_pp')
+        self.assertEqual(self.segment(caller), 'caller_pp=work.pp[rows,side,active,chosen_slot]')
+        self.assertIn('jnp.where(acts&sleep_usable&~charge_locked&~struggle[rows,side],jnp.maximum(0,caller_pp-called_extra),caller_pp)',
+                      self.source.replace(' ', '').replace('\n', ''))
+
+    def test_psywave_is_callable_by_sleep_talk(self):
+        """Table level: Psywave's row carries neither nosleeptalk nor charge (the Gen 3 Sleep Talk exclusions, which
+        sleep_talk.from_metadata restates), so it is a callable slot; the planners' closure adds callable slots."""
+        row = next(r for r in transition_metadata()['moves'] if r and r.get('id') == 'psywave')
+        flags = row.get('flags', {})
+        self.assertFalse(flags.get('nosleeptalk') or flags.get('charge'), flags)
+        rule = (ROOT / 'gpu_engine' / 'sleep_talk.py').read_text(encoding='utf-8')
+        self.assertIn('and not flags.get("nosleeptalk") and not flags.get("charge"))', rule)
+        for name in ('chance_consumers.py', 'phase_d_chance.py'):
+            with self.subTest(planner=name):
+                text = (ROOT / 'gpu_engine' / name).read_text(encoding='utf-8')
+                self.assertIn('if _at(t, "sleep_talk", "callable", move))', text)
+
+    def test_planner_predicate_on_both_seats_through_sleep_talk(self):
+        """Planner, host table: a closed set that holds Sleep Talk (id 4) and its callable Psywave (id 2) declares the
+        acting seat's random_power axis, for seat 0 and for seat 1; the other seat stays undeclared."""
+        from gpu_engine import chance_consumers, phase_d_chance
+        t = {'formula_moves': {'psywave': [False, False, True, False, False]}}
+        for planner in (chance_consumers, phase_d_chance):
+            with self.subTest(planner=planner.__name__):
+                self.assertEqual(planner._random_power_seats(t, [{4, 2}, {1}]), (True, False))
+                self.assertEqual(planner._random_power_seats(t, [{1}, {4, 2}]), (False, True))
+                self.assertEqual(planner._random_power_seats(t, [{4}, {4}]), (False, False))   # closure missing
+
+    def test_adapter_reads_the_users_seat_whoever_called_psywave(self):
+        """Adapter: seat(this) is the active Pokemon's side, the Psywave branch keys on the ACTIVE move (the called one
+        under Sleep Talk) and reads only random_power[s]; it supplies r alone, so the level is the simulator's own
+        pokemon.level (the user). Negative control: the branch reads no sleep_talk column and names no foe."""
+        source = (ROOT / 'gpu_engine' / 'chance_hooks.cjs').read_text(encoding='utf-8')
+        self.assertIn('const seat=b=>b.activePokemon?.side?.n;', source)
+        start = source.index("if(m===PSYWAVE_MIN&&n===PSYWAVE_MIN+PSYWAVE_SPAN&&this.activeMove?.id==='psywave'")
+        branch = source[start:source.index('}', source.index("take(c,'random_power',s,", start))]
+        self.assertIn("take(c,'random_power',s,c.random_power[s])", branch)
+        for absent in ('sleep_talk', 'level', '1-s', 'foe'):
+            self.assertNotIn(absent, branch)
 
 
 class StepSourceTests(unittest.TestCase):
@@ -362,70 +551,351 @@ class StateLayoutTests(unittest.TestCase):
 
 
 class PlannerPredicateTests(unittest.TestCase):
-    """The planners' and conditional_law's Psywave reachability predicates on host tables (no JAX)."""
-    def test_selected_closure_predicate(self):
+    """The planners' per-seat Psywave predicate and conditional_law's suspended-root predicates on host tables (no pins)."""
+    def test_selected_closure_predicate_is_per_seat(self):
         from gpu_engine import chance_consumers, phase_d_chance
+        from gpu_engine.finite_law import Observation
         t = {'formula_moves': {'psywave': [False, False, True, False]}}
         for planner in (chance_consumers, phase_d_chance):
             with self.subTest(planner=planner.__name__):
-                self.assertTrue(planner._random_power_reachable(t, [{2}, set()]))
-                self.assertTrue(planner._random_power_reachable(t, [{1}, {3, 2}]))
-                self.assertFalse(planner._random_power_reachable(t, [{1, 3}, {0}]))
-                self.assertFalse(planner._random_power_reachable({}, [{2}, {2}]))
-                self.assertFalse(planner._random_power_reachable({'formula_moves': {}}, [{2}, set()]))
-                self.assertIn('random_power', planner._RANDOM_POWER_REFUSAL)
+                self.assertEqual(planner._random_power_seats(t, [{2}, set()]), (True, False))
+                self.assertEqual(planner._random_power_seats(t, [{1}, {3, 2}]), (False, True))
+                self.assertEqual(planner._random_power_seats(t, [{2, 1}, {2}]), (True, True))
+                self.assertEqual(planner._random_power_seats(t, [{1, 3}, {0}]), (False, False))
+                # Wrong-seat mutant (negative control): a seat's own Psywave never marks the other seat.
+                self.assertNotEqual(planner._random_power_seats(t, [{2}, set()]), (False, True))
+                self.assertEqual(planner._random_power_seats({}, [{2}, {2}]), (False, False))
+                self.assertEqual(planner._random_power_seats({'formula_moves': {}}, [{2}, set()]), (False, False))
+                self.assertTrue(planner._random_power_reachable(t, [set(), {2}]))
+                self.assertFalse(planner._random_power_reachable(t, [{1}, {3}]))
+                self.assertEqual(planner.RANDOM_POWER_OBSERVATION, Observation('modulo', 101))
+                # The W03b refusal is retired from both planners.
+                self.assertFalse(hasattr(planner, '_RANDOM_POWER_REFUSAL'))
+                source = Path(planner.__file__).read_text(encoding='utf-8')
+                self.assertNotIn('RANDOM_POWER_COORDINATE_UNREGISTERED', source)
 
-    def test_suspended_root_predicate(self):
+    def test_the_predicate_needs_the_closed_set(self):
+        """Missing-Sleep-Talk-closure negative control: before the closure adds the callable slots, a seat choosing Sleep
+        Talk (id 4) with Psywave (id 2) in another slot is NOT marked; with the callable slot added it is. The planners
+        compute the predicate after their monotone closure (plan_for_state), which PlannerDeclarationTests exercises."""
+        from gpu_engine import chance_consumers, phase_d_chance
+        t = {'formula_moves': {'psywave': [False, False, True, False, False]}}
+        for planner in (chance_consumers, phase_d_chance):
+            with self.subTest(planner=planner.__name__):
+                self.assertEqual(planner._random_power_seats(t, [{4}, set()]), (False, False))
+                self.assertEqual(planner._random_power_seats(t, [{4, 2}, set()]), (True, False))
+                source = Path(planner.__file__).read_text(encoding='utf-8')
+                closure_end = source.index('changed = before != tuple(tuple(sorted(x)) for x in selected)')
+                predicate = source.index('random_power_seats = _random_power_seats(t, selected)')
+                self.assertGreater(predicate, closure_end)
+
+    def test_suspended_root_predicates(self):
         from gpu_engine import conditional_law
         party = lambda move:[[move, 0, 0, 0]] + [[1, 0, 0, 0]] * 5
         t = {'formula_moves': {'psywave': [False, False, True]}}
         self.assertTrue(conditional_law._saved_random_power_reachable(t, {'moves': [party(1), party(2)]}))
         self.assertFalse(conditional_law._saved_random_power_reachable(t, {'moves': [party(1), party(1)]}))
         self.assertFalse(conditional_law._saved_random_power_reachable({}, {'moves': [party(2), party(2)]}))
+        queued = lambda actor, active, moves:{'queued_actor': actor, 'active': active, 'moves': moves}
+        bench = [[1, 0, 0, 0]] * 2 + [[1, 1, 1, 2]] + [[1, 0, 0, 0]] * 3     # Psywave on party member 2, slot 3
+        # The queued actor's active knows Psywave: refused (SAVED_RANDOM_POWER_QUEUED_PSYWAVE).
+        self.assertTrue(conditional_law._queued_psywave_reachable(t, queued(1, [0, 2], [party(1), bench])))
+        # Negative controls: no queued actor (a replacement chain), the Psywave on the replacing side (wrong seat), on
+        # a bench member of the queued side, or a table without formula_moves.
+        self.assertFalse(conditional_law._queued_psywave_reachable(t, queued(-1, [0, 2], [party(1), bench])))
+        self.assertFalse(conditional_law._queued_psywave_reachable(t, queued(0, [0, 2], [party(1), bench])))
+        self.assertFalse(conditional_law._queued_psywave_reachable(t, queued(1, [0, 0], [party(1), bench])))
+        self.assertFalse(conditional_law._queued_psywave_reachable({}, queued(1, [0, 2], [party(1), bench])))
+
+    def test_saved_random_power_unbound_is_retired(self):
+        source = (ROOT / 'gpu_engine' / 'conditional_law.py').read_text(encoding='utf-8')
+        self.assertNotIn('refuse("SAVED_RANDOM_POWER_UNBOUND"', source)
+        self.assertIn('refuse("SAVED_RANDOM_POWER_QUEUED_PSYWAVE"', source)
+
+
+class AxisLawTests(unittest.TestCase):
+    """finite_law's random_power axes and the exactness of the 101-cell partition (no pins, no JAX)."""
+    def test_coordinates_are_appended_last_with_the_registered_bound(self):
+        from gpu_engine import finite_law
+        self.assertEqual(finite_law.COORDINATES[-2:], (('random_power.0', RANDOM_POWER_BOUND),
+                                                       ('random_power.1', RANDOM_POWER_BOUND)))
+        self.assertEqual(finite_law.RANDOM_POWER_COORDINATES, ('random_power.0', 'random_power.1'))
+        self.assertEqual((finite_law.RANDOM_POWER_BOUND, finite_law.PSYWAVE_MODULUS), (30300, 101))
+        # Every earlier coordinate keeps its position: shed_skin stays just before the new pair.
+        self.assertEqual(finite_law.COORDINATES[-4:-2], (('shed_skin.0', 100), ('shed_skin.1', 100)))
+
+    def test_the_bound_matches_the_stream(self):
+        from gpu_engine import finite_law, formula_moves, random_power
+        self.assertEqual(finite_law.RANDOM_POWER_BOUND, random_power.RANDOM_POWER_BOUND)
+        self.assertEqual(finite_law.PSYWAVE_MODULUS, formula_moves.PSYWAVE_SPAN)
+
+    def test_psywave_partition_is_exact(self):
+        """101 cells of mass 1/101, representatives 0..100, and every member of a cell gives the same r = 50 + v % 101."""
+        from fractions import Fraction
+        from gpu_engine.finite_law import Observation, partition
+        cells = partition(RANDOM_POWER_BOUND, (Observation('modulo', 101),))
+        self.assertEqual(len(cells), 101)
+        self.assertEqual({c.mass for c in cells}, {Fraction(1, 101)})
+        self.assertEqual(sorted(c.representative for c in cells), list(range(101)))
+        for cell in cells:
+            self.assertEqual({50 + v % 101 for v in cell.members}, {50 + cell.representative})
+
+    def test_wrong_bound_and_wrong_modulus_mutants_are_not_exact(self):
+        """Negative controls: a bound 101 does not divide (30000) gives unequal cell masses; modulus 100 merges cells
+        whose Psywave percent differs (v = 0 gives 50, v = 100 gives 150)."""
+        from gpu_engine.finite_law import Observation, partition
+        wrong_bound = partition(30000, (Observation('modulo', 101),))
+        self.assertGreater(len({c.mass for c in wrong_bound}), 1)
+        wrong_modulus = partition(RANDOM_POWER_BOUND, (Observation('modulo', 100),))
+        self.assertTrue(any(len({50 + v % 101 for v in c.members}) > 1 for c in wrong_modulus))
+
+    def test_chance_fields_carry_the_stream(self):
+        from gpu_engine.finite_law import COORDINATES, chance_fields
+        values = {name: 0 for name, _ in COORDINATES}
+        values.update({'random_power.0': 57, 'random_power.1': 30299})
+        self.assertEqual(chance_fields(values)['random_power'], [57, 30299])
+        del values['random_power.1']
+        with self.assertRaisesRegex(ValueError, 'CASE_COORDINATE_MISSING: random_power.1'):
+            chance_fields(values)
+
+
+class SavedCopyBindingTests(unittest.TestCase):
+    """conditioned_future binds the saved copy (SAVED_RANDOM_POWER) and the Baton history carries it (no pins)."""
+    def test_saved_copy_validation(self):
+        from gpu_engine import conditioned_future as c
+        self.assertEqual(c.SAVED_RANDOM_POWER, 'random_power_draws')
+        self.assertEqual(c._saved_random_power({'pending_residual': False}), (0, 0))
+        self.assertEqual(c._saved_random_power({'pending_residual': True, 'random_power_draws': [0, 30299]}), (0, 30299))
+        with self.assertRaisesRegex(ValueError, 'MISSING_SAVED_RANDOM_POWER_BLOCK'):
+            c._saved_random_power({'pending_residual': True})
+        for bad in ([0, 30300], [-1, 0], [0, 0, 0], [0.0, 1]):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, 'INVALID_SAVED_RANDOM_POWER_BLOCK'):
+                c._saved_random_power({'pending_residual': True, 'random_power_draws': bad})
+
+    def test_the_copy_joins_the_suspended_key(self):
+        from types import SimpleNamespace
+        from gpu_engine import conditioned_future as c
+        physical = SimpleNamespace(key=(('hp', 1),), certificate=None, raw_jax=(), raw_native=None)
+        block, cure = c._NO_BLOCK, (0, 0)
+        a = c._complete_key(physical, (), block, cure, (0, 57))
+        b = c._complete_key(physical, (), block, cure, (0, 58))
+        self.assertNotEqual(a.key, b.key)
+        self.assertIn(('saved.random_power_draws[1]', 57), a.key)
+        with self.assertRaises(TypeError):     # a caller predating the copy fails loudly
+            c._complete_key(physical, (), block, cure)
+
+    def test_baton_suspension_fields_carry_the_copy(self):
+        source = (ROOT / 'gpu_engine' / 'engine_baton_pass_callbacks.py').read_text(encoding='utf-8')
+        tree = ast.parse(source)
+        fields = next(ast.literal_eval(n.value) for n in ast.walk(tree) if isinstance(n, ast.Assign)
+                      and any(isinstance(t, ast.Name) and t.id == 'SUSPENSION_FIELDS' for t in n.targets))
+        self.assertEqual(fields[-1], 'random_power_draws')
+        self.assertEqual(fields.count('random_power_draws'), 1)
+
+
+class AdapterTests(unittest.TestCase):
+    """The simulator adapter's mapping (effect_probe helpers) and the chance hook's Psywave branch (no Node run)."""
+    def test_mapping_and_inverse(self):
+        from gpu_engine import effect_probe as e
+        self.assertEqual([e.psywave_percent(v) for v in (0, 100, 101, 57, 30299)], [50, 150, 50, 107, 150])
+        for r in range(50, 151):
+            v = e.psywave_draw(r)
+            self.assertEqual(e.psywave_percent(v), r)
+            self.assertEqual({e.psywave_percent(v + 101 * k) for k in range(300)}, {r})
+        for bad in (-1, 30300):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                e.psywave_percent(bad)
+        for bad in (49, 151):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                e.psywave_draw(bad)
+        self.assertEqual(e.DEFAULT_TAPE['random_power'], [0, 0])
+        self.assertEqual(e.BOUNDS['random_power'], RANDOM_POWER_BOUND)
+        e._check_value('random_power.1', 30299)
+        with self.assertRaises(ValueError):
+            e._check_value('random_power.1', 30300)
+
+    def test_hook_source_reads_the_acting_sides_column(self):
+        source = (ROOT / 'gpu_engine' / 'chance_hooks.cjs').read_text(encoding='utf-8')
+        self.assertIn("const RANDOM_POWER_BOUND=30300,PSYWAVE_MIN=50,PSYWAVE_SPAN=101;", source)
+        self.assertIn("(c.random_power===undefined||row(c.random_power,[RANDOM_POWER_BOUND,RANDOM_POWER_BOUND]))", source)
+        self.assertIn("this.activeMove?.id==='psywave'&&from.includes('damageCallback')", source)
+        self.assertIn("return PSYWAVE_MIN+take(c,'random_power',s,c.random_power[s])%PSYWAVE_SPAN;", source)
+        self.assertIn("unknown('RANDOM_POWER_STREAM_ABSENT'", source)
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
-class PlannerRefusalTests(unittest.TestCase):
-    """Through the real planners (the W03 FormulaPlannerTests construction): a reachable Psywave is refused with
-    RANDOM_POWER_COORDINATE_UNREGISTERED; Tackle from the same root still plans (control).
+class ConstructorMirrorTests(unittest.TestCase):
+    """The saved-packet decoders accept the ninth ChanceInputs field and old packets without it."""
+    @staticmethod
+    def packet(**extra):
+        out = dict(draws=[[[0] * 12] * 2], phazing=[[0, 0]], secondary=[[0, 0]], sleep_talk=[[0, 0]],
+                   entry_ties=[[0, 0]], initial_tie=[0])
+        out.update(extra)
+        return out
 
-    Like the W03 planner tests, these return CONSUMER_SOURCE_DRIFT until the runner refreshes the planners' source pins
-    for this batch's transition.py / state.py edits."""
+    def test_recorded_reencoding_keeps_old_packets_loadable(self):
+        from gpu_engine import device_recorded_reencoding as r
+        self.assertIsNone(r.decode_chance(self.packet()).random_power)
+        decoded = r.decode_chance(self.packet(random_power=[[0, 30299]]))
+        self.assertEqual(np.asarray(decoded.random_power).tolist(), [[0, 30299]])
+        with self.assertRaisesRegex(ValueError, 'random_power'):
+            r.decode_chance(self.packet(random_power=[[0, 30300]]))
+
+    def test_fidelity_tape_matches_the_sampled_stream_and_replays_the_saved_copy(self):
+        """fidelity.chance_tape restates the stream independently (salt 2828427, bound 30300); it must equal
+        sample_chance_inputs, and a suspended turn's tape carries the saved copy instead."""
+        import jax.numpy as j
+        from gpu_engine import fidelity, transition
+        from gpu_engine.state import empty_state
+        self.assertEqual((fidelity.RANDOM_POWER_SALT, fidelity.RANDOM_POWER_BOUND), (RANDOM_POWER_SALT, RANDOM_POWER_BOUND))
+        state = empty_state(1, seed=11)
+        sampled = np.asarray(transition.sample_chance_inputs(state).random_power)[0].tolist()
+        self.assertEqual(fidelity.chance_tape(state, 0, 0)['random_power'], sampled)
+        paused = state._replace(pending_residual=j.ones(1, bool), random_power_draws=j.asarray([[5, 30299]], j.int32))
+        self.assertEqual(fidelity.chance_tape(paused, 0, 1)['random_power'], [5, 30299])
+
+    def test_hypothetical_batch_zip_covers_the_ninth_field(self):
+        import jax.numpy as j
+        from gpu_engine import transition, v5_hypothetical_batch as v5
+        z = lambda *shape:j.zeros(shape, j.int32)
+        base = transition.ChanceInputs(z(1, 2, 12), z(1, 2), z(1, 2), z(1, 2), z(1, 2), z(1), effect=z(1, 2, 5),
+                                       shed_skin=z(1, 2))
+        v5._chance(base)                                                   # random_power None: key-derived, allowed
+        v5._chance(base._replace(random_power=j.asarray([[0, 30299]], j.int32)))
+        with self.assertRaises(ValueError):
+            v5._chance(base._replace(random_power=j.asarray([[0, 30300]], j.int32)))
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class PlannerDeclarationTests(unittest.TestCase):
+    """Through the real planners (the W03 FormulaPlannerTests construction), replacing W03b's PlannerRefusalTests: a
+    reachable Psywave DECLARES random_power.{executing seat} with the one observation v % 101 (101 cells of 1/101), the
+    other seat's axis stays inactive, and Sleep Talk with a callable Psywave declares it through the closure.
+
+    Like the W03 planner tests, these return CONSUMER_SOURCE_DRIFT / CONSUMER_DOMAIN_DRIFT until the runner refreshes the
+    planners' source and domain pins for W03b's transition.py / state.py edits and this amendment's chance_consumers.py."""
     @classmethod
     def setUpClass(cls):
         from functools import partial
         from gpu_engine import chance_consumers, formula_moves, future_state, phase_d_chance
+        from gpu_engine.finite_law import COORDINATES, Observation, partition
         from test_gpu_engine_chance_consumers import fixture, table
         from test_gpu_engine_future_state import FAKE
         cls.planners = (chance_consumers, phase_d_chance)
         cls.formula, cls.mapping = formula_moves, future_state
+        cls.COORDINATES, cls.Observation, cls.partition = COORDINATES, Observation, partition
         cls.fixture, cls.table = staticmethod(fixture), staticmethod(table)
         cls.construct = staticmethod(partial(future_state.native_input_from_jax, module=FAKE))
 
-    def plan(self, planner, move):
+    def plan(self, planner, side0, side1='splash', *, slot1_0=None, slot1_1=None, callable_psywave=True):
+        """side0 / side1: the move each seat's active uses from slot 0 (actions (0, 0)); slot1_0 / slot1_1 put a second
+        move in seat 0's / seat 1's slot 1 (the Sleep Talk callable)."""
         from unittest.mock import patch
         data, meta = self.fixture()
         names = meta['vocabulary']['moves']
         if 'psywave' not in names:
             names += ['psywave']
-        data['moves'][0][0][0] = names.index(move)
-        slots = [names[m] for m in data['moves'][1][0]]
-        actions = (0, slots.index('splash'))
+        data['moves'][0][0][0] = names.index(side0)
+        data['moves'][1][0][0] = names.index(side1)
+        if slot1_0 is not None:
+            data['moves'][0][0][1] = names.index(slot1_0)
+        if slot1_1 is not None:
+            data['moves'][1][0][1] = names.index(slot1_1)
         t = self.table(meta)
-        t['accuracy'][names.index('psywave')] = 80
-        t['power'][names.index('psywave')] = 0
+        psy = names.index('psywave')
+        t['accuracy'][psy] = 80
+        t['power'][psy] = 0
+        t['sleep_talk']['callable'][psy] = callable_psywave
         real = self.formula.from_metadata({'vocabulary': dict(moves=names)})
         t['formula_moves'] = {field: np.asarray(getattr(real, field)).tolist() for field in real._fields}
         with patch.object(self.mapping, 'native_input_from_jax', side_effect=self.construct):
-            return planner.plan_for_state(data, None, actions, t, meta, cap=100_000_000)
+            return planner.plan_for_state(data, None, (0, 0), t, meta, cap=100_000_000)
 
-    def test_psywave_is_refused_and_tackle_plans(self):
+    def axis(self, plan, name):
+        return next(a for a in plan.axes if a.coordinate == name)
+
+    def cells(self, plan, name):
+        return self.partition(dict(self.COORDINATES)[name], self.axis(plan, name).observations)
+
+    def assert_declared(self, plan, seat):
+        from fractions import Fraction
+        axis = self.axis(plan, f'random_power.{seat}')
+        self.assertEqual(axis.observations, (self.Observation('modulo', 101),))
+        self.assertIn('Psywave', axis.source_uses[0])
+        cells = self.cells(plan, f'random_power.{seat}')
+        self.assertEqual((len(cells), {c.mass for c in cells}), (101, {Fraction(1, 101)}))
+
+    def assert_inactive(self, plan, seat):
+        axis = self.axis(plan, f'random_power.{seat}')
+        self.assertEqual(axis.observations, ())
+        self.assertIn('No Psywave', axis.inactive_reason)
+
+    def test_psywave_declares_its_own_seat_and_tackle_declares_nothing(self):
         for planner in self.planners:
             with self.subTest(planner=planner.__name__):
-                refused = self.plan(planner, 'psywave')
-                self.assertIsInstance(refused, self.mapping.Refused)
-                self.assertEqual([g.code for g in refused.gaps], ['RANDOM_POWER_COORDINATE_UNREGISTERED'])
-                self.assertIsInstance(self.plan(planner, 'tackle'), planner.ConsumerPlan)
+                plan = self.plan(planner, 'psywave')
+                self.assertIsInstance(plan, planner.ConsumerPlan, plan)
+                self.assert_declared(plan, 0)
+                self.assert_inactive(plan, 1)
+                control = self.plan(planner, 'tackle')
+                self.assertIsInstance(control, planner.ConsumerPlan, control)
+                self.assert_inactive(control, 0)
+                self.assert_inactive(control, 1)
+                # The declared axis contributes a factor of exactly 101 to the plan's cardinality.
+                others = 1
+                for axis, cells in zip(plan.axes, plan.law.cells(), strict=True):
+                    if axis.coordinate != 'random_power.0':
+                        others *= len(cells)
+                self.assertEqual(plan.cardinality, 101 * others)
+
+    def test_wrong_seat_negative_control(self):
+        """Seat 1's Psywave declares random_power.1 and leaves random_power.0 inactive."""
+        for planner in self.planners:
+            with self.subTest(planner=planner.__name__):
+                plan = self.plan(planner, 'tackle', 'psywave')
+                self.assertIsInstance(plan, planner.ConsumerPlan, plan)
+                self.assert_declared(plan, 1)
+                self.assert_inactive(plan, 0)
+                both = self.plan(planner, 'psywave', 'psywave')
+                self.assertIsInstance(both, planner.ConsumerPlan, both)
+                self.assert_declared(both, 0)
+                self.assert_declared(both, 1)
+
+    def test_sleep_talk_closure_and_its_negative_control(self):
+        for planner in self.planners:
+            with self.subTest(planner=planner.__name__):
+                called = self.plan(planner, 'sleeptalk', slot1_0='psywave')
+                self.assertIsInstance(called, planner.ConsumerPlan, called)
+                self.assert_declared(called, 0)
+                self.assert_inactive(called, 1)
+                # Missing closure: the same root with Psywave not callable declares nothing.
+                uncalled = self.plan(planner, 'sleeptalk', slot1_0='psywave', callable_psywave=False)
+                self.assertIsInstance(uncalled, planner.ConsumerPlan, uncalled)
+                self.assert_inactive(uncalled, 0)
+
+    def test_sleep_talk_on_the_other_executing_side(self):
+        """W03b verdict TOP 7, both executing sides: seat 1's Sleep Talk with a callable Psywave declares random_power.1
+        (the acting seat's draw) and leaves random_power.0 inactive; both seats calling it declare both."""
+        for planner in self.planners:
+            with self.subTest(planner=planner.__name__):
+                called = self.plan(planner, 'tackle', 'sleeptalk', slot1_1='psywave')
+                self.assertIsInstance(called, planner.ConsumerPlan, called)
+                self.assert_declared(called, 1)
+                self.assert_inactive(called, 0)
+                both = self.plan(planner, 'sleeptalk', 'sleeptalk', slot1_0='psywave', slot1_1='psywave')
+                self.assertIsInstance(both, planner.ConsumerPlan, both)
+                self.assert_declared(both, 0)
+                self.assert_declared(both, 1)
+                uncalled = self.plan(planner, 'tackle', 'sleeptalk', slot1_1='psywave', callable_psywave=False)
+                self.assertIsInstance(uncalled, planner.ConsumerPlan, uncalled)
+                self.assert_inactive(uncalled, 1)
+
+    def test_no_refusal_code_remains(self):
+        for planner in self.planners:
+            with self.subTest(planner=planner.__name__):
+                plan = self.plan(planner, 'psywave')
+                self.assertNotIsInstance(plan, self.mapping.Refused,
+                                         getattr(plan, 'gaps', None))
 
 
 if __name__ == '__main__':

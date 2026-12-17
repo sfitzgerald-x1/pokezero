@@ -17,7 +17,7 @@ from .fidelity_panel import WholeSlotUnknown, table_snapshot
 from .finite_law import Axis, Case, COORDINATES, Observation, Plan
 
 
-KERNEL_MODULES = tuple("absorption action_history baton combat critical damage_moves effects encore entry focus_punch forecast formula_moves infatuation items linked_traps mechanics ohko phazing pressure pursuit request_law residual_order secondary self_destruct side_conditions sleep_talk solar_beam state sustain transform transition variable_moves weather".split())
+KERNEL_MODULES = tuple("absorption action_history baton combat critical damage_moves effects encore entry focus_punch forecast formula_moves infatuation items linked_traps mechanics ohko phazing pressure pursuit random_power request_law residual_order secondary self_destruct side_conditions sleep_talk solar_beam state sustain transform transition variable_moves weather".split())
 # One whole-file sha256 per kernel module, in KERNEL_MODULES order (it replaced a single KERNEL_SHA256 over them).
 KERNEL_PINS = {
     'absorption.py': '2d684602eb9aa69bc470b215c188533b0e1c4d8495dd5b71ca2508dc38f20623',
@@ -40,6 +40,7 @@ KERNEL_PINS = {
     'phazing.py': '6a8d88029e6a17d0780f4eb5b2cac6393f482904f800485c7aec06a3b039c561',
     'pressure.py': '73eefb16678fedf1885a4e11cbc8954d15706592742caa6b0b673fb4d63d698c',
     'pursuit.py': '34bad2e78caea95bb3b3681f35595a22ebb268ed0cc2bda6d9a79cafce06c394',
+    'random_power.py': '0',
     'request_law.py': '9174bc93843dbd0b928d11b676f5039c17951192602b06a5343bd36d1d02ba67',
     'residual_order.py': 'd49fbd0f47ffe4fa1c98bba49eeaacfb5e16518c2ef938aa7ff311d996a0df94',
     'secondary.py': '8805a10d07bae723be7e301325047e7784466c00a910a5025632fc8c0e9b5932',
@@ -96,6 +97,11 @@ def _law():
             # and joins every suspended successor's key (conditioned_future.SAVED_BLOCK).
             axes.append(Axis(name, (), inactive_reason="A legal live pending-residual request replays its saved "
                 "effect block (state.effect_draws), overriding this fresh coordinate"))
+        elif name.startswith("random_power."):
+            # Gen 3 batch W03b amendment: the resumed step reads state.random_power_draws (transition.py,
+            # where(resuming, state.random_power_draws, ..)); the copy joins every suspended key (SAVED_RANDOM_POWER).
+            axes.append(Axis(name, (), inactive_reason="A legal live pending-residual request replays its saved "
+                "random_power copy (state.random_power_draws), overriding this fresh coordinate"))
         else:
             reason = ("No unresolved initial entry; initial_tie is not consumed" if name == "initial_tie"
                 else "A legal live pending-residual request uses its saved capsule, overriding this fresh coordinate")
@@ -179,20 +185,42 @@ class ConditionalConsumerPlan:
         return tuple(asdict(row) for row in self.native_cases)
 
 
-def _saved_random_power_reachable(table, data):
-    """Gen 3 batch W03b: whether any party move on either side is Psywave (formula_moves.psywave). A resumed suspended
-    turn replays state.random_power_draws for a queued Psywave (transition.py, X10); conditioned_future binds only the
-    saved effect and Shed Skin blocks, so such a root is refused whole rather than planned without that copy. A table
-    without formula_moves (or a host dictionary without it) has no Psywave."""
+def _psywave_flags(table):
+    """formula_moves.psywave as a host list of bools; () for a table (or host dictionary) without it."""
     group = table.get("formula_moves") if isinstance(table, dict) else getattr(table, "formula_moves", None)
     if group is None:
-        return False
+        return ()
     psywave = group.get("psywave") if isinstance(group, dict) else getattr(group, "psywave", None)
     if psywave is None:
-        return False
-    flags = [bool(value) for value in (psywave.tolist() if hasattr(psywave, "tolist") else psywave)]
+        return ()
+    return tuple(bool(value) for value in (psywave.tolist() if hasattr(psywave, "tolist") else psywave))
+
+
+def _saved_random_power_reachable(table, data):
+    """Gen 3 batch W03b: whether any party move on either side is Psywave (formula_moves.psywave). Kept as the broad
+    predicate the W03b tests name; the amendment refuses only on _queued_psywave_reachable (below)."""
+    flags = _psywave_flags(table)
     return any(0 <= move < len(flags) and flags[move]
                for side in data["moves"] for party in side for move in party)
+
+
+def _queued_psywave_reachable(table, data):
+    """Gen 3 batch W03b amendment: whether the resumed step can EXECUTE a Psywave, the only reader of the saved
+    random_power_draws copy (transition.py: random_power_draws = where(resuming, state.random_power_draws, fresh)).
+
+    In a resumed suspended turn the only actor is the queued one (queued_actor 0/1; -1 means a replacement chain with no
+    move). Its executed move is its active's charge move, the queued slot, an Encore lock or a Sleep Talk callable: every
+    one is a move of that active (Transform writes the copied moves in place). So the conservative predicate is: a live
+    queued actor whose ACTIVE knows Psywave. Party members elsewhere and the replacing side cannot execute a move here.
+    conditioned_future now binds the saved copy into every suspended key (SAVED_RANDOM_POWER), which makes all other roots
+    exact. A queued Psywave stays refused: the native resume wire (CAPSULE_FIELDS) cannot carry the saved value, so the
+    native successor would draw its own roll instead of the one the JAX step replays."""
+    actor = data["queued_actor"]
+    if actor not in (0, 1):
+        return False
+    flags = _psywave_flags(table)
+    active = data["active"][actor]
+    return any(0 <= move < len(flags) and flags[move] for move in data["moves"][actor][active])
 
 
 def plan_for_suspension(state, index, actions, table, metadata, *, certificate,
@@ -227,9 +255,13 @@ def plan_for_suspension(state, index, actions, table, metadata, *, certificate,
             return refuse("INVALID_NINE_ACTION_REQUEST", "Two exact integer action slots required")
         if not data["pending_residual"] or data["done"]:
             return refuse("NO_LIVE_SUSPENSION", "Legal live resumption is required for the saved-draw proof")
-        if _saved_random_power_reachable(table, data):
-            return refuse("SAVED_RANDOM_POWER_UNBOUND", "A party knows Psywave (W03b): the resumed step replays the saved "
-                "random_power_draws copy (X10), which the conditioned capsule does not bind yet")
+        # Gen 3 batch W03b amendment: SAVED_RANDOM_POWER_UNBOUND is retired. The capsule binds the saved copy now
+        # (conditioned_future.SAVED_RANDOM_POWER), so a party that merely knows Psywave plans; only a queued actor that can
+        # execute Psywave in the resumed step is refused, by its own name.
+        if _queued_psywave_reachable(table, data):
+            return refuse("SAVED_RANDOM_POWER_QUEUED_PSYWAVE", "The queued actor's active knows Psywave (W03b): the resumed "
+                "step replays the saved random_power_draws copy (X10), which the native resume wire (CAPSULE_FIELDS) cannot "
+                "carry, so the native successor cannot be conditioned on the same roll")
         from .transition import action_mask
         # The actual supplied table participates in legality. No native-value
         # equality test is used to hide deterministic table divergences.

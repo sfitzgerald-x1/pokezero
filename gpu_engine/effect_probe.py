@@ -57,12 +57,31 @@ DEFAULT_ROW = [0, 99, 99, 0, 15, 0, 0, 0, 0, 0, 0, 0]
 # and the drag's bench pick); its default 0 is the value the engine-only auxiliary input had before, so every scenario's
 # engine inputs are unchanged. 0 procs a contact ability (0 < 20, < 6: Effect Spore's slp), so a scenario that makes
 # contact with such a holder sets phazing explicitly.
+# Gen 3 batch W03b (X10): random_power [2] in [0, 30300), the engine's ChanceInputs.random_power. Showdown's Psywave
+# random(50, 151) is answered with 50 + v % 101 by chance_hooks.cjs (role 'random_power'), the value the engine reads
+# (formula_moves.psywave_percent). Default 0 gives r = 50 on both sides; no other move reads it.
 DEFAULT_TAPE = dict(draws=[list(DEFAULT_ROW), list(DEFAULT_ROW)], secondary=[99, 99], sleep_talk=[0, 0],
-                    effect=[[15, 0, 0, 0, 1], [15, 0, 0, 0, 1]], phazing=[0, 0], shed_skin=[99, 99])
+                    effect=[[15, 0, 0, 0, 1], [15, 0, 0, 0, 1]], phazing=[0, 0], shed_skin=[99, 99], random_power=[0, 0])
 # Entry coordinates are authored separately, then shared with the v6 Showdown tape.
 # The initial coin is shared by both initializers; resuming is derived from engine state.
 DEFAULT_AUX = dict(entry_ties=[0, 0], initial_tie=0)
-BOUNDS = dict(draws=DRAW_BOUNDS, effect=EFFECT_BOUNDS, secondary=100, sleep_talk=60, phazing=60, entry_ties=2, initial_tie=2,shed_skin=100)
+RANDOM_POWER_BOUND = 30300
+BOUNDS = dict(draws=DRAW_BOUNDS, effect=EFFECT_BOUNDS, secondary=100, sleep_talk=60, phazing=60, entry_ties=2, initial_tie=2,shed_skin=100,
+              random_power=RANDOM_POWER_BOUND)
+
+
+def psywave_percent(draw):
+    """The simulator value r = random(50, 151) the adapter returns for an engine draw v: 50 + v % 101 (the engine's
+    formula_moves.psywave_percent). Inverse: a simulator r in [50, 150] is the engine class {r - 50 + 101 k : k = 0..299};
+    psywave_draw(r) = r - 50 is its least member (the finite-law cell representative)."""
+    if type(draw) is not int or not 0 <= draw < RANDOM_POWER_BOUND:raise ValueError(f'random_power draw {draw!r} outside [0,{RANDOM_POWER_BOUND})')
+    return 50 + draw % 101
+
+
+def psywave_draw(percent):
+    """Least engine draw v whose class gives the simulator value `percent` (inverse of psywave_percent)."""
+    if type(percent) is not int or not 50 <= percent <= 150:raise ValueError(f'Psywave percent {percent!r} outside [50,150]')
+    return percent - 50
 # Device mode's optional low-optimization compile of step_with_public (XLA's own options for that one executable, as the
 # CI's low-optimization cases set them): the public step's CPU compile at the default level peaks far above the light tier.
 LOW_OPTIMIZATION = {'xla_backend_optimization_level': 0, 'xla_llvm_disable_expensive_passes': True}
@@ -419,6 +438,8 @@ class Engine:
             # still consumes the new column and exposes missing behavior.
             fields['effect'] = stack('effect')[..., :len(self.transition.EFFECT_BOUNDS)]
         if 'shed_skin' in self.transition.ChanceInputs._fields:fields['shed_skin']=stack('shed_skin')
+        # Gen 3 batch W03b: the same random_power value the Showdown tape carries (never key-derived here).
+        if 'random_power' in self.transition.ChanceInputs._fields:fields['random_power']=stack('random_power')
         return self.transition.ChanceInputs(**fields)
 
     def advance(self, state, actions, tapes, auxes):

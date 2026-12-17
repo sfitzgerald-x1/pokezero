@@ -22,6 +22,11 @@ from typing import Callable, Hashable, Iterator, Mapping
 DRAW_BOUNDS = (2, 100, 100, 100, 16, 16, 100, 4, 8, 2, 2, 2)
 # transition.EFFECT_BOUNDS (fidelity patch R, design 2.1), restated without importing JAX: ChanceInputs.effect[s][c].
 EFFECT_BOUNDS = (16, 16, 4, 2, 2)
+# random_power.RANDOM_POWER_BOUND (X10), restated without importing JAX: ChanceInputs.random_power[s] in [0, 30300).
+# 30300 = lcm(100, 10, 101, 3); Psywave's only observation is v mod 101 (formula_moves.PSYWAVE_SPAN), which divides it,
+# so Observation("modulo", 101) partitions the axis into exactly 101 cells of mass 300/30300 = 1/101 each.
+RANDOM_POWER_BOUND = 30300
+PSYWAVE_MODULUS = 101
 # Names follow ChanceInputs, without importing JAX or mutating a native flag. The effect stream is appended last
 # (§6), so every earlier coordinate keeps its position.
 COORDINATES = tuple(
@@ -36,8 +41,12 @@ COORDINATES = tuple(
        for side in range(2) for column, bound in enumerate(EFFECT_BOUNDS[:4])]
     + [(f"effect.{side}.4", 2) for side in range(2)]
     + [(f"shed_skin.{side}",100) for side in range(2)]
+    # Gen 3 batch W03b (WIRE-RULINGS X10; g01_multi_hit.md 3.3): ChanceInputs.random_power, appended last so every
+    # earlier coordinate keeps its position. Restated without importing JAX: random_power.RANDOM_POWER_BOUND.
+    + [(f"random_power.{side}", RANDOM_POWER_BOUND) for side in range(2)]
 )
 EFFECT_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("effect."))
+RANDOM_POWER_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("random_power."))
 
 
 def chance_fields(values: Mapping[str, int]) -> dict:
@@ -45,7 +54,8 @@ def chance_fields(values: Mapping[str, int]) -> dict:
 
     Every enumerated caller builds its ChanceInputs here, so `effect` is always passed explicitly: a case that
     lacks a declared coordinate (an effect key included) refuses, and nothing falls back to effect=None, which
-    would sample the stream from the state's keys (one draw per world, not the enumerated law).
+    would sample the stream from the state's keys (one draw per world, not the enumerated law). The same holds for
+    `random_power` (W03b): it is always passed, never left None.
     """
     missing = [name for name, _ in COORDINATES if name not in values]
     if missing:
@@ -56,6 +66,7 @@ def chance_fields(values: Mapping[str, int]) -> dict:
            for field in ("phazing", "secondary", "sleep_talk", "entry_ties")},
         initial_tie=values["initial_tie"],
         shed_skin=[values[f"shed_skin.{s}"] for s in range(2)],
+        random_power=[values[f"random_power.{s}"] for s in range(2)],
         effect=[[values[f"effect.{s}.{c}"] for c in range(len(EFFECT_BOUNDS))] for s in range(2)])
 
 

@@ -226,6 +226,10 @@ SHED_SKIN_DRAWS = 'state.shed_skin_draws'
 EFFECT_SALT, EFFECT_BOUNDS = 1732050, (16, 16, 4, 2)
 INFATUATION_SALT = 2236067
 SHED_SKIN_SALT = 2449489
+# Gen 3 batch W03b (X10): the appended random_power stream and its one saved suspended-turn copy, checked like
+# shed_skin_draws against an independent copy of its law (fold_in(split key, 2828427), uniform [0, 30300)).
+RANDOM_POWER_DRAWS = 'state.random_power_draws'
+RANDOM_POWER_SALT, RANDOM_POWER_BOUND = 2828427, 30300
 MEANLOOK = "trackers.mon_features['meanlook_trap']"
 PRE_TRACKERS = (MEANLOOK, 'trackers.active_slot')
 TRAP_MOVES = ('meanlook', 'spiderweb', 'block')
@@ -1356,6 +1360,8 @@ def lane_verdict(changed, effects, side_axis, *, cascade=None, waive=(), cascade
                       and bool(cascade['effect_ok'][side]))
                   or (side is not None and leaf == SHED_SKIN_DRAWS and cascade.get('shed_skin_ok') is not None
                       and bool(cascade['shed_skin_ok'][side]))
+                  or (side is not None and leaf == RANDOM_POWER_DRAWS and cascade.get('random_power_ok') is not None
+                      and bool(cascade['random_power_ok'][side]))
                   or (side is not None and leaf in RETYPE_LEAVES and cascade.get('retype_ok') is not None
                       and bool(cascade['retype_ok'](leaf, side)))
                   or (side is not None and (leaf.startswith('trackers.') or allowed_leaf(leaf, ('ko_action',)))
@@ -2250,6 +2256,17 @@ class Stepper:
                 saved=j.where(out.step.state.pending_residual[:,None],used,0)
                 reference=j.where(live[:,None],saved,state.shed_skin_draws)
                 shed_skin_ok=out.step.state.shed_skin_draws==reference
+            random_power_ok = None
+            if hasattr(state,'random_power_draws'):
+                # Independent copy of W03b's stream law and its save/replay rule, exactly as for Shed Skin above.
+                split=jax.vmap(lambda k:jax.random.split(k,2))(state.keys)[:,1]
+                fresh=jax.vmap(lambda k:jax.random.randint(jax.random.fold_in(k,RANDOM_POWER_SALT),(2,),0,
+                    RANDOM_POWER_BOUND))(split)
+                live=~state.done & ~out.step.invalid_actions
+                used=j.where((live & state.pending_residual)[:,None],state.random_power_draws,fresh)
+                saved=j.where(out.step.state.pending_residual[:,None],used,0)
+                reference=j.where(live[:,None],saved,state.random_power_draws)
+                random_power_ok=out.step.state.random_power_draws==reference
             # M1 rule arrays: this tree's post values the recharge and ledger rules read (absent leaves: None).
             m1 = {}
             if 'state.recharge_counter' in named_out:m1['counter'] = named_out['state.recharge_counter']
@@ -2285,7 +2302,7 @@ class Stepper:
                 post_active=out.step.state.active, post_done=out.step.state.done,
                 physical_to_public=out.trackers.physical_to_public, active_slot=out.trackers.active_slot,
                 public_order=named_out.get(PUBLIC_ORDER), residual_ran=ran[0] if len(ran) == 1 else None,
-                effect_ok=effect_ok, shed_skin_ok=shed_skin_ok, wit={n: named_out[n] for n in witness_names(named_out)}, m2=m2,
+                effect_ok=effect_ok, shed_skin_ok=shed_skin_ok, random_power_ok=random_power_ok, wit={n: named_out[n] for n in witness_names(named_out)}, m2=m2,
                 wh=whe if wh_ids is not None else None,
                 narrowing=narrowing.result() if narrowing is not None else None)
             if encoder:
@@ -2525,6 +2542,7 @@ def patched_pass(args, *, step_override=None, prepared=None):
     counts = dict(lane_steps=0, done_skipped=0, unchanged=0, changed_and_involved=0, changed_but_uninvolved=0,
                   changed_involved_unexpected_fields=0, ko_cascade=0, ko_timing=0, phase_shift=0, terminal=0, terminal_residual=0, waived=0,
                   rule_explained=0, faint_rule_leaves=0, clear_volatile_leaves=0, effect_draws_saved=0, shed_skin_integrity_failures=0,
+                  random_power_integrity_failures=0,
                   recharge_leaves=0, bag_leaves=0, trick_witness_leaves=0, ledger_leaves=0, m2_leaves=0, m2_wrong_mon=0, m2_forced=0,
                   wh_leaves=0, wh_bad=0, wh_trick_order=0, wh_dropped=0, facade_dropped=0, sacredfire_dropped=0,
                   sacredfire_stopped=0, pinch_leaves=0, encoder_explained=0, encoder_failed_lanes=0, narrowing_bad=0)
@@ -2592,6 +2610,8 @@ def patched_pass(args, *, step_override=None, prepared=None):
             done_now = np.asarray(named['state.done'])
             if result.get('shed_skin_ok') is not None:
                 counts['shed_skin_integrity_failures'] += int((~np.asarray(result['shed_skin_ok'])[:real]).any(-1).sum())
+            if result.get('random_power_ok') is not None:
+                counts['random_power_integrity_failures'] += int((~np.asarray(result['random_power_ok'])[:real]).any(-1).sum())
             base = np.load(base_dir / f'digest-{path.stem}.npz')
             encoder_witness = None
             if encoder_rules:
@@ -2618,6 +2638,8 @@ def patched_pass(args, *, step_override=None, prepared=None):
                 diff[:, position[n]] = (digests[:, position[n]] != result['pre_digests'][:real, k]).any(-1)
                 if n == SHED_SKIN_DRAWS and n not in base_names:
                     diff[:,position[n]]=~np.asarray(result['shed_skin_ok'])[:real]
+                if n == RANDOM_POWER_DRAWS and n not in base_names:
+                    diff[:,position[n]]=~np.asarray(result['random_power_ok'])[:real]
             for n in new_outputs:
                 if n not in result['pre_names']:diff[:, position[n]] = True          # a new output with no pre value
             if effect_rule:
@@ -2885,6 +2907,7 @@ def patched_pass(args, *, step_override=None, prepared=None):
                         return bool(diff.any()) and not (diff & ~mons).any()
                     cascade_info = dict(ko_sides=ko_mons.any(-1), mon_ok=mon_ok, families=families, effect_ok=effect_ok,
                                         shed_skin_ok=None if result.get('shed_skin_ok') is None else np.asarray(result['shed_skin_ok'])[lane],
+                                        random_power_ok=None if result.get('random_power_ok') is None else np.asarray(result['random_power_ok'])[lane],
                                         retype_ok=retype_ok)
                 by_cascade = []
                 timing_sides = np.flatnonzero(timing_actors[lane]).tolist() if not cascade else []
@@ -2980,7 +3003,8 @@ def patched_pass(args, *, step_override=None, prepared=None):
     finally:
         listing.close()
     digest, modules = oracle_digest()
-    failures = counts['changed_but_uninvolved'] + counts['changed_involved_unexpected_fields'] + counts['shed_skin_integrity_failures']
+    failures = (counts['changed_but_uninvolved'] + counts['changed_involved_unexpected_fields'] + counts['shed_skin_integrity_failures']
+                + counts['random_power_integrity_failures'])
     partial = bool(args.limit) or manifest.get('partial', False)
     # A partial run never passes: passed is None without failures (exit 2), False with them (exit 1).
     report = dict(schema=SCHEMA, digest_format=DIGEST_FORMAT, pass_='patched', plug_ins=plugins, source_commit=rev,

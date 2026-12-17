@@ -15,15 +15,15 @@ ENGINE = ROOT / 'gpu_engine'
 # (file, table) -> entries. SOURCE_PINS / MAPPING_PINS are sorted by file; DOMAIN_PINS / KERNEL_PINS hold one entry per
 # transition-domain module, in their module list's order.
 PIN_COUNTS = {
-    ('engine_source_frame_witness.py', 'SOURCE_PINS'): 96,   # includes residual_order, transform, infatuation, forecast, request_law, ohko, formula_moves and side_conditions
+    ('engine_source_frame_witness.py', 'SOURCE_PINS'): 97,   # includes residual_order, transform, infatuation, forecast, request_law, ohko, formula_moves, side_conditions and random_power (W03b)
     ('chance_consumers_pins.py', 'SOURCE_PINS'): 15,
-    ('chance_consumers_pins.py', 'DOMAIN_PINS'): 33,
+    ('chance_consumers_pins.py', 'DOMAIN_PINS'): 34,   # W03b: random_power.py (between pursuit and request_law)
     ('phase_d_chance.py', 'SOURCE_PINS'): 15,
-    ('phase_d_chance.py', 'DOMAIN_PINS'): 33,
+    ('phase_d_chance.py', 'DOMAIN_PINS'): 34,
     ('ordinary_law.py', 'MAPPING_PINS'): 6,
-    ('ordinary_law.py', 'DOMAIN_PINS'): 33,
+    ('ordinary_law.py', 'DOMAIN_PINS'): 34,
     ('conditional_law.py', 'MAPPING_PINS'): 4,
-    ('conditional_law.py', 'KERNEL_PINS'): 33,
+    ('conditional_law.py', 'KERNEL_PINS'): 34,
 }
 # per-module tables -> (file holding the module list, list name); the gates require the table to name it in order
 DOMAIN_TABLES = {

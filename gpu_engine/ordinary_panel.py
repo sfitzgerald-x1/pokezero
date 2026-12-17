@@ -188,11 +188,20 @@ def _batched(raw):
     # complete layout before W04), PRE_SUSPENSION_FIELDS, or PRE_SUSPENSION_FIELDS with the two queue leaves (the
     # defaults above and the historical source binding below fill the rest). Only those gain the four counters as zero
     # (no condition could be up before W04).
-    from .finite_gameplay_comparison import (PRE_SIDE_CONDITION_FIELDS, PRE_SUSPENSION_FIELDS, SIDE_CONDITION_FIELDS,
-                                             SUSPENSION_QUEUE_FIELDS)
+    # Gen 3 batch W03b's saved random_power copy (finite_gameplay_comparison.RANDOM_POWER_FIELDS) exists only in the
+    # current layout: a root carrying it must also carry the four W04 counters (otherwise it is an old layout with a leaf it
+    # never had: refused). A root without it is one of the layouts below, all from before W03b, and gains it as zero (no
+    # earlier engine dispatched Psywave, the copy's only reader).
+    from .finite_gameplay_comparison import (PRE_SIDE_CONDITION_FIELDS, PRE_SUSPENSION_FIELDS, RANDOM_POWER_FIELDS,
+                                             SIDE_CONDITION_FIELDS, SUSPENSION_QUEUE_FIELDS)
     present = [name for name in SIDE_CONDITION_FIELDS if name in raw]
     if present and len(present) != len(SIDE_CONDITION_FIELDS):
         raise ValueError('partial side-condition layout: refused')
+    if any(name in raw for name in RANDOM_POWER_FIELDS):
+        if not present:
+            raise ValueError('random_power copy on a layout from before W04: refused')
+    else:
+        raw = {**raw, **{name: [0, 0] for name in RANDOM_POWER_FIELDS}}
     if present:
         # The current layout: every other leaf is required too (no queue default or historical source binding).
         missing = sorted(PRE_SIDE_CONDITION_FIELDS - set(raw))
@@ -202,8 +211,8 @@ def _batched(raw):
         missing = sorted(PRE_SUSPENSION_FIELDS - set(raw))
         if missing:
             raise KeyError(missing[0])   # a required leaf, as indexing it below always raised
-        if set(raw) not in (PRE_SIDE_CONDITION_FIELDS, PRE_SUSPENSION_FIELDS,
-                            PRE_SUSPENSION_FIELDS | frozenset(SUSPENSION_QUEUE_FIELDS)):
+        if set(raw) - set(RANDOM_POWER_FIELDS) not in (PRE_SIDE_CONDITION_FIELDS, PRE_SUSPENSION_FIELDS,
+                                                       PRE_SUSPENSION_FIELDS | frozenset(SUSPENSION_QUEUE_FIELDS)):
             raise ValueError('saved root is not a recognised historical layout: refused')
         raw = {**raw, **{name: [0, 0] for name in SIDE_CONDITION_FIELDS}}
     if 'attract_source' not in raw:
@@ -216,7 +225,7 @@ def _batched(raw):
         raw = {**raw, 'attract_source': source[0].tolist(), 'volatile': volatile[0].tolist()}
     raw = {**{'queued_switch_target': [-1, -1], 'queued_run_switch': [False, False]}, **raw}
     return BattleState(**{name: np.asarray([raw[name]], dtype=np.uint32 if name in ('keys', 'volatile')
-        else np.int32 if name in ('queued_switch_target', 'attract_source', *SIDE_CONDITION_FIELDS)
+        else np.int32 if name in ('queued_switch_target', 'attract_source', *SIDE_CONDITION_FIELDS, *RANDOM_POWER_FIELDS)
         else np.bool_ if name == 'queued_run_switch'
         else None)
         for name in BattleState._fields})

@@ -29,6 +29,11 @@ _DRAW_BOUNDS = (2, 100, 100, 100, 16, 16, 100, 4, 8, 2, 2, 2)
 # futures that differ only in the saved block therefore never compare equal.
 SAVED_BLOCK = "effect_draws"
 SAVED_CURE = "shed_skin_draws"
+# Gen 3 batch W03b amendment (X10): the one saved suspended-turn copy of ChanceInputs.random_power ([2], [0, 30300)).
+# JAX-only like the two blocks above (the native wire has no such field): it joins every suspended key, and a native
+# successor takes it by the engine's save rule (still suspended: the copy its resumed step replayed; otherwise 0).
+SAVED_RANDOM_POWER = "random_power_draws"
+RANDOM_POWER_BOUND = 30300   # random_power.RANDOM_POWER_BOUND, restated without importing JAX
 
 
 def _saved_cure(data):
@@ -37,6 +42,17 @@ def _saved_cure(data):
     value=mapping._freeze(data.get(SAVED_CURE,(0,0)))
     if mapping._shape(value)!=(2,) or any(type(v) is not int or not 0<=v<100 for v in value):
         raise ValueError("INVALID_SAVED_SHED_SKIN_BLOCK")
+    return value
+
+
+def _saved_random_power(data):
+    """The saved random_power copy, validated without casting: required on a pending root (the resumed step replays it),
+    (0, 0) on a closed root without the leaf. Historical storage decoders zero-fill the leaf before it reaches here."""
+    if data.get("pending_residual") and SAVED_RANDOM_POWER not in data:
+        raise ValueError("MISSING_SAVED_RANDOM_POWER_BLOCK")
+    value = mapping._freeze(data.get(SAVED_RANDOM_POWER, (0, 0)))
+    if mapping._shape(value) != (2,) or any(type(v) is not int or not 0 <= v < RANDOM_POWER_BOUND for v in value):
+        raise ValueError("INVALID_SAVED_RANDOM_POWER_BLOCK")
     return value
 
 _EFFECT_BOUNDS = (16, 16, 4, 2, 2)
@@ -74,6 +90,7 @@ def _binding_digest(raw_native, raw_jax, capsule, certificate, source_certificat
 
 def _check_binding(value):
     _saved_cure(dict(value.raw_jax))
+    _saved_random_power(dict(value.raw_jax))
     if (value.integrity_sha256 != _binding_digest(value.raw_native, value.raw_jax,
             value.capsule, value.certificate, value.source_certificate)
             or value.certificate.input_fields != value.raw_jax
@@ -140,6 +157,7 @@ def suspended_input_from_jax(state, index, metadata, *, certificate, module=None
         data = mapping._sample(state, index)
         raw = mapping._freeze(data)
         _saved_cure(data)
+        _saved_random_power(data)
         if not isinstance(certificate, mapping.Certificate):
             raise ValueError("SUSPENSION_PROVENANCE_REQUIRED")
         required_static = {f"{side}.pokemon[{p}]" for side in mapping.SIDE_NAMES for p in range(6)}
@@ -186,7 +204,8 @@ def suspended_input_from_jax(state, index, metadata, *, certificate, module=None
             static_native=static, inactive_addresses=())
         if native_successor is not None:
             complete = _complete_key(mapping.CanonicalFuture(tuple(mapping._flat(expected)),
-                bound_certificate, raw, native_wire), capsule, _saved_block(data), _saved_cure(data))
+                bound_certificate, raw, native_wire), capsule, _saved_block(data), _saved_cure(data),
+                _saved_random_power(data))
             if complete.key != native_successor.key:
                 raise ValueError("NATIVE_SUCCESSOR_KEY_MISMATCH")
         digest = _binding_digest(native_wire, raw, capsule, bound_certificate, certificate)
@@ -195,14 +214,17 @@ def suspended_input_from_jax(state, index, metadata, *, certificate, module=None
         return mapping.Refused((mapping.Gap("suspension", "SUSPENSION_INPUT_REFUSED", str(error)),), raw, native_wire)
 
 
-def _complete_key(physical, capsule, saved_block, saved_cure):
+def _complete_key(physical, capsule, saved_block, saved_cure, saved_random_power):
     if isinstance(physical, mapping.Refused):
         return physical
     # Complete physical state and all future-reused/external carry participate.
     # No capsule field can disappear merely because physical HP agrees.
+    # Gen 3 batch W03b amendment: saved_random_power is required (no default), so a caller that predates the saved copy
+    # fails loudly instead of keying a suspended future without it.
     return ConditionedFuture(tuple(sorted((*physical.key,
-        *mapping._flat({"capsule": dict(capsule), "saved": {SAVED_BLOCK: saved_block,SAVED_CURE: saved_cure}})))), physical.certificate,
-        physical.raw_jax, physical.raw_native, capsule)
+        *mapping._flat({"capsule": dict(capsule), "saved": {SAVED_BLOCK: saved_block,SAVED_CURE: saved_cure,
+                                                            SAVED_RANDOM_POWER: saved_random_power}})))),
+        physical.certificate, physical.raw_jax, physical.raw_native, capsule)
 
 
 def _pending_context(physical, capsule):
@@ -262,7 +284,8 @@ def canonical_resumed_jax(state, index, metadata, *, native_input):
         physical = mapping.canonical_jax_future(state, index, metadata, certificate=native_input.certificate)
     try:
         sampled = mapping._sample(state, index)
-        return _complete_key(physical, _from_data(sampled), _saved_block(sampled), _saved_cure(sampled))
+        return _complete_key(physical, _from_data(sampled), _saved_block(sampled), _saved_cure(sampled),
+            _saved_random_power(sampled))
     except (ValueError, TypeError, KeyError, IndexError) as error:
         return mapping.Refused((mapping.Gap("capsule", "INVALID_SUCCESSOR_CAPSULE", str(error)),),
             physical.raw_jax)
@@ -306,6 +329,7 @@ def native_successors(native_input, replacement, entry_ties, *, module=None, rul
             raise ValueError("CONDITIONED_ORACLE_REQUIRED")
         capsule = dict(native_input.capsule, version=1, schema="pokezero.suspended-turn")
         resumed_block = _saved_block(dict(native_input.raw_jax))
+        resumed_random_power = _saved_random_power(dict(native_input.raw_jax))
         if choices is None:
             report = json.loads(module.conditioned_resume(native_input.raw_native, json.dumps(capsule), replacement, ties))
         else:
@@ -334,7 +358,8 @@ def native_successors(native_input, replacement, entry_ties, *, module=None, rul
                 return refuse("UNSUPPORTED_POSITIVE_SUCCESSOR", "Successor is still suspended")
             results.append((mass / 100, _complete_key(physical, carry,
                 resumed_block if dict(carry)["pending_residual"] else _NO_BLOCK,
-                _saved_cure(dict(native_input.raw_jax)) if dict(carry)["pending_residual"] else (0,0))))
+                _saved_cure(dict(native_input.raw_jax)) if dict(carry)["pending_residual"] else (0,0),
+                resumed_random_power if dict(carry)["pending_residual"] else (0, 0))))
         if not results or abs(math.fsum(mass for mass, _ in results) - 1) > 1e-6:
             raise ValueError("CONDITIONAL_MASS_NOT_ONE")
         return tuple(results)

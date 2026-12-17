@@ -31,6 +31,11 @@
 const TAPE_V1='pokezero.gpu_chance_tape.v1',TAPE_V2='pokezero.gpu_chance_tape.v2',TAPE_V3='pokezero.gpu_chance_tape.v3';
 const TAPE_V4='pokezero.gpu_chance_tape.v4',TAPE_V5='pokezero.gpu_chance_tape.v5',TAPE_V6='pokezero.gpu_chance_tape.v6';
 const DRAW_BOUNDS=[2,100,100,100,16,16,100,4,8,2,2,2],EFFECT_BOUNDS=[16,16,4,2];
+// Gen 3 batch W03b (X10): optional random_power [2] in [0,30300) on any tape schema, the engine's appended
+// ChanceInputs.random_power. Psywave's damageCallback random(50,151) on side s returns 50 + random_power[s] % 101,
+// exactly the r the engine reads (formula_moves.psywave_percent). Inverse: a simulator r is the engine class
+// {r-50+101k : k=0..299}, least member r-50. A tape without the field leaves Psywave unresolved (RANDOM_POWER_STREAM_ABSENT).
+const RANDOM_POWER_BOUND=30300,PSYWAVE_MIN=50,PSYWAVE_SPAN=101;
 const hasPhazing=c=>[TAPE_V3,TAPE_V4,TAPE_V5,TAPE_V6].includes(c.schema);
 const hasEntryTies=c=>c.schema===TAPE_V4||c.schema===TAPE_V6;
 const hasInfatuation=c=>c.schema===TAPE_V5||c.schema===TAPE_V6;
@@ -47,6 +52,7 @@ function validTape(c){
     &&(hasEntryTies(c)?(row(c.entry_ties,[2,2])&&typeof c.resuming==='boolean'):
       c.entry_ties===undefined&&c.resuming===undefined)
     &&(c.shed_skin===undefined||row(c.shed_skin,[100,100]))
+    &&(c.random_power===undefined||row(c.random_power,[RANDOM_POWER_BOUND,RANDOM_POWER_BOUND]))
     &&(c.protect_stall_order===undefined||c.protect_stall_order===0||c.protect_stall_order===1);
 }
 function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',options={}) {
@@ -336,6 +342,15 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
       if(hit===2)return 15-effectDraw(c,'damage_hit2',s,1);
       if(hit>2)return unknown('MULTIHIT_DAMAGE',{hit});
       return 15-take(c,'damage',s,c.draws[s][5]);
+    }
+    // Gen 3 batch W03b: Psywave's damageCallback (data/moves.ts:14301-14303, this.random(50, 151) * pokemon.level / 100;
+    // the Gen 3 view inherits it, only data/mods/gen5/moves.ts:651-654 changes accuracy) is called from getDamage
+    // (sim/battle-actions.ts:1665; data/mods/gen3/scripts.ts does not override it). random(50, 151) is 50 inclusive to
+    // 151 exclusive (sim/prng.ts:91-103): 101 values. It is the ACTING side's random_power draw (s = activePokemon's side,
+    // the user, also when Sleep Talk called it), one read per side per nonce; the engine reads 50 + v % 101.
+    if(m===PSYWAVE_MIN&&n===PSYWAVE_MIN+PSYWAVE_SPAN&&this.activeMove?.id==='psywave'&&from.includes('damageCallback')){
+      if(!Array.isArray(c.random_power))return unknown('RANDOM_POWER_STREAM_ABSENT',{side:s});
+      return PSYWAVE_MIN+take(c,'random_power',s,c.random_power[s])%PSYWAVE_SPAN;
     }
     if(from.includes('secondaries')&&m===100&&n===undefined)
       return take(c,'secondary',s,c.secondary[s],undefined,(this.activeMove?.secondaries||[])[0]?.chance);
