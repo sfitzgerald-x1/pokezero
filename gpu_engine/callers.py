@@ -1,0 +1,391 @@
+"""Gen 3 move callers: Metronome, Assist, Mirror Move and Nature Power.
+
+Module only (Gen 3 batch M12-mod): the table builder, the `caller_pick` and `metronome` chance-stream samplers, the
+pure pick functions, a statically unrolled caller-chain resolver, and the Mirror Move record (`attackedBy`) leaf
+updates. Nothing here is called by the step yet; the wire batch (W25) appends the leaves and streams and connects the
+functions to gpu_engine/transition.py. Design: docs/gen3/g10_callers_copy.md; leaves: docs/gen3/g07_volatile_bits.md
+1.2; streams: docs/gen3/g01_multi_hit.md 3.3.
+
+Simulator (Showdown 24c80eef, Gen 3 view = data/mods/gen3 over the inherited mods and data/):
+- Metronome: data/moves.ts:11794-11820 (accuracy true :11796, pp 10 :11800, target self :11817); flags
+  data/mods/gen4/moves.ts:861 {noassist, failcopycat, nosleeptalk, failmimic} (no `metronome` flag: it cannot call
+  itself); onHit data/mods/gen4/moves.ts:862-877: every dex move with (!isNonstandard || 'Unobtainable') and
+  flags.metronome; the "user does not know it" filter is only for gens 2 and 4 (:866), so Gen 3 can call a move the
+  user knows; gravity and heal block do not exist in Gen 3; sort by num, then sample (:872-873); none -> false.
+- Assist: data/moves.ts:608-642 (accuracy true :610, pp 20 :615, target self :639); flags data/mods/gen3/moves.ts:25
+  {metronome, noassist, nosleeptalk}; onHit data/mods/gen4/moves.ts:47-70: every move slot of every OTHER member of
+  the user's side (fainted members included, duplicates included) whose move lacks flags.noassist; sample; none ->
+  false.
+- Mirror Move: data/mods/gen3/moves.ts:428-446: flags {metronome, failencore, nosleeptalk, noassist} (:430), the base
+  onTryHit removed (:431), target self (:445), accuracy true (data/moves.ts:12039). onHit (:432-444): lastAttackedBy =
+  pokemon.getLastAttackedBy(); fail if there is none, its source has no lastMove, or no move id (:437-439); fail if the
+  move is on the Gen 3 noMirror list (:433-435) or the source no longer hasMove it (:440); else useMove(move, user).
+  The Gen 3 view never reads flags.mirror.
+- Nature Power: data/mods/gen3/moves.ts:447-453: accuracy 95 (:449), onHit useMove('swift', target) (:450-452);
+  flags data/mods/gen4/moves.ts:982 {metronome} (no noassist, no nosleeptalk); target self and onTryHit removed by
+  data/mods/gen5/moves.ts:597-604 (inherited through the gen4 entry). Status, Normal (data/moves.ts:12612,12634).
+  For a target-self move `target` is the user, so the user uses Swift (data/moves.ts:18638-18650: accuracy true,
+  60 BP Normal, allAdjacentFoes).
+- getLastAttackedBy is the last attackedBy entry (sim/pokemon.ts:951-954); gotAttacked pushes {source, move: move.id}
+  (sim/pokemon.ts:938-949); Gen 3 tryMoveHit calls it only when the hit got through Invulnerability, accuracy, TryHit
+  and immunity, and only for a target other than the user (data/mods/gen3/scripts.ts:486); field and side moves return
+  before it (:306-320). clearVolatile empties attackedBy and nulls lastMove (sim/pokemon.ts:1564,1572), at switch-out
+  (sim/battle-actions.ts:134) and at a faint (sim/battle.ts:2629). At each turn start, entries whose source is not
+  active are removed (sim/battle.ts:1737-1744). hasMove folds every hiddenpower* id onto 'hiddenpower'
+  (sim/pokemon.ts:1637-1646).
+- A called move: Gen 3 useMoveInner (data/mods/gen3/scripts.ts:138-286). It takes the caller's priority (:147-149),
+  sets sourceEffect (:155-158), pays no PP; Pressure's extra PP goes to the IMMEDIATE caller's own slot
+  (callerMoveForPressure, :198-210; deductPP finds the slot by id and does nothing when the user lacks it,
+  sim/pokemon.ts:909-914). A target-self move's Pressure targets are the user itself (sim/pokemon.ts:868-876), so a
+  caller never draws Pressure for itself. BeforeMove runs only for the selected move (runMove), not for called moves.
+
+Caller chains (from the flags above; checked again at every table build by `max_call_depth`):
+- Metronome can call Assist, Mirror Move and Nature Power (each has flags.metronome in the Gen 3 view);
+- Assist can call Nature Power (no noassist in the Gen 3 view), not Metronome, Assist or Mirror Move (noassist);
+- Mirror Move can call none of them (all four are on noMirror);
+- Nature Power always calls Swift;
+- the existing Sleep Talk (gpu_engine/sleep_talk.py) can call Nature Power (no nosleeptalk, no charge flag; Gen 3
+  filter data/mods/gen3/moves.ts:565) and none of the other three.
+So the longest chain is Metronome -> Assist -> Nature Power -> Swift: three caller levels, not one (see RESULT of
+M12-mod: g10_callers_copy.md section 3 item 1 says one level). Each caller appears at most once in a chain (the graph
+is acyclic), so each stream (`metronome`, `caller_pick`) and Nature Power's accuracy roll is consumed at most once per
+action, and the only accuracy roll in any chain is Nature Power's (the other three callers and Swift are accuracy true).
+
+Nature Power's own accuracy: Gen 3 tryMoveHit has no self-target exemption (data/mods/gen3/scripts.ts:342-388), so the
+user rolls 95 against ITSELF: its own accuracy stage, its own evasion stage, its own Sand Veil in sand (the target's
+onModifyAccuracy), its own Compound Eyes, and its own Hustle (the Gen 3 Hustle checks the move TYPE, and Normal is a
+physical type: data/mods/gen3/abilities.ts:89-96). A miss prints -miss and ends the chain.
+
+Not represented here (the called move's own mechanics belong to the batches that own them): two-turn and locked
+callees (charge_move / locked_move for a move the user may not know, g10 section 3 item 2), Focus Punch and Counter as
+callees (the existing step already fails them when move != the queued move), Snatch and Magic Coat on a called move
+(M15), Bright Powder and Lax Incense on Nature Power's roll (I4), and Foresight's evasion clamp on that roll (M09a).
+"""
+from typing import NamedTuple
+
+import jax
+import jax.numpy as jnp
+
+from . import mechanics as m
+
+
+METRONOME = "metronome"         # data/moves.ts:11794; Gen 3 onHit data/mods/gen4/moves.ts:859-878
+ASSIST = "assist"               # data/moves.ts:608; Gen 3 flags data/mods/gen3/moves.ts:23-26, onHit gen4 :45-71
+MIRROR_MOVE = "mirrormove"      # data/mods/gen3/moves.ts:428-446
+NATURE_POWER = "naturepower"    # data/mods/gen3/moves.ts:447-453
+SWIFT = "swift"                 # data/moves.ts:18638 (Nature Power's Gen 3 callee, data/mods/gen3/moves.ts:451)
+HIDDEN_POWER = "hiddenpower"    # sim/pokemon.ts:1639 hasMove folds every hiddenpower* id onto this id
+
+# Caller kinds in CallerTable.kind (0: not a caller handled here).
+KIND_NONE, KIND_METRONOME, KIND_ASSIST, KIND_MIRROR_MOVE, KIND_NATURE_POWER = 0, 1, 2, 3, 4
+CALLER_KINDS = {METRONOME: KIND_METRONOME, ASSIST: KIND_ASSIST, MIRROR_MOVE: KIND_MIRROR_MOVE,
+                NATURE_POWER: KIND_NATURE_POWER}
+
+NATURE_POWER_ACCURACY = 95      # data/mods/gen3/moves.ts:449
+NATURE_POWER_CALLEE = SWIFT     # data/mods/gen3/moves.ts:451
+
+# data/mods/gen3/moves.ts:433-435, in source order (19 ids).
+NO_MIRROR = ('assist', 'curse', 'doomdesire', 'focuspunch', 'futuresight', 'magiccoat', 'metronome', 'mimic',
+             'mirrormove', 'naturepower', 'psychup', 'roleplay', 'sketch', 'sleeptalk', 'spikes', 'spitup', 'taunt',
+             'teeterdance', 'transform')
+
+PARTY_SIZE = 6
+MOVE_SLOTS = 4
+# Assist samples every slot of the five other members: at most 5 x 4 = 20 candidates (data/mods/gen4/moves.ts:49-62).
+ASSIST_MAX_CANDIDATES = (PARTY_SIZE - 1) * MOVE_SLOTS
+
+# docs/gen3/g01_multi_hit.md section 3.3: ChanceInputs.caller_pick, [B,2], bound 232792560 = lcm(1..20), salt
+# 3162277. Assist reads draw % n for its n <= 20 candidates; every n divides the bound, so the pick is exactly uniform.
+CALLER_PICK_SALT = 3162277
+CALLER_PICK_BOUND = 232792560
+# docs/gen3/g01_multi_hit.md section 3.3: ChanceInputs.metronome, [B,2], bound = the Gen 3 Metronome candidate count
+# (`metronome_bound(table)`, static per table), salt 3316624.
+METRONOME_SALT = 3316624
+
+# Longest caller chain the resolver unrolls (Metronome -> Assist -> Nature Power -> Swift). `from_metadata` refuses a
+# vocabulary whose flags would allow a longer chain or a cycle.
+MAX_CALL_DEPTH = 3
+
+
+class CallerTable(NamedTuple):
+    kind: jax.Array                 # [M] int32 caller kind (KIND_*), 0 for every other move
+    metronome_moves: jax.Array      # [max(N,1)] int32 Metronome candidates in vocabulary order (index 0 when N == 0)
+    metronome_count: jax.Array      # [] int32 N
+    metronome_rank: jax.Array       # [M] int32 a candidate's index in metronome_moves, -1 otherwise
+    assist_callable: jax.Array      # [M] bool: a real move without flags.noassist
+    no_mirror: jax.Array            # [M] bool: on the Gen 3 noMirror list
+    family: jax.Array               # [M] int32 hasMove identity: every hiddenpower* id -> the 'hiddenpower' id
+    swift: jax.Array                # [] int32 Swift's id (0 when the vocabulary has neither Swift nor Nature Power)
+
+
+class Resolution(NamedTuple):
+    move: jax.Array             # [B] int32 the move that finally executes (a failing caller when ok is False)
+    ok: jax.Array               # [B] bool every caller in the chain handed off (False: the chain stopped at `move`)
+    depth: jax.Array            # [B] int32 caller levels that handed off (0: the input move is not a caller here)
+    chain: jax.Array            # [B,MAX_CALL_DEPTH+1] int32 every executed move in order, 0 after the last
+    failed_kind: jax.Array      # [B] int32 the KIND_* of the caller that failed, 0 if none failed
+    metronome_used: jax.Array   # [B] bool Metronome sampled (this action consumed ChanceInputs.metronome)
+    caller_pick_used: jax.Array  # [B] bool Assist sampled (this action consumed ChanceInputs.caller_pick)
+    nature_power_rolled: jax.Array  # [B] bool Nature Power reached its accuracy roll (the actor's accuracy column)
+
+
+def _flags(row):
+    return {} if row is None else (row.get("flags") or {})
+
+
+def max_call_depth(names, kinds, metronome, assist, no_mirror, swift_name=SWIFT):
+    """Longest chain of caller levels the flags allow, by depth-first search over caller -> callable caller.
+
+    `metronome`/`assist`/`no_mirror` are name sets. Mirror Move can only replay a recorded move, and no caller is ever
+    recorded (all four are target self, data/mods/gen3/scripts.ts:486), but the bound is taken over every caller not
+    on noMirror so it does not rely on that. Raises ValueError on a cycle.
+    """
+    callers = [name for name in names if name in kinds]
+    def callees(name):
+        kind = kinds[name]
+        if kind == KIND_METRONOME:
+            return [c for c in callers if c in metronome]
+        if kind == KIND_ASSIST:
+            return [c for c in callers if c in assist]
+        if kind == KIND_MIRROR_MOVE:
+            return [c for c in callers if c not in no_mirror]
+        return [swift_name] if swift_name in kinds else []
+    memo, stack = {}, set()
+    def depth(name):
+        if name not in kinds:
+            return 0
+        if name in stack:
+            raise ValueError(f"CALLER_CYCLE: {name} can call itself through {sorted(stack)}")
+        if name not in memo:
+            stack.add(name)
+            memo[name] = 1 + max((depth(c) for c in callees(name)), default=0)
+            stack.discard(name)
+        return memo[name]
+    return max((depth(name) for name in callers), default=0)
+
+
+def from_metadata(metadata, *, metronome_count=None):
+    """Caller table from the vocabulary and the emitted Gen 3 flags (generate_teams.cjs:75-82 emits dex.moves flags).
+
+    `metronome_count`: when given (the wire batch pins the simulator's Gen 3 count), the table refuses a vocabulary
+    whose flags give a different candidate count. The table also refuses Nature Power without Swift, and a flag set
+    whose caller chains are cyclic or deeper than MAX_CALL_DEPTH.
+    """
+    names = list(metadata["vocabulary"]["moves"])
+    rows = metadata["moves"]
+    if len(rows) != len(names):
+        raise ValueError("move metadata/vocabulary mismatch")
+    flags = [_flags(row) for row in rows]
+    real = [name != "_none" and row is not None for name, row in zip(names, rows)]
+    metronome = [ok and bool(f.get("metronome")) for ok, f in zip(real, flags)]
+    assist = [ok and not f.get("noassist") for ok, f in zip(real, flags)]
+    no_mirror = [name in NO_MIRROR for name in names]
+    kinds = {name: CALLER_KINDS[name] for name in names if name in CALLER_KINDS}
+    if NATURE_POWER in kinds and SWIFT not in names:
+        raise ValueError("NATURE_POWER_CALLEE: the vocabulary has Nature Power but not Swift")
+    depth = max_call_depth(names, kinds, {n for n, ok in zip(names, metronome) if ok},
+                           {n for n, ok in zip(names, assist) if ok}, set(NO_MIRROR))
+    if depth > MAX_CALL_DEPTH:
+        raise ValueError(f"CALLER_DEPTH: flags allow a chain of {depth} callers, more than {MAX_CALL_DEPTH}")
+    candidates = [i for i, ok in enumerate(metronome) if ok]
+    if metronome_count is not None and len(candidates) != metronome_count:
+        raise ValueError(f"METRONOME_COUNT: the vocabulary gives {len(candidates)} Metronome candidates, "
+                         f"the simulator {metronome_count}")
+    rank = [-1] * len(names)
+    for r, i in enumerate(candidates):
+        rank[i] = r
+    hidden = names.index(HIDDEN_POWER) if HIDDEN_POWER in names else None
+    family = [hidden if hidden is not None and name.startswith(HIDDEN_POWER) else i for i, name in enumerate(names)]
+    return CallerTable(
+        jnp.asarray([kinds.get(name, KIND_NONE) for name in names], jnp.int32),
+        jnp.asarray(candidates or [0], jnp.int32),
+        jnp.asarray(len(candidates), jnp.int32),
+        jnp.asarray(rank, jnp.int32),
+        jnp.asarray(assist, bool),
+        jnp.asarray(no_mirror, bool),
+        jnp.asarray(family, jnp.int32),
+        jnp.asarray(names.index(SWIFT) if SWIFT in names else 0, jnp.int32))
+
+
+def metronome_bound(table):
+    """Static Python int: the `metronome` stream bound, the candidate count (1 when there are none; the pick then
+    fails without using the draw)."""
+    return int(table.metronome_moves.shape[0])
+
+
+def caller_pick_chance(keys):
+    """ChanceInputs.caller_pick [B,2] int32 in [0, CALLER_PICK_BOUND) from the step's split keys.
+
+    `keys` is split(state.keys, 2)[:, 1], as sample_chance_inputs passes to shed_skin_chance; its own fold_in, so no
+    existing field and no key advance reads it (g01_multi_hit.md 3.2 rules 1-2).
+    """
+    return jax.vmap(lambda key: jax.random.randint(
+        jax.random.fold_in(key, CALLER_PICK_SALT), (2,), 0, CALLER_PICK_BOUND))(keys)
+
+
+def metronome_chance(keys, bound):
+    """ChanceInputs.metronome [B,2] int32 in [0, bound); `bound` is metronome_bound(table) (static)."""
+    return jax.vmap(lambda key: jax.random.randint(
+        jax.random.fold_in(key, METRONOME_SALT), (2,), 0, bound))(keys)
+
+
+def metronome_pick(table, draw):
+    """[B] (move, ok): sample(candidates) = candidates[draw % N] (data/mods/gen4/moves.ts:871-875).
+
+    Showdown samples from the num-sorted list; this indexes the vocabulary-ordered list. Both are uniform over the
+    same set, which is what the law needs; a proof maps the simulator's pick to its draw with `metronome_rank`.
+    The candidate set ignores the user's own moves in Gen 3 (:866).
+    """
+    count = table.metronome_count
+    index = jnp.asarray(draw, jnp.int32) % jnp.maximum(1, count)
+    return table.metronome_moves[index], jnp.broadcast_to(count > 0, index.shape)
+
+
+def assist_candidates(table, party_moves, user):
+    """[B,6,4] bool: Assist's candidate slots (data/mods/gen4/moves.ts:49-62): every slot of every party member other
+    than the user, fainted members included, holding a move without flags.noassist (empty slots, id 0, excluded)."""
+    party_moves = jnp.asarray(party_moves, jnp.int32)
+    other = jnp.arange(PARTY_SIZE)[None, :] != jnp.asarray(user, jnp.int32)[:, None]
+    return other[:, :, None] & table.assist_callable[party_moves] & (party_moves > 0)
+
+
+def assist_pick(table, party_moves, user, draw):
+    """[B] (move, ok): sample(moves) over the candidate list, duplicates counted (data/mods/gen4/moves.ts:64-68).
+
+    `party_moves` [B,6,4] is the user's side's moves (state.moves[rows, side]); `user` [B] its active index; `draw` the
+    acting side's ChanceInputs.caller_pick. The count is at most 20, which divides CALLER_PICK_BOUND.
+    """
+    eligible = assist_candidates(table, party_moves, user).reshape((-1, PARTY_SIZE * MOVE_SLOTS))
+    flat = jnp.asarray(party_moves, jnp.int32).reshape((-1, PARTY_SIZE * MOVE_SLOTS))
+    count = jnp.sum(eligible, axis=1, dtype=jnp.int32)
+    ranks = jnp.cumsum(eligible, axis=1) - 1
+    target = jnp.asarray(draw, jnp.int32) % jnp.maximum(1, count)
+    slot = jnp.argmax(eligible & (ranks == target[:, None]), axis=1)
+    return jnp.take_along_axis(flat, slot[:, None], axis=1)[:, 0], count > 0
+
+
+def has_move(table, moves, move):
+    """[B] bool: sim/pokemon.ts:1637-1646 hasMove over `moves` [B,4], with the hiddenpower* fold."""
+    moves = jnp.asarray(moves, jnp.int32)
+    want = table.family[jnp.asarray(move, jnp.int32)]
+    return jnp.any((table.family[moves] == want[:, None]) & (moves > 0), axis=1)
+
+
+def mirror_move_pick(table, last_attacked_move, last_attacker, foe_last_move, foe_moves):
+    """[B] (move, ok) for the Gen 3 Mirror Move (data/mods/gen3/moves.ts:432-444).
+
+    `last_attacked_move` / `last_attacker` [B]: the user's record (leaves last_attacked_move / last_attacker of the
+    acting active; attacker = an opposing party index, -1 none). `foe_last_move` [B,6]: Showdown's lastMove of each
+    opposing member (0 = null; the engine leaf that carries it is the wire batch's decision, README "last_move
+    semantics"). `foe_moves` [B,6,4]: the opposing members' current move slots.
+    """
+    move = jnp.asarray(last_attacked_move, jnp.int32)
+    source = jnp.asarray(last_attacker, jnp.int32)
+    index = jnp.clip(source, 0, PARTY_SIZE - 1)
+    source_last = jnp.take_along_axis(jnp.asarray(foe_last_move, jnp.int32), index[:, None], axis=1)[:, 0]
+    source_moves = jnp.take_along_axis(jnp.asarray(foe_moves, jnp.int32), index[:, None, None], axis=1)[:, 0]
+    ok = ((source >= 0) & (move > 0) & (source_last != 0) & ~table.no_mirror[move]
+          & has_move(table, source_moves, move))
+    return move, ok
+
+
+def nature_power_hit(accuracy_stage, evasion_stage, roll, *, hustle=False, compound_eyes=False, sand_veil=False):
+    """[B] bool: Nature Power's 95 accuracy rolled by the user against itself (data/mods/gen3/scripts.ts:342-388).
+
+    `accuracy_stage` / `evasion_stage`: the USER's own stages; `roll` the actor's accuracy column (draws[s][6], the
+    column the step already gives the move's accuracy). `hustle`: the user has Hustle (Nature Power is Normal, a Gen 3
+    physical type, data/mods/gen3/abilities.ts:91-96); `compound_eyes`: the user has Compound Eyes; `sand_veil`: the
+    user has Sand Veil and the effective weather is sand. Same event table as every other move (mechanics.accuracy_hit).
+    """
+    return m.accuracy_hit(jnp.full(jnp.shape(roll), NATURE_POWER_ACCURACY, jnp.int32), accuracy_stage, evasion_stage,
+                          roll, hustle=hustle, compound_eyes=compound_eyes, sand_veil=sand_veil)
+
+
+def resolve(table, move, *, metronome_draw, caller_pick_draw, party_moves, user, last_attacked_move, last_attacker,
+            foe_last_move, foe_moves, nature_power_hit):
+    """Resolve the caller chain of the move about to execute, unrolled MAX_CALL_DEPTH times.
+
+    `move` [B]: the dispatched move after Sleep Talk's choice (Sleep Talk can call Nature Power). `nature_power_hit`
+    [B]: `nature_power_hit(...)` for the acting user. Each caller's own pick depends only on its inputs, which nothing
+    in the chain changes (every caller is target self: no record, no damage), and each caller appears at most once per
+    chain, so the picks are computed once and selected per level.
+    """
+    move = jnp.asarray(move, jnp.int32)
+    met_move, met_ok = metronome_pick(table, metronome_draw)
+    ass_move, ass_ok = assist_pick(table, party_moves, user, caller_pick_draw)
+    mir_move, mir_ok = mirror_move_pick(table, last_attacked_move, last_attacker, foe_last_move, foe_moves)
+    np_ok = jnp.asarray(nature_power_hit, bool)
+    swift = jnp.broadcast_to(table.swift, move.shape)
+    current, ok = move, jnp.ones(move.shape, bool)
+    depth = jnp.zeros(move.shape, jnp.int32)
+    failed_kind = jnp.zeros(move.shape, jnp.int32)
+    used_met = jnp.zeros(move.shape, bool)
+    used_pick = jnp.zeros(move.shape, bool)
+    rolled = jnp.zeros(move.shape, bool)
+    chain = [move]
+    for _ in range(MAX_CALL_DEPTH):
+        kind = table.kind[current]
+        calling = ok & (kind > KIND_NONE)
+        nxt = jnp.select([kind == KIND_METRONOME, kind == KIND_ASSIST, kind == KIND_MIRROR_MOVE,
+                          kind == KIND_NATURE_POWER], [met_move, ass_move, mir_move, swift], current)
+        success = jnp.select([kind == KIND_METRONOME, kind == KIND_ASSIST, kind == KIND_MIRROR_MOVE,
+                              kind == KIND_NATURE_POWER], [met_ok, ass_ok, mir_ok, np_ok], True)
+        used_met |= calling & (kind == KIND_METRONOME) & met_ok
+        used_pick |= calling & (kind == KIND_ASSIST) & ass_ok
+        rolled |= calling & (kind == KIND_NATURE_POWER)
+        failed = calling & ~success
+        failed_kind = jnp.where(failed, kind, failed_kind)
+        ok &= ~failed
+        advance = calling & success
+        current = jnp.where(advance, nxt, current)
+        depth += advance.astype(jnp.int32)
+        chain.append(jnp.where(advance, nxt, 0))
+    return Resolution(current, ok, depth, jnp.stack(chain, axis=1), failed_kind, used_met, used_pick, rolled)
+
+
+def immediate_caller(resolution):
+    """[B] int32: the caller that called the executed move (chain[depth-1]); 0 when depth is 0. Gen 3 Pressure's extra
+    PP for a called move goes to this move's slot (data/mods/gen3/scripts.ts:198-210)."""
+    index = jnp.maximum(resolution.depth - 1, 0)
+    caller = jnp.take_along_axis(resolution.chain, index[:, None], axis=1)[:, 0]
+    return jnp.where(resolution.depth > 0, caller, 0)
+
+
+def pressure_slot(user_moves, caller):
+    """[B] int32: the user's first slot holding `caller` (getMoveData, sim/pokemon.ts:909-912), -1 when the user does
+    not know it (deductPP then deducts nothing)."""
+    user_moves = jnp.asarray(user_moves, jnp.int32)
+    caller = jnp.asarray(caller, jnp.int32)
+    match = (user_moves == caller[:, None]) & (caller[:, None] > 0)
+    return jnp.where(jnp.any(match, axis=1), jnp.argmax(match, axis=1), -1).astype(jnp.int32)
+
+
+def record_attack(last_attacked_move, last_attacker, side, target, move, source, recorded):
+    """gotAttacked (sim/pokemon.ts:938-949) into the [B,2,6] leaves: the target `target` [B] on `side` (the defending
+    side, a Python int or [B]) records the executed move id and the attacker's party index where `recorded` [B]
+    (data/mods/gen3/scripts.ts:486: the hit got through to moveHit, against a target other than the user). The move is
+    the executed (called) move, never its caller."""
+    rows = jnp.arange(last_attacked_move.shape[0])
+    old_move = last_attacked_move[rows, side, target]
+    old_source = last_attacker[rows, side, target]
+    return (last_attacked_move.at[rows, side, target].set(jnp.where(recorded, move, old_move)),
+            last_attacker.at[rows, side, target].set(jnp.where(recorded, source, old_source)))
+
+
+def clear_record(last_attacked_move, last_attacker, side, index, eligible):
+    """clearVolatile's attackedBy = [] (sim/pokemon.ts:1572) for the mon `index` [B] on `side`: switch-out (entry.depart)
+    and faint. Values: 0 and -1 (g07_volatile_bits.md 1.2)."""
+    rows = jnp.arange(last_attacked_move.shape[0])
+    return (last_attacked_move.at[rows, side, index].set(jnp.where(eligible, 0, last_attacked_move[rows, side, index])),
+            last_attacker.at[rows, side, index].set(jnp.where(eligible, -1, last_attacker[rows, side, index])))
+
+
+def turn_start_trim(last_attacked_move, last_attacker, active):
+    """sim/battle.ts:1737-1744 at each turn start: drop a record whose source is not the opposing active.
+
+    The leaves hold the latest entry only. In singles an older entry cannot outlive a newer one here: every entry's
+    source is the opposing active of its turn, and a mon that leaves is inactive at the next turn start, before any
+    newer source could have attacked (INFERRED; see RESULT of M12-mod). `active` [B,2]."""
+    foe_active = jnp.asarray(active, jnp.int32)[:, ::-1]
+    stale = (last_attacker >= 0) & (last_attacker != foe_active[:, :, None])
+    return jnp.where(stale, 0, last_attacked_move), jnp.where(stale, -1, last_attacker)
