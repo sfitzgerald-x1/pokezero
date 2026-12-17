@@ -33,6 +33,7 @@ DOMAIN_PINS = {
     'entry.py': 'df96ca52c4ceb21f48be6e647499828a9ae79020380ea1202ca6d3af6d3bd60f',
     'focus_punch.py': '881bd17a84dc22576aa618256ada2b0f67bee29224dbb50508925b55e119585f',
     'forecast.py': '3c08324c4012ab60b8aa33f1a3d217c820783c4b85e0e0f5b0bdc2feade97bcf',
+    'formula_moves.py': '6c2ba8c96e753ad6670cccaa0b3d38ff7d8ca2ec18433a417cf09b73aa778cd3',
     'infatuation.py': 'bef1bdf2adc7e2bdc3f1280871d31d25d8d6092e140ab708db11b1492437d5cd',
     'items.py': '711940424ede297d7a9ec86aaa8e82ac1146ed21630d76943294a39452294b95',
     'linked_traps.py': '743c01ee69509162e7829ae555b85f069f1c20ec9bd19cec0779d066894bade4',

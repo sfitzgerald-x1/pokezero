@@ -551,31 +551,130 @@ class ChanceDeclarationTests(StepHarness, unittest.TestCase):
         self.assertTrue((low > top).all(), (low, top))
         self.assertTrue((crit < top).all(), (crit, top))
 
-    def test_the_planners_declare_the_formula_consumers(self):
-        """Both planners (phase_d_chance's consumer program is a copy of chance_consumers') carry the same W03 helpers, and
-        on the actual kernel table they exclude exactly Endeavor and Super Fang from the crit / damage-roll axes and keep
-        Eruption, Water Spout and False Swipe (and Tackle) on them. Psywave, refused, declares nothing."""
-        import inspect
-        from gpu_engine import chance_consumers, phase_d_chance
-        host = chance_consumers._host(self.table._asdict())
-        sources = []
-        for module in (chance_consumers, phase_d_chance):
-            with self.subTest(module=module.__name__):
-                fixed = [n for i, n in enumerate(TRANSITION_MOVES) if module._formula_fixed(host, i)]
-                self.assertEqual(fixed, ['endeavor', 'superfang'])
-                reads = [n for i, n in enumerate(TRANSITION_MOVES) if module._formula_random_damage(host, i)]
-                self.assertEqual(reads, ['struggle', 'tackle', 'eruption', 'waterspout', 'falseswipe'])
-                for s in range(2):
-                    for c in (4, 5, 6):
-                        self.assertIn('formula_moves', module.CONSUMERS[f'draws.{s}.{c}'][0])
-                source = inspect.getsource(module.plan_for_state)
-                self.assertIn('random_damage = any(_formula_random_damage(t, move) or', source)
-                # A table without formula_moves (an authored host table) keeps the old `power > 0` rule.
-                bare = {k: v for k, v in host.items() if k != 'formula_moves'}
-                self.assertEqual([module._formula_random_damage(bare, i) for i in range(len(TRANSITION_MOVES))],
-                                 [p > 0 for p in host['power']])
-                sources.append(inspect.getsource(module._formula_fixed) + inspect.getsource(module._formula_random_damage))
-        self.assertEqual(sources[0], sources[1])
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class FormulaPlannerTests(unittest.TestCase):
+    """The W03 crit / damage-roll / accuracy declarations through the real planners: chance_consumers.plan_for_state and
+    phase_d_chance.plan_for_state, called as tests/test_gpu_engine_gen3_w02.py's OhkoPlannerTests call them (the authored
+    native input from the FAKE module of tests/test_gpu_engine_future_state.py, the host kernel table of
+    tests/test_gpu_engine_chance_consumers.py, here with the real formula_moves.from_metadata rows and the members'
+    kernel accuracy and base power columns from SIMULATOR).
+
+    Simulator: Endeavor and Super Fang return from getDamage's damageCallback (sim/battle-actions.ts:1665), before the
+    crit roll (:1682-1701) and the damage roll, so no draws[s][4] or draws[s][5] coordinate is required; Super Fang
+    still rolls accuracy 90 (data/moves.ts:18470; data/mods/gen3/scripts.ts:386). Eruption / Water Spout (power at least
+    1 at every HP, sim/battle-actions.ts:1679) and False Swipe (basePower 40) take the ordinary crit and damage rolls.
+    Side 0 uses the member from slot 0; side 1 uses its fixture Splash slot (always hits, 0 power), which declares
+    nothing of its own on draws.1.4 / draws.1.5.
+
+    The planners refuse (CONSUMER_SOURCE_DRIFT / CONSUMER_DOMAIN_DRIFT) until the runner refreshes the source pins with
+    formula_moves.py enrolled in DOMAIN_MODULES (its seed pin is '0')."""
+    @classmethod
+    def setUpClass(cls):
+        from functools import partial
+        from gpu_engine import chance_consumers, formula_moves, future_state, mechanics, phase_d_chance
+        from test_gpu_engine_chance_consumers import fixture, table
+        from test_gpu_engine_future_state import FAKE
+        cls.planners = (chance_consumers, phase_d_chance)
+        cls.formula, cls.mapping, cls.m = formula_moves, future_state, mechanics
+        cls.fixture, cls.table = staticmethod(fixture), staticmethod(table)
+        cls.construct = staticmethod(partial(future_state.native_input_from_jax, module=FAKE))
+
+    def plan(self, planner, move, *, wired=True, power=None):
+        """Side 0 uses `move` from slot 0; side 1 its fixture Splash slot. wired=False drops the formula rows from the host
+        table (what the planners saw before W03); `power` overrides members' host base power column (a counterfactual
+        table: the formula rows, not the static power, must decide the declaration)."""
+        from unittest.mock import patch
+        data, meta = self.fixture()
+        names = meta['vocabulary']['moves']
+        for member in BATCH_MOVES:
+            self.assertNotIn(member, names)
+        names += list(BATCH_MOVES)
+        data['moves'][0][0][0] = names.index(move)
+        slots = [names[m] for m in data['moves'][1][0]]
+        self.assertEqual(slots.count('splash'), 1, slots)
+        actions = (0, slots.index('splash'))
+        t = self.table(meta)
+        for member in BATCH_MOVES:
+            t['accuracy'][names.index(member)] = SIMULATOR[member]['accuracy']
+            t['power'][names.index(member)] = SIMULATOR[member]['basePower']
+        for member, value in (power or {}).items():
+            t['power'][names.index(member)] = value
+        if wired:
+            real = self.formula.from_metadata({'vocabulary': dict(moves=names)})
+            t['formula_moves'] = {field: np.asarray(getattr(real, field)).tolist() for field in real._fields}
+            self.assertEqual([n for n, flag in zip(names, t['formula_moves']['endeavor']) if flag], ['endeavor'])
+            self.assertEqual([n for n, flag in zip(names, t['formula_moves']['half_hp']) if flag], ['superfang'])
+            self.assertEqual([n for n, flag in zip(names, t['formula_moves']['hp_scaled']) if flag], ['eruption', 'waterspout'])
+        with patch.object(self.mapping, 'native_input_from_jax', side_effect=self.construct):
+            plan = planner.plan_for_state(data, None, actions, t, meta, cap=100_000_000)
+        self.assertIsInstance(plan, planner.ConsumerPlan, getattr(plan, 'gaps', plan))
+        return plan
+
+    @staticmethod
+    def declared(plan):
+        return {axis.coordinate for axis in plan.axes if axis.observations}
+
+    @staticmethod
+    def arguments(plan, coordinate):
+        return {o.argument for o in next(axis.observations for axis in plan.axes if axis.coordinate == coordinate)}
+
+    def test_consumer_text_names_the_formula_reads(self):
+        for planner in self.planners:
+            for s in range(2):
+                for c in (4, 5, 6):
+                    self.assertIn('formula_moves', planner.CONSUMERS[f'draws.{s}.{c}'][0])
+
+    def test_endeavor_and_super_fang_declare_no_crit_or_damage_roll(self):
+        from fractions import Fraction
+        for planner in self.planners:
+            for move in ('endeavor', 'superfang'):
+                with self.subTest(planner=planner.__name__, move=move):
+                    declared = self.declared(self.plan(planner, move))
+                    for coordinate in ('draws.0.4', 'draws.0.5', 'draws.1.4', 'draws.1.5'):
+                        self.assertNotIn(coordinate, declared)
+            with self.subTest(planner=planner.__name__, move='superfang', coordinate='draws.0.6'):
+                plan = self.plan(planner, 'superfang')
+                self.assertIn('draws.0.6', self.declared(plan))
+                self.assertIn(Fraction(self.m.accuracy_count(SIMULATOR['superfang']['accuracy'], 0, 0)),
+                              self.arguments(plan, 'draws.0.6'))
+
+    def test_scaled_power_and_false_swipe_declare_crit_and_damage_roll(self):
+        from fractions import Fraction
+        for planner in self.planners:
+            for move in ('eruption', 'waterspout', 'falseswipe'):
+                with self.subTest(planner=planner.__name__, move=move):
+                    plan = self.plan(planner, move)
+                    self.assertLessEqual({'draws.0.4', 'draws.0.5'}, self.declared(plan))
+                    self.assertEqual(self.arguments(plan, 'draws.0.4'), {Fraction(1), Fraction(2)})
+                    for coordinate in ('draws.1.4', 'draws.1.5'):
+                        self.assertNotIn(coordinate, self.declared(plan))
+
+    def test_the_formula_rows_decide_the_declaration(self):
+        """Counterfactual host tables isolate the rows: an Eruption / Water Spout whose static power column were 0 still
+        declares the crit and damage roll with the rows (hp_scaled) and not without them; an Endeavor / Super Fang whose
+        static power column were 1 declares neither with the rows (_formula_fixed) and both without them."""
+        for planner in self.planners:
+            for move in ('eruption', 'waterspout'):
+                with self.subTest(planner=planner.__name__, move=move):
+                    zero = {move: 0}
+                    self.assertLessEqual({'draws.0.4', 'draws.0.5'}, self.declared(self.plan(planner, move, power=zero)))
+                    unwired = self.declared(self.plan(planner, move, wired=False, power=zero))
+                    self.assertNotIn('draws.0.4', unwired);self.assertNotIn('draws.0.5', unwired)
+            for move in ('endeavor', 'superfang'):
+                with self.subTest(planner=planner.__name__, move=move):
+                    one = {move: 1}
+                    wired = self.declared(self.plan(planner, move, power=one))
+                    self.assertNotIn('draws.0.4', wired);self.assertNotIn('draws.0.5', wired)
+                    self.assertLessEqual({'draws.0.4', 'draws.0.5'},
+                                         self.declared(self.plan(planner, move, wired=False, power=one)))
+
+    def test_damaging_control_declares_crit_damage_roll_and_accuracy(self):
+        """Tackle from the same roots declares draws.0.4, draws.0.5 and draws.0.6, so the absences above are properties of
+        the formula rows, not of the fixture."""
+        for planner in self.planners:
+            with self.subTest(planner=planner.__name__):
+                self.assertLessEqual({'draws.0.4', 'draws.0.5', 'draws.0.6'}, self.declared(self.plan(planner, 'tackle')))
 
 
 if __name__ == '__main__':

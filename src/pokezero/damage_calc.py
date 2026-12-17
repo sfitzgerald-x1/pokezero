@@ -62,7 +62,7 @@ NOT_COMPUTED = frozenset({
     'counter', 'mirrorcoat', 'seismictoss', 'nightshade', 'dragonrage', 'sonicboom', 'superfang', 'psywave',
     'endeavor', 'bide', 'fissure', 'horndrill', 'guillotine', 'sheercold', 'eruption', 'waterspout', 'magnitude',
     'present', 'lowkick', 'triplekick', 'spitup', 'beatup', 'weatherball', 'rollout', 'iceball', 'furycutter',
-    'revenge', 'smellingsalt', 'frustration', 'futuresight', 'doomdesire', 'struggle', 'recharge',
+    'revenge', 'smellingsalt', 'frustration', 'futuresight', 'doomdesire', 'struggle', 'recharge', 'falseswipe',
     # 2-5 hit moves (unreachable in gen3 randbats; never a wrong number if the pool drifts)
     'doubleslap', 'cometpunch', 'furyattack', 'furyswipes', 'pinmissile', 'spikecannon', 'barrage', 'bonerush',
     'armthrust', 'bulletseed', 'iciclespear', 'rockblast'})

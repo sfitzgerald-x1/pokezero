@@ -325,26 +325,16 @@ GEN3_W03_TRANSITION_DELTA = (
      "            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & _w03_fixed)\n",
      "                chance[:,6],ordinary_hit=hit).hit\n"),
     ("        capacity = jnp.where(hits_sub,sub_hp,jnp.where(enduring[rows,foe],jnp.maximum(0,hp-1),hp))\n"
-     "        _survival_cap=enduring[rows,foe]\n"
      "        if table.formula_moves is not None:\n"
      "            # Gen 3 batch W03: False Swipe's onDamage (priority -20, data/moves.ts:5154-5157) turns damage >= target.hp into\n"
      "            # target.hp - 1, after Endure (-10) and before Focus Band (-40; refused with these moves, ported/m11a.json). It\n"
      "            # caps actual Pokemon damage only: a Substitute hit runs no Damage event (data/mods/gen4/moves.ts:1309-1340), so\n"
      "            # hits_sub lanes keep the Substitute's capacity. A capped hit has no public-tape owner: UNKNOWN (fail closed),\n"
-     "            # and the set-posterior observers see it as a survival cap, as they see Endure.\n"
+     "            # and both set-posterior readers refuse False Swipe as a move class (no public line marks a cap).\n"
      "            capacity=formula_rules.false_swipe_capacity(table.formula_moves,move,capacity,hp,hits_sub)\n"
      "            _false_swipe=formula_rules.false_swipe_damage(table.formula_moves,move,damage,hp,hits_sub,enduring=enduring[rows,foe])\n"
-     "            _survival_cap=_survival_cap | (acts & hit & _false_swipe.capped)\n"
      "            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & hit & _false_swipe.capped)\n",
      "        capacity = jnp.where(hits_sub,sub_hp,jnp.where(enduring[rows,foe],jnp.maximum(0,hp-1),hp))\n"),
-    ("                device_public.set_posterior_strike(_device_public,work,side,move,caller_move,critical,hits_sub,\n"
-     "                    acts & hit & ~hits_sub & _survival_cap & (damage>=hp),jnp.where(hits_sub,0,dealt),hp,foe_hp,num,den,\n",
-     "                device_public.set_posterior_strike(_device_public,work,side,move,caller_move,critical,hits_sub,\n"
-     "                    acts & hit & ~hits_sub & enduring[rows,foe] & (damage>=hp),jnp.where(hits_sub,0,dealt),hp,foe_hp,num,den,\n"),
-    ("                device_public.law_strike(_device_public,work,side,move,caller_move,critical,hits_sub,\n"
-     "                    acts & hit & ~hits_sub & _survival_cap & (damage>=hp),jnp.where(hits_sub,0,dealt),hp,foe_hp,num,den,\n",
-     "                device_public.law_strike(_device_public,work,side,move,caller_move,critical,hits_sub,\n"
-     "                    acts & hit & ~hits_sub & enduring[rows,foe] & (damage>=hp),jnp.where(hits_sub,0,dealt),hp,foe_hp,num,den,\n"),
     ("            _taken=acts & hit & ~immune & ~hits_sub & (damage>0)\n"
      "            if table.formula_moves is not None:\n"
      "                # Gen 3 batch W03: a False Swipe relay of 0 (a 1-HP target) stops the Damage event (sim/battle.ts:929-937)\n"

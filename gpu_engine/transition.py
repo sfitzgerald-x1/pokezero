@@ -1659,16 +1659,14 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         sub_hp = _active(work.substitute_hp,work,foe)
         hits_sub = (sub_hp > 0) & ~bypass_sub
         capacity = jnp.where(hits_sub,sub_hp,jnp.where(enduring[rows,foe],jnp.maximum(0,hp-1),hp))
-        _survival_cap=enduring[rows,foe]
         if table.formula_moves is not None:
             # Gen 3 batch W03: False Swipe's onDamage (priority -20, data/moves.ts:5154-5157) turns damage >= target.hp into
             # target.hp - 1, after Endure (-10) and before Focus Band (-40; refused with these moves, ported/m11a.json). It
             # caps actual Pokemon damage only: a Substitute hit runs no Damage event (data/mods/gen4/moves.ts:1309-1340), so
             # hits_sub lanes keep the Substitute's capacity. A capped hit has no public-tape owner: UNKNOWN (fail closed),
-            # and the set-posterior observers see it as a survival cap, as they see Endure.
+            # and both set-posterior readers refuse False Swipe as a move class (no public line marks a cap).
             capacity=formula_rules.false_swipe_capacity(table.formula_moves,move,capacity,hp,hits_sub)
             _false_swipe=formula_rules.false_swipe_damage(table.formula_moves,move,damage,hp,hits_sub,enduring=enduring[rows,foe])
-            _survival_cap=_survival_cap | (acts & hit & _false_swipe.capped)
             if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & hit & _false_swipe.capped)
         dealt = jnp.where(acts & hit,jnp.minimum(capacity,damage),0)
         foe_hp = hp - jnp.where(hits_sub,0,dealt)
@@ -1681,14 +1679,14 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 # Narrowing A: this hit's damage reveal (device_set_posterior.in_tree). Endure's activation is the
                 # capped hit; the observed loss is the HP's, 0 on a Substitute (refused as set_posterior refuses it).
                 device_public.set_posterior_strike(_device_public,work,side,move,caller_move,critical,hits_sub,
-                    acts & hit & ~hits_sub & _survival_cap & (damage>=hp),jnp.where(hits_sub,0,dealt),hp,foe_hp,num,den,
+                    acts & hit & ~hits_sub & enduring[rows,foe] & (damage>=hp),jnp.where(hits_sub,0,dealt),hp,foe_hp,num,den,
                     acts & hit & (dealt>0),hit_by=_sp_hit_by[rows,side])
                 _sp_hit_by=_sp_hit_by.at[rows,foe].set(_sp_hit_by[rows,foe] | (acts & hit & (dealt>0)))
             if _law_hit_by is not None:
                 # Set-posterior law 3: this hit's damage reveal for both observers (D7 on the attacker's set from our
                 # exact loss; D8 on the defender's set from its shown percent), engine_device_law.strike.
                 device_public.law_strike(_device_public,work,side,move,caller_move,critical,hits_sub,
-                    acts & hit & ~hits_sub & _survival_cap & (damage>=hp),jnp.where(hits_sub,0,dealt),hp,foe_hp,num,den,
+                    acts & hit & ~hits_sub & enduring[rows,foe] & (damage>=hp),jnp.where(hits_sub,0,dealt),hp,foe_hp,num,den,
                     acts & hit & (dealt>0),sub_before=sub_hp,sub_after=sub_hp-jnp.where(hits_sub,dealt,0),
                     hit_by=_law_hit_by[rows,side],locked=charge_locked)
                 _law_hit_by=_law_hit_by.at[rows,foe].set(_law_hit_by[rows,foe] | (acts & hit & (dealt>0)))
