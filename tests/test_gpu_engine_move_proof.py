@@ -4,20 +4,36 @@ simulator facts and protocol lines.
 Light by design: no simulator, no engine step. The two-engine runs (exact lanes, coverage counted from the simulator's
 protocol, the self-mutation leg) are measured on the cluster and quoted in the records under gpu_engine/move_proofs;
 the last test reads those records and checks that every verdict is the one its own requirements earn.
+
+Wave-1 production finding A (the driver's tape, DriverTapeToEngineChanceTests): needs JAX for the loaded transition and
+effect_probe.Engine.chance only (no step, no simulator); _run_scenario runs on stand-ins. DriverRealAdapterSmokeTests
+plays real scenarios through the Node simulator and the engine: it runs only with node (NODE or PATH), JAX,
+POKEZERO_GPU_TEAM_POOL and a built checkout (POKEZERO_SHOWDOWN_ROOT), and belongs to the heavy tier.
 """
 from collections import Counter, UserString
 import copy
+import importlib.util
 import inspect
 import json
+import os
 from pathlib import Path
+import random
+import shutil
 import tempfile
-from types import MappingProxyType
+from types import MappingProxyType, SimpleNamespace
 import unittest
+from unittest import mock
 
+import numpy as np
+
+from _showdown_root import requires_showdown, showdown_root
 from gpu_engine import move_proof as mp
 from gpu_engine import move_proof_contract as mc
 
 ROOT = Path(__file__).resolve().parents[1]
+HAS_JAX = bool(importlib.util.find_spec('jax'))
+NODE = os.environ.get('NODE') or shutil.which('node')
+POOL = os.environ.get('POKEZERO_GPU_TEAM_POOL')
 
 
 def facts():
@@ -2809,6 +2825,348 @@ class HappinessTests(unittest.TestCase):
         self.assertEqual(power(1), [sim_return(x) for x in HAPPINESS_BOUNDARIES])
         self.assertEqual(power(2), [sim_frustration(x) for x in HAPPINESS_BOUNDARIES])
         self.assertEqual(power(3), [0] * n)                                          # tackle: table power untouched here
+
+
+# ---------------------------------------------------------------------------------------------------- finding A: tape
+
+STANDIN_VOCAB = {'moves': ['', 'tackle'], 'species': ['']}
+STANDIN_MASK = [True] * 4 + [False] * 5
+STANDIN_MOVE = dict(name='Unused Move', id='unusedmove', target='normal')
+STANDIN_MEMBER = dict(species='A0', ability='Static', item='', moves=['tackle'])
+
+
+def standin_scenario(lanes=2, steps=3, force=None):
+    teams = [[dict(STANDIN_MEMBER, species=f'A{k}') for k in range(6)],
+             [dict(STANDIN_MEMBER, species=f'B{k}') for k in range(6)]]
+    return dict(name='finding_a', move='tackle', lanes=lanes, steps=steps,
+                lane_cases=[dict(label='base', entries=[], teams=teams, force=dict(force or {}), script={})],
+                policy=dict(prefer=[None, None], p_move=[0.0, 0.0], p_switch=[0.0, 0.0]))
+
+
+def historical_tape(ep, scenario, lane, step):
+    """The pre-finding-A body and aux, re-derived independently of move_proof (the formula move_proof.py:765-777 had at
+    the reviewed head), with the step generator left just after entry_ties: (body, aux, generator)."""
+    r = random.Random(f'{mp.SEED}|{scenario["move"]}|{scenario["name"]}|{lane}|{step}')
+    body = dict(draws=[[r.randrange(b) for b in ep.DRAW_BOUNDS] for _ in range(2)],
+                secondary=[r.randrange(100) for _ in range(2)], sleep_talk=[r.randrange(60) for _ in range(2)],
+                effect=[[r.randrange(b) for b in ep.EFFECT_BOUNDS] for _ in range(2)],
+                phazing=[r.randrange(60) for _ in range(2)], shed_skin=[r.randrange(100) for _ in range(2)])
+    aux = dict(entry_ties=[r.randrange(2), r.randrange(2)],
+               initial_tie=random.Random(f'{mp.SEED}|{scenario["move"]}|{scenario["name"]}|{lane}|init').randrange(2))
+    return body, aux, r
+
+
+class _StandinWorld:
+    """A simulator stand-in with _Bridge's call surface for one battle group: fixed snapshots, every command recorded."""
+    def __init__(self):
+        self.commands = []
+
+    def snapshot(self, t):
+        return dict(turn=t + 2, ended=False, winner=None, log_tail=['|start'] + [f'|turn|{k + 2}' for k in range(t + 1)],
+                    sides=[dict(active=0, mask=list(STANDIN_MASK), mons=[dict(hp=100, maxhp=100, fainted=False)])
+                           for _ in range(2)])
+
+    def ask(self, **command):
+        self.commands.append(copy.deepcopy(command))
+        if command['cmd'] == 'prepare':
+            return dict(vocabulary=copy.deepcopy(STANDIN_VOCAB), rows=[[{'r': 0}] * 6] * 2,
+                        sets=copy.deepcopy(command['teams']), genders=[[-1] * 6] * 2)
+        if command['cmd'] == 'start':
+            n = command['cases']
+            entry = dict(schema=mp.INITIAL_ENTRY_SCHEMA, tie=0, tie_rows=1, switches=[], handlers=[], handler_sides=[],
+                         first_handler_side=None)
+            return dict(snapshots=[self.snapshot(-1) for _ in range(n)], audit=[], audits=[[] for _ in range(n)],
+                        initial_entry=[dict(entry) for _ in range(n)])
+        t = sum(1 for c in self.commands if c['cmd'] == 'step') - 1
+        requests = {'p1': {'active': [{}]}, 'p2': {'active': [{}]}}
+        return dict(results=[dict(snapshot=self.snapshot(t), audit=[], error=None,
+                                  detector=dict(requests=copy.deepcopy(requests), actions={}, pre={}))
+                             if live else None for live in command['live']])
+
+    def spawn(self):
+        return self
+
+    def close(self):
+        pass
+
+
+class _StandinEngine:
+    """_Engine's call surface as _run_scenario uses it, with no step: advance builds the step's ChanceInputs with the REAL
+    effect_probe.Engine.chance over the loaded transition (engine.inner, as _Engine holds it) and records them."""
+    def __init__(self, lanes, pending=()):
+        from gpu_engine import effect_probe as ep, transition
+        inner = object.__new__(ep.Engine)
+        inner.transition, inner.has_effect = transition, 'effect' in transition.ChanceInputs._fields
+        self.inner, self.lanes, self.pending = inner, lanes, set(pending)
+        self.destiny_bond, self.explicit_genders, self.explicit_happiness = None, None, None
+        self.seen = []
+
+    def _state(self, clock):
+        return SimpleNamespace(clock=clock, active=np.zeros((self.lanes, 2), np.int32),
+                               pending_residual=np.array([(l, clock) in self.pending for l in range(self.lanes)]))
+
+    def start_rows(self, rows, initial_ties):
+        return self._state(0)
+
+    def views(self, state):
+        return dict(done=np.zeros(self.lanes, bool), lane=np.arange(self.lanes)), np.ones((self.lanes, 2, 9), bool)
+
+    def advance(self, state, actions, tapes, auxes):
+        chance = self.inner.chance(tapes, auxes)
+        self.seen.append((copy.deepcopy(tapes), copy.deepcopy(auxes), chance))
+        return SimpleNamespace(state=self._state(state.clock + 1), invalid_actions=np.zeros(self.lanes, bool))
+
+
+def run_standin(engine, world, scenario):
+    from gpu_engine import effect_probe as ep
+    with mock.patch.object(mp, '_compare_full', return_value=[]):
+        return mp._run_scenario(ep, engine, world, dict(vocabulary=copy.deepcopy(STANDIN_VOCAB)), scenario,
+                                STANDIN_MOVE, [], {})
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX (the loaded transition and effect_probe.Engine.chance; no step)')
+class DriverTapeToEngineChanceTests(unittest.TestCase):
+    """Wave-1 production finding A: the driver's tape (move_proof._random_tape) carries random_power and residual_ties
+    from the engine's own declarations, appended after entry_ties, and reaches effect_probe.Engine.chance and the
+    simulator as one tape; resumed turns replay the saved body; an omitted stream is refused by name."""
+
+    @classmethod
+    def setUpClass(cls):
+        from gpu_engine import effect_probe as ep, random_power, transition
+        cls.ep, cls.random_power, cls.transition = ep, random_power, transition
+
+    def streams(self):
+        return mp._engine_tape_streams(_StandinEngine(3))
+
+    def test_engine_declares_the_appended_streams(self):
+        appended, fields = self.streams()
+        self.assertEqual(tuple(name for name, _, _ in appended), mp.APPENDED_TAPE_STREAMS)
+        self.assertEqual(appended, (('random_power', (2,), self.random_power.RANDOM_POWER_BOUND),
+                                    ('residual_ties', (self.transition.RESIDUAL_TIES_COLUMNS,),
+                                     self.transition.RESIDUAL_TIES_BOUND)))
+        # verdict round 2 section 5 names the lawful draws: [2] / 30300 and [8] / 2
+        self.assertEqual([(shape, bound) for _, shape, bound in appended], [((2,), 30300), ((8,), 2)])
+        self.assertEqual(fields, tuple(self.transition.ChanceInputs._fields))
+        self.assertTrue(set(mp.APPENDED_TAPE_STREAMS) <= set(fields))
+        # a stand-in with no loaded transition declares no ChanceInputs: the historical body
+        self.assertEqual(mp._engine_tape_streams(SimpleNamespace(inner=SimpleNamespace())), mp.NO_ENGINE_TAPE_STREAMS)
+
+    def test_historical_draws_and_entry_coins_are_unperturbed(self):
+        ep, streams, sc = self.ep, self.streams(), standin_scenario()
+        for lane in range(3):
+            for step in range(3):
+                with self.subTest(lane=lane, step=step):
+                    old_body, old_aux, r = historical_tape(ep, sc, lane, step)
+                    self.assertEqual(mp._random_tape(ep, sc, lane, step), (old_body, old_aux))   # default: historical
+                    body, aux = mp._random_tape(ep, sc, lane, step, streams)
+                    self.assertEqual(aux, old_aux)                                              # entry coins, initial tie
+                    self.assertEqual({k: body[k] for k in old_body}, old_body)                  # every historical draw
+                    self.assertEqual(sorted(set(body) - set(old_body)), sorted(mp.APPENDED_TAPE_STREAMS))
+                    self.assertEqual(set(body), set(ep.DEFAULT_TAPE))
+                    # the same step generator, continued after entry_ties, in APPENDED_TAPE_STREAMS order
+                    self.assertEqual(body['random_power'],
+                                     [r.randrange(self.random_power.RANDOM_POWER_BOUND) for _ in range(2)])
+                    self.assertEqual(body['residual_ties'], [r.randrange(self.transition.RESIDUAL_TIES_BOUND)
+                                                             for _ in range(self.transition.RESIDUAL_TIES_COLUMNS)])
+
+    def test_lane_force_reaches_the_appended_streams(self):
+        ep, streams = self.ep, self.streams()
+        force = {'random_power.1': 123, 'residual_ties.0': 1, 'draws.0.6': 0, 'entry_ties.0': 1}
+        body, aux = mp._random_tape(ep, standin_scenario(force=force), 0, 0, streams)
+        plain_body, plain_aux = mp._random_tape(ep, standin_scenario(), 0, 0, streams)
+        self.assertEqual(body['random_power'], [plain_body['random_power'][0], 123])
+        self.assertEqual(body['residual_ties'], [1] + plain_body['residual_ties'][1:])
+        self.assertEqual(body['draws'][0][6], 0)
+        self.assertEqual(aux, dict(plain_aux, entry_ties=[1, plain_aux['entry_ties'][1]]))
+        rest = lambda b: {k: v for k, v in b.items() if k not in ('random_power', 'residual_ties', 'draws')}
+        self.assertEqual(rest(body), rest(plain_body))
+
+    def test_run_scenario_sends_one_tape_to_the_simulator_and_engine_chance(self):
+        ep, transition = self.ep, self.transition
+        engine, world, sc = _StandinEngine(3, pending={(0, 1)}), _StandinWorld(), standin_scenario(lanes=2, steps=3)
+        result = run_standin(engine, world, sc)
+        steps = [c for c in world.commands if c['cmd'] == 'step']
+        self.assertEqual((len(steps), len(engine.seen)), (3, 3))
+        for k, (command, (tapes, auxes, chance)) in enumerate(zip(steps, engine.seen)):
+            with self.subTest(step=k):
+                self.assertIsInstance(chance, transition.ChanceInputs)
+                self.assertEqual(command['tapes'], tapes[:2])          # same-tape coupling: the simulator's are the engine's
+                self.assertEqual(tapes[2], tapes[0])                   # the padding lane repeats lane 0
+                for name in ('draws', 'secondary', 'sleep_talk', 'phazing', 'shed_skin', 'random_power', 'residual_ties'):
+                    self.assertEqual(np.asarray(getattr(chance, name)).tolist(), [t[name] for t in tapes], name)
+                self.assertEqual(np.asarray(chance.random_power).shape, (3, 2))
+                self.assertEqual(np.asarray(chance.residual_ties).shape, (3, transition.RESIDUAL_TIES_COLUMNS))
+                self.assertEqual(np.asarray(chance.entry_ties).tolist(), [a['entry_ties'] for a in auxes])
+                for t in tapes:
+                    self.assertTrue(all(0 <= v < self.random_power.RANDOM_POWER_BOUND for v in t['random_power']))
+                    self.assertTrue(all(0 <= v < transition.RESIDUAL_TIES_BOUND for v in t['residual_ties']))
+        # resume: lane 0 at step 1 replays its step-0 body (every stream, the appended ones included), fresh entry coins
+        streams = mp._engine_tape_streams(engine)
+        t0, t1 = engine.seen[0][0][0], engine.seen[1][0][0]
+        self.assertIs(t0['resuming'], False)
+        self.assertIs(t1['resuming'], True)
+        self.assertEqual({k: t1[k] for k in ep.DEFAULT_TAPE}, {k: t0[k] for k in ep.DEFAULT_TAPE})
+        self.assertEqual(t1['entry_ties'], mp._random_tape(ep, sc, 0, 1, streams)[1]['entry_ties'])
+        self.assertEqual(np.asarray(engine.seen[1][2].random_power)[0].tolist(), t0['random_power'])
+        self.assertEqual(np.asarray(engine.seen[1][2].residual_ties)[0].tolist(), t0['residual_ties'])
+        # lane 1 is not suspended: its step-1 body is fresh
+        self.assertEqual({k: engine.seen[1][0][1][k] for k in ep.DEFAULT_TAPE}, mp._random_tape(ep, sc, 1, 1, streams)[0])
+        self.assertEqual(result['status_counts'], {'EXACT': 2})
+
+    def test_omitted_stream_mutation_fails_by_name(self):
+        real = mp._engine_tape_streams
+        for name in mp.APPENDED_TAPE_STREAMS:
+            def mutated(engine, name=name):
+                appended, fields = real(engine)
+                return tuple(s for s in appended if s[0] != name), fields
+            engine, world = _StandinEngine(3), _StandinWorld()
+            with self.subTest(omitted=name), mock.patch.object(mp, '_engine_tape_streams', mutated):
+                with self.assertRaises(ValueError) as caught:
+                    run_standin(engine, world, standin_scenario())
+                self.assertEqual(str(caught.exception),
+                                 f'{mp.TAPE_STREAM_MISSING}: the move-proof tape body lacks {name} '
+                                 '(declared by transition.ChanceInputs)')
+                self.assertEqual([c for c in world.commands if c['cmd'] == 'step'], [])   # refused before any tape left
+                self.assertEqual(engine.seen, [])
+
+    def test_historical_body_is_refused_by_engine_chance_by_name(self):
+        """Negative control: the pre-fix driver body (no appended streams) reproduces the reviewed fault at the consumer,
+        KeyError naming the stream, whichever stream is absent."""
+        engine, world = _StandinEngine(3), _StandinWorld()
+        with mock.patch.object(mp, '_engine_tape_streams', lambda engine: mp.NO_ENGINE_TAPE_STREAMS):
+            with self.assertRaisesRegex(KeyError, 'random_power'):
+                run_standin(engine, world, standin_scenario())
+        streams, sc = self.streams(), standin_scenario()
+        for name in mp.APPENDED_TAPE_STREAMS:
+            with self.subTest(omitted=name):
+                body, aux = mp._random_tape(self.ep, sc, 0, 0, streams)
+                tape = mp._wire_tape(self.ep, sc, 0, 0, body, aux, False)
+                del tape[name]
+                with self.assertRaisesRegex(KeyError, name):
+                    engine.inner.chance([tape], [aux])
+
+    def test_declaration_mismatch_is_refused_by_name(self):
+        ep, streams, sc = self.ep, self.streams(), standin_scenario()
+        base = dict(DRAW_BOUNDS=ep.DRAW_BOUNDS, EFFECT_BOUNDS=ep.EFFECT_BOUNDS, DEFAULT_TAPE=ep.DEFAULT_TAPE,
+                    BOUNDS=ep.BOUNDS, _set=ep._set, _parse_field=ep._parse_field)
+        for name, change in (('residual_ties', dict(BOUNDS=dict(ep.BOUNDS, residual_ties=3))),
+                             ('random_power', dict(DEFAULT_TAPE=dict(ep.DEFAULT_TAPE, random_power=[0, 0, 0])))):
+            with self.subTest(stream=name):
+                with self.assertRaisesRegex(ValueError, f'^TAPE_STREAM_DECLARATION_MISMATCH: {name} '):
+                    mp._random_tape(SimpleNamespace(**dict(base, **change)), sc, 0, 0, streams)
+
+
+@requires_showdown('the move-proof driver smoke needs a built pokemon-showdown checkout')
+@unittest.skipUnless(NODE and HAS_JAX and POOL, 'requires node, JAX and POKEZERO_GPU_TEAM_POOL')
+class DriverRealAdapterSmokeTests(unittest.TestCase):
+    """Finding A through the real adapter: move_proof._run_scenario with effect_probe.Engine (the engine step) and the
+    Node simulator (effect_probe.cjs + chance_hooks.cjs). An ordinary move, the two reader controls (Psywave reads
+    random_power, a two-Ingrain residual group reads residual_ties column 0) and a Baton Pass resume. Every lane must be
+    compared exactly (or a documented DEFERRED class); no stream may be reported absent."""
+    LANES = 4
+    READERS = ('psywave', 'ingrain', 'batonpass')
+    ORDINARY = ('tackle', 'bodyslam', 'return', 'earthquake')
+
+    @classmethod
+    def setUpClass(cls):
+        from gpu_engine import effect_probe as ep, random_power, transition
+        cls.ep, cls.random_power, cls.transition = ep, random_power, transition
+        cls.metadata, _ = ep.load_pool(POOL, None)
+        cls.vocab = cls.metadata['vocabulary']
+        cls.facts = mp.load_facts(NODE, showdown_root(), cls.ORDINARY + cls.READERS)
+        cls.engine = mp._Engine(ep, cls.metadata, cls.LANES)
+        cls.bridge = mp._Bridge(NODE, showdown_root())
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.bridge.close()
+
+    def need(self, move_id):
+        if move_id not in self.vocab['moves'] or move_id not in self.facts['moves']:
+            self.fail(f'{move_id} is not in the team pool vocabulary and the simulator facts: this control cannot run')
+
+    def play(self, move_id, scenario):
+        f, move = self.facts, self.facts['moves'][move_id]
+        contract = mc.interaction_contract(move, f, abilities=set(self.vocab['abilities']) & set(f['formatAbilities']),
+                                           items=set(self.vocab['items']) & set(f['formatItems']),
+                                           holders=lambda aid: mp.holders_of(f, aid, move_id))
+        for e in contract:
+            if e['kind'] == 'type':e['move_type'] = move['type']
+        record = mp._Replay()
+        result = mp._run_scenario(self.ep, self.engine, self.bridge, self.metadata, scenario, move, contract,
+                                  mc.blockers_from_contract(contract, f), record=record)
+        steps = [command for command, _ in record.calls[scenario['name']] if command['cmd'] == 'step']
+        self.assertTrue(steps, 'no step was sent')
+        for k, command in enumerate(steps):
+            for j, tape in enumerate(command['tapes']):
+                where = f'step {k} lane {j}'
+                self.assertEqual(len(tape['random_power']), 2, where)
+                self.assertTrue(all(0 <= v < self.random_power.RANDOM_POWER_BOUND for v in tape['random_power']), where)
+                self.assertEqual(len(tape['residual_ties']), self.transition.RESIDUAL_TIES_COLUMNS, where)
+                self.assertTrue(all(0 <= v < self.transition.RESIDUAL_TIES_BOUND for v in tape['residual_ties']), where)
+        absent = [x for x in result['not_exact'] if 'STREAM_ABSENT' in json.dumps(x.get('detail'), default=str)]
+        self.assertEqual(absent, [])
+        bad = {k for k in result['status_counts'] if k != 'EXACT' and not k.startswith('DEFERRED:')}
+        self.assertEqual(bad, set(), json.dumps(result['not_exact'][:2], default=str)[:3000])
+        self.assertGreater(result['requests_compared'], 0)
+        return result, steps
+
+    def test_ordinary_move_that_reads_neither_stream(self):
+        move_id = next((m for m in self.ORDINARY if m in self.vocab['moves'] and m in self.facts['moves']), None)
+        if move_id is None:self.fail(f'none of {self.ORDINARY} is in the team pool vocabulary')
+        b = mp._Builder(move_id, self.facts, [])
+        sc = dict(name='finding_a_ordinary', move=move_id, teams=[b.attack_team(), b.plain_defenders(6)], steps=6,
+                  lanes=self.LANES, policy=dict(prefer=[move_id, None], p_move=[1.0, 0.0], p_switch=[0.0, 0.0]),
+                  script_fallback='seeded')
+        self.play(move_id, sc)
+
+    def test_psywave_reads_the_random_power_stream(self):
+        self.need('psywave')
+        b = mp._Builder('psywave', self.facts, [])
+        teams = [b.attack_team(), b.plain_defenders(6)]
+        cases = [dict(label=f'psywave@random_power.0={v}', entries=[], teams=teams, script={0: ('move:psywave', '')},
+                      force={**mp.HIT, **mp.NO_CRIT, 'random_power.0': v}) for v in (0, 100)]   # r = 50 and r = 150
+        sc = dict(name='finding_a_reader_psywave', move='psywave', lane_cases=cases, steps=2, lanes=self.LANES,
+                  policy=dict(prefer=['psywave', None], p_move=[1.0, 0.0], p_switch=[0.0, 0.0]), script_fallback='seeded')
+        result, steps = self.play('psywave', sc)
+        self.assertEqual([t['random_power'][0] for t in steps[0]['tapes']], [0, 100] * (self.LANES // 2))
+        self.assertGreater(result['coupled_roles'].get('random_power', 0), 0)
+
+    def test_two_ingrain_residual_group_reads_the_residual_ties_stream(self):
+        self.need('ingrain')
+        f = self.facts
+        b = mp._Builder('ingrain', f, [])
+        sid = sorted(b.ids, key=lambda s: (-f['species'][s]['bulk'], s))[0]
+        lead = mp._member(f, sid, ['ingrain'] + mp._filler_moves(f, f['species'][sid], 'ingrain', 3), b.plain_ability(sid))
+        team = [lead] + b.plain_defenders(5, exclude=[sid])          # the same lead both sides: equal Speed, one group
+        cases = [dict(label=f'ingrain@residual_ties.0={v}', entries=[], teams=[team, copy.deepcopy(team)],
+                      script={0: ('move:ingrain', 'move:ingrain')}, force={'residual_ties.0': v}) for v in (0, 1)]
+        sc = dict(name='finding_a_reader_ingrain', move='ingrain', lane_cases=cases, steps=2, lanes=self.LANES,
+                  policy=dict(prefer=[None, None], p_move=[0.0, 0.0], p_switch=[0.0, 0.0]), script_fallback='seeded')
+        result, steps = self.play('ingrain', sc)
+        self.assertEqual([t['residual_ties'][0] for t in steps[0]['tapes']], [0, 1] * (self.LANES // 2))
+        self.assertGreater(result['coupled_roles'].get('ingrain_tie', 0), 0)
+
+    def test_baton_pass_resume_replays_the_saved_body(self):
+        self.need('batonpass')
+        f = self.facts
+        b = mp._Builder('batonpass', f, [])
+        sid = max(b.ids, key=lambda s: (f['species'][s]['spe'], s))
+        lead = mp._member(f, sid, ['batonpass'] + mp._filler_moves(f, f['species'][sid], 'batonpass', 3),
+                          b.plain_ability(sid))
+        sc = dict(name='finding_a_resume_batonpass', move='batonpass',
+                  teams=[[lead] + b.plain_defenders(5, exclude=[sid]), b.plain_defenders(6)], steps=4, lanes=self.LANES,
+                  opening=[['move:batonpass', ''], ['switch:2', '']],
+                  policy=dict(prefer=['batonpass', None], p_move=[0.0, 0.0], p_switch=[0.0, 0.0]),
+                  script_fallback='seeded')
+        result, steps = self.play('batonpass', sc)
+        resumed = [(k, j) for k, c in enumerate(steps) for j, t in enumerate(c['tapes']) if t['resuming']]
+        self.assertTrue(resumed, 'no resumed turn: the Baton Pass replacement did not suspend the turn')
+        for k, j in resumed:
+            self.assertGreater(k, 0)
+            prev, cur = steps[k - 1]['tapes'][j], steps[k]['tapes'][j]
+            self.assertEqual({n: cur[n] for n in self.ep.DEFAULT_TAPE}, {n: prev[n] for n in self.ep.DEFAULT_TAPE},
+                             f'step {k} lane {j}: the resumed tape is not the saved body')
 
 
 if __name__ == '__main__':

@@ -762,7 +762,36 @@ def lane_teams(scenario, lane):
 
 # ---------------------------------------------------------------------------------------------------- tapes and policy
 
-def _random_tape(ep, scenario, lane, step):
+# Wave-1 production finding A: the step tape's APPENDED body streams, in draw order, drawn from the same step generator
+# AFTER entry_ties (so every historical draw and both entry coins keep their value for every seed; initial_tie keeps its
+# own generator). Names and order are those of the gen3-wave1 branch's proof_driver.TAPE_STREAM_SPEC (random_power is
+# its row after entry_ties; residual_ties is appended after it). Shapes and bounds are the loaded engine's own
+# declarations (_engine_tape_streams), never literals here.
+APPENDED_TAPE_STREAMS = ('random_power', 'residual_ties')
+TAPE_STREAM_MISSING = 'TAPE_STREAM_MISSING'
+NO_ENGINE_TAPE_STREAMS = ((), ())
+
+
+def _engine_tape_streams(engine):
+    """(appended, chance_fields) for the engine a run drives: appended = ((name, shape, bound), ...) of
+    APPENDED_TAPE_STREAMS from the engine's declarations (random_power [2], one per side as random_power.random_power_chance
+    draws it, in [0, random_power.RANDOM_POWER_BOUND); residual_ties [transition.RESIDUAL_TIES_COLUMNS] in
+    [0, transition.RESIDUAL_TIES_BOUND)), and chance_fields = the loaded transition.ChanceInputs._fields. The transition
+    is the one effect_probe.Engine loaded (engine.inner.transition); an engine object with no loaded transition (a
+    simulator-free, JAX-free stand-in) declares no ChanceInputs and gets NO_ENGINE_TAPE_STREAMS: the historical body."""
+    transition = getattr(getattr(engine, 'inner', None), 'transition', None)
+    if transition is None:return NO_ENGINE_TAPE_STREAMS
+    from gpu_engine import random_power as power_stream
+    return ((('random_power', (2,), power_stream.RANDOM_POWER_BOUND),
+             ('residual_ties', (transition.RESIDUAL_TIES_COLUMNS,), transition.RESIDUAL_TIES_BOUND)),
+            tuple(transition.ChanceInputs._fields))
+
+
+def _random_tape(ep, scenario, lane, step, streams=NO_ENGINE_TAPE_STREAMS):
+    """(body, aux) for one lane's step. ``streams`` is _engine_tape_streams(engine): its appended streams are drawn after
+    entry_ties, and every ChanceInputs field that is a tape body stream (effect_probe.DEFAULT_TAPE) must then be in the
+    body (TAPE_STREAM_MISSING by name). The default draws the historical body only (the initial-coin lookup reads aux)."""
+    appended, chance_fields = streams
     r = random.Random(f'{SEED}|{scenario["move"]}|{scenario["name"]}|{lane}|{step}')
     body = dict(draws=[[r.randrange(b) for b in ep.DRAW_BOUNDS] for _ in range(2)],
                 secondary=[r.randrange(100) for _ in range(2)], sleep_talk=[r.randrange(60) for _ in range(2)],
@@ -770,11 +799,30 @@ def _random_tape(ep, scenario, lane, step):
                 phazing=[r.randrange(60) for _ in range(2)], shed_skin=[r.randrange(100) for _ in range(2)])
     aux = dict(entry_ties=[r.randrange(2), r.randrange(2)],
                initial_tie=random.Random(f'{SEED}|{scenario["move"]}|{scenario["name"]}|{lane}|init').randrange(2))
+    # Appended after entry_ties (finding A): lawful deterministic draws for every engine/simulator stream the historical
+    # body lacked. The simulator's adapter (chance_hooks.cjs validTape) and effect_probe (DEFAULT_TAPE / BOUNDS) must
+    # declare the same shape and bound, else a named refusal rather than a tape one side would reject.
+    for name, shape, bound in appended:
+        if np.shape(ep.DEFAULT_TAPE.get(name)) != shape or ep.BOUNDS.get(name) != bound:
+            raise ValueError(f'TAPE_STREAM_DECLARATION_MISMATCH: {name} is {shape} in [0,{bound}) for the engine, '
+                             f'{np.shape(ep.DEFAULT_TAPE.get(name))} in [0,{ep.BOUNDS.get(name)}) for effect_probe')
+        body[name] = [r.randrange(bound) for _ in range(shape[0])]
+    missing = [n for n in chance_fields if n in ep.DEFAULT_TAPE and n not in body]
+    if missing:
+        raise ValueError(f'{TAPE_STREAM_MISSING}: the move-proof tape body lacks {", ".join(missing)} '
+                         '(declared by transition.ChanceInputs)')
     case = _lane_case(scenario, lane)
     if case:
         for field, value in case['force'].items():
             ep._set(body if ep._parse_field(field)[0] in body else aux, field, value)
     return body, aux
+
+
+def _wire_tape(ep, scenario, lane, step, body, aux, resuming):
+    """The one tape a lane's step sends to the simulator and (through effect_probe.Engine.chance) to the engine: the
+    body's every stream, the entry coins and the resuming flag (pure)."""
+    return dict(schema=ep.TAPE_SCHEMA, nonce=f"{scenario['move']}:{scenario['name']}:{lane}:{step}", **body,
+                entry_ties=list(aux['entry_ties']), resuming=bool(resuming))
 
 
 def _resolve(text, moves):
@@ -1274,6 +1322,7 @@ def _run_scenario(ep, engine, showdown, metadata, scenario, move, contract, bloc
     lanes = scenario['lanes']
     if lanes > engine.lanes:raise ValueError('scenario lanes exceed the engine batch')
     vocab = metadata['vocabulary']
+    tape_streams = _engine_tape_streams(engine)      # finding A: the engine's appended streams and ChanceInputs fields
     if capture is not None:
         if device is None:raise ValueError('capture requires the device leg (device=...)')
         if not callable(capture):raise TypeError('capture must be callable')
@@ -1386,12 +1435,11 @@ def _run_scenario(ep, engine, showdown, metadata, scenario, move, contract, bloc
         tapes, auxes, actions, choices = [], [], [], []
         step_choice_recs = [None] * lanes
         for i in range(lanes):
-            body, aux = _random_tape(ep, scenario, i, step)
+            body, aux = _random_tape(ep, scenario, i, step, tape_streams)
             if pending[i] and recs[i]['last'] is not None:
                 body, aux = recs[i]['last'][0], dict(recs[i]['last'][1], entry_ties=aux['entry_ties'])
             else:recs[i]['last'] = (body, aux)
-            tapes.append(dict(schema=ep.TAPE_SCHEMA, nonce=f"{scenario['move']}:{scenario['name']}:{i}:{step}", **body,
-                              entry_ties=list(aux['entry_ties']), resuming=bool(pending[i])))
+            tapes.append(_wire_tape(ep, scenario, i, step, body, aux, pending[i]))
             auxes.append(aux)
             sets = lane_sets[i]
             ch, step_choice_recs[i] = ['', ''], None
