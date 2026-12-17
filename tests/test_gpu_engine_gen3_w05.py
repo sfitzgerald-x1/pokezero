@@ -46,7 +46,9 @@ poison tick (PSN_TICK) is now included where a target ends poisoned (TwineedleTe
 
 Planner tests (PlannerTests, SuspensionPlannerTests.test_plan_for_suspension_refuses_a_queued_member) go through the real
 plan_for_state / plan_for_suspension and return CONSUMER_SOURCE_DRIFT / CONSUMER_DOMAIN_DRIFT / CONDITIONAL_PLAN_REFUSED
-until the integration session refreshes the planners' source and domain pins for this batch's edits.
+until the integration session refreshes the planners' source and domain pins for this batch's edits. (The
+suspension test checks the named refusal with the source gate stubbed, and accepts the wrapped refusal through the real
+gate only when it carries that gate's own drift message.)
 """
 import ast
 import importlib.util
@@ -635,17 +637,41 @@ class SuspendedReplayTests(_Suspension, unittest.TestCase):
 class SuspensionPlannerTests(_Suspension, unittest.TestCase):
     def test_plan_for_suspension_refuses_a_queued_member(self):
         """conditional_law.plan_for_suspension on the paused state: a queued Arm Thrust (lane 0) is refused by name; the
-        queued Tackle (lane 4) is not refused for it. Expected to return CONDITIONAL_PLAN_REFUSED (CONSUMER_DOMAIN_DRIFT)
-        until the integration session refreshes conditional_law's kernel pins."""
-        from gpu_engine import conditional_law
+        queued Tackle (lane 4) passes both named predicates.
+
+        plan_for_suspension admits its sources (_source_certificate) BEFORE the named Psywave / multi-hit
+        refusals, and a kernel-pin drift raises ValueError('CONSUMER_DOMAIN_DRIFT: ...'), which its own handler wraps as
+        CONDITIONAL_PLAN_REFUSED (the W03b sibling SAVED_RANDOM_POWER_QUEUED_PSYWAVE has the same order). So:
+        (1) with the source gate stubbed and action_mask (the first call after both predicates) replaced by a sentinel
+        error, lane 0 must refuse by name and lane 4 must reach the sentinel, exactly; this holds whatever the pins say;
+        (2) through the real source gate the result is the named refusal when the pins admit the tree, else exactly
+        CONDITIONAL_PLAN_REFUSED carrying the gate's own drift message (a held pin, refreshed by the integration session)."""
+        import json
+        from gpu_engine import conditional_law, transition
         paused = self.pause()
         meta = transition_metadata()
-        refused = conditional_law.plan_for_suspension(paused, 0, (4, 0), self.table, meta, certificate=None,
-                                                      cap=10 ** 15)
+        plan = lambda lane:conditional_law.plan_for_suspension(paused, lane, (4, 0), self.table, meta, certificate=None,
+                                                               cap=10 ** 15)
+        sentinel = 'W05_PAST_THE_NAMED_PREDICATES'
+        with mock.patch.object(conditional_law, '_source_certificate', return_value=()), \
+                mock.patch.object(transition, 'action_mask', side_effect=ValueError(sentinel)):
+            refused, control = plan(0), plan(4)
         self.assertEqual([g.code for g in refused.gaps], ['SAVED_MULTIHIT_QUEUED_MEMBER'])
-        control = conditional_law.plan_for_suspension(paused, 4, (4, 0), self.table, meta, certificate=None,
-                                                      cap=10 ** 15)
-        self.assertNotIn('SAVED_MULTIHIT_QUEUED_MEMBER', [g.code for g in getattr(control, 'gaps', ())])
+        self.assertEqual([g.code for g in control.gaps], ['CONDITIONAL_PLAN_REFUSED'])
+        self.assertEqual(json.loads(control.gaps[0].detail)['reason'], sentinel)
+        # (2) the real source gate.
+        try:
+            conditional_law._source_certificate()
+            drift = None
+        except ValueError as error:
+            drift = str(error)
+        real = plan(0)
+        if drift is None:
+            self.assertEqual([g.code for g in real.gaps], ['SAVED_MULTIHIT_QUEUED_MEMBER'])
+        else:
+            self.assertRegex(drift, r'^CONSUMER_(DOMAIN|MAPPING)_DRIFT: ')
+            self.assertEqual([g.code for g in real.gaps], ['CONDITIONAL_PLAN_REFUSED'])
+            self.assertEqual(json.loads(real.gaps[0].detail)['reason'], drift)
 
 
 class SuspensionPredicateTests(unittest.TestCase):
@@ -946,7 +972,12 @@ class TwineedleRowTests(_Amend, unittest.TestCase):
         chance = self.chance(4, mh=mh, secondary=[0, 0, 99, 0])
         state = self.build(lanes)
         out = self.play(state, chance)
+        # Read the draw recorder BEFORE the second play. play() empties it (del self.drawn[:]) and the
+        # single-hit table (multihit None) never reaches multihit.secondary_event (transition.py's W05 block is guarded by
+        # `table.multihit is not None`), so reading it after `single` saw an empty recorder (all False), not this play.
+        drawn = self.drawn_by_hit(4)
         single = self.play(state, chance, table=self.single_hit_table())
+        self.assertEqual(self.drawn, [])       # the single-hit table records no per-hit Twineedle draw
         m = self.m
         self.assertEqual(self.at(out, 'status', 1).tolist()[:3], [m.NONE, m.PSN, m.NONE])
         self.assertEqual(self.at(out, 'item', 1).tolist()[:3], [0, 0, LUM])
@@ -954,7 +985,8 @@ class TwineedleRowTests(_Amend, unittest.TestCase):
         self.assertEqual(self.at(out, 'hp', 1).tolist()[:3], [320 - 2 * TWINEEDLE_HIT, 320 - 2 * TWINEEDLE_HIT - PSN_TICK,
                                                                320 - 2 * TWINEEDLE_HIT])
         self.assertEqual((int(self.at(single, 'status', 1)[3]), int(self.at(single, 'item', 1)[3])), (m.NONE, 0))
-        drawn = self.drawn_by_hit(4)
+        # Both hits draw on every lane (sim/battle-actions.ts:1398-1403 rolls random(100) whatever the target's status;
+        # lane 0's hit 2 and lane 2's hits draw and fail or miss the chance, lane 1's hit 2 lands on the cured target).
         self.assertEqual(drawn[1][:3].tolist(), [True] * 3)
         self.assertEqual(drawn[2][:3].tolist(), [True] * 3)
 
