@@ -27,8 +27,9 @@ Meaning:
   clause; a clause's named fields must all match: ``species``, ``types`` (any of the holder's types), ``abilities``,
   ``items``, ``moves_any`` (any of the holder's moves)).
 
-The loader refuses an unknown schema or key, a malformed id, a duplicate batch or admission, and (``check_vocabulary``,
-against pool metadata) any id that is not a vocabulary id of its kind. ``PORTED_DIGEST`` is a sha256 over every
+The loader refuses an unknown schema or key, a duplicate JSON key in any object, a malformed id, a duplicate batch or
+admission, and (``check_vocabulary``, against pool metadata) any id that is not a vocabulary id of its kind; the
+lineage-2 shared item id has its own adapter, ``adapt_shared_item_vocabulary``. ``PORTED_DIGEST`` is a sha256 over every
 fragment's file name and canonical content, so an admission recorded under one list cannot ride on another.
 
 Enforcement lives in ``gpu_engine.mechanics_guard`` (host admission). The diagnostic harnesses (``move_proof``,
@@ -323,6 +324,21 @@ def build(fragments: Sequence[tuple[str, Any]]) -> PortedList:
         tuple(sorted(retired)), tuple(batches), hashlib.sha256(canonical.encode()).hexdigest())
 
 
+def _refuse_duplicate_keys(pairs: list) -> dict:
+    out = {}
+    for key, value in pairs:
+        if key in out:
+            raise ValueError(f'duplicate JSON key {key!r}')
+        out[key] = value
+    return out
+
+
+def loads_fragment(text: str) -> Any:
+    """Parse one fragment's JSON text. A key repeated in any object is refused (plain ``json.loads`` would silently
+    keep the last value, so a second ``"moves"`` or ``"id"`` could replace the reviewed one)."""
+    return json.loads(text, object_pairs_hook=_refuse_duplicate_keys)
+
+
 def load(directory: str | Path | None = None) -> PortedList:
     """Read every ``*.json`` fragment of ``directory`` (default ``gpu_engine/ported``) in filename order."""
     root = FRAGMENT_DIR if directory is None else Path(directory)
@@ -331,7 +347,7 @@ def load(directory: str | Path | None = None) -> PortedList:
     fragments = []
     for path in sorted(root.glob('*.json'), key=lambda p: p.name):
         try:
-            doc = json.loads(path.read_text(encoding='utf-8'))
+            doc = loads_fragment(path.read_text(encoding='utf-8'))
         except (OSError, ValueError) as exc:
             raise PortedFragmentError(f'{path.name}: unreadable fragment ({type(exc).__name__}: {exc})') from None
         fragments.append((path.name, doc))
@@ -340,22 +356,35 @@ def load(directory: str | Path | None = None) -> PortedList:
 
 def members_from_arrays(arrays: Mapping) -> Iterator[Member]:
     """Members of a pool from its integer arrays (``species`` [N,6], ``types`` [N,6,2], ``moves`` [N,6,4], ``item``
-    and ``ability`` [N,6]; numpy arrays or nested lists). Uses ``tolist`` only, so it stays stdlib-only."""
+    and ``ability`` [N,6]; numpy arrays or nested lists). Uses ``tolist`` only, so it stays stdlib-only.
+
+    Empty collections are refused, never skipped: a pool with no team, a team with no member, and a member whose
+    ``types`` or ``moves`` row is empty."""
     def rows(name):
         if name not in arrays:
             raise PortedFragmentError(f'pool arrays lack {name!r}')
         value = arrays[name]
         return value.tolist() if hasattr(value, 'tolist') else value
+
+    def row(value, where):
+        if not isinstance(value, (list, tuple)) or not value:
+            raise PortedFragmentError(f'{where} must be a non-empty row')
+        return tuple(value)
     species, types, moves, item, ability = (rows(n) for n in ('species', 'types', 'moves', 'item', 'ability'))
     if not (len(species) == len(types) == len(moves) == len(item) == len(ability)):
         raise PortedFragmentError('pool arrays disagree on the team count')
+    if not len(species):
+        raise PortedFragmentError('pool arrays hold no team (an empty pool is refused)')
     for team in range(len(species)):
         width = len(species[team])
         if not (len(types[team]) == len(moves[team]) == len(item[team]) == len(ability[team]) == width):
             raise PortedFragmentError(f'pool arrays disagree on the member count of team {team}')
+        if not width:
+            raise PortedFragmentError(f'team {team} holds no member (an empty team is refused)')
         for slot in range(width):
-            yield Member(team, slot, species[team][slot], tuple(types[team][slot]), tuple(moves[team][slot]),
-                         item[team][slot], ability[team][slot])
+            yield Member(team, slot, species[team][slot], row(types[team][slot], f'team {team} slot {slot} types'),
+                         row(moves[team][slot], f'team {team} slot {slot} moves'), item[team][slot],
+                         ability[team][slot])
 
 
 def _namer(vocabulary: Mapping):
@@ -385,12 +414,17 @@ def _matches(clause: Clause, species: str, types: frozenset, moves: frozenset, i
             and (clause.moves_any is None or bool(moves & clause.moves_any)))
 
 
-def unported(member_rows: Iterable[Member], vocabulary: Mapping, *, ported: PortedList | None = None
-             ) -> tuple[Finding, ...]:
+def unported(member_rows: Iterable[Member], vocabulary: Mapping, *, ported: PortedList | None = None,
+             require_complete: bool = False) -> tuple[Finding, ...]:
     """Every (team, slot, kind, id, rule) that the list refuses, sorted; empty when all members are admitted.
 
     ``rule`` is ``'unported'`` for an id no fragment admits, ``'<batch>:<id>:invalid_with:<kind>:<other>'`` for a
     pool-level rule (the pool also holds ``other``), or ``'<batch>:<id>:invalid_if_holder[<i>]'`` for a holder clause.
+
+    ``require_complete=True`` (every ``mechanics_guard`` admission entry point passes it) refuses, with
+    ``PortedFragmentError``, an empty member collection and any member whose species or ability is ``_none`` or whose
+    moves are all ``_none`` (``team_pool.pack_stream`` refuses the same members). The default ``False`` is kept only
+    for direct rule-semantics tests that build partial members; it is not an admission path.
     """
     plist = PORTED if ported is None else ported
     name = _namer(vocabulary)
@@ -400,9 +434,19 @@ def unported(member_rows: Iterable[Member], vocabulary: Mapping, *, ported: Port
     findings = []
     present = {kind: set() for kind in KINDS}
     holders = []  # decoded members carrying an id that has rules
+    count = 0
     for m in member_rows:
+        count += 1
         moves = frozenset(n for n in (name('moves', i) for i in m.moves) if n != NONE_ID)
         item, ability = name('items', m.item), name('abilities', m.ability)
+        if require_complete:
+            where = f'team {m.team} slot {m.slot}'
+            if name('species', m.species) == NONE_ID:
+                raise PortedFragmentError(f'{where}: member lacks a species')
+            if ability == NONE_ID:
+                raise PortedFragmentError(f'{where}: member lacks an ability')
+            if not moves:
+                raise PortedFragmentError(f'{where}: member lacks any move')
         carried = [('move', n) for n in sorted(moves)]
         if item != NONE_ID:
             carried.append(('item', item))
@@ -418,6 +462,8 @@ def unported(member_rows: Iterable[Member], vocabulary: Mapping, *, ported: Port
         if has_rule:
             holders.append((m, name('species', m.species), frozenset(name('types', t) for t in m.types),
                             moves, item, ability))
+    if require_complete and not count:
+        raise PortedFragmentError('no member to check (an empty member collection is refused)')
     for m, species, types, moves, item, ability in holders:
         for rule in plist.rules:
             if not _carries(rule.kind, rule.id, moves, item, ability):
@@ -431,6 +477,94 @@ def unported(member_rows: Iterable[Member], vocabulary: Mapping, *, ported: Port
                     findings.append(Finding(m.team, m.slot, rule.kind, rule.id,
                                             f'{rule.batch}:{rule.id}:invalid_if_holder[{i}]'))
     return tuple(sorted(set(findings)))
+
+
+# Lineage 2 (shared item id). The frozen engine item vocabulary (docs/gen3/g09_item_state.md section 3,
+# docs/gen3/WIRE-RULINGS.md ruling 2): 0 = no item, 1 = the ONE shared no-effect item (a real held item), Mail its own
+# id, each of the 60 effect items its own id. '#noeffect' is the name id 1 carries in the lineage-2 tests
+# (tests/test_gpu_engine_gen3_item_transfer.py, tests/test_gpu_engine_gen3_berries.py).
+SHARED_NOEFFECT_ITEM = '#noeffect'
+MAIL = 'mail'
+# The 54 Gen 3 items with no handler that share id 1 (exactly B00's noop items).
+GEN3_NOEFFECT_ITEMS = frozenset((
+    'belueberry blukberry clawfossil cornnberry diveball domefossil dragonscale durinberry enigmaberry fastball '
+    'firestone friendball greatball grepaberry heavyball helixfossil hondewberry kelpsyberry leafstone levelball '
+    'loveball lureball luxuryball magostberry masterball moonball moonstone nanabberry nestball netball nomelberry '
+    'oldamber pamtreberry pinapberry pokeball pomegberry premierball qualotberry rabutaberry razzberry repeatball '
+    'rootfossil safariball spelonberry sportball sunstone tamatoberry thunderstone timerball ultraball upgrade '
+    'waterstone watmelberry wepearberry'
+).split())
+# The 60 Gen 3 effect items: the full Gen 3 item vocabulary (129 names) minus those 54, Mail, Berry Juice and the 13
+# Past items (berry, berserkgene, bitterberry, burntberry, goldberry, iceberry, mintberry, miracleberry, mysteryberry,
+# pinkbow, polkadotbow, przcureberry, psncureberry), which stay refused.
+GEN3_EFFECT_ITEMS = frozenset((
+    'aguavberry apicotberry aspearberry blackbelt blackglasses brightpowder charcoal cheriberry chestoberry '
+    'choiceband deepseascale deepseatooth dragonfang figyberry focusband ganlonberry hardstone iapapaberry kingsrock '
+    'lansatberry laxincense leftovers leppaberry liechiberry lightball luckypunch lumberry machobrace magnet '
+    'magoberry mentalherb metalcoat metalpowder miracleseed mysticwater nevermeltice oranberry pechaberry '
+    'persimberry petayaberry poisonbarb quickclaw rawstberry salacberry scopelens seaincense sharpbeak shellbell '
+    'silkscarf silverpowder sitrusberry softsand souldew spelltag starfberry stick thickclub twistedspoon whiteherb '
+    'wikiberry'
+).split())
+
+
+def adapt_shared_item_vocabulary(vocabulary: Mapping, *, ported: PortedList | None = None) -> dict:
+    """ADAPTER for the lineage-2 (mixed run) vocabulary, whose 54 no-effect items share one id. ``check_vocabulary``
+    stays strict (it requires every raw name); this is the separate entry point for the shared-id form.
+
+    The caller passes the pool metadata ``vocabulary`` whose ``items`` list is exactly ``['_none', '#noeffect',``
+    then Mail and the 60 ``GEN3_EFFECT_ITEMS`` in any order (63 names, each once)``]``, plus the usual ``moves``,
+    ``abilities``, ``species`` and ``types`` lists. Anything else is refused with ``PortedFragmentError``: another name
+    or position for id 0 or 1, a raw no-effect name (it must be collapsed into id 1), a duplicate, a missing or extra
+    effect item, a list that does not admit all 54 as no-op items, a conditional naming one of them (it cannot be
+    judged on the shared id), or a referenced id missing from the vocabulary.
+
+    Returns a vocabulary to pass to ``unported`` (with the same pool indices): identical except that id 1 is named by
+    one admitted no-op item, so holders of the shared item are admitted exactly as holders of any of the 54 are.
+    Do not pass the result to ``check_vocabulary``; this function replaces that check for the shared-id form.
+    """
+    plist = PORTED if ported is None else ported
+    if not isinstance(vocabulary, Mapping):
+        raise PortedFragmentError('shared-id vocabulary must be a mapping')
+    adapted = {}
+    for key in VOCABULARY_KEYS:
+        names = vocabulary.get(key)
+        if not isinstance(names, (list, tuple)) or not all(type(n) is str for n in names):
+            raise PortedFragmentError(f'shared-id vocabulary lacks a {key!r} name list')
+        adapted[key] = list(names)
+    items = adapted['items']
+    if len(items) < 2 or items[0] != NONE_ID or items[1] != SHARED_NOEFFECT_ITEM:
+        raise PortedFragmentError(
+            f'shared-id items must start with {NONE_ID!r} (id 0) and {SHARED_NOEFFECT_ITEM!r} (id 1), got {items[:2]!r}')
+    rest = items[2:]
+    if len(set(rest)) != len(rest):
+        raise PortedFragmentError('shared-id items repeat a name')
+    collapsed = sorted(GEN3_NOEFFECT_ITEMS & set(rest))
+    if collapsed:
+        raise PortedFragmentError(f'shared-id items carry raw no-effect names that id 1 replaces: {collapsed}')
+    expected = GEN3_EFFECT_ITEMS | {MAIL}
+    if set(rest) != expected:
+        raise PortedFragmentError(
+            f'shared-id items after id 1 must be Mail and the 60 effect items; missing {sorted(expected - set(rest))},'
+            f' unexpected {sorted(set(rest) - expected)}')
+    not_noop = sorted(GEN3_NOEFFECT_ITEMS - plist.noop_items)
+    if not_noop:
+        raise PortedFragmentError(f'the shared no-effect id needs all 54 items admitted as no-op; not admitted: {not_noop}')
+    for rule in plist.rules:
+        named = {rule.id} if rule.kind == 'item' else set()
+        named.update(*(ids for kind, ids in rule.invalid_with if kind == 'item'))
+        named.update(*(c.items for c in rule.invalid_if_holder if c.items is not None))
+        if named & GEN3_NOEFFECT_ITEMS:
+            raise PortedFragmentError(
+                f'conditional {rule.batch}:{rule.id} names no-effect items {sorted(named & GEN3_NOEFFECT_ITEMS)}, '
+                f'which the shared id cannot tell apart')
+    items[1] = min(GEN3_NOEFFECT_ITEMS)
+    for key, ids in plist.referenced_ids().items():
+        needed = ids - GEN3_NOEFFECT_ITEMS if key == 'items' else ids
+        missing = sorted(needed - set(adapted[key]))
+        if missing:
+            raise PortedFragmentError(f'ported list names {key} that are not shared-id vocabulary ids: {missing}')
+    return adapted
 
 
 PORTED: PortedList = load()

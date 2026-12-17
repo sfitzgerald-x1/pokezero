@@ -15,7 +15,9 @@ evaluation, or search program is constructed or cached:
    (``require_ported_team``) carrying a move, ability or item outside the fail-closed ported list
    ``gpu_engine/ported/*.json`` (``gpu_engine.ported``) with ``UnportedMechanics``; ``ported_findings`` is the
    non-raising form for live play. The diagnostic harnesses (``move_proof``, ``effect_probe``) build their own
-   battles and stay able to run unported moves.
+   battles and stay able to run unported moves. ``require_prepared_pool`` makes every operational consumer of a pool
+   beside a ``Prepared`` (``RuntimeBackend``, ``device_rollout_truth.reconstruct``) use the verified pool the
+   ``Prepared`` was admitted with, so a replacement pool cannot carry unported members past admission.
 4. Gen 3 batch A3: ``compile_admitted_tables`` replaces the engine entry table's Trace copy mask with the admitted rule
    (``engine_trace_callbacks.with_admitted_trace_copy``) right after ``transition.tables_from_metadata``, before any
    digest, registration or public-event binding; ``compile_admitted_observation_tables`` refuses a catalog whose rule
@@ -129,6 +131,11 @@ _ADMISSION_LOCK = threading.RLock()
 _ADMITTED_ENGINE_TABLES: dict[tuple[str, str, str], _EngineTableRecord] = {}
 _ADMITTED_TABLE_PAIRS: dict[tuple[str, str], dict[tuple[str, str, str], _TablePairRecord]] = {}
 _ADMITTED_PREPARED: dict[int, tuple[weakref.ReferenceType, _PreparedAdmissionRecord]] = {}
+# Gen 3 B00 amendment: the ConstructorPool.receipt_sha256 each Prepared was admitted with, written only by
+# build_admitted_prepared and read only by require_prepared_pool. A separate registry, so _PreparedAdmissionRecord keeps
+# its fields. _STUB_ADMITTED_POOL marks the one diagnostic exception (see require_prepared_pool).
+_ADMITTED_PREPARED_POOLS: dict[int, tuple[weakref.ReferenceType, str | None]] = {}
+_STUB_ADMITTED_POOL = None
 
 
 def _hex(value: Any, size: int) -> bool:
@@ -627,7 +634,7 @@ def ported_findings(member_rows: Any, metadata: Any, *, context: str) -> tuple:
     ported, ported_list = _load_ported(context=context)
     vocabulary = _ported_vocabulary(metadata, ported_list, context=context)
     try:
-        return ported.unported(member_rows, vocabulary, ported=ported_list)
+        return ported.unported(member_rows, vocabulary, ported=ported_list, require_complete=True)
     except ValueError as exc:
         raise EngineMechanicsMismatch(f'{context}: {exc}') from None
 
@@ -650,7 +657,7 @@ def require_ported_team(member_rows: Any, metadata: Any, *, context: str) -> str
     ported, ported_list = _load_ported(context=context)
     vocabulary = _ported_vocabulary(metadata, ported_list, context=context)
     try:
-        findings = ported.unported(member_rows, vocabulary, ported=ported_list)
+        findings = ported.unported(member_rows, vocabulary, ported=ported_list, require_complete=True)
     except ValueError as exc:
         raise EngineMechanicsMismatch(f'{context}: {exc}') from None
     _raise_unported(findings, context=context)
@@ -668,7 +675,8 @@ def require_ported_pool(pool: Any, metadata: Any, *, context: str) -> str:
     ported, ported_list = _load_ported(context=context)
     vocabulary = _ported_vocabulary(metadata, ported_list, context=context)
     try:
-        findings = ported.unported(ported.members_from_arrays(arrays), vocabulary, ported=ported_list)
+        findings = ported.unported(ported.members_from_arrays(arrays), vocabulary, ported=ported_list,
+                                   require_complete=True)
     except ValueError as exc:
         raise EngineMechanicsMismatch(f'{context}: {exc}') from None
     _raise_unported(findings, context=context)
@@ -818,6 +826,10 @@ def build_admitted_prepared(catalog: Any, source: Any, pool: Any, *, source_comm
         admitted_ported_digest = require_ported_pool(pool, metadata, context=context)
     else:
         admitted_ported_digest = ported_digest(context=context)
+    # Gen 3 B00 amendment: bind the verified pool's receipt so operational consumers can require the same pool
+    # (require_prepared_pool). The stub value is reachable only where _pool is replaced (comment above).
+    admitted_pool_receipt = (pool.receipt_sha256 if isinstance(pool, source_provenance.ConstructorPool)
+                             else _STUB_ADMITTED_POOL)
 
     pool_sha256 = receipt['pool_sha256']
     metadata_json = json.dumps(metadata, sort_keys=True)
@@ -860,11 +872,61 @@ def build_admitted_prepared(catalog: Any, source: Any, pool: Any, *, source_comm
             existing = _ADMITTED_PREPARED.get(k)
             if existing is not None and existing[0] is ref:
                 del _ADMITTED_PREPARED[k]
+            bound = _ADMITTED_PREPARED_POOLS.get(k)
+            if bound is not None and bound[0] is ref:
+                del _ADMITTED_PREPARED_POOLS[k]
 
     ref = weakref.ref(prepared, _cleanup)
     with _ADMISSION_LOCK:
         _ADMITTED_PREPARED[key] = (ref, record)
+        _ADMITTED_PREPARED_POOLS[key] = (ref, admitted_pool_receipt)
     return prepared
+
+
+def require_prepared_pool(prepared: Any, pool: Any, *, context: str):
+    """Gen 3 B00 amendment: refuse operational consumption of ``pool`` beside ``prepared`` unless it is the verified
+    pool the Prepared was admitted with. Call it after ``require_admitted_prepared`` and before the pool's arrays
+    reach ``transition.state_from_pool``.
+
+    For a Prepared admitted from a ``source_provenance.ConstructorPool`` (every production Prepared: the unreplaced
+    ``source_provenance._pool`` refuses any other pool with ``VERIFIED_CONSTRUCTOR_POOL_REQUIRED``), ``pool`` must be
+    a ``ConstructorPool`` whose receipt verifies with its arrays re-hashed (``_pool(..., rehash=True)``), whose
+    receipt ``pool_sha256`` equals ``prepared.pool_sha256``, and whose ``receipt_sha256`` equals the one recorded at
+    admission. The receipt digest binds the metadata digest and every array's sha256, so a replacement pool with
+    other members (an unported one included) is refused even when it copies the file digest. Returns the receipt.
+
+    Diagnostic exception STUB_ADMITTED_POOL (named, unchanged from before this amendment): a Prepared admitted while
+    ``source_provenance._pool`` was replaced (test stubs) records no receipt. Its pool is checked exactly as
+    ``RuntimeBackend`` checked every pool before: a ``ConstructorPool`` must carry ``prepared.pool_sha256``, any other
+    object passes. Returns ``None``.
+    """
+    refuse_regression_fixture_world(prepared, pool, context=context)
+    from . import source_provenance
+    with _ADMISSION_LOCK:
+        entry = _ADMITTED_PREPARED.get(id(prepared))
+        bound = _ADMITTED_PREPARED_POOLS.get(id(prepared))
+    if entry is None or entry[0]() is not prepared or bound is None or bound[0]() is not prepared:
+        raise EngineMechanicsMismatch(f'{context}: Prepared carries no admitted constructor pool binding')
+    admitted_receipt = bound[1]
+    if admitted_receipt is _STUB_ADMITTED_POOL:
+        if isinstance(pool, source_provenance.ConstructorPool):
+            if source_provenance._pool(pool, rehash=False)['pool_sha256'] != prepared.pool_sha256:
+                raise ValueError(f'{context}: constructor pool receipt differs from prepared.pool_sha256')
+        return None
+    if not isinstance(pool, source_provenance.ConstructorPool):
+        raise EngineMechanicsMismatch(
+            f'{context}: the verified ConstructorPool this Prepared was admitted with is required, '
+            f'got {type(pool).__name__}')
+    try:
+        receipt = source_provenance._pool(pool, rehash=True)
+    except ValueError as exc:
+        raise EngineMechanicsMismatch(f'{context}: {exc}') from None
+    if receipt['pool_sha256'] != prepared.pool_sha256:
+        raise EngineMechanicsMismatch(f'{context}: constructor pool receipt differs from prepared.pool_sha256')
+    if pool.receipt_sha256 != admitted_receipt:
+        raise EngineMechanicsMismatch(
+            f'{context}: constructor pool receipt differs from the one the Prepared was admitted with')
+    return receipt
 
 
 def require_admitted_prepared(prepared: Any, *, context: str) -> str:

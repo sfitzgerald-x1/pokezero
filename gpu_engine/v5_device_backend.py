@@ -46,15 +46,12 @@ class RuntimeBackend:
     """Device-mode backend for the unchanged v5_run.run callback contract."""
     def __init__(self,prepared,pool,*,gender_policy=None,chunk_steps=8,teacher=None,measure_runtime=False,cache_workers=0,
             raw_retention_every=1,transient_raw_root=None,teacher_queue_chunks=0,material_address=None):
-        from .mechanics_guard import refuse_regression_fixture_world, require_admitted_prepared
+        from .mechanics_guard import refuse_regression_fixture_world, require_admitted_prepared, require_prepared_pool
         refuse_regression_fixture_world(prepared, pool, teacher, context='v5_device_backend.RuntimeBackend')
         if type(prepared)is not Prepared or type(chunk_steps)is not int or chunk_steps<=0:
             raise ValueError('prepared device runtime and finite chunk required')
         require_admitted_prepared(prepared, context='v5_device_backend.RuntimeBackend')
-        if isinstance(pool, source_provenance.ConstructorPool):
-            pool_receipt = source_provenance._pool(pool, rehash=False)
-            if pool_receipt['pool_sha256'] != prepared.pool_sha256:
-                raise ValueError('v5_device_backend.RuntimeBackend: constructor pool receipt differs from prepared.pool_sha256')
+        require_prepared_pool(prepared, pool, context='v5_device_backend.RuntimeBackend')
         if type(measure_runtime)is not bool:raise ValueError('explicit runtime timing choice required')
         if type(cache_workers)is not int or cache_workers<0:raise ValueError('explicit nonnegative CPU cache worker count required')
         if type(raw_retention_every)is not int or raw_retention_every<=0:raise ValueError('positive fixed raw retention interval required')
@@ -94,13 +91,10 @@ class RuntimeBackend:
 
     def check_plan(self,plan):
         from .mechanics_guard import (refuse_regression_fixture_world, require_admitted_prepared,
-            require_engine_mechanics_revision)
+            require_engine_mechanics_revision, require_prepared_pool)
         refuse_regression_fixture_world(plan, self.prepared, context='v5_device_backend.RuntimeBackend.check_plan')
         require_admitted_prepared(self.prepared, context='v5_device_backend.RuntimeBackend.check_plan')
-        if isinstance(self.pool, source_provenance.ConstructorPool):
-            pool_receipt = source_provenance._pool(self.pool, rehash=False)
-            if pool_receipt['pool_sha256'] != self.prepared.pool_sha256:
-                raise ValueError('v5_device_backend.RuntimeBackend.check_plan: constructor pool receipt differs from prepared.pool_sha256')
+        require_prepared_pool(self.prepared, self.pool, context='v5_device_backend.RuntimeBackend.check_plan')
         require_engine_mechanics_revision(getattr(plan,'mechanics_revision',None),
             context='v5_device_backend.RuntimeBackend.check_plan')
         if plan.model.arm=='D':

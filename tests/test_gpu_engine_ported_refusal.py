@@ -220,6 +220,21 @@ class LoaderTests(unittest.TestCase):
         self.assertNotEqual(a.digest, b.digest)
         self.assertEqual(len(a.digest), 64)
 
+    def test_duplicate_json_keys_are_refused_not_last_value_wins(self):
+        with self.assertRaisesRegex(ValueError, r"duplicate JSON key 'moves'"):
+            ported.loads_fragment('{"schema": "pokezero.ported.fragment.v1", "batch": "X", "moves": [], "moves": []}')
+        with self.assertRaisesRegex(ValueError, r"duplicate JSON key 'id'"):
+            ported.loads_fragment('{"moves": [{"id": "tackle", "id": "absorb"}]}')
+        self.assertEqual(ported.loads_fragment('{"a": {"b": 1}, "c": [{"b": 2}]}'), {'a': {'b': 1}, 'c': [{'b': 2}]})
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            text = json.dumps(fragment('X', moves=[entry('tackle')]))
+            Path(folder, 'x.json').write_text(text[:-1] + ', "moves": []}', encoding='utf-8')
+            with self.assertRaisesRegex(ported.PortedFragmentError, r"x\.json: unreadable fragment .*duplicate JSON key 'moves'"):
+                ported.load(folder)
+            Path(folder, 'x.json').write_text(text, encoding='utf-8')
+            self.assertIn('tackle', ported.load(folder).moves)
+
     def test_the_repository_list_loads_with_b00(self):
         plist = ported.load()
         self.assertIn('B00', plist.batches)
@@ -320,7 +335,8 @@ class Pool:
         return self.vocabulary[key].index(name)
 
     def member(self, team, slot, *, species='snorlax', types=('normal',), moves=('tackle',), item='_none',
-               ability='_none'):
+               ability='thickfat'):
+        # A complete member by default: admission refuses a member without an ability (require_complete).
         types = tuple(types) + ('_none',) * (2 - len(types))
         moves = tuple(moves) + ('_none',) * (4 - len(moves))
         return ported.Member(team, slot, self.index('species', species), tuple(self.index('types', t) for t in types),
@@ -465,7 +481,8 @@ class GuardTests(unittest.TestCase):
     def test_pool_arrays_are_checked(self):
         p = self.pool
         arrays = dict(species=[[p.index('species', 'snorlax')]], types=[[[p.index('types', 'normal'), 0]]],
-                      moves=[[[p.index('moves', 'absorb'), 0, 0, 0]]], item=[[0]], ability=[[0]])
+                      moves=[[[p.index('moves', 'absorb'), 0, 0, 0]]], item=[[0]],
+                      ability=[[p.index('abilities', 'thickfat')]])
         with self.assertRaises(self.guard.UnportedMechanics) as caught:
             self.guard.require_ported_pool(arrays, self.metadata, context='unit:pool')
         self.assertEqual(caught.exception.findings, (ported.Finding(0, 0, 'move', 'absorb', 'unported'),))
@@ -514,7 +531,8 @@ class GuardTests(unittest.TestCase):
         from gpu_engine import source_provenance as sp
         p = self.pool
         values = dict(species=[[p.index('species', 'snorlax')]], types=[[[p.index('types', 'normal'), 0]]],
-                      moves=[[[p.index('moves', 'absorb'), 0, 0, 0]]], item=[[0]], ability=[[0]])
+                      moves=[[[p.index('moves', 'absorb'), 0, 0, 0]]], item=[[0]],
+                      ability=[[p.index('abilities', 'thickfat')]])
         arrays, descriptions = {}, {}
         for name, value in values.items():
             built = np.asarray(value, dtype=np.int32)
@@ -557,6 +575,272 @@ class GuardTests(unittest.TestCase):
                                         'undeclared mechanics revision') as caught:
                 self.build(pool)
         self.assertNotIsInstance(caught.exception, self.guard.UnportedMechanics)
+
+
+class MalformedPoolTests(unittest.TestCase):
+    """Empty member collections and members without a species, ability or move are refused, never skipped."""
+
+    def setUp(self):
+        from gpu_engine import mechanics_guard
+        self.guard = mechanics_guard
+        self.plist = b00()
+        self.pool = Pool(self.plist)
+        self.metadata = {'vocabulary': self.pool.vocabulary}
+        patcher = mock.patch.object(ported, 'load', return_value=self.plist)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def arrays(self, **override):
+        p = self.pool
+        arrays = dict(species=[[p.index('species', 'snorlax')]], types=[[[p.index('types', 'normal'), 0]]],
+                      moves=[[[p.index('moves', 'tackle'), 0, 0, 0]]], item=[[0]],
+                      ability=[[p.index('abilities', 'thickfat')]])
+        arrays.update(override)
+        return arrays
+
+    def test_a_complete_pool_is_admitted(self):
+        self.assertEqual(self.guard.require_ported_pool(self.arrays(), self.metadata, context='unit:ok'),
+                         self.plist.digest)
+
+    def test_empty_collections_are_refused(self):
+        empty_pool = dict(species=[], types=[], moves=[], item=[], ability=[])
+        empty_team = dict(species=[[]], types=[[]], moves=[[]], item=[[]], ability=[[]])
+        for label, arrays, message in (
+                ('no team', empty_pool, 'hold no team'),
+                ('no member', empty_team, 'team 0 holds no member'),
+                ('empty moves row', self.arrays(moves=[[[]]]), 'team 0 slot 0 moves must be a non-empty row'),
+                ('empty types row', self.arrays(types=[[[]]]), 'team 0 slot 0 types must be a non-empty row')):
+            with self.subTest(label):
+                with self.assertRaisesRegex(ported.PortedFragmentError, message):
+                    list(ported.members_from_arrays(arrays))
+                with self.assertRaisesRegex(self.guard.EngineMechanicsMismatch, message) as caught:
+                    self.guard.require_ported_pool(arrays, self.metadata, context='unit:empty')
+                self.assertNotIsInstance(caught.exception, self.guard.UnportedMechanics)
+        with self.assertRaisesRegex(ported.PortedFragmentError, 'empty member collection'):
+            ported.unported([], self.pool.vocabulary, ported=self.plist, require_complete=True)
+        with self.assertRaisesRegex(self.guard.EngineMechanicsMismatch, 'empty member collection'):
+            self.guard.require_ported_team([], self.metadata, context='unit:empty')
+        with self.assertRaisesRegex(self.guard.EngineMechanicsMismatch, 'empty member collection'):
+            self.guard.ported_findings([], self.metadata, context='unit:empty')
+
+    def test_members_without_species_ability_or_moves_are_refused(self):
+        m = self.pool.member
+        for label, member, message in (('no ability', m(2, 4, ability='_none'), 'team 2 slot 4: member lacks an ability'),
+                                       ('no move', m(2, 4, moves=()), 'team 2 slot 4: member lacks any move'),
+                                       ('no species', m(2, 4, species='_none'), 'team 2 slot 4: member lacks a species')):
+            with self.subTest(label):
+                with self.assertRaisesRegex(ported.PortedFragmentError, message):
+                    ported.unported([m(0, 0), member], self.pool.vocabulary, ported=self.plist, require_complete=True)
+                for check in (self.guard.require_ported_team, self.guard.ported_findings):
+                    with self.assertRaisesRegex(self.guard.EngineMechanicsMismatch, message) as caught:
+                        check([m(0, 0), member], self.metadata, context='unit:member')
+                    self.assertNotIsInstance(caught.exception, self.guard.UnportedMechanics)
+        # The same holes in pool arrays (index 0 is '_none'), through the pool admission path.
+        for label, override, message in (('no ability', dict(ability=[[0]]), 'member lacks an ability'),
+                                         ('no move', dict(moves=[[[0, 0, 0, 0]]]), 'member lacks any move'),
+                                         ('no species', dict(species=[[0]]), 'member lacks a species')):
+            with self.subTest(pool=label):
+                with self.assertRaisesRegex(self.guard.EngineMechanicsMismatch, message):
+                    self.guard.require_ported_pool(self.arrays(**override), self.metadata, context='unit:pool')
+
+    def test_the_default_keeps_direct_rule_tests_on_partial_members(self):
+        # Direct callers of ported.unported (the batch row tests) still judge rules on partial members; only the
+        # admission entry points (mechanics_guard) pass require_complete=True.
+        m = self.pool.member
+        self.assertEqual(ported.unported([m(0, 0, ability='_none')], self.pool.vocabulary, ported=self.plist), ())
+
+
+def _ids(kind, names):
+    return frozenset((kind, n) for n in (names.split() if isinstance(names, str) else names))
+
+
+# Every committed fragment under gpu_engine/ported/: its batch, every (kind, id) it admits (listed, noop, or by its own
+# conditional) and its retirements. Literals, read from each fragment; a new fragment fails until it is added here.
+FRAGMENT_DELTAS = {
+    'a3.json': ('A3', _ids('ability', 'trace'), ()),
+    'b00_baseline.json': (
+        'B00',
+        _ids('move', IMPL_MOVES | set(HIDDEN_POWER_ALIASES) | set(NOOP_MOVES) | {'brickbreak', 'sing', 'hypervoice', 'curse'})
+        | _ids('ability', IMPL_ABILITIES | set(NOOP_ABILITIES) | {'soundproof', 'sturdy'})
+        | _ids('item', IMPL_ITEMS | NOOP_ITEMS | {'stick'}),
+        ()),
+    'm02.json': ('W02', _ids('move', 'fissure guillotine horndrill sheercold') | _ids('ability', 'sturdy'),
+                 ('B00:sturdy',)),
+    'm16.json': ('M16', _ids('move', 'helpinghand followme'), ()),
+    'r1.json': ('R1', _ids('move', 'blazekick dragonbreath ember flamewheel heatwave lick poisonfang poisonsting '
+                                   'poisontail powdersnow secretpower sludge smog spark thundershock zapcannon astonish '
+                                   'bite boneclub extrasensory hyperfang rollingkick stomp twister confusion dizzypunch '
+                                   'acid aurorabeam bubble bubblebeam constrict crushclaw lusterpurge mistball '
+                                   'muddywater octazooka metalclaw'), ()),
+    'r2.json': ('R2', _ids('move', 'acidarmor cosmicpower growth harden sharpen withdraw cottonspore faketears '
+                                   'featherdance kinesis sandattack scaryface smokescreen stringshot sweetscent tailwhip '
+                                   'tickle poisongas confuseray flatter sweetkiss teeterdance bind clamp firespin sandtomb '
+                                   'whirlpool growl metalsound screech grasswhistle supersonic'), ()),
+    'r3.json': ('R3', _ids('move', 'absorb leechlife megadrain'), ()),
+    'r4.json': ('R4', _ids('item', 'blackbelt blackglasses charcoal dragonfang hardstone magnet metalcoat miracleseed '
+                                   'mysticwater nevermeltice poisonbarb sharpbeak silverpowder softsand spelltag '
+                                   'seaincense apicotberry ganlonberry deepseatooth deepseascale'), ()),
+    'w01.json': ('W01', _ids('move', 'glare sing') | _ids('ability', 'soundproof'),
+                 ('B00:soundproof', 'B00:sing', 'B00:hypervoice', 'R2:growl', 'R2:metalsound', 'R2:screech',
+                  'R2:grasswhistle', 'R2:supersonic')),
+}
+# The only ids more than one fragment admits (a later batch listing an id an earlier conditional admitted).
+SHARED_ADMISSIONS = {
+    ('move', 'sing'): {'b00_baseline.json', 'w01.json'},
+    ('ability', 'soundproof'): {'b00_baseline.json', 'w01.json'},
+    ('ability', 'sturdy'): {'b00_baseline.json', 'm02.json'},
+}
+
+
+def fragment_admissions(doc):
+    out = set()
+    for kind in ported.KINDS:
+        plural = ported.PLURAL[kind]
+        for row in doc.get(plural, []) + doc.get('noop', {}).get(plural, []):
+            out.add((kind, row if isinstance(row, str) else row['id']))
+    for rule in doc.get('conditional', []):
+        out.add((rule['kind'], rule['id']))
+    return frozenset(out)
+
+
+class FragmentDeltaTests(unittest.TestCase):
+    """Per-fragment delta: every id each committed fragment admits and every retirement, as literals, so a later
+    batch cannot silently admit another batch's members (or retire its rules)."""
+
+    @classmethod
+    def setUpClass(cls):
+        folder = ROOT / 'gpu_engine' / 'ported'
+        cls.docs = {p.name: ported.loads_fragment(p.read_text(encoding='utf-8')) for p in sorted(folder.glob('*.json'))}
+
+    def test_every_committed_fragment_has_a_delta(self):
+        self.assertEqual(sorted(self.docs), sorted(FRAGMENT_DELTAS))
+
+    def test_each_fragment_admits_and_retires_exactly_its_literals(self):
+        for name, (batch, admits, retires) in FRAGMENT_DELTAS.items():
+            with self.subTest(fragment=name):
+                doc = self.docs[name]
+                self.assertEqual(doc['batch'], batch)
+                got = fragment_admissions(doc)
+                self.assertEqual(sorted(got - admits), [], 'admitted but not in the literal')
+                self.assertEqual(sorted(admits - got), [], 'in the literal but not admitted')
+                self.assertEqual(sorted(doc.get('retires', [])), sorted(retires))
+
+    def test_newly_admitted_ids_and_shared_admissions(self):
+        owners = {}
+        for name, (_, admits, _) in FRAGMENT_DELTAS.items():
+            for key in admits:
+                owners.setdefault(key, set()).add(name)
+        self.assertEqual({key: names for key, names in owners.items() if len(names) > 1}, SHARED_ADMISSIONS)
+        # The ids only one fragment admits (its newly admitted members), for the fragments that share any.
+        new = {name: admits - set(SHARED_ADMISSIONS) for name, (_, admits, _) in FRAGMENT_DELTAS.items()}
+        self.assertEqual(new['w01.json'], _ids('move', 'glare'))
+        self.assertEqual(new['m02.json'], _ids('move', 'fissure guillotine horndrill sheercold'))
+        self.assertEqual(FRAGMENT_DELTAS['b00_baseline.json'][1] - new['b00_baseline.json'],
+                         _ids('move', 'sing') | _ids('ability', 'soundproof sturdy'))
+
+    def test_the_loaded_list_is_exactly_the_union_of_the_deltas(self):
+        plist = ported.load()
+        union = frozenset().union(*(admits for _, admits, _ in FRAGMENT_DELTAS.values()))
+        for kind in ported.KINDS:
+            self.assertEqual(plist.admitted(kind), frozenset(i for k, i in union if k == kind), kind)
+        retired = {tuple(r.split(':')) for _, _, retires in FRAGMENT_DELTAS.values() for r in retires}
+        self.assertEqual(set(plist.retired), retired)
+        self.assertEqual(sorted(plist.batches), sorted(batch for batch, _, _ in FRAGMENT_DELTAS.values()))
+
+
+# The 13 Past items (stay refused, with Berry Juice; input census via the B00 author report and test_refused_ids_stay_out).
+PAST_ITEMS = frozenset(('berry berserkgene bitterberry burntberry goldberry iceberry mintberry miracleberry mysteryberry '
+                        'pinkbow polkadotbow przcureberry psncureberry').split())
+
+
+class SharedItemAdapterTests(unittest.TestCase):
+    """Lineage 2: adapt_shared_item_vocabulary maps the shared-id item vocabulary (0 none, 1 the shared no-effect
+    item, Mail, the 60 effect items) to what the list needs; check_vocabulary stays strict."""
+
+    def setUp(self):
+        self.plist = b00()
+        raw = vocabulary_for(self.plist, *EXTRA)
+        self.shared = dict(raw, items=['_none', ported.SHARED_NOEFFECT_ITEM, 'mail', *sorted(ported.GEN3_EFFECT_ITEMS)])
+        self.pool = Pool(self.plist)
+
+    def member(self, item_index, **kw):
+        m = self.pool.member(0, 0, **kw)
+        return m._replace(item=item_index)
+
+    def test_literals(self):
+        self.assertEqual(ported.GEN3_NOEFFECT_ITEMS, NOOP_ITEMS)
+        self.assertEqual(ported.GEN3_NOEFFECT_ITEMS, self.plist.noop_items)
+        self.assertEqual(len(ported.GEN3_EFFECT_ITEMS), 60)
+        self.assertFalse(ported.GEN3_EFFECT_ITEMS & (NOOP_ITEMS | PAST_ITEMS | {'mail', 'berryjuice'}))
+        plist = ported.load()
+        self.assertLessEqual(plist.items - plist.noop_items, ported.GEN3_EFFECT_ITEMS)
+        if FULL_VOCABULARY_FIXTURE.exists():
+            items = set(json.loads(FULL_VOCABULARY_FIXTURE.read_text(encoding='utf-8'))['vocabulary']['items'])
+            if len(items) > 100:
+                self.assertEqual(items - {'_none'}, NOOP_ITEMS | ported.GEN3_EFFECT_ITEMS | PAST_ITEMS
+                                 | {'mail', 'berryjuice'})
+
+    def test_shared_id_maps_to_an_admitted_noop_item_and_mail_stays_refused(self):
+        adapted = ported.adapt_shared_item_vocabulary(self.shared, ported=self.plist)
+        self.assertEqual(self.shared['items'][1], ported.SHARED_NOEFFECT_ITEM)  # the input is not modified
+        self.assertEqual(adapted['items'][1], min(NOOP_ITEMS))
+        self.assertEqual(adapted['items'][2:], self.shared['items'][2:])
+        self.assertEqual(adapted['items'][0], '_none')
+        index = self.shared['items'].index
+        self.assertEqual(ported.unported([self.member(1)], adapted, ported=self.plist, require_complete=True), ())
+        self.assertEqual(ported.unported([self.member(index('leftovers'))], adapted, ported=self.plist), ())
+        self.assertEqual(ported.unported([self.member(index('mail'))], adapted, ported=self.plist),
+                         (ported.Finding(0, 0, 'item', 'mail', 'unported'),))
+        self.assertEqual(ported.unported([self.member(index('quickclaw'))], adapted, ported=self.plist),
+                         (ported.Finding(0, 0, 'item', 'quickclaw', 'unported'),))
+        with self.assertRaisesRegex(ported.PortedFragmentError, 'outside the vocabulary'):
+            ported.unported([self.member(len(self.shared['items']))], adapted, ported=self.plist)
+        # The strict raw check is unchanged: it still refuses the shared-id vocabulary (54 raw names absent).
+        with self.assertRaisesRegex(ported.PortedFragmentError, 'not vocabulary ids'):
+            self.plist.check_vocabulary(self.shared)
+
+    def test_the_repository_list_accepts_the_shared_id_vocabulary(self):
+        plist = ported.load()
+        vocabulary = {key: ['_none', *sorted(ids - {'_none'})] for key, ids in plist.referenced_ids().items()}
+        vocabulary['items'] = list(self.shared['items'])
+        self.assertEqual(ported.adapt_shared_item_vocabulary(vocabulary, ported=plist)['items'][1], min(NOOP_ITEMS))
+
+    def test_anything_else_is_refused(self):
+        items = self.shared['items']
+        effect = sorted(ported.GEN3_EFFECT_ITEMS)
+        cases = {
+            'id 1 another name': (['_none', 'pokeball', 'mail', *effect], 'must start with'),
+            'id 0 not none': (['#noeffect', '_none', 'mail', *effect], 'must start with'),
+            'raw no-effect name': (items + ['pokeball'], 'raw no-effect names'),
+            'duplicate': (items + ['mail'], 'repeat a name'),
+            'missing effect item': ([i for i in items if i != 'leftovers'], r"missing \['leftovers'\]"),
+            'missing mail': ([i for i in items if i != 'mail'], r"missing \['mail'\]"),
+            'berry juice': (items + ['berryjuice'], r"unexpected \['berryjuice'\]"),
+            'not strings': (items[:-1] + [7], "lacks a 'items' name list"),
+        }
+        for label, (value, message) in cases.items():
+            with self.subTest(label):
+                with self.assertRaisesRegex(ported.PortedFragmentError, message):
+                    ported.adapt_shared_item_vocabulary(dict(self.shared, items=value), ported=self.plist)
+        with self.assertRaisesRegex(ported.PortedFragmentError, 'must be a mapping'):
+            ported.adapt_shared_item_vocabulary(None, ported=self.plist)
+        with self.assertRaisesRegex(ported.PortedFragmentError, "not shared-id vocabulary ids: .*'tackle'"):
+            ported.adapt_shared_item_vocabulary(dict(self.shared, moves=['_none']), ported=self.plist)
+
+    def test_a_list_that_cannot_back_the_shared_id_is_refused(self):
+        # Not every one of the 54 admitted as a no-op item.
+        thin = ported.build([('a.json', fragment('A', moves=[entry('tackle')]))])
+        with self.assertRaisesRegex(ported.PortedFragmentError, 'needs all 54 items admitted as no-op'):
+            ported.adapt_shared_item_vocabulary(self.shared, ported=thin)
+        # A conditional naming one of the 54 cannot be judged on the collapsed id.
+        ruled = ported.build([(FRAGMENT.name, b00_doc()), ('z.json', fragment('Z', conditional=[
+            {'id': 'pokeball', 'kind': 'item', 'invalid_if_holder': [{'species': ['snorlax']}], 'reason': 'r'}]))])
+        with self.assertRaisesRegex(ported.PortedFragmentError, r"conditional Z:pokeball names no-effect items \['pokeball'\]"):
+            ported.adapt_shared_item_vocabulary(self.shared, ported=ruled)
+        operand = ported.build([(FRAGMENT.name, b00_doc()), ('z.json', fragment('Z', conditional=[
+            {'id': 'leftovers', 'kind': 'item', 'invalid_with': {'items': ['masterball']}, 'reason': 'r'}]))])
+        with self.assertRaisesRegex(ported.PortedFragmentError, 'conditional Z:leftovers names no-effect items'):
+            ported.adapt_shared_item_vocabulary(self.shared, ported=operand)
 
 
 class DiagnosticsStayUnguardedTests(unittest.TestCase):

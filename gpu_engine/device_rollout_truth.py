@@ -146,11 +146,12 @@ def reconstruct(prepared,pool,gender,decl,batches,positions,index,directory,bank
     source tweak/retry. Original terminal records and labels are never written.
     """
     from .mechanics_guard import (load_engine_v5_model, refuse_regression_fixture_world,
-        require_admitted_prepared, require_metadata_engine_mechanics)
+        require_admitted_prepared, require_metadata_engine_mechanics, require_prepared_pool)
     from .mechanics_pin import ENGINE_MECHANICS_REVISION
     refuse_regression_fixture_world(prepared, pool, decl, context='device_rollout_truth.reconstruct')
     require_admitted_prepared(prepared, context='device_rollout_truth.reconstruct prepared')
     require_metadata_engine_mechanics(decl, context='device_rollout_truth.reconstruct declaration')
+    require_prepared_pool(prepared, pool, context='device_rollout_truth.reconstruct pool')
     import jax
     import jax.numpy as j
     import numpy as np
