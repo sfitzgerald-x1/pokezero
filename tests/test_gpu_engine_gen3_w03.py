@@ -203,21 +203,33 @@ class StepSourceTests(unittest.TestCase):
         self.assertEqual(power_names, {'random_power', 'random_power_draws'})
         chance = next(n for n in ast.walk(self.tree) if isinstance(n, ast.ClassDef) and n.name == 'ChanceInputs')
         fields = [s.target.id for s in chance.body if isinstance(s, ast.AnnAssign)]
-        # W03b appends exactly one stream, last, after shed_skin, with a None default.
+        # W03b appends exactly one stream, random_power, at CI 8 directly after shed_skin (CI 7), with a None default.
+        # Fixed positions, never "the last element": the earlier fields are pinned at their positions, and the later
+        # declared suffix (W13's residual_ties at CI 9, None default) is checked separately and exactly.
         self.assertEqual(fields.count('random_power'), 1)
-        self.assertEqual(fields[-2:], ['shed_skin', 'random_power'])
-        last = [s for s in chance.body if isinstance(s, ast.AnnAssign)][-1]
-        self.assertIsInstance(last.value, ast.Constant);self.assertIsNone(last.value.value)
+        self.assertEqual(fields[:9], ['draws', 'phazing', 'secondary', 'sleep_talk', 'entry_ties', 'initial_tie',
+                                      'effect', 'shed_skin', 'random_power'])
+        self.assertEqual(fields[9:], ['residual_ties'])
+        assigns = [s for s in chance.body if isinstance(s, ast.AnnAssign)]
+        for position in (8, 9):
+            with self.subTest(position=position, field=fields[position]):
+                self.assertIsInstance(assigns[position].value, ast.Constant)
+                self.assertIsNone(assigns[position].value.value)
 
     def test_the_formula_table_is_appended_last_with_default_none(self):
         table = next(n for n in ast.walk(self.tree) if isinstance(n, ast.ClassDef) and n.name == 'MoveTable')
         fields = [s for s in table.body if isinstance(s, ast.AnnAssign)]
-        # Gen 3 W04 appends side_conditions after formula_moves; both optional appended fields keep a None default.
-        self.assertEqual(fields[-1].target.id, 'side_conditions')
-        self.assertIsInstance(fields[-1].value, ast.Constant);self.assertIsNone(fields[-1].value.value)
-        self.assertEqual(fields[-2].target.id, 'formula_moves')
-        self.assertIsInstance(fields[-2].value, ast.Constant);self.assertIsNone(fields[-2].value.value)
-        self.assertEqual(fields[-3].target.id, 'ohko')
+        # W03 appended formula_moves (position 35) directly after ohko (34); Gen 3 W04 appended side_conditions (36) after
+        # it; both optional appended fields keep a None default. Fixed positions, never "the last element": the later
+        # declared suffix (W13 residual_volatiles at 37, W15 random_power at 38, each None) is checked separately and
+        # exactly. (The test id keeps its historical name.)
+        names = [s.target.id for s in fields]
+        self.assertEqual(names[34:37], ['ohko', 'formula_moves', 'side_conditions'])
+        self.assertEqual(names[37:], ['residual_volatiles', 'random_power'])
+        for position in (35, 36, 37, 38):
+            with self.subTest(position=position, field=names[position]):
+                self.assertIsInstance(fields[position].value, ast.Constant)
+                self.assertIsNone(fields[position].value.value)
 
 
 TRANSITION_MOVES = ['_none', 'struggle', 'splash', 'tackle', 'eruption', 'waterspout', 'endeavor', 'superfang',
@@ -264,9 +276,13 @@ class TableRowTests(unittest.TestCase):
         cls.table = transition.tables_from_metadata(transition_metadata())
 
     def test_the_move_table_carries_the_formula_rows(self):
-        self.assertEqual(self.transition.MoveTable._fields[-2], 'formula_moves')
-        self.assertIsNone(self.transition.MoveTable._field_defaults['formula_moves'])
-        self.assertIsNone(self.transition.MoveTable._field_defaults['side_conditions'])
+        # Fixed positions (formula_moves at 35 between ohko and side_conditions); the later declared suffix (W13, W15)
+        # is checked separately and exactly.
+        fields = self.transition.MoveTable._fields
+        self.assertEqual(fields[34:37], ('ohko', 'formula_moves', 'side_conditions'))
+        self.assertEqual(fields[37:], ('residual_volatiles', 'random_power'))
+        for name in ('formula_moves', 'side_conditions', 'residual_volatiles', 'random_power'):
+            self.assertIsNone(self.transition.MoveTable._field_defaults[name])
         f = self.table.formula_moves
         want = {'hp_scaled': {'eruption', 'waterspout'}, 'endeavor': {'endeavor'}, 'half_hp': {'superfang'},
                 'false_swipe': {'falseswipe'},
@@ -521,7 +537,12 @@ class UnchangedTests(StepHarness, unittest.TestCase):
         s = self.play(self.build(lanes), chance)
         self.assertEqual(self.at(s, 'hp', 1).tolist(), [320] * 4 + [1] * 4)
         self.assertEqual(self.t.ChanceInputs._fields.count('random_power'), 1)
-        self.assertEqual(self.t.ChanceInputs._fields[-1], 'random_power')
+        # random_power at its fixed position CI 8 (None default); the later declared suffix (W13's residual_ties at
+        # CI 9, None default) separately and exactly.
+        self.assertEqual(self.t.ChanceInputs._fields[8], 'random_power')
+        self.assertIsNone(self.t.ChanceInputs._field_defaults['random_power'])
+        self.assertEqual(self.t.ChanceInputs._fields[9:], ('residual_ties',))
+        self.assertIsNone(self.t.ChanceInputs._field_defaults['residual_ties'])
 
     def test_ordinary_moves_are_unchanged_by_the_wiring(self):
         """Without formula rows in the lanes the step is bitwise the same with and without MoveTable.formula_moves: Tackle
@@ -602,7 +623,7 @@ class ChanceDeclarationTests(StepHarness, unittest.TestCase):
                 np.testing.assert_array_equal(b[~paused], o[~paused])
 
     def test_eruption_water_spout_and_false_swipe_read_the_crit_and_the_damage_roll(self):
-        """Ordinary crit and damage rolls (the reviewer's table): the minimum roll (85) and a crit each change the damage."""
+        """Ordinary crit and damage rolls (the ruling's table): the minimum roll (85) and a crit each change the damage."""
         lanes = [(ERUPTION, {}), (WATERSPOUT, {}), (FALSESWIPE, {}), (ERUPTION, hp(user=160))] * 2
         state = self.build(lanes)
         top = self.at(self.play(state, self.chance(N, crit=15, roll=15)), 'hp', 1)
