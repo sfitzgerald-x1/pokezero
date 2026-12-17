@@ -33,6 +33,10 @@ SIDE_CONDITION_FIELDS = ("reflect_counter", "light_screen_counter", "safeguard_c
 SIDE_CONDITION_REASON = ("Gen 3 side-condition durations are not yet validated by the native correspondence. "
     "Refuse any nonzero Reflect, Light Screen, Safeguard or Mist counter.")
 SIDE_CONDITION_MAX = 5   # the counters' domain 0..5 (each condition's duration, state.py; side_conditions.DURATION)
+# Gen 3 batch W03b (WIRE-RULINGS X10, W03b condition 2): the saved suspended-turn copy of the random_power stream ([B,2]
+# int32, state.py). An external chance address like shed_skin_draws: future-reused while suspended (where this ordinary
+# mapper refuses the root anyway), otherwise an inactive consumed draw. A historical state without the leaf maps.
+RANDOM_POWER_FIELD = "random_power_draws"
 
 # Every field must have an explicit policy, including external chance addresses.
 FIELD_POLICY = {
@@ -106,6 +110,7 @@ FIELD_POLICY = {
     "queued_run_switch": "installed Gen 3 entrant whose runSwitch awaits a Spikes-KO replacement; refuses while active",
     "attract_source": "infatuation source party index (-1 none); maps to the native volatile only while it is the opposing active, else refuses",
     **{name: SIDE_CONDITION_REASON for name in SIDE_CONDITION_FIELDS},
+    RANDOM_POWER_FIELD: "future-reused while suspended; otherwise inactive consumed random_power draw (Psywave, W03b)",
 }
 NATIVE_PATHS = {
     "species": ("side[].pokemon[].id",), "level": ("side[].pokemon[].level",),
@@ -175,6 +180,7 @@ NATIVE_PATHS = {
     "attract_source": ("side[].volatile_statuses.ATTRACT: the native source is the opposing active (refused otherwise)",),
     **{name: (f"UNRESOLVED: side[].side_conditions.{native} duration correspondence not validated (refused unless 0)",)
        for name, native in zip(SIDE_CONDITION_FIELDS, ("reflect", "light_screen", "safeguard", "mist"))},
+    RANDOM_POWER_FIELD: ("EXTERNAL_CHANCE: random_power (Psywave) draw, saved while suspended",),
 }
 SIDE_NAMES = ("side_one", "side_two")
 BOOST_NAMES = ("attack", "defense", "special_attack", "special_defense", "speed", "accuracy", "evasion")
@@ -205,7 +211,7 @@ SHAPES.update({name: (2,) for name in ("active", "entry_pending", "active_turns"
     "last_action_kind", "last_action_index",
     "baton_pass", "queued_actions", "queued_stall", "phazing_draws", "secondary_draws", "sleep_talk_draws",
     "spikes", "wish_counter", "wish_amount", "keys", "transformed", "transform_species",
-    "queued_switch_target", "queued_run_switch", *SIDE_CONDITION_FIELDS)})
+    "queued_switch_target", "queued_run_switch", *SIDE_CONDITION_FIELDS, RANDOM_POWER_FIELD)})
 SHAPES.update({name: () for name in ("queued_actor", "pending_residual", "replacement_count", "weather",
     "weather_counter", "turn", "done", "winner")})
 SHAPES.update(types=(2, 6, 2), base_types=(2, 6, 2), stats=(2, 6, 6), moves=(2, 6, 4), pp=(2, 6, 4), disabled=(2, 6, 4),
@@ -392,7 +398,7 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
     expected = set(FIELD_POLICY) - {"truant_loaf", "gender", "item_knocked", "effect_draws", "shed_skin_draws", "recharge_counter",
         "perish_counter", "yawn_counter", "partial_trap_counter", "partial_trap_source",
         "queued_switch_target", "queued_run_switch", "attract_source",
-        *TRANSFORM_FIELDS, *SIDE_CONDITION_FIELDS}  # legacy fields remain explicitly unknown
+        *TRANSFORM_FIELDS, *SIDE_CONDITION_FIELDS, RANDOM_POWER_FIELD}  # legacy fields remain explicitly unknown
     if set(data) - set(FIELD_POLICY) or expected - set(data):
         add("schema", "UNCLASSIFIED_JAX_FIELD", repr(sorted(set(data) ^ expected)))
         return None, gaps, (), False, False
@@ -735,7 +741,8 @@ def _native_input_from_data(data, metadata, *, module=None,
         "residual_draws", "phazing_draws", "secondary_draws", "sleep_talk_draws", "replacement_count"))
     # Optional inactive leaves, in this order. (A loop over leaf names: "queued_run_switch" is also a replay-rule
     # choice word, and this compares state leaf names, not rule values.)
-    for name in ("effect_draws", "shed_skin_draws", "queued_switch_target", "queued_run_switch", *SIDE_CONDITION_FIELDS):
+    for name in ("effect_draws", "shed_skin_draws", "queued_switch_target", "queued_run_switch", *SIDE_CONDITION_FIELDS,
+                 RANDOM_POWER_FIELD):
         if name in data:inactive += ((name, data[name]),)
     certificate = Certificate(tuple((k, FIELD_POLICY[k]) for k in sorted(data)),
         tuple((k, NATIVE_PATHS[k]) for k in sorted(data)), raw, static, _metadata_sha(metadata), last, damage, inactive)

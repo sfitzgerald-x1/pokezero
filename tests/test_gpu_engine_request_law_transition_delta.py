@@ -76,6 +76,21 @@ GEN3_W04_STATE_DELTA = (
      "        attract_source=jnp.full((b,2,6),-1,jnp.int32))\n"),
 )
 GEN3_W04_STATE_FIELDS = ('reflect_counter', 'light_screen_counter', 'safeguard_counter', 'mist_counter')
+# (current text, previous text): Gen 3 batch W03b's state.py edits (WIRE-RULINGS X10: the one saved suspended-turn copy
+# of the random_power stream, a [B,2] int32 leaf appended after mist_counter, zero in empty_state), undone before
+# GEN3_W04_STATE_DELTA. Its empty_state pair's previous text is the current text of W04's empty_state pair above.
+GEN3_W03B_STATE_DELTA = (
+    ("    mist_counter: jax.Array            # [B,2] int32, Mist turns left (side residual order 3)\n"
+     "    # Gen 3 batch W03b (WIRE-RULINGS X10, W03b condition 2; g01_multi_hit.md 3.3): the one saved suspended-turn copy of\n"
+     "    # the random_power stream ([B,2], bound 30300, salt 2828427). Saved with the other blocks when a turn is suspended, zero\n"
+     "    # otherwise; a resumed step replays it, so a queued actor's Psywave reads the value it would have read unsuspended.\n"
+     "    random_power_draws: jax.Array      # [B,2] int32, saved ChanceInputs.random_power while suspended; 0 otherwise\n",
+     "    mist_counter: jax.Array            # [B,2] int32, Mist turns left (side residual order 3)\n"),
+    ("        reflect_counter=side(),light_screen_counter=side(),safeguard_counter=side(),mist_counter=side(),\n"
+     "        random_power_draws=side())\n",
+     "        reflect_counter=side(),light_screen_counter=side(),safeguard_counter=side(),mist_counter=side())\n"),
+)
+GEN3_W03B_STATE_FIELD = 'random_power_draws'
 # Plausible wrong W04 layouts (good text in the current state.py, bad replacement): field order, dtype, initial value.
 GEN3_W04_STATE_MUTANTS = {
     'safeguard and mist swapped (field order)': (
@@ -89,7 +104,8 @@ GEN3_W04_STATE_MUTANTS = {
         + GEN3_W04_STATE_DELTA[0][0].split('    reflect_counter')[0]),
     'light screen allocated bool (dtype)': (
         "light_screen_counter=side(),", "light_screen_counter=jnp.zeros((b,2),jnp.bool_),"),
-    'mist allocated per mon (shape)': ("mist_counter=side())", "mist_counter=mon())"),
+    # W03b appended random_power_draws after mist_counter in empty_state, so the good text ends at mist_counter's comma.
+    'mist allocated per mon (shape)': ("mist_counter=side(),", "mist_counter=mon(),"),
     'reflect initialised to five (initial value)': (
         "        reflect_counter=side(),", "        reflect_counter=jnp.full((b,2),5,jnp.int32),"),
     'safeguard initialised to minus one (initial value)': (
@@ -146,26 +162,41 @@ class DeclaredDeltaTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(restored.encode()).hexdigest(), PREVIOUS_TRANSITION_SHA256)
 
     def test_state_differs_from_its_previous_pin_only_by_the_declared_edits(self):
-        # The later, separately declared Gen 3 W04 state edits are undone first, then Part 3, then the request law.
+        # The later, separately declared Gen 3 W03b and W04 state edits are undone first (latest first), then Part 3,
+        # then the request law.
         current = (ROOT / 'gpu_engine/state.py').read_text()
-        restored = undo(undo(undo(current, GEN3_W04_STATE_DELTA), PART3_STATE_DELTA), STATE_DELTA)
+        restored = undo(undo(undo(undo(current, GEN3_W03B_STATE_DELTA), GEN3_W04_STATE_DELTA), PART3_STATE_DELTA),
+                        STATE_DELTA)
         self.assertEqual(hashlib.sha256(restored.encode()).hexdigest(), PREVIOUS_STATE_SHA256)
 
     def test_state_deltas_must_be_undone_latest_first(self):
         # Part 3's empty_state pair names the attract_source line as the call's last keyword, which W04 changed, so
         # undoing Part 3 before W04 cannot find it.
         current = (ROOT / 'gpu_engine/state.py').read_text()
+        undone_w03b = undo(current, GEN3_W03B_STATE_DELTA)
         with self.assertRaises(AssertionError):
-            undo(current, PART3_STATE_DELTA)
-        # Undoing W04 twice also fails: its edits are present exactly once.
+            undo(undone_w03b, PART3_STATE_DELTA)
+        # W04's empty_state pair names mist_counter as the call's last keyword, which W03b changed, so undoing W04
+        # before W03b cannot find it.
         with self.assertRaises(AssertionError):
-            undo(undo(current, GEN3_W04_STATE_DELTA), GEN3_W04_STATE_DELTA)
+            undo(current, GEN3_W04_STATE_DELTA)
+        # Undoing W04 (or W03b) twice also fails: their edits are present exactly once.
+        with self.assertRaises(AssertionError):
+            undo(undo(undone_w03b, GEN3_W04_STATE_DELTA), GEN3_W04_STATE_DELTA)
+        with self.assertRaises(AssertionError):
+            undo(undone_w03b, GEN3_W03B_STATE_DELTA)
 
     def test_current_state_has_the_accepted_w04_layout(self):
-        fields, side, initial = _w04_layout((ROOT / 'gpu_engine/state.py').read_text())
-        self.assertEqual(fields[-5:], ['attract_source', *GEN3_W04_STATE_FIELDS])
+        # W03b appends random_power_draws after the four W04 counters, zero-initialised by the same `side` allocator.
+        text = (ROOT / 'gpu_engine/state.py').read_text()
+        fields, side, initial = _w04_layout(text)
+        self.assertEqual(fields[-6:], ['attract_source', *GEN3_W04_STATE_FIELDS, GEN3_W03B_STATE_FIELD])
         self.assertEqual(side, 'lambda: jnp.zeros((b, 2), dtype=jnp.int32)')
         self.assertEqual(initial, {name: 'side()' for name in GEN3_W04_STATE_FIELDS})
+        call = next(s.value for s in next(n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef)
+                                          and n.name == 'empty_state').body if isinstance(s, ast.Return))
+        self.assertEqual({k.arg: ast.unparse(k.value) for k in call.keywords if k.arg == GEN3_W03B_STATE_FIELD},
+                         {GEN3_W03B_STATE_FIELD: 'side()'})
 
     def test_w04_state_mutants_are_caught_by_the_declaration_and_the_layout(self):
         current = (ROOT / 'gpu_engine/state.py').read_text()
@@ -175,7 +206,8 @@ class DeclaredDeltaTests(unittest.TestCase):
                 self.assertEqual(current.count(good), 1)
                 changed = current.replace(good, bad)
                 with self.assertRaises(AssertionError):
-                    undo(undo(undo(changed, GEN3_W04_STATE_DELTA), PART3_STATE_DELTA), STATE_DELTA)
+                    undo(undo(undo(undo(changed, GEN3_W03B_STATE_DELTA), GEN3_W04_STATE_DELTA), PART3_STATE_DELTA),
+                         STATE_DELTA)
                 self.assertNotEqual(_w04_layout(changed), accepted)
 
     def test_mutants_of_the_declared_statements_are_caught_by_the_declaration(self):

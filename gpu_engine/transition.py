@@ -457,6 +457,9 @@ class ChanceInputs(NamedTuple):
     initial_tie: jax.Array         # [B]
     effect: jax.Array | None = None  # [B,2,5]; appended, so positional six-field constructors still work
     shed_skin: jax.Array | None = None  # [B,2], independent uniform [0,100) residual cure rolls
+    # Gen 3 batch W03b (WIRE-RULINGS X10): the ONE random_power stream, [B,2] uniform [0,30300), salt 2828427
+    # (random_power.random_power_chance, re-exported by formula_moves); Psywave reads 50 + v % 101. W15 reuses it.
+    random_power: jax.Array | None = None  # [B,2]; None means the value sample_chance_inputs draws
 
 
 # Fidelity patch R (design 2.1): ChanceInputs.effect is fold_in(step key, EFFECT_SALT), drawn from the same
@@ -502,7 +505,7 @@ def sample_chance_inputs(state: BattleState) -> ChanceInputs:
             key,jnp.uint32(982451653)+count.astype(jnp.uint32)),(2,),0,2))(
                 state.keys,state.replacement_count),
         jax.vmap(lambda key:jax.random.randint(jax.random.fold_in(key,314159),(),0,2))(state.keys),
-        effect=effect_chance(keys),shed_skin=shed_skin_chance(keys))
+        effect=effect_chance(keys),shed_skin=shed_skin_chance(keys),random_power=formula_rules.random_power_chance(keys))
 
 
 def action_mask(state,table):
@@ -676,7 +679,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 raise ValueError('owning birth record and original static weather profile required')
             _weather_hp_record=_weather_observer_context[0]
     batch = state.hp.shape[0]
-    shapes = ((batch,2,12),(batch,2),(batch,2),(batch,2),(batch,2),(batch,),(batch,2,5),(batch,2))
+    shapes = ((batch,2,12),(batch,2),(batch,2),(batch,2),(batch,2),(batch,),(batch,2,5),(batch,2),(batch,2))
     for index,(value,shape) in enumerate(zip(chance_inputs,shapes,strict=True)):
         if value is None and index>=6:continue   # optional streams derive from keys
         compatible=(index==6 and value is not None and value.shape==(batch,2,4))
@@ -730,6 +733,11 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     shed_skin_draws=chance_inputs.shed_skin
     if shed_skin_draws is None:shed_skin_draws=shed_skin_chance(splits[:,1])
     shed_skin_draws=jnp.where(resuming[:,None],state.shed_skin_draws,shed_skin_draws)
+    # Gen 3 batch W03b (X10): the random_power stream; a caller without it gets what sample_chance_inputs draws from these
+    # keys, and a resumed suspended turn replays its saved copy (state.random_power_draws), like shed_skin_draws above.
+    random_power_draws=chance_inputs.random_power
+    if random_power_draws is None:random_power_draws=formula_rules.random_power_chance(splits[:,1])
+    random_power_draws=jnp.where(resuming[:,None],state.random_power_draws,random_power_draws)
     # Replacement requests do not consume another ordinary-turn chance block.
     # A separate counted fold-in distinguishes repeated hazard-KO entry ties.
     entry_ties = chance_inputs.entry_ties
@@ -1425,6 +1433,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # module's fixed_damage / critical / damage also cover Psywave, which this batch neither admits nor dispatches.
             _w03_fixed=table.formula_moves.endeavor[move] | table.formula_moves.half_hp[move]
             critical=critical & ~_w03_fixed
+            # Gen 3 batch W03b: Psywave's damageCallback also returns before the crit roll, so it never crits.
+            _w03b_psywave=table.formula_moves.psywave[move]
+            critical=critical & ~_w03b_psywave
         _w04_screen=False
         if table.side_conditions is not None:
             # Gen 3 batch W04: Reflect (Physical) / Light Screen (Special) on the defender's side halve the hit in Gen 3's
@@ -1469,6 +1480,13 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             damage=jnp.where(_w03_fixed,jnp.where(immune,0,jnp.where(table.formula_moves.endeavor[move],
                 formula_rules.endeavor_damage(_active(work.hp,work,side),_active(work.hp,work,foe)),
                 formula_rules.super_fang_damage(_active(work.hp,work,foe)))),damage)
+            # Gen 3 batch W03b: Psywave deals floor(random(50,151) * level / 100), at least 1 (data/moves.ts:14301-14303),
+            # with the EXECUTING user's level and its own random_power draw (X10: r = 50 + v % 101), 0 on a type immunity or
+            # Wonder Guard (`immune`, sim/battle-actions.ts:1660-1665); no crit (above) and no ordinary damage roll is read.
+            # Against a Substitute the truncate rule below replaces this value (X23).
+            _w03b_psywave_hit=formula_rules.psywave_exact(_active(work.level,work,side),random_power_draws[rows,side])
+            damage=jnp.where(_w03b_psywave,jnp.where(immune,0,_w03b_psywave_hit.hp_damage),damage)
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & _w03b_psywave)
         # Bonemerang's second hit (design R.2): every hit of Gen 3's multihit loop is its own moveHit, so it
         # runs its own getDamage: a critical roll and a damage roll, here from the appended effect stream
         # (effect[s][0], 85+effect[s][1]). Same attacker, target and modifiers as the first hit.
@@ -1686,6 +1704,11 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             capacity=formula_rules.false_swipe_capacity(table.formula_moves,move,capacity,hp,hits_sub)
             _false_swipe=formula_rules.false_swipe_damage(table.formula_moves,move,damage,hp,hits_sub,enduring=enduring[rows,foe])
             if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & hit & _false_swipe.capped)
+            # Gen 3 batch W03b (X23 truncate rule, named difference G3-PSYWAVE-INTEGER-SUBSTITUTE): against a Substitute
+            # Psywave removes min(substitute HP, floor(level * r / 100)) with NO minimum of 1; a hit truncated to 0 is still a
+            # successful absorbed hit that leaves the Substitute unchanged, and nothing spills over to the Pokemon.
+            damage=jnp.where(_w03b_psywave & hits_sub,jnp.where(immune,0,
+                _w03b_psywave_hit.numerator//formula_rules.PSYWAVE_DENOMINATOR),damage)
         dealt = jnp.where(acts & hit,jnp.minimum(capacity,damage),0)
         foe_hp = hp - jnp.where(hits_sub,0,dealt)
         work = work._replace(hp=_set_active(work.hp,work,foe,foe_hp),
@@ -3341,6 +3364,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     # The effect stream is saved with the other blocks for a suspended turn (design 2.1), zero otherwise.
     work = work._replace(effect_draws=jnp.where(defer_residual[:,None,None],effect_draws,0),
         shed_skin_draws=jnp.where(defer_residual[:,None],shed_skin_draws,0))
+    # Gen 3 batch W03b (X10, W03b condition 2): the one saved suspended-turn copy of the random_power stream, zero otherwise.
+    work = work._replace(random_power_draws=jnp.where(defer_residual[:,None],random_power_draws,0))
     if _lifecycle_trace:
         from . import engine_baton_pass_callbacks as baton_callbacks
         _public_trace=baton_callbacks.finalize_request(_public_trace,work)

@@ -186,6 +186,18 @@ def _formula_fixed(table, move):
     return bool(_opt(table, "formula_moves", "endeavor", move, False) or _opt(table, "formula_moves", "half_hp", move, False))
 
 
+_RANDOM_POWER_REFUSAL = ("Psywave (W03b) reads the random_power stream (X10: [B,2], bound 30300, salt 2828427); "
+    "finite_law.COORDINATES has no random_power axis yet, so a reachable Psywave cannot be planned (g01_multi_hit.md 3.2 "
+    "rule 6: extend or refuse)")
+
+
+def _random_power_reachable(table, selected):
+    """Gen 3 batch W03b: whether either seat's closed selected-move set (the chosen move plus every callable slot a
+    caller may select) contains Psywave (formula_moves.psywave), the only move whose callback reads the random_power
+    stream. A host table without formula_moves has none."""
+    return any(bool(_opt(table, "formula_moves", "psywave", move, False)) for side in selected for move in side)
+
+
 def _formula_random_damage(table, move):
     """Gen 3 batch W03: whether a move reads the crit and damage-roll draws through the ordinary damage path.
     Eruption / Water Spout (formula_moves.hp_scaled) do at every HP: the scaled base power is at least 1
@@ -325,6 +337,8 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
                 if any(_at(t, "phazing", "move", move) for move in selected[1-s]):
                     participants[s].update(p for p in range(6) if data["hp"][s][p] > 0)
             changed = before != tuple(tuple(sorted(x)) for x in selected)
+        if _random_power_reachable(t, selected):
+            return refuse("RANDOM_POWER_COORDINATE_UNREGISTERED", _RANDOM_POWER_REFUSAL)
 
         # A reachable Trace entrant may gain the opposing current ability.
         # Close both seats together before declaring an existing chance axis

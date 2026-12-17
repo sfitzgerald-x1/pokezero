@@ -179,6 +179,22 @@ class ConditionalConsumerPlan:
         return tuple(asdict(row) for row in self.native_cases)
 
 
+def _saved_random_power_reachable(table, data):
+    """Gen 3 batch W03b: whether any party move on either side is Psywave (formula_moves.psywave). A resumed suspended
+    turn replays state.random_power_draws for a queued Psywave (transition.py, X10); conditioned_future binds only the
+    saved effect and Shed Skin blocks, so such a root is refused whole rather than planned without that copy. A table
+    without formula_moves (or a host dictionary without it) has no Psywave."""
+    group = table.get("formula_moves") if isinstance(table, dict) else getattr(table, "formula_moves", None)
+    if group is None:
+        return False
+    psywave = group.get("psywave") if isinstance(group, dict) else getattr(group, "psywave", None)
+    if psywave is None:
+        return False
+    flags = [bool(value) for value in (psywave.tolist() if hasattr(psywave, "tolist") else psywave)]
+    return any(0 <= move < len(flags) and flags[move]
+               for side in data["moves"] for party in side for move in party)
+
+
 def plan_for_suspension(state, index, actions, table, metadata, *, certificate,
                         cap, native_module=None, search_module=None):
     """Bind legality and all four fresh entry-tie cases before JAX executes.
@@ -211,6 +227,9 @@ def plan_for_suspension(state, index, actions, table, metadata, *, certificate,
             return refuse("INVALID_NINE_ACTION_REQUEST", "Two exact integer action slots required")
         if not data["pending_residual"] or data["done"]:
             return refuse("NO_LIVE_SUSPENSION", "Legal live resumption is required for the saved-draw proof")
+        if _saved_random_power_reachable(table, data):
+            return refuse("SAVED_RANDOM_POWER_UNBOUND", "A party knows Psywave (W03b): the resumed step replays the saved "
+                "random_power_draws copy (X10), which the conditioned capsule does not bind yet")
         from .transition import action_mask
         # The actual supplied table participates in legality. No native-value
         # equality test is used to hide deterministic table divergences.

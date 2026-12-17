@@ -8,7 +8,8 @@ edit, or any edit inside the declared statements, fails here. Mutants of the dec
 caught by the declaration; tests/test_gpu_engine_runswitch_stored_speed.py catches them by behaviour.
 
 Later reviewed transition.py batches are declared here too, each as its own named delta and undone latest first before
-the Part-3 and stored-speed deltas: Gen 3 W04 (GEN3_W04_TRANSITION_DELTA), Gen 3 W03 (GEN3_W03_TRANSITION_DELTA),
+the Part-3 and stored-speed deltas: Gen 3 W03b (GEN3_W03B_TRANSITION_DELTA), Gen 3 W04 (GEN3_W04_TRANSITION_DELTA),
+Gen 3 W03 (GEN3_W03_TRANSITION_DELTA),
 Gen 3 W02 (GEN3_W02_TRANSITION_DELTA), then Gen 3 W01 as amended (GEN3_W01_TRANSITION_DELTA). The historical anchor
 below is unchanged.
 """
@@ -463,9 +464,60 @@ GEN3_W04_TRANSITION_DELTA = (
      "                & jnp.all(_leftovers_context.data.source_binding==_leftovers_context.weather_profile_data.source_binding))\n"),
 )
 
+# (current text, previous text): Gen 3 batch W03b (Psywave alone; WIRE-RULINGS "W03b: Psywave", X10, X23). In file order,
+# each with one line of leading context. The latest transition.py batch: undone first (its crit lines sit inside W04's
+# declared context after W03's crit line, so W04 cannot be undone before it).
+GEN3_W03B_TRANSITION_DELTA = (
+    ("    shed_skin: jax.Array | None = None  # [B,2], independent uniform [0,100) residual cure rolls\n"
+     "    # Gen 3 batch W03b (WIRE-RULINGS X10): the ONE random_power stream, [B,2] uniform [0,30300), salt 2828427\n"
+     "    # (random_power.random_power_chance, re-exported by formula_moves); Psywave reads 50 + v % 101. W15 reuses it.\n"
+     "    random_power: jax.Array | None = None  # [B,2]; None means the value sample_chance_inputs draws\n",
+     "    shed_skin: jax.Array | None = None  # [B,2], independent uniform [0,100) residual cure rolls\n"),
+    ("        jax.vmap(lambda key:jax.random.randint(jax.random.fold_in(key,314159),(),0,2))(state.keys),\n"
+     "        effect=effect_chance(keys),shed_skin=shed_skin_chance(keys),random_power=formula_rules.random_power_chance(keys))\n",
+     "        jax.vmap(lambda key:jax.random.randint(jax.random.fold_in(key,314159),(),0,2))(state.keys),\n"
+     "        effect=effect_chance(keys),shed_skin=shed_skin_chance(keys))\n"),
+    ("    batch = state.hp.shape[0]\n"
+     "    shapes = ((batch,2,12),(batch,2),(batch,2),(batch,2),(batch,2),(batch,),(batch,2,5),(batch,2),(batch,2))\n",
+     "    batch = state.hp.shape[0]\n"
+     "    shapes = ((batch,2,12),(batch,2),(batch,2),(batch,2),(batch,2),(batch,),(batch,2,5),(batch,2))\n"),
+    ("    shed_skin_draws=jnp.where(resuming[:,None],state.shed_skin_draws,shed_skin_draws)\n"
+     "    # Gen 3 batch W03b (X10): the random_power stream; a caller without it gets what sample_chance_inputs draws from these\n"
+     "    # keys, and a resumed suspended turn replays its saved copy (state.random_power_draws), like shed_skin_draws above.\n"
+     "    random_power_draws=chance_inputs.random_power\n"
+     "    if random_power_draws is None:random_power_draws=formula_rules.random_power_chance(splits[:,1])\n"
+     "    random_power_draws=jnp.where(resuming[:,None],state.random_power_draws,random_power_draws)\n",
+     "    shed_skin_draws=jnp.where(resuming[:,None],state.shed_skin_draws,shed_skin_draws)\n"),
+    ("            critical=critical & ~_w03_fixed\n"
+     "            # Gen 3 batch W03b: Psywave's damageCallback also returns before the crit roll, so it never crits.\n"
+     "            _w03b_psywave=table.formula_moves.psywave[move]\n"
+     "            critical=critical & ~_w03b_psywave\n",
+     "            critical=critical & ~_w03_fixed\n"),
+    ("                formula_rules.super_fang_damage(_active(work.hp,work,foe)))),damage)\n"
+     "            # Gen 3 batch W03b: Psywave deals floor(random(50,151) * level / 100), at least 1 (data/moves.ts:14301-14303),\n"
+     "            # with the EXECUTING user's level and its own random_power draw (X10: r = 50 + v % 101), 0 on a type immunity or\n"
+     "            # Wonder Guard (`immune`, sim/battle-actions.ts:1660-1665); no crit (above) and no ordinary damage roll is read.\n"
+     "            # Against a Substitute the truncate rule below replaces this value (X23).\n"
+     "            _w03b_psywave_hit=formula_rules.psywave_exact(_active(work.level,work,side),random_power_draws[rows,side])\n"
+     "            damage=jnp.where(_w03b_psywave,jnp.where(immune,0,_w03b_psywave_hit.hp_damage),damage)\n"
+     "            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & _w03b_psywave)\n",
+     "                formula_rules.super_fang_damage(_active(work.hp,work,foe)))),damage)\n"),
+    ("            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & hit & _false_swipe.capped)\n"
+     "            # Gen 3 batch W03b (X23 truncate rule, named difference G3-PSYWAVE-INTEGER-SUBSTITUTE): against a Substitute\n"
+     "            # Psywave removes min(substitute HP, floor(level * r / 100)) with NO minimum of 1; a hit truncated to 0 is still a\n"
+     "            # successful absorbed hit that leaves the Substitute unchanged, and nothing spills over to the Pokemon.\n"
+     "            damage=jnp.where(_w03b_psywave & hits_sub,jnp.where(immune,0,\n"
+     "                _w03b_psywave_hit.numerator//formula_rules.PSYWAVE_DENOMINATOR),damage)\n",
+     "            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & hit & _false_swipe.capped)\n"),
+    ("        shed_skin_draws=jnp.where(defer_residual[:,None],shed_skin_draws,0))\n"
+     "    # Gen 3 batch W03b (X10, W03b condition 2): the one saved suspended-turn copy of the random_power stream, zero otherwise.\n"
+     "    work = work._replace(random_power_draws=jnp.where(defer_residual[:,None],random_power_draws,0))\n",
+     "        shed_skin_draws=jnp.where(defer_residual[:,None],shed_skin_draws,0))\n"),
+)
+
 # Each Gen 3 batch's delta, named separately; the latest batch is undone first.
-GEN3_TRANSITION_DELTA = (GEN3_W04_TRANSITION_DELTA + GEN3_W03_TRANSITION_DELTA + GEN3_W02_TRANSITION_DELTA
-                         + GEN3_W01_TRANSITION_DELTA)
+GEN3_TRANSITION_DELTA = (GEN3_W03B_TRANSITION_DELTA + GEN3_W04_TRANSITION_DELTA + GEN3_W03_TRANSITION_DELTA
+                         + GEN3_W02_TRANSITION_DELTA + GEN3_W01_TRANSITION_DELTA)
 
 # Mutants of the declared Gen 3 statements: each edit inside a declared statement must break the declaration.
 GEN3_MUTANTS = {
@@ -485,6 +537,13 @@ GEN3_MUTANTS = {
     'W04 Safeguard status gate dropped': ('                apply_status &= ~_w04_guard.blocked\n', ''),
     'W04 Mist gate dropped': ('                _drop_applied=jnp.where(_drop_lands[:,None],_w04_mist.boosts,_drop_applied)\n', ''),
     'W04 side residual dropped': ('        work=side_rules.to_state(work,_w04_tick.counters)\n', ''),
+    'W03b Substitute truncate dropped': ('                _w03b_psywave_hit.numerator//formula_rules.PSYWAVE_DENOMINATOR),damage)\n',
+                                         '                _w03b_psywave_hit.hp_damage),damage)\n'),
+    'W03b Psywave crit kept': ('            critical=critical & ~_w03b_psywave\n', ''),
+    'W03b Psywave immunity ignored': ('jnp.where(_w03b_psywave,jnp.where(immune,0,_w03b_psywave_hit.hp_damage),damage)',
+                                      'jnp.where(_w03b_psywave,_w03b_psywave_hit.hp_damage,damage)'),
+    'W03b saved copy dropped': ('jnp.where(resuming[:,None],state.random_power_draws,random_power_draws)', 'random_power_draws'),
+    'W03b target level read': ('psywave_exact(_active(work.level,work,side),', 'psywave_exact(_active(work.level,work,foe),'),
 }
 
 
@@ -521,16 +580,21 @@ class DeclaredSpeedDeltaTests(unittest.TestCase):
     def test_each_gen3_batch_delta_is_declared_separately_and_undone_latest_first(self):
         # W02's Sturdy block follows W01's last Soundproof line, so undoing W01 first would not find W02's context.
         current = (ROOT / 'gpu_engine/transition.py').read_text()
-        self.assertEqual(GEN3_TRANSITION_DELTA, GEN3_W04_TRANSITION_DELTA + GEN3_W03_TRANSITION_DELTA
-                         + GEN3_W02_TRANSITION_DELTA + GEN3_W01_TRANSITION_DELTA)
-        self.assertEqual(undo(current), undo(undo(undo(undo(undo(current, GEN3_W04_TRANSITION_DELTA), GEN3_W03_TRANSITION_DELTA),
-                                                       GEN3_W02_TRANSITION_DELTA), GEN3_W01_TRANSITION_DELTA),
-                                             PART3_TRANSITION_DELTA + SPEED_DELTA))
+        self.assertEqual(GEN3_TRANSITION_DELTA, GEN3_W03B_TRANSITION_DELTA + GEN3_W04_TRANSITION_DELTA
+                         + GEN3_W03_TRANSITION_DELTA + GEN3_W02_TRANSITION_DELTA + GEN3_W01_TRANSITION_DELTA)
+        undone_w03b = undo(current, GEN3_W03B_TRANSITION_DELTA)
+        self.assertEqual(undo(current), undo(undo(undo(undo(undo(undone_w03b, GEN3_W04_TRANSITION_DELTA),
+                                                            GEN3_W03_TRANSITION_DELTA), GEN3_W02_TRANSITION_DELTA),
+                                                  GEN3_W01_TRANSITION_DELTA), PART3_TRANSITION_DELTA + SPEED_DELTA))
+        # W03b's crit lines follow W03's crit line inside W04's declared screen context, so W04 cannot be undone before
+        # W03b.
+        with self.assertRaises(AssertionError):
+            undo(current, GEN3_W04_TRANSITION_DELTA)
         # W04 edits W03's import, MoveTable and tables_from_metadata lines (and uses W03's crit line as context), so W03
         # cannot be undone before W04.
         with self.assertRaises(AssertionError):
-            undo(undo(current, GEN3_W03_TRANSITION_DELTA), GEN3_W04_TRANSITION_DELTA)
-        undone_w04 = undo(current, GEN3_W04_TRANSITION_DELTA)
+            undo(undo(undone_w03b, GEN3_W03_TRANSITION_DELTA), GEN3_W04_TRANSITION_DELTA)
+        undone_w04 = undo(undone_w03b, GEN3_W04_TRANSITION_DELTA)
         with self.assertRaises(AssertionError):
             undo(undo(undone_w04, GEN3_W02_TRANSITION_DELTA), GEN3_W03_TRANSITION_DELTA)
         with self.assertRaises(AssertionError):

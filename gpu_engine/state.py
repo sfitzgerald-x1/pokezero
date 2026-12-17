@@ -121,6 +121,10 @@ class BattleState(NamedTuple):
     light_screen_counter: jax.Array    # [B,2] int32, Light Screen turns left (side residual order 2)
     safeguard_counter: jax.Array       # [B,2] int32, Safeguard turns left (side residual order 4)
     mist_counter: jax.Array            # [B,2] int32, Mist turns left (side residual order 3)
+    # Gen 3 batch W03b (WIRE-RULINGS X10, W03b condition 2; g01_multi_hit.md 3.3): the one saved suspended-turn copy of
+    # the random_power stream ([B,2], bound 30300, salt 2828427). Saved with the other blocks when a turn is suspended, zero
+    # otherwise; a resumed step replays it, so a queued actor's Psywave reads the value it would have read unsuspended.
+    random_power_draws: jax.Array      # [B,2] int32, saved ChanceInputs.random_power while suspended; 0 otherwise
 
 
 def empty_state(batch_size: int, *, seed: int = 0) -> BattleState:
@@ -173,7 +177,8 @@ def empty_state(batch_size: int, *, seed: int = 0) -> BattleState:
         queued_switch_target=jnp.full((b,2),-1,jnp.int32),
         queued_run_switch=jnp.zeros((b,2),jnp.bool_),
         attract_source=jnp.full((b,2,6),-1,jnp.int32),
-        reflect_counter=side(),light_screen_counter=side(),safeguard_counter=side(),mist_counter=side())
+        reflect_counter=side(),light_screen_counter=side(),safeguard_counter=side(),mist_counter=side(),
+        random_power_draws=side())
 
 
 def bench_indices(active: jax.Array) -> jax.Array:
