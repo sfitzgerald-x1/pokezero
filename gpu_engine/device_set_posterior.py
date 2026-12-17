@@ -86,6 +86,45 @@ def bit(name):
     return 1 << CODE[name]
 
 
+# Gen 3 batch W04 (ruling T1): the host refuses a strike whenever the defender's side holds Reflect or Light Screen,
+# whatever the move's category and whether or not it was a critical hit (pokezero.set_posterior._refusal:
+# 'unvalidated:screen' on context.defender_screens). The two BattleState leaves it reads:
+SCREEN_FIELDS = ('reflect_counter', 'light_screen_counter')
+# The one declared legacy layout: a state structure that predates W04 and has NEITHER screen leaf (the authored
+# narrowing fixtures' minimal states). It holds no screen. A structure with exactly one of the two is refused, and a
+# BattleState always carries both (no defaults), so the production path reads the actual counters.
+LEGACY_SCREENLESS_LAYOUT = 'pre-W04 state structure: neither reflect_counter nor light_screen_counter'
+
+
+def screen_layout(state):
+    """True: `state` carries both screen leaves (every BattleState); False: the declared legacy layout (a named tuple
+    with neither). Anything else raises: one leaf without the other, or a structure without named fields."""
+    from .state import BattleState
+    if isinstance(state, BattleState):
+        return True
+    fields = type(state)._fields if isinstance(state, tuple) and hasattr(type(state), '_fields') else None
+    if fields is None:
+        raise TypeError('screen refusal: the state must be a BattleState or a declared legacy named tuple, not '
+                        + type(state).__name__)
+    present = tuple(name in fields for name in SCREEN_FIELDS)
+    if all(present):
+        return True
+    if not any(present):
+        return False
+    raise ValueError('screen refusal: partial screen layout (only ' + ', '.join(
+        name for name, have in zip(SCREEN_FIELDS, present) if have) + '); ' + LEGACY_SCREENLESS_LAYOUT
+        + ' is the only accepted legacy layout')
+
+
+def defender_screened(state, r, foe):
+    """[B] bool: the defender's side `foe` holds Reflect or Light Screen (a counter > 0) on the actual state. The
+    declared legacy layout (screen_layout False) holds none."""
+    from . import lane_index as li
+    if not screen_layout(state):
+        return j.zeros(r.shape, bool)
+    return (li.take(state.reflect_counter, r, foe) > 0) | (li.take(state.light_screen_counter, r, foe) > 0)
+
+
 class PosteriorTables(NamedTuple):
     # Per source species (public_belief.compile_source order; row 0 is the unknown species).
     count: object            # [S] int32 variants
@@ -571,7 +610,8 @@ def in_tree(trackers, belief_tables, state, side, move, caller_move, critical, h
     observer's own active, read exactly from state. Refusals that only engine state can tell are the caller bits:
     called (a Sleep Talk callee: move != caller_move), hit-substitute, endure-or-focusband, transform (either participant), type-change (sticky public type-event history
     on either side, including restoration to native types), ability-overridden (ability != base_ability: Trace), item-changed (B2's item_mutated
-    ledger on either slot), Revenge after a hit this turn (hit_by) and no-hp-drop. An admitted strike's fitting hard
+    ledger on either slot), unvalidated:screen (Reflect or Light Screen up on the defender's side: defender_screened),
+    Revenge after a hit this turn (hit_by) and no-hp-drop. An admitted strike's fitting hard
     variants narrow the attacker's standing pin (narrow_pin: intersect, decline empty, count a disjoint conflict) and
     that subject is refreshed, as B2 installs set_posterior's support. Returns (trackers, reduced)."""
     from . import engine_device_visible_belief as visible
@@ -595,10 +635,15 @@ def in_tree(trackers, belief_tables, state, side, move, caller_move, critical, h
     traced = (get(state.ability, side, own) != get(state.base_ability, side, own)) | (
         get(state.ability, foe, target) != get(state.base_ability, foe, target))
     transformed = j.any(state.transformed, axis=-1)
+    # Gen 3 W04 (ruling T1): either screen on the defender's side refuses, any category, crit or not (the host's
+    # 'unvalidated:screen'). The step calls this hook after Brick Break's removal, so its own strike reads zero counters;
+    # the Pursuit intercept passes its pre-intercept state.
+    screened = defender_screened(state, r, foe)
     pre = (j.where(move != caller_move, bit('called'), 0) | j.where(hits_sub, bit('hit-substitute'), 0)
            | j.where(endured, bit('endure-or-focusband'), 0) | j.where(transformed, bit('transform'), 0)
            | j.where(retyped, bit('type-change'), 0)
            | j.where(changed, bit('item-changed'), 0) | j.where(traced, bit('ability-overridden'), 0)
+           | j.where(screened, bit('unvalidated:screen'), 0)
            | j.where(~hits_sub & (dealt <= 0), bit('no-hp-drop'), 0))
     if hit_by is not None:
         revenge = tables.revenge[j.clip(move, 0, tables.revenge.shape[0] - 1)] & hit_by

@@ -200,6 +200,27 @@ class FutureStateTests(unittest.TestCase):
         self.assertEqual(set(f.FIELD_POLICY), set(f.SHAPES))
         self.assertEqual(set(f.FIELD_POLICY), set(f.NATIVE_PATHS))
 
+    def test_w04_side_condition_counters_are_classified_fail_closed(self):
+        """Gen 3 W04 (ruling T2): the four [B,2] side counters are classified by name with the reviewer's reason text;
+        zero maps, any nonzero refuses (further controls: tests/test_gpu_engine_gen3_w04_future_state.py)."""
+        reason = ("Gen 3 side-condition durations are not yet validated by the native correspondence. "
+                  "Refuse any nonzero Reflect, Light Screen, Safeguard or Mist counter.")
+        names = ("reflect_counter", "light_screen_counter", "safeguard_counter", "mist_counter")
+        self.assertEqual(f.SIDE_CONDITION_FIELDS, names)
+        for name, native in zip(names, ("reflect", "light_screen", "safeguard", "mist")):
+            self.assertEqual(f.FIELD_POLICY[name], reason)
+            self.assertEqual(f.SHAPES[name], (2,))
+            self.assertIn(f"side[].side_conditions.{native}", f.NATIVE_PATHS[name][0])
+            self.assertIn(native, f.CONDITIONS)   # the native field exists; only its correspondence is refused
+        data, meta = fixture()
+        self.assertEqual([data[name] for name in names], [[0, 0]] * 4)
+        self.construct(data, meta)
+        data["light_screen_counter"] = [0, 2]
+        out = f.native_input_from_jax(data, None, meta, module=FAKE)
+        self.assertIsInstance(out, f.Refused)
+        self.assertEqual([(g.field, g.code, g.detail) for g in out.gaps],
+                         [("side_two.light_screen_counter", "SIDE_CONDITION_UNREPRESENTED", reason)])
+
     def test_complete_constructor_and_both_keys_cover_all12_mons(self):
         data, meta = fixture()
         before = deepcopy(data)

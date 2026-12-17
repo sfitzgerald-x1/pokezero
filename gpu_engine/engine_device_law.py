@@ -228,9 +228,13 @@ def strike(trackers, tables, state, side, move, caller_move, critical, hits_sub,
     called = (move != caller_move) | (j.zeros(b, bool) if locked is None else j.broadcast_to(j.asarray(locked, bool), (b,)))
     sleep_talk = called & (caller_move == law.sleep_talk) & (law.sleep_talk > 0)
     fresh = li.take(trackers.law.fresh_sub, r, foe) & hits_sub & (sub_after > 0) & (sub_before > 0)
+    # Gen 3 W04 (ruling T1): Reflect or Light Screen on the defender's side (foe: the side hit, in both directions)
+    # refuses D7 and D8 alike, any category, crit or not, read from the actual state (device_set_posterior.defender_screened).
+    screened = dsp.defender_screened(state, r, foe)
     common = (j.where(endured, dsp.bit('endure-or-focusband'), 0) | j.where(transformed, dsp.bit('transform'), 0)
               | j.where(retyped, dsp.bit('type-change'), 0) | j.where(changed, dsp.bit('item-changed'), 0)
-              | j.where(traced, dsp.bit('ability-overridden'), 0) | j.where(~hits_sub & (dealt <= 0), dsp.bit('no-hp-drop'), 0))
+              | j.where(traced, dsp.bit('ability-overridden'), 0) | j.where(screened, dsp.bit('unvalidated:screen'), 0)
+              | j.where(~hits_sub & (dealt <= 0), dsp.bit('no-hp-drop'), 0))
     if hit_by is not None:
         revenge = law.posterior.revenge[j.clip(move, 0, law.posterior.revenge.shape[0] - 1)] & hit_by
         common = common | j.where(revenge, dsp.bit('conditional-power'), 0)

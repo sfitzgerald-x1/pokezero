@@ -50,6 +50,12 @@ PRECONDITION_REFUSALS = (
 # Codes no Gen 3 random battle can produce (sets.json at f76228a1 has no OHKO move, Focus Band, Charge, Mud/Water Sport or
 # screen): kept in the list and the hash, marked so no device kernel work is spent on them (PREREG v2 S3).
 UNREACHABLE_REFUSALS = frozenset({'ohko', 'unmodelled:charge', 'unmodelled:mud/water-sport', 'unvalidated:screen'})
+# The mixed-run law (Gen 3 wave W04, reviewer ruling T1). The declaration above is the historical December one and is
+# kept byte for byte, so every law hash already recorded stays valid. A mixed run admits Reflect and Light Screen (Gen 3
+# batch W04), and both device producers now raise 'unvalidated:screen' on the defender's screens, so the code is
+# reachable there: the mixed-run law lists every other unreachable code and no screen. Only law_sha256(...,
+# mixed_run=True) reads this list; it is a different law identity from the historical one for the same inputs.
+MIXED_RUN_UNREACHABLE_REFUSALS = frozenset(UNREACHABLE_REFUSALS - {'unvalidated:screen'})
 SUPPORT_REFUSALS = ('single-variant', 'no-support', 'core-unsupported', 'ambiguous-band', 'effectiveness-disagreement',
                     'engine-unmodeled')
 OFF_MODEL = 'off-model-drop'
@@ -182,12 +188,19 @@ def exact(support: Sequence[bool], prior: Sequence[Fraction], likelihood: Sequen
     return tuple(x / total for x in raw)
 
 
-def law_sha256(*, law: int, prior_sha256: str, source_binding: str) -> str:
-    """The law hash: every constant an implementation must share, the prior table and the source it binds."""
+def law_sha256(*, law: int, prior_sha256: str, source_binding: str, mixed_run: bool = False) -> str:
+    """The law hash: every constant an implementation must share, the prior table and the source it binds.
+
+    mixed_run=False (the default) is the historical declaration, byte for byte (UNREACHABLE_REFUSALS). mixed_run=True is
+    the mixed-run law: the same document with MIXED_RUN_UNREACHABLE_REFUSALS as its unreachable list, so its identity
+    differs from the historical one for the same law, prior and source."""
     if law not in LAWS:
         raise ValueError('unknown set_posterior_law')
+    if type(mixed_run) is not bool:
+        raise ValueError('mixed_run must be a bool')
+    unreachable = MIXED_RUN_UNREACHABLE_REFUSALS if mixed_run else UNREACHABLE_REFUSALS
     document = dict(spec=LAW_SPEC, law=law, q=Q, log_q=LOG_Q[1:], floor=FLOOR, refusals=REFUSALS,
-                    unreachable=sorted(UNREACHABLE_REFUSALS), hard_rules=HARD_RULES, h6=H6_RULES if law == 3 else (),
+                    unreachable=sorted(unreachable), hard_rules=HARD_RULES, h6=H6_RULES if law == 3 else (),
                     soft_rules=SOFT_RULES if law == 3 else (), engine_gap_items=sorted(ENGINE_GAP_ITEMS),
                     engine_gap_abilities=sorted(ENGINE_GAP_ABILITIES), engine_gap_item_types=ENGINE_GAP_ITEM_TYPES,
                     prior_sha256=prior_sha256,

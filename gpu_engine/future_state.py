@@ -26,6 +26,14 @@ from pokezero import replay_rules
 from pokezero.replay_rules import engine_rules
 
 
+# Gen 3 batch W04 (reviewer ruling T2): the four side-condition counters ([B,2] int32 each, state.py) map fail-closed.
+# The native side_conditions fields exist (CONDITIONS below; the native wire reads them, and a nonzero one is refused
+# there as NATIVE_UNREPRESENTED_CONDITION); their duration correspondence is not implemented, so it is never guessed.
+SIDE_CONDITION_FIELDS = ("reflect_counter", "light_screen_counter", "safeguard_counter", "mist_counter")
+SIDE_CONDITION_REASON = ("Gen 3 side-condition durations are not yet validated by the native correspondence. "
+    "Refuse any nonzero Reflect, Light Screen, Safeguard or Mist counter.")
+SIDE_CONDITION_MAX = 5   # the counters' domain 0..5 (each condition's duration, state.py; side_conditions.DURATION)
+
 # Every field must have an explicit policy, including external chance addresses.
 FIELD_POLICY = {
     **{name: "native party field" for name in (
@@ -97,6 +105,7 @@ FIELD_POLICY = {
     "queued_switch_target": "suspended Gen 3 instaswitch party slot (-1 none) awaiting a Spikes-KO replacement; refuses while active",
     "queued_run_switch": "installed Gen 3 entrant whose runSwitch awaits a Spikes-KO replacement; refuses while active",
     "attract_source": "infatuation source party index (-1 none); maps to the native volatile only while it is the opposing active, else refuses",
+    **{name: SIDE_CONDITION_REASON for name in SIDE_CONDITION_FIELDS},
 }
 NATIVE_PATHS = {
     "species": ("side[].pokemon[].id",), "level": ("side[].pokemon[].level",),
@@ -164,6 +173,8 @@ NATIVE_PATHS = {
     "queued_switch_target": ("UNRESOLVED: Gen 3 suspended instaswitch target in BattleQueue (refused unless -1)",),
     "queued_run_switch": ("UNRESOLVED: Gen 3 suspended runSwitch in BattleQueue (refused unless False)",),
     "attract_source": ("side[].volatile_statuses.ATTRACT: the native source is the opposing active (refused otherwise)",),
+    **{name: (f"UNRESOLVED: side[].side_conditions.{native} duration correspondence not validated (refused unless 0)",)
+       for name, native in zip(SIDE_CONDITION_FIELDS, ("reflect", "light_screen", "safeguard", "mist"))},
 }
 SIDE_NAMES = ("side_one", "side_two")
 BOOST_NAMES = ("attack", "defense", "special_attack", "special_defense", "speed", "accuracy", "evasion")
@@ -194,7 +205,7 @@ SHAPES.update({name: (2,) for name in ("active", "entry_pending", "active_turns"
     "last_action_kind", "last_action_index",
     "baton_pass", "queued_actions", "queued_stall", "phazing_draws", "secondary_draws", "sleep_talk_draws",
     "spikes", "wish_counter", "wish_amount", "keys", "transformed", "transform_species",
-    "queued_switch_target", "queued_run_switch")})
+    "queued_switch_target", "queued_run_switch", *SIDE_CONDITION_FIELDS)})
 SHAPES.update({name: () for name in ("queued_actor", "pending_residual", "replacement_count", "weather",
     "weather_counter", "turn", "done", "winner")})
 SHAPES.update(types=(2, 6, 2), base_types=(2, 6, 2), stats=(2, 6, 6), moves=(2, 6, 4), pp=(2, 6, 4), disabled=(2, 6, 4),
@@ -381,7 +392,7 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
     expected = set(FIELD_POLICY) - {"truant_loaf", "gender", "item_knocked", "effect_draws", "shed_skin_draws", "recharge_counter",
         "perish_counter", "yawn_counter", "partial_trap_counter", "partial_trap_source",
         "queued_switch_target", "queued_run_switch", "attract_source",
-        *TRANSFORM_FIELDS}  # legacy fields remain explicitly unknown
+        *TRANSFORM_FIELDS, *SIDE_CONDITION_FIELDS}  # legacy fields remain explicitly unknown
     if set(data) - set(FIELD_POLICY) or expected - set(data):
         add("schema", "UNCLASSIFIED_JAX_FIELD", repr(sorted(set(data) ^ expected)))
         return None, gaps, (), False, False
@@ -426,6 +437,19 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
         add("entry_pending", "UNRESOLVED_ENTRY", "Initial entry events must be resolved by the bound caller, never silently by this mapper")
     if any(x != -1 for x in data.get("queued_switch_target", (-1, -1))) or any(data.get("queued_run_switch", (False, False))):
         add("queued_switch_target", "SWITCH_QUEUE_UNREPRESENTED", "A suspended Gen 3 Spikes-KO switch/runSwitch queue has no native representation")
+    # Gen 3 W04 side conditions (ruling T2): a historical state carries none of the four leaves (it predates them) and a
+    # current one all four; any other layout refuses. Each present counter must be an int 0..5; a nonzero one refuses.
+    side_leaves = [name for name in SIDE_CONDITION_FIELDS if name in data]
+    if side_leaves and len(side_leaves) != len(SIDE_CONDITION_FIELDS):
+        add("side_conditions", "PARTIAL_SIDE_CONDITION_LAYOUT",
+            f"Carries {side_leaves} of {list(SIDE_CONDITION_FIELDS)}; a state carries all four counters or (historical) none")
+    for name in side_leaves:
+        for side, value in enumerate(data[name]):
+            if type(value) is not int or not 0 <= value <= SIDE_CONDITION_MAX:
+                add(f"{SIDE_NAMES[side]}.{name}", "INVALID_SIDE_CONDITION_COUNTER",
+                    f"Expected an int 0..{SIDE_CONDITION_MAX}, received {value!r}")
+            elif value:
+                add(f"{SIDE_NAMES[side]}.{name}", "SIDE_CONDITION_UNREPRESENTED", SIDE_CONDITION_REASON)
     if "attract_source" in data:
         for side in range(2):
             for p in range(6):
@@ -711,7 +735,7 @@ def _native_input_from_data(data, metadata, *, module=None,
         "residual_draws", "phazing_draws", "secondary_draws", "sleep_talk_draws", "replacement_count"))
     # Optional inactive leaves, in this order. (A loop over leaf names: "queued_run_switch" is also a replay-rule
     # choice word, and this compares state leaf names, not rule values.)
-    for name in ("effect_draws", "shed_skin_draws", "queued_switch_target", "queued_run_switch"):
+    for name in ("effect_draws", "shed_skin_draws", "queued_switch_target", "queued_run_switch", *SIDE_CONDITION_FIELDS):
         if name in data:inactive += ((name, data[name]),)
     certificate = Certificate(tuple((k, FIELD_POLICY[k]) for k in sorted(data)),
         tuple((k, NATIVE_PATHS[k]) for k in sorted(data)), raw, static, _metadata_sha(metadata), last, damage, inactive)
