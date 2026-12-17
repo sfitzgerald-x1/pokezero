@@ -14,10 +14,21 @@ What is checked:
 - negative controls: draws in different bands / different statuses publish different carries.
 
 Known public gaps (listed in the W15 result, not fixed here; the device leg has no hook for them): Magnitude's
-`-activate|USER|move: Magnitude|N` (data/moves.ts:10932-10934, printed at ModifyMove even on a miss / Protect), Present's
-`-fail|USER` against a Substitute (data/mods/gen4/moves.ts:1315) and `-fail|TARGET|heal` at full HP
-(sim/battle-actions.ts:1261-1266). The non-leak tests below therefore pin the engine's CURRENT carry, which under-reveals
-the Magnitude number relative to the simulator; they do not claim the simulator's log is equal.
+`-activate|USER|move: Magnitude|N` (data/moves.ts:10932-10934, its onUseMoveMessage, run by useMoveInner's
+singleEvent('UseMoveMessage') at data/mods/gen3/scripts.ts:217: after the move line :188 and TryMove :212, before the
+accuracy roll, Protect and immunity, so it prints on a miss, Protect or immunity), Present's `-fail|USER` against a
+Substitute (data/mods/gen4/moves.ts:1315) and `-fail|TARGET|heal` at full HP (sim/battle-actions.ts:1261-1266). The
+non-leak tests below therefore pin the engine's CURRENT carry, which under-reveals the Magnitude number relative to the
+simulator; they do not claim the simulator's log is equal.
+
+Simulator-oracle cases (ORACLE_MAGNITUDE / ORACLE_PRESENT below; a later proof lane runs them, nothing here runs Node).
+W15 clearance corrections, re-derived from Showdown 24c80eef: MAG-SLEEPTALK v0 = 35 is Magnitude 7 ([15, 35) is 6,
+[35, 65) is 7; data/moves.ts:10915-10920); a move called by Sleep Talk prints `|[from] move: Sleep Talk` (a space after
+`[from]`: data/mods/gen3/scripts.ts:183-188 writes `[from] ${sourceEffect.fullname}`, and a move's fullname is
+`move: ${name}`, sim/dex-moves.ts:480); Gen 3's Protect prints `-activate|TARGET|Protect`, not `move: Protect` (the Gen 3
+mod inherits gen4, data/mods/gen3/scripts.ts:2; data/mods/gen4/moves.ts:1047); a missed move's line gains `|[miss]`
+(data/mods/gen3/scripts.ts:406) and a failed Present's line loses its target and gains `|[still]` (sim/battle.ts:3206-3213,
+called at sim/battle-actions.ts:1263 / data/mods/gen4/moves.ts:1316).
 
 Nothing in this file has been run by its author.
 """
@@ -38,6 +49,83 @@ from test_gpu_engine_gen3_w15 import MAGNITUDE, PRESENT, TRIATTACK, foe, foe_mov
 
 STRONG = {'stats': [((0, 0, 1), 400), ((0, 0, 3), 400)]}     # side 0's Atk / SpA (hidden)
 
+# Simulator oracle (Showdown 24c80eef), written independently of w15.MAGNITUDE_BANDS / PRESENT_BANDS.
+# Magnitude: i = random(100) (data/moves.ts:10908); i < 5 -> 4, < 15 -> 5, < 35 -> 6, < 65 -> 7, < 85 -> 8, < 95 -> 9,
+# else 10 (:10909-10930); base power by number :10911-10929.
+MAGNITUDE_NUMBER_BANDS = ((5, 4), (15, 5), (35, 6), (65, 7), (85, 8), (95, 9), (100, 10))
+MAGNITUDE_POWER_BY_NUMBER = {4: 10, 5: 30, 6: 50, 7: 70, 8: 90, 9: 110, 10: 150}
+# Present: rand = random(10) (data/moves.ts:13934); < 2 heal 1/4, < 6 -> 40, < 9 -> 80, else 120 (:13935-13944).
+PRESENT_ORACLE_BANDS = ((2, 'heal'), (6, 40), (9, 80), (10, 120))
+SLEEP_TALK_FROM = '[from] move: Sleep Talk'                  # data/mods/gen3/scripts.ts:186, sim/dex-moves.ts:480
+
+
+def magnitude_number(v):
+    i = v % 100
+    return next(number for limit, number in MAGNITUDE_NUMBER_BANDS if i < limit)
+
+
+def present_branch(v):
+    rand = v % 10
+    return next(branch for limit, branch in PRESENT_ORACLE_BANDS if rand < limit)
+
+
+def _magnitude_row(case, v, number, *, scenario='p1 Magnitude, p2 Splash, Normal target', tape=None, lines=None):
+    tape = dict({'random_power.0': v}, **(tape or {}))
+    lines = lines or ['|move|p1a: A|Magnitude|p2a: B', f'|-activate|p1a: A|move: Magnitude|{number}']
+    return dict(id=case, scenario=scenario, user=0, draw=v, number=number, tape=tape, lines=lines)
+
+
+# Each row: the user's seat and its forced random_power draw, the Magnitude number the simulator must print, the tape
+# coordinates the scenario forces (effect_probe field names; accuracy is draws.s.6, Sleep Talk's pick sleep_talk.s) and the
+# protocol lines that must appear adjacent and in order in the step's log, identically for both observers (no line here
+# carries a private split).
+ORACLE_MAGNITUDE = (
+    *(_magnitude_row(f'MAG-N{n}', v, n) for v, n in zip((0, 5, 15, 35, 65, 85, 95), range(4, 11))),
+    *(_magnitude_row(f'MAG-EDGE-{v}', v, n) for v, n in zip((4, 14, 34, 64, 84, 94, 99), range(4, 11))),
+    *(_magnitude_row(f'MAG-MOD-{v}', v, n) for v, n in ((100, 4), (5050, 7), (30200, 4), (30299, 10))),
+    _magnitude_row('MAG-MISS', 99, 10, scenario='p2 evasion +1 (accuracy 75), the accuracy draw 99 misses',
+                   tape={'draws.0.6': 99},
+                   lines=['|move|p1a: A|Magnitude|p2a: B|[miss]', '|-activate|p1a: A|move: Magnitude|10',
+                          '|-miss|p1a: A|p2a: B']),
+    _magnitude_row('MAG-PROTECT', 50, 7, scenario='p2 Protect (priority +3, moves first); accuracy passes first (Gen 3 '
+                   'rolls accuracy before TryHit, data/mods/gen3/scripts.ts:386-391)', tape={'draws.0.6': 0},
+                   lines=['|move|p1a: A|Magnitude|p2a: B', '|-activate|p1a: A|move: Magnitude|7',
+                          '|-activate|p2a: B|Protect']),
+    _magnitude_row('MAG-IMMUNE', 0, 4, scenario='Flying target',
+                   lines=['|move|p1a: A|Magnitude|p2a: B', '|-activate|p1a: A|move: Magnitude|4', '|-immune|p2a: B']),
+    dict(_magnitude_row('MAG-SEAT1', 95, 10, scenario='p2 Magnitude, p1 Splash; p1 column contradictory (0 would be 4)',
+                        tape={'random_power.0': 0, 'random_power.1': 95},
+                        lines=['|move|p2a: B|Magnitude|p1a: A', '|-activate|p2a: B|move: Magnitude|10']),
+         user=1),
+    _magnitude_row('MAG-SLEEPTALK', 35, 7, scenario='p1 asleep (stays asleep this turn), Sleep Talk in the first slot, '
+                   'Magnitude in the second; Sleep Talk is nosleeptalk (data/moves.ts:16878), so pick 0 selects Magnitude', tape={'sleep_talk.0': 0},
+                   lines=[f'|move|p1a: A|Magnitude|p2a: B|{SLEEP_TALK_FROM}', '|-activate|p1a: A|move: Magnitude|7']),
+)
+
+# Present: every failure row is in the heal branch (v % 10 < 2); the controls are not failures.
+ORACLE_PRESENT = (
+    *(dict(id=f'PRE-FAIL-FULL-{v}', scenario='p2 at full HP', user=0, draw=v, branch='heal',
+           tape={'random_power.0': v, 'draws.0.6': 0},
+           lines=['|move|p1a: A|Present||[still]', '|-fail|p2a: B|heal']) for v in (0, 1, 10, 30291)),
+    dict(id='PRE-FAIL-SUB', scenario='p2 behind a Substitute, HP below max', user=0, draw=0, branch='heal',
+         tape={'random_power.0': 0, 'draws.0.6': 0}, lines=['|move|p1a: A|Present||[still]', '|-fail|p1a: A']),
+    dict(id='PRE-FAIL-SEAT1', scenario='p2 Present into p1 at full HP; p1 column contradictory (5 would be 40)', user=1,
+         draw=1, branch='heal', tape={'random_power.0': 5, 'random_power.1': 1, 'draws.1.6': 0},
+         lines=['|move|p2a: B|Present||[still]', '|-fail|p1a: A|heal']),
+    dict(id='PRE-FAIL-SLEEPTALK', scenario='p1 asleep, Sleep Talk -> Present, p2 at full HP', user=0, draw=0,
+         branch='heal', tape={'random_power.0': 0, 'sleep_talk.0': 0, 'draws.0.6': 0},
+         lines=[f'|move|p1a: A|Present||{SLEEP_TALK_FROM}|[still]', '|-fail|p2a: B|heal']),
+    dict(id='PRE-HEAL', scenario='p2 at 200/320: heals 80', user=0, draw=0, branch='heal',
+         tape={'random_power.0': 0, 'draws.0.6': 0}, lines=['|move|p1a: A|Present|p2a: B']),
+    dict(id='PRE-MISS', scenario='accuracy 90, draw 99 misses', user=0, draw=0, branch='heal',
+         tape={'random_power.0': 0, 'draws.0.6': 99}, lines=['|move|p1a: A|Present|p2a: B|[miss]', '|-miss|p1a: A|p2a: B']),
+    dict(id='PRE-GHOST', scenario='Ghost target', user=0, draw=0, branch='heal', tape={'random_power.0': 0, 'draws.0.6': 0},
+         lines=['|move|p1a: A|Present|p2a: B', '|-immune|p2a: B']),
+    dict(id='PRE-SUB-DAMAGE', scenario='p2 behind a Substitute that survives a 40 hit', user=0, draw=2, branch=40,
+         tape={'random_power.0': 2, 'draws.0.6': 0},
+         lines=['|move|p1a: A|Present|p2a: B', '|-activate|p2a: B|Substitute|[damage]']),
+)
+
 
 def percent(h, max_hp=320):
     """engine_device_trackers._percent: ceil(100 hp / maxhp), 99 below full, 1 above 0."""
@@ -47,6 +135,55 @@ def percent(h, max_hp=320):
     if h > 0 and p == 0:
         p = 1
     return p
+
+
+class OracleCaseTests(unittest.TestCase):
+    """The documented simulator-oracle rows agree with the simulator's bands (no JAX, no Node): each row's number or
+    branch is re-derived from its draw, the printed number is the one in the -activate line, the engine's own band
+    tables (w15.magnitude_power / present_power) give the same base power, and the Sleep Talk attribute is spelled as
+    the simulator writes it."""
+    def test_magnitude_numbers(self):
+        self.assertEqual(len({row['id'] for row in ORACLE_MAGNITUDE}), len(ORACLE_MAGNITUDE))
+        for row in ORACLE_MAGNITUDE:
+            with self.subTest(case=row['id']):
+                v, number = row['draw'], row['number']
+                self.assertEqual(magnitude_number(v), number)
+                self.assertEqual(w15.magnitude_power(v), MAGNITUDE_POWER_BY_NUMBER[number])
+                seat = 'p2a: B' if row['user'] else 'p1a: A'
+                self.assertIn(f'|-activate|{seat}|move: Magnitude|{number}', row['lines'])
+                self.assertEqual(row['tape'][f"random_power.{row['user']}"], v)
+        # The W15 clearance's correction: 35 opens band 7; 34 is the top of band 6.
+        sleep_talk = next(row for row in ORACLE_MAGNITUDE if row['id'] == 'MAG-SLEEPTALK')
+        self.assertEqual((sleep_talk['draw'], sleep_talk['number']), (35, 7))
+        self.assertEqual((magnitude_number(34), magnitude_number(35), magnitude_number(15), magnitude_number(14)),
+                         (6, 7, 6, 5))
+        # Contradictory opposing column: the seat-1 row's seat-0 draw would print a different number.
+        seat1 = next(row for row in ORACLE_MAGNITUDE if row['id'] == 'MAG-SEAT1')
+        self.assertNotEqual(magnitude_number(seat1['tape']['random_power.0']), seat1['number'])
+
+    def test_present_branches(self):
+        for row in ORACLE_PRESENT:
+            with self.subTest(case=row['id']):
+                self.assertEqual(present_branch(row['draw']), row['branch'])
+                self.assertEqual(w15.present_power(row['draw']), 0 if row['branch'] == 'heal' else row['branch'])
+                self.assertEqual(row['tape'][f"random_power.{row['user']}"], row['draw'])
+                if row['id'].startswith('PRE-FAIL'):
+                    self.assertEqual(row['branch'], 'heal')
+                    self.assertTrue(row['lines'][0].endswith('[still]'), row['lines'][0])
+                    self.assertTrue(row['lines'][1].startswith('|-fail|'), row['lines'][1])
+                else:
+                    self.assertFalse(any(line.startswith('|-fail|') for line in row['lines']))
+        seat1 = next(row for row in ORACLE_PRESENT if row['id'] == 'PRE-FAIL-SEAT1')
+        self.assertNotEqual(present_branch(seat1['tape']['random_power.0']), 'heal')
+
+    def test_the_from_attribute_spelling(self):
+        lines = [line for row in (*ORACLE_MAGNITUDE, *ORACLE_PRESENT) for line in row['lines']]
+        tagged = [line for line in lines if '[from]' in line]
+        self.assertEqual(len(tagged), 2)
+        for line in tagged:
+            self.assertIn('|' + SLEEP_TALK_FROM, line)
+            self.assertNotIn('[from]move', line)
+        self.assertFalse(any('move: Protect' in line for line in lines))     # Gen 3 prints `-activate|TARGET|Protect`
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')

@@ -603,13 +603,13 @@ class PlannerPredicateTests(unittest.TestCase):
         queued = lambda actor, active, moves:{'queued_actor': actor, 'active': active, 'moves': moves}
         bench = [[1, 0, 0, 0]] * 2 + [[1, 1, 1, 2]] + [[1, 0, 0, 0]] * 3     # Psywave on party member 2, slot 3
         # The queued actor's active knows Psywave: refused (SAVED_RANDOM_POWER_QUEUED_MOVE; W03b's ..._QUEUED_PSYWAVE).
-        self.assertTrue(conditional_law._queued_psywave_reachable(t, queued(1, [0, 2], [party(1), bench])))
+        self.assertTrue(conditional_law._queued_random_power_reachable(t, queued(1, [0, 2], [party(1), bench])))
         # Negative controls: no queued actor (a replacement chain), the Psywave on the replacing side (wrong seat), on
         # a bench member of the queued side, or a table without formula_moves.
-        self.assertFalse(conditional_law._queued_psywave_reachable(t, queued(-1, [0, 2], [party(1), bench])))
-        self.assertFalse(conditional_law._queued_psywave_reachable(t, queued(0, [0, 2], [party(1), bench])))
-        self.assertFalse(conditional_law._queued_psywave_reachable(t, queued(1, [0, 0], [party(1), bench])))
-        self.assertFalse(conditional_law._queued_psywave_reachable({}, queued(1, [0, 2], [party(1), bench])))
+        self.assertFalse(conditional_law._queued_random_power_reachable(t, queued(-1, [0, 2], [party(1), bench])))
+        self.assertFalse(conditional_law._queued_random_power_reachable(t, queued(0, [0, 2], [party(1), bench])))
+        self.assertFalse(conditional_law._queued_random_power_reachable(t, queued(1, [0, 0], [party(1), bench])))
+        self.assertFalse(conditional_law._queued_random_power_reachable({}, queued(1, [0, 2], [party(1), bench])))
 
     def test_saved_random_power_unbound_is_retired(self):
         source = (ROOT / 'gpu_engine' / 'conditional_law.py').read_text(encoding='utf-8')
@@ -788,24 +788,36 @@ class PlannerDeclarationTests(unittest.TestCase):
         from test_gpu_engine_future_state import FAKE
         cls.planners = (chance_consumers, phase_d_chance)
         cls.formula, cls.mapping = formula_moves, future_state
-        cls.COORDINATES, cls.Observation, cls.partition = COORDINATES, Observation, partition
+        # finite_law.partition is a plain module function: stored bare on the class it would bind as a method and
+        # receive the test instance as an extra first argument, so it is wrapped like fixture and table below.
+        cls.COORDINATES, cls.Observation, cls.partition = COORDINATES, Observation, staticmethod(partition)
         cls.fixture, cls.table = staticmethod(fixture), staticmethod(table)
         cls.construct = staticmethod(partial(future_state.native_input_from_jax, module=FAKE))
 
     def plan(self, planner, side0, side1='splash', *, slot1_0=None, slot1_1=None, callable_psywave=True):
-        """side0 / side1: the move each seat's active uses from slot 0 (actions (0, 0)); slot1_0 / slot1_1 put a second
-        move in seat 0's / seat 1's slot 1 (the Sleep Talk callable)."""
+        """side0 / side1: the move each seat's active uses. If the seat's active already holds that move (the fixture
+        moveset is tackle / splash / growl / recover, so seat 0's Tackle is slot 0 and seat 1's Splash is slot 1), that
+        existing slot is selected; otherwise the move is written into slot 0 and slot 0 is selected. slot1_0 / slot1_1 put
+        a second move in seat 0's / seat 1's slot 1 (the Sleep Talk callable) first. Each selected move must occupy
+        exactly one slot of its moveset (future_state refuses DUPLICATE_MOVE_ID otherwise)."""
         from unittest.mock import patch
         data, meta = self.fixture()
         names = meta['vocabulary']['moves']
         if 'psywave' not in names:
             names += ['psywave']
-        data['moves'][0][0][0] = names.index(side0)
-        data['moves'][1][0][0] = names.index(side1)
-        if slot1_0 is not None:
-            data['moves'][0][0][1] = names.index(slot1_0)
-        if slot1_1 is not None:
-            data['moves'][1][0][1] = names.index(slot1_1)
+        actions = []
+        for seat, move, slot1 in ((0, side0, slot1_0), (1, side1, slot1_1)):
+            held = data['moves'][seat][0]
+            if slot1 is not None:
+                held[1] = names.index(slot1)
+            index = names.index(move)
+            if index in held:
+                slot = held.index(index)
+            else:
+                held[0] = index
+                slot = 0
+            self.assertEqual(held.count(index), 1, (seat, held))
+            actions.append(slot)
         t = self.table(meta)
         psy = names.index('psywave')
         t['accuracy'][psy] = 80
@@ -814,7 +826,7 @@ class PlannerDeclarationTests(unittest.TestCase):
         real = self.formula.from_metadata({'vocabulary': dict(moves=names)})
         t['formula_moves'] = {field: np.asarray(getattr(real, field)).tolist() for field in real._fields}
         with patch.object(self.mapping, 'native_input_from_jax', side_effect=self.construct):
-            return planner.plan_for_state(data, None, (0, 0), t, meta, cap=100_000_000)
+            return planner.plan_for_state(data, None, tuple(actions), t, meta, cap=100_000_000)
 
     def axis(self, plan, name):
         return next(a for a in plan.axes if a.coordinate == name)

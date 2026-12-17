@@ -243,7 +243,11 @@ class StepSourceTests(unittest.TestCase):
                  and n.value.id == 'random_power_draws']
         self.assertEqual(len(reads), 4)     # Psywave, resolve_power, and the two exclusive secondaries.apply calls
         for read in reads:
-            self.assertEqual(ast.unparse(read.slice).replace(' ', ''), 'rows,side')
+            # The index is the tuple (rows, side): compare its elements, not the unparsed text (ast.unparse prints a
+            # bare tuple slice with parentheses, '(rows, side)', so a string comparison with 'rows,side' never matches).
+            self.assertIsInstance(read.slice, ast.Tuple, ast.dump(read.slice))
+            self.assertEqual([(type(e).__name__, getattr(e, 'id', None)) for e in read.slice.elts],
+                             [('Name', 'rows'), ('Name', 'side')])
             loops = [n for n in ast.walk(self.tree) if isinstance(n, (ast.For, ast.While))
                      and n.lineno < read.lineno <= n.end_lineno]
             self.assertEqual([ast.unparse(n.target) for n in loops if isinstance(n, ast.For)], ['order'])
@@ -646,20 +650,24 @@ class PlannerPredicateTests(unittest.TestCase):
         for move in (1, 2, 3, 4):
             with self.subTest(move=move):
                 self.assertTrue(conditional_law._saved_random_power_reachable(self.T, {'moves': [party(5), party(move)]}))
-                self.assertTrue(conditional_law._queued_psywave_reachable(self.T, queued(1, [0, 0], [party(5), party(move)])))
+                self.assertTrue(conditional_law._queued_random_power_reachable(self.T, queued(1, [0, 0], [party(5), party(move)])))
                 # Wrong seat / replacement chain / table without the families.
-                self.assertFalse(conditional_law._queued_psywave_reachable(self.T, queued(0, [0, 0], [party(5), party(move)])))
-                self.assertFalse(conditional_law._queued_psywave_reachable(self.T, queued(-1, [0, 0], [party(5), party(move)])))
-                self.assertFalse(conditional_law._queued_psywave_reachable({}, queued(1, [0, 0], [party(5), party(move)])))
+                self.assertFalse(conditional_law._queued_random_power_reachable(self.T, queued(0, [0, 0], [party(5), party(move)])))
+                self.assertFalse(conditional_law._queued_random_power_reachable(self.T, queued(-1, [0, 0], [party(5), party(move)])))
+                self.assertFalse(conditional_law._queued_random_power_reachable({}, queued(1, [0, 0], [party(5), party(move)])))
         self.assertFalse(conditional_law._saved_random_power_reachable(self.T, {'moves': [party(5), party(5)]}))
         # Only Psywave in the table (W03b's shape): the other rows are not readers.
         psy = {'formula_moves': self.T['formula_moves']}
-        self.assertFalse(conditional_law._queued_psywave_reachable(psy, queued(1, [0, 0], [party(5), party(2)])))
+        self.assertFalse(conditional_law._queued_random_power_reachable(psy, queued(1, [0, 0], [party(5), party(2)])))
         source = (ROOT / 'gpu_engine' / 'conditional_law.py').read_text(encoding='utf-8')
         # W15 amendment: renamed with no compatibility alias (VERDICT-W03b section 3).
         self.assertIn('refuse("SAVED_RANDOM_POWER_QUEUED_MOVE"', source)
         self.assertNotIn('refuse("SAVED_RANDOM_POWER_QUEUED_PSYWAVE"', source)
         self.assertEqual(source.count('refuse("SAVED_RANDOM_POWER_QUEUED_'), 1)
+        # W15 clearance: the private predicate is renamed too, with no compatibility alias left behind.
+        self.assertFalse(hasattr(conditional_law, '_queued_psywave_reachable'))
+        self.assertNotIn('_queued_psywave_reachable', source)
+        self.assertEqual(source.count('def _queued_random_power_reachable('), 1)
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
@@ -675,23 +683,37 @@ class PlannerDeclarationTests(unittest.TestCase):
         from test_gpu_engine_future_state import FAKE
         cls.planners = (chance_consumers, phase_d_chance)
         cls.formula, cls.rp, cls.mapping = formula_moves, random_power, future_state
-        cls.COORDINATES, cls.Observation, cls.partition = COORDINATES, Observation, partition
+        # finite_law.partition is a plain module function: stored bare on the class it would bind as a method and
+        # receive the test instance as an extra first argument (W03b's fixture correction, applied here too).
+        cls.COORDINATES, cls.Observation, cls.partition = COORDINATES, Observation, staticmethod(partition)
         cls.fixture, cls.table = staticmethod(fixture), staticmethod(table)
         cls.construct = staticmethod(partial(future_state.native_input_from_jax, module=FAKE))
 
     def plan(self, planner, side0, side1='splash', *, slot1_0=None, slot1_1=None, callable_=True):
+        """side0 / side1: the move each seat's active uses. If the seat's active already holds that move (the fixture
+        moveset is tackle / splash / growl / recover, so seat 0's Tackle is slot 0 and seat 1's Splash is slot 1), that
+        existing slot is selected; otherwise the move is written into slot 0 and slot 0 is selected. slot1_0 / slot1_1 put
+        a second move in seat 0's / seat 1's slot 1 (the Sleep Talk callable) first. Each selected move must occupy
+        exactly one slot of its moveset (future_state refuses DUPLICATE_MOVE_ID otherwise; W03b's fixture correction)."""
         from unittest.mock import patch
         data, meta = self.fixture()
         names = meta['vocabulary']['moves']
         for extra in ('psywave', 'magnitude', 'present', 'triattack'):
             if extra not in names:
                 names += [extra]
-        data['moves'][0][0][0] = names.index(side0)
-        data['moves'][1][0][0] = names.index(side1)
-        if slot1_0 is not None:
-            data['moves'][0][0][1] = names.index(slot1_0)
-        if slot1_1 is not None:
-            data['moves'][1][0][1] = names.index(slot1_1)
+        actions = []
+        for seat, move, slot1 in ((0, side0, slot1_0), (1, side1, slot1_1)):
+            held = data['moves'][seat][0]
+            if slot1 is not None:
+                held[1] = names.index(slot1)
+            index = names.index(move)
+            if index in held:
+                slot = held.index(index)
+            else:
+                held[0] = index
+                slot = 0
+            self.assertEqual(held.count(index), 1, (seat, held))
+            actions.append(slot)
         t = self.table(meta)
         for name, power, accuracy in (('psywave', 0, 80), ('magnitude', 0, 100), ('present', 0, 90), ('triattack', 80, 100)):
             i = names.index(name)
@@ -703,7 +725,7 @@ class PlannerDeclarationTests(unittest.TestCase):
         rows = self.rp.from_metadata(vocabulary)
         t['random_power'] = {field: np.asarray(getattr(rows, field)).tolist() for field in rows._fields}
         with patch.object(self.mapping, 'native_input_from_jax', side_effect=self.construct):
-            return planner.plan_for_state(data, None, (0, 0), t, meta, cap=100_000_000)
+            return planner.plan_for_state(data, None, tuple(actions), t, meta, cap=100_000_000)
 
     def axis(self, plan, name):
         return next(a for a in plan.axes if a.coordinate == name)
@@ -819,8 +841,9 @@ class TriAttackClosurePlannerTests(unittest.TestCase):
     SecondaryChancePlannerTests.test_other_secondary_families_declare_the_later_draws_they_enable (Spark -> draws.1.2,
     Powder Snow -> draws.1.1) and tests/test_gpu_engine_chance_consumers.py
     test_synchronize_toxic_activates_both_sides_residual_status_coin: the Tri Attack user on seat 0 AND on seat 1, the user
-    slower and faster (slow=True sets the user's party Speed to 100 as r1's slow does for seat 0; the planners are
-    order-free, so both orders must declare the same axes). The negative view blanks the tri_attack row (the pre-W15
+    slower and faster (plan() assigns explicit speeds, the user's party 100 when slow and 400 when not, the target's 250,
+    and asserts the order: the inherited fixture's 301 / 199 alone would leave seat 1 slower in both cases; the planners
+    are order-free, so both orders must declare the same axes). The negative view blanks the tri_attack row (the pre-W15
     table): the follow-on axes go away. Like PlannerDeclarationTests these return CONSUMER_SOURCE_DRIFT /
     CONSUMER_DOMAIN_DRIFT until the planners' pins are refreshed."""
     @classmethod
@@ -836,7 +859,8 @@ class TriAttackClosurePlannerTests(unittest.TestCase):
         cls.construct = staticmethod(partial(future_state.native_input_from_jax, module=FAKE))
 
     def plan(self, planner, user, *, slow, user_status=0, synchronize=False, rows=True):
-        """Seat `user`'s active uses Tri Attack, the other seat's active Tackle (both slot 0, actions (0, 0))."""
+        """Seat `user`'s active uses Tri Attack, the other seat's active Tackle (both slot 0, each the only slot holding
+        its move; actions (0, 0)). slow: the user is the slower seat (asserted), otherwise the faster."""
         from unittest.mock import patch
         data, meta = self.fixture()
         names = meta['vocabulary']['moves']
@@ -850,9 +874,22 @@ class TriAttackClosurePlannerTests(unittest.TestCase):
         active = data['active']
         data['moves'][user][active[user]][0] = names.index('triattack')
         data['moves'][target][active[target]][0] = names.index('tackle')
+        for seat, move in ((user, 'triattack'), (target, 'tackle')):
+            held = data['moves'][seat][active[seat]]
+            self.assertEqual((held.index(names.index(move)), held.count(names.index(move))), (0, 1), (seat, held))
+        # Explicit speeds for each chosen user (the inherited fixture's 301 / 199, test_gpu_engine_future_state.py:27,
+        # would make seat 1 the slower seat in both cases): the user's whole party at SLOWER or FASTER, the target's at
+        # the speed between them.
+        SLOWER, BETWEEN, FASTER = 100, 250, 400
+        for p in range(6):
+            data['stats'][user][p][5] = SLOWER if slow else FASTER
+            data['stats'][target][p][5] = BETWEEN
+        user_speed = data['stats'][user][active[user]][5]
+        target_speed = data['stats'][target][active[target]][5]
         if slow:
-            for p in range(6):
-                data['stats'][user][p][5] = 100
+            self.assertLess(user_speed, target_speed)
+        else:
+            self.assertGreater(user_speed, target_speed)
         if user_status:
             data['status'][user][active[user]] = user_status
         if synchronize:

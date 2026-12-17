@@ -214,18 +214,19 @@ def _random_power_flags(table):
 def _saved_random_power_reachable(table, data):
     """Gen 3 batch W03b, extended by W15: whether any party move on either side reads the random_power stream (Psywave,
     Magnitude, Present or Tri Attack; _random_power_flags). Kept as the broad predicate the W03b tests name; the refusal
-    (SAVED_RANDOM_POWER_QUEUED_MOVE) is decided by _queued_psywave_reachable (below)."""
+    (SAVED_RANDOM_POWER_QUEUED_MOVE) is decided by _queued_random_power_reachable (below)."""
     flags = _random_power_flags(table)
     return any(0 <= move < len(flags) and flags[move]
                for side in data["moves"] for party in side for move in party)
 
 
-def _queued_psywave_reachable(table, data):
+def _queued_random_power_reachable(table, data):
     """Gen 3 batch W03b amendment, extended by W15: whether the resumed step can EXECUTE a reader of the saved
     random_power_draws copy (transition.py: random_power_draws = where(resuming, state.random_power_draws, fresh)): Psywave,
-    Magnitude, Present or Tri Attack (_random_power_flags). The function keeps W03b's name (its tests call it); the refusal
-    it decides is SAVED_RANDOM_POWER_QUEUED_MOVE (W15 amendment; W03b's SAVED_RANDOM_POWER_QUEUED_PSYWAVE, renamed with no
-    alias because no committed evidence schema or reader names the old code).
+    Magnitude, Present or Tri Attack (_random_power_flags). The W15 clearance renamed it from W03b's Psywave-only name,
+    with its callers and tests, and kept no compatibility alias. The refusal it decides is
+    SAVED_RANDOM_POWER_QUEUED_MOVE (W15 amendment; W03b's SAVED_RANDOM_POWER_QUEUED_PSYWAVE, renamed with no alias because
+    no committed evidence schema or reader names the old code).
 
     In a resumed suspended turn the only actor is the queued one (queued_actor 0/1; -1 means a replacement chain with no
     move). Its executed move is its active's charge move, the queued slot, an Encore lock or a Sleep Talk callable: every
@@ -280,7 +281,7 @@ def plan_for_suspension(state, index, actions, table, metadata, *, certificate,
         # execute one in the resumed step is refused. Gen 3 batch W15: the readers are Psywave, Magnitude, Present and Tri
         # Attack; the W15 amendment renames W03b's SAVED_RANDOM_POWER_QUEUED_PSYWAVE to SAVED_RANDOM_POWER_QUEUED_MOVE
         # (VERDICT-W03b section 3) with no compatibility alias: no committed schema, mirror or reader names the old code.
-        if _queued_psywave_reachable(table, data):
+        if _queued_random_power_reachable(table, data):
             return refuse("SAVED_RANDOM_POWER_QUEUED_MOVE", "The queued actor's active knows a move that reads the saved "
                 "random_power_draws copy in the resumed step (Psywave, Magnitude, Present or Tri Attack; W03b, W15), which "
                 "the version-1 native resume wire (CAPSULE_FIELDS) cannot carry, so the native successor cannot be "
