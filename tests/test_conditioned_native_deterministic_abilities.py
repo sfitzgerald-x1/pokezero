@@ -65,8 +65,10 @@ class DeterministicAbilityTests(unittest.TestCase):
             return paused,source.certificate,chance
         self.assertIsInstance(bound,c.SuspendedNativeInput,bound)
         # The JAX-only saved effect block (fidelity R) joins the key; the native side takes the bound input's.
+        # W03b F1: the state is suspended, so the fifth (required) saved random_power copy is likewise the bound input's.
         native_key=c._complete_key(h.f._canonical_native_future(native,source.certificate,
-            boundary='suspended'),bound.capsule,c._saved_block(dict(bound.raw_jax)),c._saved_cure(dict(bound.raw_jax)))
+            boundary='suspended'),bound.capsule,c._saved_block(dict(bound.raw_jax)),c._saved_cure(dict(bound.raw_jax)),
+            c._saved_random_power(dict(bound.raw_jax)))
         jax_key=c.canonical_resumed_jax(paused,0,h.meta,native_input=bound)
         self.assertNotIsInstance(native_key,h.f.Refused,native_key)
         self.assertNotIsInstance(jax_key,h.f.Refused,jax_key)

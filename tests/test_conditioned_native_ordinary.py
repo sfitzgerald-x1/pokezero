@@ -99,7 +99,7 @@ class OrdinaryCarryTests(unittest.TestCase):
             request=dict(version=1,schema='pokezero.ordinary-step',actions=a,chance=chance,address=dict(plan.address))
             raw=json.loads(pokezero_search.conditioned_step(native_input.raw_native,json.dumps(request)))['branches'][0]
             native=law._native_output(raw,native_input.certificate,v)
-            for extra in ('effect_draws','shed_skin_draws','unexpected'):
+            for extra in ('effect_draws','shed_skin_draws','random_power_draws','unexpected'):
                 with self.subTest(unexpected_native_field=extra):
                     malformed={**raw,'capsule':{**raw['capsule'],extra:None}}
                     with self.assertRaisesRegex(ValueError,'^ORDINARY_CAPSULE_FIELDS$'):
@@ -107,6 +107,69 @@ class OrdinaryCarryTests(unittest.TestCase):
             self.assertEqual(reference.capsule,native.capsule)
             self.assertEqual(self.f.field_differences(reference.physical,native.physical),
                 (('side_one.side_conditions.protect',0,2),('side_two.side_conditions.protect',0,1)))
+
+    def test_w03b_f1_native_request_has_exactly_six_fields_and_jax_receives_random_power(self):
+        # Before F1 every ordinary request carried a seventh field (random_power) and the native step refused it
+        # (STEP_FIELDS_MISMATCH), so this otherwise supported slot was UNKNOWN.
+        from gpu_engine import fidelity_panel
+        six=['draws','phazing','secondary','sleep_talk','entry_ties','initial_tie']
+        requests=[];jax_fields=[]
+        real_step=pokezero_search.conditioned_step;real_fields=fidelity_panel.chance_fields
+        def step(raw,text):
+            requests.append(json.loads(text));return real_step(raw,text)
+        def fields(values):
+            out=real_fields(values);jax_fields.append(out);return out
+        with mock.patch.object(pokezero_search,'conditioned_step',side_effect=step), \
+                mock.patch.object(fidelity_panel,'chance_fields',side_effect=fields):
+            self.compare(*self.fixture())
+        self.assertTrue(requests);self.assertTrue(jax_fields)
+        for request in requests:self.assertEqual(list(request['chance']),six)
+        for value in jax_fields:
+            self.assertIn('random_power',value);self.assertEqual(len(value['random_power']),2)
+
+    def _f1_outputs(self,state,actions,random_power):
+        from gpu_engine import ordinary_law as law,carry_law as algebra
+        from gpu_engine.finite_law import Case,chance_fields
+        from gpu_engine.fidelity_panel import JaxCaseExecutor
+        native_input=self.f.native_input_from_jax(state,0,self.meta,module=self.engine)
+        plan=law.plan_for_state(state,actions,self.table,self.meta,cap=16384,native_input=native_input)
+        self.assertIsInstance(plan,law.OrdinaryPlan,plan)
+        cell=next(algebra.execution_cells(plan.law,cap=16384))
+        # Execute both engines on explicit raw random_power values (the axis has no consumer here, so any raw value is
+        # a member of its single cell): the saved copy must be that raw value, not a residue or the representative.
+        values=dict(cell.case.values);values.update({f'random_power.{s}':v for s,v in enumerate(random_power)})
+        case=Case(tuple(values.items()),cell.case.mass)
+        reference=JaxCaseExecutor(state,actions,self.table,plan,batch_size=1)((case,))[0]
+        request=law._native_request(plan,chance_fields(values))
+        raw=json.loads(pokezero_search.conditioned_step(native_input.raw_native,json.dumps(request)))['branches'][0]
+        self.assertNotIn('random_power_draws',raw['capsule'])
+        native=law._native_output(raw,native_input.certificate,values)
+        return reference,native
+
+    def test_w03b_f1_suspended_and_closed_outputs_carry_the_raw_random_power_copy(self):
+        from gpu_engine import carry_law as algebra
+        raw=(12345,12345+101)            # one modulo-101 class, two distinct raw values
+        for pivot in (0,1):
+            with self.subTest(pivot=pivot,kind='suspended'):
+                names=['splash','splash'];names[pivot]='batonpass'
+                s,a=self.fixture(names,fast=pivot)
+                reference,native=self._f1_outputs(s,a,raw)
+                for output in (reference,native):
+                    capsule=dict(output.capsule);rows=dict(output.expressions)
+                    self.assertIs(capsule['pending_residual'],True)
+                    self.assertEqual(capsule['random_power_draws'],raw)
+                    for side in (0,1):
+                        self.assertEqual(rows[f'random_power_draws.{side}'],algebra.Copy(f'random_power.{side}'))
+                self.assertEqual(reference.capsule,native.capsule)
+        with self.subTest(kind='closed'):
+            reference,native=self._f1_outputs(*self.fixture(),raw)
+            for output in (reference,native):
+                capsule=dict(output.capsule);rows=dict(output.expressions)
+                self.assertIs(capsule['pending_residual'],False)
+                self.assertEqual(capsule['random_power_draws'],(0,0))
+                for side in (0,1):
+                    self.assertEqual(rows[f'random_power_draws.{side}'],algebra.Constant(0))
+            self.assertEqual(reference.capsule,native.capsule)
 
     def test_closed_and_action_phase_single_joint_faints_and_terminal_exhaustion(self):
         self.compare(*self.fixture())

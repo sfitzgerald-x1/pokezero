@@ -1,0 +1,240 @@
+"""Gen 3 W03b reviewer finding F1: the ordinary native comparator carries the saved random_power copy.
+
+Pure source/algebra controls: no JAX, no native module. The engine-backed controls (actual JAX executor inputs, the native
+ordinary step's six-field request, suspended and closed successors of both engines) live in
+tests/test_conditioned_native_ordinary.py and use that file's gate.
+"""
+import json
+from pathlib import Path
+import re
+from types import SimpleNamespace
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+# rust/pokezero-search/src/conditioned_step.rs:21, restated so a change on either side fails here.
+RUST_STEP_CHANCE = ('draws', 'phazing', 'secondary', 'sleep_talk', 'entry_ties', 'initial_tie')
+RAW = 12345            # a raw random_power value; RAW % 101 == 23
+SAME_CLASS = RAW + 101 # a DIFFERENT raw value in the SAME modulo-101 class
+
+
+def _values(**overrides):
+    from gpu_engine.finite_law import COORDINATES
+    values = {name: 0 for name, _ in COORDINATES}
+    values.update(overrides)
+    return values
+
+
+def _plan(*active):
+    """A complete plan whose only active axes are the named random_power coordinates (Psywave's modulo-101 read)."""
+    from gpu_engine.finite_law import Axis, COORDINATES, Observation, Plan
+    return Plan(tuple(Axis(name, (Observation('modulo', 101),), ('authored Psywave damageCallback',)) if name in active
+                      else Axis(name, (), inactive_reason='authored inactive consumer') for name, _ in COORDINATES))
+
+
+def _stub(law):
+    return SimpleNamespace(law=law, native_actions=SimpleNamespace(raw_actions=(2, 1)),
+                           address=(('turn', 7), ('keys', (1, 2)), ('next_keys', (3, 4))))
+
+
+def _capsule(pending, random_power=(0, 0), **overrides):
+    value = {'version': 1, 'schema': 'pokezero.suspended-turn', 'pending_residual': pending,
+             'forced_switch': [False, False], 'baton_pass': [False, False], 'queued_actor': -1, 'queued_actions': [0, 0],
+             'queued_stall': [0, 0], 'residual_draws': [[0] * 12, [0] * 12], 'phazing_draws': [0, 0],
+             'secondary_draws': [0, 0], 'sleep_talk_draws': [0, 0], 'replacement_count': 0, 'turn': 8, 'keys': [3, 4],
+             'effect_draws': [[0] * 5, [0] * 5], 'shed_skin_draws': [0, 0], 'random_power_draws': list(random_power)}
+    value.update(overrides)
+    return value
+
+
+class NativeRequestTests(unittest.TestCase):
+    def test_strict_six_field_request_and_random_power_in_the_jax_inputs(self):
+        from gpu_engine import ordinary_law as law
+        from gpu_engine.finite_law import chance_fields
+        text = (ROOT/'rust'/'pokezero-search'/'src'/'conditioned_step.rs').read_text()
+        match = re.search(r'fields\(&v\["chance"\],&\[([^\]]*)\]\)', text)
+        self.assertIsNotNone(match, 'the Rust ordinary step no longer names its chance fields at one site')
+        self.assertEqual(tuple(re.findall(r'"(\w+)"', match.group(1))), RUST_STEP_CHANCE)
+        self.assertEqual(law.NATIVE_STEP_CHANCE, RUST_STEP_CHANCE)
+        values = _values(**{'random_power.0': RAW, 'random_power.1': SAME_CLASS, 'shed_skin.1': 32, 'effect.0.1': 7})
+        fields = chance_fields(values)
+        # The JAX executor's ChanceInputs come from chance_fields (fidelity_panel.py:197-202): random_power is among them,
+        # as the two raw values.
+        self.assertEqual(fields['random_power'], [RAW, SAME_CLASS])
+        request = law._native_request(_stub(_plan()), fields)
+        self.assertEqual(set(request), {'version', 'schema', 'actions', 'chance', 'address'})
+        self.assertEqual((request['version'], request['schema']), (1, 'pokezero.ordinary-step'))
+        self.assertEqual(tuple(request['chance']), RUST_STEP_CHANCE)
+        self.assertEqual(tuple(json.loads(json.dumps(request))['chance']), RUST_STEP_CHANCE)
+        for name in ('random_power', 'shed_skin', 'effect'):
+            with self.subTest(jax_only=name):
+                self.assertIn(name, fields)
+                self.assertNotIn(name, request['chance'])
+        self.assertEqual(request['address'], {'turn': 7, 'keys': (1, 2), 'next_keys': (3, 4)})
+
+    def test_unknown_or_missing_chance_field_refuses_instead_of_reaching_the_wire(self):
+        from gpu_engine import ordinary_law as law
+        from gpu_engine.finite_law import chance_fields
+        fields = chance_fields(_values())
+        for mutant in ({**fields, 'unexpected': 0}, {k: v for k, v in fields.items() if k != 'random_power'},
+                       {k: v for k, v in fields.items() if k != 'initial_tie'}):
+            with self.subTest(keys=sorted(mutant)), self.assertRaisesRegex(ValueError, '^ORDINARY_CHANCE_FIELDS_DIFFER$'):
+                law._native_request(_stub(_plan()), mutant)
+
+    def test_active_random_power_consumer_refuses_by_name_never_strips(self):
+        from gpu_engine import ordinary_law as law
+        from gpu_engine.finite_law import chance_fields
+        fields = chance_fields(_values())
+        self.assertEqual(law.RANDOM_POWER_REFUSAL, 'ORDINARY_NATIVE_RANDOM_POWER_CONSUMER')
+        for active in (('random_power.0',), ('random_power.1',), ('random_power.0', 'random_power.1')):
+            with self.subTest(active=active):
+                plan = _plan(*active)
+                self.assertEqual(law._random_power_consumers(plan), active)
+                # The common refinement never deactivates a JAX-declared consumer the native step does not name.
+                refined = law.refine(plan, [], cap=101 * 101)
+                self.assertEqual(law._random_power_consumers(refined), active)
+                with self.assertRaisesRegex(ValueError, '^ORDINARY_NATIVE_RANDOM_POWER_CONSUMER: ' + ','.join(active) + '$'):
+                    law._native_request(_stub(refined), fields)
+        self.assertEqual(law._random_power_consumers(_plan()), ())
+
+
+class CarryBankTests(unittest.TestCase):
+    def test_bank_space_and_capsule_carry_the_two_raw_copies(self):
+        from gpu_engine import conditioned_future as c, finite_law, ordinary_law as law
+        rows = (('random_power_draws.0', 'random_power.0', 30300), ('random_power_draws.1', 'random_power.1', 30300))
+        self.assertEqual(c.RANDOM_POWER_BOUND, finite_law.RANDOM_POWER_BOUND)
+        self.assertEqual(law.BANK[-2:], rows)
+        self.assertEqual(law.EFFECT_BANK[-4:-2], (('shed_skin_draws.0', 'shed_skin.0', 100), ('shed_skin_draws.1', 'shed_skin.1', 100)))
+        self.assertEqual(law.SPACE.bounds[-2:], tuple((name, bound) for name, _, bound in rows))
+        self.assertEqual(law.CAPSULE[-3:], (c.SAVED_BLOCK, c.SAVED_CURE, c.SAVED_RANDOM_POWER))
+        self.assertIn(c.SAVED_RANDOM_POWER, law.BANK_FIELDS)
+        # The native ordinary-step bank (the Rust wire) is unchanged: the saved copy is JAX-only, like shed_skin.
+        self.assertFalse(any('random_power' in name for name, _, _ in law.NATIVE_BANK))
+        self.assertNotIn(c.SAVED_RANDOM_POWER, c.CAPSULE_FIELDS)
+
+    def test_capsule_validation_drops_types_and_bounds(self):
+        from gpu_engine import ordinary_law as law
+        self.assertEqual(dict(law._capsule(_capsule(True, (RAW, 30299))))['random_power_draws'], (RAW, 30299))
+        missing = _capsule(True, (RAW, 0))
+        del missing['random_power_draws']
+        with self.assertRaisesRegex(ValueError, '^ORDINARY_CAPSULE_FIELDS$'):
+            law._capsule(missing)
+        for bad, code in (([RAW], 'ORDINARY_CAPSULE_TYPE_OR_SHAPE: random_power_draws'),
+                          ([RAW, 0, 0], 'ORDINARY_CAPSULE_TYPE_OR_SHAPE: random_power_draws'),
+                          ([True, 0], 'ORDINARY_CAPSULE_TYPE_OR_SHAPE: random_power_draws'),
+                          ([0, 30300], 'ORDINARY_CAPSULE_BANK: random_power_draws.1'),
+                          ([-1, 0], 'ORDINARY_CAPSULE_BANK: random_power_draws.0')):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, '^' + re.escape(code) + '$'):
+                law._capsule(_capsule(True, random_power=(0, 0), random_power_draws=bad))
+
+
+class OutputLawTests(unittest.TestCase):
+    """Pending outputs copy random_power.s, closed ones carry Constant(0); the saved RAW value is the identity."""
+
+    @classmethod
+    def setUpClass(cls):
+        from gpu_engine import carry_law as algebra
+        cls.plan = _plan('random_power.0')
+        cls.cells = tuple(algebra.execution_cells(cls.plan, cap=101))
+
+    def cell(self, residue):
+        cell = next(c for c in self.cells if dict(c.case.values)['random_power.0'] == residue)
+        self.assertEqual(len(dict(cell.domains)['random_power.0']), 300)
+        return cell
+
+    def output(self, pending, saved, expressions=None, physical=()):
+        from gpu_engine import carry_law as algebra, ordinary_law as law
+        if expressions is None:
+            expressions = tuple((name, algebra.Copy(coordinate) if pending else algebra.Constant(0))
+                                for name, coordinate, _ in law.BANK)
+        return law.Output(physical, law._capsule(_capsule(pending, saved)), expressions)
+
+    def test_suspended_output_copies_and_closed_output_is_zero(self):
+        from gpu_engine import carry_law as algebra, ordinary_law as law
+        cell = self.cell(23)
+        pending = self.output(True, (23, 0))
+        rows = dict(pending.expressions)
+        self.assertEqual(rows['random_power_draws.0'], algebra.Copy('random_power.0'))
+        self.assertEqual(rows['random_power_draws.1'], algebra.Copy('random_power.1'))
+        term = pending.term(self.plan, cell)
+        index = [name for name, _ in law.SPACE.bounds].index('random_power_draws.0')
+        self.assertEqual(term.pattern[index][0], 1)                       # a copy of the whole cell domain
+        self.assertEqual(term.pattern[index][2], tuple(range(23, 30300, 101)))
+        closed = self.output(False, (0, 0))
+        self.assertEqual(dict(closed.expressions)['random_power_draws.0'], algebra.Constant(0))
+        self.assertEqual(closed.term(self.plan, cell).pattern[index], (0, 0))
+
+    def test_mutants_dropping_or_changing_a_saved_raw_value_within_its_class_are_detected(self):
+        from gpu_engine import ordinary_law as law
+        cell = self.cell(23)
+        self.output(True, (23, 0)).term(self.plan, cell)                  # control: the exact raw copy
+        for saved, name in (((23 + 101, 0), 'random_power_draws.0'),   # same modulo-101 class, different raw value
+                            ((23 + 101 * 299, 0), 'random_power_draws.0'),
+                            ((0, 23), 'random_power_draws.0'),          # moved to the other seat
+                            ((23, 101), 'random_power_draws.1')):       # the inactive seat's 0 changed within class
+            with self.subTest(saved=saved), self.assertRaisesRegex(
+                    ValueError, '^NUMERIC_OUTPUT_DOES_NOT_MATCH_COPY_CONSTANT_PROOF: ' + name + '$'):
+                self.output(True, saved).term(self.plan, cell)
+        with self.subTest(closed_nonzero=True), self.assertRaisesRegex(
+                ValueError, '^NUMERIC_OUTPUT_DOES_NOT_MATCH_COPY_CONSTANT_PROOF: random_power_draws.0$'):
+            self.output(False, (23, 0)).term(self.plan, cell)
+        dropped = _capsule(True, (23, 0))
+        del dropped['random_power_draws']
+        with self.subTest(dropped=True), self.assertRaisesRegex(ValueError, '^ORDINARY_CAPSULE_FIELDS$'):
+            law._capsule(dropped)
+        # An Output whose ordered expressions omit the two rows cannot form a term.
+        short = self.output(True, (23, 0))
+        with self.subTest(missing_expressions=True), self.assertRaises(ValueError):
+            law.Output(short.physical, short.capsule, short.expressions[:-2]).term(self.plan, cell)
+
+    def test_a_representative_constant_is_not_the_copy_law(self):
+        # A native output that labelled the saved copy by its cell's representative (Constant), instead of
+        # Copy(random_power.0), passes the per-cell numeric check yet is a different law, and the exact comparison sees it.
+        # Each cell's physical output is labelled by its residue so the symbolic comparison groups one reference and one
+        # native row per physical key (bounded work; the copy domains are 300 raw values each).
+        from fractions import Fraction
+        from gpu_engine import carry_law as algebra, ordinary_law as law
+
+        def law_of(constant):
+            terms = []
+            for cell in self.cells:
+                residue = dict(cell.case.values)['random_power.0']
+                expressions = tuple((name, (algebra.Constant(residue) if constant else algebra.Copy(coordinate))
+                                     if name == 'random_power_draws.0' else algebra.Constant(0))
+                                    for name, coordinate, _ in law.BANK)
+                terms.append(self.output(True, (residue, 0), expressions,
+                                         (('authored.cell_residue', residue),)).term(self.plan, cell))
+            return algebra.OutputLaw(law.SPACE, tuple(terms))
+
+        reference = law_of(False)
+        same = algebra.compare(reference, law_of(False), mass_tolerance=Fraction(), max_nodes=10**6)
+        self.assertEqual(same.half_l1, 0)
+        mutant = algebra.compare(reference, law_of(True), mass_tolerance=Fraction(), max_nodes=10**6)
+        self.assertGreater(mutant.half_l1, 0)
+
+
+class LegacyEvidenceSchemaTests(unittest.TestCase):
+    def test_route_criteria_and_evidence_schemas_stay_distinct(self):
+        from gpu_engine import ordinary_panel as panel
+        self.assertEqual(panel.SCHEMA, 'pokezero.complete-ordinary-carry-panel.v1')
+        self.assertEqual(panel.EVIDENCE, 'pokezero.complete-ordinary-cell-emissions.v1')
+        self.assertEqual(panel.dispatch('ordinary_carry')['criterion'], 'exact-rational-full-output-law')
+        for route in ('legacy', 'conditional'):
+            self.assertEqual(panel.dispatch(route)['criterion'], 'legacy-per-key-tolerance')
+        for route in ('refused', 'source_failure'):
+            self.assertEqual(panel.dispatch(route)['criterion'], 'whole-slot-unit-unknown')
+
+    def test_pre_f1_ordinary_evidence_is_refused_not_zero_filled(self):
+        # Emissions written before F1 carry no random_power_draws in their capsule and a space without its two rows.
+        # Neither is silently completed: the capsule refuses, and audit_evidence's space binding differs.
+        from gpu_engine import ordinary_law as law
+        legacy = _capsule(True)
+        del legacy['random_power_draws']
+        with self.assertRaisesRegex(ValueError, '^ORDINARY_CAPSULE_FIELDS$'):
+            law._capsule(legacy)
+        legacy_space = tuple(row for row in law.SPACE.bounds if not row[0].startswith('random_power_draws.'))
+        self.assertEqual(len(legacy_space), len(law.SPACE.bounds) - 2)
+        self.assertNotEqual(json.dumps(legacy_space), json.dumps(law.SPACE.bounds))
+
+
+if __name__ == '__main__':
+    unittest.main()

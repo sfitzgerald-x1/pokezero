@@ -18,7 +18,8 @@ from pathlib import Path
 
 from . import carry_law as algebra, chance_consumers, conditioned_future, future_state as mapping
 from .fidelity_panel import JaxCaseExecutor, WholeSlotUnknown, chunks
-from .finite_law import Axis, COORDINATES, DRAW_BOUNDS, EFFECT_BOUNDS, CardinalityRefusal, Observation, Plan, chance_fields
+from .finite_law import (Axis, COORDINATES, DRAW_BOUNDS, EFFECT_BOUNDS, RANDOM_POWER_COORDINATES, CardinalityRefusal,
+    Observation, Plan, chance_fields)
 
 
 # Complete transition-domain proof, including the copy/zero assignments in
@@ -80,11 +81,26 @@ NATIVE_BANK = tuple([(f'residual_draws.{s}.{i}', f'draws.{s}.{i}', bound)
 EFFECT_BANK = tuple((f'{conditioned_future.SAVED_BLOCK}.{s}.{c}', f'effect.{s}.{c}', bound)
     for s in range(2) for c,bound in enumerate(EFFECT_BOUNDS[:4])) + tuple(
         (f'{conditioned_future.SAVED_BLOCK}.{s}.4',f'effect.{s}.4',2) for s in range(2)) + tuple(
-        (f'{conditioned_future.SAVED_CURE}.{s}',f'shed_skin.{s}',100) for s in range(2))
+        (f'{conditioned_future.SAVED_CURE}.{s}',f'shed_skin.{s}',100) for s in range(2)) + tuple(
+        # Gen 3 W03b F1: the saved random_power copy (transition.py:3367-3368), JAX-only exactly like the shed_skin block
+        # above: the two RAW values in [0, 30300), never a mod-101 residue or a representative.
+        (f'{conditioned_future.SAVED_RANDOM_POWER}.{s}',f'random_power.{s}',conditioned_future.RANDOM_POWER_BOUND)
+        for s in range(2))
 BANK = NATIVE_BANK + EFFECT_BANK
 SPACE = algebra.OutputSpace(tuple((name,bound) for name,_,bound in BANK))
-BANK_FIELDS = {'residual_draws','phazing_draws','secondary_draws','sleep_talk_draws',conditioned_future.SAVED_BLOCK,conditioned_future.SAVED_CURE}
-CAPSULE = (*conditioned_future.CAPSULE_FIELDS,conditioned_future.SAVED_BLOCK,conditioned_future.SAVED_CURE)
+BANK_FIELDS = {'residual_draws','phazing_draws','secondary_draws','sleep_talk_draws',conditioned_future.SAVED_BLOCK,conditioned_future.SAVED_CURE,
+    conditioned_future.SAVED_RANDOM_POWER}
+CAPSULE = (*conditioned_future.CAPSULE_FIELDS,conditioned_future.SAVED_BLOCK,conditioned_future.SAVED_CURE,
+    conditioned_future.SAVED_RANDOM_POWER)
+# The native ordinary-step wire (rust/pokezero-search/src/conditioned_step.rs:21) accepts EXACTLY these six chance fields.
+# Every other ChanceInputs field is a JAX-only bank: the JAX executor receives it from the case, the native output takes its
+# saved carry by the engine's save rule (_native_output).
+NATIVE_STEP_CHANCE = ('draws','phazing','secondary','sleep_talk','entry_ties','initial_tie')
+JAX_ONLY_CHANCE = ('effect','shed_skin','random_power')
+# Gen 3 W03b F1: version 1 of the native ordinary step has no random_power operand. A plan whose JAX source domain declares
+# a random_power consumer (chance_consumers: a Psywave in a seat's closed selected set) refuses the whole slot by this
+# name rather than stripping an operand the native successor would need.
+RANDOM_POWER_REFUSAL = 'ORDINARY_NATIVE_RANDOM_POWER_CONSUMER'
 
 
 def _source_certificate():
@@ -192,6 +208,8 @@ def _jax_output(state,index,metadata,certificate):
     # resuming; transition copies these exact fresh inputs iff defer_residual.
     # This proof is pinned transitively, rather than inferred from values at
     # a representative. The native expressions are produced independently.
+    # Gen 3 W03b F1: BANK and CAPSULE include the saved random_power copy, so the capsule above carries the kernel's two raw
+    # values and the expressions below carry Copy(random_power.s) when pending, Constant(0) otherwise.
     pending=data['pending_residual']
     expressions=tuple((name,algebra.Copy(coordinate) if pending else algebra.Constant(0)) for name,coordinate,_ in BANK)
     return Output(tuple(mapping._flat(expected)),capsule,expressions)
@@ -210,11 +228,13 @@ def _native_output(branch,certificate,values):
         raise ValueError('ORDINARY_CAPSULE_FIELDS')
     # The engine's save rule (transition.py:2969-2970): a suspended successor saves the case's effect and cure blocks, any other
     # carries 0. The native engine draws no effect stream, so its output takes the block by that rule.
+    # Gen 3 W03b F1: the same rule saves the case's two raw random_power values (transition.py:3367-3368).
     pending=native_capsule.get('pending_residual') is True
     effect=chance_fields(values)['effect']
     saved=[[value if pending else 0 for value in row] for row in effect]
     capsule=_capsule({**native_capsule,conditioned_future.SAVED_BLOCK:saved,
-        conditioned_future.SAVED_CURE:[values[f'shed_skin.{side}'] if pending else 0 for side in range(2)]})
+        conditioned_future.SAVED_CURE:[values[f'shed_skin.{side}'] if pending else 0 for side in range(2)],
+        conditioned_future.SAVED_RANDOM_POWER:[values[f'random_power.{side}'] if pending else 0 for side in range(2)]})
     if type(branch['bank']) is not list or len(branch['bank'])!=len(NATIVE_BANK):
         raise ValueError('COMPLETE_NATIVE_BANK_OUTPUT_REQUIRED')
     expressions=[]
@@ -253,6 +273,27 @@ class OrdinaryPlan:
 
     def canonical_successor(self,state,index):
         return _jax_output(state,index,self.metadata,self.native_input.certificate)
+
+
+def _random_power_consumers(law):
+    """The random_power coordinates the bound law declares ACTIVE (a source-proven consumer, chance_consumers.py:514-516)."""
+    return tuple(axis.coordinate for axis in law.axes
+        if axis.coordinate in RANDOM_POWER_COORDINATES and axis.observations)
+
+
+def _native_request(plan,fields):
+    """The version-1 native ordinary-step request for one case's chance_fields: exactly NATIVE_STEP_CHANCE.
+
+    The JAX-only banks are excluded as before; random_power only where the law proves it has no consumer. An active
+    random_power axis refuses (RANDOM_POWER_REFUSAL), never a silent strip of a needed operand."""
+    consumers=_random_power_consumers(plan.law)
+    if consumers:raise ValueError(RANDOM_POWER_REFUSAL+': '+','.join(consumers))
+    if type(fields) is not dict or set(fields)!={*NATIVE_STEP_CHANCE,*JAX_ONLY_CHANCE}:
+        raise ValueError('ORDINARY_CHANCE_FIELDS_DIFFER')
+    chance={name:value for name,value in fields.items() if name not in JAX_ONLY_CHANCE}
+    if tuple(chance)!=NATIVE_STEP_CHANCE:raise ValueError('ORDINARY_NATIVE_CHANCE_FIELDS: '+repr(tuple(chance)))
+    return {'version':1,'schema':'pokezero.ordinary-step','actions':plan.native_actions.raw_actions,
+        'chance':chance,'address':dict(plan.address)}
 
 
 ROOT_DOMAIN_REFUSALS = frozenset({'STEP_UNSUPPORTED_FIELD_CONTEXT','STEP_UNSUPPORTED_SIDE_CONTEXT',
@@ -300,6 +341,14 @@ def plan_for_state(state,actions,table,metadata,*,cap,native_input):
         exact_move_slots=True)
     if isinstance(jax_plan,mapping.Refused):return jax_plan
     law=refine(jax_plan.law,_native_requirements(native,slots),cap=cap)
+    consumers=_random_power_consumers(law)
+    if consumers:
+        # Whole-slot named refusal, the shape of chance_consumers' plan refusals and conditional_law's
+        # SAVED_RANDOM_POWER_QUEUED_PSYWAVE: never counted as agreement, never routed to a fallback.
+        return mapping.Refused((mapping.Gap('ordinary_plan',RANDOM_POWER_REFUSAL,
+            'The JAX source domain declares '+','.join(consumers)+' (Psywave reachable in the closed selected set); the '
+            'version-1 native ordinary step (six chance fields) cannot receive the random_power operand'),),
+            mapping._freeze(data),raw_actions=slots)
     import jax
     # Bind advancement before any transition is executed. Never read it from
     # a JAX successor to label a native one.
@@ -336,6 +385,8 @@ def compare_plan(plan,state,actions,table,*,cap,batch_size,max_nodes,retain_evid
     try:
         if not isinstance(plan,OrdinaryPlan) or _source_certificate()!=plan.source_certificate:
             raise ValueError('CURRENT_BOUND_ORDINARY_PLAN_REQUIRED')
+        consumers=_random_power_consumers(plan.law)
+        if consumers:raise ValueError(RANDOM_POWER_REFUSAL+': '+','.join(consumers))
         # execution_cells checks the complete cardinality before returning.
         # Keep only the current batch instead of materializing the full grid.
         cells=algebra.execution_cells(plan.law,cap=cap)
@@ -349,10 +400,9 @@ def compare_plan(plan,state,actions,table,*,cap,batch_size,max_nodes,retain_evid
                 reference.append(output.term(plan.law,cell))
                 v=dict(cell.case.values)
                 # The native ordinary-step wire carries only the six original fields. The JAX executor
-                # receives both JAX-only banks explicitly; their native carry is supplied by _native_output.
-                chance={name:value for name,value in chance_fields(v).items() if name not in ('effect','shed_skin')}
-                request={'version':1,'schema':'pokezero.ordinary-step','actions':plan.native_actions.raw_actions,
-                    'chance':chance,'address':dict(plan.address)}
+                # receives every JAX-only bank (effect, shed_skin, random_power) explicitly; their native carry is
+                # supplied by _native_output. An active random_power consumer refuses inside _native_request.
+                request=_native_request(plan,chance_fields(v))
                 report=json.loads(module.conditioned_step(plan.native_input.raw_native,json.dumps(request)))
                 if set(report)!={'version','schema','branches'} or report['version']!=1 or report['schema']!='pokezero.ordinary-step-result':
                     raise ValueError('ORDINARY_NATIVE_REPORT_SCHEMA')
