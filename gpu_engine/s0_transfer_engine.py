@@ -44,10 +44,13 @@ def make_roster(initialize, pool, bindings, cells, starts, archives):
 def evaluate(prepared, pool, model_config, cell_groups, starts, actors, *, run_sha,
              lanes, max_requests, publish):
     from .mechanics_guard import (refuse_regression_fixture_world, require_admitted_prepared,
-        require_pool_engine_mechanics)
+        require_pool_engine_mechanics, require_prepared_pool)
     refuse_regression_fixture_world(prepared, pool, model_config, context='s0_transfer_engine.evaluate')
     require_admitted_prepared(prepared, context='s0_transfer_engine.evaluate')
     require_pool_engine_mechanics(pool.metadata(), context='s0_transfer_engine.evaluate pool')
+    # Gen 3 B00 amendment: the pool make_roster hands to state_from_pool must be the verified pool the Prepared was
+    # admitted with; checked before labels, collectors or any roster are built.
+    require_prepared_pool(prepared, pool, context='s0_transfer_engine.evaluate pool')
     labels = rollout.compile_labels(pool.metadata(), model_config.label_vocabulary)
     initialize = jax.jit(lambda state: transition.initialize_with_public(
         state, prepared.engine_tables, belief_tables=prepared.observation_tables.belief,

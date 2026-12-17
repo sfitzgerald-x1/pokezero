@@ -14,11 +14,20 @@ Isolation: the December belief-source check (require_engine_belief_source) is re
 compilers by inert tables, as in tests/test_engine_mechanics_guard.py; every pool, receipt, ported and admission check
 runs unpatched. The diagnostic exception STUB_ADMITTED_POOL is tested as named and unreachable without a replaced
 source_provenance._pool.
+
+Second amendment (OperationalPathTests): the same three replacements on the four other operational paths, each
+refused before its state_from_pool: v5_device_evaluation_bank.collect, b4_device_canary_collection.Backend (construction
+and collect), s0_transfer_engine.evaluate, and engine_request_source.construct_from_pool (directly and through
+engine_retained_encoder_driver.construct), whose named diagnostic exception AUTHORED_COMPONENT_POOL is tested as named.
+Lineage2SelectionTests: mechanics_guard selects the lineage-2 adapter for a shared-id vocabulary and requires the
+frozen sorted item order (ported.LINEAGE2_ITEMS), not merely the same set of items.
 """
 import ast
 import hashlib
 import importlib.util
+import json
 from pathlib import Path
+import tempfile
 from types import MappingProxyType, SimpleNamespace as NS
 from typing import NamedTuple
 import unittest
@@ -89,7 +98,8 @@ def _constructor_pool(metadata, member, *, receipt_of=None):
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX (v5_device_backend imports it)')
-class ReplacementPoolTests(unittest.TestCase):
+class _AdmittedPoolCase(unittest.TestCase):
+    """An admitted Prepared over a real ConstructorPool, and three replacement pools carrying Fly (no tests here)."""
     def setUp(self):
         from gpu_engine import device_rollout_truth, mechanics_guard, ported, source_provenance, v5_device_backend
         from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
@@ -128,6 +138,9 @@ class ReplacementPoolTests(unittest.TestCase):
         return NS(mechanics_revision=self.rev, pool_sha256=self.prepared.pool_sha256, model=NS(arm='B'),
                   self_moves=False)
 
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX (v5_device_backend imports it)')
+class ReplacementPoolTests(_AdmittedPoolCase):
     def test_each_replacement_carries_an_unported_member_the_old_checks_let_through(self):
         self.assertEqual(self.mg.require_ported_pool(self.pool, self.metadata, context='control'),
                          self.ported.load().digest)
@@ -248,6 +261,255 @@ class ReplacementPoolTests(unittest.TestCase):
         truth = ast.parse((ROOT / 'gpu_engine' / 'device_rollout_truth.py').read_text(encoding='utf-8'))
         found = calls(next(n for n in truth.body if isinstance(n, ast.FunctionDef) and n.name == 'reconstruct'))
         self.assertLess(max(found['require_prepared_pool']), min(found['state_from_pool']))
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX (the operational modules import it)')
+class OperationalPathTests(_AdmittedPoolCase):
+    """Second B00 amendment: a replacement pool handed over beside the admitted engine is refused on each of the four
+    other operational paths, before its state_from_pool; the admitted pool passes that check."""
+
+    def no_construction(self):
+        return mock.patch.object(self.b.transition, 'state_from_pool',
+                                 side_effect=AssertionError('reached state_from_pool'))
+
+    def test_evaluation_bank_collect_requires_the_admitted_pool(self):
+        from gpu_engine import v5_device_evaluation_bank as bank
+        from pokezero import mechanics_revision, set_source
+        # source_commit differs from the Prepared's ('e' * 40), so the admitted pool stops at the next, unrelated
+        # refusal (the bank source binding), after the pool checks.
+        plan = dict(source_sha256=self.prepared.source_sha256, pool_sha256=self.prepared.pool_sha256,
+                    source_commit='f' * 40, category_vocabulary_sha256='c' * 64, category_count=4)
+        set_source.write_declaration(plan, 'sets-24c80eef')
+        mechanics_revision.write_declaration(plan, self.rev)
+        with (mock.patch.object(bank.schema, 'declaration', return_value=(plan, (), (), None)),
+              mock.patch.object(bank, '_publish', side_effect=AssertionError('published before the pool check')),
+              self.no_construction()):
+            with self.assertRaisesRegex(ValueError, r'^bank source/category binding differs$'):
+                bank.collect('ref', self.prepared, self.pool, gender_policy=None)
+            for label, (pool, message) in self.replacements.items():
+                with self.subTest(label):
+                    with self.assertRaisesRegex(self.mg.EngineMechanicsMismatch,
+                                                r'^v5_device_evaluation_bank\.collect pool: .*' + message):
+                        bank.collect('ref', self.prepared, pool, gender_policy=None)
+
+    def b4_backend(self, pool):
+        from gpu_engine import b4_device_canary_collection as b4
+        plan = NS(pool_sha256=self.prepared.pool_sha256, source_commit='e' * 40,
+                  prepared_binding=self.prepared.source_sha256, max_requests=1)
+        return b4.Backend(self.prepared, pool, gender_policy=object(), plan=plan, model_config=NS(to_dict=dict))
+
+    def test_b4_canary_backend_construction_requires_the_admitted_pool(self):
+        self.assertIs(self.b4_backend(self.pool).pool, self.pool)
+        for label, (pool, message) in self.replacements.items():
+            with self.subTest(label):
+                with self.assertRaisesRegex(self.mg.EngineMechanicsMismatch,
+                                            r'^b4_device_canary_collection\.Backend: .*' + message):
+                    self.b4_backend(pool)
+
+    def test_b4_canary_backend_collect_refuses_a_swapped_pool_before_construction(self):
+        from gpu_engine import b4_device_canary_collection as b4
+        backend = self.b4_backend(self.pool)
+        batch = NS(games=(NS(team_indices=(0, 0)),), constructor_seed=5)
+        with (tempfile.TemporaryDirectory() as root,
+              mock.patch.object(b4.champion, 'export', return_value={'checkpoint_sha256': 'x'}),
+              mock.patch.object(b4.champion, 'load', return_value=({}, 'config', {})),
+              mock.patch.object(b4.champion, 'config_from_checkpoint', return_value='config'),
+              mock.patch.object(b4, 'file_sha', return_value='x'),
+              self.no_construction()):
+            def collect(index):
+                backend.collect(batch, 'checkpoint', Path(root) / str(index), dataset_config=None, on_end=None,
+                                check_progress=None)
+            # The admitted pool passes the check and reaches construction.
+            with self.assertRaisesRegex(AssertionError, 'reached state_from_pool'):
+                collect(0)
+            for index, (label, (pool, message)) in enumerate(self.replacements.items(), 1):
+                with self.subTest(label):
+                    backend.pool = pool
+                    with self.assertRaisesRegex(self.mg.EngineMechanicsMismatch,
+                                                r'^b4_device_canary_collection\.Backend\.collect: .*' + message):
+                        collect(index)
+                    backend.pool = self.pool
+
+    def test_s0_transfer_evaluate_requires_the_admitted_pool(self):
+        from gpu_engine import s0_transfer_engine as s0
+        args = (NS(category_vocabulary_sha256='c' * 64, label_vocabulary=None), [], {}, {})
+        options = dict(run_sha='a' * 64, lanes=1, max_requests=1, publish=None)
+        with (mock.patch.object(s0.rollout, 'compile_labels', side_effect=AssertionError('reached compile_labels')),
+              self.no_construction()):
+            # The admitted pool passes the check and reaches the label compilation, before any roster.
+            with self.assertRaisesRegex(AssertionError, 'reached compile_labels'):
+                s0.evaluate(self.prepared, self.pool, *args, **options)
+            for label, (pool, message) in self.replacements.items():
+                with self.subTest(label):
+                    with self.assertRaisesRegex(self.mg.EngineMechanicsMismatch,
+                                                r'^s0_transfer_engine\.evaluate pool: .*' + message):
+                        s0.evaluate(self.prepared, pool, *args, **options)
+
+    def request_source_case(self, metadata):
+        """A compiled request source record built from ``metadata`` (``_checked`` returns it), and a constructor call."""
+        from gpu_engine import engine_request_source as source
+        record = {'metadata': json.dumps(metadata, sort_keys=True)}
+
+        def construct(pool):
+            return source.construct_from_pool(pool, np.asarray([[0, 0]], np.int64), compiled=object(),
+                                              stream_ids=np.asarray([1], np.int32), seed=3)
+        return source, mock.patch.object(source, '_checked', return_value=record), construct
+
+    def test_request_source_constructor_refuses_an_unported_generated_pool(self):
+        from gpu_engine import engine_request_source as source
+        metadata = dict(self.metadata, schema=source.OPERATIONAL_POOL_SCHEMA)
+        good, bad = _constructor_pool(metadata, GOOD), _constructor_pool(metadata, BAD)
+        _, checked, construct = self.request_source_case(metadata)
+        with checked, self.no_construction():
+            with self.assertRaisesRegex(AssertionError, 'reached state_from_pool'):
+                construct(good)
+            # The replacement carries the admitted metadata (anything else is refused by the existing metadata check)
+            # and its own valid receipt over other arrays.
+            with self.assertRaisesRegex(self.mg.UnportedMechanics,
+                                        r'^engine_request_source\.construct_from_pool: 1 unported') as caught:
+                construct(bad)
+            self.assertEqual(caught.exception.findings, (self.ported.Finding(0, 0, 'move', 'fly', 'unported'),))
+            # A replacement cannot choose the diagnostic branch: metadata other than the compiled source's refuses.
+            with self.assertRaisesRegex(ValueError, '^actual constructor metadata differs from source producer$'):
+                construct(_constructor_pool(self.metadata, BAD))
+
+    def test_retained_driver_construct_reaches_the_same_refusal(self):
+        from gpu_engine import engine_request_source as source, engine_retained_encoder_driver as driver
+        metadata = dict(self.metadata, schema=source.OPERATIONAL_POOL_SCHEMA)
+        _, checked, _ = self.request_source_case(metadata)
+        r = dict(frame_witness_compiled=None, request_compiled=object(), execution_compiled=None,
+                 kernel_risk_compiled=None)
+
+        def construct(pool):
+            return driver.construct(pool, np.asarray([[0, 0]], np.int64), prepared=object(),
+                                    stream_ids=np.asarray([1], np.int32), seed=3)
+        with mock.patch.object(driver, '_checked', return_value=r), checked, self.no_construction():
+            with self.assertRaisesRegex(AssertionError, 'reached state_from_pool'):
+                construct(_constructor_pool(metadata, GOOD))
+            with self.assertRaisesRegex(self.mg.UnportedMechanics, r'^engine_request_source\.construct_from_pool: '):
+                construct(_constructor_pool(metadata, BAD))
+
+    def test_authored_component_pool_is_the_named_diagnostic_exception(self):
+        # Metadata that is not a generated team pool's (here: no schema) keeps the pre-amendment behaviour: the
+        # unported member reaches construction, exactly as the owning/runtime witness fixtures' authored pools do.
+        from gpu_engine import engine_request_source as source
+        self.assertNotIn('schema', self.metadata)
+        self.assertIsNone(source._require_ported_constructor_pool(_constructor_pool(self.metadata, BAD), self.metadata))
+        _, checked, construct = self.request_source_case(self.metadata)
+        with checked, self.no_construction():
+            with self.assertRaisesRegex(AssertionError, 'reached state_from_pool'):
+                construct(_constructor_pool(self.metadata, BAD))
+        # The operational branch is decided only by the generated-pool schema.
+        operational = dict(self.metadata, schema=source.OPERATIONAL_POOL_SCHEMA)
+        with self.assertRaises(self.mg.UnportedMechanics):
+            source._require_ported_constructor_pool(_constructor_pool(operational, BAD), operational)
+        self.assertEqual(source.OPERATIONAL_POOL_SCHEMA, 'pokezero.gpu-team-pool.v1')
+
+    def test_each_path_checks_the_pool_before_construction(self):
+        def calls(function):
+            found = {}
+            for node in ast.walk(function):
+                if isinstance(node, ast.Call):
+                    name = getattr(node.func, 'attr', None) or getattr(node.func, 'id', None)
+                    found.setdefault(name, []).append(node.lineno)
+            return found
+
+        def function(module, name, owner=None):
+            tree = ast.parse((ROOT / 'gpu_engine' / module).read_text(encoding='utf-8'))
+            body = tree.body if owner is None else next(
+                n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == owner).body
+            return next(n for n in body if isinstance(n, ast.FunctionDef) and n.name == name)
+        for module, name, owner, check, consumer in (
+                ('v5_device_evaluation_bank.py', 'collect', None, 'require_prepared_pool', 'state_from_pool'),
+                ('b4_device_canary_collection.py', 'collect', 'Backend', 'require_prepared_pool', 'state_from_pool'),
+                ('s0_transfer_engine.py', 'evaluate', None, 'require_prepared_pool', 'make_roster'),
+                ('engine_request_source.py', 'construct_from_pool', None, '_require_ported_constructor_pool',
+                 'state_from_pool')):
+            with self.subTest(module=module, function=name):
+                found = calls(function(module, name, owner))
+                self.assertLess(max(found[check]), min(found[consumer]))
+        self.assertIn('require_prepared_pool', calls(function('b4_device_canary_collection.py', '__init__', 'Backend')))
+        found = calls(function('engine_request_source.py', 'construct_from_pool'))
+        self.assertLess(max(found['dumps']), min(found['_require_ported_constructor_pool']))
+
+
+class Lineage2SelectionTests(unittest.TestCase):
+    """mechanics_guard explicitly selects the lineage-2 adapter for a shared-id vocabulary (id 1 '#noeffect') and
+    requires the frozen sorted item order; legacy vocabularies keep the strict check_vocabulary."""
+
+    def setUp(self):
+        from gpu_engine import mechanics_guard, ported
+        self.mg, self.ported = mechanics_guard, ported
+        self.legacy = _vocabulary()
+        self.frozen = list(ported.LINEAGE2_ITEMS)
+
+    def metadata(self, items):
+        return {'vocabulary': dict(self.legacy, items=list(items))}
+
+    def arrays(self, metadata, member):
+        return _arrays(metadata['vocabulary'], member)[0]
+
+    def test_the_frozen_order(self):
+        self.assertEqual(len(self.frozen), 63)
+        self.assertEqual(self.frozen[:2], ['_none', '#noeffect'])
+        self.assertEqual(self.frozen[2:], sorted(self.ported.GEN3_EFFECT_ITEMS | {'mail'}))
+        self.assertTrue(self.ported.is_shared_item_vocabulary({'items': self.frozen}))
+        self.assertFalse(self.ported.is_shared_item_vocabulary(self.legacy))
+        self.assertFalse(self.ported.is_shared_item_vocabulary(None))
+
+    def test_the_frozen_order_is_admitted_through_the_adapter(self):
+        metadata = self.metadata(self.frozen)
+        digest = self.ported.load().digest
+        self.assertEqual(self.mg.require_ported_pool(self.arrays(metadata, GOOD), metadata, context='unit'), digest)
+        # The shared no-effect item (id 1) is admitted like any of the 54; an unported move is still refused.
+        shared = dict(GOOD, item='#noeffect')
+        self.assertEqual(self.mg.require_ported_pool(self.arrays(metadata, shared), metadata, context='unit'), digest)
+        with self.assertRaises(self.mg.UnportedMechanics) as caught:
+            self.mg.require_ported_pool(self.arrays(metadata, BAD), metadata, context='unit')
+        self.assertEqual(caught.exception.findings, (self.ported.Finding(0, 0, 'move', 'fly', 'unported'),))
+
+    def test_the_same_items_in_another_order_are_refused(self):
+        tail = self.frozen[2:]
+        swapped = list(self.frozen)
+        swapped[2], swapped[3] = swapped[3], swapped[2]
+        orders = {
+            'mail first': ['_none', '#noeffect', 'mail', *[i for i in tail if i != 'mail']],
+            'reversed': ['_none', '#noeffect', *reversed(tail)],
+            'two adjacent swapped': swapped,
+        }
+        for label, items in orders.items():
+            with self.subTest(label):
+                self.assertEqual(set(items), set(self.frozen))
+                self.assertNotEqual(items, self.frozen)
+                metadata = self.metadata(items)
+                arrays = self.arrays(metadata, GOOD)
+                rows = list(self.ported.members_from_arrays(arrays))
+                for name, call in (
+                        ('require_ported_pool', lambda: self.mg.require_ported_pool(arrays, metadata, context='unit')),
+                        ('require_ported_team', lambda: self.mg.require_ported_team(rows, metadata, context='unit')),
+                        ('ported_findings', lambda: self.mg.ported_findings(rows, metadata, context='unit'))):
+                    with self.subTest(label=label, entry=name):
+                        with self.assertRaisesRegex(self.mg.EngineMechanicsMismatch,
+                                                    r'^unit: lineage-2 items must be the frozen sorted order'):
+                            call()
+                with self.assertRaisesRegex(self.ported.PortedFragmentError, 'frozen sorted order'):
+                    self.ported.admit_lineage2_vocabulary(metadata['vocabulary'])
+
+    def test_the_adapter_refusals_still_apply_first(self):
+        # A missing effect item is refused by the adapter's own check, not reported as an order difference.
+        items = [i for i in self.frozen if i != 'leftovers']
+        with self.assertRaisesRegex(self.mg.EngineMechanicsMismatch, r"missing \['leftovers'\]"):
+            self.mg.require_ported_pool(self.arrays(self.metadata(items), GOOD), self.metadata(items), context='unit')
+
+    def test_legacy_vocabularies_keep_the_strict_check(self):
+        self.assertEqual(self.mg.require_ported_pool(self.arrays(self.metadata(self.legacy['items']), GOOD),
+                                                     self.metadata(self.legacy['items']), context='unit'),
+                         self.ported.load().digest)
+        # A vocabulary missing an id the list names (Poke Ball, a B00 no-op item) is still refused by check_vocabulary.
+        self.assertIn('pokeball', self.ported.load().noop_items)
+        short = [i for i in self.legacy['items'] if i != 'pokeball']
+        with self.assertRaisesRegex(self.mg.EngineMechanicsMismatch, 'not vocabulary ids'):
+            self.mg.require_ported_pool(self.arrays(self.metadata(short), GOOD), self.metadata(short), context='unit')
 
 
 if __name__ == '__main__':

@@ -613,8 +613,15 @@ def _load_ported(*, context: str):
 
 
 def _ported_vocabulary(metadata: Any, ported_list: Any, *, context: str):
+    """The vocabulary ``ported.unported`` reads. Legacy vocabularies: the strict ``check_vocabulary``, unchanged.
+    B00 amendment: a vocabulary naming the lineage-2 shared item at id 1 (``ported.is_shared_item_vocabulary``) is
+    explicitly given the lineage-2 adapter in its admission form, which requires the frozen sorted item order
+    (``ported.admit_lineage2_vocabulary``); its adapted vocabulary is returned."""
+    from . import ported
     vocabulary = metadata.get('vocabulary') if isinstance(metadata, (dict, MappingProxyType)) else None
     try:
+        if ported.is_shared_item_vocabulary(vocabulary):
+            return ported.admit_lineage2_vocabulary(vocabulary, ported=ported_list)
         ported_list.check_vocabulary(vocabulary)
     except ValueError as exc:
         raise EngineMechanicsMismatch(f'{context}: {exc}') from None

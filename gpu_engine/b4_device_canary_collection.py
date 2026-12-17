@@ -199,7 +199,13 @@ def complete_record(game, frames, *, winner, turn, duration, source_hash, checkp
 class Backend:
     def __init__(self, prepared, pool, *, gender_policy, plan, model_config, chunk_steps=8):
         from .v5_device_backend import Prepared
+        from .mechanics_guard import refuse_regression_fixture_world, require_admitted_prepared, require_prepared_pool
         require(type(prepared) is Prepared and type(chunk_steps) is int and chunk_steps > 0, 'actual device preparation and bounded chunks')
+        # Gen 3 B00 amendment: the Backend itself (not only make_collector) requires the admitted Prepared and the
+        # verified pool it was admitted with, before that pool can reach state_from_pool in collect.
+        refuse_regression_fixture_world(prepared, pool, context='b4_device_canary_collection.Backend')
+        require_admitted_prepared(prepared, context='b4_device_canary_collection.Backend')
+        require_prepared_pool(prepared, pool, context='b4_device_canary_collection.Backend')
         require(source_provenance._pool(pool, rehash=True)['pool_sha256'] == plan.pool_sha256 == prepared.pool_sha256, 'same declared pool')
         require(json.loads(prepared.source_binding_json)['source_commit'] == plan.source_commit and prepared.source_sha256 == plan.prepared_binding, 'same literal device source preparation')
         require(gender_policy is not None, 'same original gender policy required')
@@ -261,6 +267,12 @@ class Backend:
         params, config, metadata = champion.load(archive)
         require(config == champion.config_from_checkpoint(self.model_config.to_dict()) and receipt['checkpoint_sha256'] == file_sha(checkpoint), 'original v4 checkpoint/shape')
         indices = np.asarray([g.team_indices for g in batch.games], np.int32)
+        # Gen 3 B00 amendment: re-checked per batch (as RuntimeBackend.check_plan is), so a pool swapped onto the
+        # Backend after construction cannot reach state_from_pool. (After the archive export, which
+        # tests/test_champion_checkpoint_provenance.py reaches on a bare Backend.)
+        from .mechanics_guard import require_admitted_prepared, require_prepared_pool
+        require_admitted_prepared(self.prepared, context='b4_device_canary_collection.Backend.collect')
+        require_prepared_pool(self.prepared, self.pool, context='b4_device_canary_collection.Backend.collect')
         raw = transition.state_from_pool(self.pool.arrays, indices, seed=batch.constructor_seed)
         raw = _gender(raw, self.pool, indices, dict(policy=self.gender_policy, seed=batch.gender_seed, domain=batch.gender_domain, root_ids=batch.gender_root_ids))
         initial = self.initialize(raw); b = len(batch.games)

@@ -555,6 +555,28 @@ def _gender(state, pool, indices, initialization):
     return state
 
 
+# Gen 3 B00 amendment: the metadata schema team_pool.pack writes on every generated (operational) team pool.
+OPERATIONAL_POOL_SCHEMA = 'pokezero.gpu-team-pool.v1'
+
+
+def _require_ported_constructor_pool(pool, metadata):
+    """Gen 3 B00 amendment: refuse (``mechanics_guard.UnportedMechanics``) a generated team pool carrying a move,
+    ability or item outside the fail-closed ported list, before ``construct_from_pool`` builds any state from it.
+
+    It runs after the metadata check, so ``metadata`` is the metadata the compiled request source (and the retained
+    driver prepared from it) was built from: a replacement pool cannot choose which branch it gets.
+
+    Diagnostic exception AUTHORED_COMPONENT_POOL (named): a compiled request source built from metadata that is not a
+    generated team pool's (no ``schema`` equal to ``OPERATIONAL_POOL_SCHEMA``, e.g. the hand-authored component
+    vocabularies of the owning/runtime witness tests) keeps exactly its behaviour before this amendment. Such metadata
+    names no generated pool, so no operational collector built on a generated pool can reach this branch.
+    Returns the ported list digest, or ``None`` for the exception."""
+    if not isinstance(metadata, dict) or metadata.get('schema') != OPERATIONAL_POOL_SCHEMA:
+        return None
+    from .mechanics_guard import require_ported_pool
+    return require_ported_pool(pool, metadata, context='engine_request_source.construct_from_pool')
+
+
 def construct_from_pool(pool, team_indices, *, compiled, stream_ids, seed=0,
                         gender_initialization=None, capacity=64, _execution_compiled=None,
                         _kernel_risk_compiled=None):
@@ -576,8 +598,10 @@ def construct_from_pool(pool, team_indices, *, compiled, stream_ids, seed=0,
         if execution_adapter.causal.projector.catalog is not record['lifecycle']:
             raise ValueError('same original source lifecycle catalog required for accounting')
     provenance._pool(pool,rehash=True)
-    if json.dumps(pool.metadata(),sort_keys=True) != record['metadata']:
+    metadata = pool.metadata()
+    if json.dumps(metadata,sort_keys=True) != record['metadata']:
         raise ValueError('actual constructor metadata differs from source producer')
+    _require_ported_constructor_pool(pool,metadata)
     indices = np.asarray(team_indices)
     if (indices.ndim!=2 or indices.shape[1]!=2 or not len(indices)
             or indices.dtype.kind not in 'iu'):

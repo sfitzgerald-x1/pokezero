@@ -196,7 +196,7 @@ def collect(reference, prepared, pool, *, gender_policy, resume=False):
     never replayed. The one collection's declaration/output root stays fixed.
     """
     from .mechanics_guard import (load_engine_v5_model, refuse_regression_fixture_world,
-        require_admitted_prepared, require_metadata_engine_mechanics)
+        require_admitted_prepared, require_metadata_engine_mechanics, require_prepared_pool)
     from .mechanics_pin import ENGINE_MECHANICS_REVISION
     refuse_regression_fixture_world(reference, prepared, pool, context='v5_device_evaluation_bank.collect')
     from .v5_device_backend import Prepared
@@ -217,6 +217,9 @@ def collect(reference, prepared, pool, *, gender_policy, resume=False):
     table_encoding = getattr(prepared.observation_tables.belief, 'self_moves', None) is not None
     if table_encoding != self_moves:
         raise ValueError('observation tables self_moves differs from the device-bank declaration')
+    # Gen 3 B00 amendment: the pool must be the verified pool the Prepared was admitted with (receipt digest over every
+    # array), not merely one with the same file digest and metadata; it reaches state_from_pool below.
+    require_prepared_pool(prepared, pool, context='v5_device_evaluation_bank.collect pool')
     if (source_provenance._pool(pool,rehash=True)['pool_sha256']!=prepared.pool_sha256
             or pool.metadata()!=json.loads(prepared.metadata_json)):
         raise ValueError('actual constructor pool differs from prepared bank')

@@ -29,7 +29,8 @@ Meaning:
 
 The loader refuses an unknown schema or key, a duplicate JSON key in any object, a malformed id, a duplicate batch or
 admission, and (``check_vocabulary``, against pool metadata) any id that is not a vocabulary id of its kind; the
-lineage-2 shared item id has its own adapter, ``adapt_shared_item_vocabulary``. ``PORTED_DIGEST`` is a sha256 over every
+lineage-2 shared item id has its own adapter, ``adapt_shared_item_vocabulary``, whose admission form
+``admit_lineage2_vocabulary`` also requires the frozen sorted item order ``LINEAGE2_ITEMS``. ``PORTED_DIGEST`` is a sha256 over every
 fragment's file name and canonical content, so an admission recorded under one list cannot ride on another.
 
 Enforcement lives in ``gpu_engine.mechanics_guard`` (host admission). The diagnostic harnesses (``move_proof``,
@@ -522,6 +523,8 @@ def adapt_shared_item_vocabulary(vocabulary: Mapping, *, ported: PortedList | No
     Returns a vocabulary to pass to ``unported`` (with the same pool indices): identical except that id 1 is named by
     one admitted no-op item, so holders of the shared item are admitted exactly as holders of any of the 54 are.
     Do not pass the result to ``check_vocabulary``; this function replaces that check for the shared-id form.
+    This function checks the items after id 1 as a set only; admission (``mechanics_guard``) goes through
+    ``admit_lineage2_vocabulary``, which also requires the frozen order ``LINEAGE2_ITEMS``.
     """
     plist = PORTED if ported is None else ported
     if not isinstance(vocabulary, Mapping):
@@ -564,6 +567,36 @@ def adapt_shared_item_vocabulary(vocabulary: Mapping, *, ported: PortedList | No
         missing = sorted(needed - set(adapted[key]))
         if missing:
             raise PortedFragmentError(f'ported list names {key} that are not shared-id vocabulary ids: {missing}')
+    return adapted
+
+
+# B00 amendment: the FROZEN lineage-2 engine item order. Id 0 no item, id 1 the shared no-effect item, then Mail and
+# the 60 effect items sorted by Showdown id (Mail sorts among them). Same order as the lineage-2 subsets in
+# tests/test_gpu_engine_gen3_item_transfer.py:32-34 and tests/test_gpu_engine_gen3_berries.py:178-180.
+LINEAGE2_ITEMS: tuple = (NONE_ID, SHARED_NOEFFECT_ITEM, *sorted(GEN3_EFFECT_ITEMS | {MAIL}))
+
+
+def is_shared_item_vocabulary(vocabulary: Any) -> bool:
+    """True when ``vocabulary`` declares the lineage-2 shared item id: its ``items`` list names id 1
+    ``SHARED_NOEFFECT_ITEM``. No legacy vocabulary can name it (it is not a Showdown id: ``#`` is outside
+    ``[a-z0-9]``), so this selects lineage 2 explicitly; every other vocabulary keeps the strict ``check_vocabulary``."""
+    items = vocabulary.get('items') if isinstance(vocabulary, Mapping) else None
+    return isinstance(items, (list, tuple)) and len(items) > 1 and items[1] == SHARED_NOEFFECT_ITEM
+
+
+def admit_lineage2_vocabulary(vocabulary: Mapping, *, ported: PortedList | None = None) -> dict:
+    """Admission form of the lineage-2 adapter (``mechanics_guard`` selects it with ``is_shared_item_vocabulary``).
+
+    Every refusal of ``adapt_shared_item_vocabulary`` applies first. Then the ``items`` list must be exactly
+    ``LINEAGE2_ITEMS``, in that order: set equality is not enough, because pool item indices are positions in this
+    list, so another order would give the same pool arrays other items. Returns the adapted vocabulary."""
+    adapted = adapt_shared_item_vocabulary(vocabulary, ported=ported)
+    items = list(vocabulary['items'])
+    if items != list(LINEAGE2_ITEMS):
+        at = next(i for i, (got, want) in enumerate(zip(items, LINEAGE2_ITEMS)) if got != want)
+        raise PortedFragmentError(
+            f'lineage-2 items must be the frozen sorted order (ported.LINEAGE2_ITEMS); id {at} is {items[at]!r}, '
+            f'expected {LINEAGE2_ITEMS[at]!r}')
     return adapted
 
 
