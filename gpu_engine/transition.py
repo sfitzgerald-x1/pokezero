@@ -44,6 +44,7 @@ from . import infatuation
 from . import transform as shift
 from . import forecast as forecasting
 from . import ohko as ohko_rules
+from . import formula_moves as formula_rules
 from . import request_law
 from .effects import MoveEffects, from_metadata as effects_from_metadata, stall_success, cure_team, weather_healing
 from .state import FLINCH, FOCUS_PUNCH, FOCUS_LOST, BattleState, bench_indices, empty_state, forced_seats, legal_actions, usable_moves
@@ -86,6 +87,7 @@ class MoveTable(NamedTuple):
     transform: shift.TransformTable | None = None
     forecast: forecasting.ForecastTable | None = None
     ohko: ohko_rules.OhkoTable | None = None
+    formula_moves: formula_rules.FormulaMoveTable | None = None
 
 
 def tables_from_metadata(metadata: dict) -> MoveTable:
@@ -122,7 +124,8 @@ def tables_from_metadata(metadata: dict) -> MoveTable:
         secondaries.from_metadata(metadata),talking.from_metadata(metadata),exploding.from_metadata(metadata),
         repeating.from_metadata(metadata),focusing.from_metadata(metadata),charging.from_metadata(metadata),public_port.compile_tables(metadata),
         infatuation=infatuation.from_metadata(metadata),transform=shift.from_metadata(metadata),
-        forecast=forecasting.from_metadata(metadata),ohko=ohko_rules.from_metadata(metadata))
+        forecast=forecasting.from_metadata(metadata),ohko=ohko_rules.from_metadata(metadata),
+        formula_moves=formula_rules.from_metadata(metadata))
 
 
 def state_from_pool(pool, team_indices, *, seed=0, table=None) -> BattleState:
@@ -1342,6 +1345,14 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             _facade_power=power
             power=variable.facade_power(table.variable_moves,move,power,_active(work.status,work,side))
             if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & (power!=_facade_power))
+        if table.formula_moves is not None:
+            # Gen 3 batch W03: Eruption / Water Spout basePowerCallback, basePower * the user's CURRENT hp / maxhp at
+            # execution (data/moves.ts:4898-4902, :20672-20676), floored with a minimum of 1 by clampIntRange
+            # (sim/battle-actions.ts:1676-1679) BEFORE the BasePower event (:1708; combat.base_power below). Ordinary crit and
+            # damage rolls follow. The lifecycle observers read the static power: a scaled power is UNKNOWN there (as Facade).
+            _static_power=power
+            power=formula_rules.power(table.formula_moves,move,power,_active(work.hp,work,side),_active(work.max_hp,work,side))
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & (power!=_static_power))
         # Struggle's ??? (gen4 struggle onModifyMove) is resolved before the stat events: no type item matches it.
         is_struggle = move == table.struggle
         typ = jnp.where(is_struggle, 0, typ)
@@ -1406,6 +1417,12 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # Gen 3 batch W02: an OHKO move's getDamage returns the target's HP before the crit roll
             # (sim/battle-actions.ts:1664), so it never crits (ohko.critical; the flag feeds the public damage reveals).
             critical=ohko_rules.critical(table.ohko,move,critical)
+        if table.formula_moves is not None:
+            # Gen 3 batch W03: Endeavor and Super Fang return from getDamage's damageCallback (sim/battle-actions.ts:1665)
+            # before the crit roll (:1682-1701), so neither crits. The predicate names these two rows EXPLICITLY: the
+            # module's fixed_damage / critical / damage also cover Psywave, which this batch neither admits nor dispatches.
+            _w03_fixed=table.formula_moves.endeavor[move] | table.formula_moves.half_hp[move]
+            critical=critical & ~_w03_fixed
         damage = m.gen3_damage(level=_active(work.level, work, side), power=power,
             attack=jnp.where(physical, attack_stats[:, 1], attack_stats[:, 3]),
             defense=jnp.where(physical, defense_stats[:, 2], defense_stats[:, 4]),
@@ -1434,6 +1451,15 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # sim/battle-actions.ts:1664), 0 on a type immunity, Levitate or Wonder Guard (`immune`, :1660-1662); no crit or
             # damage roll is read. The Substitute and Endure caps below apply unchanged (data/mods/gen4/moves.ts:1309-1340).
             damage=ohko_rules.damage(table.ohko,move,_active(work.hp,work,foe),damage,immune=immune)
+        if table.formula_moves is not None:
+            # Gen 3 batch W03: Endeavor deals target.hp - user.hp (data/moves.ts:4794-4796), Super Fang
+            # max(1, floor(target.hp / 2)) (:18472-18474), from the target Pokemon's CURRENT HP even behind a Substitute (the
+            # gen4 condition calls getDamage, data/mods/gen4/moves.ts:1313, then caps at its HP, :1319-1320: the capacity
+            # below). damageCallback returns after the immunity check (sim/battle-actions.ts:1660-1665): 0 on a type immunity
+            # or Wonder Guard (`immune`), no crit, no damage roll. Psywave is not dispatched here.
+            damage=jnp.where(_w03_fixed,jnp.where(immune,0,jnp.where(table.formula_moves.endeavor[move],
+                formula_rules.endeavor_damage(_active(work.hp,work,side),_active(work.hp,work,foe)),
+                formula_rules.super_fang_damage(_active(work.hp,work,foe)))),damage)
         # Bonemerang's second hit (design R.2): every hit of Gen 3's multihit loop is its own moveHit, so it
         # runs its own getDamage: a critical roll and a damage roll, here from the appended effect stream
         # (effect[s][0], 85+effect[s][1]). Same attacker, target and modifiers as the first hit.
@@ -1494,6 +1520,17 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # every tryMoveHit randomChance(n,100) to it). Other moves keep the ordinary result.
             hit=ohko_rules.accuracy(table.ohko,move,_active(work.level,work,side),_active(work.level,work,foe),
                 chance[:,6],ordinary_hit=hit).hit
+        if table.formula_moves is not None:
+            # Gen 3 batch W03: Endeavor's gen4 onTry prints -fail and returns null when the user's HP is at least the
+            # target's (data/mods/gen4/moves.ts:423-428). Try runs at data/mods/gen3/scripts.ts:302, before Invulnerability
+            # (:322), the immunity (:333), the accuracy roll (:386) and TryHit / Protect (:391): a failed lane reads no
+            # accuracy draw and is never a miss, an immunity or a Protect block. Folded into `hit` before every accuracy
+            # capture, so the outcome does not depend on draws[s][6] there. Neither -fail nor a basePower-0 damageCallback hit
+            # has a public-tape owner: every acting Endeavor / Super Fang is UNKNOWN there (fail closed).
+            _endeavor_try=formula_rules.endeavor_try(table.formula_moves,move,_active(work.hp,work,side),
+                _active(work.hp,work,foe),acts=acts)
+            hit &= ~_endeavor_try.failed
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & _w03_fixed)
         if _direct_hit_context is not None and _direct_hit_registered:
             _direct_accuracy_hit=hit
         if _thunder_wave_context is not None:
@@ -1622,6 +1659,17 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         sub_hp = _active(work.substitute_hp,work,foe)
         hits_sub = (sub_hp > 0) & ~bypass_sub
         capacity = jnp.where(hits_sub,sub_hp,jnp.where(enduring[rows,foe],jnp.maximum(0,hp-1),hp))
+        _survival_cap=enduring[rows,foe]
+        if table.formula_moves is not None:
+            # Gen 3 batch W03: False Swipe's onDamage (priority -20, data/moves.ts:5154-5157) turns damage >= target.hp into
+            # target.hp - 1, after Endure (-10) and before Focus Band (-40; refused with these moves, ported/m11a.json). It
+            # caps actual Pokemon damage only: a Substitute hit runs no Damage event (data/mods/gen4/moves.ts:1309-1340), so
+            # hits_sub lanes keep the Substitute's capacity. A capped hit has no public-tape owner: UNKNOWN (fail closed),
+            # and the set-posterior observers see it as a survival cap, as they see Endure.
+            capacity=formula_rules.false_swipe_capacity(table.formula_moves,move,capacity,hp,hits_sub)
+            _false_swipe=formula_rules.false_swipe_damage(table.formula_moves,move,damage,hp,hits_sub,enduring=enduring[rows,foe])
+            _survival_cap=_survival_cap | (acts & hit & _false_swipe.capped)
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & hit & _false_swipe.capped)
         dealt = jnp.where(acts & hit,jnp.minimum(capacity,damage),0)
         foe_hp = hp - jnp.where(hits_sub,0,dealt)
         work = work._replace(hp=_set_active(work.hp,work,foe,foe_hp),
@@ -1633,14 +1681,14 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 # Narrowing A: this hit's damage reveal (device_set_posterior.in_tree). Endure's activation is the
                 # capped hit; the observed loss is the HP's, 0 on a Substitute (refused as set_posterior refuses it).
                 device_public.set_posterior_strike(_device_public,work,side,move,caller_move,critical,hits_sub,
-                    acts & hit & ~hits_sub & enduring[rows,foe] & (damage>=hp),jnp.where(hits_sub,0,dealt),hp,foe_hp,num,den,
+                    acts & hit & ~hits_sub & _survival_cap & (damage>=hp),jnp.where(hits_sub,0,dealt),hp,foe_hp,num,den,
                     acts & hit & (dealt>0),hit_by=_sp_hit_by[rows,side])
                 _sp_hit_by=_sp_hit_by.at[rows,foe].set(_sp_hit_by[rows,foe] | (acts & hit & (dealt>0)))
             if _law_hit_by is not None:
                 # Set-posterior law 3: this hit's damage reveal for both observers (D7 on the attacker's set from our
                 # exact loss; D8 on the defender's set from its shown percent), engine_device_law.strike.
                 device_public.law_strike(_device_public,work,side,move,caller_move,critical,hits_sub,
-                    acts & hit & ~hits_sub & enduring[rows,foe] & (damage>=hp),jnp.where(hits_sub,0,dealt),hp,foe_hp,num,den,
+                    acts & hit & ~hits_sub & _survival_cap & (damage>=hp),jnp.where(hits_sub,0,dealt),hp,foe_hp,num,den,
                     acts & hit & (dealt>0),sub_before=sub_hp,sub_after=sub_hp-jnp.where(hits_sub,dealt,0),
                     hit_by=_law_hit_by[rows,side],locked=charge_locked)
                 _law_hit_by=_law_hit_by.at[rows,foe].set(_law_hit_by[rows,foe] | (acts & hit & (dealt>0)))
@@ -1651,6 +1699,10 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # a foe Move whose damage reaches the Pokemon; the last hit wins. Substitute hits never
             # reach onDamage. Counter counts physical moves and Hidden Power, Mirror Coat the rest.
             _taken=acts & hit & ~immune & ~hits_sub & (damage>0)
+            if table.formula_moves is not None:
+                # Gen 3 batch W03: a False Swipe relay of 0 (a 1-HP target) stops the Damage event (sim/battle.ts:929-937)
+                # before Counter / Mirror Coat's -101 handler (data/mods/gen3/moves.ts:172-173, :416-417): no record.
+                _taken &= ~(table.formula_moves.false_swipe[move] & ~_false_swipe.focus_band_reached)
             _taken_amount=_taken_amount.at[rows,foe].set(jnp.where(_taken,dealt,_taken_amount[rows,foe]))
             _taken_kind=_taken_kind.at[rows,foe].set(jnp.where(_taken,
                 jnp.where(physical | table.damage_moves.hidden_power[move],1,2),_taken_kind[rows,foe]))

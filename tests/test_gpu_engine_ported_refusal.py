@@ -666,6 +666,8 @@ FRAGMENT_DELTAS = {
         ()),
     'm02.json': ('W02', _ids('move', 'fissure guillotine horndrill sheercold') | _ids('ability', 'sturdy'),
                  ('B00:sturdy',)),
+    # Gen 3 batch W03: five of M11a's six moves; Psywave is deferred (WIRE-RULINGS "W03 (five moves; Psywave deferred)").
+    'm11a.json': ('W03', _ids('move', 'eruption waterspout endeavor superfang falseswipe'), ()),
     'm16.json': ('M16', _ids('move', 'helpinghand followme'), ()),
     'r1.json': ('R1', _ids('move', 'blazekick dragonbreath ember flamewheel heatwave lick poisonfang poisonsting '
                                    'poisontail powdersnow secretpower sludge smog spark thundershock zapcannon astonish '
@@ -746,6 +748,87 @@ class FragmentDeltaTests(unittest.TestCase):
         retired = {tuple(r.split(':')) for _, _, retires in FRAGMENT_DELTAS.values() for r in retires}
         self.assertEqual(set(plist.retired), retired)
         self.assertEqual(sorted(plist.batches), sorted(batch for batch, _, _ in FRAGMENT_DELTAS.values()))
+
+
+# Gen 3 batch W03 (five moves; Psywave deferred): the five admitted moves and the two held items refused with them.
+W03_MOVES = ('eruption', 'waterspout', 'endeavor', 'superfang', 'falseswipe')
+W03_REFUSED_ITEMS = ('focusband', 'kingsrock')
+
+
+class W03FragmentTests(unittest.TestCase):
+    """gpu_engine/ported/m11a.json (WIRE-RULINGS W03 conditions 1, 4 and 5): the five moves are admitted, each refused
+    in a pool holding Focus Band or King's Rock (pool-level invalid_with on the MOVE subjects), Psywave stays refused
+    alone and next to an admitted move, and an unrelated existing pool is unaffected."""
+
+    @classmethod
+    def setUpClass(cls):
+        folder = ROOT / 'gpu_engine' / 'ported'
+        cls.doc = ported.loads_fragment((folder / 'm11a.json').read_text(encoding='utf-8'))
+        cls.plist = ported.load()
+        cls.vocabulary = vocabulary_for(cls.plist, *EXTRA, ('moves', 'psywave'))
+        cls.pool = Pool(cls.plist)
+        cls.pool.vocabulary = cls.vocabulary
+
+    def m(self, team, slot, **kw):
+        return self.pool.member(team, slot, **kw)
+
+    def test_psywave_is_absent_from_the_loaded_admissions(self):
+        self.assertNotIn('psywave', self.plist.moves)
+        self.assertNotIn('psywave', {rule.id for rule in self.plist.rules})
+        self.assertNotIn(('move', 'psywave'), fragment_admissions(self.doc))
+        # Not a subject anywhere in the fragment (listed, noop or conditional) and not a rule operand either.
+        named = {row['id'] for row in self.doc['moves']} | set(self.doc['noop']['moves'])
+        named |= {rule['id'] for rule in self.doc['conditional']}
+        named |= {i for rule in self.doc['conditional'] for ids in rule['invalid_with'].values() for i in ids}
+        self.assertNotIn('psywave', named)
+
+    def test_the_fragment_admits_exactly_the_five_and_retires_nothing(self):
+        self.assertEqual(self.doc['batch'], 'W03')
+        self.assertEqual(fragment_admissions(self.doc), _ids('move', 'eruption waterspout endeavor superfang falseswipe'))
+        self.assertEqual(self.doc.get('retires', []), [])
+        self.assertEqual({r['id']: (r['kind'], r['invalid_with']) for r in self.doc['conditional']},
+                         {m: ('move', {'items': list(W03_REFUSED_ITEMS)}) for m in W03_MOVES})
+        self.assertLessEqual(set(W03_MOVES), self.plist.moves)
+
+    def test_each_accepted_move_is_admitted_alone(self):
+        for move in W03_MOVES:
+            with self.subTest(move=move):
+                pool = [self.m(0, 0, moves=(move, 'tackle')), self.m(1, 0, moves=('tackle',), item='leftovers')]
+                self.assertEqual(ported.unported(pool, self.vocabulary, ported=self.plist), ())
+
+    def test_each_item_refusal_names_the_move_and_the_item(self):
+        for move in W03_MOVES:
+            for item in W03_REFUSED_ITEMS:
+                with self.subTest(move=move, item=item):
+                    # The item on another team of the same pool (pool-level), and on the move's own holder.
+                    for pool in ([self.m(0, 0, moves=(move,)), self.m(1, 0, moves=('tackle',), item=item)],
+                                 [self.m(0, 0, moves=(move,), item=item)]):
+                        found = ported.unported(pool, self.vocabulary, ported=self.plist)
+                        self.assertIn(ported.Finding(0, 0, 'move', move, f'W03:{move}:invalid_with:item:{item}'), found)
+                        # Both items stay unported on their own as well (I4 is not admitted by W03).
+                        self.assertIn(item, {f.id for f in found if f.kind == 'item' and f.rule == 'unported'})
+
+    def test_psywave_is_refused_alone_and_next_to_an_admitted_move(self):
+        alone = ported.unported([self.m(0, 0, moves=('psywave',))], self.vocabulary, ported=self.plist)
+        self.assertEqual(alone, (ported.Finding(0, 0, 'move', 'psywave', 'unported'),))
+        for move in W03_MOVES:
+            with self.subTest(move=move):
+                found = ported.unported([self.m(0, 0, moves=(move, 'psywave')), self.m(1, 0, moves=(move,))],
+                                        self.vocabulary, ported=self.plist)
+                self.assertEqual(found, (ported.Finding(0, 0, 'move', 'psywave', 'unported'),))
+
+    def test_an_unrelated_existing_pool_is_unaffected(self):
+        # Ordinary admitted moves and items, including Leftovers and Choice Band, with no W03 move: nothing refused, and
+        # the same as under the list without m11a.json.
+        pool = [self.m(0, 0, moves=('tackle', 'surf'), item='leftovers'),
+                self.m(1, 0, moves=('earthquake', 'fissure'), item='choiceband', ability='intimidate')]
+        self.assertEqual(ported.unported(pool, self.vocabulary, ported=self.plist), ())
+        folder = ROOT / 'gpu_engine' / 'ported'
+        without = ported.build([(p.name, ported.loads_fragment(p.read_text(encoding='utf-8')))
+                                for p in sorted(folder.glob('*.json')) if p.name != 'm11a.json'])
+        self.assertEqual(ported.unported(pool, self.vocabulary, ported=without), ())
+        self.assertEqual(self.plist.moves - without.moves, frozenset(W03_MOVES))
+        self.assertEqual((self.plist.abilities, self.plist.items), (without.abilities, without.items))
 
 
 # The 13 Past items (stay refused, with Berry Juice; input census via the B00 author report and test_refused_ids_stay_out).

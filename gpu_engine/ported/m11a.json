@@ -1,0 +1,37 @@
+{
+  "schema": "pokezero.ported.fragment.v1",
+  "batch": "W03",
+  "moves": [
+    {"id": "eruption", "family": "S17", "source": "data/moves.ts:4894", "test": "tests/test_gpu_engine_gen3_w03.py",
+     "note": "W03 wires FIVE of M11a's six moves; Psywave is deferred to a later Psywave batch and stays refused. These five admissions do NOT complete M11a."},
+    {"id": "waterspout", "family": "S17", "source": "data/moves.ts:20668", "test": "tests/test_gpu_engine_gen3_w03.py",
+     "note": "W03 wires FIVE of M11a's six moves; Psywave is deferred to a later Psywave batch and stays refused. These five admissions do NOT complete M11a."},
+    {"id": "endeavor", "family": "single", "source": "data/mods/gen4/moves.ts:421", "test": "tests/test_gpu_engine_gen3_w03.py",
+     "note": "W03 wires FIVE of M11a's six moves; Psywave is deferred to a later Psywave batch and stays refused. These five admissions do NOT complete M11a."},
+    {"id": "superfang", "family": "single", "source": "data/moves.ts:18468", "test": "tests/test_gpu_engine_gen3_w03.py",
+     "note": "W03 wires FIVE of M11a's six moves; Psywave is deferred to a later Psywave batch and stays refused. These five admissions do NOT complete M11a."},
+    {"id": "falseswipe", "family": "single", "source": "data/moves.ts:5145", "test": "tests/test_gpu_engine_gen3_w03.py",
+     "note": "W03 wires FIVE of M11a's six moves; Psywave is deferred to a later Psywave batch and stays refused. These five admissions do NOT complete M11a."}
+  ],
+  "abilities": [],
+  "items": [],
+  "noop": {"moves": [], "abilities": [], "items": []},
+  "conditional": [
+    {"id": "eruption", "kind": "move", "source": "data/mods/gen3/items.ts:142",
+     "invalid_with": {"items": ["focusband", "kingsrock"]},
+     "reason": "W03 refuses the unwired held-item interactions (WIRE-RULINGS W03 condition 4): King's Rock's Gen 3 ModifyMove list names eruption (data/mods/gen3/items.ts:141-150) and Focus Band's Damage handler (priority -40, data/items.ts:2271-2277) can meet any damaging hit; neither is wired before I4 (W21), which retires this."},
+    {"id": "waterspout", "kind": "move", "source": "data/items.ts:2271",
+     "invalid_with": {"items": ["focusband", "kingsrock"]},
+     "reason": "As eruption: Focus Band's Damage handler (data/items.ts:2271-2277) is not wired before I4 (W21). King's Rock's Gen 3 list (data/mods/gen3/items.ts:142) does not name waterspout; it is refused here as the conservative common restriction of W03 condition 4."},
+    {"id": "endeavor", "kind": "move", "source": "data/mods/gen3/items.ts:142",
+     "invalid_with": {"items": ["focusband", "kingsrock"]},
+     "reason": "As eruption: King's Rock's Gen 3 list names endeavor (data/mods/gen3/items.ts:142) and Focus Band (data/items.ts:2271-2277) is not wired before I4 (W21)."},
+    {"id": "superfang", "kind": "move", "source": "data/items.ts:2271",
+     "invalid_with": {"items": ["focusband", "kingsrock"]},
+     "reason": "As eruption: Focus Band (data/items.ts:2271-2277) is not wired before I4 (W21). King's Rock's Gen 3 list (data/mods/gen3/items.ts:142) does not name superfang; it is refused here as the conservative common restriction of W03 condition 4."},
+    {"id": "falseswipe", "kind": "move", "source": "data/moves.ts:5154",
+     "invalid_with": {"items": ["focusband", "kingsrock"]},
+     "reason": "As eruption: King's Rock's Gen 3 list names falseswipe (data/mods/gen3/items.ts:142); False Swipe's cap (priority -20, data/moves.ts:5154-5157) runs before Focus Band's activation decision (-40, data/items.ts:2271-2277), which is not wired before I4 (W21)."}
+  ],
+  "retires": []
+}

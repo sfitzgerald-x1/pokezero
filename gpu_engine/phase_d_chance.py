@@ -29,9 +29,9 @@ CONSUMERS = {
         (1, "mechanics.before_move: thaw<20"),
         (2, "mechanics.before_move: paralysis<25"),
         (3, "mechanics.before_move: confusion>=50 (a confusion the foe's Signal Beam or effects.confuse primary confusion set earlier this step included; its self-hit reads draw 5)"),
-        (4, "transition/pursuit: critical<1 or<2, or <4 for a Farfetch'd holding Stick (critical.ratio 3)"),
-        (5, "transition/pursuit: damage85+draw; confusion damage reuses draw"),
-        (6, "mechanics.accuracy_hit: pinned binary64/Q12 integer-roll predicates; ohko.accuracy: OHKO draw<30+user level-target level, not read on a level failure"),
+        (4, "transition/pursuit: critical<1 or<2, or <4 for a Farfetch'd holding Stick (critical.ratio 3); formula_moves: not read by Endeavor or Super Fang (damageCallback), read by Eruption, Water Spout and False Swipe"),
+        (5, "transition/pursuit: damage85+draw; confusion damage reuses draw; formula_moves: not read by Endeavor or Super Fang (damageCallback), read by Eruption, Water Spout and False Swipe"),
+        (6, "mechanics.accuracy_hit: pinned binary64/Q12 integer-roll predicates; ohko.accuracy: OHKO draw<30+user level-target level, not read on a level failure; formula_moves.endeavor_try: not read when Endeavor fails its Try (user HP >= target HP), declared conservatively"),
         (7, "transition primary sleep; encore.apply duration; secondary.apply_chance_effects Signal Beam confusion 2+draw; transition Wrap duration 3+draw; transition effects.confuse primary confusion 2+draw"),
         (8, "effects.stall_success: draw<8//denominator"))},
     "draws.0.0": ("transition first move ordering",),
@@ -172,6 +172,24 @@ def _stick(table, data, side, active):
 def _counter(data, name, side, slot):
     """A party volatile count (fidelity M2's perish, yawn and partial-trap leaves); 0 for a state without the leaf."""
     return data.get(name, ((0,)*6,)*2)[side][slot]
+
+
+def _formula_fixed(table, move):
+    """Gen 3 batch W03: Endeavor and Super Fang (formula_moves.endeavor / half_hp) are damageCallback rows. getDamage
+    returns at sim/battle-actions.ts:1665, before the crit roll (:1682-1701) and the damage roll, and the step clears the
+    crit flag and replaces the damage on these rows, so neither draws[s][4] nor draws[s][5] is read for them. The two rows
+    are named explicitly: Psywave (formula_moves.psywave) is neither admitted nor dispatched by W03. A host table without
+    formula_moves has none."""
+    return bool(_opt(table, "formula_moves", "endeavor", move, False) or _opt(table, "formula_moves", "half_hp", move, False))
+
+
+def _formula_random_damage(table, move):
+    """Gen 3 batch W03: whether a move reads the crit and damage-roll draws through the ordinary damage path.
+    Eruption / Water Spout (formula_moves.hp_scaled) do at every HP: the scaled base power is at least 1
+    (sim/battle-actions.ts:1679), so getDamage always reaches the crit roll. False Swipe (basePower 40) does through its
+    static power. Endeavor and Super Fang never do (_formula_fixed)."""
+    return ((table["power"][move] > 0 or bool(_opt(table, "formula_moves", "hp_scaled", move, False)))
+            and not _formula_fixed(table, move))
 
 
 @dataclass(frozen=True)
@@ -416,7 +434,8 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
                     or any(_at(t, "secondary", "confusion", move) or _opt(t, "effects", "confuse", move, False)
                            for move in selected[1-s])):
                 use(prefix+"3", Observation("less_than", 50))
-            random_damage = any(t["power"][move] > 0 or _at(t, "variable_moves", "hidden_power", move)
+            # Gen 3 batch W03: _formula_random_damage replaces `t["power"][move] > 0` (it equals it on every other row).
+            random_damage = any(_formula_random_damage(t, move) or _at(t, "variable_moves", "hidden_power", move)
                 or _at(t, "variable_moves", "returns", move) or _at(t, "variable_moves", "frustration", move)
                 or _at(t, "variable_moves", "hp_dependent", move)
                 for move in selected[s])
@@ -449,6 +468,10 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
                         for p in participants[s] for q in participants[1-s]
                         if data["level"][s][p] >= data["level"][1-s][q])
                     continue
+                # Gen 3 batch W03: a failed Endeavor (user HP >= target HP, data/mods/gen4/moves.ts:423-428) returns at Try
+                # (data/mods/gen3/scripts.ts:302-304), before this roll. Either HP can change earlier in the same step (the
+                # other actor moves first), so Endeavor keeps its ordinary thresholds below for every reachable stage pair:
+                # over-declaring a cut the step does not reach only splits a cell.
                 for climate in weather:
                     always = t["always_hit"][move]
                     value = t["accuracy"][move]

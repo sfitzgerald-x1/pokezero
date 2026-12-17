@@ -270,8 +270,91 @@ GEN3_W02_TRANSITION_DELTA = (
      "                device_public.reveal_ability(_device_public,work,foe,_sound_blocked & (_active(work.hp,work,foe)>0))\n"),
 )
 
+# (current text, previous text): Gen 3 batch W03 (five formula moves; Psywave deferred). In file order, each with one line
+# of leading context. The latest transition.py batch: undone first.
+GEN3_W03_TRANSITION_DELTA = (
+    ("from . import ohko as ohko_rules\n"
+     "from . import formula_moves as formula_rules\n",
+     "from . import ohko as ohko_rules\n"),
+    ("    ohko: ohko_rules.OhkoTable | None = None\n"
+     "    formula_moves: formula_rules.FormulaMoveTable | None = None\n",
+     "    ohko: ohko_rules.OhkoTable | None = None\n"),
+    ("        forecast=forecasting.from_metadata(metadata),ohko=ohko_rules.from_metadata(metadata),\n"
+     "        formula_moves=formula_rules.from_metadata(metadata))\n",
+     "        forecast=forecasting.from_metadata(metadata),ohko=ohko_rules.from_metadata(metadata))\n"),
+    ("            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & (power!=_facade_power))\n"
+     "        if table.formula_moves is not None:\n"
+     "            # Gen 3 batch W03: Eruption / Water Spout basePowerCallback, basePower * the user's CURRENT hp / maxhp at\n"
+     "            # execution (data/moves.ts:4898-4902, :20672-20676), floored with a minimum of 1 by clampIntRange\n"
+     "            # (sim/battle-actions.ts:1676-1679) BEFORE the BasePower event (:1708; combat.base_power below). Ordinary crit and\n"
+     "            # damage rolls follow. The lifecycle observers read the static power: a scaled power is UNKNOWN there (as Facade).\n"
+     "            _static_power=power\n"
+     "            power=formula_rules.power(table.formula_moves,move,power,_active(work.hp,work,side),_active(work.max_hp,work,side))\n"
+     "            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & (power!=_static_power))\n",
+     "            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & (power!=_facade_power))\n"),
+    ("            critical=ohko_rules.critical(table.ohko,move,critical)\n"
+     "        if table.formula_moves is not None:\n"
+     "            # Gen 3 batch W03: Endeavor and Super Fang return from getDamage's damageCallback (sim/battle-actions.ts:1665)\n"
+     "            # before the crit roll (:1682-1701), so neither crits. The predicate names these two rows EXPLICITLY: the\n"
+     "            # module's fixed_damage / critical / damage also cover Psywave, which this batch neither admits nor dispatches.\n"
+     "            _w03_fixed=table.formula_moves.endeavor[move] | table.formula_moves.half_hp[move]\n"
+     "            critical=critical & ~_w03_fixed\n",
+     "            critical=ohko_rules.critical(table.ohko,move,critical)\n"),
+    ("            damage=ohko_rules.damage(table.ohko,move,_active(work.hp,work,foe),damage,immune=immune)\n"
+     "        if table.formula_moves is not None:\n"
+     "            # Gen 3 batch W03: Endeavor deals target.hp - user.hp (data/moves.ts:4794-4796), Super Fang\n"
+     "            # max(1, floor(target.hp / 2)) (:18472-18474), from the target Pokemon's CURRENT HP even behind a Substitute (the\n"
+     "            # gen4 condition calls getDamage, data/mods/gen4/moves.ts:1313, then caps at its HP, :1319-1320: the capacity\n"
+     "            # below). damageCallback returns after the immunity check (sim/battle-actions.ts:1660-1665): 0 on a type immunity\n"
+     "            # or Wonder Guard (`immune`), no crit, no damage roll. Psywave is not dispatched here.\n"
+     "            damage=jnp.where(_w03_fixed,jnp.where(immune,0,jnp.where(table.formula_moves.endeavor[move],\n"
+     "                formula_rules.endeavor_damage(_active(work.hp,work,side),_active(work.hp,work,foe)),\n"
+     "                formula_rules.super_fang_damage(_active(work.hp,work,foe)))),damage)\n",
+     "            damage=ohko_rules.damage(table.ohko,move,_active(work.hp,work,foe),damage,immune=immune)\n"),
+    ("                chance[:,6],ordinary_hit=hit).hit\n"
+     "        if table.formula_moves is not None:\n"
+     "            # Gen 3 batch W03: Endeavor's gen4 onTry prints -fail and returns null when the user's HP is at least the\n"
+     "            # target's (data/mods/gen4/moves.ts:423-428). Try runs at data/mods/gen3/scripts.ts:302, before Invulnerability\n"
+     "            # (:322), the immunity (:333), the accuracy roll (:386) and TryHit / Protect (:391): a failed lane reads no\n"
+     "            # accuracy draw and is never a miss, an immunity or a Protect block. Folded into `hit` before every accuracy\n"
+     "            # capture, so the outcome does not depend on draws[s][6] there. Neither -fail nor a basePower-0 damageCallback hit\n"
+     "            # has a public-tape owner: every acting Endeavor / Super Fang is UNKNOWN there (fail closed).\n"
+     "            _endeavor_try=formula_rules.endeavor_try(table.formula_moves,move,_active(work.hp,work,side),\n"
+     "                _active(work.hp,work,foe),acts=acts)\n"
+     "            hit &= ~_endeavor_try.failed\n"
+     "            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & _w03_fixed)\n",
+     "                chance[:,6],ordinary_hit=hit).hit\n"),
+    ("        capacity = jnp.where(hits_sub,sub_hp,jnp.where(enduring[rows,foe],jnp.maximum(0,hp-1),hp))\n"
+     "        _survival_cap=enduring[rows,foe]\n"
+     "        if table.formula_moves is not None:\n"
+     "            # Gen 3 batch W03: False Swipe's onDamage (priority -20, data/moves.ts:5154-5157) turns damage >= target.hp into\n"
+     "            # target.hp - 1, after Endure (-10) and before Focus Band (-40; refused with these moves, ported/m11a.json). It\n"
+     "            # caps actual Pokemon damage only: a Substitute hit runs no Damage event (data/mods/gen4/moves.ts:1309-1340), so\n"
+     "            # hits_sub lanes keep the Substitute's capacity. A capped hit has no public-tape owner: UNKNOWN (fail closed),\n"
+     "            # and the set-posterior observers see it as a survival cap, as they see Endure.\n"
+     "            capacity=formula_rules.false_swipe_capacity(table.formula_moves,move,capacity,hp,hits_sub)\n"
+     "            _false_swipe=formula_rules.false_swipe_damage(table.formula_moves,move,damage,hp,hits_sub,enduring=enduring[rows,foe])\n"
+     "            _survival_cap=_survival_cap | (acts & hit & _false_swipe.capped)\n"
+     "            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & hit & _false_swipe.capped)\n",
+     "        capacity = jnp.where(hits_sub,sub_hp,jnp.where(enduring[rows,foe],jnp.maximum(0,hp-1),hp))\n"),
+    ("                device_public.set_posterior_strike(_device_public,work,side,move,caller_move,critical,hits_sub,\n"
+     "                    acts & hit & ~hits_sub & _survival_cap & (damage>=hp),jnp.where(hits_sub,0,dealt),hp,foe_hp,num,den,\n",
+     "                device_public.set_posterior_strike(_device_public,work,side,move,caller_move,critical,hits_sub,\n"
+     "                    acts & hit & ~hits_sub & enduring[rows,foe] & (damage>=hp),jnp.where(hits_sub,0,dealt),hp,foe_hp,num,den,\n"),
+    ("                device_public.law_strike(_device_public,work,side,move,caller_move,critical,hits_sub,\n"
+     "                    acts & hit & ~hits_sub & _survival_cap & (damage>=hp),jnp.where(hits_sub,0,dealt),hp,foe_hp,num,den,\n",
+     "                device_public.law_strike(_device_public,work,side,move,caller_move,critical,hits_sub,\n"
+     "                    acts & hit & ~hits_sub & enduring[rows,foe] & (damage>=hp),jnp.where(hits_sub,0,dealt),hp,foe_hp,num,den,\n"),
+    ("            _taken=acts & hit & ~immune & ~hits_sub & (damage>0)\n"
+     "            if table.formula_moves is not None:\n"
+     "                # Gen 3 batch W03: a False Swipe relay of 0 (a 1-HP target) stops the Damage event (sim/battle.ts:929-937)\n"
+     "                # before Counter / Mirror Coat's -101 handler (data/mods/gen3/moves.ts:172-173, :416-417): no record.\n"
+     "                _taken &= ~(table.formula_moves.false_swipe[move] & ~_false_swipe.focus_band_reached)\n",
+     "            _taken=acts & hit & ~immune & ~hits_sub & (damage>0)\n"),
+)
+
 # Each Gen 3 batch's delta, named separately; the latest batch is undone first.
-GEN3_TRANSITION_DELTA = GEN3_W02_TRANSITION_DELTA + GEN3_W01_TRANSITION_DELTA
+GEN3_TRANSITION_DELTA = GEN3_W03_TRANSITION_DELTA + GEN3_W02_TRANSITION_DELTA + GEN3_W01_TRANSITION_DELTA
 
 # Mutants of the declared Gen 3 statements: each edit inside a declared statement must break the declaration.
 GEN3_MUTANTS = {
@@ -282,6 +365,9 @@ GEN3_MUTANTS = {
                                                'effects.thunderwave[move] & jnp.any(target_types == effects.ground_type,axis=1)'),
     'W02 Sturdy gate dropped': ('            hit &= ~_sturdy_blocked\n', ''),
     'W02 OHKO damage dropped': ('            damage=ohko_rules.damage(', '            damage=(lambda *a,**k:a[3])('),
+    'W03 Endeavor Try dropped': ('            hit &= ~_endeavor_try.failed\n', ''),
+    'W03 False Swipe cap dropped': ('            capacity=formula_rules.false_swipe_capacity(table.formula_moves,move,capacity,hp,hits_sub)\n', ''),
+    'W03 fixed-damage crit kept': ('            critical=critical & ~_w03_fixed\n', ''),
 }
 
 
@@ -318,9 +404,11 @@ class DeclaredSpeedDeltaTests(unittest.TestCase):
     def test_each_gen3_batch_delta_is_declared_separately_and_undone_latest_first(self):
         # W02's Sturdy block follows W01's last Soundproof line, so undoing W01 first would not find W02's context.
         current = (ROOT / 'gpu_engine/transition.py').read_text()
-        self.assertEqual(GEN3_TRANSITION_DELTA, GEN3_W02_TRANSITION_DELTA + GEN3_W01_TRANSITION_DELTA)
-        self.assertEqual(undo(current), undo(undo(undo(current, GEN3_W02_TRANSITION_DELTA), GEN3_W01_TRANSITION_DELTA),
-                                             PART3_TRANSITION_DELTA + SPEED_DELTA))
+        self.assertEqual(GEN3_TRANSITION_DELTA, GEN3_W03_TRANSITION_DELTA + GEN3_W02_TRANSITION_DELTA + GEN3_W01_TRANSITION_DELTA)
+        self.assertEqual(undo(current), undo(undo(undo(undo(current, GEN3_W03_TRANSITION_DELTA), GEN3_W02_TRANSITION_DELTA),
+                                                  GEN3_W01_TRANSITION_DELTA), PART3_TRANSITION_DELTA + SPEED_DELTA))
+        with self.assertRaises(AssertionError):
+            undo(undo(current, GEN3_W02_TRANSITION_DELTA), GEN3_W03_TRANSITION_DELTA)
         with self.assertRaises(AssertionError):
             undo(undo(current, GEN3_W01_TRANSITION_DELTA), GEN3_W02_TRANSITION_DELTA)
 

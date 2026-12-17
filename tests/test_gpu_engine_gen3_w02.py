@@ -152,7 +152,7 @@ class TableRowTests(unittest.TestCase):
         cls.table = transition.tables_from_metadata(transition_metadata())
 
     def test_the_move_table_carries_the_ohko_rows(self):
-        self.assertEqual(self.transition.MoveTable._fields[-1], 'ohko')
+        self.assertEqual(self.transition.MoveTable._fields[-2:], ('ohko', 'formula_moves'))
         self.assertIsNone(self.transition.MoveTable._field_defaults['ohko'])
         rows = np.asarray(self.table.ohko.ohko)
         for i, move in enumerate(TRANSITION_MOVES):
