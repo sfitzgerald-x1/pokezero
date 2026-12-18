@@ -104,8 +104,23 @@ class Recorder:
 
 
 class ResidualAnchorDifferentialTests(unittest.TestCase):
+    _fixture_error = None
+
     @classmethod
     def setUpClass(cls):
+        # A failure (or a SkipTest) while building the shared fixture is recorded and re-raised by setUp as an error
+        # of every test, so it can neither hide the test count behind one class-level error nor become a skip.
+        try:
+            cls._build_fixture()
+        except Exception as error:
+            cls._fixture_error = error
+
+    def setUp(self):
+        if self._fixture_error is not None:
+            raise RuntimeError('the shared differential fixture failed to build') from self._fixture_error
+
+    @classmethod
+    def _build_fixture(cls):
         risk_fixture.KernelRiskCallsitesTests.setUpClass()
         cls.f = risk_fixture.KernelRiskCallsitesTests('test_actual_weather_step_and_none_context_preserve_state_rng_and_ledger')
         cls.table = cls.f.table
@@ -118,7 +133,7 @@ class ResidualAnchorDifferentialTests(unittest.TestCase):
         cls.runs = {}
         for name in cls.programs:
             for mode in MODES:
-                cls.runs[name, mode] = cls.run(name, mode, INJECT)
+                cls.runs[name, mode] = cls.run_program(name, mode, INJECT)
 
     @classmethod
     def case(cls, mode):
@@ -145,7 +160,7 @@ class ResidualAnchorDifferentialTests(unittest.TestCase):
         return state, tape
 
     @classmethod
-    def run(cls, name, mode, inject):
+    def run_program(cls, name, mode, inject):
         program = cls.programs[name];recorder = Recorder(inject)
         program._anchor_entry = recorder.entry_hook
         program._anchor_probe = recorder.probe
@@ -183,7 +198,7 @@ class ResidualAnchorDifferentialTests(unittest.TestCase):
                 state, tape = self.cases[mode]
                 actual = t.step_with_chance(state, j.zeros((B, 2), j.int32), self.table, self.f.chance(B),
                                             _public_trace=tape, _lifecycle_trace=True)
-                hooked, _ = self.run('amended', mode, None)
+                hooked, _ = self.run_program('amended', mode, None)
                 self.same(actual, hooked, f'{mode}: hooked amended vs production')
 
     def test_the_amended_program_equals_the_unskipped_reference(self):
