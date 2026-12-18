@@ -1,8 +1,11 @@
-"""Pin for a Sleep-Talk-called phazing move with an unidentifiable callee.
+"""Pin for a Sleep-Talk-called phazing move whose callee the producer names.
 
 Roar and Whirlwind are both Sleep-Talk-callable in gen 3 and produce identical
-instruction tails, so `identify_sleep_talk_called` cannot prove which ran and
-the renderer takes its unidentified-callee path.
+instruction tails, so the tail alone cannot prove which ran. The producer now
+emits an explicit `SleepTalkCalled` marker naming the callee, and the renderer
+passes that marker's move to `identify_sleep_talk_called` and prints the callee
+line with `[from] Sleep Talk`. The marker, not inference from the tail,
+supplies the attribution.
 
 Two wrong answers were shipped before this pin existed, which is why it exists:
 
@@ -15,8 +18,9 @@ Two wrong answers were shipped before this pin existed, which is why it exists:
   against it -- a Leftovers tick decomposing to -14, verbatim the impossible
   component of reports/c52_impossible_heal_component.json.
 
-The callee is unprovable. The drag is not: it names no move, so rendering it
-invents no attribution, and it re-baselines the consumer.
+The callee comes from the producer's marker, never from the tail. The drag
+names no move, so rendering it invents no attribution, and it re-baselines the
+consumer.
 """
 
 from __future__ import annotations
@@ -145,6 +149,7 @@ class SleepTalkPhazeDragTests(unittest.TestCase):
             [
                 "|cant|p1a: Rattata|slp",
                 "|move|p1a: Rattata|sleeptalk|p1a: Rattata",
+                "|move|p1a: Rattata|roar|p2a: Chansey|[from] Sleep Talk",
                 "|drag|p2a: Snorlax|Snorlax|30/100",
                 "|move|p2a: Snorlax|splash||[still]",
                 "|-heal|p2a: Snorlax|36/100|[from] item: Leftovers",
@@ -152,6 +157,11 @@ class SleepTalkPhazeDragTests(unittest.TestCase):
                 "|turn|2",
             ],
             branch,
+        )
+        # The Roar line's provenance is the producer's explicit marker naming
+        # the callee, not an inference from the (Roar/Whirlwind-identical) tail.
+        self.assertIn(
+            "SleepTalkCalled SideOne: ROAR", branch["instruction_list"], branch
         )
         # And specifically: no damage line at all for the dragged mon.
         self.assertEqual(
