@@ -82,14 +82,16 @@ class World:
 
     ``b2_diff``: (lane, step) -> 'open' | 'allowed', a B2 difference the device stand-in records at that comparison.
     ``state_unequal_clock``: the engine clock at which the device public state differs from the engine state.
-    ``win_at``: (lane, step) boundaries whose owning streams carry a battle-end line although the battle goes on."""
+    ``win_at``: (lane, step) boundaries whose owning streams carry a battle-end line although the battle goes on.
+    ``drop_detector``: (lane, step) step results returned without their detector record."""
     def __init__(self, lanes=3, engine_lanes=4, steps=3, end_at=None, mismatch=(), pending=(), b2_refuse_from=None,
                  wait=None, error_at=(), drop_owning=(), drop_request=(), wrong_standing=(), b2_diff=None,
-                 state_unequal_clock=None, win_at=()):
+                 state_unequal_clock=None, win_at=(), drop_detector=()):
         self.lanes, self.engine_lanes, self.steps = lanes, engine_lanes, steps
         self.end_at, self.mismatch, self.pending = dict(end_at or {}), set(mismatch), set(pending)
         self.b2_refuse_from, self.wait, self.error_at = b2_refuse_from, dict(wait or {}), set(error_at)
         self.drop_owning, self.drop_request, self.wrong_standing = set(drop_owning), set(drop_request), set(wrong_standing)
+        self.drop_detector = set(drop_detector)
         self.b2_diff, self.state_unequal_clock, self.win_at = dict(b2_diff or {}), state_unequal_clock, set(win_at)
         self.calls = []
 
@@ -240,7 +242,11 @@ class FakeBridge:
                         genders=[[-1] * 6] * 2, bridge=pc.BRIDGE_SCHEMA)
         if cmd == 'start':
             n = command['cases']
-            return dict(snapshots=[w.snapshot(l, -1) for l in range(n)], audit=[], channels=[[[], []] for _ in range(n)],
+            # G6 (move_proof._lane_initial_audits): each battle its own audit list and its own no-op initial entry
+            entry = lambda: dict(schema=mp.INITIAL_ENTRY_SCHEMA, tie=0, tie_rows=1, switches=[], handlers=[],
+                                 handler_sides=[], first_handler_side=None)
+            return dict(snapshots=[w.snapshot(l, -1) for l in range(n)], audit=[], audits=[[] for _ in range(n)],
+                        initial_entry=[entry() for _ in range(n)], channels=[[[], []] for _ in range(n)],
                         owning=[w.owning(l, -1) for l in range(n)], standing=[w.standing(l, -1) for l in range(n)],
                         bridge=pc.BRIDGE_SCHEMA)
         results = []
@@ -251,8 +257,12 @@ class FakeBridge:
             t = self.clock.get(lane, 0)
             self.clock[lane] = t + 1
             result = dict(snapshot=w.snapshot(lane, t), audit=[], error='boom' if (lane, t) in w.error_at else None,
-                          ignored=[], channels=[[], []], owning=w.owning(lane, t), standing=w.standing(lane, t))
+                          ignored=[], channels=[[], []], owning=w.owning(lane, t), standing=w.standing(lane, t),
+                          # move_proof._check_switches: the PRE-step choice boundary, a fresh move-only record per lane
+                          # and step (the sibling stand-in's form), never derived from the post-step standing requests
+                          detector=dict(requests={'p1': {'active': [{}]}, 'p2': {'active': [{}]}}, actions={}, pre={}))
             if (lane, t) in w.drop_owning:result.pop('owning')
+            if (lane, t) in w.drop_detector:result.pop('detector')
             results.append(result)
         return dict(results=results, bridge=pc.BRIDGE_SCHEMA)
 
@@ -531,6 +541,28 @@ class HookTests(unittest.TestCase):
         run(World(error_at={(1, 1)}), capture=events)
         closed = events.of('lane_closed')
         self.assertEqual([(e['lane'], e['step'], e['lane_status']) for e in closed], [(1, 1, 'SHOWDOWN_ERROR')])
+
+    def test_a_step_result_without_its_detector_closes_the_lane_before_comparison(self):
+        """Negative control: one ordinary live lane's step result lacks its detector record; move_proof refuses that
+        lane by name before comparing it, and the other lanes go on being compared."""
+        world, events = World(drop_detector={(1, 0)}), Events()
+        result = run(world, capture=events)
+        closed = events.of('lane_closed')
+        self.assertEqual([(e['lane'], e['step'], e['lane_status']) for e in closed], [(1, 0, mp.DRIVER_REFUSED)])
+        detail = closed[0]['lane_record']['detail']
+        self.assertEqual((detail['step'], detail['code']), (0, 'DETECTOR_MISSING'))
+        self.assertEqual([p['code'] for p in detail['problems']], ['DETECTOR_MISSING'])
+        # closed before comparison: no step counted, no device comparison and no compared boundary at step 0
+        self.assertEqual(closed[0]['lane_record']['steps'], 0)
+        self.assertNotIn(('compare', 1, 0), world.calls)
+        self.assertEqual(events.of('step', 1), [])
+        self.assertEqual([(r['lane'], r['status'], r['detail']['code']) for r in result['not_exact']],
+                         [(1, mp.DRIVER_REFUSED, 'DETECTOR_MISSING')])
+        # the unaffected lanes go on being compared at every step
+        for lane in (0, 2):
+            self.assertEqual([e['step'] for e in events.of('step', lane)], [0, 1, 2])
+            self.assertEqual([c[2] for c in world.calls if c[0] == 'compare' and c[1] == lane], ['initial', 0, 1, 2])
+        self.assertEqual(result['status_counts'], {'EXACT': 2, mp.DRIVER_REFUSED: 1})
 
     def test_capture_does_not_depend_on_b2_status(self):
         """B2 refuses from step 0: move_proof stops calling device.compare, the capture continues at every step."""
