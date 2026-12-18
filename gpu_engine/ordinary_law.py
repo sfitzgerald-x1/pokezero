@@ -60,7 +60,7 @@ DOMAIN_PINS = {
     'state.py': 'abd05c68ed2a4e225ddc11ca535c22d305c0269154837a0e1808d0788953b474',
     'sustain.py': '0b575a55f091312679058e0ab990116b1f2348f163654ae777e293c1e7b51b24',
     'transform.py': '5ff5f4613ec84b6ca7a72efec3ffd6b64dcf28d1f1672c633428a8e5dc45e20b',
-    'transition.py': '31205f39448b62fcc88d341fab4148ff8324eed71f5d4c53f5cc1542f6ad9a62',
+    'transition.py': 'ec4b6d7805157d6b1484088c0cc76f7a68c61d3bab7e5e1a26625b072b171090',
     'variable_moves.py': '0d3655aac5b547782457be46ebfee0b8b66ece3a360d05d4ec34cebbf801ea6d',
     'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',
 }

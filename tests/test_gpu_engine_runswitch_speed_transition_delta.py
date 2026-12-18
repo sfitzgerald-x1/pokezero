@@ -28,7 +28,7 @@ PREVIOUS_TRANSITION_SHA256 = 'fc175ee0cc49e82cc3fa957773b0209b0ec7ff07e15c4c87e6
 # The wave-1 integration's transition.py identities (sha256 of the git blobs), one per reversal of a declared delta.
 # CURRENT_TRANSITION_SHA256 is the amended source's identity (after the position-zero anchor amendment). It is not
 # computed here: a measured value must fill it, and test_current_source_is_the_measured_amended_source FAILS until then.
-CURRENT_TRANSITION_SHA256 = None  # MEASURE: sha256 of gpu_engine/transition.py with the anchor amendment applied
+CURRENT_TRANSITION_SHA256 = 'ec4b6d7805157d6b1484088c0cc76f7a68c61d3bab7e5e1a26625b072b171090'  # MEASURE: sha256 of gpu_engine/transition.py with the anchor amendment applied
 AFTER_W15_TRANSITION_SHA256 = '31205f39448b62fcc88d341fab4148ff8324eed71f5d4c53f5cc1542f6ad9a62'  # after the W15 merge 4bda9fbbb7 (the anchor amendment's predecessor)
 BEFORE_W15_TRANSITION_SHA256 = 'bfa56679c7d6bea8f1ccbdf2e54beb9ed2e51e02e42d13ab728e135efa7eeb2c'  # W15 merge's first parent = W13 merge 2effffe5cd
 BEFORE_W13_TRANSITION_SHA256 = 'c24e7b7aa2c7411082aa3157147ee7664a58d4510d1723d713f4ffb21426f8cd'  # W13 merge's first parent a9d9c3e766 (W03b-amended base)
