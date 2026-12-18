@@ -15,6 +15,7 @@ from gpu_engine import v5_public_world as world,v5_public_branch as branch,v5_hy
 from gpu_engine import engine_weather_speed_profile as speed,engine_lifecycle_callbacks as life,transition
 from gpu_engine import v5_owning_history as capture,public_wire,v4_encoder
 from gpu_engine_transition_certification import CURRENT_TRANSITION
+from test_gpu_engine_runswitch_speed_transition_delta import GEN3_TRANSITION_DELTA,PART3_TRANSITION_DELTA,SPEED_DELTA,PREVIOUS_TRANSITION_SHA256,undo as undo_transition_delta
 import test_gpu_engine_v5_public_world as f
 
 
@@ -170,13 +171,20 @@ class DefaultAST(unittest.TestCase):
         self.assertEqual(normalized_hypothetical_default(original),normalized_hypothetical_default(introduced))
 
     def test_whole_default_transition_ast_and_mutations(self):
+        import hashlib
         original=subprocess.check_output(['git','show',CURRENT_TRANSITION+':gpu_engine/transition.py'],text=True)
-        current=Path('gpu_engine/transition.py').read_text()
+        # The reviewed Gen 3 batches after CURRENT_TRANSITION are undone first by their exact declared text deltas (the accepted
+        # GEN3_TRANSITION_DELTA, as the Seismic Toss, terminal closeout and direct-KO controls do); the original comparison and its
+        # mutation controls then run on the restored program. Its identity: the remaining declared reversals reach the anchor.
+        source=Path('gpu_engine/transition.py').read_text();current=undo_transition_delta(source,GEN3_TRANSITION_DELTA)
+        self.assertEqual(hashlib.sha256(undo_transition_delta(current,PART3_TRANSITION_DELTA+SPEED_DELTA).encode()).hexdigest(),PREVIOUS_TRANSITION_SHA256)
         normalize=normalized_hypothetical_default
         self.assertEqual(normalize(original),normalize(current))
         self.assertNotEqual(normalize(original),normalize(current.replace('2 + chance[:,7]','3 + chance[:,7]')))
         self.assertNotEqual(normalize(original),normalize(current.replace('compound_eyes=compound_eyes','compound_eyes=sand_veil')))
         with self.assertRaises(ValueError):normalize(current.replace('_hypothetical_profile=None','_hypothetical_profile=1'))
+        # Not vacuous: with the delta NOT reversed, the same comparison differs.
+        self.assertNotEqual(normalize(original),normalize(source))
 
 
 class HypotheticalWeatherMath(unittest.TestCase):
