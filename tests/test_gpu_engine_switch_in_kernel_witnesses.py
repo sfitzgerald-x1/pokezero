@@ -45,41 +45,41 @@ WITNESS_SPECS: dict[str, tuple[str, str, str, str, str, str]] = {
     ),
     'simultaneous_weather': (
         'simultaneous_weather.json',
-        '97a7066bfd0ec10666af46a56c5a2cf683587d6bc264195e57f86bd0cab58d84',
+        'f779731bbcb60aef4b91a0698d302acd9440b6a48238a1f3601bfbeeaf3b652f',
         'simultaneous_weather_control.json',
-        'f8adad20c297aed0f5d6f6db8c554230bdd1eae54152cf8fd70250c67da902b8',
+        'c792a072ce7ed875cea50aa19c00ef901776a56594270e07d3e68e14ffb770df',
         'simultaneous_weather_inactive.json',
         '48a39c27a80ead67ab81be894369896dc6b740c7db2e4430ae94971ceca332d9',
     ),
     'forecast_with_suppressor': (
         'forecast_with_suppressor.json',
-        '8018d70ab3a2299f8b1ee6f47885186ef16e565c8fc0fcb9d9ae27648337cac3',
+        'b09e0aa33660cbf8b3e47a0f27de030618fd65c539dacf265f52c77903239e8c',
         'forecast_with_suppressor_control.json',
-        '3721e02d18272ce9702e6756e57325ac4243bd294746a5b438824c3a89f46ff1',
+        'c0d46a476d87c4818c473be4be8eaa21b4a548616acde17b415579cca1e4638e',
         'forecast_with_suppressor_inactive.json',
         'f0af2a5cc0d0545d68417087da57255470ca81f379c816b1a43dd4d596716fc2',
     ),
     'tied_switch_in_sorts': (
         'tied_switch_in_sorts.json',
-        '4f21edc4ccd2a8d0d3740b4384ffcea79b297519db020d96f427e1df7ca2fa1a',
+        '6e69824a6c1cb20f9382bc1d00c779a9d63f2a2b1bb3eefe011a9d215e175bbf',
         'tied_switch_in_sorts_control.json',
-        '2d9d8e08a1c1efcbbfa744a655754d039076d82992f10863221b46144d13f492',
+        '3299dfbacb81f978fd52f614ab34c40128b8eacd0ae57dba06370553a5d5674c',
         'tied_switch_in_sorts_inactive.json',
         'd137fc1091ad37c29a999fd2c9e3e66e32d15595bbfae1061289e7979b376e08',
     ),
     'spikes_ko_replacement': (
         'spikes_ko_replacement.json',
-        'ba792a524348849ed732d3a4dda7b05b735320b83221ab2ecb53b6b944c5c11f',
+        '3b477070da7d86729e7ab12328fef52d77b5d2eac557082ce96b6b5f08acc98e',
         'spikes_ko_replacement_control.json',
-        'f47187927e7d7752073a3e2e8136d102d5dbdbf84d23cf95922ee1f5f044e451',
+        '14f8959f06e759865477089b97a12c1d317dd249469c14e244a1ecd7fa02627b',
         'spikes_ko_replacement_inactive.json',
         '6e33a99a3fbf41b0e01de044e1fe3735ace70105e1579039d7879b43c06cf117',
     ),
     'entry_ability_after_hazard_ko': (
         'entry_ability_after_hazard_ko.json',
-        'dd1561c26ffb76ced83319687590236095789970f6ca735405f0aaf64a91374e',
+        'cfd223d321d245428437dda3cdacd8f6408f608a0408dde9d7f60f8e9c699447',
         'entry_ability_after_hazard_ko_control.json',
-        'cd9cecccf8ca2a607a335d902129494d0be3cea62bf44a248a4465d1087c53bd',
+        'dda3e4168c7e676db6e71b30da7a99258ead383d1c653669f2a476ba58501b47',
         'entry_ability_after_hazard_ko_inactive.json',
         '16a72f59eccb3366380ae14ee900ce88ee40f49163fe633675c92b892c9d114f',
     ),
@@ -91,6 +91,19 @@ WITNESS_SPECS: dict[str, tuple[str, str, str, str, str, str]] = {
         'sleep_skipped_time_refund_control.json',
         '58077355b42bd589680f9982dfa68ae4ab7944e7bebfdd9ef42dbcf473123bed',
     ),
+}
+
+# Expected tape generation of every replayed witness and observation control, per family (freeze ruling B.1): the five
+# families re-recorded with random_power and residual_ties on every step are 'current'; the two retained families are
+# the reviewed 'historical' generation (tests/_kernel_witness_tape.py tape_generation). Every step of both is checked.
+EXPECTED_TAPE_GENERATION: dict[str, str] = {
+    'white_herb_entry_drop': 'historical',
+    'simultaneous_weather': 'current',
+    'forecast_with_suppressor': 'current',
+    'tied_switch_in_sorts': 'current',
+    'spikes_ko_replacement': 'current',
+    'entry_ability_after_hazard_ko': 'current',
+    'sleep_skipped_time_refund': 'historical',
 }
 
 
@@ -154,9 +167,33 @@ def verify_source_probe(relpath: str, expected_sha256: str, *, root: Path = ROOT
 
 # ---- recorded tapes as the engine step takes them -------------------------------------------------------------
 #
-# The witnesses were recorded before ChanceInputs gained random_power and residual_ties. Every step goes through the
-# shared compatibility path tests/_kernel_witness_tape.py advance_recorded (reviewed historical generation only;
-# non-reachability established on the actual state first; no supplied operand may survive suspension; mutation control).
+# Two witnesses (white_herb_entry_drop, sleep_skipped_time_refund) were recorded before ChanceInputs gained random_power
+# and residual_ties; the other five and their observation controls were re-recorded with both streams on every step
+# (EXPECTED_TAPE_GENERATION). Every step goes through the shared path tests/_kernel_witness_tape.py advance_recorded:
+# current tapes step as recorded; a historical tape only on the reviewed generation, with non-reachability established
+# on the actual state first, no supplied operand surviving suspension, and the mutation control.
+
+
+def assert_record_generation(name: str, record: dict, expected: str) -> None:
+    """The per-record generation assertion of the inventory: every replayed step of the record has the expected
+    generation ('current' or 'historical') by tests/_kernel_witness_tape.py tape_generation (which itself refuses an
+    unknown, incomplete or malformed tape by name), and the record has at least one step. Raises AssertionError
+    naming the first step whose generation differs (so a record mixing the two generations is rejected)."""
+    from gpu_engine import transition
+    historical = {'historical': True, 'current': False}[expected]
+    steps = 0
+    for case in record['inputs']['kwargs']['cases']:
+        for st_in in case['steps']:
+            steps += 1
+            observed = kwt.tape_generation([st_in['tape']], [st_in['aux']], transition, probe)
+            if observed is not historical:
+                raise AssertionError(
+                    f"{name} case {case['case_id']} step {st_in['step']}: tape generation is "
+                    f"{'historical' if observed else 'current'}, expected {expected}"
+                )
+    if steps == 0:
+        raise AssertionError(f'{name}: the record has no replayed step')
+
 
 def run_kernel_probe(*, source_probe: str, source_probe_sha256: str, cases: list[dict]) -> dict:
     """Run the real GPU engine step on the scenario's recorded inputs and return raw state views."""
@@ -565,17 +602,56 @@ class ProbePinGuardTests(unittest.TestCase):
                 with self.subTest(predicate=target_field, scenario=source_field):
                     self.assertIs(predicate(list(sc['log'])), target_field == source_field)
 
-    def test_every_replayed_tape_is_the_reviewed_historical_generation(self):
-        """The witness and the observation control are the scenarios run_kernel_probe replays; each step's tape is the
-        reviewed historical generation (tests/_kernel_witness_tape.py tape_generation), never another one."""
-        from gpu_engine import transition
+    def test_every_replayed_tape_has_its_familys_expected_generation(self):
+        """The witness and the observation control are the scenarios run_kernel_probe replays. Every step of both has
+        its family's expected generation in EXPECTED_TAPE_GENERATION (five re-recorded families current, the two
+        retained families historical; freeze ruling B.1), by assert_record_generation, and each has a step."""
+        self.assertEqual(set(EXPECTED_TAPE_GENERATION), set(WITNESS_SPECS))
+        self.assertEqual(sorted(EXPECTED_TAPE_GENERATION.values()), ['current'] * 5 + ['historical'] * 2)
         for field, (w_file, w_sha, c_file, c_sha, _i_file, _i_sha) in WITNESS_SPECS.items():
             for role, name, sha in (('witness', w_file, w_sha), ('control', c_file, c_sha)):
-                record = witness.load_scenario(name, sha)
-                for case in record['inputs']['kwargs']['cases']:
-                    for st_in in case['steps']:
-                        with self.subTest(field=field, role=role, case=case['case_id'], step=st_in['step']):
-                            self.assertIs(kwt.tape_generation([st_in['tape']], [st_in['aux']], transition, probe), True)
+                with self.subTest(field=field, role=role):
+                    assert_record_generation(name, witness.load_scenario(name, sha), EXPECTED_TAPE_GENERATION[field])
+
+    def test_a_mixed_or_incomplete_generation_record_fails_the_inventory(self):
+        """Negative controls for the inventory. One step of a re-recorded record reverted to the historical generation
+        makes the record mixed, and the same per-record assertion the inventory uses rejects it; a record without a
+        step is rejected by it too; a step lacking only one of the pair is an unknown generation; a step lacking the
+        pair and effect is an incomplete predecessor."""
+        import copy
+        from gpu_engine import transition
+
+        def generation(st_in):
+            return kwt.tape_generation([st_in['tape']], [st_in['aux']], transition, probe)
+
+        w_file, w_sha = WITNESS_SPECS['simultaneous_weather'][:2]
+        expected = EXPECTED_TAPE_GENERATION['simultaneous_weather']
+        record = witness.load_scenario(w_file, w_sha)
+        assert_record_generation(w_file, record, expected)
+        steps = record['inputs']['kwargs']['cases'][0]['steps']
+        self.assertEqual({generation(st_in) for st_in in steps}, {False})
+
+        mixed = copy.deepcopy(record)
+        mixed_steps = mixed['inputs']['kwargs']['cases'][0]['steps']
+        for name in kwt.HISTORICAL_ABSENT:
+            del mixed_steps[0]['tape'][name]
+        self.assertEqual({generation(st_in) for st_in in mixed_steps}, {True, False})
+        with self.assertRaisesRegex(AssertionError, 'tape generation is historical, expected current'):
+            assert_record_generation(w_file, mixed, expected)
+
+        empty = copy.deepcopy(record)
+        empty['inputs']['kwargs']['cases'][0]['steps'] = []
+        with self.assertRaisesRegex(AssertionError, 'no replayed step'):
+            assert_record_generation(w_file, empty, expected)
+
+        for drop, pattern in ((('random_power',), 'unknown tape generation'),
+                              (('residual_ties',), 'unknown tape generation'),
+                              (kwt.HISTORICAL_ABSENT + ('effect',), 'incomplete predecessor tape')):
+            broken = copy.deepcopy(steps[0])
+            for name in drop:
+                del broken['tape'][name]
+            with self.subTest(drop=drop), self.assertRaisesRegex(witness.WitnessError, pattern):
+                generation(broken)
 
     def test_decorator_refuses_callables_in_witness_data(self):
         with self.assertRaises(witness.WitnessError):
@@ -608,7 +684,7 @@ class SwitchInKernelWitnessTests(unittest.TestCase):
     @witness.kernel_witness(
         'simultaneous_weather',
         scenario='simultaneous_weather.json',
-        sha256='97a7066bfd0ec10666af46a56c5a2cf683587d6bc264195e57f86bd0cab58d84',
+        sha256='f779731bbcb60aef4b91a0698d302acd9440b6a48238a1f3601bfbeeaf3b652f',
         runner='run_simultaneous_weather',
         observe='observe_simultaneous_weather',
         activation='activated_simultaneous_weather',
@@ -619,7 +695,7 @@ class SwitchInKernelWitnessTests(unittest.TestCase):
     @witness.kernel_witness(
         'forecast_with_suppressor',
         scenario='forecast_with_suppressor.json',
-        sha256='8018d70ab3a2299f8b1ee6f47885186ef16e565c8fc0fcb9d9ae27648337cac3',
+        sha256='b09e0aa33660cbf8b3e47a0f27de030618fd65c539dacf265f52c77903239e8c',
         runner='run_forecast_with_suppressor',
         observe='observe_forecast_with_suppressor',
         activation='activated_forecast_with_suppressor',
@@ -630,7 +706,7 @@ class SwitchInKernelWitnessTests(unittest.TestCase):
     @witness.kernel_witness(
         'tied_switch_in_sorts',
         scenario='tied_switch_in_sorts.json',
-        sha256='4f21edc4ccd2a8d0d3740b4384ffcea79b297519db020d96f427e1df7ca2fa1a',
+        sha256='6e69824a6c1cb20f9382bc1d00c779a9d63f2a2b1bb3eefe011a9d215e175bbf',
         runner='run_tied_switch_in_sorts',
         observe='observe_tied_switch_in_sorts',
         activation='activated_tied_switch_in_sorts',
@@ -641,7 +717,7 @@ class SwitchInKernelWitnessTests(unittest.TestCase):
     @witness.kernel_witness(
         'spikes_ko_replacement',
         scenario='spikes_ko_replacement.json',
-        sha256='ba792a524348849ed732d3a4dda7b05b735320b83221ab2ecb53b6b944c5c11f',
+        sha256='3b477070da7d86729e7ab12328fef52d77b5d2eac557082ce96b6b5f08acc98e',
         runner='run_spikes_ko_replacement',
         observe='observe_spikes_ko_replacement',
         activation='activated_spikes_ko_replacement',
@@ -652,7 +728,7 @@ class SwitchInKernelWitnessTests(unittest.TestCase):
     @witness.kernel_witness(
         'entry_ability_after_hazard_ko',
         scenario='entry_ability_after_hazard_ko.json',
-        sha256='dd1561c26ffb76ced83319687590236095789970f6ca735405f0aaf64a91374e',
+        sha256='cfd223d321d245428437dda3cdacd8f6408f608a0408dde9d7f60f8e9c699447',
         runner='run_entry_ability_after_hazard_ko',
         observe='observe_entry_ability_after_hazard_ko',
         activation='activated_entry_ability_after_hazard_ko',

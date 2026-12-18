@@ -957,18 +957,18 @@ HAND = {
 UNVERIFIED = 'P-kernel, unverified'
 KERNEL_WITNESSES = {
     'encore_without_queued_move': ('part1_encore_without_queued_move_witness.json', '37c2415030c86625cfd9fe1f3d764a96ade5aadfd5f37ba5503989f2f41481a8', 'no_extra_turn'),
-    'entry_ability_after_hazard_ko': ('entry_ability_after_hazard_ko.json', 'dd1561c26ffb76ced83319687590236095789970f6ca735405f0aaf64a91374e', 'targets_replacement'),
-    'forecast_with_suppressor': ('forecast_with_suppressor.json', '8018d70ab3a2299f8b1ee6f47885186ef16e565c8fc0fcb9d9ae27648337cac3', 'reformed_after_entry_hazard'),
+    'entry_ability_after_hazard_ko': ('entry_ability_after_hazard_ko.json', 'cfd223d321d245428437dda3cdacd8f6408f608a0408dde9d7f60f8e9c699447', 'targets_replacement'),
+    'forecast_with_suppressor': ('forecast_with_suppressor.json', 'b09e0aa33660cbf8b3e47a0f27de030618fd65c539dacf265f52c77903239e8c', 'reformed_after_entry_hazard'),
     'grudge_source': ('census', 'tests/fixtures/kernel_witness/gen3-sets-24c80eef.json', 'cffa624ce30795754307b805a81ca65736c3de1416cd96dc6ff1c02c1cbfaa19'),
     'hazard_ko_source_cleanup': ('hazard_ko_source_cleanup.json', '14f650cfd65cf892ed5137da093931752aa1b40e61136300878454dd41c69a17', 'next_update'),
     'knocked_off_item': ('part1_knocked_off_item_witness.json', '7911c4c499b670387e2271e6f1921a168ae272a6b3d6c396bce7d3a816e76139', 'stripped_on_switch_in'),
     'phazing_switch_in': ('coincident', 'tests/fixtures/kernel_witness/phazing_switch_in.coincident.md', '88fc3cf65e7e3c7c1cfd3af42430f617a274897b47444520272f2a9a9253969c'),
     'pressure_extra_pp': ('part1_pressure_extra_pp_witness.json', '7788e931cf0054d6f311c180f394874b64d814c08d4fd73feb2a450cf8a3a13f', 'charged_to_pp_bearing_caller'),
     'pursuit_faint_order': ('pursuit_faint_order.json', '49737f77e5ffa3199dc0970df585ab56aa05115fcb83e4c90590e36a8a7bf702', 'bench_entry_first'),
-    'simultaneous_weather': ('simultaneous_weather.json', '97a7066bfd0ec10666af46a56c5a2cf683587d6bc264195e57f86bd0cab58d84', 'last_surviving_setter'),
+    'simultaneous_weather': ('simultaneous_weather.json', 'f779731bbcb60aef4b91a0698d302acd9440b6a48238a1f3601bfbeeaf3b652f', 'last_surviving_setter'),
     'sleep_skipped_time_refund': ('sleep_skipped_time_refund.json', '328cce7bc2ade9e3bfebd18317dd8ef39bd785f8dd4524ff8e164258d22dabe3', 'refund_at_switch_out'),
-    'spikes_ko_replacement': ('spikes_ko_replacement.json', 'ba792a524348849ed732d3a4dda7b05b735320b83221ab2ecb53b6b944c5c11f', 'replacement_queued_behind_entry'),
-    'tied_switch_in_sorts': ('tied_switch_in_sorts.json', '4f21edc4ccd2a8d0d3740b4384ffcea79b297519db020d96f427e1df7ca2fa1a', 'grouped_run_switch'),
+    'spikes_ko_replacement': ('spikes_ko_replacement.json', '3b477070da7d86729e7ab12328fef52d77b5d2eac557082ce96b6b5f08acc98e', 'replacement_queued_behind_entry'),
+    'tied_switch_in_sorts': ('tied_switch_in_sorts.json', '6e69824a6c1cb20f9382bc1d00c779a9d63f2a2b1bb3eefe011a9d215e175bbf', 'grouped_run_switch'),
     'truant_state': ('truant_state.json', '705ca4786c31aa56c137108b3ac72565e7f45bc6965d6327da480f27e8105517', 'clock_and_volatile'),
     'white_herb_entry_drop': ('white_herb_entry_drop.json', 'b89f59c37db6319b3ce2bb07dad6c9ca78ec552449336ad0f612d71faa7da8fc', 'restored_during_entry'),
 }

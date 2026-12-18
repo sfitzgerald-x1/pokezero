@@ -1,10 +1,13 @@
 """Historical recorded chance tapes of the kernel witnesses (test support only; no production interface).
 
-The ten kernel witnesses of tests/test_gpu_engine_part1_kernel_witness.py and
-tests/test_gpu_engine_switch_in_kernel_witnesses.py replay sha256-bound tapes recorded before the engine's ChanceInputs
-gained its two newest appended streams. effect_probe.Engine.chance stacks every declared stream from every tape
-(gpu_engine/effect_probe.py:437-454), so such a tape cannot be stepped as recorded. advance_recorded is the one
-compatibility path for both modules, and it admits exactly one reviewed historical generation:
+The kernel witnesses of tests/test_gpu_engine_part1_kernel_witness.py and
+tests/test_gpu_engine_switch_in_kernel_witnesses.py replay sha256-bound tapes. Five witnesses (simultaneous_weather,
+forecast_with_suppressor, tied_switch_in_sorts, spikes_ko_replacement, entry_ability_after_hazard_ko, with their
+observation controls) now use current recordings that carry every declared tape stream; five retain reviewed
+historical recordings made before the engine's ChanceInputs gained its two newest appended streams.
+effect_probe.Engine.chance stacks every declared stream from every tape (gpu_engine/effect_probe.py:437-454), so a
+historical tape cannot be stepped as recorded. advance_recorded is the one path for both modules: a current tape steps
+as recorded, and a historical compatibility fill is admitted for exactly one reviewed historical generation:
 
 1. Generation (tape_generation). A step's tapes are either CURRENT (every tape stream the engine declares) or
    HISTORICAL (every one except exactly random_power and residual_ties, so effect and shed_skin included), each with
@@ -18,8 +21,9 @@ compatibility path for both modules, and it admits exactly one reviewed historic
    exclusion over the move ids, abilities, types and volatile bits the state holds, using the engine's own reviewed
    reader inventory in gpu_engine/chance_consumers.py (_RANDOM_POWER_READERS for random_power; _residual_tie_holders,
    RESIDUAL_TIES_KINDS, RESIDUAL_TIES_GHOST_ABILITIES and RESIDUAL_TIES_GHOST_MOVES for residual_ties).
-3. Suspension. A step that suspends its turn (successor pending_residual, transition.py:3588) saves its random_power and
-   residual_ties operands for the resumed turn (transition.py:3608-3610, replayed at :789 and :794). A supplied value
+3. Suspension (historical compatibility fills only; a current tape supplies its own recorded operands and steps as
+   recorded). A historical step that suspends its turn (successor pending_residual, transition.py:3588) saves its
+   random_power and residual_ties operands for the resumed turn (transition.py:3608-3610, replayed at :789 and :794). A supplied value
    would survive suspension as an original operand, so such a step refuses by name.
 4. Mutation control (mutation_control), an ADDITIONAL control only, never proof of non-reachability: with the neutral
    value supplied, each random_power side and each registered residual_ties column is perturbed alone, and the whole

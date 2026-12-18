@@ -34,6 +34,23 @@ from pokezero.local_showdown import checkout_simulator_revision
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE_DIR = ROOT / 'tests' / 'fixtures' / 'kernel_witness'
 TAPE_KEYS = ('draws', 'effect', 'phazing', 'secondary', 'shed_skin', 'sleep_talk')
+# The current tape generation: the two newest appended ChanceInputs streams as well (freeze ruling B.1). The five
+# witnesses whose double-faint step suspends its turn, and their observation controls, are recorded with it; every
+# other input-bearing fixture keeps TAPE_KEYS, so --check stays byte-exact for all twenty files.
+CURRENT_TAPE_KEYS = TAPE_KEYS + ('random_power', 'residual_ties')
+CURRENT_GENERATION = frozenset({
+    'simultaneous_weather.json', 'simultaneous_weather_control.json',
+    'forecast_with_suppressor.json', 'forecast_with_suppressor_control.json',
+    'tied_switch_in_sorts.json', 'tied_switch_in_sorts_control.json',
+    'spikes_ko_replacement.json', 'spikes_ko_replacement_control.json',
+    'entry_ability_after_hazard_ko.json', 'entry_ability_after_hazard_ko_control.json',
+})
+
+
+def tape_keys_for(filename: str) -> tuple[str, ...]:
+    """The tape streams saved (and re-sent on a resumed turn) for one fixture file."""
+    return CURRENT_TAPE_KEYS if filename in CURRENT_GENERATION else TAPE_KEYS
+
 
 # Each spec: (filename, field, revision_role, source_probe_relpath, assignment_filter, script_override, include_inputs)
 # revision_role: 'successor' (24c80eef, POKEZERO_ENGINE_SHOWDOWN_ROOT) or 'champion' (f76228a1, POKEZERO_SHOWDOWN_ROOT)
@@ -311,6 +328,7 @@ def _record_one(
     script_override: dict[int, list[str]] | None,
     include_inputs: bool,
     root: Path = ROOT,
+    tape_keys: tuple[str, ...] = TAPE_KEYS,
 ) -> dict:
     path = root / relpath
     sha = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -344,7 +362,7 @@ def _record_one(
         resuming = bool(prev_snap.get('residual_pending'))
         if resuming and recorded_steps:
             prev = recorded_steps[-1]
-            body = {k: prev['tape'][k] for k in TAPE_KEYS}
+            body = {k: prev['tape'][k] for k in tape_keys}
             aux = dict(prev['aux'], entry_ties=aux['entry_ties'])
         tape = dict(
             schema=probe.TAPE_SCHEMA,
@@ -369,7 +387,7 @@ def _record_one(
             step=step_idx,
             choices=choices,
             aux=dict(entry_ties=list(aux['entry_ties']), initial_tie=int(aux['initial_tie'])),
-            tape={k: body[k] for k in TAPE_KEYS},
+            tape={k: body[k] for k in tape_keys},
         ))
 
     raw_log = list(init_log)
@@ -448,6 +466,7 @@ def generate_all(*, node: str, dec_root: str, apr_root: str, root: Path = ROOT) 
                 script_override=script_override,
                 include_inputs=include_inputs,
                 root=root,
+                tape_keys=tape_keys_for(filename),
             )
             rendered[filename] = (json.dumps(doc, indent=2, sort_keys=True) + '\n').encode('utf-8')
     finally:
