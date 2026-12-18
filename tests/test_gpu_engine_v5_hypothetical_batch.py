@@ -211,13 +211,9 @@ class ActualBatchTests(unittest.TestCase):
         with patch.object(executor,'run',lambda *a:None):
             with self.assertRaisesRegex(ValueError,'original fixed'):next(batch.iter_execute(declared,self.adapter,max_rows=2))
 
-    def test_mixed_historical_and_current_chance_worlds_refuse_at_grid_in_both_orders_and_chunkings(self):
-        """Production finding B: one historical and one explicit current block, identical required fields.
-
-        The declared grid contract is one optional-stream presence per grid; the refusal is named, raised at
-        construction, and identical for one-row and two-row chunks and for the scalar component. No world's absent
-        stream is filled from the other world's draws.
-        """
+    def _mixed_chance_grid(self):
+        # Shared construction for the five parts below (each runs in its own process; each compiles at most two
+        # engine-step programs: one per distinct (rows, chance tree structure) pair it executes).
         from gpu_engine import v5_depth1_provider as provider
         historical=self.chance
         current=historical._replace(effect=j.zeros((1,2,len(transition.EFFECT_BOUNDS)),j.int32),shed_skin=j.zeros((1,2),j.int32),
@@ -225,6 +221,16 @@ class ActualBatchTests(unittest.TestCase):
         for name in transition.ChanceInputs._fields[:6]:self.assertIs(getattr(current,name),getattr(historical,name))
         cells=(GridCell(self.roots[0].root.address,0,0,0,0),GridCell(self.roots[1].root.address,1,1,1,0))
         refusal='^'+provider.MIXED_CHANCE_PRESENCE+': effect,shed_skin,random_power,residual_ties$'
+        return provider,historical,current,cells,refusal
+
+    def test_mixed_historical_and_current_chance_worlds_refuse_at_grid__a_refusals_both_orders(self):
+        """Production finding B: one historical and one explicit current block, identical required fields.
+
+        The declared grid contract is one optional-stream presence per grid; the refusal is named, raised at
+        construction, and identical for one-row and two-row chunks and for the scalar component. No world's absent
+        stream is filled from the other world's draws.
+        """
+        provider,historical,current,cells,refusal=self._mixed_chance_grid()
         for pair in ((historical,current),(current,historical)):
             label='historical-first' if pair[0] is historical else 'current-first'
             with self.subTest(order=label):
@@ -238,27 +244,69 @@ class ActualBatchTests(unittest.TestCase):
                 declared=GridBatch(self.roots,(historical,historical),cells)
                 object.__setattr__(declared,'chance_inputs',pair)
                 with self.assertRaisesRegex(ValueError,refusal):next(provider._scalar_execute(declared,self.adapter))
-                # Negative control: with the grid refusal removed, the defect is chunk-dependent. A two-row chunk throws
-                # at stacking, outside the executor's refusal handling; one-row chunks stack and execute.
-                with patch.object(provider,'check_grid_chance_presence',lambda chances:None):
-                    mixed=GridBatch(self.roots,pair,cells)
-                    with self.assertRaisesRegex(ValueError,'same original row tree structure required'):
-                        list(batch.iter_execute(mixed,self.adapter,max_rows=2))
-                    single=list(batch.iter_execute(mixed,self.adapter,max_rows=1))
-                    self.assertEqual(tuple(cell for chunk in single for cell in chunk.cells),cells)
+
+    def test_mixed_historical_and_current_chance_worlds_refuse_at_grid__b_negative_control_historical_first(self):
+        """Part of the original mixed-chance grid test: the negative control for the historical-first order."""
+        provider,historical,current,cells,refusal=self._mixed_chance_grid()
+        pair=(historical,current)
+        with self.subTest(order='historical-first'):
+            # Negative control: with the grid refusal removed, the defect is chunk-dependent. A two-row chunk throws
+            # at stacking, outside the executor's refusal handling; one-row chunks stack and execute.
+            with patch.object(provider,'check_grid_chance_presence',lambda chances:None):
+                mixed=GridBatch(self.roots,pair,cells)
+                with self.assertRaisesRegex(ValueError,'same original row tree structure required'):
+                    list(batch.iter_execute(mixed,self.adapter,max_rows=2))
+                single=list(batch.iter_execute(mixed,self.adapter,max_rows=1))
+                self.assertEqual(tuple(cell for chunk in single for cell in chunk.cells),cells)
+
+    def test_mixed_historical_and_current_chance_worlds_refuse_at_grid__c_negative_control_current_first(self):
+        """Part of the original mixed-chance grid test: the negative control for the current-first order."""
+        provider,historical,current,cells,refusal=self._mixed_chance_grid()
+        pair=(current,historical)
+        with self.subTest(order='current-first'):
+            # Negative control: with the grid refusal removed, the defect is chunk-dependent. A two-row chunk throws
+            # at stacking, outside the executor's refusal handling; one-row chunks stack and execute.
+            with patch.object(provider,'check_grid_chance_presence',lambda chances:None):
+                mixed=GridBatch(self.roots,pair,cells)
+                with self.assertRaisesRegex(ValueError,'same original row tree structure required'):
+                    list(batch.iter_execute(mixed,self.adapter,max_rows=2))
+                single=list(batch.iter_execute(mixed,self.adapter,max_rows=1))
+                self.assertEqual(tuple(cell for chunk in single for cell in chunk.cells),cells)
+
+    def test_mixed_historical_and_current_chance_worlds_refuse_at_grid__d_homogeneous_historical(self):
+        """Part of the original mixed-chance grid test: homogeneous historical, one-row chunks equal one two-row chunk."""
+        provider,historical,current,cells,refusal=self._mixed_chance_grid()
+        block=historical
         # Homogeneous grids remain admitted, and one-row chunks (individual execution) equal one two-row chunk.
-        for block in (historical,current):
-            with self.subTest(homogeneous='historical' if block is historical else 'current'):
-                declared=GridBatch(self.roots,(block,block),cells)
-                single=list(batch.iter_execute(declared,self.adapter,max_rows=1))
-                double=list(batch.iter_execute(declared,self.adapter,max_rows=2))
-                self.assertEqual([len(x.cells) for x in single],[1,1]);self.assertEqual([len(x.cells) for x in double],[2])
-                self.assertEqual([bool(x.admitted[0]) for x in single],double[0].admitted.tolist())
-                self.assertEqual(tuple(x.refusals[0] for x in single),double[0].refusals)
-                for index,chunk in enumerate(single):
-                    if chunk.model_indices:
-                        row=double[0].model_indices.index(index)
-                        for name in ('numeric_features','categorical_ids','token_type_ids','attention_mask','history_mask'):
-                            np.testing.assert_array_equal(chunk.inputs[name][0],double[0].inputs[name][row],err_msg=name)
+        with self.subTest(homogeneous='historical'):
+            declared=GridBatch(self.roots,(block,block),cells)
+            single=list(batch.iter_execute(declared,self.adapter,max_rows=1))
+            double=list(batch.iter_execute(declared,self.adapter,max_rows=2))
+            self.assertEqual([len(x.cells) for x in single],[1,1]);self.assertEqual([len(x.cells) for x in double],[2])
+            self.assertEqual([bool(x.admitted[0]) for x in single],double[0].admitted.tolist())
+            self.assertEqual(tuple(x.refusals[0] for x in single),double[0].refusals)
+            for index,chunk in enumerate(single):
+                if chunk.model_indices:
+                    row=double[0].model_indices.index(index)
+                    for name in ('numeric_features','categorical_ids','token_type_ids','attention_mask','history_mask'):
+                        np.testing.assert_array_equal(chunk.inputs[name][0],double[0].inputs[name][row],err_msg=name)
         self.assertEqual([bool(x) for x in next(batch.iter_execute(GridBatch(self.roots,(historical,historical),cells),
             self.adapter,max_rows=2)).admitted],[True,True])
+
+    def test_mixed_historical_and_current_chance_worlds_refuse_at_grid__e_homogeneous_current(self):
+        """Part of the original mixed-chance grid test: homogeneous current, one-row chunks equal one two-row chunk."""
+        provider,historical,current,cells,refusal=self._mixed_chance_grid()
+        block=current
+        # Homogeneous grids remain admitted, and one-row chunks (individual execution) equal one two-row chunk.
+        with self.subTest(homogeneous='current'):
+            declared=GridBatch(self.roots,(block,block),cells)
+            single=list(batch.iter_execute(declared,self.adapter,max_rows=1))
+            double=list(batch.iter_execute(declared,self.adapter,max_rows=2))
+            self.assertEqual([len(x.cells) for x in single],[1,1]);self.assertEqual([len(x.cells) for x in double],[2])
+            self.assertEqual([bool(x.admitted[0]) for x in single],double[0].admitted.tolist())
+            self.assertEqual(tuple(x.refusals[0] for x in single),double[0].refusals)
+            for index,chunk in enumerate(single):
+                if chunk.model_indices:
+                    row=double[0].model_indices.index(index)
+                    for name in ('numeric_features','categorical_ids','token_type_ids','attention_mask','history_mask'):
+                        np.testing.assert_array_equal(chunk.inputs[name][0],double[0].inputs[name][row],err_msg=name)
