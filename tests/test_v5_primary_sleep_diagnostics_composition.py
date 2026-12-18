@@ -1,4 +1,5 @@
 """Exact reviewed source composition and pure B8 diagnostic transport only."""
+import ast
 from pathlib import Path
 import subprocess
 import unittest
@@ -7,6 +8,34 @@ import numpy as np
 from gpu_engine import engine_outcome_diagnostics as diag,v5_hypothetical_batch as batch
 
 from gpu_engine_pin_move_deltas import apply_declared  # declared pin-move deltas over the reviewed anchor
+# The accepted _chance declaration (SHED_SKIN_CHANCE, then CHANCE_DELTAS in their one accepted order).
+from test_v5_54pin_composition import CHANCE_DELTAS,RESIDUAL_TIES_CHANCE,_apply_chance_deltas,_with_declared_chance
+
+# The inherited Shed Skin, W03b and W13 drifts inside v5_hypothetical_batch._chance, at BYTE strength over 6caf071b
+# plus the fifth-coordinate extension: (old bytes, new bytes), each occurring exactly once and only inside _chance.
+# The new bytes carry the reviewed comment lines and formatting; their program is the accepted RESIDUAL_TIES_CHANCE.
+CHANCE_BYTE_DELTA=(
+    (b"    shapes=((1,2,12),(1,2),(1,2),(1,2),(1,2),(1,),(1,2,len(transition.EFFECT_BOUNDS)))\n",
+     b"    # Gen 3 batch W03b: the ninth field, random_power [B,2] in [0, 30300) (X10; random_power.RANDOM_POWER_BOUND).\n"
+     b"    # Gen 3 batch W13 (wave-1 integration): the tenth field, residual_ties [B,8], each column in [0, 2)\n"
+     b"    # (transition.RESIDUAL_TIES_COLUMNS / RESIDUAL_TIES_BOUND).\n"
+     b"    shapes=((1,2,12),(1,2),(1,2),(1,2),(1,2),(1,),(1,2,len(transition.EFFECT_BOUNDS)),(1,2),(1,2),\n"
+     b"            (1,transition.RESIDUAL_TIES_COLUMNS))\n"),
+    (b"    limits=(np.array([2,100,100,100,16,16,100,4,8,2,2,2]),60,100,60,2,2,np.array(transition.EFFECT_BOUNDS))\n",
+     b"    limits=(np.array([2,100,100,100,16,16,100,4,8,2,2,2]),60,100,60,2,2,np.array(transition.EFFECT_BOUNDS),100,30300,\n"
+     b"            transition.RESIDUAL_TIES_BOUND)\n"),
+    (b"    for x,shape,limit in zip(value,shapes,limits,strict=True):\n",
+     b"    for name,x,shape,limit in zip(transition.ChanceInputs._fields,value,shapes,limits,strict=True):\n"),
+    (b"        if x is None and shape==(1,2,len(transition.EFFECT_BOUNDS)):continue   # the appended effect stream (fidelity R) may be omitted\n",
+     b"        if x is None and name in ('effect','shed_skin','random_power','residual_ties'):continue   # appended streams may be key-derived\n"))
+
+
+def _chance_split(raw):
+    """(bytes before, bytes of, bytes after) the one top-level _chance of module source raw."""
+    at=[n for n in ast.parse(raw).body if isinstance(n,ast.FunctionDef) and n.name=='_chance']
+    if len(at)!=1:raise AssertionError(f'expected one top-level _chance, found {len(at)}')
+    lines=raw.splitlines(True)
+    return b''.join(lines[:at[0].lineno-1]),b''.join(lines[at[0].lineno-1:at[0].end_lineno]),b''.join(lines[at[0].end_lineno:])
 
 class PrimarySleepCompositionTests(unittest.TestCase):
     def test_reviewed_ordinary_components_and_distinct_private_origins_unchanged(self):
@@ -29,6 +58,22 @@ class PrimarySleepCompositionTests(unittest.TestCase):
                             (b'np.array([16,16,4,2])',b'np.array(transition.EFFECT_BOUNDS)',1)):
                         self.assertEqual(expected.count(before),count)
                         expected=expected.replace(before,after)
+                    # Then the inherited _chance drifts (CHANCE_BYTE_DELTA), inside _chance only; the bytes outside
+                    # _chance stay those of the extended anchor, and the final comparison binds the whole file.
+                    self.assertEqual(_apply_chance_deltas(CHANCE_DELTAS),RESIDUAL_TIES_CHANCE)
+                    head,chance,tail=_chance_split(expected)
+                    for before,after in CHANCE_BYTE_DELTA:
+                        self.assertEqual((expected.count(before),chance.count(before)),(1,1))
+                        chance=chance.replace(before,after,1)
+                    for before,after in CHANCE_BYTE_DELTA:self.assertEqual(chance.count(after),1)
+                    shape=lambda raw:ast.dump(ast.parse(raw),include_attributes=False)
+                    declared=_with_declared_chance(expected,RESIDUAL_TIES_CHANCE)
+                    self.assertNotEqual(declared,shape(expected))   # the declared drift is real
+                    extended,expected=expected,head+chance+tail
+                    self.assertEqual(shape(expected),declared)
+                    self.assertEqual(shape(Path(path).read_bytes()),declared)
+                    self.assertEqual(_chance_split(Path(path).read_bytes()),(head,chance,tail))
+                    self.assertNotEqual(Path(path).read_bytes(),extended)
                 if name=='engine_status_residual_callbacks.py':
                     # The pin move's declared deltas (the faintMessages -> resolveFaints rename, the recomputed
                     # callback-source hashes, the reader's origin check and its exact-type descriptor comparison),
