@@ -528,7 +528,7 @@ class ChanceInventoryPlannerTests(unittest.TestCase):
         from test_gpu_engine_future_state import FAKE
         cls.planners = (chance_consumers, phase_d_chance)
         cls.effects, cls.mapping, cls.mechanics = effects, future_state, mechanics
-        cls.COORDINATES, cls.Observation, cls.partition = COORDINATES, Observation, partition
+        cls.COORDINATES, cls.Observation, cls.partition = COORDINATES, Observation, staticmethod(partition)
         cls.fixture, cls.table = staticmethod(fixture), staticmethod(table)
         cls.construct = staticmethod(partial(future_state.native_input_from_jax, module=FAKE))
 

@@ -326,7 +326,7 @@ class ResidualPhaseDifferentialTest(unittest.TestCase):
                         steps += 1
 
                     truth = self._truth_phases(env.protocol_lines)
-                    engine = PublicBattleBeliefEngine()
+                    engine = PublicBattleBeliefEngine(simulator_revision=env._simulator_revision)
                     cursor = 0
                     for event in env._parser.public_events:
                         engine.ingest_event(event)
