@@ -18,6 +18,10 @@ from tests.test_gpu_engine_runswitch_speed_transition_delta import undo as undo_
 ROOT = Path(__file__).resolve().parents[1]
 PREVIOUS_TRANSITION_SHA256 = '565b242dfba91176d539d908d7340e8dfc6f6d29fdfc46c6c59748413aa2cb8a'  # sha256 of transition.py source text before request law
 PREVIOUS_STATE_SHA256 = 'a4e8b505c4ee5e1a0df143c392f5a9f2897bc0f71176ee413e4140c6dc0bf33c'
+# The wave-1 integration's state.py identities (sha256 of the git blobs): the current source (the W13 merge 2effffe5cd;
+# W15 and later commits leave state.py unchanged) and the W13 merge's first parent a9d9c3e766.
+CURRENT_STATE_SHA256 = 'abd05c68ed2a4e225ddc11ca535c22d305c0269154837a0e1808d0788953b474'
+BEFORE_W13_STATE_SHA256 = '226f2b29145eb2cd7f540e0c61a11be2960126332febe4567d804f142b1b1fc6'
 
 # (current text, previous text): every edit the request law made, in file order.
 TRANSITION_DELTA = (
@@ -91,6 +95,46 @@ GEN3_W03B_STATE_DELTA = (
      "        reflect_counter=side(),light_screen_counter=side(),safeguard_counter=side(),mist_counter=side())\n"),
 )
 GEN3_W03B_STATE_FIELD = 'random_power_draws'
+# (current text, previous text): the wave-1 integration's W13 state.py edits (the first-parent diff a9d9c3e766 -> 2effffe5cd:
+# WIRE-RULINGS M09b, X12, the one saved suspended-turn copy of the residual_ties stream, a [B,8] int32 leaf appended after
+# random_power_draws, zero in empty_state), undone first, before GEN3_W03B_STATE_DELTA. Its BattleState pair's previous text
+# is the W03b random_power_draws declaration alone; its empty_state pair's previous text is the current text of
+# GEN3_W03B_STATE_DELTA[1].
+GEN3_W13_STATE_DELTA = (
+    ("    random_power_draws: jax.Array      # [B,2] int32, saved ChanceInputs.random_power while suspended; 0 otherwise\n"
+     "    # Gen 3 batch W13 (WIRE-RULINGS M09b, X12; g01_multi_hit.md 3.2 residual_ties; VERDICT-WAVE-PLAN-V3 column freeze): the\n"
+     "    # one saved suspended-turn copy of the residual_ties stream ([B,8], bound 2, salt 3872983). Columns: 0 Ingrain, 1\n"
+     "    # Nightmare, 2 Curse (W13); 3 Uproar, 4 Taunt, 5 Disable, 6 the delayed order-11 pair, 7 spare (later waves). Saved\n"
+     "    # with the other blocks when a turn is suspended, zero otherwise; a resumed step replays it verbatim.\n"
+     "    residual_tie_draws: jax.Array      # [B,8] int32, saved ChanceInputs.residual_ties while suspended; 0 otherwise\n",
+     "    random_power_draws: jax.Array      # [B,2] int32, saved ChanceInputs.random_power while suspended; 0 otherwise\n"),
+    ("        reflect_counter=side(),light_screen_counter=side(),safeguard_counter=side(),mist_counter=side(),\n"
+     "        random_power_draws=side(),\n"
+     "        residual_tie_draws=jnp.zeros((b,8),jnp.int32))\n",
+     "        reflect_counter=side(),light_screen_counter=side(),safeguard_counter=side(),mist_counter=side(),\n"
+     "        random_power_draws=side())\n"),
+)
+GEN3_W13_STATE_FIELD = 'residual_tie_draws'
+GEN3_W13_STATE_INITIALISER = 'jnp.zeros((b, 8), jnp.int32)'   # ast.unparse of the accepted empty_state value
+# Plausible wrong W13 layouts (good text in the current state.py, bad replacement): field omitted or displaced, wrong
+# width, wrong dtype, wrong initial value, allocation omitted.
+_W13_FIELD_LINE = GEN3_W13_STATE_DELTA[0][0].splitlines(keepends=True)[-1]
+GEN3_W13_STATE_MUTANTS = {
+    'residual_tie_draws omitted (field)': (_W13_FIELD_LINE, ''),
+    'residual_tie_draws before random_power_draws (field order)': (
+        GEN3_W13_STATE_DELTA[0][0], _W13_FIELD_LINE + GEN3_W13_STATE_DELTA[0][0][:-len(_W13_FIELD_LINE)]),
+    'residual_tie_draws allocated two wide (width)': (
+        "residual_tie_draws=jnp.zeros((b,8),jnp.int32))", "residual_tie_draws=jnp.zeros((b,2),jnp.int32))"),
+    'residual_tie_draws allocated by the [B,2] side allocator (width)': (
+        "residual_tie_draws=jnp.zeros((b,8),jnp.int32))", "residual_tie_draws=side())"),
+    'residual_tie_draws allocated bool (dtype)': (
+        "residual_tie_draws=jnp.zeros((b,8),jnp.int32))", "residual_tie_draws=jnp.zeros((b,8),jnp.bool_))"),
+    'residual_tie_draws initialised to one (initial value)': (
+        "residual_tie_draws=jnp.zeros((b,8),jnp.int32))", "residual_tie_draws=jnp.ones((b,8),jnp.int32))"),
+    'residual_tie_draws allocation omitted (initial value)': (
+        "        random_power_draws=side(),\n        residual_tie_draws=jnp.zeros((b,8),jnp.int32))\n",
+        "        random_power_draws=side())\n"),
+}
 # Plausible wrong W04 layouts (good text in the current state.py, bad replacement): field order, dtype, initial value.
 GEN3_W04_STATE_MUTANTS = {
     'safeguard and mist swapped (field order)': (
@@ -140,6 +184,27 @@ def undo(text, delta):
     return text
 
 
+def _undo_state(text):
+    """state.py with every declared delta undone, latest first: W13, W03b, W04, Part 3, then the request law."""
+    return undo(undo(undo(undo(undo(text, GEN3_W13_STATE_DELTA), GEN3_W03B_STATE_DELTA), GEN3_W04_STATE_DELTA),
+                     PART3_STATE_DELTA), STATE_DELTA)
+
+
+def _sha256(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _w13_layout(text):
+    """(BattleState field names from position 81 on, residual_tie_draws' empty_state initialiser or None), read by AST."""
+    tree = ast.parse(text)
+    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'BattleState')
+    fields = [s.target.id for s in cls.body if isinstance(s, ast.AnnAssign)]
+    function = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'empty_state')
+    call = next(s.value for s in function.body if isinstance(s, ast.Return))
+    initial = [ast.unparse(k.value) for k in call.keywords if k.arg == GEN3_W13_STATE_FIELD]
+    return fields[81:], (initial[0] if len(initial) == 1 else None)
+
+
 def _w04_layout(text):
     """(BattleState field names in order, empty_state's `side` allocator, the W04 leaves' empty_state initialisers)."""
     tree = ast.parse(text)
@@ -162,29 +227,100 @@ class DeclaredDeltaTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(restored.encode()).hexdigest(), PREVIOUS_TRANSITION_SHA256)
 
     def test_state_differs_from_its_previous_pin_only_by_the_declared_edits(self):
-        # The later, separately declared Gen 3 W03b and W04 state edits are undone first (latest first), then Part 3,
-        # then the request law.
+        # The later, separately declared wave-1 W13, Gen 3 W03b and W04 state edits are undone first (latest first), then
+        # Part 3, then the request law. Each stage's identity is the actual git source's.
         current = (ROOT / 'gpu_engine/state.py').read_text()
-        restored = undo(undo(undo(undo(current, GEN3_W03B_STATE_DELTA), GEN3_W04_STATE_DELTA), PART3_STATE_DELTA),
+        self.assertEqual(_sha256(current), CURRENT_STATE_SHA256)
+        undone_w13 = undo(current, GEN3_W13_STATE_DELTA)
+        self.assertEqual(_sha256(undone_w13), BEFORE_W13_STATE_SHA256)
+        restored = undo(undo(undo(undo(undone_w13, GEN3_W03B_STATE_DELTA), GEN3_W04_STATE_DELTA), PART3_STATE_DELTA),
                         STATE_DELTA)
         self.assertEqual(hashlib.sha256(restored.encode()).hexdigest(), PREVIOUS_STATE_SHA256)
+        self.assertEqual(restored, _undo_state(current))
 
     def test_state_deltas_must_be_undone_latest_first(self):
+        current = (ROOT / 'gpu_engine/state.py').read_text()
+        # W13's empty_state pair extends random_power_draws=side() (the call's last keyword in W03b's pair), so W03b cannot
+        # be undone before W13: its empty_state pair is not found.
+        with self.assertRaises(AssertionError) as caught:
+            undo(current, GEN3_W03B_STATE_DELTA)
+        self.assertIn(repr(GEN3_W03B_STATE_DELTA[1][0][:60]), str(caught.exception))
+        undone_w13 = undo(current, GEN3_W13_STATE_DELTA)
+        self.assertEqual(_sha256(undone_w13), BEFORE_W13_STATE_SHA256)
+        undone_w03b = undo(undone_w13, GEN3_W03B_STATE_DELTA)
         # Part 3's empty_state pair names the attract_source line as the call's last keyword, which W04 changed, so
         # undoing Part 3 before W04 cannot find it.
-        current = (ROOT / 'gpu_engine/state.py').read_text()
-        undone_w03b = undo(current, GEN3_W03B_STATE_DELTA)
         with self.assertRaises(AssertionError):
             undo(undone_w03b, PART3_STATE_DELTA)
         # W04's empty_state pair names mist_counter as the call's last keyword, which W03b changed, so undoing W04
-        # before W03b cannot find it.
+        # before W03b cannot find it (from the correct predecessor stage: W13 already undone).
         with self.assertRaises(AssertionError):
-            undo(current, GEN3_W04_STATE_DELTA)
-        # Undoing W04 (or W03b) twice also fails: their edits are present exactly once.
+            undo(undone_w13, GEN3_W04_STATE_DELTA)
+        # Undoing W04, W03b or W13 twice also fails: their edits are present exactly once.
         with self.assertRaises(AssertionError):
             undo(undo(undone_w03b, GEN3_W04_STATE_DELTA), GEN3_W04_STATE_DELTA)
         with self.assertRaises(AssertionError):
             undo(undone_w03b, GEN3_W03B_STATE_DELTA)
+        with self.assertRaises(AssertionError):
+            undo(undone_w13, GEN3_W13_STATE_DELTA)
+
+    def test_w13_state_delta_refuses_missing_and_duplicate_edits(self):
+        current = (ROOT / 'gpu_engine/state.py').read_text()
+        self.assertEqual(_sha256(undo(current, GEN3_W13_STATE_DELTA)), BEFORE_W13_STATE_SHA256)   # unmutated
+        delta = GEN3_W13_STATE_DELTA
+        for index, pair in enumerate(delta):
+            with self.subTest(pair=index):
+                self.assertEqual(current.count(pair[0]), 1)
+                # Missing edit: a source that lacks this declared edit is refused at that edit.
+                with self.assertRaises(AssertionError) as caught:
+                    undo(undo(current, (pair,)), delta)
+                self.assertIn(repr(pair[0][:60]), str(caught.exception))
+                # Incomplete declaration: leaving this edit undeclared does not reach the intermediate identity.
+                self.assertNotEqual(_sha256(undo(current, delta[:index] + delta[index + 1:])), BEFORE_W13_STATE_SHA256)
+                # Duplicate edit in the source, and the same edit declared twice: both refused at that edit.
+                for text, steps in ((current + pair[0], delta), (current, delta + (pair,))):
+                    with self.assertRaises(AssertionError) as caught:
+                        undo(text, steps)
+                    self.assertIn(repr(pair[0][:60]), str(caught.exception))
+
+    def test_current_state_has_the_accepted_w13_layout(self):
+        # Independent of the text restoration: residual_tie_draws is BattleState's last leaf (82), right after W03b's
+        # random_power_draws (81), and empty_state allocates it as a [b,8] int32 zero array.
+        text = (ROOT / 'gpu_engine/state.py').read_text()
+        self.assertEqual(_w13_layout(text), ([GEN3_W03B_STATE_FIELD, GEN3_W13_STATE_FIELD], GEN3_W13_STATE_INITIALISER))
+
+    def test_w13_initialiser_executes_as_declared(self):
+        # The initialiser itself, executed (not its text): a [B,8] int32 array of zeros for any batch size.
+        import importlib.util
+        if not importlib.util.find_spec('jax'):
+            self.skipTest('requires JAX')
+        import numpy as np
+        from gpu_engine.state import BattleState, empty_state
+        self.assertEqual(BattleState._fields[81:], (GEN3_W03B_STATE_FIELD, GEN3_W13_STATE_FIELD))
+        for batch in (1, 3):
+            with self.subTest(batch=batch):
+                value = np.asarray(empty_state(batch).residual_tie_draws)
+                self.assertEqual(value.shape, (batch, 8))
+                self.assertEqual(value.dtype, np.int32)
+                self.assertFalse(value.any())
+
+    def test_w13_state_mutants_are_caught_by_the_declaration_and_the_layout(self):
+        current = (ROOT / 'gpu_engine/state.py').read_text()
+        accepted = _w13_layout(current)
+        # The unmutated restoration through the very path each mutant takes (outside assertRaises).
+        self.assertEqual(_sha256(_undo_state(current)), PREVIOUS_STATE_SHA256)
+        for name, (good, bad) in GEN3_W13_STATE_MUTANTS.items():
+            with self.subTest(mutant=name):
+                self.assertEqual(current.count(good), 1)
+                self.assertNotEqual(bad, good)
+                changed = current.replace(good, bad)
+                self.assertNotEqual(changed, current)
+                # The W13 reversal itself refuses (or misses its identity); the whole chain then cannot reach the pin.
+                with self.assertRaises(AssertionError):
+                    self.assertEqual(_sha256(undo(changed, GEN3_W13_STATE_DELTA)), BEFORE_W13_STATE_SHA256)
+                with self.assertRaises(AssertionError):
+                    self.assertEqual(_sha256(_undo_state(changed)), PREVIOUS_STATE_SHA256)
+                self.assertNotEqual(_w13_layout(changed), accepted)
 
     def test_current_state_has_the_accepted_w04_layout(self):
         # W03b appends random_power_draws after the four W04 counters, zero-initialised by the same `side` allocator.
@@ -192,7 +328,7 @@ class DeclaredDeltaTests(unittest.TestCase):
         fields, side, initial = _w04_layout(text)
         # Fixed positions (state.BattleState AnnAssign order): attract_source 76, the four W04 counters 77-80, W03b's
         # random_power_draws 81; then exactly the later suffix the wave-1 integration appended: residual_tie_draws (W13) 82.
-        # (Layout only: this is not a declared edit; the W13 state.py edits are not declared in this module.)
+        # (Layout only; the W13 state.py edits are declared separately in GEN3_W13_STATE_DELTA.)
         self.assertEqual(fields[76:82], ['attract_source', *GEN3_W04_STATE_FIELDS, GEN3_W03B_STATE_FIELD])
         self.assertEqual(fields[82:], ['residual_tie_draws'])
         self.assertEqual(side, 'lambda: jnp.zeros((b, 2), dtype=jnp.int32)')
@@ -205,24 +341,30 @@ class DeclaredDeltaTests(unittest.TestCase):
     def test_w04_state_mutants_are_caught_by_the_declaration_and_the_layout(self):
         current = (ROOT / 'gpu_engine/state.py').read_text()
         accepted = _w04_layout(current)
+        # The unmutated restoration through the very path each mutant takes (outside assertRaises).
+        self.assertEqual(_sha256(_undo_state(current)), PREVIOUS_STATE_SHA256)
         for name, (good, bad) in GEN3_W04_STATE_MUTANTS.items():
             with self.subTest(mutant=name):
                 self.assertEqual(current.count(good), 1)
+                self.assertNotEqual(bad, good)
                 changed = current.replace(good, bad)
+                self.assertNotEqual(changed, current)
                 with self.assertRaises(AssertionError):
-                    undo(undo(undo(undo(changed, GEN3_W03B_STATE_DELTA), GEN3_W04_STATE_DELTA), PART3_STATE_DELTA),
-                         STATE_DELTA)
+                    self.assertEqual(_sha256(_undo_state(changed)), PREVIOUS_STATE_SHA256)
                 self.assertNotEqual(_w04_layout(changed), accepted)
 
     def test_mutants_of_the_declared_statements_are_caught_by_the_declaration(self):
-        # The later, separately declared Gen 3 W02 and W01, Part-3 and stored-speed deltas are undone first, latest first
-        # (declared once in runswitch_speed_transition_delta).
+        # The later, separately declared wave-1 W15 and W13, Gen 3 W03b through W01, Part-3 and stored-speed deltas are
+        # undone first, latest first (declared once in runswitch_speed_transition_delta).
         current = undo_stored_speeds((ROOT / 'gpu_engine/transition.py').read_text())
+        # The unmutated restoration through the very path each mutant takes (outside assertRaises).
+        self.assertEqual(_sha256(undo(current, TRANSITION_DELTA)), PREVIOUS_TRANSITION_SHA256)
         for name, (good, bad) in MUTANTS.items():
             with self.subTest(mutant=name):
                 self.assertEqual(current.count(good), 1)
+                self.assertNotEqual(bad, good)
                 with self.assertRaises(AssertionError):
-                    undo(current.replace(good, bad), TRANSITION_DELTA)
+                    self.assertEqual(_sha256(undo(current.replace(good, bad), TRANSITION_DELTA)), PREVIOUS_TRANSITION_SHA256)
 
 
 class MutantBehaviourTests(unittest.TestCase):

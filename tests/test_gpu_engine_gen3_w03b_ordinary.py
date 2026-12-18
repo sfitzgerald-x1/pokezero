@@ -239,9 +239,10 @@ class LegacyEvidenceSchemaTests(unittest.TestCase):
         for route in ('refused', 'source_failure'):
             self.assertEqual(panel.dispatch(route)['criterion'], 'whole-slot-unit-unknown')
 
-    def test_pre_f1_ordinary_evidence_is_refused_not_zero_filled(self):
-        # Emissions written before F1 carry no random_power_draws in their capsule and a space without its two rows.
-        # Neither is silently completed: the capsule refuses, and audit_evidence's space binding differs.
+    def test_isolated_missing_w03b_evidence_is_refused_not_zero_filled(self):
+        # The ISOLATED missing-W03b negative: a synthetic packet that lacks only W03b's random_power_draws (capsule field and
+        # its two space rows) while keeping the later W13 residual_tie_draws. It is not a historical generation (no
+        # emission ever carried W13's rows without W03b's); it shows the W03b omission alone is refused, not zero-filled.
         from gpu_engine import ordinary_law as law
         legacy = _capsule(True)
         del legacy['random_power_draws']
@@ -249,6 +250,22 @@ class LegacyEvidenceSchemaTests(unittest.TestCase):
             law._capsule(legacy)
         legacy_space = tuple(row for row in law.SPACE.bounds if not row[0].startswith('random_power_draws.'))
         self.assertEqual(len(legacy_space), len(law.SPACE.bounds) - 2)
+        self.assertNotEqual(json.dumps(legacy_space), json.dumps(law.SPACE.bounds))
+
+    def test_pre_f1_ordinary_evidence_is_refused_not_zero_filled(self):
+        # Genuine historical pre-F1 emissions predate BOTH later additions: their capsule carries neither W03b's
+        # random_power_draws nor the wave-1 integration's (W13 binding) residual_tie_draws, and their space has neither the
+        # two random_power_draws rows nor the eight residual_tie_draws rows. Neither is silently completed: the capsule
+        # refuses, and audit_evidence's space binding differs.
+        from gpu_engine import ordinary_law as law
+        legacy = _capsule(True)
+        del legacy['random_power_draws']
+        del legacy['residual_tie_draws']
+        with self.assertRaisesRegex(ValueError, '^ORDINARY_CAPSULE_FIELDS$'):
+            law._capsule(legacy)
+        legacy_space = tuple(row for row in law.SPACE.bounds
+                             if not row[0].startswith(('random_power_draws.', 'residual_tie_draws.')))
+        self.assertEqual(len(legacy_space), len(law.SPACE.bounds) - 2 - 8)
         self.assertNotEqual(json.dumps(legacy_space), json.dumps(law.SPACE.bounds))
 
 

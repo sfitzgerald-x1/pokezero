@@ -8,9 +8,11 @@ edit, or any edit inside the declared statements, fails here. Mutants of the dec
 caught by the declaration; tests/test_gpu_engine_runswitch_stored_speed.py catches them by behaviour.
 
 Later reviewed transition.py batches are declared here too, each as its own named delta and undone latest first before
-the Part-3 and stored-speed deltas: Gen 3 W03b (GEN3_W03B_TRANSITION_DELTA), Gen 3 W04 (GEN3_W04_TRANSITION_DELTA),
-Gen 3 W03 (GEN3_W03_TRANSITION_DELTA),
-Gen 3 W02 (GEN3_W02_TRANSITION_DELTA), then Gen 3 W01 as amended (GEN3_W01_TRANSITION_DELTA). The historical anchor
+the Part-3 and stored-speed deltas: the wave-1 integration's W15 merge (GEN3_W15_TRANSITION_DELTA) and W13 merge
+(GEN3_W13_TRANSITION_DELTA), each the exact first-parent diff of its merge commit, then Gen 3 W03b
+(GEN3_W03B_TRANSITION_DELTA), Gen 3 W04 (GEN3_W04_TRANSITION_DELTA), Gen 3 W03 (GEN3_W03_TRANSITION_DELTA),
+Gen 3 W02 (GEN3_W02_TRANSITION_DELTA), then Gen 3 W01 as amended (GEN3_W01_TRANSITION_DELTA). After undoing W15 and
+after undoing W13 the text must equal the actual intermediate source byte for byte (by sha256). The historical anchor
 below is unchanged.
 """
 from __future__ import annotations
@@ -21,6 +23,10 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 PREVIOUS_TRANSITION_SHA256 = 'fc175ee0cc49e82cc3fa957773b0209b0ec7ff07e15c4c87e61a04896a780732'  # sha256 of transition.py before stored speeds
+# The wave-1 integration's transition.py identities (sha256 of the git blobs), one per reversal of a merge's declared delta.
+CURRENT_TRANSITION_SHA256 = '31205f39448b62fcc88d341fab4148ff8324eed71f5d4c53f5cc1542f6ad9a62'  # after the W15 merge 4bda9fbbb7
+BEFORE_W15_TRANSITION_SHA256 = 'bfa56679c7d6bea8f1ccbdf2e54beb9ed2e51e02e42d13ab728e135efa7eeb2c'  # W15 merge's first parent = W13 merge 2effffe5cd
+BEFORE_W13_TRANSITION_SHA256 = 'c24e7b7aa2c7411082aa3157147ee7664a58d4510d1723d713f4ffb21426f8cd'  # W13 merge's first parent a9d9c3e766 (W03b-amended base)
 
 # (current text, previous text): every edit, in file order (each with one line of leading context).
 SPEED_DELTA = (
@@ -515,8 +521,507 @@ GEN3_W03B_TRANSITION_DELTA = (
      "        shed_skin_draws=jnp.where(defer_residual[:,None],shed_skin_draws,0))\n"),
 )
 
+# (current text, previous text): the wave-1 integration's W13 merge (2effffe5cd, residual_volatiles: Ingrain, Nightmare,
+# Ghost Curse, Memento; the residual_ties stream), exactly the first-parent diff a9d9c3e766 -> 2effffe5cd of transition.py
+# (38 hunks; hunks 14 and 15, the two `pressure_table=table.pressure` arguments, are part of that merge's diff and are
+# declared with it). One pair per hunk, in file order: each current text is the hunk's minimal unique region (its added or
+# changed lines with the context needed to occur exactly once in the W13-merge source); each previous text is the same
+# region in the W13 merge's first parent. Undone after GEN3_W15_TRANSITION_DELTA and before GEN3_W03B_TRANSITION_DELTA;
+# the result must be the first parent byte for byte (BEFORE_W13_TRANSITION_SHA256).
+GEN3_W13_TRANSITION_DELTA = (
+    # hunk 1 (@@ -18)
+    ("from . import residual_order\n"
+     "from . import residual_volatiles   # Gen 3 batch W13: Ingrain, Nightmare, Ghost Curse, Memento (M09b module, frozen)\n",
+     "from . import residual_order\n"),
+    # hunk 2 (@@ -90)
+    ("    side_conditions: side_rules.SideConditionTable | None = None\n"
+     "    # Gen 3 batch W13 (WIRE-RULINGS M09b): name-keyed rows of residual_volatiles. None keeps every old trajectory.\n"
+     "    residual_volatiles: residual_volatiles.ResidualVolatileTable | None = None\n",
+     "    side_conditions: side_rules.SideConditionTable | None = None\n"),
+    # hunk 3 (@@ -127); the previous text is GEN3_W04_TRANSITION_DELTA[2]'s current text
+    ("        forecast=forecasting.from_metadata(metadata),ohko=ohko_rules.from_metadata(metadata),\n"
+     "        formula_moves=formula_rules.from_metadata(metadata),side_conditions=side_rules.from_metadata(metadata),\n"
+     "        residual_volatiles=residual_volatiles.from_metadata(metadata))\n",
+     "        forecast=forecasting.from_metadata(metadata),ohko=ohko_rules.from_metadata(metadata),\n"
+     "        formula_moves=formula_rules.from_metadata(metadata),side_conditions=side_rules.from_metadata(metadata))\n"),
+    # hunk 4 (@@ -161): _nightmare_sync, and _lum_update's saved before-state
+    ("    return value.at[rows, side, state.active[rows, side]].set(update)\n"
+     "\n"
+     "\n"
+     "def _nightmare_sync(before,after,*,_device_public=None):\n"
+     "    \"\"\"Gen 3 batch W13 (WIRE-RULINGS M09b.R1; g07_volatile_bits.md bit 18): Nightmare lives only through one unbroken sleep.\n"
+     "\n"
+     "    Called right after each status-writing site with the state before and after that site. On every party slot whose\n"
+     "    status changed there, residual_volatiles.nightmare_after_status clears NIGHTMARE: a sleep that ended (cureStatus /\n"
+     "    clearStatus print `-end|X|Nightmare|[silent]`, sim/pokemon.ts:1697-1703, 1778-1783) or a new sleep that started\n"
+     "    (data/mods/gen3/conditions.ts:16-18). A slot whose status did not change keeps its bits, so the clear is local to its\n"
+     "    site. The public tracker drops the 'nightmare' bag entry where an active loses the bit (B2: -end discards it,\n"
+     "    src/pokezero/showdown.py:5355-5356; the [silent] tag is not filtered there).\"\"\"\n"
+     "    changed=before.status!=after.status\n"
+     "    cleared=residual_volatiles.nightmare_after_status(after.volatile,after.status,\n"
+     "        sleep_started=(before.status!=m.SLP)&(after.status==m.SLP))\n"
+     "    volatile=jnp.where(changed,cleared,after.volatile)\n"
+     "    if _device_public is not None:\n"
+     "        for side in range(2):\n"
+     "            ended=(((_active(after.volatile,after,side)&jnp.uint32(residual_volatiles.NIGHTMARE))!=0)\n"
+     "                & ((_active(volatile,after,side)&jnp.uint32(residual_volatiles.NIGHTMARE))==0))\n"
+     "            device_public.volatile(_device_public,after,side,'nightmare',jnp.zeros_like(ended),ended)\n"
+     "    return after._replace(volatile=volatile)\n"
+     "\n"
+     "\n"
+     "def _lum_update(state,table,eligible,_status_trace=None,*,_device_public=None,_infatuation_update=True,_source_update=None):\n"
+     "    _nightmare_before=state   # Gen 3 batch W13: a Lum Berry's sleep cure ends Nightmare (_nightmare_sync below)\n",
+     "    return value.at[rows, side, state.active[rows, side]].set(update)\n"
+     "\n"
+     "\n"
+     "def _lum_update(state,table,eligible,_status_trace=None,*,_device_public=None,_infatuation_update=True,_source_update=None):\n"),
+    # hunk 5 (@@ -194)
+    ("        device_public.item_changes(_device_public,_device_before,state,jnp.broadcast_to(jnp.asarray(eligible),(state.hp.shape[0],)))\n"
+     "    state=_nightmare_sync(_nightmare_before,state,_device_public=_device_public)\n",
+     "        device_public.item_changes(_device_public,_device_before,state,jnp.broadcast_to(jnp.asarray(eligible),(state.hp.shape[0],)))\n"),
+    # hunk 6 (@@ -460): ChanceInputs.residual_ties
+    ("    random_power: jax.Array | None = None  # [B,2]; None means the value sample_chance_inputs draws\n"
+     "    # Gen 3 batch W13 (g01_multi_hit.md 3.2 residual_ties; WIRE-RULINGS X12): the order-10 residual pair ties of the new\n"
+     "    # kinds, [B,8] bound 2, salt RESIDUAL_TIES_SALT. Columns 0 Ingrain, 1 Nightmare, 2 Curse (read by W13); 3 Uproar,\n"
+     "    # 4 Taunt, 5 Disable, 6 the delayed order-11 pair, 7 spare (frozen by VERDICT-WAVE-PLAN-V3, unread until their waves).\n"
+     "    residual_ties: jax.Array | None = None  # [B,8]; None means the value sample_chance_inputs draws\n",
+     "    random_power: jax.Array | None = None  # [B,2]; None means the value sample_chance_inputs draws\n"),
+    # hunk 7 (@@ -473): the stream's constants
+    ("SHED_SKIN_SALT = 2449489\n"
+     "# Gen 3 batch W13: ChanceInputs.residual_ties, fold_in(step key, 3872983) (g01_multi_hit.md 3.2 row residual_ties), its\n"
+     "# own fold_in from the same split key, so no existing field and no key advance reads it. Distinct from 271828, 1618033,\n"
+     "# 1414213, 314159, 982451653+n, 1732050, 2236067, 2449489 and 2828427 (random_power).\n"
+     "RESIDUAL_TIES_SALT = 3872983\n"
+     "RESIDUAL_TIES_COLUMNS = 8\n"
+     "RESIDUAL_TIES_BOUND = 2\n"
+     "RESIDUAL_TIE_COLUMN = {\"ingrain\": 0, \"nightmare\": 1, \"curse\": 2}   # W13's readers; 3..7 belong to later waves\n",
+     "SHED_SKIN_SALT = 2449489\n"),
+    # hunk 8 (@@ -480): residual_ties_chance
+    ("    return jax.vmap(lambda key:jax.random.randint(jax.random.fold_in(key,SHED_SKIN_SALT),(2,),0,100))(keys)\n"
+     "\n"
+     "\n"
+     "def residual_ties_chance(keys):\n"
+     "    \"\"\"Gen 3 batch W13: ChanceInputs.residual_ties [B,8] in {0,1} from the step's split keys (split(state.keys,2)[:,1]).\"\"\"\n"
+     "    return jax.vmap(lambda key:jax.random.randint(jax.random.fold_in(key,RESIDUAL_TIES_SALT),(RESIDUAL_TIES_COLUMNS,),0,\n"
+     "        RESIDUAL_TIES_BOUND))(keys)\n"
+     "\n"
+     "\n",
+     "    return jax.vmap(lambda key:jax.random.randint(jax.random.fold_in(key,SHED_SKIN_SALT),(2,),0,100))(keys)\n"
+     "\n"
+     "\n"),
+    # hunk 9 (@@ -505): sample_chance_inputs; the previous text is GEN3_W03B_TRANSITION_DELTA[1]'s current text
+    ("        jax.vmap(lambda key:jax.random.randint(jax.random.fold_in(key,314159),(),0,2))(state.keys),\n"
+     "        effect=effect_chance(keys),shed_skin=shed_skin_chance(keys),random_power=formula_rules.random_power_chance(keys),\n"
+     "        residual_ties=residual_ties_chance(keys))\n",
+     "        jax.vmap(lambda key:jax.random.randint(jax.random.fold_in(key,314159),(),0,2))(state.keys),\n"
+     "        effect=effect_chance(keys),shed_skin=shed_skin_chance(keys),random_power=formula_rules.random_power_chance(keys))\n"),
+    # hunk 10 (@@ -679): the tenth ChanceInputs shape; the previous text is GEN3_W03B_TRANSITION_DELTA[2]'s current text
+    ("    batch = state.hp.shape[0]\n"
+     "    shapes = ((batch,2,12),(batch,2),(batch,2),(batch,2),(batch,2),(batch,),(batch,2,5),(batch,2),(batch,2),(batch,8))\n",
+     "    batch = state.hp.shape[0]\n"
+     "    shapes = ((batch,2,12),(batch,2),(batch,2),(batch,2),(batch,2),(batch,),(batch,2,5),(batch,2),(batch,2))\n"),
+    # hunk 11 (@@ -738): the stream sampled when absent and the saved copy replayed on a resumed turn
+    ("    random_power_draws=jnp.where(resuming[:,None],state.random_power_draws,random_power_draws)\n"
+     "    # Gen 3 batch W13: the residual_ties stream, the same way: sampled from these keys when absent, and a resumed suspended\n"
+     "    # turn replays its saved copy (state.residual_tie_draws) verbatim, so the order-10 list it sorts is the original one.\n"
+     "    residual_tie_draws=chance_inputs.residual_ties\n"
+     "    if residual_tie_draws is None:residual_tie_draws=residual_ties_chance(splits[:,1])\n"
+     "    residual_tie_draws=jnp.where(resuming[:,None],state.residual_tie_draws,residual_tie_draws)\n",
+     "    random_power_draws=jnp.where(resuming[:,None],state.random_power_draws,random_power_draws)\n"),
+    # hunk 12 (@@ -814): Pursuit intercept
+    ("            if _device_public is not None:_device_pursuit_before=work\n"
+     "            _nightmare_before=work   # Gen 3 batch W13: the intercept's Effect Spore sleep on the pursuer\n"
+     "            work,used,fainted,_contact_reveals = intercepts.intercept(work,side,slot[:,side],moves[:,side],\n"
+     "                draws[:,side],table,eligible=eligible,contact_roll=phazing_draws[:,side],\n"
+     "                sleep_roll=effect_draws[:,side,2],_reveal_masks=True)   # tier D: an Effect Spore sleep's 2+effect[s][2]\n"
+     "            work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)\n",
+     "            if _device_public is not None:_device_pursuit_before=work\n"
+     "            work,used,fainted,_contact_reveals = intercepts.intercept(work,side,slot[:,side],moves[:,side],\n"
+     "                draws[:,side],table,eligible=eligible,contact_roll=phazing_draws[:,side],\n"
+     "                sleep_roll=effect_draws[:,side,2],_reveal_masks=True)   # tier D: an Effect Spore sleep's 2+effect[s][2]\n"),
+    # hunk 13 (@@ -1176): the natural wake
+    ("                eligible=eligible & (old_status!=m.NONE) & (before.status==m.NONE))\n"
+     "        _nightmare_before=work   # Gen 3 batch W13: the natural wake (slp's onBeforeMove cureStatus) ends Nightmare\n"
+     "        work=talking.before_move(work,side,before.status,eligible=eligible,sleep_usable=sleep_usable)\n"
+     '        for name, value in (("status", before.status), ("status_counter", before.counter),\n'
+     '                            ("confusion_counter", before.confusion_counter)):\n'
+     "            current = getattr(work, name)\n"
+     "            work = work._replace(**{name: _set_active(current, work, side,\n"
+     "                jnp.where(eligible, value, _active(current, work, side)))})\n"
+     "        work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)\n",
+     "                eligible=eligible & (old_status!=m.NONE) & (before.status==m.NONE))\n"
+     "        work=talking.before_move(work,side,before.status,eligible=eligible,sleep_usable=sleep_usable)\n"
+     '        for name, value in (("status", before.status), ("status_counter", before.counter),\n'
+     '                            ("confusion_counter", before.confusion_counter)):\n'
+     "            current = getattr(work, name)\n"
+     "            work = work._replace(**{name: _set_active(current, work, side,\n"
+     "                jnp.where(eligible, value, _active(current, work, side)))})\n"),
+    # hunk 14 (@@ -1257): pressure_table on the caller's move line
+    ("            device_public.move(_device_public,work,side,caller_move,caller_acts,\n"
+     "                pp_use=~charge_locked & ~struggle[rows,side],original=not False,pressure_table=table.pressure)\n",
+     "            device_public.move(_device_public,work,side,caller_move,caller_acts,\n"
+     "                pp_use=~charge_locked & ~struggle[rows,side],original=not False)\n"),
+    # hunk 15 (@@ -1309): pressure_table on the called move's line
+    ("            device_public.move(_device_public,work,side,move,_called_line,pp_use=False,count_turn=False,caller_move=caller_move,\n"
+     "                pressure_table=table.pressure)\n",
+     "            device_public.move(_device_public,work,side,move,_called_line,pp_use=False,count_turn=False,caller_move=caller_move)\n"),
+    # hunk 16 (@@ -1951): Rest's new sleep (before)
+    ("            hp = jnp.where(rest,max_hp,hp)\n"
+     "            _nightmare_before=work   # Gen 3 batch W13: Rest's new sleep (setStatus slp) ends Nightmare\n",
+     "            hp = jnp.where(rest,max_hp,hp)\n"),
+    # hunk 17 (@@ -1960): Rest's new sleep (sync)
+    ("                    jnp.where(rest,True,_active(work.rest_origin,work,side))))\n"
+     "            work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)\n",
+     "                    jnp.where(rest,True,_active(work.rest_origin,work,side))))\n"),
+    # hunk 18 (@@ -2061): the Ghost Curse comment
+    ("            # Curse's table row is the non-Ghost form (gen4 onModifyMove, inherited by Gen 3).\n"
+     "            # A Ghost-type user takes the Ghost form (Gen 3 batch W13: residual_volatiles.curse_use below): keep its stages.\n",
+     "            # Curse's table row is the non-Ghost form (gen4 onModifyMove, inherited by Gen 3).\n"
+     "            # A Ghost-type user would take the unported Ghost form: keep its stages (placeholder).\n"),
+    # hunk 19 (@@ -2115): Heal Bell (before)
+    ("            if _device_public is not None:_device_party_before=work\n"
+     "            _nightmare_before=work   # Gen 3 batch W13: Heal Bell's cureStatus of a sleeper ends Nightmare\n",
+     "            if _device_public is not None:_device_party_before=work\n"),
+    # hunk 20 (@@ -2129): Heal Bell (sync)
+    ("                work=cure_team(work,side,effects,eligible=acts & effects.heal_bell[move])\n"
+     "            work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)\n",
+     "                work=cure_team(work,side,effects,eligible=acts & effects.heal_bell[move])\n"),
+    # hunk 21 (@@ -2136): Aromatherapy
+    ("            _nightmare_before=work   # Gen 3 batch W13: and Aromatherapy's\n"
+     "            work=cure_party(work,side,effects,eligible=_aromatherapy)\n"
+     "            work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)\n",
+     "            work=cure_party(work,side,effects,eligible=_aromatherapy)\n"),
+    # hunk 22 (@@ -2215): the four members' move effects (Ingrain, Nightmare, Ghost Curse, Memento)
+    ("                    & jnp.any(_drop_blocked & (jnp.clip(_drop_old+_drop,-6,6)!=_drop_old),axis=1))\n"
+     "            if table.residual_volatiles is not None:\n"
+     "                # Gen 3 batch W13 (WIRE-RULINGS M09b): the four members' move effects, through residual_volatiles' lane\n"
+     "                # functions. `move` is the post-Sleep-Talk move; `hit` already holds accuracy (true for all four in Gen 3)\n"
+     "                # and Protect (protectable: Nightmare and Memento, not Curse or Ingrain); Status moves ignore type immunity\n"
+     "                # (data/mods/gen3/scripts.ts:329-331), so `immune` is not read. None of the four has bypasssub.\n"
+     "                _w13=table.residual_volatiles\n"
+     "                # Ingrain (data/moves.ts:9614-9645): the user's ROOTED bit; an existing one fails (no onRestart).\n"
+     "                # -start|USER|move: Ingrain. The trap and drag-out gates are state.py's and phazing.py's ROOTED reads.\n"
+     "                _w13_ingrain=residual_volatiles.ingrain_use(_w13,move,volatile=_active(work.volatile,work,side),acts=acts)\n"
+     "                work=work._replace(volatile=_set_active(work.volatile,work,side,_w13_ingrain.volatile))\n"
+     "                # Nightmare (data/moves.ts:12706-12734): an asleep target without a Substitute; -start|TARGET|Nightmare.\n"
+     "                _w13_nightmare=residual_volatiles.nightmare_use(_w13,move,target_volatile=_active(work.volatile,work,foe),\n"
+     "                    target_status=_active(work.status,work,foe),target_hp=_active(work.hp,work,foe),\n"
+     "                    target_substitute_hp=_active(work.substitute_hp,work,foe),hit=hit,acts=acts)\n"
+     "                work=work._replace(volatile=_set_active(work.volatile,work,foe,_w13_nightmare.volatile))\n"
+     "                # Ghost Curse (data/moves.ts:3269-3311, data/mods/gen4/moves.ts:268-288): Ghost by the user's CURRENT types\n"
+     "                # (Color Change, Trace and Transform write work.types). The volatile first (-start|TARGET|Curse|[of] USER),\n"
+     "                # then directDamage(maxhp/2) on the user (sim/battle.ts:2241-2292: no Damage event, -damage|USER|hp with no\n"
+     "                # [from]); the user may faint. A Substitute or an existing curse fails it with no cost. The stages were\n"
+     "                # kept above (_curse_ghost); the non-Ghost form is effects.CURSE_BOOSTS' self boosts, unchanged.\n"
+     "                _w13_curse=residual_volatiles.curse_use(_w13,move,user_types=_active(work.types,work,side),\n"
+     "                    user_hp=_active(work.hp,work,side),user_max_hp=_active(work.max_hp,work,side),\n"
+     "                    target_volatile=_active(work.volatile,work,foe),target_hp=_active(work.hp,work,foe),\n"
+     "                    target_substitute_hp=_active(work.substitute_hp,work,foe),hit=hit,acts=acts)\n"
+     "                work=work._replace(volatile=_set_active(work.volatile,work,foe,_w13_curse.target_volatile))\n"
+     "                work=work._replace(hp=_set_active(work.hp,work,side,_w13_curse.user_hp))\n"
+     "                # Memento (data/moves.ts:11630-11648): Atk -2, SpA -2 on the target, capped first; then the target's\n"
+     "                # Clear Body / White Smoke / Hyper Cutter (effects.drop_block) on the capped deltas, then Mist on what is\n"
+     "                # left (WIRE-RULINGS M09b.R2: the ability's holder has Speed, the side none); then selfdestruct ifHit faints\n"
+     "                # the user whenever the move hit (sim/battle-actions.ts:1346-1348), whatever the drop did. Protect (in\n"
+     "                # `hit`) and a Substitute fail the move: no drop and no faint.\n"
+     "                _w13_old=_active(work.boosts,work,foe)\n"
+     "                _w13_block=effects.drop_block[_active(work.ability,work,foe)]\n"
+     "                _w13_memento=residual_volatiles.memento_use(_w13,move,target_boosts=_w13_old,drop_block=_w13_block,\n"
+     "                    target_hp=_active(work.hp,work,foe),target_substitute_hp=_active(work.substitute_hp,work,foe),\n"
+     "                    user_hp=_active(work.hp,work,side),hit=hit,acts=acts)\n"
+     "                _w13_request=jnp.where(_w13_block & (_w13.memento_boosts[move]<0),0,_w13.memento_boosts[move])\n"
+     "                if table.side_conditions is not None:\n"
+     "                    _w13_mist=side_rules.mist_gate(side_rules.from_state(work),foe,_w13_request,target_stages=_w13_old,\n"
+     "                        other_mon=_w13_memento.lands,effect_kind=side_rules.EFFECT_MOVE)\n"
+     "                    _w13_request=jnp.where(_w13_memento.lands[:,None],_w13_mist.boosts,_w13_request)\n"
+     "                    if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w13_mist.activated)\n"
+     "                work=work._replace(boosts=_set_active(work.boosts,work,foe,jnp.where(_w13_memento.lands[:,None],\n"
+     "                    jnp.clip(_w13_old+_w13_request,-6,6),_w13_old)))\n"
+     "                if _device_public is not None:\n"
+     "                    device_public.volatile(_device_public,work,side,'ingrain',_w13_ingrain.started,_w13_ingrain.started)\n"
+     "                    device_public.volatile(_device_public,work,foe,'nightmare',_w13_nightmare.started,_w13_nightmare.started)\n"
+     "                    device_public.volatile(_device_public,work,foe,'curse',_w13_curse.started,_w13_curse.started)\n"
+     "                    # The cost's -damage|USER|hp (no [from]) is damage TAKEN by the user, as src/pokezero/showdown.py:3911-3934\n"
+     "                    # counts every -damage (a KO's 0 fnt included); it is never DEALT: the move window's actor is the\n"
+     "                    # damaged mon itself (:3936-3941), so no device_public.damage call either.\n"
+     "                    device_public.hp_line(_device_public,work,side,_w13_curse.cost>0,source_class=device_public.HP_ACTION)\n"
+     "                    device_public.reveal_ability(_device_public,work,foe,_w13_memento.blocked)\n"
+     "                    device_public.observe(_device_public,work,_w13_memento.lands)\n"
+     "                # The Memento user's faint, after the drop (no HP line: faint only, as Self-Destruct's).\n"
+     "                work=work._replace(hp=_set_active(work.hp,work,side,\n"
+     "                    jnp.where(_w13_memento.lands,_w13_memento.user_hp,_active(work.hp,work,side))))\n"
+     "                if _device_public is not None:\n"
+     "                    device_public.observe(_device_public,work,_w13_memento.lands,record_damage=False)\n"
+     "                if _lifecycle_trace:\n"
+     "                    # No owning lifecycle receipt exists for these lines yet: every executing member is UNKNOWN (fail closed).\n"
+     "                    _public_trace=status_callbacks.unknown(_public_trace,acts & (_w13.ingrain[move] | _w13.nightmare[move]\n"
+     "                        | _w13.memento[move] | _w13_curse.ghost))\n",
+     "                    & jnp.any(_drop_blocked & (jnp.clip(_drop_old+_drop,-6,6)!=_drop_old),axis=1))\n"),
+    # hunk 23 (@@ -2382): a primary sleep (before)
+    ("                    _active(work.status,work,foe),status,status_callbacks.PRIMARY,eligible=apply_status)\n"
+     "            _nightmare_before=work   # Gen 3 batch W13: a primary sleep (Spore, Hypnosis, ...) is a new sleep start\n",
+     "                    _active(work.status,work,foe),status,status_callbacks.PRIMARY,eligible=apply_status)\n"),
+    # hunk 24 (@@ -2391): a primary sleep (sync)
+    ("                    jnp.where(apply_status,False,_active(work.rest_origin,work,foe))))\n"
+     "            work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)\n",
+     "                    jnp.where(apply_status,False,_active(work.rest_origin,work,foe))))\n"),
+    # hunk 25 (@@ -2456): Synchronize / status berries after a primary status
+    ("                _nightmare_before=work   # Gen 3 batch W13: Synchronize / the status berries inside after_status_event\n"
+     "                if _lifecycle_trace:\n"
+     "                    work,_public_trace=secondaries.after_status_event(work,side,foe,status,table.secondary,\n"
+     "                        applied=apply_status,item_table=table.items,_status_trace=_public_trace,_device_public=_device_public)\n"
+     "                else:\n"
+     "                    work=secondaries.after_status_event(work,side,foe,status,table.secondary,\n"
+     "                        applied=apply_status,item_table=table.items,_device_public=_device_public)\n"
+     "                work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)\n",
+     "                if _lifecycle_trace:\n"
+     "                    work,_public_trace=secondaries.after_status_event(work,side,foe,status,table.secondary,\n"
+     "                        applied=apply_status,item_table=table.items,_status_trace=_public_trace,_device_public=_device_public)\n"
+     "                else:\n"
+     "                    work=secondaries.after_status_event(work,side,foe,status,table.secondary,\n"
+     "                        applied=apply_status,item_table=table.items,_device_public=_device_public)\n"),
+    # hunk 26 (@@ -2539): secondary statuses (before)
+    ("                    acts & hit & table.encore.move[move],active=live,captured_encore=_encore_capture)\n"
+     "        _nightmare_before=work   # Gen 3 batch W13: secondary statuses and their berry cures (secondaries.apply)\n",
+     "                    acts & hit & table.encore.move[move],active=live,captured_encore=_encore_capture)\n"),
+    # hunk 27 (@@ -2553): secondary statuses (sync); its first line is GEN3_W15_TRANSITION_DELTA[8]'s last previous line
+    ("                    substitute_hit=hits_sub,item_table=table.items,_device_public=_device_public)\n"
+     "        work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)\n",
+     "                    substitute_hit=hits_sub,item_table=table.items,_device_public=_device_public)\n"),
+    # hunk 28 (@@ -2587): Effect Spore on the attacker (before)
+    ("                    jnp.where(thawed,0,_active(work.status_counter,work,foe))))\n"
+     "        _nightmare_before=work   # Gen 3 batch W13: an Effect Spore sleep on the attacker (apply_contact) is a new sleep\n",
+     "                    jnp.where(thawed,0,_active(work.status_counter,work,foe))))\n"),
+    # hunk 29 (@@ -2601): Effect Spore on the attacker (sync); the first line alone occurs twice, the pair once
+    ("                    sleep_roll=effect_draws[rows,side,2],infatuation_table=table.infatuation)\n"
+     "        work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)\n",
+     "                    sleep_roll=effect_draws[rows,side,2],infatuation_table=table.infatuation)\n"),
+    # hunk 30 (@@ -2778): a copied Insomnia / Vital Spirit
+    ("            # Gen < 5 eachEvent('Update') after the action (sim/battle.ts:2938): a copied curing ability or Own Tempo acts now.\n"
+     "            _nightmare_before=work   # Gen 3 batch W13: a copied Insomnia / Vital Spirit wakes the user (cureStatus)\n"
+     "            work,_transform_cured,_transform_unconfused=shift.update_cure(work,side,_transform_copied,table.entry)\n"
+     "            work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)\n",
+     "            # Gen < 5 eachEvent('Update') after the action (sim/battle.ts:2938): a copied curing ability or Own Tempo acts now.\n"
+     "            work,_transform_cured,_transform_unconfused=shift.update_cure(work,side,_transform_copied,table.entry)\n"),
+    # hunk 31 (@@ -2913): the 20-event residual list and its three residual_ties tie columns
+    ("    # a position is a rank of all 14 keys and the loop never reorders (its invariants a, b), so POSITIONS gates each handler.\n"
+     "    # Gen 3 batch W13 (WIRE-RULINGS M09b.R1, X12): Ingrain (subOrder 1), Nightmare (7) and Curse (8) join as events 14-19\n"
+     "    # (20 events), each pair tied by its own residual_ties column; the multiplier 64 still exceeds the span 2*19+1-2 = 37.\n"
+     "    _all_positions = _lifecycle_trace and table.entry is None   # R2: lifecycle mode without Speed Boost's accounting call\n"
+     "    event_sides = jnp.array(residual_order.EVENT_SIDES)\n"
+     "    event_suborder = jnp.array(residual_order.EVENT_SUBORDER)\n"
+     "    tie = jnp.concatenate((draws[:,1,0,None] ^ sides,\n"
+     "        draws[:,0,9,None] ^ sides,draws[:,0,10,None] ^ sides,draws[:,1,9,None] ^ sides,\n"
+     "        effect_draws[:,0,3,None] ^ sides,draws[:,1,11,None] ^ sides,\n"
+     "        jnp.broadcast_to(sides,(draws.shape[0],2)),\n"
+     "        # Gen 3 batch W13 (X12): events 14-19, Ingrain, Nightmare, Curse, each pair on its own residual_ties column\n"
+     "        # (RESIDUAL_TIE_COLUMN: 0, 1, 2), never an existing draws/effect column.\n"
+     "        residual_tie_draws[:,0,None] ^ sides,residual_tie_draws[:,1,None] ^ sides,\n"
+     "        residual_tie_draws[:,2,None] ^ sides),axis=1)\n",
+     "    # a position is a rank of all 14 keys and the loop never reorders (its invariants a, b), so POSITIONS gates each handler.\n"
+     "    _all_positions = _lifecycle_trace and table.entry is None   # R2: lifecycle mode without Speed Boost's accounting call\n"
+     "    event_sides = jnp.array(residual_order.EVENT_SIDES)\n"
+     "    event_suborder = jnp.array(residual_order.EVENT_SUBORDER)\n"
+     "    tie = jnp.concatenate((draws[:,1,0,None] ^ sides,\n"
+     "        draws[:,0,9,None] ^ sides,draws[:,0,10,None] ^ sides,draws[:,1,9,None] ^ sides,\n"
+     "        effect_draws[:,0,3,None] ^ sides,draws[:,1,11,None] ^ sides,\n"
+     "        jnp.broadcast_to(sides,(draws.shape[0],2))),axis=1)\n"),
+    # hunk 32 (@@ -2933): the three event kinds
+    ("        yawn_event = residual_order.is_kind(event,'yawn')\n"
+     "        ingrain_event = residual_order.is_kind(event,'ingrain')\n"
+     "        nightmare_event = residual_order.is_kind(event,'nightmare')\n"
+     "        curse_event = residual_order.is_kind(event,'curse')\n",
+     "        yawn_event = residual_order.is_kind(event,'yawn')\n"),
+    # hunk 33 (@@ -2967): Shed Skin's sleep cure
+    ("                    _public_trace=status_callbacks.unknown(_public_trace,_shed_skin_cure)\n"
+     "                _nightmare_before=work\n"
+     "                work=work._replace(**{name:_set_active(getattr(work,name),work,side,\n"
+     "                    jnp.where(_shed_skin_cure,jnp.zeros_like(_active(getattr(work,name),work,side)),_active(getattr(work,name),work,side)))\n"
+     "                    for name in ('status','status_counter','sleep_skipped','rest_origin')})\n"
+     "                work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)   # W13: a Shed Skin sleep cure\n",
+     "                    _public_trace=status_callbacks.unknown(_public_trace,_shed_skin_cure)\n"
+     "                work=work._replace(**{name:_set_active(getattr(work,name),work,side,\n"
+     "                    jnp.where(_shed_skin_cure,jnp.zeros_like(_active(getattr(work,name),work,side)),_active(getattr(work,name),work,side)))\n"
+     "                    for name in ('status','status_counter','sleep_skipped','rest_origin')})\n"),
+    # hunk 34 (@@ -3219): the Yawn sleep (before)
+    ("            _yawn_counter=_active(work.yawn_counter,work,side)\n"
+     "            _nightmare_before=work   # W13: the Yawn sleep and its after_status_event (Lum) below, synced after both\n",
+     "            _yawn_counter=_active(work.yawn_counter,work,side)\n"),
+    # hunk 35 (@@ -3240): the Yawn sleep (sync), then the three residual handlers
+    ("            elif _device_public is not None:device_public.observe(_device_public,work,_yawn_sleep)\n"
+     "            work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)\n"
+     "        if order in residual_order.POSITIONS['ingrain']:   # W13: elsewhere no ingrain event sorts here\n"
+     "            # Gen 3 batch W13: Ingrain's onResidual (data/moves.ts:9629-9631; 10/1, data/mods/gen4/moves.ts:703-704). A living\n"
+     "            # ROOTED holder below max HP heals max(1, floor(maxhp/16)), capped: -heal|X|hp|[from] Ingrain (bare name; a pre-item\n"
+     "            # HP line: belief.py's pre-item tag list). Silent at full HP (sim/battle.ts:2308). A fainted holder is skipped.\n"
+     "            if table.residual_volatiles is not None:\n"
+     "                _ingrain=residual_volatiles.ingrain_residual(_active(work.volatile,work,side),_active(work.hp,work,side),\n"
+     "                    _active(work.max_hp,work,side),eligible=eligible & ingrain_event)\n"
+     "                work=work._replace(hp=_set_active(work.hp,work,side,_ingrain.hp))\n"
+     "                if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,eligible & ingrain_event\n"
+     "                    & ((_active(work.volatile,work,side)&jnp.uint32(residual_volatiles.ROOTED))!=0))\n"
+     "                if _device_public is not None:\n"
+     "                    device_public.hp_line(_device_public,work,side,_ingrain.amount>0,source_class=device_public.HP_PRE_ITEM)\n"
+     "        if order in residual_order.POSITIONS['nightmare']:   # W13: elsewhere no nightmare event sorts here\n"
+     "            # Gen 3 batch W13: Nightmare's onResidual (data/moves.ts:12725-12728; 10/7, data/mods/gen4/moves.ts:991-992):\n"
+     "            # max(1, floor(maxhp/4)), capped at the HP: -damage|X|hp|[from] Nightmare (post-item, belief.py:2570). The residual\n"
+     "            # does not re-check sleep; the bit is cleared wherever the sleep ends (_nightmare_sync).\n"
+     "            if table.residual_volatiles is not None:\n"
+     "                _nightmare=residual_volatiles.nightmare_residual(_active(work.volatile,work,side),_active(work.hp,work,side),\n"
+     "                    _active(work.max_hp,work,side),eligible=eligible & nightmare_event)\n"
+     "                work=work._replace(hp=_set_active(work.hp,work,side,_nightmare.hp))\n"
+     "                if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_nightmare.amount>0)\n"
+     "                if _device_public is not None:\n"
+     "                    device_public.hp_line(_device_public,work,side,_nightmare.amount>0,source_class=device_public.HP_POST_ITEM)\n"
+     "        if order in residual_order.POSITIONS['curse']:   # W13: elsewhere no curse event sorts here\n"
+     "            # Gen 3 batch W13: Curse's onResidual (data/moves.ts:3303-3305; 10/8, data/mods/gen4/moves.ts:284-285):\n"
+     "            # max(1, floor(maxhp/4)), capped: -damage|X|hp|[from] Curse (post-item, belief.py:2571).\n"
+     "            if table.residual_volatiles is not None:\n"
+     "                _curse=residual_volatiles.curse_residual(_active(work.volatile,work,side),_active(work.hp,work,side),\n"
+     "                    _active(work.max_hp,work,side),eligible=eligible & curse_event)\n"
+     "                work=work._replace(hp=_set_active(work.hp,work,side,_curse.hp))\n"
+     "                if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_curse.amount>0)\n"
+     "                if _device_public is not None:\n"
+     "                    device_public.hp_line(_device_public,work,side,_curse.amount>0,source_class=device_public.HP_POST_ITEM)\n",
+     "            elif _device_public is not None:device_public.observe(_device_public,work,_yawn_sleep)\n"),
+    # hunk 36 (@@ -3263): Forecast after the two new damaging kinds
+    ("        # a later callback, and latch its lifecycle refusal before later residual handlers qualify their writes.\n"
+     "        if order in (residual_order.POSITIONS['seed'] | residual_order.POSITIONS['status'] | residual_order.POSITIONS['wrap']\n"
+     "                | residual_order.POSITIONS['nightmare'] | residual_order.POSITIONS['curse']):   # W13: two more damaging kinds\n",
+     "        # a later callback, and latch its lifecycle refusal before later residual handlers qualify their writes.\n"
+     "        if order in residual_order.POSITIONS['seed'] | residual_order.POSITIONS['status'] | residual_order.POSITIONS['wrap']:\n"),
+    # hunk 37 (@@ -3326): FAINT_CLEAR; the previous text is PART3_TRANSITION_DELTA's clearVolatile current text
+    ("    # clearVolatile at the faint also ends Destiny Bond (design 2.4) and volatiles['truant'] (24c80eef), and (Gen 3 batch\n"
+     "    # W13, g07_volatile_bits.md bits 3, 18, 19) ingrain, nightmare and curse: residual_volatiles.FAINT_CLEAR.\n"
+     "    work=work._replace(volatile=jnp.where(work.hp>0,work.volatile,\n"
+     "        work.volatile & jnp.uint32(~(DESTINY_BOND|TRUANT|residual_volatiles.FAINT_CLEAR)&0xffffffff)))\n",
+     "    # clearVolatile at the faint also ends Destiny Bond (design 2.4) and volatiles['truant'] (24c80eef).\n"
+     "    work=work._replace(volatile=jnp.where(work.hp>0,work.volatile,\n"
+     "        work.volatile & jnp.uint32(~(DESTINY_BOND|TRUANT)&0xffffffff)))\n"),
+    # hunk 38 (@@ -3366): the saved suspended-turn copy, zero otherwise
+    ("    work = work._replace(random_power_draws=jnp.where(defer_residual[:,None],random_power_draws,0))\n"
+     "    # Gen 3 batch W13: and of the residual_ties stream (all eight columns, verbatim), zero otherwise.\n"
+     "    work = work._replace(residual_tie_draws=jnp.where(defer_residual[:,None],residual_tie_draws,0))\n",
+     "    work = work._replace(random_power_draws=jnp.where(defer_residual[:,None],random_power_draws,0))\n"),
+)
+
+# (current text, previous text): the wave-1 integration's W15 merge (4bda9fbbb7: Magnitude, Present, Tri Attack on the W03b
+# random_power stream), exactly the first-parent diff 2effffe5cd -> 4bda9fbbb7 of transition.py (9 hunks), one pair per
+# hunk in file order, each the hunk's minimal unique region. Undone first; the result must be the W13 merge's source
+# byte for byte (BEFORE_W15_TRANSITION_SHA256).
+GEN3_W15_TRANSITION_DELTA = (
+    # hunk 1 (@@ -47)
+    ("from . import side_conditions as side_rules\n"
+     "from . import random_power\n",
+     "from . import side_conditions as side_rules\n"),
+    # hunk 2 (@@ -93); its context line is W13's MoveTable field
+    ("    residual_volatiles: residual_volatiles.ResidualVolatileTable | None = None\n"
+     "    # Gen 3 batch W15 (M11c): the Magnitude, Present and Tri Attack rows (random_power.RandomPowerTable), appended last.\n"
+     "    random_power: random_power.RandomPowerTable | None = None\n",
+     "    residual_volatiles: residual_volatiles.ResidualVolatileTable | None = None\n"),
+    # hunk 3 (@@ -131); its previous last line is W13's tables_from_metadata line
+    ("        formula_moves=formula_rules.from_metadata(metadata),side_conditions=side_rules.from_metadata(metadata),\n"
+     "        residual_volatiles=residual_volatiles.from_metadata(metadata),\n"
+     "        random_power=random_power.from_metadata(metadata))\n",
+     "        formula_moves=formula_rules.from_metadata(metadata),side_conditions=side_rules.from_metadata(metadata),\n"
+     "        residual_volatiles=residual_volatiles.from_metadata(metadata))\n"),
+    # hunk 4 (@@ -1418): the resolved power
+    ("            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & (power!=_static_power))\n"
+     "        _w15=None\n"
+     "        _w15_no_hit=jnp.zeros_like(acts)\n"
+     "        if table.random_power is not None:\n"
+     "            # Gen 3 batch W15 (M11c.R1, X10, X4): Magnitude's onModifyMove i = random(100) (data/moves.ts:10907-10931) and\n"
+     "            # Present's rand = random(10) (:13933-13945) run in useMoveInner's ModifyMove (data/mods/gen3/scripts.ts:163; X7\n"
+     "            # 4.1), before the move line (:188), TryMove (:212) and the accuracy roll: a miss, Protect or an immunity still\n"
+     "            # takes the draw. It is the EXECUTING user's own column of the one W03b stream (random_power_draws, already the\n"
+     "            # saved copy on a resumed turn); `move` is the executed move (a Sleep Talk call included). Called qualified (X4)\n"
+     "            # before every power-dependent step (the BasePower chain traits.base_power(table.combat, ...) and gen3_damage\n"
+     "            # below), as random_power.py:154-158 says.\n"
+     "            # The lifecycle observers read the static power: an acting Magnitude / Present is UNKNOWN there (fail closed).\n"
+     "            _w15=random_power.resolve_power(table.random_power,move,power,random_power_draws[rows,side])\n"
+     "            power=_w15.power\n"
+     "            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,\n"
+     "                acts & (table.random_power.magnitude[move] | table.random_power.present[move]))\n",
+     "            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & (power!=_static_power))\n"),
+    # hunk 5 (@@ -1491): Present's heal branch never crits
+    ("            critical=critical & ~_w03b_psywave\n"
+     "        if _w15 is not None:\n"
+     "            # Gen 3 batch W15 (M11c.R3): Present's heal branch (basePower 0) returns from getDamage before the crit roll\n"
+     "            # (sim/battle-actions.ts:1678 vs :1682-1701): no critical hit (random_power.critical).\n"
+     "            critical=random_power.critical(_w15.heal,critical)\n",
+     "            critical=critical & ~_w03b_psywave\n"),
+    # hunk 6 (@@ -1542): Present's heal branch deals no damage
+    ("            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & _w03b_psywave)\n"
+     "        if _w15 is not None:\n"
+     "            # Gen 3 batch W15 (M11c.R3): Present's heal branch deals no damage (getDamage returns undefined at\n"
+     "            # sim/battle-actions.ts:1678; random_power.damage), so no HP, Substitute, Counter / Mirror Coat or drain write\n"
+     "            # below sees a positive amount. gen3_damage already gives 0 at power 0; this keeps any override from writing one.\n"
+     "            damage=random_power.damage(_w15.heal,damage)\n",
+     "            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & _w03b_psywave)\n"),
+    # hunk 7 (@@ -1800): Present's heal (landed hit, Substitute fail, full-HP failure); the context line alone occurs twice
+    ("                jnp.where(physical | table.damage_moves.hidden_power[move],1,2),_taken_kind[rows,foe]))\n"
+     "        if _w15 is not None:\n"
+     "            # Gen 3 batch W15 (M11c.R2, R3): Present's heal branch (move.heal = [1, 4], data/moves.ts:13936). It reaches\n"
+     "            # runMoveEffects only on a landed hit: accuracy passed, no Protect, no natural immunity (a Ghost target, -immune\n"
+     "            # after the roll) and no Wonder Guard (`hit` and `immune` above). Against a Substitute the Gen 3 view's\n"
+     "            # onTryPrimaryHit ignores move.infiltrates, getDamage returns undefined and it prints -fail|USER and returns null\n"
+     "            # (data/mods/gen4/moves.ts:1309-1318): no heal and no Substitute damage, kept apart from the helper's `failed`,\n"
+     "            # which is only the full-HP failure (-fail|TARGET|heal, sim/battle-actions.ts:1261-1266). Otherwise\n"
+     "            # floor(baseMaxhp / 4) (:1268-1269), capped at the missing HP (sim/pokemon.ts heal; sim/battle.ts:2294-2335):\n"
+     "            # -heal|TARGET|hp/max. The heal is no damage and no DamagingHit (no -damage, no Counter record above, no contact\n"
+     "            # ability, Color Change or Revenge record below: each needs dealt > 0), but it IS a Hit: the target's Hit event\n"
+     "            # runs after a successful heal (sim/battle-actions.ts:1342), so a Focus Punch holder still loses focus; the\n"
+     "            # full-HP failure `continue`s before that event (:1266), so _w15_no_hit removes it from focus_punch.hit below.\n"
+     "            _w15_landed=acts & hit & ~immune\n"
+     "            _w15_heal=random_power.present_heal(_w15.heal,_active(work.hp,work,foe),_active(work.max_hp,work,foe),\n"
+     "                landed=_w15_landed,substitute=_active(work.substitute_hp,work,foe)>0)\n"
+     "            work=work._replace(hp=_set_active(work.hp,work,foe,_active(work.hp,work,foe)+_w15_heal.amount))\n"
+     "            _w15_no_hit=_w15_heal.failed\n"
+     "            if _device_public is not None:\n"
+     "                # The -heal line is an action-phase HP line, as Giga Drain's below (device_public.hp_line, HP_ACTION).\n"
+     "                device_public.hp_line(_device_public,work,foe,_w15_heal.amount>0,source_class=device_public.HP_ACTION)\n"
+     "                device_public.observe(_device_public,work,acts)\n"
+     "            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & _w15.heal)\n",
+     "                jnp.where(physical | table.damage_moves.hidden_power[move],1,2),_taken_kind[rows,foe]))\n"),
+    # hunk 8 (@@ -1891): the full-HP failure is not a Hit for Focus Punch; the context line alone occurs twice
+    ("        if table.focus_punch is not None:\n"
+     "            work=focusing.hit(work,side,move,table.focus_punch,eligible=acts & hit & ~immune & ~hits_sub & ~_w15_no_hit)\n",
+     "        if table.focus_punch is not None:\n"
+     "            work=focusing.hit(work,side,move,table.focus_punch,eligible=acts & hit & ~immune & ~hits_sub)\n"),
+    # hunk 9 (@@ -2673): Tri Attack's secondary status from the random_power column, in both secondaries.apply calls
+    ("                    work.ability[rows[:,None],sides,work.active],work.hp[rows[:,None],sides,work.active])\n"
+     "            # Gen 3 batch W15 (M11c.R1, R4): Tri Attack's 20% secondary is the existing `secondary` coordinate (Serene Grace\n"
+     "            # doubles it inside secondary.apply); only when it passes is the status sampled from the acting side's\n"
+     "            # random_power column (random_power.secondary_chance / secondary_status, v % 3 -> brn, par, frz), and the status\n"
+     "            # then goes through secondary.apply's existing law unchanged. Other rows keep their static chance and status.\n"
+     "            if _lifecycle_trace:\n"
+     "                work,_public_trace=secondaries.apply(work,side,move,secondary_draws[rows,side],table.secondary,\n"
+     "                    eligible=acts & hit & ~immune,effective_weather=effective_weather,\n"
+     "                    substitute_hit=hits_sub,item_table=table.items,_status_trace=_public_trace,\n"
+     "                    _secondary_status_context=_direct_hit_context if _direct_hit_context is not None and _direct_hit_registered else None,_device_public=_device_public,\n"
+     "                    random_power_table=table.random_power,\n"
+     "                    random_power_draw=None if table.random_power is None else random_power_draws[rows,side])\n"
+     "            else:\n"
+     "                work=secondaries.apply(work,side,move,secondary_draws[rows,side],table.secondary,\n"
+     "                    eligible=acts & hit & ~immune,effective_weather=effective_weather,\n"
+     "                    substitute_hit=hits_sub,item_table=table.items,_device_public=_device_public,\n"
+     "                    random_power_table=table.random_power,\n"
+     "                    random_power_draw=None if table.random_power is None else random_power_draws[rows,side])\n",
+     "                    work.ability[rows[:,None],sides,work.active],work.hp[rows[:,None],sides,work.active])\n"
+     "            if _lifecycle_trace:\n"
+     "                work,_public_trace=secondaries.apply(work,side,move,secondary_draws[rows,side],table.secondary,\n"
+     "                    eligible=acts & hit & ~immune,effective_weather=effective_weather,\n"
+     "                    substitute_hit=hits_sub,item_table=table.items,_status_trace=_public_trace,\n"
+     "                    _secondary_status_context=_direct_hit_context if _direct_hit_context is not None and _direct_hit_registered else None,_device_public=_device_public)\n"
+     "            else:\n"
+     "                work=secondaries.apply(work,side,move,secondary_draws[rows,side],table.secondary,\n"
+     "                    eligible=acts & hit & ~immune,effective_weather=effective_weather,\n"
+     "                    substitute_hit=hits_sub,item_table=table.items,_device_public=_device_public)\n"),
+)
+
 # Each Gen 3 batch's delta, named separately; the latest batch is undone first.
-GEN3_TRANSITION_DELTA = (GEN3_W03B_TRANSITION_DELTA + GEN3_W04_TRANSITION_DELTA + GEN3_W03_TRANSITION_DELTA
+GEN3_TRANSITION_DELTA = (GEN3_W15_TRANSITION_DELTA + GEN3_W13_TRANSITION_DELTA
+                         + GEN3_W03B_TRANSITION_DELTA + GEN3_W04_TRANSITION_DELTA + GEN3_W03_TRANSITION_DELTA
                          + GEN3_W02_TRANSITION_DELTA + GEN3_W01_TRANSITION_DELTA)
 
 # Mutants of the declared Gen 3 statements: each edit inside a declared statement must break the declaration.
@@ -546,6 +1051,58 @@ GEN3_MUTANTS = {
     'W03b target level read': ('psywave_exact(_active(work.level,work,side),', 'psywave_exact(_active(work.level,work,foe),'),
 }
 
+# Mutants of the W13 merge's declared statements (good text occurring once in the current transition.py, bad replacement):
+# saved-tie restoration, save / clear, residual consumption and the volatile lifecycle. Each lies inside a
+# GEN3_W13_TRANSITION_DELTA region and outside every GEN3_W15_TRANSITION_DELTA region.
+GEN3_W13_MUTANTS = {
+    'W13 saved ties not replayed on a resumed turn': (
+        'jnp.where(resuming[:,None],state.residual_tie_draws,residual_tie_draws)', 'residual_tie_draws'),
+    'W13 ties not saved while suspended': (
+        'residual_tie_draws=jnp.where(defer_residual[:,None],residual_tie_draws,0))',
+        'residual_tie_draws=jnp.zeros_like(residual_tie_draws))'),
+    'W13 ties not cleared on a closed turn': (
+        'residual_tie_draws=jnp.where(defer_residual[:,None],residual_tie_draws,0))', 'residual_tie_draws=residual_tie_draws)'),
+    'W13 Curse pair tied on the Nightmare column': (
+        'residual_tie_draws[:,2,None] ^ sides),axis=1)', 'residual_tie_draws[:,1,None] ^ sides),axis=1)'),
+    'W13 Ingrain residual on every event': ('eligible=eligible & ingrain_event)', 'eligible=eligible)'),
+    'W13 Nightmare residual consumed at the Curse event': (
+        'eligible=eligible & nightmare_event)', 'eligible=eligible & curse_event)'),
+    'W13 fainted holder keeps ingrain, nightmare and curse': ('TRUANT|residual_volatiles.FAINT_CLEAR)', 'TRUANT)'),
+    "W13 Rest's new sleep keeps Nightmare": (
+        '            work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)\n'
+        '            # Refresh (data/moves.ts:14924-14927)',
+        '            # Refresh (data/moves.ts:14924-14927)'),
+    'W13 a new sleep does not end Nightmare': (
+        'sleep_started=(before.status!=m.SLP)&(after.status==m.SLP))', 'sleep_started=jnp.zeros_like(after.status==m.SLP))'),
+    'W13 Ingrain bit never written': ('_w13_ingrain.volatile))', '_active(work.volatile,work,side)))'),
+    'W13 Ghost Curse costs nothing': (
+        '                work=work._replace(hp=_set_active(work.hp,work,side,_w13_curse.user_hp))\n', ''),
+}
+
+# Mutants of the W15 merge's declared statements: resolved power, Present's no-hit / heal handling, secondary outcomes.
+GEN3_W15_MUTANTS = {
+    'W15 resolved power not applied': ('            power=_w15.power\n', ''),
+    'W15 power read from the other seat': (
+        'random_power_draws[rows,side])\n            power=_w15.power', 'random_power_draws[rows,1-side])\n            power=_w15.power'),
+    'W15 Present heal crits': ('            critical=random_power.critical(_w15.heal,critical)\n', ''),
+    'W15 Present heal deals damage': ('            damage=random_power.damage(_w15.heal,damage)\n', ''),
+    'W15 Present heal not written': ('_active(work.hp,work,foe)+_w15_heal.amount))', '_active(work.hp,work,foe)))'),
+    'W15 Present heals through a miss or immunity': ('            _w15_landed=acts & hit & ~immune\n', '            _w15_landed=acts\n'),
+    'W15 full-HP failure still a Hit for Focus Punch': (' & ~hits_sub & ~_w15_no_hit)', ' & ~hits_sub)'),
+    'W15 Tri Attack status from the static row': (
+        'item_table=table.items,_device_public=_device_public,\n                    random_power_table=table.random_power,\n',
+        'item_table=table.items,_device_public=_device_public,\n                    random_power_table=None,\n'),
+    'W15 Tri Attack status from the other seat (lifecycle)': (
+        'else None,_device_public=_device_public,\n                    random_power_table=table.random_power,\n'
+        '                    random_power_draw=None if table.random_power is None else random_power_draws[rows,side])',
+        'else None,_device_public=_device_public,\n                    random_power_table=table.random_power,\n'
+        '                    random_power_draw=None if table.random_power is None else random_power_draws[rows,1-side])'),
+}
+
+
+def _sha256(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
 
 def undo(text, delta=None):
     steps = (GEN3_TRANSITION_DELTA + PART3_TRANSITION_DELTA + SPEED_DELTA) if delta is None else delta
@@ -556,40 +1113,146 @@ def undo(text, delta=None):
     return text
 
 
+def _restoration(text, delta):
+    """sha256 of `text` with `delta` undone, or None when a declared edit is not found exactly once."""
+    try:
+        return _sha256(undo(text, delta))
+    except AssertionError:
+        return None
+
+
+# Every reversal after the wave-1 merges' two, in order, down to the stored-speed anchor.
+_AFTER_W13 = (GEN3_W03B_TRANSITION_DELTA + GEN3_W04_TRANSITION_DELTA + GEN3_W03_TRANSITION_DELTA + GEN3_W02_TRANSITION_DELTA
+              + GEN3_W01_TRANSITION_DELTA + PART3_TRANSITION_DELTA + SPEED_DELTA)
+
+
 class DeclaredSpeedDeltaTests(unittest.TestCase):
+    def setUp(self):
+        self.current = (ROOT / 'gpu_engine/transition.py').read_text()
+
+    def assertRefusedAt(self, text, delta, pair):
+        """Undoing `delta` on `text` refuses, and the refusal names `pair` (the intended edit, not an unrelated one)."""
+        with self.assertRaises(AssertionError) as caught:
+            undo(text, delta)
+        self.assertIn(repr(pair[0][:60]), str(caught.exception))
+
     def test_transition_differs_from_its_previous_certification_only_by_the_declared_edits(self):
-        current = (ROOT / 'gpu_engine/transition.py').read_text()
-        self.assertEqual(hashlib.sha256(undo(current).encode()).hexdigest(), PREVIOUS_TRANSITION_SHA256)
+        self.assertEqual(hashlib.sha256(undo(self.current).encode()).hexdigest(), PREVIOUS_TRANSITION_SHA256)
+
+    def test_each_reversal_gives_the_actual_intermediate_source(self):
+        # Byte equality (sha256) with the actual git source after EACH wave-1 reversal, then the existing anchor.
+        current = self.current
+        self.assertEqual(_sha256(current), CURRENT_TRANSITION_SHA256)
+        undone_w15 = undo(current, GEN3_W15_TRANSITION_DELTA)
+        self.assertEqual(_sha256(undone_w15), BEFORE_W15_TRANSITION_SHA256)
+        undone_w13 = undo(undone_w15, GEN3_W13_TRANSITION_DELTA)
+        self.assertEqual(_sha256(undone_w13), BEFORE_W13_TRANSITION_SHA256)
+        restored = undo(undone_w13, _AFTER_W13)
+        self.assertEqual(_sha256(restored), PREVIOUS_TRANSITION_SHA256)
+        self.assertEqual(restored, undo(current))
 
     def test_mutants_of_the_declared_statements_are_caught_by_the_declaration(self):
-        current = (ROOT / 'gpu_engine/transition.py').read_text()
+        current = self.current
+        # The unmutated restoration through the very path each mutant takes (outside assertRaises).
+        self.assertEqual(_sha256(undo(current)), PREVIOUS_TRANSITION_SHA256)
         for name, (good, bad) in MUTANTS.items():
             with self.subTest(mutant=name):
                 self.assertEqual(current.count(good), 1)
+                self.assertNotEqual(bad, good)
+                changed = current.replace(good, bad)
+                self.assertNotEqual(changed, current)
                 with self.assertRaises(AssertionError):
-                    self.assertEqual(hashlib.sha256(undo(current.replace(good, bad)).encode()).hexdigest(), PREVIOUS_TRANSITION_SHA256)
+                    self.assertEqual(hashlib.sha256(undo(changed).encode()).hexdigest(), PREVIOUS_TRANSITION_SHA256)
 
     def test_mutants_of_the_declared_gen3_statements_are_caught_by_the_declaration(self):
-        current = (ROOT / 'gpu_engine/transition.py').read_text()
-        for name, (good, bad) in GEN3_MUTANTS.items():
+        current = self.current
+        # The unmutated restoration through the very path each mutant takes (outside assertRaises).
+        self.assertEqual(_sha256(undo(current)), PREVIOUS_TRANSITION_SHA256)
+        for name, (good, bad) in {**GEN3_W15_MUTANTS, **GEN3_W13_MUTANTS, **GEN3_MUTANTS}.items():
             with self.subTest(mutant=name):
                 self.assertEqual(current.count(good), 1)
+                self.assertNotEqual(bad, good)
+                changed = current.replace(good, bad)
+                self.assertNotEqual(changed, current)
                 with self.assertRaises(AssertionError):
-                    self.assertEqual(hashlib.sha256(undo(current.replace(good, bad)).encode()).hexdigest(), PREVIOUS_TRANSITION_SHA256)
+                    self.assertEqual(hashlib.sha256(undo(changed).encode()).hexdigest(), PREVIOUS_TRANSITION_SHA256)
+
+    def test_w15_and_w13_mutants_are_rejected_by_their_own_reversal(self):
+        current = self.current
+        # Unmutated: each reversal reaches its actual intermediate source.
+        undone_w15 = undo(current, GEN3_W15_TRANSITION_DELTA)
+        self.assertEqual(_sha256(undone_w15), BEFORE_W15_TRANSITION_SHA256)
+        self.assertEqual(_sha256(undo(undone_w15, GEN3_W13_TRANSITION_DELTA)), BEFORE_W13_TRANSITION_SHA256)
+        for name, (good, bad) in GEN3_W15_MUTANTS.items():
+            with self.subTest(mutant=name):
+                self.assertEqual(current.count(good), 1)
+                self.assertNotEqual(bad, good)
+                with self.assertRaises(AssertionError):
+                    self.assertEqual(_sha256(undo(current.replace(good, bad), GEN3_W15_TRANSITION_DELTA)),
+                                     BEFORE_W15_TRANSITION_SHA256)
+        for name, (good, bad) in GEN3_W13_MUTANTS.items():
+            with self.subTest(mutant=name):
+                self.assertEqual(current.count(good), 1)
+                self.assertNotEqual(bad, good)
+                # The W13 mutants lie outside every W15 region: W15's reversal succeeds, and its identity check sees them.
+                changed = undo(current.replace(good, bad), GEN3_W15_TRANSITION_DELTA)
+                self.assertNotEqual(_sha256(changed), BEFORE_W15_TRANSITION_SHA256)
+                with self.assertRaises(AssertionError):
+                    self.assertEqual(_sha256(undo(changed, GEN3_W13_TRANSITION_DELTA)), BEFORE_W13_TRANSITION_SHA256)
+
+    def test_wave1_declarations_refuse_missing_duplicate_and_out_of_order_edits(self):
+        current = self.current
+        undone_w15 = undo(current, GEN3_W15_TRANSITION_DELTA)
+        undone_w13 = undo(undone_w15, GEN3_W13_TRANSITION_DELTA)
+        # Each negative starts from its delta's correct predecessor stage, so it cannot succeed or fail on a newer edit.
+        for label, stage, delta, target in (('W15', current, GEN3_W15_TRANSITION_DELTA, BEFORE_W15_TRANSITION_SHA256),
+                                            ('W13', undone_w15, GEN3_W13_TRANSITION_DELTA, BEFORE_W13_TRANSITION_SHA256)):
+            self.assertEqual(_restoration(stage, delta), target)   # unmutated
+            for index, pair in enumerate(delta):
+                with self.subTest(delta=label, pair=index):
+                    self.assertEqual(stage.count(pair[0]), 1)
+                    # Missing edit: a source that lacks this declared edit is refused at that edit.
+                    self.assertRefusedAt(undo(stage, (pair,)), delta, pair)
+                    # Incomplete declaration: leaving this edit undeclared does not reach the intermediate identity.
+                    self.assertNotEqual(_restoration(stage, delta[:index] + delta[index + 1:]), target)
+                    # Duplicate edit: a second copy of the declared text in the source is refused at that edit.
+                    self.assertRefusedAt(stage + pair[0], delta, pair)
+                    # Duplicated declaration: the same edit cannot be undone twice.
+                    self.assertRefusedAt(stage, delta + (pair,), pair)
+        # Out of order. W15's tables_from_metadata hunk rewrites W13's last keyword line, so W13 cannot be undone first.
+        self.assertRefusedAt(current, GEN3_W13_TRANSITION_DELTA, GEN3_W13_TRANSITION_DELTA[2])
+        # From the W13 merge's source: W13 extended W03b's sample_chance_inputs line, and W13's tables_from_metadata line
+        # follows W04's, so neither W03b nor W04 can be undone before W13.
+        self.assertRefusedAt(undone_w15, GEN3_W03B_TRANSITION_DELTA, GEN3_W03B_TRANSITION_DELTA[1])
+        self.assertRefusedAt(undone_w15, GEN3_W04_TRANSITION_DELTA, GEN3_W04_TRANSITION_DELTA[2])
+        # Neither wave-1 delta can be undone twice.
+        self.assertRefusedAt(undone_w15, GEN3_W15_TRANSITION_DELTA, GEN3_W15_TRANSITION_DELTA[0])
+        self.assertRefusedAt(undone_w13, GEN3_W13_TRANSITION_DELTA, GEN3_W13_TRANSITION_DELTA[0])
 
     def test_each_gen3_batch_delta_is_declared_separately_and_undone_latest_first(self):
         # W02's Sturdy block follows W01's last Soundproof line, so undoing W01 first would not find W02's context.
-        current = (ROOT / 'gpu_engine/transition.py').read_text()
-        self.assertEqual(GEN3_TRANSITION_DELTA, GEN3_W03B_TRANSITION_DELTA + GEN3_W04_TRANSITION_DELTA
+        current = self.current
+        self.assertEqual(GEN3_TRANSITION_DELTA, GEN3_W15_TRANSITION_DELTA + GEN3_W13_TRANSITION_DELTA
+                         + GEN3_W03B_TRANSITION_DELTA + GEN3_W04_TRANSITION_DELTA
                          + GEN3_W03_TRANSITION_DELTA + GEN3_W02_TRANSITION_DELTA + GEN3_W01_TRANSITION_DELTA)
-        undone_w03b = undo(current, GEN3_W03B_TRANSITION_DELTA)
+        undone_w15 = undo(current, GEN3_W15_TRANSITION_DELTA)
+        self.assertEqual(_sha256(undone_w15), BEFORE_W15_TRANSITION_SHA256)
+        undone_w13 = undo(undone_w15, GEN3_W13_TRANSITION_DELTA)
+        self.assertEqual(_sha256(undone_w13), BEFORE_W13_TRANSITION_SHA256)
+        undone_w03b = undo(undone_w13, GEN3_W03B_TRANSITION_DELTA)
         self.assertEqual(undo(current), undo(undo(undo(undo(undo(undone_w03b, GEN3_W04_TRANSITION_DELTA),
                                                             GEN3_W03_TRANSITION_DELTA), GEN3_W02_TRANSITION_DELTA),
                                                   GEN3_W01_TRANSITION_DELTA), PART3_TRANSITION_DELTA + SPEED_DELTA))
-        # W03b's crit lines follow W03's crit line inside W04's declared screen context, so W04 cannot be undone before
-        # W03b.
+        # W15 rewrites W13's tables_from_metadata line, so W13 cannot be undone before W15.
         with self.assertRaises(AssertionError):
-            undo(current, GEN3_W04_TRANSITION_DELTA)
+            undo(current, GEN3_W13_TRANSITION_DELTA)
+        # W13 extends W03b's sample_chance_inputs and ChanceInputs-shape lines, so W03b cannot be undone before W13.
+        with self.assertRaises(AssertionError):
+            undo(undone_w15, GEN3_W03B_TRANSITION_DELTA)
+        # W03b's crit lines follow W03's crit line inside W04's declared screen context, so W04 cannot be undone before
+        # W03b (from the correct predecessor stage: W15 and W13 already undone).
+        with self.assertRaises(AssertionError):
+            undo(undone_w13, GEN3_W04_TRANSITION_DELTA)
         # W04 edits W03's import, MoveTable and tables_from_metadata lines (and uses W03's crit line as context), so W03
         # cannot be undone before W04.
         with self.assertRaises(AssertionError):
@@ -597,8 +1260,9 @@ class DeclaredSpeedDeltaTests(unittest.TestCase):
         undone_w04 = undo(undone_w03b, GEN3_W04_TRANSITION_DELTA)
         with self.assertRaises(AssertionError):
             undo(undo(undone_w04, GEN3_W02_TRANSITION_DELTA), GEN3_W03_TRANSITION_DELTA)
+        undone_w03 = undo(undone_w04, GEN3_W03_TRANSITION_DELTA)
         with self.assertRaises(AssertionError):
-            undo(undo(current, GEN3_W01_TRANSITION_DELTA), GEN3_W02_TRANSITION_DELTA)
+            undo(undo(undone_w03, GEN3_W01_TRANSITION_DELTA), GEN3_W02_TRANSITION_DELTA)
 
 
 if __name__ == '__main__':
