@@ -29,6 +29,26 @@ CHANCE_BYTE_DELTA=(
     (b"        if x is None and shape==(1,2,len(transition.EFFECT_BOUNDS)):continue   # the appended effect stream (fidelity R) may be omitted\n",
      b"        if x is None and name in ('effect','shed_skin','random_power','residual_ties'):continue   # appended streams may be key-derived\n"))
 
+# The inherited engine_weather_speed_profile drift, from one commit of the branch base, at BYTE strength over 6caf071b:
+# exactly two (old bytes, new bytes) pairs of whole lines, each old and each new sequence occurring exactly once.
+# Pair 1: the historical generator-item comment and SOURCE_ITEMS declaration -> the new comment, the same SOURCE_ITEMS
+# (its thirteen members unchanged and in the same order; only the line layout changes) and the separate speed-math
+# extension SPEED_MATH_ITEMS = SOURCE_ITEMS + Apicot and Ganlon Berry. Pair 2: the compile_profile allowlist line
+# reading set(SOURCE_ITEMS) -> the same line reading set(SPEED_MATH_ITEMS).
+SPEED_PROFILE_BYTE_DELTA=(
+    (b"# Complete positive item union of pinned original gen3 randbat getItem, not\n"
+     b"# the much larger metadata vocabulary. None is a separate explicit math scope.\n"
+     b"SOURCE_ITEMS = ('choiceband', 'leftovers', 'liechiberry', 'lightball', 'lumberry',\n"
+     b"    'petayaberry', 'salacberry', 'silkscarf', 'souldew', 'stick', 'thickclub',\n"
+     b"    'twistedspoon', 'whiteherb')\n",
+     b"# Historical complete positive item union of pinned original gen3 randbat getItem (generator scope).\n"
+     b"SOURCE_ITEMS = ('choiceband', 'leftovers', 'liechiberry', 'lightball', 'lumberry', 'petayaberry', 'salacberry',\n"
+     b"    'silkscarf', 'souldew', 'stick', 'thickclub', 'twistedspoon', 'whiteherb')\n"
+     b"# Speed-math allowlist, NOT generator membership: + R4 Apicot/Ganlon (Def/SpD onEat only). None is separate.\n"
+     b"SPEED_MATH_ITEMS = SOURCE_ITEMS + ('apicotberry', 'ganlonberry')\n"),
+    (b"    if (not items <= set(SOURCE_ITEMS) | ({''} if allow_none_at_birth else set())\n",
+     b"    if (not items <= set(SPEED_MATH_ITEMS) | ({''} if allow_none_at_birth else set())\n"))
+
 
 def _chance_split(raw):
     """(bytes before, bytes of, bytes after) the one top-level _chance of module source raw."""
@@ -104,6 +124,21 @@ class PrimarySleepCompositionTests(unittest.TestCase):
                     ):
                         self.assertEqual(expected.count(before),1)
                         expected=expected.replace(before,after,1)
+                if name=='engine_weather_speed_profile.py':
+                    # The inherited speed-math allowlist (SPEED_PROFILE_BYTE_DELTA), applied at byte strength to
+                    # 6caf071b; the final comparison binds every other byte.
+                    self.assertEqual(len(SPEED_PROFILE_BYTE_DELTA),2)
+                    historical=expected
+                    for before,after in SPEED_PROFILE_BYTE_DELTA:self.assertEqual(historical.count(before),1)
+                    for before,after in SPEED_PROFILE_BYTE_DELTA:expected=expected.replace(before,after,1)
+                    for before,after in SPEED_PROFILE_BYTE_DELTA:self.assertEqual(expected.count(after),1)
+                    self.assertNotEqual(SPEED_PROFILE_BYTE_DELTA[0][1],SPEED_PROFILE_BYTE_DELTA[1][1])
+                    self.assertNotEqual(historical,expected)   # the declared drift is real
+                    for omitted in range(len(SPEED_PROFILE_BYTE_DELTA)):   # omitting either pair fails
+                        partial=historical
+                        for kept,(before,after) in enumerate(SPEED_PROFILE_BYTE_DELTA):
+                            if kept!=omitted:partial=partial.replace(before,after,1)
+                        self.assertNotEqual(Path(path).read_bytes(),partial)
                 self.assertEqual(Path(path).read_bytes(),expected)
 
     def test_two_literal_outcome_slots_stack_and_take_as_rows_at_b8(self):
