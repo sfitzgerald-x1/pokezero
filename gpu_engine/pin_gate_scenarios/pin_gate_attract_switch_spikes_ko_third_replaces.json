@@ -75,8 +75,7 @@
     ],
     "ability": "Clear Body",
     "item": "Leftovers",
-    "level": 100,
-    "gender": "M"
+    "level": 100
    }
   ],
   [
@@ -139,8 +138,7 @@
     ],
     "ability": "Natural Cure",
     "item": "Leftovers",
-    "level": 100,
-    "gender": "M"
+    "level": 100
    },
    {
     "species": "Blissey",
