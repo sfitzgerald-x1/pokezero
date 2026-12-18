@@ -5,6 +5,7 @@ import inspect
 import json
 import subprocess
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import jax
@@ -15,6 +16,35 @@ from gpu_engine import effects, items, mechanics as m, secondary, transition
 from gpu_engine import engine_item_callbacks as item, engine_status_callbacks as status
 from gpu_engine import engine_public_events as public, engine_lifecycle_callbacks as life
 from gpu_engine.state import empty_state
+from test_gpu_engine_runswitch_speed_transition_delta import (GEN3_TRANSITION_DELTA, PART3_TRANSITION_DELTA, SPEED_DELTA,
+    PREVIOUS_TRANSITION_SHA256, undo as undo_declared_delta)
+
+
+# Gen 3 batch W04b's edits to secondary.after_status_event since b8092a85 (current text, previous text), in function
+# order, each with one line of leading context and each occurring exactly once in the current function's source: the
+# Synchronize reflection gains the Safeguard gate, and the trace block gains the Safeguard fail-closed refusal. Undoing
+# them on inspect.getsource(secondary.after_status_event) must give b8092a85's function text byte for byte.
+GEN3_W04B_AFTER_STATUS_EVENT_DELTA = (
+    ("        & status_allowed(table,reflected,state.types[rows,source,own],state.ability[rows,source,own])\n"
+     "        & ~safeguard_blocks(state,source,side_rules.EFFECT_SYNCHRONIZE))\n",
+     "        & status_allowed(table,reflected,state.types[rows,source,own],state.ability[rows,source,own]))\n"),
+    ("        _status_trace=callbacks.unknown(_status_trace,reflects)\n"
+     "        # W04b: a reflection Safeguard blocks prints -activate|SOURCE|move: Safeguard (data/moves.ts:15604), which no\n"
+     "        # owned event models: fail closed on every applied status whose source side holds Safeguard.\n"
+     "        _status_trace=callbacks.unknown(_status_trace,jnp.asarray(applied) & (source!=afflicted)\n"
+     "            & safeguard_blocks(state,source,side_rules.EFFECT_SYNCHRONIZE))\n",
+     "        _status_trace=callbacks.unknown(_status_trace,reflects)\n"),
+)
+
+# Mutants of the Safeguard gates in the current after_status_event (good text occurring once there, bad replacement):
+# each must break the declared reconstruction.
+W04B_SAFEGUARD_MUTANTS = {
+    'W04b reflection Safeguard gate removed': ('\n        & ~safeguard_blocks(state,source,side_rules.EFFECT_SYNCHRONIZE))', ')'),
+    'W04b reflection Safeguard gate inverted': ('        & ~safeguard_blocks(state,source,side_rules.EFFECT_SYNCHRONIZE))',
+                                                '        & safeguard_blocks(state,source,side_rules.EFFECT_SYNCHRONIZE))'),
+    'W04b Safeguard refusal gate inverted': ('            & safeguard_blocks(state,source,side_rules.EFFECT_SYNCHRONIZE))',
+                                             '            & ~safeguard_blocks(state,source,side_rules.EFFECT_SYNCHRONIZE))'),
+}
 
 
 def table():
@@ -90,10 +120,18 @@ class ItemCallbacksTests(unittest.TestCase):
             if isinstance(node, list):
                 return [canonical(value) for value in node]
             return node
+        def digest(text):
+            # The pin's own StripTrace fingerprint, of the one function defined in `text`.
+            node = ast.parse(text).body[0]
+            return hashlib.sha256(json.dumps(canonical(StripTrace().visit(node)), separators=(',', ':')).encode()).hexdigest()
+        pins, historical = {}, {}
         for function,path in ((transition._lum_update,'gpu_engine/transition.py'),
                               (secondary.after_status_event,'gpu_engine/secondary.py')):
-            frozen=ast.parse(subprocess.check_output(['git','show',('233bf444:' if function.__name__=='_lum_update' else 'b8092a85:')+path],text=True))
+            frozen_source=subprocess.check_output(['git','show',('233bf444:' if function.__name__=='_lum_update' else 'b8092a85:')+path],text=True)
+            frozen=ast.parse(frozen_source)
             reference=next(n for n in frozen.body if isinstance(n,ast.FunctionDef)and n.name==function.__name__)
+            # The historical function's exact text (taken before StripTrace edits the node in place).
+            historical[function.__name__]=''.join(frozen_source.splitlines(True)[reference.lineno-1:reference.end_lineno])
             if function.__name__=='_lum_update':
                 self.assertEqual([a.arg for a in reference.args.kwonlyargs],['_device_public','_infatuation_update'])
                 reference.args.kwonlyargs.append(ast.arg(arg='_source_update',annotation=None,type_comment=None))
@@ -108,9 +146,51 @@ class ItemCallbacksTests(unittest.TestCase):
                 self.assertEqual([k.arg for k in infat_calls[0].keywords],['eligible','_device_public'])
                 infat_calls[0].keywords.insert(1,ast.keyword(arg='source_update',value=ast.Name(id='_source_update',ctx=ast.Load())))
             expected=hashlib.sha256(json.dumps(canonical(StripTrace().visit(reference)),separators=(',',':')).encode()).hexdigest()
-            parsed = ast.parse(inspect.getsource(function)).body[0]
+            pins[function.__name__]=expected
+            live=inspect.getsource(function)
+            if function.__name__=='_lum_update':
+                # The reviewed Gen 3 batches after CURRENT_TRANSITION (W13's Nightmare sync among them) are undone first
+                # by their exact declared text deltas (the accepted GEN3_TRANSITION_DELTA, as the Seismic Toss and
+                # direct-KO controls do); the pin then holds as before. Its identity: the remaining declared reversals
+                # reach the anchor.
+                source=Path(transition.__file__).read_text()
+                self.assertIn(live,source)
+                restored=undo_declared_delta(source,GEN3_TRANSITION_DELTA)
+                self.assertEqual(hashlib.sha256(undo_declared_delta(restored,PART3_TRANSITION_DELTA+SPEED_DELTA).encode()).hexdigest(),PREVIOUS_TRANSITION_SHA256)
+                parsed=next(n for n in ast.parse(restored).body if isinstance(n,ast.FunctionDef) and n.name=='_lum_update')
+            else:
+                # Gen 3 batch W04b is undone by its declared text delta; the restored text is b8092a85's function, byte
+                # for byte (unmutated, successful reconstruction), and the original pin then holds on it.
+                restored=undo_declared_delta(live,GEN3_W04B_AFTER_STATUS_EVENT_DELTA)
+                self.assertEqual(restored,historical[function.__name__])
+                parsed=ast.parse(restored).body[0]
             value = json.dumps(canonical(StripTrace().visit(parsed)), separators=(',', ':'))
             self.assertEqual(hashlib.sha256(value.encode()).hexdigest(), expected)
+            # Not vacuous: with the delta NOT reversed, the same comparison differs.
+            self.assertNotEqual(digest(live), expected)
+        live=inspect.getsource(secondary.after_status_event)
+        pin,original=pins['after_status_event'],historical['after_status_event']
+        delta=GEN3_W04B_AFTER_STATUS_EVENT_DELTA
+        # Omission control: dropping any one declared pair breaks the reconstruction. The reflection gate is also seen by
+        # the StripTrace pin; the refusal pair lies wholly inside the stripped `_status_trace is not None` block, so only
+        # the byte reconstruction binds it.
+        for index in range(len(delta)):
+            with self.subTest(omitted=index):
+                with self.assertRaises(AssertionError):
+                    self.assertEqual(undo_declared_delta(live,delta[:index]+delta[index+1:]),original)
+        self.assertNotEqual(digest(undo_declared_delta(live,delta[1:])),pin)
+        self.assertEqual(digest(undo_declared_delta(live,delta[:1])),pin)
+        # Safeguard-gate mutation control: removing or inverting a Safeguard gate in the current function is detected.
+        for name,(good,bad) in W04B_SAFEGUARD_MUTANTS.items():
+            with self.subTest(mutant=name):
+                self.assertEqual(live.count(good),1)
+                self.assertNotEqual(bad,good)
+                changed=live.replace(good,bad)
+                self.assertNotEqual(changed,live)
+                with self.assertRaises(AssertionError):
+                    self.assertEqual(undo_declared_delta(changed,delta),original)
+                with self.assertRaises(AssertionError):
+                    self.assertEqual(digest(undo_declared_delta(changed,delta)),pin)
 
     def test_actual_lum_update_status_confusion_both_and_no_consume_guards(self):
         s = state(7)._replace(active=j.array([[2, 4]] * 7, j.int32))
