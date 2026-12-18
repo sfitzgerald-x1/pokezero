@@ -190,7 +190,11 @@ class DeclaredDeltaTests(unittest.TestCase):
         # W03b appends random_power_draws after the four W04 counters, zero-initialised by the same `side` allocator.
         text = (ROOT / 'gpu_engine/state.py').read_text()
         fields, side, initial = _w04_layout(text)
-        self.assertEqual(fields[-6:], ['attract_source', *GEN3_W04_STATE_FIELDS, GEN3_W03B_STATE_FIELD])
+        # Fixed positions (state.BattleState AnnAssign order): attract_source 76, the four W04 counters 77-80, W03b's
+        # random_power_draws 81; then exactly the later suffix the wave-1 integration appended: residual_tie_draws (W13) 82.
+        # (Layout only: this is not a declared edit; the W13 state.py edits are not declared in this module.)
+        self.assertEqual(fields[76:82], ['attract_source', *GEN3_W04_STATE_FIELDS, GEN3_W03B_STATE_FIELD])
+        self.assertEqual(fields[82:], ['residual_tie_draws'])
         self.assertEqual(side, 'lambda: jnp.zeros((b, 2), dtype=jnp.int32)')
         self.assertEqual(initial, {name: 'side()' for name in GEN3_W04_STATE_FIELDS})
         call = next(s.value for s in next(n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef)

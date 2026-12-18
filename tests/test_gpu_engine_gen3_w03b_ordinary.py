@@ -1,4 +1,4 @@
-"""Gen 3 W03b reviewer finding F1: the ordinary native comparator carries the saved random_power copy.
+"""Gen 3 W03b finding F1: the ordinary native comparator carries the saved random_power copy.
 
 Pure source/algebra controls: no JAX, no native module. The engine-backed controls (actual JAX executor inputs, the native
 ordinary step's six-field request, suspended and closed successors of both engines) live in
@@ -41,7 +41,10 @@ def _capsule(pending, random_power=(0, 0), **overrides):
              'forced_switch': [False, False], 'baton_pass': [False, False], 'queued_actor': -1, 'queued_actions': [0, 0],
              'queued_stall': [0, 0], 'residual_draws': [[0] * 12, [0] * 12], 'phazing_draws': [0, 0],
              'secondary_draws': [0, 0], 'sleep_talk_draws': [0, 0], 'replacement_count': 0, 'turn': 8, 'keys': [3, 4],
-             'effect_draws': [[0] * 5, [0] * 5], 'shed_skin_draws': [0, 0], 'random_power_draws': list(random_power)}
+             'effect_draws': [[0] * 5, [0] * 5], 'shed_skin_draws': [0, 0], 'random_power_draws': list(random_power),
+             # The wave-1 integration (W13 binding) appended the saved residual_ties copy to ordinary_law.CAPSULE
+             # (conditioned_future.SAVED_RESIDUAL_TIES, shape (8,), bound 2); a complete capsule carries it, all zero here.
+             'residual_tie_draws': [0] * 8}
     value.update(overrides)
     return value
 
@@ -102,10 +105,20 @@ class CarryBankTests(unittest.TestCase):
         from gpu_engine import conditioned_future as c, finite_law, ordinary_law as law
         rows = (('random_power_draws.0', 'random_power.0', 30300), ('random_power_draws.1', 'random_power.1', 30300))
         self.assertEqual(c.RANDOM_POWER_BOUND, finite_law.RANDOM_POWER_BOUND)
-        self.assertEqual(law.BANK[-2:], rows)
-        self.assertEqual(law.EFFECT_BANK[-4:-2], (('shed_skin_draws.0', 'shed_skin.0', 100), ('shed_skin_draws.1', 'shed_skin.1', 100)))
-        self.assertEqual(law.SPACE.bounds[-2:], tuple((name, bound) for name, _, bound in rows))
-        self.assertEqual(law.CAPSULE[-3:], (c.SAVED_BLOCK, c.SAVED_CURE, c.SAVED_RANDOM_POWER))
+        # Fixed positions (ordinary_law.py): NATIVE_BANK is 2 x 12 residual_draws + 3 fields x 2 = 30 rows (0-29); EFFECT_BANK
+        # follows: 10 effect rows (30-39 of BANK, 0-9 of EFFECT_BANK), the shed_skin pair (40-41; 10-11), W03b's random_power
+        # pair (42-43; 12-13), then exactly the eight residual_tie_draws rows the wave-1 integration (W13 binding) appended
+        # (44-51; 14-21). CAPSULE is the 13 native CAPSULE_FIELDS (0-12), then the four JAX-only saved blocks (13-16).
+        later = tuple((f'residual_tie_draws.{col}', f'residual_ties.{col}', 2) for col in range(8))
+        self.assertEqual(law.BANK[42:44], rows)
+        self.assertEqual(law.BANK[44:], later)
+        self.assertEqual(law.EFFECT_BANK[10:12], (('shed_skin_draws.0', 'shed_skin.0', 100), ('shed_skin_draws.1', 'shed_skin.1', 100)))
+        self.assertEqual(law.EFFECT_BANK[14:], later)
+        self.assertEqual(law.SPACE.bounds[42:44], tuple((name, bound) for name, _, bound in rows))
+        self.assertEqual(law.SPACE.bounds[44:], tuple((name, bound) for name, _, bound in later))
+        self.assertEqual(law.CAPSULE[:13], c.CAPSULE_FIELDS)
+        self.assertEqual(law.CAPSULE[13:16], (c.SAVED_BLOCK, c.SAVED_CURE, c.SAVED_RANDOM_POWER))
+        self.assertEqual(law.CAPSULE[16:], (c.SAVED_RESIDUAL_TIES,))
         self.assertIn(c.SAVED_RANDOM_POWER, law.BANK_FIELDS)
         # The native ordinary-step bank (the Rust wire) is unchanged: the saved copy is JAX-only, like shed_skin.
         self.assertFalse(any('random_power' in name for name, _, _ in law.NATIVE_BANK))
@@ -181,10 +194,13 @@ class OutputLawTests(unittest.TestCase):
         del dropped['random_power_draws']
         with self.subTest(dropped=True), self.assertRaisesRegex(ValueError, '^ORDINARY_CAPSULE_FIELDS$'):
             law._capsule(dropped)
-        # An Output whose ordered expressions omit the two rows cannot form a term.
+        # An Output whose ordered expressions omit the two rows cannot form a term. The rows are removed by name: since the
+        # wave-1 integration (W13 binding) appended residual_tie_draws after them, [:-2] would drop residual_tie_draws.6/.7.
         short = self.output(True, (23, 0))
+        without = tuple(row for row in short.expressions if not row[0].startswith('random_power_draws.'))
+        self.assertEqual(len(without), len(short.expressions) - 2)
         with self.subTest(missing_expressions=True), self.assertRaises(ValueError):
-            law.Output(short.physical, short.capsule, short.expressions[:-2]).term(self.plan, cell)
+            law.Output(short.physical, short.capsule, without).term(self.plan, cell)
 
     def test_a_representative_constant_is_not_the_copy_law(self):
         # A native output that labelled the saved copy by its cell's representative (Constant), instead of

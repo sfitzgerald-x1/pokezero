@@ -95,15 +95,26 @@ class StepSourceTests(unittest.TestCase):
         node = next(n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.name == name)
         return [s for s in node.body if isinstance(s, ast.AnnAssign)]
 
+    # The two test names below are kept (stable test ids). W04's additions were last when written; the wave-1 batches
+    # appended after them, so each is now checked at its fixed position and the later suffix is pinned exactly.
     def test_the_side_condition_table_is_appended_last_with_default_none(self):
         fields = self.fields(self.transition, 'MoveTable')
-        self.assertEqual([f.target.id for f in fields[-3:]], ['ohko', 'formula_moves', 'side_conditions'])
-        self.assertIsInstance(fields[-1].value, ast.Constant);self.assertIsNone(fields[-1].value.value)
+        names = [f.target.id for f in fields]
+        # ohko 34, formula_moves 35, side_conditions 36 (W04's field); then residual_volatiles (W13) 37, random_power (W15) 38.
+        self.assertEqual(names[34:37], ['ohko', 'formula_moves', 'side_conditions'])
+        self.assertEqual(names[37:], ['residual_volatiles', 'random_power'])
+        for index in (36, 37, 38):
+            with self.subTest(field=names[index]):
+                self.assertIsInstance(fields[index].value, ast.Constant);self.assertIsNone(fields[index].value.value)
 
     def test_the_four_counters_are_the_last_state_leaves(self):
         names = [f.target.id for f in self.fields(self.state, 'BattleState')]
-        self.assertEqual(names[-4:], ['reflect_counter', 'light_screen_counter', 'safeguard_counter', 'mist_counter'])
-        self.assertEqual(names[-5], 'attract_source')
+        # Fixed positions (state.BattleState AnnAssign order): 63 leaves through recharge_counter (0-62), the four Fidelity M2
+        # counters (63-66), the nine Transform / shed_skin / queued-switch leaves (67-75), attract_source 76, then W04's
+        # four counters 77-80. After them exactly the later suffix: random_power_draws (W03b) 81, residual_tie_draws (W13) 82.
+        self.assertEqual(names[76], 'attract_source')
+        self.assertEqual(names[77:81], ['reflect_counter', 'light_screen_counter', 'safeguard_counter', 'mist_counter'])
+        self.assertEqual(names[81:], ['random_power_draws', 'residual_tie_draws'])
 
 
 class ModuleLiteralTests(unittest.TestCase):
@@ -169,7 +180,9 @@ class TableRowTests(unittest.TestCase):
         from gpu_engine import side_conditions as sc
         from gpu_engine import transition
         table = transition.tables_from_metadata(transition_metadata())
-        self.assertEqual(transition.MoveTable._fields[-1], 'side_conditions')
+        # side_conditions at its fixed position 36; then exactly residual_volatiles (W13) and random_power (W15).
+        self.assertEqual(transition.MoveTable._fields[36], 'side_conditions')
+        self.assertEqual(transition.MoveTable._fields[37:], ('residual_volatiles', 'random_power'))
         self.assertIsNone(transition.MoveTable._field_defaults['side_conditions'])
         codes = {'reflect': sc.REFLECT, 'lightscreen': sc.LIGHT_SCREEN, 'mist': sc.MIST, 'safeguard': sc.SAFEGUARD}
         self.assertEqual(np.asarray(table.side_conditions.sets).tolist(), [codes.get(n, sc.NONE) for n in TRANSITION_MOVES])
@@ -318,7 +331,7 @@ class DurationTests(StepHarness, unittest.TestCase):
         self.assertEqual(self.at(s, 'hp', 1).tolist(), [320, 0])
 
     def test_a_paused_turn_ticks_once_when_it_completes(self):
-        """Reviewer ruling (Transition mechanics): a full Baton Pass pause / resume and a KO replacement / resume. The
+        """Ruling (Transition mechanics): a full Baton Pass pause / resume and a KO replacement / resume. The
         side residual belongs to the original turn: the pausing step runs none (residual_ready excludes a paused turn
         and a fainted active, transition.py:2771-2772), and the step that answers the switch request and completes the
         turn runs it exactly once (the turn's residual action, sim/battle.ts:530-537).
@@ -509,7 +522,7 @@ SIDE_NAMES = ('side_one', 'side_two')
 class SideConditionPlannerTests(StepHarness, unittest.TestCase):
     """Both planners (chance_consumers and phase_d_chance) through plan_for_state on REAL states: BattleStates built by
     this file's harness from empty_state (so they carry the four W04 leaves) and their successors from the real jitted
-    step. Reviewer ruling T2: zero counters map; each nonzero counter on either side refuses; a counter that expired
+    step. Ruling T2: zero counters map; each nonzero counter on either side refuses; a counter that expired
     through the step maps again; partial layouts and malformed counters refuse; a setter's successor carrying a live
     condition is refused whole by the native law (ConsumerPlan.canonical_successor), never mapped with the counter
     erased.

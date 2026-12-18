@@ -16,11 +16,17 @@ def plan(changes=None):
 class FiniteLawTests(unittest.TestCase):
     def test_full_physical_inventory(self):
         # 33 original coordinates, ten effect axes, two independent residual cure rolls, then (Gen 3 batch W03b, X10) the
-        # two random_power axes.
-        self.assertEqual(len(COORDINATES), 47)
-        self.assertEqual(len(dict(COORDINATES)), 47)
+        # two random_power axes: 47. The wave-1 integration (W13 binding) then appends the eight residual_ties columns
+        # (finite_law.py: one coordinate per frozen column, RESIDUAL_TIES_COLUMNS = 8): 47 + 8 = 55.
+        # Derivation of 55 from the declaration: draws 2 sides x 12 DRAW_BOUNDS = 24 (positions 0-23); phazing,
+        # secondary, sleep_talk, entry_ties x 2 sides = 8 (24-31); initial_tie 1 (32); effect 2 x 4 + 2 = 10 (33-42);
+        # shed_skin 2 (43-44); random_power 2 (45-46); residual_ties 8 (47-54).
+        self.assertEqual(len(COORDINATES), 55)
+        self.assertEqual(len(dict(COORDINATES)), 55)
         self.assertEqual(COORDINATES[43:45], (('shed_skin.0', 100), ('shed_skin.1', 100)))
-        self.assertEqual(COORDINATES[45:], (('random_power.0', 30300), ('random_power.1', 30300)))
+        # W03b's pair at its fixed position, then the exact later suffix the W13 binding added.
+        self.assertEqual(COORDINATES[45:47], (('random_power.0', 30300), ('random_power.1', 30300)))
+        self.assertEqual(COORDINATES[47:], tuple((f'residual_ties.{c}', 2) for c in range(8)))
 
     def test_shared_draw_refines_one_axis_not_independent_coins(self):
         p = plan({'draws.0.2': (Observation('less_than', 25), Observation('less_than', 50))})

@@ -155,7 +155,11 @@ class TableRowTests(unittest.TestCase):
         cls.table = transition.tables_from_metadata(transition_metadata())
 
     def test_the_move_table_carries_the_ohko_rows(self):
-        self.assertEqual(self.transition.MoveTable._fields[-3:], ('ohko', 'formula_moves', 'side_conditions'))
+        # Fixed positions (transition.MoveTable): ohko 34, formula_moves 35, side_conditions 36; then exactly the later
+        # suffix the two wave-1 batches appended: residual_volatiles (W13) 37, random_power (W15) 38.
+        fields = self.transition.MoveTable._fields
+        self.assertEqual(fields[34:37], ('ohko', 'formula_moves', 'side_conditions'))
+        self.assertEqual(fields[37:], ('residual_volatiles', 'random_power'))
         self.assertIsNone(self.transition.MoveTable._field_defaults['ohko'])
         rows = np.asarray(self.table.ohko.ohko)
         for i, move in enumerate(TRANSITION_MOVES):
