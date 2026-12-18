@@ -7,6 +7,7 @@ accounting frame over the real initialized cursor and risk carry (the guards rea
 The FULL words are checked against Showdown's lines exactly as before.
 """
 import ast
+import hashlib
 from pathlib import Path
 import subprocess
 import unittest
@@ -157,6 +158,88 @@ def default_entry_program(text,*,require_infatuation=False):
  return dump_default_program(tree)
 
 
+# Gen 3 batch W04b's declared entry delta: Mist blocks Intimidate's Attack -1. Each pair is (current text at the
+# integrated head, text at the pinned CURRENT_TRANSITION); each `current` must occur exactly once in the text it is
+# undone from. The spans are disjoint, so the pairs commute as text; the byte identity with the pinned blob is the
+# proof that nothing else changed. Undoing the whole tuple from gpu_engine/entry.py must give the pinned blob exactly.
+GEN3_W04B_ENTRY_DELTA=(
+ # 1. the side_conditions import, after the transform import
+ ("from . import transform as shift\nfrom . import side_conditions as side_rules\n",
+  "from . import transform as shift\n"),
+ # 2. the SIDE_LEAVES global (with its blank line and comment), after the TRUANT import
+ ("from .state import TRUANT\n\n"
+  "# Gen 3 batch W04b: the four side-condition leaves, read BY NAME (side_conditions.STATE_FIELDS).\n"
+  "SIDE_LEAVES = tuple(side_rules.STATE_FIELDS[field] for field in side_rules.SideCounters._fields)\n",
+  "from .state import TRUANT\n"),
+ # 3. def mist_blocks_intimidate and its two trailing blank lines, before def run_switch_intimidate
+ ('''def mist_blocks_intimidate(state,target_side,stages,requested):
+    """[B] bool: Mist on `target_side` deletes Intimidate's Attack -1 (W04b).
+
+    Intimidate's boost({atk: -1}, target, holder, null, true) takes the ability as its effect (sim/battle.ts:2058-2062,
+    :917), so the source is the Intimidate holder, never the target. boost() caps first (sim/battle.ts:2066-2068) and
+    the target's Clear Body / White Smoke / Hyper Cutter run before the side's Mist at ordinary speed
+    (docs/gen3/WIRE-RULINGS.md M05.R1, M09b.R2): `requested` [B] is the drop the ability guard and Substitute left,
+    `stages` [B,7] the target's current stages. Mist (data/moves.ts:12093-12107; Gen 3 inherits the gen4 entry, which
+    changes only its residual order, data/mods/gen4/moves.ts:934-941) prints -activate|TARGET|move: Mist (an ability
+    has no secondaries). False where Attack is already -6 (capped to 0). A state carrying none of the four side leaves
+    (the declared legacy layout) has no Mist; one carrying some but not all is refused."""
+    requested=jnp.asarray(requested,bool)
+    present=[hasattr(state,leaf) for leaf in SIDE_LEAVES]
+    if not any(present):
+        return jnp.zeros_like(requested)
+    if not all(present):
+        missing=[leaf for leaf,have in zip(SIDE_LEAVES,present) if not have]
+        raise ValueError(f'partial Gen 3 side-condition layout: {missing} absent (all four leaves or none)')
+    delta=jnp.zeros_like(stages).at[:,0].set(jnp.where(requested,-1,0))
+    return side_rules.mist_gate(side_rules.from_state(state),target_side,delta,target_stages=stages,
+        other_mon=jnp.ones_like(requested),effect_kind=side_rules.EFFECT_ABILITY).activated
+
+
+def run_switch_intimidate(''',
+  "def run_switch_intimidate("),
+ # 4. run_switch_intimidate: the Mist comment and gate, after `drops = ... & ~blocked`
+ ("    # W04b: Mist on the target's side, after the ability guard and Substitute (their precedence is kept: `drops`\n"
+  "    # already excludes them). Intimidate's own activation (-ability ... boost, `starts & table.intimidate[ability]`)\n"
+  "    # is unchanged.\n"
+  "    _mist = mist_blocks_intimidate(state,foe,state.boosts[rows,foe,foe_active],drops)\n",
+  ""),
+ # 5. run_switch_intimidate: Mist removes the drop, before `old = state.boosts[...]`
+ ("    drops = drops & ~_mist\n",
+  ""),
+ # 6. run_switch_intimidate, observer branch: Mist's lanes fail closed, before intimidate_callbacks.record_device
+ ("        from . import engine_status_callbacks as status_callbacks\n"
+  "        # W04b: -activate|TARGET|move: Mist has no owned event: fail closed on the lanes Mist protected.\n"
+  "        _weather_trace=status_callbacks.unknown(_weather_trace,_mist)\n",
+  ""),
+)
+
+
+def undo_entry(text,delta=GEN3_W04B_ENTRY_DELTA):
+ """`text` with each declared (current, previous) pair undone; refuses a pair not found exactly once."""
+ for current,previous in delta:
+  if text.count(current)!=1:raise AssertionError(f'declared edit not found exactly once: {current[:60]!r}')
+  text=text.replace(current,previous)
+ return text
+
+
+def _sha256(text):
+ return hashlib.sha256(text.encode()).hexdigest()
+
+
+def pinned_entry_text():
+ from gpu_engine_transition_certification import CURRENT_TRANSITION
+ return subprocess.check_output(['git','show',CURRENT_TRANSITION+':gpu_engine/entry.py'],text=True)
+
+
+def assert_entry_is_pinned_plus_declared(case,text,old,delta=GEN3_W04B_ENTRY_DELTA):
+ """The guard: `text` with `delta` undone is the pinned blob byte for byte (sha256), and its default program equals
+ the pinned one. Any undeclared, missing, repeated or changed edit raises AssertionError."""
+ restored=undo_entry(text,delta)
+ case.assertEqual(_sha256(restored),_sha256(old),'entry.py minus the declared W04b delta is not the pinned transition')
+ case.assertEqual(default_entry_program(restored,require_infatuation=True),default_entry_program(old,require_infatuation=True))
+ return restored
+
+
 class OrdinaryIntimidateEntryTests(unittest.TestCase):
  @classmethod
  def setUpClass(cls):
@@ -263,20 +346,67 @@ class OrdinaryIntimidateEntryTests(unittest.TestCase):
   # ... and neither unknown bit the guard rows above require appears without a guard (bit 1, UNINSTRUMENTED, is the tape's baseline).
   self.assertFalse(bool((clean.refusal[:7]&512).any()));self.assertFalse(bool((clean.refusal[:7]&256).any()))
  def test_original_default_ast_constructor_api_and_source_callback(self):
-  from gpu_engine_transition_certification import CURRENT_TRANSITION
-  path=Path('gpu_engine/entry.py');old=subprocess.check_output(['git','show',CURRENT_TRANSITION+':'+str(path)],text=True)
+  # The entry module is the pinned transition PLUS exactly GEN3_W04B_ENTRY_DELTA (see the W04b test below).
+  path=Path('gpu_engine/entry.py');old=pinned_entry_text()
   expected=default_entry_program(old,require_infatuation=True)
-  self.assertEqual(expected,default_entry_program(path.read_text(),require_infatuation=True))
+  assert_entry_is_pinned_plus_declared(self,path.read_text(),old)
+  self.assertEqual(expected,default_entry_program(undo_entry(path.read_text()),require_infatuation=True))
   for old_numeric,new_numeric in [('jnp.maximum(-6,old-1)','jnp.maximum(-5,old-1)'),
       ('jnp.maximum(-6,old-1)','jnp.maximum(-6,old-2)')]:
-   self.assertIn(old_numeric,path.read_text())
+   self.assertEqual(path.read_text().count(old_numeric),1)
    self.assertNotEqual(expected,
-    default_entry_program(path.read_text().replace(old_numeric,new_numeric),require_infatuation=True))
+    default_entry_program(undo_entry(path.read_text().replace(old_numeric,new_numeric)),require_infatuation=True))
   original=ast.parse(subprocess.check_output(['git','show','f3c9dbea:gpu_engine/engine_intimidate_callbacks.py'],text=True))
   current=ast.parse(Path('gpu_engine/engine_intimidate_callbacks.py').read_text())
   for name in('_constructor','record_device'):
    self.assertEqual(ast.dump(next(n for n in original.body if isinstance(n,ast.FunctionDef)and n.name==name)),ast.dump(next(n for n in current.body if isinstance(n,ast.FunctionDef)and n.name==name)))
   initial_fixture.InitialIntimidateOwningTests.test_default_entry_ast_unchanged_and_original_gen3_callback_pair(self)
+ def test_w04b_entry_delta_is_exact_and_non_vacuous(self):
+  source=Path('gpu_engine/entry.py').read_text();old=pinned_entry_text()
+  # (c) The delta undone from the head text reproduces the pinned blob: sha256 of the restored text equals sha256 of
+  # `git show CURRENT_TRANSITION:gpu_engine/entry.py`, and the head itself is not that blob (the delta is not empty).
+  self.assertNotEqual(_sha256(source),_sha256(old))
+  for current,previous in GEN3_W04B_ENTRY_DELTA:
+   with self.subTest(edit=current[:60]):
+    self.assertEqual(source.count(current),1);self.assertNotEqual(current,previous)
+  self.assertEqual(_sha256(undo_entry(source)),_sha256(old))
+  # Every control below first passes the unmutated guard through the very same path, outside assertRaises.
+  assert_entry_is_pinned_plus_declared(self,source,old)
+  # (a) Removing any one declared edit fails the guard: (a1) from the declaration, the undone text keeps that span;
+  # (a2) from the module (that edit already reverted on a copy), the full declaration no longer finds it exactly once.
+  for index,(current,previous) in enumerate(GEN3_W04B_ENTRY_DELTA):
+   with self.subTest(missing_declared_edit=index):
+    fewer=GEN3_W04B_ENTRY_DELTA[:index]+GEN3_W04B_ENTRY_DELTA[index+1:]
+    self.assertNotEqual(_sha256(undo_entry(source,fewer)),_sha256(old))
+    with self.assertRaises(AssertionError):assert_entry_is_pinned_plus_declared(self,source,old,fewer)
+   with self.subTest(missing_module_edit=index):
+    changed=source.replace(current,previous)
+    self.assertNotEqual(changed,source)
+    with self.assertRaises(AssertionError):assert_entry_is_pinned_plus_declared(self,changed,old)
+   with self.subTest(repeated_module_edit=index):
+    changed=source.replace(current,current+current)
+    self.assertNotEqual(changed,source)
+    with self.assertRaises(AssertionError):assert_entry_is_pinned_plus_declared(self,changed,old)
+   with self.subTest(repeated_declared_edit=index):
+    with self.assertRaises(AssertionError):
+     assert_entry_is_pinned_plus_declared(self,source,old,GEN3_W04B_ENTRY_DELTA+((current,previous),))
+  # (b) One extra undeclared line on a copy of the module fails the guard: in the default path, as a module global,
+  # and inside the observer branch, which the default-program comparison alone erases (so the byte identity is what
+  # rejects it).
+  extra=[('    drops = drops & ~_mist\n','    drops = drops & ~_mist\n    drops = drops & starts\n'),
+   ('side_rules.SideCounters._fields)\n','side_rules.SideCounters._fields)\nMIST_LEAVES = 4\n'),
+   ('        _weather_trace=status_callbacks.unknown(_weather_trace,_mist)\n',
+    '        _weather_trace=status_callbacks.unknown(_weather_trace,_mist)\n'
+    '        _weather_trace=status_callbacks.unknown(_weather_trace,drops)\n')]
+  for index,(good,bad) in enumerate(extra):
+   with self.subTest(extra_line=index):
+    self.assertEqual(source.count(good),1)
+    changed=source.replace(good,bad)
+    self.assertNotEqual(changed,source);self.assertEqual(len(changed.splitlines()),len(source.splitlines())+1)
+    self.assertNotEqual(_sha256(undo_entry(changed)),_sha256(old))
+    with self.assertRaises(AssertionError):assert_entry_is_pinned_plus_declared(self,changed,old)
+  observer_only=undo_entry(source.replace(*extra[2]))
+  self.assertEqual(default_entry_program(observer_only,require_infatuation=True),default_entry_program(old,require_infatuation=True))
  def test_infatuation_departure_normalization_rejects_missing_changed_and_source_cleanup(self):
   source=Path('gpu_engine/entry.py').read_text()
   block=("    if hasattr(state,'attract_source'):\n"
