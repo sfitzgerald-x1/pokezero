@@ -319,7 +319,7 @@ class AbilityMechanicsTests(unittest.TestCase):
             )
 
     def test_color_change_waits_until_after_ice_beam_freeze(self) -> None:
-        """Retained incap row 2700752/65: Kecleon freezes before becoming Ice."""
+        """Retained incap row 2700752/65: Kecleon freezes before becoming Ice, keeping the 1 in 5 same-turn thaw."""
         kecleon = self._mon(
             "kecleon", "colorchange", "brickbreak", types=("normal", "typeless"),
             level=92, hp=162, maxhp=260, attack=218, defense=181,
@@ -340,7 +340,22 @@ class AbilityMechanicsTests(unittest.TestCase):
         for branch in frozen:
             text = self._text(branch)
             self.assertLess(text.index("NONE -> FREEZE"), text.index("ChangeType SideOne"))
-            self.assertNotIn("Damage SideTwo", text)
+        side_one_thaw = "ChangeStatus SideOne-P0: FREEZE -> NONE"
+        thawed = [branch for branch in frozen if side_one_thaw in self._text(branch)]
+        still_frozen = [branch for branch in frozen if side_one_thaw not in self._text(branch)]
+        self.assertTrue(thawed)
+        self.assertTrue(still_frozen)
+        for branch in still_frozen:
+            self.assertNotIn("Damage SideTwo", self._text(branch))
+        for branch in thawed:
+            text = self._text(branch)
+            self.assertIn("Damage SideTwo", text)
+            self.assertLess(text.index("ChangeType SideOne"), text.index(side_one_thaw))
+            self.assertLess(text.index(side_one_thaw), text.index("Damage SideTwo"))
+        self.assertAlmostEqual(self._mass(frozen, side_one_thaw), 2.0, places=4)
+        self.assertAlmostEqual(
+            sum(float(branch.percentage) for branch in still_frozen), 8.0, places=4
+        )
 
     def test_color_change_does_not_run_when_endure_reduces_actual_damage_to_zero(self) -> None:
         kecleon = self._mon(
