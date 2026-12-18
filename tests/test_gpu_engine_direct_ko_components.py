@@ -6,7 +6,7 @@ module's) instead of running eagerly, and each birth is built once per (batch, l
 jax arrays are immutable and every test only reads or _replace()s them. The two instrumented steps and
 their plain references stay eager, as before.
 """
-import ast,subprocess,unittest
+import ast,hashlib,subprocess,unittest
 from copy import deepcopy
 from pathlib import Path
 import jax
@@ -18,6 +18,7 @@ from gpu_engine import engine_public_events as events,engine_public_event_device
 import test_gpu_engine_pressure_entry_owning as fixtures
 from gpu_engine_default_observer_ast import dump_default_program,assert_hp_rng_mutations_detected
 from gpu_engine_transition_certification import CURRENT_TRANSITION
+from test_gpu_engine_runswitch_speed_transition_delta import GEN3_TRANSITION_DELTA,PART3_TRANSITION_DELTA,SPEED_DELTA,PREVIOUS_TRANSITION_SHA256,undo as undo_transition_delta
 
 
 class DirectKOComponentTests(unittest.TestCase):
@@ -61,7 +62,14 @@ class DirectKOComponentTests(unittest.TestCase):
   self.assertTrue(bool(self.helper.device.ko_candidates[1]));self.assertFalse(bool(self.helper.device.ko_candidates[int(self.table.struggle)]))
   write=hit.HitWrite(j.full(2,40,j.int32),j.zeros(2,bool),j.ones(2,bool),j.zeros(2,bool),j.ones(2,j.int32),j.ones(2,j.int32),j.zeros(2,bool),j.zeros(2,bool),j.zeros(2,bool),j.full(2,10,j.int32),j.zeros(2,j.int32),j.full(2,100,j.int32))
   self.assertFalse(bool(hit.validate_write_device(write,2,data=self.helper.device,move=j.ones(2,j.int32)).any()))
-  before=ast.parse(subprocess.check_output(['git','show',CURRENT_TRANSITION+':gpu_engine/transition.py'],text=True));after=ast.parse(Path('gpu_engine/transition.py').read_text());baseline=dump_default_program(before);self.assertEqual(baseline,dump_default_program(after));assert_hp_rng_mutations_detected(self,after,baseline)
+  # The reviewed Gen 3 batches after CURRENT_TRANSITION are undone first by their exact declared text deltas (the accepted
+  # GEN3_TRANSITION_DELTA, as the Seismic Toss and terminal closeout controls do); the original comparison and its HP / RNG
+  # mutation controls then run on the restored program. Its identity: the remaining declared reversals reach the anchor.
+  source=Path('gpu_engine/transition.py').read_text();restored=undo_transition_delta(source,GEN3_TRANSITION_DELTA)
+  self.assertEqual(hashlib.sha256(undo_transition_delta(restored,PART3_TRANSITION_DELTA+SPEED_DELTA).encode()).hexdigest(),PREVIOUS_TRANSITION_SHA256)
+  before=ast.parse(subprocess.check_output(['git','show',CURRENT_TRANSITION+':gpu_engine/transition.py'],text=True));after=ast.parse(restored);baseline=dump_default_program(before);self.assertEqual(baseline,dump_default_program(after));assert_hp_rng_mutations_detected(self,after,baseline)
+  # Not vacuous: with the delta NOT reversed, the same comparison differs.
+  self.assertNotEqual(dump_default_program(ast.parse(source)),baseline)
  def test_actual_hp0_faint_span_both_full_and_no_terminal_promotion(self):
   state,cursor,consumers=self.initial();actual=self.play(state,cursor);self.same(actual.step.state,tr.step_with_chance(state,j.zeros((2,2),j.int32),self.table,self.chance()).state)
   self.assertEqual(actual.callbacks.refusal.tolist(),[1,1]);self.assertEqual(actual.callbacks.execution.risks.carry.risk.tolist(),[0,0]);self.assertEqual(actual.step.state.hp[:,1,0].tolist(),[0,0]);self.assertEqual(actual.step.state.done.tolist(),[False,False]);self.assertEqual(actual.step.state.pending_residual.tolist(),[True,True]);self.assertEqual(actual.step.state.forced_switch.tolist(),[[False,True]]*2)
