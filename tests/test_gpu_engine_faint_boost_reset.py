@@ -1,6 +1,7 @@
 """Measured dead-slot stage correction, tiny original default components only."""
 from _showdown_root import engine_showdown_root_str
 import ast
+import hashlib
 from pathlib import Path
 import subprocess
 import sys
@@ -12,6 +13,7 @@ import jax.numpy as j
 import numpy as np
 from gpu_engine import transition as tr,state,mechanics
 from gpu_engine_transition_certification import CURRENT_TRANSITION
+from test_gpu_engine_runswitch_speed_transition_delta import GEN3_TRANSITION_DELTA,PART3_TRANSITION_DELTA,SPEED_DELTA,PREVIOUS_TRANSITION_SHA256,undo as undo_transition_delta
 import test_gpu_engine_self_destruct as destruct
 import test_gpu_engine_weather as weather
 import test_gpu_engine_entry as entry
@@ -38,7 +40,10 @@ class FaintBoostResetTests(unittest.TestCase):
     def chance(self,b):
         z=j.zeros((b,2),j.int32)
         return tr.ChanceInputs(draws=j.zeros((b,2,12),j.int32),phazing=z,secondary=z,sleep_talk=z,entry_ties=z,initial_tie=j.zeros(b,j.int32),
-            shed_skin=j.broadcast_to(j.array([32,99],j.int32),(b,2)))
+            shed_skin=j.broadcast_to(j.array([32,99],j.int32),(b,2)),
+            # Explicit nonzero W03b random_power and W13 residual_ties draws, so each saved bank is checked on real values.
+            random_power=j.broadcast_to(j.array([1234,29999],j.int32),(b,2)),
+            residual_ties=j.broadcast_to(j.array([1,0,1,0,1,0,1,0],j.int32),(b,8)))
 
     def compare_original(self,before,table,actions):
         chance=self.chance(len(actions))
@@ -47,10 +52,15 @@ class FaintBoostResetTests(unittest.TestCase):
         # Preserve the existing effect exclusion; verify the cure bank save rule separately.
         old=self.old.step_with_chance(before,actions,table,self.old.ChanceInputs(*chance[:6]))
         for name in actual.state._fields:
-            if name not in ('boosts','effect_draws','shed_skin_draws','queued_switch_target','queued_run_switch','attract_source'):
+            if name not in ('boosts','effect_draws','shed_skin_draws','queued_switch_target','queued_run_switch','attract_source','random_power_draws','residual_tie_draws'):
                 np.testing.assert_array_equal(getattr(actual.state,name),getattr(old.state,name),err_msg=name)
         np.testing.assert_array_equal(actual.state.shed_skin_draws,
             j.where(actual.state.pending_residual[:,None],chance.shed_skin,0))
+        # The original also predates the W03b and W13 saved banks; each is checked on its own against the suspension mask.
+        np.testing.assert_array_equal(actual.state.random_power_draws,
+            j.where(actual.state.pending_residual[:,None],chance.random_power,0),err_msg='random_power_draws')
+        np.testing.assert_array_equal(actual.state.residual_tie_draws,
+            j.where(actual.state.pending_residual[:,None],chance.residual_ties,0),err_msg='residual_tie_draws')
         np.testing.assert_array_equal(actual.state.queued_switch_target,j.full((len(actions),2),-1,j.int32))
         np.testing.assert_array_equal(actual.state.queued_run_switch,j.zeros((len(actions),2),j.bool_))
         np.testing.assert_array_equal(actual.state.attract_source,j.full((len(actions),2,6),-1,j.int32))
@@ -73,6 +83,8 @@ class FaintBoostResetTests(unittest.TestCase):
         s=s._replace(moves=s.moves.at[0,0,0,0].set(6),hp=s.hp.at[0,1,0].set(1),
             boosts=s.boosts.at[0,1,0,2:4].set(1).at[1,0,0,0].set(2).at[:,:,2,:].set(3))
         result,old=self.compare_original(s,f.table,j.zeros((2,2),j.int32))
+        # Not vacuous: this suspended turn saves the explicit nonzero draws in both new banks.
+        self.assertTrue(bool(result.random_power_draws.any()));self.assertTrue(bool(result.residual_tie_draws.any()))
         self.assertEqual(int(result.hp[0,1,0]),0);self.assertEqual(int(result.hp[1,0,0]),0)
         self.assertEqual(result.boosts[0,1,0].tolist(),[0]*7)
         self.assertEqual(result.boosts[1,0,0].tolist(),[0]*7)
@@ -103,10 +115,23 @@ class FaintBoostResetTests(unittest.TestCase):
         np.testing.assert_array_equal(result.boosts,invalid.boosts)
 
     def test_default_delta_is_exact_boundary_calls_only_and_mutants_remain_visible(self):
-        current=ast.parse(Path(tr.__file__).read_text());original=ast.parse(subprocess.check_output(['git','show',CURRENT_TRANSITION+':gpu_engine/transition.py'],text=True))
+        source=Path(tr.__file__).read_text()
+        # The reviewed Gen 3 batches after CURRENT_TRANSITION are undone first by their exact declared text deltas (the
+        # accepted GEN3_TRANSITION_DELTA, as the Seismic Toss and direct-KO controls do); the original whole-program
+        # comparison, normalisation and HP / RNG mutation controls then run on the restored program. Its identity: the
+        # remaining declared reversals reach the anchor.
+        restored=undo_transition_delta(source,GEN3_TRANSITION_DELTA)
+        self.assertEqual(hashlib.sha256(undo_transition_delta(restored,PART3_TRANSITION_DELTA+SPEED_DELTA).encode()).hexdigest(),PREVIOUS_TRANSITION_SHA256)
+        current=ast.parse(restored);original=ast.parse(subprocess.check_output(['git','show',CURRENT_TRANSITION+':gpu_engine/transition.py'],text=True))
         # Re-certify the complete program at the reviewed CURRENT_TRANSITION before the feature erasure.
         self.assertEqual(ast.dump(current),ast.dump(original))
+        # Not vacuous: with the delta NOT reversed, the same comparison differs.
+        self.assertNotEqual(ast.dump(ast.parse(source)),ast.dump(original))
         expected_eligibility=['used','do_switch','live & move_context','ordinary','eligible','_perish_continues']
+        # The live source keeps exactly the six boundary calls, in order (the Gen 3 batches add none).
+        live_calls=[x for x in ast.walk(ast.parse(source)) if isinstance(x,ast.Call) and isinstance(x.func,ast.Name) and x.func.id=='_clear_fainted_boosts']
+        live_calls.sort(key=lambda x:x.lineno)
+        self.assertEqual([ast.unparse(x.keywords[0].value) for x in live_calls],expected_eligibility)
         calls=[x for x in ast.walk(current) if isinstance(x,ast.Call) and isinstance(x.func,ast.Name) and x.func.id=='_clear_fainted_boosts']
         calls.sort(key=lambda x:x.lineno)
         self.assertEqual([ast.unparse(x.keywords[0].value) for x in calls],expected_eligibility)
