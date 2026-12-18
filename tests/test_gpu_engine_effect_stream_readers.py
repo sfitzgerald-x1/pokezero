@@ -37,8 +37,9 @@ REVIEWED = {
     ('step_with_chance', '_effect = effect_draws[rows, side]', '7f5df1dc7c8e6bf2'): 1,
     ('step_with_chance', '_effect[:, 0]', '5a8ffe9b41bf21f8'): 1,
     ('step_with_chance', '_effect[:, 0]', 'd3837b047324fe45'): 1,
-    ('step_with_chance', '_effect[:, 1]', 'd8920e3f51f499bc'): 1,
-    ('step_with_chance', '_effect[:, 1]', 'f743e714554dfea8'): 1,
+    # Gen 3 W04 screen argument appended to both damage-roll statements: the column (1) and the 85 + roll offset are unchanged.
+    ('step_with_chance', '_effect[:, 1]', 'b5e7c17a721874b3'): 1,
+    ('step_with_chance', '_effect[:, 1]', '32a1d477813199f6'): 1,
     ('step_with_chance', 'chance_inputs.draws', '653cd7a43c8cba1a'): 1,
     ('step_with_chance', 'chance_inputs.effect', '89911b9f6b3ff76e'): 1,
     ('step_with_chance', 'chance_inputs.entry_ties', '57f87950e8336da9'): 1,
@@ -52,7 +53,6 @@ REVIEWED = {
     ('step_with_chance', 'effect_draws = jnp.where(resuming[:, None, None], state.effect_draws, effect_draws)', 'b46e3faddf766b3e'): 1,
     ('step_with_chance', 'effect_draws is None', 'fedd903f55b03880'): 1,
     ('step_with_chance', 'effect_draws.shape', 'e62018b93d213ded'): 1,
-    ('step_with_chance', 'effect_draws[:, 0, 3, None]', '3d5baa07a30ba9d5'): 1,
     ('step_with_chance', 'effect_draws[:, 1, 3]', 'a58fb5741ca7831d'): 1,
     ('step_with_chance', 'effect_draws[:, side, 2]', '817f323b84511227'): 1,
     ('step_with_chance', 'effect_draws[rows, side, 2]', 'e16344807b2214e1'): 1,
@@ -72,7 +72,6 @@ REVIEWED = {
     ('step_with_chance', 'gate _yawn_sleep', '0088b5859e70205d'): 1,
     ('step_with_chance', 'gate _yawn_sleep', 'c57fe97b2ab6eeec'): 1,
     ('step_with_chance', 'gate event_keys', '06962d48c87c7b2f'): 1,
-    ('step_with_chance', 'gate tie', '3d5baa07a30ba9d5'): 1,
     ('step_with_chance', 'jnp.where(resuming[:, None, None], state.effect_draws, effect_draws)', 'b46e3faddf766b3e'): 2,
     ('step_with_public', 'chance_inputs is None', '1455bf5b131674e9'): 1,
     ('step_with_public', 'sample_chance_inputs(state) if chance_inputs is None else chance_inputs', '1455bf5b131674e9'): 1,
@@ -91,6 +90,12 @@ REVIEWED = {
     ('step_with_chance', 'table.entry.shed_skin is not None', '5260e6d97205bbbc'): 1,
     ('step_with_chance', 'table.entry.shed_skin[_active(work.ability, work, side)]', '7c7bcac707fc9518'): 1,
     ('step_with_chance', 'zip(chance_inputs, shapes, strict=True)', '701beb69af03d725'): 1,
+    # Gen 3 W03b random_power stream: a whole-ChanceInputs access (the stream is not an effect coordinate).
+    ('step_with_chance', 'chance_inputs.random_power', '7519c2134e78d2af'): 1,
+    # W13 retains effect.0.3 exclusively for the partial-trap pair; both-seat reachability and identity observation remain unchanged. Ingrain, Nightmare and Curse append independent residual_ties columns 0–2, with no effect-column reuse. The separate planners declare or refuse those consumers; ordinary_law refuses an active unsupported residual operand. Columns 3–7 remain reserved.
+    ('step_with_chance', 'gate tie', '9142d97f43b70e90'): 1,
+    ('step_with_chance', 'effect_draws[:, 0, 3, None]', '9142d97f43b70e90'): 1,
+    ('step_with_chance', 'chance_inputs.residual_ties', 'a9d539dea1992cd9'): 1,
 }
 
 
@@ -115,7 +120,8 @@ def sleep_roll_readers():
 SLEEP_ROLL_REVIEWED = {
     ('pursuit.py', 'intercept', 'jnp.zeros_like(contact_roll) if sleep_roll is None else sleep_roll', 'ba6d07bd01c4aa50'): 1,
     ('pursuit.py', 'intercept', 'sleep_roll is None', 'ba6d07bd01c4aa50'): 1,
-    ('secondary.py', 'apply_contact', 'gate proc', '4223e413f02161c2'): 1,
+    # Gen 3 W04b Safeguard narrows application after rolling (& ~_safeguarded); no additional duration consumer.
+    ('secondary.py', 'apply_contact', 'gate proc', 'dc6ea369a974336a'): 1,
     ('secondary.py', 'apply_contact', 'gate rolled', '3becf7407f15669f'): 1,
     ('secondary.py', 'apply_contact', 'gate slept', '4ea0471ca753fbc2'): 1,
     ('secondary.py', 'apply_contact', 'gate spore', '78091197fa96a1e4'): 1,
@@ -232,12 +238,12 @@ class EffectStreamReaderTests(unittest.TestCase):
             with self.subTest(label):
                 self.assertTrue(changed(base + extra))
         # In-place rewrites of the reviewed consumers keep every read count the same but change the statement.
-        crit, roll = 'critical2=_effect[:,0]==0', 'roll=85 + _effect[:, 1])'
+        crit, roll = 'critical2=_effect[:,0]==0', 'roll=85 + _effect[:, 1], screen=_w04_screen)'
         self.assertEqual((base.count(crit), base.count(roll)), (1, 2))
         rewrites = {
-            'column swap': base.replace(crit, 'critical2=_effect[:,1]==0').replace(roll, 'roll=85 + _effect[:, 0])'),
+            'column swap': base.replace(crit, 'critical2=_effect[:,1]==0').replace(roll, 'roll=85 + _effect[:, 0], screen=_w04_screen)'),
             'threshold': base.replace(crit, 'critical2=_effect[:,0]<2'),
-            'offset': base.replace(roll, 'roll=84 + _effect[:, 1])', 1),
+            'offset': base.replace(roll, 'roll=84 + _effect[:, 1], screen=_w04_screen)', 1),
             'second-hit gate': base.replace('(table.damage_moves.hits[move]>1)', '(table.damage_moves.hits[move]>0)'),
             'yawn gate': base.replace('(_yawn_counter==1)', '(_yawn_counter==2)'),
         }
