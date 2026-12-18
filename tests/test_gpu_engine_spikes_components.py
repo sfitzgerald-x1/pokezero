@@ -6,7 +6,7 @@ per class (every input an argument) instead of called eagerly, and ChanceInputs 
 test (test_default_ast_and_original_pinned_source_callbacks) certifies transition.py at gpu_engine_transition_certification.CURRENT_TRANSITION.
 """
 from _showdown_root import engine_showdown_root
-import ast,json,os,shutil,subprocess,unittest
+import ast,hashlib,json,os,shutil,subprocess,unittest
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
@@ -22,6 +22,7 @@ from pokezero.dex import ShowdownDex
 import test_gpu_engine_pressure_entry_owning as fixtures
 from gpu_engine_default_observer_ast import dump_default_program,assert_hp_rng_mutations_detected
 from gpu_engine_transition_certification import CURRENT_TRANSITION
+from test_gpu_engine_runswitch_speed_transition_delta import GEN3_TRANSITION_DELTA,PART3_TRANSITION_DELTA,SPEED_DELTA,PREVIOUS_TRANSITION_SHA256,undo as undo_transition_delta
 from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 def _chance(b):
@@ -153,7 +154,14 @@ class SpikesComponentTests(unittest.TestCase):
   # Re-certify the integrated device-hook program at the current certification.
   # Keep the whole normalized AST and HP/RNG mutation controls exact.
   normalize=__import__('test_gpu_engine_v5_hypothetical_profile').normalized_hypothetical_default
-  before=normalize(subprocess.check_output(['git','show',CURRENT_TRANSITION+':gpu_engine/transition.py'],text=True),as_tree=True);after=normalize(Path('gpu_engine/transition.py').read_text(),as_tree=True);baseline=dump_default_program(before);self.assertEqual(baseline,dump_default_program(after));assert_hp_rng_mutations_detected(self,after,baseline)
+  # The reviewed Gen 3 batches after CURRENT_TRANSITION are undone first by their exact declared text deltas (the accepted
+  # GEN3_TRANSITION_DELTA, as the direct-KO, Seismic Toss and terminal closeout controls do); the original comparison and its
+  # HP / RNG mutation controls then run on the restored program. Its identity: the remaining declared reversals reach the anchor.
+  source=Path('gpu_engine/transition.py').read_text();restored=undo_transition_delta(source,GEN3_TRANSITION_DELTA)
+  self.assertEqual(hashlib.sha256(undo_transition_delta(restored,PART3_TRANSITION_DELTA+SPEED_DELTA).encode()).hexdigest(),PREVIOUS_TRANSITION_SHA256)
+  before=normalize(subprocess.check_output(['git','show',CURRENT_TRANSITION+':gpu_engine/transition.py'],text=True),as_tree=True);after=normalize(restored,as_tree=True);baseline=dump_default_program(before);self.assertEqual(baseline,dump_default_program(after));assert_hp_rng_mutations_detected(self,after,baseline)
+  # Not vacuous: with the delta NOT reversed, the same comparison differs.
+  self.assertNotEqual(dump_default_program(normalize(source,as_tree=True)),baseline)
   root=engine_showdown_root();self.assertEqual(subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip(),events.SHOWDOWN)
   node=shutil.which('node');self.assertIsNotNone(node)
   script="const {Dex}=require(process.argv[1]+'/dist/sim/dex.js');const {Battle}=require(process.argv[1]+'/dist/sim/battle.js');const m=Dex.mod('gen3').moves.get('spikes');const foe={toString:()=> 'p2a: Absol'};const p={side:{foe:{active:[foe]}}};const target=Battle.prototype.getRandomTarget.call({dex:Dex.mod('gen3'),gameType:'singles'},p,m);const rows=[];for(const n of [0,1,2,3]){const lines=[];const ctx={effectState:{layers:n},add:(...x)=>lines.push(x.map(String))};const side={toString:()=> 'p2: Player'};const ret=(n?m.condition.onSideRestart:m.condition.onSideStart).call(ctx,side);rows.push({lines,layers:ctx.effectState.layers,blocked:ret===false})}console.log(JSON.stringify({target:String(target),rows}));"
