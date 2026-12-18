@@ -5,6 +5,10 @@ mustrecharge and choicelock, sim/pokemon.ts takeItem/getLockedMove); the two-eng
 (gpu_engine/effect_probes/{hyperbeam,trick}*.json) are the Showdown gate. Device: the mustrecharge bag (B2's stale bit), the
 recharge request collapse, Trick's item ledger and per-stint Choice flags (B2 parity cases live in
 test_gpu_engine_device_observation_boundary_parity.py). Also the M1 regression plug-in and its post-state rules.
+Not against f76228a1: three TransitionTests methods were later corrected to the mechanics pin 24c80eef and assert it at the
+lines they cite: the Trick method (sim/pokemon.ts:1876-1877, data/moves.ts:19885-19912), the recharge / Encore method
+(data/mods/gen3/moves.ts:256-258, data/mods/gen4/moves.ts:405-416) and the faint-cancels-recharge ordering control
+(data/mods/gen4/conditions.ts:126-132, data/mods/gen3/scripts.ts:223-224, sim/battle.ts:2655-2666).
 """
 import importlib.util
 import unittest
@@ -167,9 +171,12 @@ class TransitionTests(unittest.TestCase):
         self.assertEqual(int(np.asarray(out.pp)[6, 0, 0, 0]), 10)                       # the plain loaf, for comparison
 
     def test_recharge_pseudo_move_is_priority_zero_at_the_users_speed(self):
-        """The foe Encores at priority 0. When the recharge goes first (faster recharger, or a Speed tie the coin draws[0][0]
-        gives side 0), Encore finds no queued move left and lasts one turn longer (3+0+1); otherwise 3 (Showdown: the
-        recharge action is a priority-0 move action at the user's Speed; its move-order tie is the same draws[0][0] coin)."""
+        """The foe Encores at priority 0, before or after the recharge (faster recharger, slower, and a Speed tie each way on
+        the draws[0][0] coin). Gen 3 Encore at 24c80eef: duration random(3,7) (data/mods/gen3/moves.ts:256-258; draws[1][7]=0
+        gives 3), onStart from data/mods/gen4/moves.ts:405-416, which replaces data/moves.ts:4743-4759 and drops its
+        !willMove +1 (:4756-4758), so the length is 3 whichever side moved first and no longer reveals the order. What
+        stays: the recharge turn ends mustrecharge and Encore still locks the recharger into Hyper Beam in every order. The
+        recharge action's priority and Speed are observed in test_a_faint_cancels_the_recharge_which_then_expires_at_the_residual."""
         one = {'recharge_counter': [((0, 0), 1)], 'moves': [((1, 0, 0), ENCORE)]}
         lanes = [dict(one), dict(one, stats=[((1, 0, 5), 400)]), dict(one, stats=[((1, 0, 5), 301)]),
                  dict(one, stats=[((1, 0, 5), 301)])]
@@ -178,22 +185,28 @@ class TransitionTests(unittest.TestCase):
         out = self.play(s, self.chance(4, [{}, {}, {(0, 0): 0}, {(0, 0): 1}]))
         self.assertFalse(np.asarray(out.recharge_counter).any())
         self.assertEqual(np.asarray(out.encore_move)[:, 0, 0].tolist(), [HYPERBEAM] * 4)
-        # Encore's residual already ran once this turn (counter - 1).
-        self.assertEqual(np.asarray(out.encore_counter)[:, 0, 0].tolist(), [3, 2, 3, 2])
+        # Encore's residual already ran once this turn (counter - 1): 3 - 1 in every lane, no +1 in Gen 3.
+        self.assertEqual(np.asarray(out.encore_counter)[:, 0, 0].tolist(), [2, 2, 2, 2])
 
     def test_a_faint_cancels_the_recharge_which_then_expires_at_the_residual(self):
-        """The faster foe explodes (the recharger is a Ghost): Gen 3 cancels the queued recharge; mustrecharge stays 1 until
-        the deferred residual of the replacement step, which ends it silently."""
-        lane = {'recharge_counter': [((0, 0), 1)], 'types': [((0, 0, 0), GHOST)], 'moves': [((1, 0, 0), EXPLOSION)],
-                'stats': [((1, 0, 5), 400)]}
-        s = self.build([lane, lane])
-        out = self.play(s, self.chance(2))
-        self.assertEqual(np.asarray(out.hp)[:, 1, 0].tolist(), [0, 0]);self.assertEqual(np.asarray(out.hp)[:, 0, 0].tolist(), [300, 300])
-        self.assertEqual(np.asarray(out.recharge_counter)[:, 0, 0].tolist(), [1, 1])
+        """The foe explodes at priority 0 into the recharging Ghost (Speed 301), whose recharge action is priority 0 at its own
+        Speed: faster recharger (foe 200), faster foe (400), and a 301 tie each way on the draws[0][0] coin (0: side 0 first,
+        1: side 1). At 24c80eef a recharge turn that runs ends mustrecharge (data/mods/gen4/conditions.ts:126-132); an
+        earlier Explosion (the user faints first, data/mods/gen3/scripts.ts:223-224; the Ghost is immune) makes Gen 3 cancel
+        the queued recharge (sim/battle.ts:2655-2666), and mustrecharge stays 1 until the deferred residual of the
+        replacement step, which ends it silently. So the counter after the Explosion turn is [0, 1, 0, 1]; in every order the
+        foe faints, the Ghost keeps full HP, the residual waits, the replacement comes in and the recharger is free again."""
+        lane = {'recharge_counter': [((0, 0), 1)], 'types': [((0, 0, 0), GHOST)], 'moves': [((1, 0, 0), EXPLOSION)]}
+        lanes = [dict(lane), dict(lane, stats=[((1, 0, 5), 400)]), dict(lane, stats=[((1, 0, 5), 301)]),
+                 dict(lane, stats=[((1, 0, 5), 301)])]
+        s = self.build(lanes)
+        out = self.play(s, self.chance(4, [{}, {}, {(0, 0): 0}, {(0, 0): 1}]))
+        self.assertEqual(np.asarray(out.hp)[:, 1, 0].tolist(), [0] * 4);self.assertEqual(np.asarray(out.hp)[:, 0, 0].tolist(), [300] * 4)
+        self.assertEqual(np.asarray(out.recharge_counter)[:, 0, 0].tolist(), [0, 1, 0, 1])
         self.assertTrue(np.asarray(out.pending_residual).all())
-        after = self.play(out, self.chance(2), a0=0, a1=4)
-        self.assertEqual(np.asarray(after.recharge_counter)[:, 0, 0].tolist(), [0, 0])
-        self.assertEqual(np.asarray(after.active)[:, 1].tolist(), [1, 1])
+        after = self.play(out, self.chance(4), a0=0, a1=4)
+        self.assertEqual(np.asarray(after.recharge_counter)[:, 0, 0].tolist(), [0, 0, 0, 0])
+        self.assertEqual(np.asarray(after.active)[:, 1].tolist(), [1, 1, 1, 1])
         mask = np.asarray(self.mask(after))[:, 0]
         self.assertTrue(mask[:, :4].all())                                                    # free again
 
@@ -211,8 +224,8 @@ class TransitionTests(unittest.TestCase):
             {'item': [((0, 0), BAND), ((1, 0), LEFTOVERS)]},                                         # 0 swap
             {'item': [((0, 0), BAND), ((1, 0), LEFTOVERS)], 'ability': [((1, 0), STICKYHOLD)]},       # 1 Sticky Hold
             {'item': [((0, 0), BAND), ((1, 0), LEFTOVERS)], 'substitute_hp': [((1, 0), 75)]},         # 2 Substitute
-            {'item': [((0, 0), BAND)], 'item_knocked': [((1, 0), True)]},                             # 3 target knocked off
-            {'item': [((1, 0), LEFTOVERS)], 'item_knocked': [((0, 0), True)]},                        # 4 user knocked off
+            {'item': [((0, 0), BAND)], 'item_knocked': [((1, 0), True)]},                             # 3 target knocked off: Gen 3 swaps (sim/pokemon.ts:1876 gate is gen 4 only; :1877 no item -> undefined, not false)
+            {'item': [((1, 0), LEFTOVERS)], 'item_knocked': [((0, 0), True)]},                        # 4 user knocked off: Gen 3 swaps (the same lines; data/moves.ts:19887 fails only on false or neither)
             {},                                                                                       # 5 neither holds one
             {'item': [((0, 0), BAND), ((1, 0), BAND)]},                                               # 6 Band <-> Band
             {'item': [((0, 0), BAND), ((1, 0), LEFTOVERS)], 'types': [((1, 0, 0), DARK)]},            # 7 Dark: hit anyway
@@ -224,14 +237,19 @@ class TransitionTests(unittest.TestCase):
         s = self.build(lanes, move=TRICK)
         out = self.play(s, self.chance(len(lanes)))
         item = np.asarray(out.item)[:, :, 0];lock = np.asarray(out.choice_move)[:, :, 0]
-        self.assertEqual(item.tolist(), [[LEFTOVERS, BAND], [BAND, LEFTOVERS], [BAND, LEFTOVERS], [BAND, 0], [0, LEFTOVERS], [0, 0],
+        self.assertEqual(item.tolist(), [[LEFTOVERS, BAND], [BAND, LEFTOVERS], [BAND, LEFTOVERS], [0, BAND], [LEFTOVERS, 0], [0, 0],
             [BAND, BAND], [LEFTOVERS, BAND], [LEFTOVERS, 0], [BAND, LEFTOVERS], [LEFTOVERS, BAND], [LEFTOVERS, BAND]])
         # Locks: the Tricker locks only while it still holds the Band (a failed Trick, Band <-> Band); a slower receiver
         # locks into its move this turn, a faster one did not lock (it moved before the Band came); a stale lock ends at
-        # endTurn (lane 11).
-        self.assertEqual(lock.tolist(), [[0, SPLASH], [TRICK, 0], [TRICK, 0], [TRICK, 0], [0, 0], [0, 0], [TRICK, SPLASH],
+        # endTurn (lane 11). Lane 3 (Gen 3: the Band goes to the knocked-off target, sim/pokemon.ts:1876-1877, data/moves.ts:
+        # 19885-19912) is lane 0's case: the slower receiver locks into Splash, the Tricker holds nothing (data/items.ts:977-985
+        # or data/mods/gen4/items.ts:33-39; a lock without a Choice item ends, data/conditions.ts:349-352).
+        self.assertEqual(lock.tolist(), [[0, SPLASH], [TRICK, 0], [TRICK, 0], [0, SPLASH], [0, 0], [0, 0], [TRICK, SPLASH],
             [0, SPLASH], [0, 0], [TRICK, 0], [0, 0], [0, SPLASH]])
         self.assertFalse(np.asarray(out.item_knocked)[[0, 6, 7, 8]].any())
+        # Receiving an item does not erase the knock flag (only Knock Off sets it, data/mods/gen4/moves.ts:725; takeItem and
+        # setItem never touch it, sim/pokemon.ts:1874-1912): [lane][side] at slot 0, the target in lane 3, the user in lane 4.
+        self.assertEqual(np.asarray(out.item_knocked)[[3, 4], :, 0].tolist(), [[False, True], [True, False]])
         self.assertEqual(np.asarray(out.pp)[:, 0, 0, 0].tolist(), [9] * len(lanes))
 
     def test_tricked_lum_is_eaten_at_once_and_band_damage_follows_the_item(self):
