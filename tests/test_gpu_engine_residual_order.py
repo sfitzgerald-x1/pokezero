@@ -13,6 +13,11 @@ never copied) over faster, slower and equal Speeds and every tie bit, and the ga
 formula, multiplier, subOrder or event list fails here instead of silently dropping events. R2's shared Leftovers/status
 HP write, its lifecycle-mode rules (Encore at every position; every handler without the entry table) and the untouched
 per-position common code are checked on the AST too. Pure Python: no JAX import.
+
+The position-zero accounting anchor (integration amendment): R2 skips false-mask accounting calls because Speed Boost's
+call re-ORs the ledger's sticky refusal into the tape first. Since W13 position 0 is an Ingrain position, not an ability
+one, so in lifecycle mode the ability gate is also emitted at position 0 (`_lifecycle_trace and order == 0`) while the
+derived ability set stays 1, 2, 3, 11. anchor_violations() checks that on the source; its negative controls mutate a copy.
 """
 import ast
 import itertools
@@ -20,6 +25,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import types
 import unittest
 
 from gpu_engine import residual_order as ro
@@ -74,6 +80,104 @@ def stored(nodes):
 
 def loaded(nodes):
     return {n.id for node in nodes for n in ast.walk(node) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
+
+
+# The ability gate with the integration's position-zero lifecycle clause, and the R2 gate it replaced (negative control).
+ANCHOR_GATE = "order in residual_order.POSITIONS['ability'] or _all_positions or (_lifecycle_trace and order == 0)"
+R2_GATE = "order in residual_order.POSITIONS['ability'] or _all_positions"
+ALL_POSITIONS = '_all_positions = _lifecycle_trace and table.entry is None'
+
+
+def norm(expression):
+    """ast.unparse's canonical text of a Python expression (so source parentheses and spacing do not matter)."""
+    return ast.unparse(ast.parse(expression, mode='eval').body)
+
+
+def _evaluate(test, namespace):
+    return bool(eval(compile(ast.Expression(test), '<gate>', 'eval'), {}, dict(namespace)))
+
+
+def anchor_violations(text):
+    """Every way transition.py's source `text` breaks the position-zero accounting anchor; [] when it holds.
+
+    1. Exactly one SPEED_BOOST unhandled_attempt in the order-10 loop, assigned straight to _public_trace with the
+       all-false-capable `active=speed_boost`, nested under exactly `if _lifecycle_trace:` inside `if table.entry is not
+       None:` inside the ability gate ANCHOR_GATE, which is a statement of the loop body itself (no other enclosing
+       statement: not conditioned on an active ability, eligibility, risk or anything else).
+    2. Evaluating those three tests (the source's own expressions) over every position, lifecycle on/off, entry table
+       present/absent: with lifecycle and the entry table the call runs at POSITIONS['ability'] and position 0 and nowhere
+       else; without the entry table the gate is emitted at every position (_all_positions, the unchanged fallback) and
+       the call never runs; outside lifecycle mode the gate is emitted exactly at POSITIONS['ability'] (unchanged).
+    3. Source order: the call precedes every refusal reader in the loop body (any `.refusal` load and any kernel_risks
+       call), in particular the first Encore kernel-risk observation, so at position 0 the OR happens before it."""
+    found = []
+    tree = ast.parse(text)
+    fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'step_with_chance')
+    loops = [n for n in ast.walk(fn) if isinstance(n, ast.For) and same(ast.Expr(n.iter), 'range(residual_order.EVENTS)')]
+    if len(loops) != 1:
+        return [f'order-10 loops: {len(loops)}']
+    loop = loops[0]
+    module = ast.Module(body=loop.body, type_ignores=[])
+    parents = {}
+    for node in ast.walk(module):
+        for child in ast.iter_child_nodes(node):parents[child] = node
+    calls = [n for n in ast.walk(module) if isinstance(n, ast.Call)
+             and ast.unparse(n.func) == 'execution_accounting.unhandled_attempt'
+             and any(ast.unparse(a) == 'execution_accounting.Site.SPEED_BOOST' for a in n.args)]
+    if len(calls) != 1:
+        return [f'Speed Boost accounting sites: {len(calls)}']
+    call = calls[0]
+    statement = parents.get(call)
+    if not (isinstance(statement, ast.Assign) and same(statement, '_public_trace=execution_accounting.unhandled_attempt('
+                                                        '_public_trace,execution_accounting.Site.SPEED_BOOST,side,active=speed_boost)')):
+        found.append('the anchor is not the plain `_public_trace=unhandled_attempt(..., active=speed_boost)` statement')
+    chain, node = [], statement
+    while node in parents and parents[node] is not module:
+        child, node = node, parents[node]
+        if not isinstance(node, ast.If) or child not in node.body:
+            chain.append(None);continue
+        chain.append(node)
+    tests = [None if n is None else ast.unparse(n.test) for n in chain]
+    if tests != ['_lifecycle_trace', 'table.entry is not None', norm(ANCHOR_GATE)]:
+        found.append(f'anchor nesting {tests}')
+    if not (chain and chain[-1] is not None and chain[-1] in loop.body):
+        found.append('the ability gate is not a statement of the loop body')
+    before = fn.body[:fn.body.index(loop)] if loop in fn.body else []
+    assigns = [n for n in ast.walk(fn) if isinstance(n, ast.Assign)
+               and any(isinstance(t, ast.Name) and t.id == '_all_positions' for t in n.targets)]
+    if len(assigns) != 1 or not same(assigns[0], ALL_POSITIONS) or assigns[0] not in before:
+        found.append('_all_positions is not the single pre-loop `_lifecycle_trace and table.entry is None`')
+    elif None not in chain and len(chain) == 3:
+        ability = ro.POSITIONS['ability']
+        for lifecycle, entry, order in itertools.product((True, False), (object(), None), range(ro.EVENTS)):
+            namespace = {'order': order, '_lifecycle_trace': lifecycle, 'table': types.SimpleNamespace(entry=entry),
+                         'residual_order': ro}
+            try:
+                namespace['_all_positions'] = _evaluate(assigns[0].value, namespace)
+                emitted = _evaluate(chain[-1].test, namespace)
+                runs = all(_evaluate(n.test, namespace) for n in chain)
+            except NameError as error:   # a test reading anything but the position, the mode and the entry table
+                found.append(f'emission not decided by position, mode and entry table alone: {error}')
+                break
+            if lifecycle and entry is not None:
+                want = (order in ability or order == 0, order in ability or order == 0)
+            elif lifecycle:
+                want = (True, False)                       # _all_positions: every older handler, no entry-table call
+            else:
+                want = (order in ability, False)           # outside lifecycle mode: exactly the derived positions
+            if (emitted, runs) != want:
+                found.append(f'emission at order {order} (lifecycle {lifecycle}, entry {entry is not None}): '
+                             f'{(emitted, runs)} != {want}')
+    where = lambda n: (n.lineno, n.col_offset)
+    readers = [n for n in ast.walk(module) if (isinstance(n, ast.Attribute) and n.attr == 'refusal'
+               and isinstance(n.ctx, ast.Load)) or (isinstance(n, ast.Call) and ast.unparse(n.func).startswith('kernel_risks.'))]
+    encore = [n for n in readers if isinstance(n, ast.Call) and ast.unparse(n.func) == 'kernel_risks.branch_on_tape'
+              and len(n.args) > 1 and ast.unparse(n.args[1]) == 'kernel_risks.Branch.ENCORE']
+    if len(encore) != 1:
+        found.append(f'Encore kernel-risk observations: {len(encore)}')
+    if readers and where(call) >= min(map(where, readers)):
+        found.append('the anchor does not precede the first refusal reader in the loop body')
+    return found
 
 
 class ConstantsTests(unittest.TestCase):
@@ -254,12 +358,14 @@ class StepSourceTests(unittest.TestCase):
     def test_every_handler_is_gated_on_its_derived_positions(self):
         """R1 and R2 gate each handler's blocks on residual_order.POSITIONS, never a hand-written tuple. In lifecycle mode
         Encore runs at every position (its kernel-risk branch counts each visit) and, without the entry table, so does every
-        older handler (_all_positions); Wrap and Yawn (R1) have neither clause and no else."""
+        older handler (_all_positions); Wrap and Yawn (R1) have neither clause and no else. The ability gate alone also
+        carries the position-zero lifecycle clause (the accounting anchor; see anchor_violations)."""
         found, kinds = self.gates()
         form = lambda kind, extra=None: f"order in residual_order.POSITIONS['{kind}']" + (f' or {extra}' if extra else '')
         every = '_all_positions'
+        self.assertEqual(norm(ANCHOR_GATE), norm(form('ability', every) + ' or (_lifecycle_trace and order == 0)'))
         self.assertEqual([ast.unparse(n.test) for n in found], [
-            form('ability', every), form('heal', every), form('status', every),
+            norm(ANCHOR_GATE), form('heal', every), form('status', every),
             form('heal'),                                   # the status gate's elif: the heal-only HP write
             form('heal', every), form('status', every),     # the device observe (heal) and hp_line (status)
             form('heal', every), form('status', every), form('heal', every), form('seed', every),
@@ -369,26 +475,72 @@ class StepSourceTests(unittest.TestCase):
 
     def test_the_sticky_refusal_or_is_anchored_at_position_zero(self):
         """R2 skips accounting calls whose only effect under an all-false mask is _put_context's sticky refusal OR, because
-        Speed Boost's call at position 0 (the loop's first) always runs that OR first (review F2). Pin that anchor: exactly
-        one SPEED_BOOST unhandled_attempt in the loop, nested under exactly `if _lifecycle_trace:` inside `if table.entry is
-        not None:` inside the ability gate, with position 0 in the ability set and _all_positions the complement of the entry
-        condition (so whenever the anchor does not exist, nothing is skipped)."""
-        parents = {}
-        for node in ast.walk(ast.Module(body=self.loop.body, type_ignores=[])):
-            for child in ast.iter_child_nodes(node):parents[child] = node
-        calls = [n for n in ast.walk(ast.Module(body=self.loop.body, type_ignores=[])) if isinstance(n, ast.Call)
-                 and ast.unparse(n.func) == 'execution_accounting.unhandled_attempt'
-                 and any(ast.unparse(a) == 'execution_accounting.Site.SPEED_BOOST' for a in n.args)]
-        self.assertEqual(len(calls), 1)
-        tests, node = [], calls[0]
-        while node in parents:
-            node = parents[node]
-            if isinstance(node, ast.If):tests.append(ast.unparse(node.test))
-        self.assertEqual(tests, ['_lifecycle_trace', 'table.entry is not None',
-                                 "order in residual_order.POSITIONS['ability'] or _all_positions"])
-        self.assertIn(0, ro.POSITIONS['ability'])
+        Speed Boost's call runs that OR first at position 0 (review F2). Since W13 position 0 is Ingrain's, not an ability
+        position, so the anchor is the ability gate's lifecycle clause `_lifecycle_trace and order == 0`: exactly one
+        SPEED_BOOST unhandled_attempt in the loop, nested under exactly `if _lifecycle_trace:` inside `if table.entry is not
+        None:` inside that gate, emitted at position 0 whenever lifecycle accounting and the entry table are present,
+        before the first refusal reader of the loop body; the derived ability set does NOT contain 0; _all_positions stays
+        the complement of the entry condition (so whenever the anchor does not exist, nothing is skipped)."""
+        text = (ROOT / 'gpu_engine' / 'transition.py').read_text()
+        self.assertEqual(anchor_violations(text), [])
+        # The derived sets the anchor relies on: position 0 is Ingrain's, never an ability event's.
+        self.assertEqual(set(ro.POSITIONS['ingrain']), {0, 1, 10})
+        self.assertEqual(set(ro.POSITIONS['ability']), {1, 2, 3, 11})
+        self.assertNotIn(0, ro.POSITIONS['ability'])
         self.assertEqual(min(min(v) for v in ro.POSITIONS.values()), 0)
-        self.assertTrue(same(self.assignment('_all_positions'), '_all_positions = _lifecycle_trace and table.entry is None'))
+        self.assertEqual([kind for kind in ro.KINDS if 0 in ro.POSITIONS[kind]], ['ingrain'])
+        self.assertTrue(same(self.assignment('_all_positions'), ALL_POSITIONS))
+        self.assertIn(self.assignment('_all_positions'), self.before)
+        # The first gate of the loop is the ability gate, so at position 0 nothing precedes its OR but the common code.
+        found, kinds = self.gates()
+        self.assertEqual(kinds[0], 'ability')
+        self.assertEqual(ast.unparse(found[0].test), norm(ANCHOR_GATE))
+
+    def test_the_anchor_guard_rejects_each_negative_control(self):
+        """Mutations of a copy of transition.py's text: each must make anchor_violations report the named breach, while
+        the unmutated text reports none (the control runs through the same function first)."""
+        text = (ROOT / 'gpu_engine' / 'transition.py').read_text()
+        self.assertEqual(anchor_violations(text), [])
+        gate = "        if (order in residual_order.POSITIONS['ability'] or _all_positions or (_lifecycle_trace and order == 0)):\n"
+        anchor = ('                if _lifecycle_trace:\n'
+                  '                    # The attempt exists at stage+6 too, even if min leaves no write.\n'
+                  '                    _public_trace=execution_accounting.unhandled_attempt(_public_trace,\n'
+                  '                        execution_accounting.Site.SPEED_BOOST,side,active=speed_boost)\n')
+        after_encore = '        # fieldEvent runs faintMessages after EACH callback.'
+        moved = (gate + '            if table.entry is not None:\n' + anchor)
+        call = ('                    _public_trace=execution_accounting.unhandled_attempt(_public_trace,\n'
+                '                        execution_accounting.Site.SPEED_BOOST,side,active=speed_boost)\n')
+        for good in (gate, anchor, after_encore, call):
+            self.assertEqual(text.count(good), 1, good)
+        mutants = {
+            'extra clause removed': (
+                text.replace(gate, "        if order in residual_order.POSITIONS['ability'] or _all_positions:\n"),
+                ['anchor nesting', 'emission at order 0 (lifecycle True, entry True)']),
+            'anchor moved after the first Encore risk observation': (
+                text.replace(anchor, '').replace(after_encore, moved + after_encore),
+                ['the anchor does not precede the first refusal reader']),
+            'anchor conditioned on an active ability (inner guard)': (
+                text.replace(anchor, anchor.replace('if _lifecycle_trace:', 'if _lifecycle_trace and bool(jnp.any(speed_boost)):')),
+                ['anchor nesting']),
+            'anchor conditioned on an active ability (own guard)': (
+                text.replace(call, call.replace('                    _public_trace=',
+                                                '                    if jnp.any(ability_event):_public_trace=', 1)),
+                ['anchor nesting']),
+            'anchor conditioned on an active ability (gate clause)': (
+                text.replace(gate, gate.replace('order == 0)', 'order == 0 and bool(jnp.any(ability_event)))')),
+                ['anchor nesting']),
+        }
+        for name, (changed, expected) in mutants.items():
+            with self.subTest(mutant=name):
+                self.assertNotEqual(changed, text)
+                ast.parse(changed)
+                violations = anchor_violations(changed)
+                self.assertTrue(violations, name)
+                for prefix in expected:
+                    self.assertTrue(any(v.startswith(prefix) for v in violations), (prefix, violations))
+        # The moved anchor keeps its nesting and its emission (only the source order catches it).
+        moved_violations = anchor_violations(mutants['anchor moved after the first Encore risk observation'][0])
+        self.assertEqual(moved_violations, ['the anchor does not precede the first refusal reader in the loop body'])
 
     def test_the_per_position_common_code_is_not_gated(self):
         """eligible, battle_continues, the faint snapshot, the device baseline, the fainted-boost clear and the two observer

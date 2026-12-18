@@ -3144,9 +3144,13 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                     work,_public_trace.stream_id,_status_residual_context.weather_profile_data,hypothetical=_hypothetical,eligible=eligible)
         # R2: like Wrap and Yawn (R1), the older handlers run only at the positions their events can sort to. Elsewhere the
         # kind mask is all false: a handler writes back what it read and enters, appends and refuses nothing. Lifecycle mode
-        # skips those accounting calls too; one with a false mask only re-ORs the ledger's sticky refusal into the tape, which
-        # Speed Boost's call at position 0 (the loop's first) has done. Without the entry table _all_positions keeps them all.
-        if order in residual_order.POSITIONS['ability'] or _all_positions:
+        # skips those accounting calls too; one with a false mask only re-ORs the ledger's sticky refusal into the tape.
+        # Since Gen 3 batch W13, position 0 always holds an Ingrain event (its subOrder 1 is the lowest) and
+        # POSITIONS['ability'] is 1, 2, 3, 11, so lifecycle mode also emits this gate at position 0. There ability_event is
+        # all false: Speed Boost's accounting call only performs that OR, before any position-0 reader of the tape refusal
+        # (Encore's kernel-risk branch below), and Shed Skin cures, boosts and reveals nothing (step_with_chance refuses a
+        # device observer in lifecycle mode). Without the entry table _all_positions keeps them all.
+        if (order in residual_order.POSITIONS['ability'] or _all_positions or (_lifecycle_trace and order == 0)):
             if table.entry is not None:
                 boosts = _active(work.boosts,work,side)
                 speed_boost = (eligible & ability_event & (hp > 0)

@@ -8,7 +8,9 @@ edit, or any edit inside the declared statements, fails here. Mutants of the dec
 caught by the declaration; tests/test_gpu_engine_runswitch_stored_speed.py catches them by behaviour.
 
 Later reviewed transition.py batches are declared here too, each as its own named delta and undone latest first before
-the Part-3 and stored-speed deltas: the wave-1 integration's W15 merge (GEN3_W15_TRANSITION_DELTA) and W13 merge
+the Part-3 and stored-speed deltas: the wave-1 integration's position-zero accounting anchor amendment
+(GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA, made after the W15 merge; its reversal must give the W15 merge's bytes,
+AFTER_W15_TRANSITION_SHA256), the wave-1 integration's W15 merge (GEN3_W15_TRANSITION_DELTA) and W13 merge
 (GEN3_W13_TRANSITION_DELTA), each the exact first-parent diff of its merge commit, then Gen 3 W03b
 (GEN3_W03B_TRANSITION_DELTA), Gen 3 W04 (GEN3_W04_TRANSITION_DELTA), Gen 3 W03 (GEN3_W03_TRANSITION_DELTA),
 Gen 3 W02 (GEN3_W02_TRANSITION_DELTA), then Gen 3 W01 as amended (GEN3_W01_TRANSITION_DELTA). After undoing W15 and
@@ -23,8 +25,11 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 PREVIOUS_TRANSITION_SHA256 = 'fc175ee0cc49e82cc3fa957773b0209b0ec7ff07e15c4c87e61a04896a780732'  # sha256 of transition.py before stored speeds
-# The wave-1 integration's transition.py identities (sha256 of the git blobs), one per reversal of a merge's declared delta.
-CURRENT_TRANSITION_SHA256 = '31205f39448b62fcc88d341fab4148ff8324eed71f5d4c53f5cc1542f6ad9a62'  # after the W15 merge 4bda9fbbb7
+# The wave-1 integration's transition.py identities (sha256 of the git blobs), one per reversal of a declared delta.
+# CURRENT_TRANSITION_SHA256 is the amended source's identity (after the position-zero anchor amendment). It is not
+# computed here: a measured value must fill it, and test_current_source_is_the_measured_amended_source FAILS until then.
+CURRENT_TRANSITION_SHA256 = None  # MEASURE: sha256 of gpu_engine/transition.py with the anchor amendment applied
+AFTER_W15_TRANSITION_SHA256 = '31205f39448b62fcc88d341fab4148ff8324eed71f5d4c53f5cc1542f6ad9a62'  # after the W15 merge 4bda9fbbb7 (the anchor amendment's predecessor)
 BEFORE_W15_TRANSITION_SHA256 = 'bfa56679c7d6bea8f1ccbdf2e54beb9ed2e51e02e42d13ab728e135efa7eeb2c'  # W15 merge's first parent = W13 merge 2effffe5cd
 BEFORE_W13_TRANSITION_SHA256 = 'c24e7b7aa2c7411082aa3157147ee7664a58d4510d1723d713f4ffb21426f8cd'  # W13 merge's first parent a9d9c3e766 (W03b-amended base)
 
@@ -1019,10 +1024,37 @@ GEN3_W15_TRANSITION_DELTA = (
      "                    substitute_hit=hits_sub,item_table=table.items,_device_public=_device_public)\n"),
 )
 
-# Each Gen 3 batch's delta, named separately; the latest batch is undone first.
-GEN3_TRANSITION_DELTA = (GEN3_W15_TRANSITION_DELTA + GEN3_W13_TRANSITION_DELTA
+# The wave-1 integration's position-zero accounting anchor amendment, made after the W15 merge (its reversal precedes
+# W15's and must give AFTER_W15_TRANSITION_SHA256). One pair: the ability gate gains `or (_lifecycle_trace and order == 0)`
+# and its explanatory comment is rewritten (since W13 position 0 is Ingrain's, not an ability position). The pair runs
+# from the comment's third line through the gate line; the gate line occurs once. It touches no W15 or W13 region.
+GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA = (
+    ("        # skips those accounting calls too; one with a false mask only re-ORs the ledger's sticky refusal into the tape.\n"
+     "        # Since Gen 3 batch W13, position 0 always holds an Ingrain event (its subOrder 1 is the lowest) and\n"
+     "        # POSITIONS['ability'] is 1, 2, 3, 11, so lifecycle mode also emits this gate at position 0. There ability_event is\n"
+     "        # all false: Speed Boost's accounting call only performs that OR, before any position-0 reader of the tape refusal\n"
+     "        # (Encore's kernel-risk branch below), and Shed Skin cures, boosts and reveals nothing (step_with_chance refuses a\n"
+     "        # device observer in lifecycle mode). Without the entry table _all_positions keeps them all.\n"
+     "        if (order in residual_order.POSITIONS['ability'] or _all_positions or (_lifecycle_trace and order == 0)):\n",
+     "        # skips those accounting calls too; one with a false mask only re-ORs the ledger's sticky refusal into the tape, which\n"
+     "        # Speed Boost's call at position 0 (the loop's first) has done. Without the entry table _all_positions keeps them all.\n"
+     "        if order in residual_order.POSITIONS['ability'] or _all_positions:\n"),
+)
+
+# Each Gen 3 batch's delta, named separately; the latest is undone first (the integration amendment, then W15, W13, ...).
+GEN3_TRANSITION_DELTA = (GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA + GEN3_W15_TRANSITION_DELTA + GEN3_W13_TRANSITION_DELTA
                          + GEN3_W03B_TRANSITION_DELTA + GEN3_W04_TRANSITION_DELTA + GEN3_W03_TRANSITION_DELTA
                          + GEN3_W02_TRANSITION_DELTA + GEN3_W01_TRANSITION_DELTA)
+
+# Mutants of the anchor amendment's declared statement (good text occurring once in the current transition.py, bad
+# replacement): the clause dropped, not lifecycle-gated, at the wrong position, or conditioned on more than the mode.
+GEN3_INT1_ANCHOR_MUTANTS = {
+    'anchor clause removed': ('or _all_positions or (_lifecycle_trace and order == 0)):', 'or _all_positions):'),
+    'anchor emitted outside lifecycle mode': ('(_lifecycle_trace and order == 0)', '(order == 0)'),
+    'anchor at position 1': ('(_lifecycle_trace and order == 0)', '(_lifecycle_trace and order == 1)'),
+    'anchor conditioned on the Speed Boost table': (
+        '(_lifecycle_trace and order == 0)', '(_lifecycle_trace and order == 0 and table.entry.speed_boost is not None)'),
+}
 
 # Mutants of the declared Gen 3 statements: each edit inside a declared statement must break the declaration.
 GEN3_MUTANTS = {
@@ -1139,11 +1171,23 @@ class DeclaredSpeedDeltaTests(unittest.TestCase):
     def test_transition_differs_from_its_previous_certification_only_by_the_declared_edits(self):
         self.assertEqual(hashlib.sha256(undo(self.current).encode()).hexdigest(), PREVIOUS_TRANSITION_SHA256)
 
+    def test_current_source_is_the_measured_amended_source(self):
+        # FAILS (never skips) until the measured identity of the amended transition.py is filled in.
+        self.assertIsNotNone(CURRENT_TRANSITION_SHA256,
+                             'CURRENT_TRANSITION_SHA256 is unfilled: fill it with the measured sha256 of the amended '
+                             'gpu_engine/transition.py (after GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA)')
+        self.assertEqual(_sha256(self.current), CURRENT_TRANSITION_SHA256)
+        # The amended source is not the W15 merge's: the amendment is a real, declared change.
+        self.assertNotEqual(CURRENT_TRANSITION_SHA256, AFTER_W15_TRANSITION_SHA256)
+
     def test_each_reversal_gives_the_actual_intermediate_source(self):
-        # Byte equality (sha256) with the actual git source after EACH wave-1 reversal, then the existing anchor.
+        # Byte equality (sha256) with the actual git source after EACH wave-1 reversal, then the existing anchor. The
+        # current identity itself is checked by test_current_source_is_the_measured_amended_source.
         current = self.current
-        self.assertEqual(_sha256(current), CURRENT_TRANSITION_SHA256)
-        undone_w15 = undo(current, GEN3_W15_TRANSITION_DELTA)
+        self.assertNotEqual(_sha256(current), AFTER_W15_TRANSITION_SHA256)
+        undone_anchor = undo(current, GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA)
+        self.assertEqual(_sha256(undone_anchor), AFTER_W15_TRANSITION_SHA256)   # the explicit W15 intermediate
+        undone_w15 = undo(undone_anchor, GEN3_W15_TRANSITION_DELTA)
         self.assertEqual(_sha256(undone_w15), BEFORE_W15_TRANSITION_SHA256)
         undone_w13 = undo(undone_w15, GEN3_W13_TRANSITION_DELTA)
         self.assertEqual(_sha256(undone_w13), BEFORE_W13_TRANSITION_SHA256)
@@ -1168,7 +1212,7 @@ class DeclaredSpeedDeltaTests(unittest.TestCase):
         current = self.current
         # The unmutated restoration through the very path each mutant takes (outside assertRaises).
         self.assertEqual(_sha256(undo(current)), PREVIOUS_TRANSITION_SHA256)
-        for name, (good, bad) in {**GEN3_W15_MUTANTS, **GEN3_W13_MUTANTS, **GEN3_MUTANTS}.items():
+        for name, (good, bad) in {**GEN3_INT1_ANCHOR_MUTANTS, **GEN3_W15_MUTANTS, **GEN3_W13_MUTANTS, **GEN3_MUTANTS}.items():
             with self.subTest(mutant=name):
                 self.assertEqual(current.count(good), 1)
                 self.assertNotEqual(bad, good)
@@ -1177,35 +1221,64 @@ class DeclaredSpeedDeltaTests(unittest.TestCase):
                 with self.assertRaises(AssertionError):
                     self.assertEqual(hashlib.sha256(undo(changed).encode()).hexdigest(), PREVIOUS_TRANSITION_SHA256)
 
+    def test_anchor_mutants_are_rejected_by_their_own_reversal(self):
+        current = self.current
+        # Unmutated: the anchor amendment's reversal reaches the W15 merge's bytes (outside assertRaises).
+        self.assertEqual(_sha256(undo(current, GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA)), AFTER_W15_TRANSITION_SHA256)
+        for name, (good, bad) in GEN3_INT1_ANCHOR_MUTANTS.items():
+            with self.subTest(mutant=name):
+                self.assertEqual(current.count(good), 1)
+                self.assertNotEqual(bad, good)
+                changed = current.replace(good, bad)
+                self.assertNotEqual(changed, current)
+                with self.assertRaises(AssertionError):
+                    self.assertEqual(_sha256(undo(changed, GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA)),
+                                     AFTER_W15_TRANSITION_SHA256)
+                # Nor does the whole wave-1 chain from the mutant reach the W13 merge's first parent.
+                with self.assertRaises(AssertionError):
+                    self.assertEqual(_sha256(undo(changed, GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA
+                                                  + GEN3_W15_TRANSITION_DELTA + GEN3_W13_TRANSITION_DELTA)),
+                                     BEFORE_W13_TRANSITION_SHA256)
+
     def test_w15_and_w13_mutants_are_rejected_by_their_own_reversal(self):
         current = self.current
-        # Unmutated: each reversal reaches its actual intermediate source.
-        undone_w15 = undo(current, GEN3_W15_TRANSITION_DELTA)
+        # Unmutated: each reversal reaches its actual intermediate source (the anchor amendment is undone first).
+        undone_anchor = undo(current, GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA)
+        self.assertEqual(_sha256(undone_anchor), AFTER_W15_TRANSITION_SHA256)
+        undone_w15 = undo(undone_anchor, GEN3_W15_TRANSITION_DELTA)
         self.assertEqual(_sha256(undone_w15), BEFORE_W15_TRANSITION_SHA256)
         self.assertEqual(_sha256(undo(undone_w15, GEN3_W13_TRANSITION_DELTA)), BEFORE_W13_TRANSITION_SHA256)
         for name, (good, bad) in GEN3_W15_MUTANTS.items():
             with self.subTest(mutant=name):
                 self.assertEqual(current.count(good), 1)
                 self.assertNotEqual(bad, good)
+                # The W15 mutants lie outside the anchor amendment's region: its reversal succeeds first.
+                changed = undo(current.replace(good, bad), GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA)
+                self.assertNotEqual(_sha256(changed), AFTER_W15_TRANSITION_SHA256)
                 with self.assertRaises(AssertionError):
-                    self.assertEqual(_sha256(undo(current.replace(good, bad), GEN3_W15_TRANSITION_DELTA)),
-                                     BEFORE_W15_TRANSITION_SHA256)
+                    self.assertEqual(_sha256(undo(changed, GEN3_W15_TRANSITION_DELTA)), BEFORE_W15_TRANSITION_SHA256)
         for name, (good, bad) in GEN3_W13_MUTANTS.items():
             with self.subTest(mutant=name):
                 self.assertEqual(current.count(good), 1)
                 self.assertNotEqual(bad, good)
-                # The W13 mutants lie outside every W15 region: W15's reversal succeeds, and its identity check sees them.
-                changed = undo(current.replace(good, bad), GEN3_W15_TRANSITION_DELTA)
+                # The W13 mutants lie outside every anchor and W15 region: both reversals succeed, and their identity
+                # checks see them.
+                changed = undo(current.replace(good, bad), GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA)
+                self.assertNotEqual(_sha256(changed), AFTER_W15_TRANSITION_SHA256)
+                changed = undo(changed, GEN3_W15_TRANSITION_DELTA)
                 self.assertNotEqual(_sha256(changed), BEFORE_W15_TRANSITION_SHA256)
                 with self.assertRaises(AssertionError):
                     self.assertEqual(_sha256(undo(changed, GEN3_W13_TRANSITION_DELTA)), BEFORE_W13_TRANSITION_SHA256)
 
     def test_wave1_declarations_refuse_missing_duplicate_and_out_of_order_edits(self):
         current = self.current
-        undone_w15 = undo(current, GEN3_W15_TRANSITION_DELTA)
+        undone_anchor = undo(current, GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA)
+        undone_w15 = undo(undone_anchor, GEN3_W15_TRANSITION_DELTA)
         undone_w13 = undo(undone_w15, GEN3_W13_TRANSITION_DELTA)
         # Each negative starts from its delta's correct predecessor stage, so it cannot succeed or fail on a newer edit.
-        for label, stage, delta, target in (('W15', current, GEN3_W15_TRANSITION_DELTA, BEFORE_W15_TRANSITION_SHA256),
+        for label, stage, delta, target in (('anchor', current, GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA,
+                                             AFTER_W15_TRANSITION_SHA256),
+                                            ('W15', undone_anchor, GEN3_W15_TRANSITION_DELTA, BEFORE_W15_TRANSITION_SHA256),
                                             ('W13', undone_w15, GEN3_W13_TRANSITION_DELTA, BEFORE_W13_TRANSITION_SHA256)):
             self.assertEqual(_restoration(stage, delta), target)   # unmutated
             for index, pair in enumerate(delta):
@@ -1219,23 +1292,38 @@ class DeclaredSpeedDeltaTests(unittest.TestCase):
                     self.assertRefusedAt(stage + pair[0], delta, pair)
                     # Duplicated declaration: the same edit cannot be undone twice.
                     self.assertRefusedAt(stage, delta + (pair,), pair)
-        # Out of order. W15's tables_from_metadata hunk rewrites W13's last keyword line, so W13 cannot be undone first.
+        # Out of order. The anchor amendment and W15 touch disjoint regions (they commute as text), so the order proof
+        # is the intermediate identity: undoing W15 first succeeds as text but gives neither the W13 merge's bytes nor
+        # the W15 merge's (the W15 merge's bytes exist only between the two reversals, in the declared order).
+        out_of_order = undo(current, GEN3_W15_TRANSITION_DELTA)
+        self.assertNotEqual(_sha256(out_of_order), BEFORE_W15_TRANSITION_SHA256)
+        self.assertNotEqual(_sha256(out_of_order), AFTER_W15_TRANSITION_SHA256)
+        self.assertEqual(undo(out_of_order, GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA), undone_w15)
+        # W15's tables_from_metadata hunk rewrites W13's last keyword line, so W13 cannot be undone first (from the
+        # amended source and from the W15 merge's source alike).
         self.assertRefusedAt(current, GEN3_W13_TRANSITION_DELTA, GEN3_W13_TRANSITION_DELTA[2])
+        self.assertRefusedAt(undone_anchor, GEN3_W13_TRANSITION_DELTA, GEN3_W13_TRANSITION_DELTA[2])
         # From the W13 merge's source: W13 extended W03b's sample_chance_inputs line, and W13's tables_from_metadata line
         # follows W04's, so neither W03b nor W04 can be undone before W13.
         self.assertRefusedAt(undone_w15, GEN3_W03B_TRANSITION_DELTA, GEN3_W03B_TRANSITION_DELTA[1])
         self.assertRefusedAt(undone_w15, GEN3_W04_TRANSITION_DELTA, GEN3_W04_TRANSITION_DELTA[2])
-        # Neither wave-1 delta can be undone twice.
+        # No wave-1 delta can be undone twice.
+        self.assertRefusedAt(undone_anchor, GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA,
+                             GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA[0])
         self.assertRefusedAt(undone_w15, GEN3_W15_TRANSITION_DELTA, GEN3_W15_TRANSITION_DELTA[0])
         self.assertRefusedAt(undone_w13, GEN3_W13_TRANSITION_DELTA, GEN3_W13_TRANSITION_DELTA[0])
 
     def test_each_gen3_batch_delta_is_declared_separately_and_undone_latest_first(self):
         # W02's Sturdy block follows W01's last Soundproof line, so undoing W01 first would not find W02's context.
         current = self.current
-        self.assertEqual(GEN3_TRANSITION_DELTA, GEN3_W15_TRANSITION_DELTA + GEN3_W13_TRANSITION_DELTA
+        self.assertEqual(GEN3_TRANSITION_DELTA, GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA
+                         + GEN3_W15_TRANSITION_DELTA + GEN3_W13_TRANSITION_DELTA
                          + GEN3_W03B_TRANSITION_DELTA + GEN3_W04_TRANSITION_DELTA
                          + GEN3_W03_TRANSITION_DELTA + GEN3_W02_TRANSITION_DELTA + GEN3_W01_TRANSITION_DELTA)
-        undone_w15 = undo(current, GEN3_W15_TRANSITION_DELTA)
+        self.assertEqual(len(GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA), 1)
+        undone_anchor = undo(current, GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA)
+        self.assertEqual(_sha256(undone_anchor), AFTER_W15_TRANSITION_SHA256)
+        undone_w15 = undo(undone_anchor, GEN3_W15_TRANSITION_DELTA)
         self.assertEqual(_sha256(undone_w15), BEFORE_W15_TRANSITION_SHA256)
         undone_w13 = undo(undone_w15, GEN3_W13_TRANSITION_DELTA)
         self.assertEqual(_sha256(undone_w13), BEFORE_W13_TRANSITION_SHA256)
