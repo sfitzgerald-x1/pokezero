@@ -8,6 +8,7 @@ eagerly (tests/gpu_engine_eager_frame.py, which traces it under jit once), and e
 import ast
 from copy import deepcopy
 from dataclasses import replace
+import hashlib
 from pathlib import Path
 import subprocess
 import unittest
@@ -23,6 +24,7 @@ from gpu_engine import transition
 from gpu_engine_eager_frame import eager_call, eager_frame
 from gpu_engine_default_observer_ast import dump_default_program, assert_hp_rng_mutations_detected
 from gpu_engine_transition_certification import CURRENT_TRANSITION
+from test_gpu_engine_runswitch_speed_transition_delta import GEN3_TRANSITION_DELTA,PART3_TRANSITION_DELTA,SPEED_DELTA,PREVIOUS_TRANSITION_SHA256,undo as undo_transition_delta
 import gpu_engine_leftovers_callers_fixture as fixture
 
 
@@ -186,9 +188,17 @@ class LeftoversCallerFrameTests(unittest.TestCase):
 
     def test_default_transition_ast_unchanged_outside_explicit_private_observer(self):
         old=ast.parse(subprocess.check_output(['git','show',CURRENT_TRANSITION+':gpu_engine/transition.py'],text=True))
-        new=ast.parse(Path(transition.__file__).read_text())
+        # The reviewed Gen 3 batches after CURRENT_TRANSITION are undone first by their exact declared text deltas (the accepted
+        # GEN3_TRANSITION_DELTA, as the direct-KO, Seismic Toss and terminal closeout controls do); the original comparison, its
+        # HP / RNG mutation controls and the observer-default refusal then run on the restored program. Its identity: the
+        # remaining declared reversals reach the anchor.
+        source=Path(transition.__file__).read_text();restored=undo_transition_delta(source,GEN3_TRANSITION_DELTA)
+        self.assertEqual(hashlib.sha256(undo_transition_delta(restored,PART3_TRANSITION_DELTA+SPEED_DELTA).encode()).hexdigest(),PREVIOUS_TRANSITION_SHA256)
+        new=ast.parse(restored)
         baseline=dump_default_program(old)
         self.assertEqual(dump_default_program(new),baseline)
+        # Not vacuous: with the delta NOT reversed, the same comparison differs.
+        self.assertNotEqual(dump_default_program(ast.parse(source)),baseline)
         assert_hp_rng_mutations_detected(self,new,baseline)
         changed=deepcopy(new)
         function=next(node for node in ast.walk(changed) if isinstance(node,ast.FunctionDef)
