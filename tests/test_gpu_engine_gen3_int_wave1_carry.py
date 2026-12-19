@@ -461,16 +461,60 @@ class StorageLayoutTests(unittest.TestCase):
                                                stream_id=1, request=2), layout)
                     self.assertEqual(value['multihit'], W05_SAVED if pending else W05_BANK)
                     self.assertEqual(json.loads(control.control.read_text())['multihit'], value['multihit'])
-            # A suspended turn on K's 83-field layout has no saved multihit copy: the captured input is never replayed in
-            # its place (refused, or at least not the input).
-            packet, layout = _packet(g.PRE_MULTIHIT_FIELDS, pending_residual=np.asarray([True]))
-            try:
-                value = control.begin(dict(before=dict(state=packet), chance=self.chance(multihit=[W05_BANK]),
+            # A suspended turn saved as K's complete 83-field packet has no saved multihit copy. Whether that same packet
+            # is decoded against its own historical layout or against the current 84-field layout (which _state_values
+            # also admits, and whose decode fills the absent bank with zeros), a capture carrying the W05 stream refuses
+            # exactly: neither the captured input nor the decoded zero bank is replayed in place of the original bank.
+            packet, own_layout = _packet(g.PRE_MULTIHIT_FIELDS, pending_residual=np.asarray([True]))
+            self.assertNotIn('multihit_draws', packet)
+            current_layout = _packet(g.STATE_FIELDS)[1]
+            self.assertIn('multihit_draws', current_layout)
+            for label, layout in (('historical_layout', own_layout), ('current_layout', current_layout)):
+                with self.subTest(pending=True, packet='k_83_field', layout=label):
+                    # The decode itself still admits the packet (historical 83-field states are not rejected wholesale).
+                    self.assertEqual(np.asarray(g.decode_state(packet, layout).multihit_draws).tolist(), [W05_ZERO])
+                    control.control.unlink(missing_ok=True)
+                    with self.assertRaisesRegex(ValueError, '^actual original finite chance operands required: multihit$'):
+                        control.begin(dict(before=dict(state=packet), chance=self.chance(multihit=[W05_BANK]),
                                            stream_id=1, request=2), layout)
-            except ValueError:
-                pass
-            else:
-                self.assertNotEqual(value.get('multihit'), W05_BANK)
+                    self.assertFalse(control.control.exists())     # nothing was written for the refused turn
+
+    def test_chance_control_historical_packet_positive_controls(self):
+        """W05 positive controls beside the refusal above: the same K 83-field packet still works, against its own
+        layout and the current one, when the turn is closed (the captured input is replayed) or when the capture is
+        bank-less (no multihit tape key; K's own saved copies are replayed); an actual current pending packet replays its
+        own saved bank, and an ordinary fresh current packet replays the input."""
+        g = self.g
+        ties = np.asarray([[0, 1, 1, 0, 0, 0, 0, 0]], np.int32); power = np.asarray([[30299, 4]], np.int32)
+        current_layout = _packet(g.STATE_FIELDS)[1]
+        with tempfile.TemporaryDirectory() as folder:
+            control = self.control(folder)
+            for pending in (False, True):
+                packet, own_layout = _packet(g.PRE_MULTIHIT_FIELDS, residual_tie_draws=ties, random_power_draws=power,
+                                             pending_residual=np.asarray([pending]))
+                for label, layout in (('historical_layout', own_layout), ('current_layout', current_layout)):
+                    captured = lambda chance: dict(before=dict(state=packet), chance=chance, stream_id=1, request=2)
+                    if not pending:
+                        with self.subTest(pending=pending, packet='k_83_field', layout=label, capture='w05'):
+                            # Closed historical decoding: the step's own input, not a saved copy.
+                            value = control.begin(captured(self.chance(multihit=[W05_BANK])), layout)
+                            self.assertEqual(value['multihit'], W05_BANK)
+                            self.assertEqual(json.loads(control.control.read_text())['multihit'], W05_BANK)
+                    with self.subTest(pending=pending, packet='k_83_field', layout=label, capture='bank_less'):
+                        # Bank-less historical capture (K's ten-field ChanceInputs): no multihit key on the tape.
+                        value = control.begin(captured(self.chance(random_power=[[5, 6]], residual_ties=[[1] * 8])),
+                                              layout)
+                        self.assertNotIn('multihit', value)
+                        self.assertEqual(value['random_power'], power[0].tolist() if pending else [5, 6])
+                        self.assertEqual(value['residual_ties'], ties[0].tolist() if pending else [1] * 8)
+            for pending in (False, True):
+                with self.subTest(pending=pending, packet='current_84_field'):
+                    # An actual current pending copy replays its own saved bank; an ordinary fresh copy replays the input.
+                    packet, layout = _packet(g.STATE_FIELDS, pending_residual=np.asarray([pending]),
+                                             multihit_draws=np.asarray([W05_SAVED if pending else W05_ZERO], np.int32))
+                    value = control.begin(dict(before=dict(state=packet), chance=self.chance(multihit=[W05_BANK]),
+                                               stream_id=1, request=2), layout)
+                    self.assertEqual(value['multihit'], W05_SAVED if pending else W05_BANK)
 
 
 if __name__ == '__main__':

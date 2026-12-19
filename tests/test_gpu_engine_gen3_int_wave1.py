@@ -24,7 +24,8 @@ STATE_SCHEMAS gains the 84-field current generation ahead of K's complete 83-fie
 an accepted historical generation and keeps its own residual_ties copy; `_complete_key` requires the keyword-only
 `saved_multihit` after `saved_residual_ties`; Baton's SUSPENSION_FIELDS ends with `multihit_draws`; the lexical Nightmare
 snapshot / sync count is the reviewed (14, 14). K's ten-field blocks, K's key negatives and K's refusals are kept as
-their own cases; the multihit-only negatives are separate.
+their own cases; the multihit-only negatives are separate. The repeated-pause control also carries the multihit bank
+through two pauses of ONE action turn (the move-KO and the hazard-KO replacement pause), beside K's two saved blocks.
 
 Nothing in this file has been run by its author.
 """
@@ -54,6 +55,15 @@ NONE_, PAR, BRN, FRZ = 0, 1, 2, 6            # gpu_engine/mechanics.py status co
 W05_BOUNDS = (8,) + (16,) * 8 + (100,) * 3 + (60,) * 4 + (4,) * 4
 W05_ZERO = [[0] * 20, [0] * 20]
 W05_BANK = [[bound - 1 for bound in W05_BOUNDS], [column % 4 for column in range(20)]]   # every column's top; small values
+
+
+def _w05_banks(shift, lanes=3):
+    """A [lane][seat][column] multihit input inside W05_BOUNDS: cell = (column + 3 * seat + 5 * lane + shift) % bound.
+    Every bound is 4 or more and none divides 1, 2 or 3, so two shifts 1 or 2 apart differ in EVERY cell, and the two
+    seats of one lane differ in every cell (distinct banks for both seats)."""
+    bounds = np.asarray(W05_BOUNDS, np.int32)
+    lane, seat, column = np.meshgrid(np.arange(lanes), np.arange(2), np.arange(20), indexing='ij')
+    return ((column + 3 * seat + 5 * lane + shift) % bounds[column]).astype(np.int32)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -186,11 +196,14 @@ RESIDUAL_TIES_REFERENCE = [
 # Suspension.
 
 class MixedHarness(w13.StepHarness):
-    def chance(self, n, accuracy=0, crit=15, roll=15, ties=None, power=None, secondary=99):
+    def chance(self, n, accuracy=0, crit=15, roll=15, ties=None, power=None, secondary=99, multihit=None):
         import jax.numpy as j
         out = super().chance(n, accuracy, crit, roll, ties)
         rp = np.zeros((n, 2), np.int32) if power is None else np.asarray(power, np.int32).reshape(n, 2)
-        return out._replace(random_power=j.asarray(rp), secondary=j.full((n, 2), secondary, j.int32))
+        out = out._replace(random_power=j.asarray(rp), secondary=j.full((n, 2), secondary, j.int32))
+        if multihit is None:                       # unchanged for every earlier caller: the step derives it from the keys
+            return out
+        return out._replace(multihit=j.asarray(np.asarray(multihit, np.int32).reshape(n, 2, 20)))
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
@@ -221,21 +234,124 @@ class MixedSuspensionTests(MixedHarness, unittest.TestCase):
         self.assertEqual(np.asarray(resumed.residual_tie_draws).tolist(), [[0] * 8] * 3)
         self.assertEqual(np.asarray(resumed.random_power_draws).tolist(), [[0, 0]] * 3)
 
+    # Gen 3 wave 2 (W05, repeated suspension of ONE action turn): the multihit inputs of the repeated-pause controls.
+    # M1 is saved at pause 1; M2 is the contradictory fresh input at the replacement pause (every cell differs from M1);
+    # M3 is the fresh input at completion and the changed saved bank of the negative (every cell differs from M1).
+    M1, M2, M3 = _w05_banks(1), _w05_banks(2), _w05_banks(3)
+
+    def check_bank_inputs(self):
+        """The inputs themselves (not the engine): in bounds, both seats distinct, the fresh banks contradict M1 in all
+        forty cells of every lane."""
+        bounds = np.asarray(W05_BOUNDS)
+        for bank in (self.M1, self.M2, self.M3):
+            self.assertEqual((bank.shape, bank.dtype), ((3, 2, 20), np.dtype(np.int32)))
+            self.assertTrue(((bank >= 0) & (bank < bounds)).all())
+            self.assertTrue((bank[:, 0] != bank[:, 1]).all())
+        self.assertTrue((self.M1 != self.M2).all())
+        self.assertTrue((self.M1 != self.M3).all())
+
+    def assert_saved_blocks(self, state, ties, power, bank):
+        """K's two inherited saved blocks and the W05 bank, all forty cells of each paused lane; zero on the control."""
+        np.testing.assert_array_equal(np.asarray(state.residual_tie_draws), np.where(self.PAUSED, ties, 0))
+        np.testing.assert_array_equal(np.asarray(state.random_power_draws), np.where(self.PAUSED, power, 0))
+        got = np.asarray(state.multihit_draws)
+        self.assertEqual((got.shape, got.dtype), ((3, 2, 20), np.dtype(np.int32)))
+        np.testing.assert_array_equal(got, np.where(self.PAUSED[:, :, None], bank, 0))
+
+    def assert_cleared(self, state):
+        """Completion: no pending turn, no queued action, and all three saved blocks zero on every lane."""
+        self.assertEqual(np.asarray(state.pending_residual).tolist(), [False] * 3)
+        self.assertEqual(np.asarray(state.queued_actor).tolist(), [-1] * 3)
+        self.assertEqual(np.asarray(state.residual_tie_draws).tolist(), [[0] * 8] * 3)
+        self.assertEqual(np.asarray(state.random_power_draws).tolist(), [[0, 0]] * 3)
+        self.assertEqual(np.asarray(state.multihit_draws).tolist(), [W05_ZERO] * 3)
+
     def test_repeated_suspension_keeps_both_original_blocks(self):
         """W13's RepeatedPauseTests lanes: pause 1 saves (A, R); resume 1 with fresh (1 - A, R2) pauses again; both saved
-        copies are still (A, R), never the fresh inputs (which a restore-from-fresh would carry)."""
+        copies are still (A, R), never the fresh inputs (which a restore-from-fresh would carry).
+
+        Gen 3 wave 2 (W05): the same ONE action turn also carries the multihit bank. Pause 1 (the Baton Pass) saves M1,
+        distinct for both seats; resume 1 supplies the contradictory fresh M2 and the queued Tackle KOs the recipient (the
+        replacement pause, pause 2): all forty cells of M1 survive on each paused lane beside K's (A, R). A different
+        bank saved at pause 1 is what pause 2 carries (the changed saved-state negative). Resume 2 (the replacement)
+        completes the turn and clears all three blocks. The queued Tackle runs once, at resume 1, and is not replayed."""
         import jax.numpy as j
-        first = self.play(self.build(w13.RepeatedPauseTests.LANES), self.chance(3, ties=self.A, power=self.R))
+        self.check_bank_inputs()
+        first = self.play(self.build(w13.RepeatedPauseTests.LANES),
+                          self.chance(3, ties=self.A, power=self.R, multihit=self.M1))
+        self.assertEqual(np.asarray(first.pending_residual).tolist(), [True, True, False])
+        self.assert_saved_blocks(first, self.A, self.R, self.M1)
+        self.assertEqual(np.asarray(first.queued_actor).tolist(), [1, 1, -1])         # side 1's Tackle stays queued
+        self.assertEqual(np.asarray(first.pp)[:2, 1, 0, 0].tolist(), [10, 10])        # ... and has not run
         resume = [[4, 0], [4, 0], [0, 0]]
-        second = self.play(first, self.chance(3, ties=1 - self.A, power=self.R2), actions=resume)
+        second = self.play(first, self.chance(3, ties=1 - self.A, power=self.R2, multihit=self.M2), actions=resume)
         self.assertEqual(np.asarray(second.pending_residual).tolist(), [True, True, False])
         np.testing.assert_array_equal(np.asarray(second.residual_tie_draws), np.where(self.PAUSED, self.A, 0))
         np.testing.assert_array_equal(np.asarray(second.random_power_draws), np.where(self.PAUSED, self.R, 0))
         self.assertFalse(np.array_equal(np.asarray(second.random_power_draws), np.where(self.PAUSED, self.R2, 0)))
+        # W05: the second pause of the same turn (a faint replacement request), all forty original cells per paused lane.
+        self.assertEqual(np.asarray(second.active)[:, 0].tolist(), [1, 1, 0])
+        self.assertEqual(np.asarray(second.hp)[:2, 0, 1].tolist(), [0, 0])            # the recipient fainted
+        self.assertEqual(np.asarray(second.replacement_count).tolist(), [1, 1, 0])
+        self.assert_saved_blocks(second, self.A, self.R, self.M1)
+        self.assertFalse((np.asarray(second.multihit_draws)[:2] == self.M2[:2]).any())  # no cell from the fresh bank
+        self.assertEqual(np.asarray(second.queued_actor).tolist(), [-1, -1, -1])      # the queued move was consumed
+        self.assertEqual(np.asarray(second.pp)[:2, 1, 0, 0].tolist(), [9, 9])         # ... exactly once
         # The carry is the STATE's: a different saved copy at pause 1 survives pause 2 against the same fresh input.
         other = first._replace(random_power_draws=j.asarray(np.where(self.PAUSED, self.R2, 0), j.int32))
         carried = self.play(other, self.chance(3, ties=1 - self.A, power=self.R), actions=resume)
         np.testing.assert_array_equal(np.asarray(carried.random_power_draws), np.where(self.PAUSED, self.R2, 0))
+        # W05 changed-saved-state negative: M3 saved at pause 1 instead of M1, the fresh input at resume 1 now M1 itself.
+        # Pause 2 carries M3 (K's blocks untouched), so it is distinguishable from the real run in every paused cell.
+        changed = first._replace(multihit_draws=j.asarray(np.where(self.PAUSED[:, :, None], self.M3, 0), j.int32))
+        moved = self.play(changed, self.chance(3, ties=1 - self.A, power=self.R2, multihit=self.M1), actions=resume)
+        self.assert_saved_blocks(moved, self.A, self.R, self.M3)
+        self.assertTrue((np.asarray(moved.multihit_draws)[:2] != np.asarray(second.multihit_draws)[:2]).all())
+        # Completion (resume 2: the replacement, bench slot 2, action 5), fresh inputs again different from the saved.
+        third = self.play(second, self.chance(3, ties=1 - self.A, power=self.R2, multihit=self.M3),
+                          actions=[[5, 0], [5, 0], [0, 0]])
+        self.assertEqual(np.asarray(third.active)[:, 0].tolist(), [2, 2, 0])
+        self.assert_cleared(third)
+        self.assertEqual(np.asarray(third.pp)[:2, 1, 0, 0].tolist(), [9, 9])          # the queued Tackle not replayed
+
+    def test_hazard_ko_replacement_pause_keeps_the_original_multihit_bank(self):
+        """Gen 3 wave 2 (W05): the hazard-KO form of the same repeated pause. Lane 0 is W13's RepeatedPauseTests lane 0
+        (the queued Tackle KOs the recipient); lane 1 is the same lane with three Spikes layers on side 0's field, so the
+        1-HP recipient faints on entry (gpu_engine/entry.py entry_hazards: max(1, 320 * 6 // 24) = 80) and the KO CANCELS
+        the queued Tackle (transition.py: "A KO cancels queued moves"; as tests/test_gpu_engine_baton.py
+        test_hazard_ko_cancels_queued_move_without_copying_again). Nothing forces the cancelled move: its PP stays 10.
+        Lane 2 is W13's control. Both paused lanes keep all forty cells of M1 through pause 2 against the contradictory
+        fresh M2, beside K's (A, R); a changed saved bank is what pause 2 carries; completion clears all three."""
+        import jax.numpy as j
+        self.check_bank_inputs()
+        lanes = w13.RepeatedPauseTests.LANES
+        hazard = (w13.BATONPASS, w13.merge(w13.RepeatedPauseTests.BASE, {'spikes': [((0,), 3)]}))
+        lanes = [lanes[0], hazard, lanes[2]]
+        first = self.play(self.build(lanes), self.chance(3, ties=self.A, power=self.R, multihit=self.M1))
+        self.assertEqual(np.asarray(first.pending_residual).tolist(), [True, True, False])
+        self.assert_saved_blocks(first, self.A, self.R, self.M1)
+        self.assertEqual(np.asarray(first.queued_actor).tolist(), [1, 1, -1])
+        resume = [[4, 0], [4, 0], [0, 0]]
+        second = self.play(first, self.chance(3, ties=1 - self.A, power=self.R2, multihit=self.M2), actions=resume)
+        self.assertEqual(np.asarray(second.pending_residual).tolist(), [True, True, False])
+        self.assertEqual(np.asarray(second.active)[:, 0].tolist(), [1, 1, 0])
+        self.assertEqual(np.asarray(second.hp)[:2, 0, 1].tolist(), [0, 0])            # move KO; hazard KO
+        self.assertEqual(np.asarray(second.replacement_count).tolist(), [1, 1, 0])
+        self.assertEqual(np.asarray(second.queued_actor).tolist(), [-1, -1, -1])
+        self.assertEqual(np.asarray(second.pp)[:2, 1, 0, 0].tolist(), [9, 10])        # ran once; cancelled by the hazard KO
+        self.assert_saved_blocks(second, self.A, self.R, self.M1)
+        self.assertFalse((np.asarray(second.multihit_draws)[:2] == self.M2[:2]).any())
+        # Changed saved-state negative on the same lanes.
+        changed = first._replace(multihit_draws=j.asarray(np.where(self.PAUSED[:, :, None], self.M3, 0), j.int32))
+        moved = self.play(changed, self.chance(3, ties=1 - self.A, power=self.R2, multihit=self.M1), actions=resume)
+        self.assert_saved_blocks(moved, self.A, self.R, self.M3)
+        # Completion: the replacement enters (lane 1 takes Spikes again, 320 - 80), the cancelled move stays cancelled.
+        third = self.play(second, self.chance(3, ties=1 - self.A, power=self.R2, multihit=self.M3),
+                          actions=[[5, 0], [5, 0], [0, 0]])
+        self.assertEqual(np.asarray(third.active)[:, 0].tolist(), [2, 2, 0])
+        self.assertEqual(np.asarray(third.hp)[:2, 0, 2].tolist(), [320, 240])
+        self.assertEqual(np.asarray(third.pp)[:2, 1, 0, 0].tolist(), [9, 10])
+        self.assert_cleared(third)
 
 
 # ---------------------------------------------------------------------------------------------------------------------

@@ -216,10 +216,13 @@ class ChanceControl:
             value['residual_ties']=ties.tolist()
         if 'multihit' in raw:
             # Gen 3 batch W05: the saved copy on a suspended turn (state.multihit_draws, as transition.py's resume restores
-            # it), else the step's input; chance_hooks.cjs answers the later hits' rolls from it. A layout from before
+            # it), else the step's input; chance_hooks.cjs answers the later hits' rolls from it. A packet from before
             # W05 has no saved copy (restore_state's zero bank is a decode neutral, not that turn's draws), so a
-            # suspended turn whose capture carries the stream over such a layout refuses.
-            if pending and 'multihit_draws' not in layout:
+            # suspended turn whose capture carries the stream refuses unless the actual saved packet itself carries
+            # multihit_draws. The packet's own field set decides, not only the supplied layout: _state_values also
+            # admits a complete older packet against the current layout, and that decode fills the absent bank with
+            # zeros.
+            if pending and ('multihit_draws' not in captured['before']['state'] or 'multihit_draws' not in layout):
                 raise ValueError('actual original finite chance operands required: multihit')
             bank=state.multihit_draws[0] if pending else arrays['multihit'][0]
             if (bank.shape!=MULTIHIT_SHAPE or bank.dtype.kind not in 'iu' or np.any(bank<0)

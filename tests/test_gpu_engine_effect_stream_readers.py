@@ -15,18 +15,50 @@ import ast
 import collections
 import hashlib
 from pathlib import Path
+import re
 import sys
 import unittest
 
 TRANSITION = Path(__file__).resolve().parents[1] / 'gpu_engine' / 'transition.py'
-STREAM_NAMES = frozenset({'effect_draws', '_effect', 'shed_skin_draws'})   # loads and stores (an AugAssign target is a store)
+# Gen 3 W05: `_w05_effect` is the hit loop's copy of the actor's effect row (effect_draws[rows, side]); it is passed to
+# multihit.contact_event (hit 1's Effect Spore sleep, effect[s][2]) and multihit.hit_rolls (hit 2's crit and damage
+# rolls, effect[s][0] / effect[s][1]). It is followed exactly as `_effect` is.
+W05_ALIASES = frozenset({'_w05_effect'})
+STREAM_NAMES = frozenset({'effect_draws', '_effect', 'shed_skin_draws'}) | W05_ALIASES   # loads and stores (an AugAssign target is a store)
 STREAM_ATTRS = frozenset({'effect_draws', 'effect', 'shed_skin_draws', 'shed_skin'})    # attribute loads, e.g. chance_inputs.effect, state.effect_draws
 WHOLE = frozenset({'chance_inputs'})                    # any use of the whole object: indexing, unpacking, _asdict(), zip
 FIELD_STRINGS = frozenset({'effect', 'effect_draws', 'shed_skin', 'shed_skin_draws'})   # a string naming the field, e.g. getattr(x, 'effect')
 # The conditions that switch an effect consumer on, which the plans' gating copies: every assignment to these names is
 # keyed too, so a changed gate (say hits>1 becoming hits>0) needs the same re-review as a changed read.
+# Gen 3 W05: `_w05_move` is the dispatch gate that sends a lane to the W05 hit loop (and so to the `_w05_effect`
+# readers) instead of the second-hit and post-move contact readers; it is gated exactly as `_second` is.
+W05_GATES = frozenset({'_w05_move'})
 GATES = frozenset({'_second', '_yawn_counter', '_yawn_holder', '_yawn_sleep', '_wrap_holder', '_wrap_held', '_wrap_tick',
-                   '_perish_continues', '_perish_holder', '_perish_first', 'tie', 'event_keys', '_shed_skin_cure'})
+                   '_perish_continues', '_perish_holder', '_perish_first', 'tie', 'event_keys', '_shed_skin_cure'}) | W05_GATES
+
+# Fingerprints for the W05 alias uses and gate assignments that have not been measured yet. Each is a placeholder that
+# can never equal a digest; test_the_w05_alias_and_gate_fingerprints_are_measured fails with the computed value and the
+# rendered statement for each one, which is checked by reading before the placeholder is replaced with that value.
+W05_CONTACT_EVENT_DIGEST = 'UNMEASURED-contact-event'     # _ce = multihit_rules.contact_event(..., _w05_effect, _w05_rows)
+W05_HIT_ROLLS_DIGEST = 'UNMEASURED-hit-rolls'             # _w05_crit_roll, _w05_damage_roll = multihit_rules.hit_rolls(...)
+W05_DISPATCH_DEFAULT_DIGEST = 'UNMEASURED-dispatch-default'   # _w05_move = jnp.zeros_like(acts)
+W05_DISPATCH_GATE_DIGEST = 'UNMEASURED-dispatch-gate'     # _w05_move = (table.multihit.hits[move] != 0) | ...contact_per_hit[move]
+# (placeholder name, its value, enclosing function, expression around the use or 'gate <name>', a text that picks the
+# one enclosing statement among keys sharing the first two fields)
+W05_E1_SITES = (
+    ('W05_CONTACT_EVENT_DIGEST', W05_CONTACT_EVENT_DIGEST, '_w05_after_hit',
+     'multihit_rules.contact_event(table.multihit, move, h, ran, dealt_h, sub_h, phazing_draws[rows, side], _w05_effect, _w05_rows)',
+     'contact_event'),
+    ('W05_HIT_ROLLS_DIGEST', W05_HIT_ROLLS_DIGEST, 'step_with_chance',
+     'multihit_rules.hit_rolls(_w05_h, chance, _w05_effect, _w05_rows)', 'hit_rolls'),
+    ('W05_DISPATCH_DEFAULT_DIGEST', W05_DISPATCH_DEFAULT_DIGEST, 'step_with_chance', 'gate _w05_move', 'jnp.zeros_like(acts)'),
+    ('W05_DISPATCH_GATE_DIGEST', W05_DISPATCH_GATE_DIGEST, 'step_with_chance', 'gate _w05_move',
+     'table.multihit.contact_per_hit[move]'),
+)
+# The alias's own definition is the accepted W05 actor-row statement (`_w05_effect = effect_draws[rows, side]`), so its
+# store is keyed by that statement's accepted digest; the measuring test checks the two keys render the same statement.
+W05_ACTOR_ROW = ('step_with_chance', 'effect_draws[rows, side]', '98170396438285bd')
+W05_ALIAS_DEFINITION = ('step_with_chance', '_w05_effect = effect_draws[rows, side]', W05_ACTOR_ROW[2])
 
 # Snapshot rendering uses the CI Python 3.13 ast.unparse formatter.
 # (enclosing function, the expression around the use, digest of the enclosing statement) -> count
@@ -106,6 +138,14 @@ REVIEWED = {
     ('step_with_chance', 'effect_draws[rows, side]', '98170396438285bd'): 1,
     # Gen 3 W05 multihit stream: a whole-ChanceInputs access (the stream is not an effect coordinate).
     ('step_with_chance', 'chance_inputs.multihit', '8269944e0f49eae0'): 1,
+    # Gen 3 W05 alias and dispatch gate. The actor row is followed through `_w05_effect` to its two readers, and both
+    # assignments to `_w05_move` are keyed, so a change downstream of the actor-row assignment (an operand, a column,
+    # an offset, the dispatch predicate) changes the snapshot like a change to `_effect` or `_second` does.
+    W05_ALIAS_DEFINITION: 1,
+    W05_E1_SITES[0][2:4] + (W05_CONTACT_EVENT_DIGEST,): 1,
+    W05_E1_SITES[1][2:4] + (W05_HIT_ROLLS_DIGEST,): 1,
+    ('step_with_chance', 'gate _w05_move', W05_DISPATCH_DEFAULT_DIGEST): 1,
+    ('step_with_chance', 'gate _w05_move', W05_DISPATCH_GATE_DIGEST): 1,
 }
 
 # K's entries for the three statements the W05 batch changed only by `& ~_w05_move` (the K snapshot, kept literal).
@@ -294,6 +334,57 @@ class EffectStreamReaderTests(unittest.TestCase):
             with self.subTest(label):
                 self.assertNotEqual(text, base)
                 self.assertTrue(changed(text))
+
+    def test_the_w05_alias_and_gate_fingerprints_are_measured(self):
+        # Every W05 alias use and dispatch-gate assignment is present exactly once and its fingerprint is a measured
+        # value, not a placeholder. On failure the message gives the computed value and the statement it digests.
+        found, statements, _ = readers(TRANSITION.read_text())
+        self.assertEqual(found.get(W05_ACTOR_ROW), 1)
+        self.assertEqual(found.get(W05_ALIAS_DEFINITION), 1)
+        self.assertEqual(statements[W05_ALIAS_DEFINITION], statements[W05_ACTOR_ROW])
+        problems = []
+        for name, value, function, around, marker in W05_E1_SITES:
+            matches = [k for k in found if k[:2] == (function, around) and marker in statements[k]]
+            if len(matches) != 1:
+                nearby = sorted(f'{k} x{c}: {statements[k]}' for k, c in found.items()
+                                if any(n in k[1] or n in statements[k] for n in W05_ALIASES | W05_GATES))
+                problems.append(f'{name}: expected one key ({function!r}, {around!r}) with {marker!r} in its statement, '
+                                f'found {len(matches)}. Keys naming the W05 alias or gate:\n    ' + '\n    '.join(nearby))
+                continue
+            key = matches[0]
+            if found[key] != 1 or key[2] != value:
+                problems.append(f'{name} = {key[2]!r}  (x{found[key]}; placeholder or recorded {value!r})\n'
+                                f'    {function}: {statements[key]}')
+        self.assertEqual(problems, [], 'W05 alias or gate fingerprints are not measured or have changed. Review each '
+                         'statement against the plans\' effect gating, then set the named value:\n' + '\n'.join(problems))
+
+    def test_the_scan_sees_each_w05_alias_and_gate_change(self):
+        # Mutation negatives for the W05 enrolment: each change is downstream of the accepted actor-row assignment, so
+        # the inventory without `_w05_effect` and `_w05_move` does not see it; the enrolled inventory does.
+        base = TRANSITION.read_text()
+        snapshot = readers(base)
+        unenrolled = dict(names=STREAM_NAMES - W05_ALIASES, gates=GATES - W05_GATES)
+        before = readers(base, **unenrolled)
+        hit2 = 'multihit_rules.hit_rolls(_w05_h,chance,_w05_effect,_w05_rows)'
+        dispatch = '_w05_move=(table.multihit.hits[move]!=0) | table.multihit.contact_per_hit[move]'
+        self.assertEqual((base.count(hit2), base.count(dispatch)), (1, 1))
+        # The contact event spans two source lines; the substitution is anchored on its call and must apply once.
+        contact, contact_count = re.subn(r'(multihit_rules\.contact_event\([^)]*?)\b_w05_effect,',
+                                         r'\g<1>_w05_effect.at[:, 2].add(1),', base)
+        self.assertEqual(contact_count, 1)
+        mutations = {
+            # (a) hit 2's damage roll offset by one (effect[s][1] read through the alias).
+            'hit-2 effect operand': base.replace(hit2, 'multihit_rules.hit_rolls(_w05_h,chance,_w05_effect.at[:, 1].add(1),_w05_rows)'),
+            # (b) hit 1's Effect Spore sleep length offset by one (effect[s][2] read through the alias).
+            'contact sleep operand': contact,
+            # (c) the dispatch predicate's multihit test changed from `!= 0` to `> 2`.
+            'W05 dispatch predicate': base.replace(dispatch, '_w05_move=(table.multihit.hits[move]>2) | table.multihit.contact_per_hit[move]'),
+        }
+        for label, text in mutations.items():
+            with self.subTest(label):
+                self.assertNotEqual(text, base)
+                self.assertNotEqual(readers(text), snapshot)
+                self.assertEqual(readers(text, **unenrolled), before)
 
 
 if __name__ == '__main__':
