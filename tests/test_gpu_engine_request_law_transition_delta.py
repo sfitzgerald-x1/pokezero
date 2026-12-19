@@ -20,10 +20,12 @@ from pathlib import Path
 import unittest
 
 from tests.test_gpu_engine_runswitch_speed_transition_delta import undo as undo_stored_speeds
-# The wave-1 integration's position-zero anchor amendment, declared once there and undone first of the later deltas.
+# The wave-1 integration's position-zero anchor amendment, declared once there and undone first of K's deltas; wave 2's
+# W05 delta and K's chain, declared there too (W05 is undone first; its reversal reaches BEFORE_W05_TRANSITION_SHA256).
 from tests.test_gpu_engine_runswitch_speed_transition_delta import (
-    AFTER_W15_TRANSITION_SHA256, GEN3_INT1_ANCHOR_MUTANTS, GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA,
-    GEN3_TRANSITION_DELTA, PART3_TRANSITION_DELTA, SPEED_DELTA)
+    AFTER_W15_TRANSITION_SHA256, BEFORE_W05_TRANSITION_SHA256, GEN3_INT1_ANCHOR_MUTANTS,
+    GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA, GEN3_K_TRANSITION_DELTA, GEN3_TRANSITION_DELTA, GEN3_W05_TRANSITION_DELTA,
+    PART3_TRANSITION_DELTA, SPEED_DELTA)
 
 ROOT = Path(__file__).resolve().parents[1]
 PREVIOUS_TRANSITION_SHA256 = '565b242dfba91176d539d908d7340e8dfc6f6d29fdfc46c6c59748413aa2cb8a'  # sha256 of transition.py source text before request law
@@ -532,20 +534,30 @@ class DeclaredDeltaTests(unittest.TestCase):
                 with self.assertRaises(AssertionError):
                     self.assertEqual(_sha256(undo(current.replace(good, bad), TRANSITION_DELTA)), PREVIOUS_TRANSITION_SHA256)
 
-    def test_the_anchor_amendment_is_undone_first_on_the_way_to_the_request_law(self):
-        # The integration's position-zero anchor amendment is the latest transition.py delta: the request-law chain undoes
-        # it first (giving the W15 merge's bytes, the explicit intermediate), and cannot reach its own previous
-        # certification without it.
+    def test_the_w05_delta_then_the_anchor_amendment_are_undone_first_on_the_way_to_the_request_law(self):
+        # Wave 2: W05's delta is the latest transition.py delta and the head of GEN3_TRANSITION_DELTA; the request-law
+        # chain undoes it first, giving K's exact transition.py (BEFORE_W05_TRANSITION_SHA256). The integration's
+        # position-zero anchor amendment is then the head of K's chain: undoing it next gives the W15 merge's bytes (the
+        # explicit intermediate), and the chain cannot reach its own previous certification without either.
         text = (ROOT / 'gpu_engine/transition.py').read_text()
+        w05 = GEN3_W05_TRANSITION_DELTA
         anchor = GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA
-        self.assertEqual(GEN3_TRANSITION_DELTA[:len(anchor)], anchor)
-        self.assertEqual(_sha256(undo(text, anchor)), AFTER_W15_TRANSITION_SHA256)
+        self.assertEqual(GEN3_TRANSITION_DELTA[:len(w05)], w05)
+        self.assertEqual(GEN3_TRANSITION_DELTA[len(w05):], GEN3_K_TRANSITION_DELTA)
+        self.assertNotEqual(_sha256(text), BEFORE_W05_TRANSITION_SHA256)
+        k = undo(text, w05)
+        self.assertEqual(_sha256(k), BEFORE_W05_TRANSITION_SHA256)
+        self.assertEqual(GEN3_K_TRANSITION_DELTA[:len(anchor)], anchor)
+        self.assertEqual(_sha256(undo(k, anchor)), AFTER_W15_TRANSITION_SHA256)
         # Unmutated control through the full chain (outside assertRaises).
         self.assertEqual(_sha256(undo(undo_stored_speeds(text), TRANSITION_DELTA)), PREVIOUS_TRANSITION_SHA256)
-        rest = GEN3_TRANSITION_DELTA[len(anchor):] + PART3_TRANSITION_DELTA + SPEED_DELTA
-        self.assertEqual(undo_stored_speeds(undo(text, anchor), rest), undo_stored_speeds(text))
-        # Omitting the anchor declaration leaves its lines in place: the request-law identity is missed.
-        self.assertNotEqual(_sha256(undo(undo_stored_speeds(text, rest), TRANSITION_DELTA)), PREVIOUS_TRANSITION_SHA256)
+        rest = GEN3_K_TRANSITION_DELTA[len(anchor):] + PART3_TRANSITION_DELTA + SPEED_DELTA
+        self.assertEqual(undo_stored_speeds(undo(k, anchor), rest), undo_stored_speeds(text))
+        # Omitting the W05 declaration: K's chain is refused on the live source (W05 extended lines K's chain declares).
+        with self.assertRaises(AssertionError):
+            undo_stored_speeds(text, GEN3_K_TRANSITION_DELTA + PART3_TRANSITION_DELTA + SPEED_DELTA)
+        # Omitting the anchor declaration (on K's bytes) leaves its lines in place: the request-law identity is missed.
+        self.assertNotEqual(_sha256(undo(undo_stored_speeds(k, rest), TRANSITION_DELTA)), PREVIOUS_TRANSITION_SHA256)
         # Each anchor mutant is refused on the way to the request law's previous certification.
         for name, (good, bad) in GEN3_INT1_ANCHOR_MUTANTS.items():
             with self.subTest(mutant=name):

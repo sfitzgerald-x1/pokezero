@@ -15,6 +15,12 @@ from gpu_engine import ordinary_panel
 from gpu_engine.state import ATTRACT, BattleState, LEECH_SEED, ROOTED, TRUANT, empty_state
 
 ROOT = Path(__file__).resolve().parents[1]
+# Gen 3 batch W05: each column's largest in-bound value of one seat's saved multihit row, spelled out from the reviewed
+# column bounds 8 | 16 x 8 | 100 x 3 | 60 x 4 | 4 x 4 (not read from gpu_engine.multihit).
+MULTIHIT_TOP_ROW = [7] + [15] * 8 + [99] * 3 + [59] * 4 + [3] * 4
+# The six generations older than K's complete W13 layout, named literally (not sliced from STATE_SCHEMAS).
+OLDER_THAN_K = ('PRE_RESIDUAL_TIES_FIELDS', 'PRE_RANDOM_POWER_FIELDS', 'PRE_SIDE_CONDITION_FIELDS',
+                'PRE_SUSPENSION_FIELDS', 'PRE_CURE_FIELDS', 'PRE_TRANSFORM_FIELDS')
 
 
 def packet(fields, **overrides):
@@ -46,28 +52,46 @@ class StateSchemaTests(unittest.TestCase):
         self.assertEqual(len(g.PRE_SUSPENSION_FIELDS), 74)
         self.assertEqual(len(g.PRE_SIDE_CONDITION_FIELDS), 77)
         # Gen 3 batch W04's complete layout (81 leaves, formerly "the current layout") is PRE_RANDOM_POWER_FIELDS; batch
-        # W03b appends random_power_draws (82, PRE_RESIDUAL_TIES_FIELDS) and batch W13 appends residual_tie_draws (83, the
-        # current layout). Each generation is spelled out here, not derived from the module's own unions.
+        # W03b appends random_power_draws (82, PRE_RESIDUAL_TIES_FIELDS), batch W13 appends residual_tie_draws (83, the
+        # complete W13 layout, formerly "the current layout", now the fixed historical PRE_MULTIHIT_FIELDS) and batch W05
+        # appends multihit_draws (84, the current layout). Each generation is spelled out here, not derived from the
+        # module's own unions.
         self.assertEqual(g.PRE_RANDOM_POWER_FIELDS,
                          g.PRE_SIDE_CONDITION_FIELDS
                          | {'reflect_counter', 'light_screen_counter', 'safeguard_counter', 'mist_counter'})
         self.assertEqual(g.PRE_RESIDUAL_TIES_FIELDS, g.PRE_RANDOM_POWER_FIELDS | {'random_power_draws'})
-        self.assertEqual(g.STATE_FIELDS, g.PRE_RESIDUAL_TIES_FIELDS | {'residual_tie_draws'})
+        self.assertEqual(g.PRE_MULTIHIT_FIELDS, g.PRE_RESIDUAL_TIES_FIELDS | {'residual_tie_draws'})
+        self.assertEqual(g.STATE_FIELDS, g.PRE_MULTIHIT_FIELDS | {'multihit_draws'})
+        self.assertEqual(g.STATE_FIELDS - {'multihit_draws'}, g.PRE_MULTIHIT_FIELDS)
+        self.assertEqual(g.MULTIHIT_FIELDS, ('multihit_draws',))
         self.assertEqual(len(g.PRE_RANDOM_POWER_FIELDS), 81)
         self.assertEqual(len(g.PRE_RESIDUAL_TIES_FIELDS), 82)
-        self.assertEqual(len(g.STATE_FIELDS), 83)
-        self.assertEqual(len(set(g.STATE_SCHEMAS)), 7)
-        # Newest first, every accepted generation exactly once.
-        self.assertEqual(g.STATE_SCHEMAS, (g.STATE_FIELDS, g.PRE_RESIDUAL_TIES_FIELDS, g.PRE_RANDOM_POWER_FIELDS,
-                                           g.PRE_SIDE_CONDITION_FIELDS, g.PRE_SUSPENSION_FIELDS, g.PRE_CURE_FIELDS,
-                                           g.PRE_TRANSFORM_FIELDS))
+        self.assertEqual(len(g.PRE_MULTIHIT_FIELDS), 83)
+        self.assertEqual(len(g.STATE_FIELDS), 84)
+        self.assertEqual(len(set(g.STATE_SCHEMAS)), 8)
+        # Newest first, every accepted generation exactly once; K's complete W13 layout is kept as a historical generation.
+        self.assertEqual(g.STATE_SCHEMAS, (g.STATE_FIELDS, g.PRE_MULTIHIT_FIELDS, g.PRE_RESIDUAL_TIES_FIELDS,
+                                           g.PRE_RANDOM_POWER_FIELDS, g.PRE_SIDE_CONDITION_FIELDS,
+                                           g.PRE_SUSPENSION_FIELDS, g.PRE_CURE_FIELDS, g.PRE_TRANSFORM_FIELDS))
+        self.assertIn(g.PRE_MULTIHIT_FIELDS, g.STATE_SCHEMAS)
+        self.assertIn('residual_tie_draws', g.PRE_MULTIHIT_FIELDS)
+        self.assertNotIn('multihit_draws', g.PRE_MULTIHIT_FIELDS)
         # PR 2's layout without the infatuation source was never released: current storage requires the leaf.
         self.assertNotIn(g.STATE_FIELDS - {'attract_source'}, g.STATE_SCHEMAS)
+        self.assertNotIn(g.PRE_MULTIHIT_FIELDS - {'attract_source'}, g.STATE_SCHEMAS)   # the same guard on K's 83 fields
         self.assertNotIn(g.PRE_SUSPENSION_FIELDS | set(g.SUSPENSION_QUEUE_FIELDS), g.STATE_SCHEMAS)
         # An appended leaf on an older layout is not an accepted schema (finite_gameplay_comparison.py:62-63, :71).
         self.assertNotIn(g.PRE_SIDE_CONDITION_FIELDS | {'random_power_draws'}, g.STATE_SCHEMAS)
         self.assertNotIn(g.PRE_RANDOM_POWER_FIELDS | {'residual_tie_draws'}, g.STATE_SCHEMAS)
         self.assertNotIn(g.STATE_FIELDS - {'random_power_draws'}, g.STATE_SCHEMAS)
+        self.assertNotIn(g.PRE_MULTIHIT_FIELDS - {'random_power_draws'}, g.STATE_SCHEMAS)  # K's own W13 negative
+        # Gen 3 batch W05: multihit_draws on any older generation is not an accepted schema, and the current layout with
+        # an earlier saved copy removed is not one either (finite_gameplay_comparison.py:80-81).
+        for older in (g.PRE_RESIDUAL_TIES_FIELDS, g.PRE_RANDOM_POWER_FIELDS, g.PRE_SIDE_CONDITION_FIELDS,
+                      g.PRE_SUSPENSION_FIELDS, g.PRE_CURE_FIELDS, g.PRE_TRANSFORM_FIELDS):
+            with self.subTest(older=len(older)):
+                self.assertNotIn(older | {'multihit_draws'}, g.STATE_SCHEMAS)
+        self.assertNotIn(g.STATE_FIELDS - {'residual_tie_draws'}, g.STATE_SCHEMAS)
 
     def test_pre_suspension_closed_and_suspended_packets_decode_with_neutral_queue_fields(self):
         fields = g.PRE_SUSPENSION_FIELDS
@@ -115,6 +139,8 @@ class StateSchemaTests(unittest.TestCase):
         bad_layout.update(layout(g.SIDE_CONDITION_FIELDS))
         # Gen 3 batches W03b and W13: the complete current layout also carries the two saved chance copies.
         bad_layout.update(layout(('random_power_draws',))); bad_layout.update(layout(('residual_tie_draws',)))
+        # Gen 3 batch W05: and the saved multihit copy.
+        bad_layout.update(layout(('multihit_draws',)))
         self.assertEqual(set(bad_layout), g.STATE_FIELDS)
         bad_layout['attract_source']['shape'] = [2]
         with self.assertRaisesRegex(ValueError, 'attract_source'):
@@ -164,6 +190,7 @@ class StateSchemaTests(unittest.TestCase):
         bad_layout.update(layout(g.SUSPENSION_QUEUE_FIELDS)); bad_layout.update(layout(g.ATTRACT_SOURCE_FIELDS))
         bad_layout.update(layout(g.SIDE_CONDITION_FIELDS))   # W04: the complete current layout (see above)
         bad_layout.update(layout(('random_power_draws',))); bad_layout.update(layout(('residual_tie_draws',)))  # W03b, W13
+        bad_layout.update(layout(('multihit_draws',)))   # W05
         self.assertEqual(set(bad_layout), g.STATE_FIELDS)
         bad_layout['queued_run_switch']['dtype'] = 'int32'
         with self.assertRaisesRegex(ValueError, 'queued_run_switch'):
@@ -191,6 +218,75 @@ class StateSchemaTests(unittest.TestCase):
                 short_layout = layout(g.STATE_FIELDS); del short_layout[name]
                 with self.assertRaisesRegex(ValueError, 'literal complete actual state packet required'):
                     g.decode_state(packet(g.STATE_FIELDS), short_layout)
+
+    def test_multihit_leaf_current_k_historical_and_malformed_packets(self):
+        # Gen 3 batch W05 (finite_gameplay_comparison._state_values, multihit_bank and restore_state): the current packet
+        # decodes with its own saved multihit copy; K's complete W13 packet (PRE_MULTIHIT_FIELDS) decodes with the neutral
+        # zero bank; the leaf on an older generation, a malformed current packet and a malformed layout refuse.
+        lay = dict(r._state_layout())
+        self.assertEqual(set(lay), g.STATE_FIELDS)
+        self.assertEqual(tuple(lay['multihit_draws']['shape']), (2, 20))
+        self.assertEqual(lay['multihit_draws']['dtype'], 'int32')
+        # Current: the packet's own bank (every column at its largest in-bound value on seat 0) decodes verbatim.
+        bank = [[MULTIHIT_TOP_ROW, [3] + [0] * 19]]
+        for current_layout in (lay, layout(g.STATE_FIELDS)):
+            current = g.decode_state(packet(g.STATE_FIELDS, multihit_draws=bank), current_layout)
+            self.assertEqual(current.multihit_draws.dtype, np.dtype('int32'))
+            self.assertEqual(current.multihit_draws.tolist(), bank)
+        # K historical (a packet without the leaf is K's complete 83-field generation): closed and suspended turns both
+        # decode, under its own layout and under the complete current one, with the whole bank zero and K's leaves kept.
+        ties = [[1, 0, 1, 0, 0, 0, 0, 0]]
+        for pending in (False, True):
+            k_packet = packet(g.PRE_MULTIHIT_FIELDS, pending_residual=[pending], residual_tie_draws=ties)
+            for k_layout in (layout(g.PRE_MULTIHIT_FIELDS), lay):
+                with self.subTest(pending=pending, layout=len(k_layout)):
+                    historical = g.decode_state(k_packet, k_layout)
+                    self.assertIsInstance(historical, BattleState)
+                    self.assertEqual(historical.multihit_draws.dtype, np.dtype('int32'))
+                    self.assertEqual(historical.multihit_draws.tolist(), [[[0] * 20] * 2])
+                    self.assertEqual(historical.residual_tie_draws.tolist(), ties)
+                    self.assertEqual(historical.pending_residual.tolist(), [pending])
+        # An older generation plus multihit_draws alone is not an accepted layout.
+        for name in OLDER_THAN_K:
+            with self.subTest(older=name):
+                with self.assertRaisesRegex(ValueError, 'literal complete actual state packet required'):
+                    g.decode_state(packet(getattr(g, name) | {'multihit_draws'}), lay)
+        # The current packet with an earlier saved copy removed refuses; the complete current packet under a layout
+        # lacking multihit_draws refuses.
+        for name in ('residual_tie_draws', 'random_power_draws'):
+            with self.subTest(missing=name):
+                short = packet(g.STATE_FIELDS); del short[name]
+                with self.assertRaisesRegex(ValueError, 'literal complete actual state packet required'):
+                    g.decode_state(short, lay)
+        short_layout = layout(g.STATE_FIELDS); del short_layout['multihit_draws']
+        with self.assertRaisesRegex(ValueError, 'literal complete actual state packet required'):
+            g.decode_state(packet(g.STATE_FIELDS), short_layout)
+        # A malformed current packet refuses (it is never decoded as K's generation): wrong shape, boolean or float
+        # cells, a boolean cell numpy would coerce into an integer array, and any column outside its bound.
+        malformed = {
+            'one seat': [[MULTIHIT_TOP_ROW]],
+            'nineteen columns': [[MULTIHIT_TOP_ROW[:19], MULTIHIT_TOP_ROW[:19]]],
+            'boolean bank': [[[False] * 20] * 2],
+            'float cell': [[[1.0] + [0] * 19, [0] * 20]],
+            'boolean cell': [[[True] + [0] * 19, [0] * 20]],
+        }
+        for case, value in malformed.items():
+            with self.subTest(case=case):
+                with self.assertRaisesRegex(ValueError, 'actual state shape/type changed: multihit_draws'):
+                    g.decode_state(packet(g.STATE_FIELDS, multihit_draws=value), lay)
+        for column, value in ((0, 8), (1, 16), (8, 16), (9, 100), (11, 100), (12, 60), (15, 60), (16, 4), (19, 4),
+                              (5, -1)):
+            row = [0] * 20; row[column] = value
+            with self.subTest(column=column, value=value):
+                with self.assertRaisesRegex(ValueError, 'outside its saved column bounds: multihit_draws'):
+                    g.decode_state(packet(g.STATE_FIELDS, multihit_draws=[[[0] * 20, row]]), lay)
+        # A malformed declared layout refuses for the current packet and for K's packet alike.
+        for key, bad in (('shape', [20]), ('shape', [2, 19]), ('dtype', 'int64'), ('dtype', 'bool')):
+            for fields in (g.STATE_FIELDS, g.PRE_MULTIHIT_FIELDS):
+                with self.subTest(key=key, bad=bad, packet=len(fields)):
+                    bad_layout = layout(g.STATE_FIELDS); bad_layout['multihit_draws'][key] = bad
+                    with self.assertRaisesRegex(ValueError, 'actual state shape/type changed: multihit_draws'):
+                        g.decode_state(packet(fields), bad_layout)
 
 
 class OrdinaryPanelRootTests(unittest.TestCase):
@@ -249,6 +345,85 @@ class SavedStreamPreSuspensionTests(unittest.TestCase):
             (101, [False], [[11, 22]], [[-1, -1]], [[False, False]]),
             (102, [True], [[33, 44]], [[-1, -1]], [[False, False]]),
         ])
+
+    @staticmethod
+    def _measured(init_state):
+        obs = dict(numeric_features=np.zeros((23, 132), np.float32).tolist(),
+                   categorical_ids=np.zeros((23, 41), np.int32).tolist(),
+                   token_type_ids=np.zeros((23,), np.int32).tolist(),
+                   attention_mask=np.ones((23,), bool).tolist(),
+                   legal_action_mask=np.ones((9,), bool).tolist())
+        return dict(
+            original_denominator=2,
+            cohort=[dict(stream_id=101, team_indices=[0, 1]), dict(stream_id=102, team_indices=[1, 0])],
+            initial_engine_state=init_state,
+            initial_frame_input_witness=dict(
+                owner_full_words=np.zeros((2, 2, 64, 16), np.int32).tolist(),
+                owner_full_valid=np.zeros((2, 2, 64), bool).tolist(),
+                owner_full_more=np.zeros((2, 2), bool).tolist()),
+            initial_engine_observations=[
+                dict(stream_id=101, owners={'0': obs}),
+                dict(stream_id=102, owners={'1': obs}),
+            ],
+        )
+
+    def test_compare_saved_multihit_current_k_historical_and_malformed_packets(self):
+        # Gen 3 batch W05 (finite_stream_comparison_saved.compare_saved): a current batch keeps its own saved multihit
+        # copy; K's complete W13 batch (PRE_MULTIHIT_FIELDS) is restored by restore_state with the zero bank; a malformed
+        # current batch raises before any root is decoded; an older generation plus multihit_draws is not in
+        # STATE_SCHEMAS and every root is reported missing, without decoding.
+        template = empty_state(1)
+
+        def batch(fields):
+            return {name: np.repeat(np.asarray(getattr(template, name)), 2, axis=0).tolist() for name in fields}
+
+        seen = []
+
+        def collect(pool, teams, state, captured, catalog, **kwargs):
+            seen.append((kwargs['root_ids'][0], np.asarray(state.pending_residual).tolist(),
+                         np.asarray(state.multihit_draws).tolist(), np.asarray(state.residual_tie_draws).tolist()))
+            return dict(rows=[dict(root_id=kwargs['root_ids'][0], state_status='UNKNOWN', owners=[])])
+
+        def run(init_state):
+            seen.clear()
+            with patch.object(saved.comparison, 'collect_constructors', side_effect=collect):
+                return saved.compare_saved(self._measured(init_state), None, None, showdown_root='/not-read',
+                                           node='not-run', native_seed_start=700)
+
+        zero_ties = [0] * 8
+        # Current.
+        banks = [[MULTIHIT_TOP_ROW, [3] + [0] * 19], [[0] * 20, [1] * 20]]
+        current = batch(g.STATE_FIELDS); current['pending_residual'] = [False, True]; current['multihit_draws'] = banks
+        run(current)
+        self.assertEqual(seen, [(101, [False], [banks[0]], [zero_ties]), (102, [True], [banks[1]], [zero_ties])])
+        # K historical, closed and suspended.
+        k_batch = batch(g.PRE_MULTIHIT_FIELDS); k_batch['pending_residual'] = [False, True]
+        k_batch['residual_tie_draws'] = [[1, 0, 1, 0, 0, 0, 0, 0], [0, 1, 0, 0, 0, 0, 0, 0]]
+        run(k_batch)
+        self.assertEqual(seen, [(101, [False], [[[0] * 20] * 2], [[1, 0, 1, 0, 0, 0, 0, 0]]),
+                                (102, [True], [[[0] * 20] * 2], [[0, 1, 0, 0, 0, 0, 0, 0]])])
+        # Malformed current batch: refused whole, nothing collected.
+        out_of_bound = [[[0] * 20, [0] * 20], [[0] * 20, [0] * 19 + [4]]]   # column 19's bound is 4
+        malformed = {
+            'column outside its bound': (out_of_bound, 'outside its saved column bounds: multihit_draws'),
+            'nineteen columns': ([[[0] * 19] * 2] * 2, 'actual state shape/type changed: multihit_draws'),
+            'boolean cell': ([[[True] + [0] * 19, [0] * 20], [[0] * 20] * 2],
+                             'actual state shape/type changed: multihit_draws'),
+        }
+        for case, (value, message) in malformed.items():
+            with self.subTest(case=case):
+                bad = batch(g.STATE_FIELDS); bad['multihit_draws'] = value
+                with self.assertRaisesRegex(ValueError, message):
+                    run(bad)
+                self.assertEqual(seen, [])
+        # An older generation plus multihit_draws, or the current layout with an earlier saved copy removed.
+        older = [getattr(g, name) | {'multihit_draws'} for name in OLDER_THAN_K[:2]]
+        for fields in (*older, g.STATE_FIELDS - {'residual_tie_draws'}):
+            with self.subTest(fields=len(fields)):
+                result = run(batch(fields))
+                self.assertEqual(seen, [])
+                self.assertEqual([row['error']['type'] for row in result['rows']],
+                                 ['MISSING_ACTUAL_CONSTRUCTOR_CAPTURE'] * 2)
 
 
 class HistoricalTruantTests(unittest.TestCase):
