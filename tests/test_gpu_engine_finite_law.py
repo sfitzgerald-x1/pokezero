@@ -13,6 +13,36 @@ def plan(changes=None):
                       for name, _ in COORDINATES))
 
 
+# The wave-1 integration layout (55 coordinates), FROZEN as a historical literal: it is the exact prefix of the
+# current layout and is never recomputed from production.
+WAVE1_COORDINATES = (
+    ('draws.0.0', 2), ('draws.0.1', 100), ('draws.0.2', 100), ('draws.0.3', 100), ('draws.0.4', 16),
+    ('draws.0.5', 16), ('draws.0.6', 100), ('draws.0.7', 4), ('draws.0.8', 8), ('draws.0.9', 2),
+    ('draws.0.10', 2), ('draws.0.11', 2),
+    ('draws.1.0', 2), ('draws.1.1', 100), ('draws.1.2', 100), ('draws.1.3', 100), ('draws.1.4', 16),
+    ('draws.1.5', 16), ('draws.1.6', 100), ('draws.1.7', 4), ('draws.1.8', 8), ('draws.1.9', 2),
+    ('draws.1.10', 2), ('draws.1.11', 2),
+    ('phazing.0', 60), ('phazing.1', 60), ('secondary.0', 100), ('secondary.1', 100),
+    ('sleep_talk.0', 60), ('sleep_talk.1', 60), ('entry_ties.0', 2), ('entry_ties.1', 2),
+    ('initial_tie', 2),
+    ('effect.0.0', 16), ('effect.0.1', 16), ('effect.0.2', 4), ('effect.0.3', 2),
+    ('effect.1.0', 16), ('effect.1.1', 16), ('effect.1.2', 4), ('effect.1.3', 2),
+    ('effect.0.4', 2), ('effect.1.4', 2),
+    ('shed_skin.0', 100), ('shed_skin.1', 100),
+    ('random_power.0', 30300), ('random_power.1', 30300),
+    ('residual_ties.0', 2), ('residual_ties.1', 2), ('residual_ties.2', 2), ('residual_ties.3', 2),
+    ('residual_ties.4', 2), ('residual_ties.5', 2), ('residual_ties.6', 2), ('residual_ties.7', 2),
+)
+# Gen 3 batch W05 (multi-hit), per-seat column bounds in the reviewed frozen column order: 0 hit count (8); 1-6 the
+# critical/damage rolls of hits 3-5 (16); 7-8 dormant, Beat Up (16); 9-10 later Triple Kick accuracy (100);
+# 11 Twineedle's second secondary (100); 12-15 contact rolls of hits 2-5 (60); 16-19 Effect Spore durations (4).
+W05_SEATS = 2
+W05_COLUMN_BOUNDS = (8, 16, 16, 16, 16, 16, 16, 16, 16, 100, 100, 100, 60, 60, 60, 60, 4, 4, 4, 4)
+# Seat-major, column-minor, appended after the eight residual_ties coordinates.
+W05_COORDINATES = tuple((f'multihit.{seat}.{column}', bound)
+                        for seat in range(W05_SEATS) for column, bound in enumerate(W05_COLUMN_BOUNDS))
+
+
 class FiniteLawTests(unittest.TestCase):
     def test_full_physical_inventory(self):
         # 33 original coordinates, ten effect axes, two independent residual cure rolls, then (Gen 3 batch W03b, X10) the
@@ -21,12 +51,25 @@ class FiniteLawTests(unittest.TestCase):
         # Derivation of 55 from the declaration: draws 2 sides x 12 DRAW_BOUNDS = 24 (positions 0-23); phazing,
         # secondary, sleep_talk, entry_ties x 2 sides = 8 (24-31); initial_tie 1 (32); effect 2 x 4 + 2 = 10 (33-42);
         # shed_skin 2 (43-44); random_power 2 (45-46); residual_ties 8 (47-54).
-        self.assertEqual(len(COORDINATES), 55)
-        self.assertEqual(len(dict(COORDINATES)), 55)
+        # Gen 3 batch W05 (wave-2 refit) then appends the multihit stream, 2 seats x 20 columns = 40 (55-94): 55 + 40 = 95.
+        # The historical 55-coordinate layout stays checked as the frozen prefix.
+        self.assertEqual(len(WAVE1_COORDINATES), 55)
+        self.assertEqual(len(dict(WAVE1_COORDINATES)), 55)
+        self.assertEqual(len(W05_COLUMN_BOUNDS), 20)
+        self.assertEqual(len(W05_COORDINATES), 40)
+        self.assertEqual(len(COORDINATES), 95)
+        self.assertEqual(len(dict(COORDINATES)), 95)
+        self.assertEqual(COORDINATES[:55], WAVE1_COORDINATES)
         self.assertEqual(COORDINATES[43:45], (('shed_skin.0', 100), ('shed_skin.1', 100)))
-        # W03b's pair at its fixed position, then the exact later suffix the W13 binding added.
+        # W03b's pair at its fixed position, then the exact later slice the W13 binding added.
         self.assertEqual(COORDINATES[45:47], (('random_power.0', 30300), ('random_power.1', 30300)))
-        self.assertEqual(COORDINATES[47:], tuple((f'residual_ties.{c}', 2) for c in range(8)))
+        self.assertEqual(COORDINATES[47:55], tuple((f'residual_ties.{c}', 2) for c in range(8)))
+        # The exact W05 suffix, and nothing after it.
+        self.assertEqual(COORDINATES[55:], W05_COORDINATES)
+        self.assertEqual(COORDINATES[55], ('multihit.0.0', 8))
+        self.assertEqual(COORDINATES[74], ('multihit.0.19', 4))
+        self.assertEqual(COORDINATES[75], ('multihit.1.0', 8))
+        self.assertEqual(COORDINATES[94], ('multihit.1.19', 4))
 
     def test_shared_draw_refines_one_axis_not_independent_coins(self):
         p = plan({'draws.0.2': (Observation('less_than', 25), Observation('less_than', 50))})
