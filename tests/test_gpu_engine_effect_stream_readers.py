@@ -36,14 +36,14 @@ W05_GATES = frozenset({'_w05_move'})
 GATES = frozenset({'_second', '_yawn_counter', '_yawn_holder', '_yawn_sleep', '_wrap_holder', '_wrap_held', '_wrap_tick',
                    '_perish_continues', '_perish_holder', '_perish_first', 'tie', 'event_keys', '_shed_skin_cure'}) | W05_GATES
 
-# Fingerprints for the W05 alias uses and gate assignments that have not been measured yet. Each is a placeholder that
-# can never equal a digest; test_the_w05_alias_and_gate_fingerprints_are_measured fails with the computed value and the
-# rendered statement for each one, which is checked by reading before the placeholder is replaced with that value.
-W05_CONTACT_EVENT_DIGEST = 'UNMEASURED-contact-event'     # _ce = multihit_rules.contact_event(..., _w05_effect, _w05_rows)
-W05_HIT_ROLLS_DIGEST = 'UNMEASURED-hit-rolls'             # _w05_crit_roll, _w05_damage_roll = multihit_rules.hit_rolls(...)
-W05_DISPATCH_DEFAULT_DIGEST = 'UNMEASURED-dispatch-default'   # _w05_move = jnp.zeros_like(acts)
-W05_DISPATCH_GATE_DIGEST = 'UNMEASURED-dispatch-gate'     # _w05_move = (table.multihit.hits[move] != 0) | ...contact_per_hit[move]
-# (placeholder name, its value, enclosing function, expression around the use or 'gate <name>', a text that picks the
+# Fingerprints of the W05 alias uses and gate assignments: measured values, each for the one statement named beside it.
+# test_the_w05_alias_and_gate_fingerprints_are_measured fails with the computed value and the rendered statement if
+# one of them changes.
+W05_CONTACT_EVENT_DIGEST = 'a4188ac7890a08d8'             # _ce = multihit_rules.contact_event(..., _w05_effect, _w05_rows)
+W05_HIT_ROLLS_DIGEST = '1d93243a68dfa070'                 # _w05_crit_roll, _w05_damage_roll = multihit_rules.hit_rolls(...)
+W05_DISPATCH_DEFAULT_DIGEST = '5cd28c685e2456b5'              # _w05_move = jnp.zeros_like(acts)
+W05_DISPATCH_GATE_DIGEST = 'a1dbdb59313ae18e'             # _w05_move = (table.multihit.hits[move] != 0) | ...contact_per_hit[move]
+# (constant name, its value, enclosing function, expression around the use or 'gate <name>', a text that picks the
 # one enclosing statement among keys sharing the first two fields)
 W05_E1_SITES = (
     ('W05_CONTACT_EVENT_DIGEST', W05_CONTACT_EVENT_DIGEST, '_w05_after_hit',
