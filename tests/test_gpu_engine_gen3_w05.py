@@ -911,18 +911,33 @@ class PlannerTests(unittest.TestCase):
 
     def plan(self, planner, side0, side1='splash', *, slot1_0=None, slot1_1=None, callable_member=True,
              swap_speed=False, with_multihit=True, per_hit_contact=True, cap=100_000_000, edit=None):
+        """side0 / side1: the move each seat's active uses; slot1_0 / slot1_1 put a second move in seat 0's /
+        seat 1's slot 1 (the Sleep Talk callable), written before the selected move is placed. Every fixture
+        active holds tackle / splash / growl / recover (tests/test_gpu_engine_future_state.py action_fixture),
+        and future_state's DUPLICATE_MOVE_ID guard refuses an action whose public move string names more than
+        one slot. So, as W03b's PlannerDeclarationTests does, a move the active already holds (seat 0's Tackle
+        in slot 0, seat 1's Splash in slot 1) is selected from that slot; any other move is written into slot 0
+        and selected there. Each selected move is asserted to occupy exactly one slot, and the actions tuple is
+        built from the chosen slots (the planners read the selected move by slot index)."""
         from unittest.mock import patch
         data, meta = self.fixture()
         names = meta['vocabulary']['moves']
         for name in self.EXTRA:
             if name not in names:
                 names.append(name)
-        data['moves'][0][0][0] = names.index(side0)
-        data['moves'][1][0][0] = names.index(side1)
-        if slot1_0 is not None:
-            data['moves'][0][0][1] = names.index(slot1_0)
-        if slot1_1 is not None:
-            data['moves'][1][0][1] = names.index(slot1_1)
+        actions = []
+        for seat, move, second in ((0, side0, slot1_0), (1, side1, slot1_1)):
+            slots = data['moves'][seat][0]
+            if second is not None:
+                slots[1] = names.index(second)
+            held = [names[m] for m in slots]
+            if move in held:
+                actions.append(held.index(move))
+            else:
+                slots[0] = names.index(move)
+                actions.append(0)
+            held = [names[m] for m in slots]
+            self.assertEqual(held.count(move), 1, (seat, held))
         if swap_speed:
             for s in range(2):
                 for p in range(6):
@@ -946,7 +961,7 @@ class PlannerTests(unittest.TestCase):
         if edit is not None:
             edit(t)
         with patch.object(self.mapping, 'native_input_from_jax', side_effect=self.construct):
-            return planner.plan_for_state(data, None, (0, 0), t, meta, cap=cap)
+            return planner.plan_for_state(data, None, tuple(actions), t, meta, cap=cap)
 
     @staticmethod
     def codes(result):
