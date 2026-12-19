@@ -25,7 +25,7 @@
 // are broken by effectOrder), with a Choice Band user's own onAfterMove (addVolatile choicelock) beside them, are an
 // inert tie: each Item handler touches only its own holder and draws nothing, so the order cannot change the battle.
 // Tape v4 supplies entry_ties/resuming; v5 supplies the fifth effect column.
-// Tape v6 combines both without changing either historical schema's shape.
+// Tape v6 combines both without changing either historical schema's shape; its optional multihit bank: end of install().
 // Ordinary switch/entry ties use draws[0][11]/draws[1][10]; resumed requests
 // use fresh entry_ties while the saved turn's other coordinates are replayed.
 const TAPE_V1='pokezero.gpu_chance_tape.v1',TAPE_V2='pokezero.gpu_chance_tape.v2',TAPE_V3='pokezero.gpu_chance_tape.v3';
@@ -59,19 +59,19 @@ function validTape(c){
     &&(hasEntryTies(c)?(row(c.entry_ties,[2,2])&&typeof c.resuming==='boolean'):
       c.entry_ties===undefined&&c.resuming===undefined)
     &&(c.shed_skin===undefined||row(c.shed_skin,[100,100]))
-    &&(c.random_power===undefined||row(c.random_power,[RANDOM_POWER_BOUND,RANDOM_POWER_BOUND]))&&(c.residual_ties===undefined||row(c.residual_ties,[2,2,2,2,2,2,2,2]))
+    &&(c.random_power===undefined||row(c.random_power,[RANDOM_POWER_BOUND,RANDOM_POWER_BOUND]))&&(c.residual_ties===undefined||row(c.residual_ties,[2,2,2,2,2,2,2,2]))&&(c.multihit===undefined||validMultihit(c.multihit))
     &&(c.protect_stall_order===undefined||c.protect_stall_order===0||c.protect_stall_order===1);
 }
 function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',options={}) {
   const strictNoRng=options.strictNoRng===true;
   if(strictNoRng&&(!Battle.prototype.setPlayer||!Battle.prototype.getTeam||!PRNG.prototype.setSeed))
     throw Error('strict sealed replay requires original constructor/PRNG APIs');
-  let nonce,used=new Set(),inert=0,insertionEntryNonce=null,runSwitchEntryNonce=null,runSwitchCount=0;
+  let nonce,used=new Set(),inert=0,insertionEntryNonce=null,runSwitchEntryNonce=null,runSwitchCount=0,mhFrames=[null,null];
   let construction=null,coupledGender=null;
   const control=()=>{
     const c=load();if(!c)return null;
     if(!validTape(c))throw Error('invalid chance tape');
-    if(c.nonce!==nonce){nonce=c.nonce;used=new Set();insertionEntryNonce=null;runSwitchEntryNonce=null;runSwitchCount=0;}return c;
+    if(c.nonce!==nonce){nonce=c.nonce;used=new Set();insertionEntryNonce=null;runSwitchEntryNonce=null;runSwitchCount=0;mhFrames=[null,null];}return c;
   };
   function unknown(kind,detail){audit({kind:'UNRESOLVED',role:kind,detail});throw Error('SPIKE_UNRESOLVED:'+kind);}
   if(strictNoRng){
@@ -85,28 +85,28 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
       return result;
     };
   }
-  function take(c,role,side,value,key=role+':'+side,threshold){
+  function take(c,role,side,value,key=role+':'+side,threshold,extra){
     if(used.has(key))return unknown('REPEATED_ROLE',key);
     // threshold: the simulator's own threshold for this draw (accuracy after modifiers, the secondary chance after
     // Serene Grace), audited so the move proof can bind a boundary case to the value the simulator used.
-    used.add(key);audit(threshold===undefined?{kind:'COUPLED',nonce:c.nonce,role,side,raw:value}
-      :{kind:'COUPLED',nonce:c.nonce,role,side,raw:value,threshold});return value;
+    used.add(key);audit(threshold===undefined?{kind:'COUPLED',nonce:c.nonce,role,side,raw:value,...extra}
+      :{kind:'COUPLED',nonce:c.nonce,role,side,raw:value,threshold,...extra});return value;
   }
-  function effectDraw(c,role,side,column){
+  function effectDraw(c,role,side,column,extra){
     if(!Array.isArray(c.effect)||c.effect[side]?.[column]===undefined)return unknown('EFFECT_STREAM_ABSENT',{role,side});
-    return take(c,role,side,c.effect[side][column]);
+    return take(c,role,side,c.effect[side][column],undefined,undefined,extra);
   }
   // Tier D: effect[s][2] has two consumers (Yawn's residual sleep, an Effect Spore sleep): one read per seat per nonce.
-  function sleepColumn(c,role,side){
+  function sleepColumn(c,role,side,extra){
     const key='effect_draw2:'+side;if(used.has(key))return unknown('REPEATED_ROLE',key);
-    used.add(key);return effectDraw(c,role,side,2);
+    used.add(key);return effectDraw(c,role,side,2,extra);
   }
   // Tier D: the attacker's phazing[s] (tape v3), one use per seat per nonce (drag and contact moves are disjoint).
   let spore=null;
-  function auxiliary(c,role,side){
+  function auxiliary(c,role,side,extra){
     if(!hasPhazing(c))return unknown('PHAZING_STREAM_ABSENT',{role,side});
     const key='phazing_draw:'+side;if(used.has(key))return unknown('REPEATED_ROLE',key);
-    used.add(key);return take(c,role,side,c.phazing[side]);
+    used.add(key);return take(c,role,side,c.phazing[side],undefined,undefined,extra);
   }
   // Hit index inside one multihit move (gen3 trySpreadMoveHit sets move.hit=i+1).
   const multihitIndex=b=>b.activeMove?.multihit?b.activeMove.hit:undefined;
@@ -303,13 +303,13 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
     if(s!==0&&s!==1)return unknown('MISSING_ACTOR',from);
     if(effect==='static'&&n===1&&d===3&&singles(this)&&from.includes('Battle.onDamagingHit')
       &&this.activeMove?.flags?.contact&&this.effectState?.target===this.sides[1-s].active[0])
-      return auxiliary(c,(c.schema===TAPE_V3||c.schema===TAPE_V5)?'contact_static':'static',s)<20;
-    if(from.includes('tryMoveHit')&&d===100)return take(c,'accuracy',s,c.draws[s][6],undefined,n)<n;
+      return contactRoll(this,c,(c.schema===TAPE_V3||c.schema===TAPE_V5)?'contact_static':'static',s)<20;
+    if(from.includes('tryMoveHit')&&d===100)return accuracyRoll(this,c,s,n);
     if(from.includes('getDamage')&&Number.isInteger(16*n/d)){
       const hit=multihitIndex(this);
-      if(hit===2)return effectDraw(c,'critical_hit2',s,0)<16*n/d;
-      if(hit>2)return unknown('MULTIHIT_CRITICAL',{hit});
-      return take(c,'critical',s,c.draws[s][4],undefined,16*n/d)<16*n/d;
+      if(hit===2)return effectDraw(c,'critical_hit2',s,0,hitTag(this,c,s,2,{threshold:16*n/d},behindSubstitute))<16*n/d;
+      if(hit>2)return multihitTake(this,c,'critical_hit'+hit,s,2*hit-5,hit,16*n/d,{},behindSubstitute)<16*n/d;
+      return take(c,'critical',s,c.draws[s][4],undefined,16*n/d,hitTag(this,c,s,1,{},behindSubstitute))<16*n/d;
     }
     if(effect==='par'&&n===1&&d===4)return take(c,'paralysis',s,c.draws[s][2])<25;
     if(effect==='frz'&&n===1&&d===5)return take(c,'thaw',s,c.draws[s][1])<20;
@@ -324,12 +324,12 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
       &&this.effect===this.dex.abilities.get('cutecharm')
       &&this.effectState===this.sides[1-s].active[0]?.abilityState
       &&this.effectState?.target===this.sides[1-s].active[0])
-      return auxiliary(c,'contact_cutecharm',s)<20;
+      return contactRoll(this,c,'contact_cutecharm',s)<20;
     // Tier D: the contact abilities' onDamagingHit (this.effect is the ability; s is the attacker's seat).
     if((effect==='poisonpoint'||effect==='flamebody')&&n===1&&d===3&&from.includes('onDamagingHit'))
-      return auxiliary(c,'contact_'+effect,s)<20;
+      return contactRoll(this,c,'contact_'+effect,s)<20;
     if(effect==='effectspore'&&n===1&&d===10&&from.includes('onDamagingHit')){
-      const raw=auxiliary(c,'contact_effectspore',s);spore={nonce:c.nonce,side:s,raw};return raw<6;
+      const raw=contactRoll(this,c,'contact_effectspore',s);spore={nonce:c.nonce,side:s,raw,hit:multihitIndex(this)};return raw<6;
     }
     return unknown('RANDOM_CHANCE',{from,n,d,effect});
   };
@@ -346,9 +346,9 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
     if(s!==0&&s!==1)return unknown('MISSING_ACTOR',from);
     if(from.includes('randomizer')&&m===16&&n===undefined){
       const hit=multihitIndex(this);
-      if(hit===2)return 15-effectDraw(c,'damage_hit2',s,1);
-      if(hit>2)return unknown('MULTIHIT_DAMAGE',{hit});
-      return 15-take(c,'damage',s,c.draws[s][5]);
+      if(hit===2)return 15-effectDraw(c,'damage_hit2',s,1,hitTag(this,c,s,2,{},behindSubstitute));
+      if(hit>2)return 15-multihitTake(this,c,'damage_hit'+hit,s,2*hit-4,hit,undefined,{},behindSubstitute);
+      return 15-take(c,'damage',s,c.draws[s][5],undefined,undefined,hitTag(this,c,s,1,{},behindSubstitute));
     }
     // Gen 3 batch W03b: Psywave's damageCallback (data/moves.ts:14301-14303, this.random(50, 151) * pokemon.level / 100;
     // the Gen 3 view inherits it, only data/mods/gen5/moves.ts:651-654 changes accuracy) is called from getDamage
@@ -374,7 +374,7 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
       return take(c,'random_power',s,c.random_power[s])%PRESENT_SPAN;
     }
     if(from.includes('secondaries')&&m===100&&n===undefined)
-      return take(c,'secondary',s,c.secondary[s],undefined,(this.activeMove?.secondaries||[])[0]?.chance);
+      return secondaryRoll(this,c,s,(this.activeMove?.secondaries||[])[0]?.chance);
     if(from.includes('selfDrops')&&m===100&&n===undefined){
       // BA selfDrops rolls random(100) even for an unconditional self.boosts; the
       // value is unused when the chance is undefined. Any other shape stays unknown.
@@ -395,8 +395,8 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
     }
     // Tier D: an Effect Spore sleep (slp onStart under setStatus's Start event, whose effect is the ability).
     if(this.effect?.id==='slp'&&m===2&&n===6&&this.event?.effect?.id==='effectspore'){
-      if(!spore||spore.nonce!==c.nonce||spore.side!==s||spore.raw>=6)return unknown('EFFECT_SPORE_CONTEXT',{s});
-      return 2+sleepColumn(c,'effect_spore_sleep_duration',s);
+      if(!spore||spore.nonce!==c.nonce||spore.side!==s||spore.raw>=6||spore.hit!==multihitIndex(this))return unknown('EFFECT_SPORE_CONTEXT',{s});
+      return 2+(spore.hit>1?multihitTake(this,c,'effect_spore_sleep_duration_hit'+spore.hit,s,MULTIHIT_SLEEP_BASE+spore.hit,spore.hit,undefined,{},null):sleepColumn(c,'effect_spore_sleep_duration',s,hitTag(this,c,s,1,{},null)));
     }
     if(this.effect?.id==='slp'&&m===2&&n===6)return 2+duration(c,'sleep_duration',s);
     if(this.effect?.id==='confusion'&&m===2&&n===6)return 2+duration(c,'confusion_duration',s);
@@ -459,11 +459,11 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
     }
     // Tier D: Effect Spore's status pick, from the same phazing[s] draw its randomChance(1,10) just passed (raw < 6).
     if(this.effect?.id==='effectspore'&&items.length===3&&items.join()==='slp,par,psn'){
-      if(!spore||spore.nonce!==c.nonce||spore.side!==s||spore.raw>=6)return unknown('EFFECT_SPORE_CONTEXT',{s});
-      audit({kind:'COUPLED',nonce:c.nonce,role:'effect_spore_status',side:s,raw:spore.raw});
+      if(!spore||spore.nonce!==c.nonce||spore.side!==s||spore.raw>=6||spore.hit!==multihitIndex(this))return unknown('EFFECT_SPORE_CONTEXT',{s});
+      audit({kind:'COUPLED',nonce:c.nonce,role:'effect_spore_status',side:s,raw:spore.raw,...hitTag(this,c,s,spore.hit,{},null)});
       return items[spore.raw>>1];
     }
-    return unknown('SAMPLE',{move:this.activeMove?.id,length:items.length});
+    return countSample(this,items)?items[multihitCount(this,c,s)]:unknown('SAMPLE',{move:this.activeMove?.id,length:items.length});
   };
   const eachEvent=Battle.prototype.eachEvent;let eachEventId=null;
   Battle.prototype.eachEvent=function(eventid,...rest){
@@ -1027,6 +1027,97 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
     const rec=observerWrappers.get(liveFn);
     return Boolean(rec&&rec.original===expectedFn&&rec.target===target&&rec.name===name);
   }
+  // Gen 3 batch W05 (design ruling Q6; V05 section 3 item 6): the readers of the tape's OPTIONAL appended `multihit`
+  // bank [2][20] (the engine's ChanceInputs.multihit, bounds MULTIHIT_BOUNDS below, validated whole by validTape) and the
+  // per-hit attribution audit. The simulator facts are the ones gpu_engine/multihit.py records (its docstring and
+  // tables, :9-112 and :123-173) and the W05 hit loop in transition.py follows; the pinned simulator source itself is
+  // not in the repository. Gen 3's loop is data/mods/gen3/scripts.ts tryMoveHit: one accuracy roll before any hit, then
+  // for a [2,5] move `sample([2,2,2,3,3,3,4,5])` (:419-420), then per hit i+1 (move.hit, read by multihitIndex): Triple
+  // Kick's re-rolled randomChance(accuracy,100) on hits 2-3 (:436-462, a failed roll breaks with no -miss line), getDamage's
+  // critical randomChance and randomizer's random(16) (inside the Substitute's onTryPrimaryHit when one takes the hit),
+  // the move's surviving secondaries' random(100) (Twineedle's psn only), and the target's contact ability on positive
+  // real damage (never on a Substitute hit). Columns, per seat s (the attacker), as multihit.py and the engine read them:
+  //   0 the [2,5] sample index (hit count HIT_SAMPLE[v]; the engine's multihit.hit_count reads the same index);
+  //   1..6 critical / damage of hits 3, 4, 5 (hit h: 2h-5 critical, 2h-4 damage; hits 1 and 2 keep draws[s][4]/[5] and
+  //        effect[s][0]/[1]); 7..8 dormant (Beat Up's sixth hit; a hit beyond 5 is refused, MULTIHIT_HIT_RANGE);
+  //   9..10 Triple Kick's re-rolled accuracy of hits 2 and 3 (hit 1 keeps draws[s][6]);
+  //   11 Twineedle's second-hit secondary (hit 1 keeps secondary[s]);
+  //   12..15 the contact ability roll of hits 2..5 (hit 1 keeps phazing[s]; same law: < 20, Effect Spore < 6, its status
+  //        [slp,par,psn][v>>1]); 16..19 an Effect Spore sleep's 2 + v on hits 2..5 (hit 1 keeps effect[s][2]).
+  // Every column is read at most once per seat per nonce (key multihit:s:column). A tape WITHOUT the bank keeps every
+  // earlier coupling; a reader that needs the bank on such a tape is refused (MULTIHIT_STREAM_ABSENT), never defaulted.
+  // Attribution (only when the tape carries the bank and the active move is multi-hit, so every earlier tape's audit rows
+  // are unchanged): each COUPLED row of that move use carries `hit` (1-based), `move`, the bank `column` when it is one,
+  // and on critical / damage rows `substitute` (the roll ran inside the Substitute's onTryPrimaryHit); secondary and
+  // contact rows repeat that hit's `substitute`. hitFrame refuses a row for an earlier hit after a later one or one that
+  // skips a hit (MULTIHIT_HIT_ORDER), any roll at or after a failed later accuracy roll or beyond the count
+  // (MULTIHIT_ROLL_AFTER_STOP), and a second multi-hit use by one seat in one nonce (MULTIHIT_REPEATED_USE). The executed
+  // hit count is the highest hit with a damage row, never the sampled count (effect_probe.multihit_attribution).
+  const behindSubstitute=()=>new Error().stack.includes('onTryPrimaryHit');
+  function hitFrame(b,c,s,hit){
+    const move=b.activeMove;let f=mhFrames[s];
+    if(f&&f.nonce===c.nonce&&f.move!==move)return unknown('MULTIHIT_REPEATED_USE',{side:s,move:move?.id});
+    if(!f||f.nonce!==c.nonce)f=mhFrames[s]={nonce:c.nonce,move,last:0,stop:null,sub:[],
+      count:Number.isInteger(move.multihit)?move.multihit:null};
+    if(!Number.isInteger(hit)||hit<f.last||hit>f.last+1)return unknown('MULTIHIT_HIT_ORDER',{side:s,hit,last:f.last});
+    if((f.stop!==null&&hit>=f.stop)||(f.count!==null&&hit>f.count))
+      return unknown('MULTIHIT_ROLL_AFTER_STOP',{side:s,hit,stop:f.stop,count:f.count});
+    f.last=hit;return f;
+  }
+  // The attribution fields of one row (undefined when not attributing). sub: undefined no field; null repeat the hit's
+  // recorded Substitute flag; a function records it (behindSubstitute) first.
+  function hitTag(b,c,s,hit,extra,sub){
+    if(!Array.isArray(c.multihit)||!b.activeMove?.multihit)return undefined;
+    const f=hitFrame(b,c,s,hit),tag={hit,move:b.activeMove.id,...extra};
+    if(typeof sub==='function')f.sub[hit]=sub();
+    if(sub!==undefined)tag.substitute=f.sub[hit]===true;
+    return tag;
+  }
+  function multihitTake(b,c,role,side,column,hit,threshold,extra,sub){
+    if(!Array.isArray(c.multihit))return unknown('MULTIHIT_STREAM_ABSENT',{role,side,hit});
+    if(!b.activeMove?.multihit||!Number.isInteger(hit)||hit<1||hit>MULTIHIT_MAX_HITS
+      ||!Number.isInteger(column)||column<0||column>=MULTIHIT_BOUNDS.length)
+      return unknown('MULTIHIT_HIT_RANGE',{role,side,hit,column});
+    return take(c,role,side,c.multihit[side][column],'multihit:'+side+':'+column,threshold,
+      hitTag(b,c,side,hit,{column,...extra},sub));
+  }
+  // tryMoveHit's randomChance(accuracy,100): hit 1 is draws[s][6] as before; Triple Kick's (multiaccuracy) hits 2 and 3
+  // read columns 9 and 10. A failed later roll ends the loop with no public miss: no roll of that or a later hit follows.
+  function accuracyRoll(b,c,s,n){
+    const hit=multihitIndex(b);
+    if(b.activeMove?.multiaccuracy&&hit>1){
+      const passed=multihitTake(b,c,'accuracy_hit'+hit,s,MULTIHIT_ACCURACY_COLUMNS[hit],hit,n)<n;
+      if(!passed)mhFrames[s].stop=hit;
+      return passed;
+    }
+    return take(c,'accuracy',s,c.draws[s][6],undefined,n,hitTag(b,c,s,1))<n;
+  }
+  // secondaries' random(100): hit 1 is secondary[s] as before; Twineedle's hit 2 reads column 11 (drawn on a Substitute
+  // hit too, where the poison cannot land: the row's `substitute` is true). Any other later-hit secondary is refused.
+  function secondaryRoll(b,c,s,threshold){
+    const hit=multihitIndex(b);
+    if(hit>1){
+      if(b.activeMove.id!=='twineedle'||hit>2)return unknown('MULTIHIT_SECONDARY',{side:s,hit,move:b.activeMove.id});
+      return multihitTake(b,c,'secondary_hit2',s,MULTIHIT_SECONDARY_COLUMN,2,threshold,{},null);
+    }
+    return take(c,'secondary',s,c.secondary[s],undefined,threshold,hitTag(b,c,s,1,{},null));
+  }
+  // A contact ability's roll: hit 1 is phazing[s] as before; hit h of a multi-hit move reads column 10 + h.
+  function contactRoll(b,c,role,s){
+    const hit=multihitIndex(b);
+    if(hit>1)return multihitTake(b,c,role+'_hit'+hit,s,hit<=MULTIHIT_MAX_HITS?MULTIHIT_CONTACT_BASE+hit:undefined,hit,
+      undefined,{},null);
+    return auxiliary(c,role,s,hitTag(b,c,s,1,{},null));
+  }
+  // The [2,5] count: sample([2,2,2,3,3,3,4,5]) from tryMoveHit on a move whose multihit is a range.
+  function countSample(b,items){
+    return Array.isArray(b.activeMove?.multihit)&&items.length===MULTIHIT_HIT_SAMPLE.length
+      &&items.every((v,i)=>v===MULTIHIT_HIT_SAMPLE[i])&&new Error().stack.includes('tryMoveHit');
+  }
+  function multihitCount(b,c,s){
+    const raw=multihitTake(b,c,'multihit_count',s,0,1,undefined,{count:MULTIHIT_HIT_SAMPLE[c.multihit?.[s]?.[0]]});
+    mhFrames[s].count=MULTIHIT_HIT_SAMPLE[raw];return raw;
+  }
   return Object.freeze({pinnedRevision:()=>pinnedOriginals?.revision??null,installObservedMethod});
 }
 const NODE_CRYPTO=require('node:crypto');
@@ -1122,4 +1213,16 @@ const PINNED_SHOWDOWN_ORIGINALS=Object.freeze({
     }),
   }),
 });
-module.exports={install,validTape,TAPE_V1,TAPE_V2,TAPE_V3,TAPE_V4,TAPE_V5,TAPE_V6,DRAW_BOUNDS,EFFECT_BOUNDS};
+// Gen 3 batch W05 (design ruling Q6; frozen layout Q1-Q2): the optional appended `multihit` bank of tape v6 (and of any
+// earlier schema, as random_power and residual_ties), the engine's ChanceInputs.multihit [2][20] (gpu_engine/multihit.py
+// MULTIHIT_BOUNDS, salt 2645751): bounds 8 | 16 x8 | 100 x3 | 60 x4 | 4 x4. validTape checks both rows and all twenty
+// column bounds (integers only, so a float or boolean refuses); an absent bank is valid and keeps every earlier reading.
+const MULTIHIT_BOUNDS=Object.freeze([8,16,16,16,16,16,16,16,16,100,100,100,60,60,60,60,4,4,4,4]);
+const MULTIHIT_HIT_SAMPLE=Object.freeze([2,2,2,3,3,3,4,5]);   // data/mods/gen3/scripts.ts:420 (multihit.HIT_SAMPLE)
+const MULTIHIT_MAX_HITS=5,MULTIHIT_SECONDARY_COLUMN=11,MULTIHIT_CONTACT_BASE=10,MULTIHIT_SLEEP_BASE=14;
+const MULTIHIT_ACCURACY_COLUMNS=Object.freeze({2:9,3:10});
+function validMultihit(x){
+  return Array.isArray(x)&&x.length===2&&x.every(r=>Array.isArray(r)&&r.length===MULTIHIT_BOUNDS.length
+    &&r.every((v,i)=>Number.isInteger(v)&&v>=0&&v<MULTIHIT_BOUNDS[i]));
+}
+module.exports={install,validTape,TAPE_V1,TAPE_V2,TAPE_V3,TAPE_V4,TAPE_V5,TAPE_V6,DRAW_BOUNDS,EFFECT_BOUNDS,MULTIHIT_BOUNDS};

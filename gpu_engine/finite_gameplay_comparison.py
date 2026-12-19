@@ -20,6 +20,7 @@ import numpy as np
 from . import engine_gameplay_trace as trace
 from . import finite_stream_comparison as original, owning_python_reference, fidelity, public_wire, v4_encoder
 from .future_state import SHAPES, TRANSFORM_FIELDS
+from .multihit import MULTIHIT_BOUNDS
 from .state import BattleState, TRUANT
 from pokezero.replay_rules import engine_rules
 from pokezero.showdown import showdown_choice_for_action
@@ -65,20 +66,61 @@ RANDOM_POWER_FIELDS = ('random_power_draws',)
 # The complete W03b layout: the current layout before Gen 3 batch W13's saved residual_ties copy.
 PRE_RESIDUAL_TIES_FIELDS = PRE_RANDOM_POWER_FIELDS | frozenset(RANDOM_POWER_FIELDS)
 # + Gen 3 batch W13's one saved suspended-turn copy of ChanceInputs.residual_ties ([B,8] int32, each column in [0, 2),
-# zero when the turn is not suspended; state.residual_tie_draws): the current layout. Every layout above predates it and
-# decodes with all eight columns zero, which is exact: no engine before W13 admitted Ingrain, Nightmare or Ghost Curse
-# (the copy's only readers: transition.py's residual tie concat reads columns 0-2) and NIGHTMARE / CURSED did not exist.
-# A layout carrying the leaf must be exactly the current one; the leaf on any older layout is not accepted and refuses.
+# zero when the turn is not suspended; state.residual_tie_draws). Every layout above predates it and decodes with all
+# eight columns zero, which is exact: no engine before W13 admitted Ingrain, Nightmare or Ghost Curse (the copy's only
+# readers: transition.py's residual tie concat reads columns 0-2) and NIGHTMARE / CURSED did not exist. The leaf on any
+# older layout is not accepted and refuses.
 RESIDUAL_TIES_FIELDS = ('residual_tie_draws',)
-STATE_FIELDS = PRE_RESIDUAL_TIES_FIELDS | frozenset(RESIDUAL_TIES_FIELDS)
-STATE_SCHEMAS = (STATE_FIELDS, PRE_RESIDUAL_TIES_FIELDS, PRE_RANDOM_POWER_FIELDS, PRE_SIDE_CONDITION_FIELDS,
-                 PRE_SUSPENSION_FIELDS, PRE_CURE_FIELDS, PRE_TRANSFORM_FIELDS)
+# The complete W13 layout (83 fields): the current layout before Gen 3 batch W05's saved multihit copy.
+PRE_MULTIHIT_FIELDS = PRE_RESIDUAL_TIES_FIELDS | frozenset(RESIDUAL_TIES_FIELDS)
+# + Gen 3 batch W05's one saved suspended-turn copy of ChanceInputs.multihit (M01.R5; [B,2,20] int32, column c in
+# [0, multihit.MULTIHIT_BOUNDS[c]), zero when the turn is not suspended; state.multihit_draws): the current layout (84
+# fields; generation identifier `multihit_draws`). Every layout above predates it and decodes with the whole bank zero,
+# which is exact: no engine before W05 ran a multi-hit member's hit loop (the copy's only reader), so no saved turn's
+# later hits depended on it. A layout carrying the leaf must be exactly the current one; the leaf on any older layout
+# is not accepted and refuses, and a malformed current packet refuses (it is never decoded as an older generation).
+MULTIHIT_FIELDS = ('multihit_draws',)
+STATE_FIELDS = PRE_MULTIHIT_FIELDS | frozenset(MULTIHIT_FIELDS)
+STATE_SCHEMAS = (STATE_FIELDS, PRE_MULTIHIT_FIELDS,
+                 PRE_RESIDUAL_TIES_FIELDS, PRE_RANDOM_POWER_FIELDS,
+                 PRE_SIDE_CONDITION_FIELDS, PRE_SUSPENSION_FIELDS,
+                 PRE_CURE_FIELDS, PRE_TRANSFORM_FIELDS)
+MULTIHIT_SHAPE = (2, 20)   # per lane: [seat, column], the frozen W05 layout of multihit_draws
 assert set(TRANSFORM_FIELDS) == PRE_CURE_FIELDS - PRE_TRANSFORM_FIELDS
+assert len(MULTIHIT_BOUNDS) == MULTIHIT_SHAPE[1]
 
 
 def missing_saved_cure(fields):
     """A layout from before the saved Shed Skin bank: its suspended turns lack saved chance operands."""
     return 'shed_skin_draws' not in fields
+
+
+def integral_cells(value):
+    """Every cell of a saved value is an integer itself: a nested list / tuple of Python ints (a bool or float cell is
+    not one), or an array / scalar of integer dtype. numpy would otherwise coerce a list mixing true / false with ints
+    into an integer array."""
+    if type(value) in (list, tuple):
+        return all(integral_cells(item) for item in value)
+    kind = getattr(getattr(value, 'dtype', None), 'kind', None)
+    if kind is not None:
+        return kind in 'iu'
+    return type(value) is int
+
+
+def multihit_bank(value, batch=1):
+    """Gen 3 batch W05's saved multihit copy, validated on its own (never against a supplied layout): exactly
+    (batch, 2, 20), integral cells (no bool, no float), column c in [0, MULTIHIT_BOUNDS[c]). Returns it as int32."""
+    if not integral_cells(value):
+        raise ValueError('actual state shape/type changed: multihit_draws')
+    try:
+        bank = np.asarray(value)
+    except ValueError:
+        raise ValueError('actual state shape/type changed: multihit_draws') from None
+    if bank.shape != (batch, *MULTIHIT_SHAPE) or bank.dtype.kind not in 'iu':
+        raise ValueError('actual state shape/type changed: multihit_draws')
+    if np.any(bank < 0) or np.any(bank >= np.asarray(MULTIHIT_BOUNDS)):
+        raise ValueError('state integer outside its saved column bounds: multihit_draws')
+    return bank.astype(np.int32)
 
 
 class ChanceControl:
@@ -109,20 +151,26 @@ class ChanceControl:
         state=decode_state(captured['before']['state'],layout);raw=captured['chance']
         legacy={'draws','phazing','secondary','sleep_talk','entry_ties','initial_tie'}
         # Gen 3 batch W03b amendment: a capture made after W03b may also carry the appended random_power stream; a capture
-        # made after W13 may also carry the appended residual_ties stream (each optional and independent here).
-        optional=set(raw)-{'random_power','residual_ties'}
+        # made after W13 may also carry the appended residual_ties stream; a capture made after W05 may also carry the
+        # appended multihit stream (each optional and independent here).
+        optional=set(raw)-{'random_power','residual_ties','multihit'}
         if optional not in (legacy,legacy|{'effect'},legacy|{'shed_skin'},legacy|{'effect','shed_skin'}):
             raise ValueError('complete original ChanceInputs required')
         # These are the original kernel's saved-array selectors on a suspended
         # action turn; not another RNG sample or reconstructed outcome.
         pending=bool(state.pending_residual[0])
         arrays={name:np.asarray(raw[name]) for name in raw}
-        # The appended W03b / W13 input streams, when present, are checked whole ([1,2] / [1,8], integral, in bound) even
-        # on a suspended turn that replays the saved copy instead: a malformed captured stream is refused, never sliced.
-        for name, shape, limit in (('random_power', (1, 2), 30300), ('residual_ties', (1, 8), 2)):
+        # The appended W03b / W13 / W05 input streams, when present, are checked whole ([1,2] / [1,8] / [1,2,20], integral,
+        # in bound, per column for multihit) even on a suspended turn that replays the saved copy instead: a malformed
+        # captured stream is refused, never sliced.
+        for name, shape, limit in (('random_power', (1, 2), 30300), ('residual_ties', (1, 8), 2),
+                                   ('multihit', (1, *MULTIHIT_SHAPE), np.asarray(MULTIHIT_BOUNDS))):
             if name in arrays and (arrays[name].shape != shape or arrays[name].dtype.kind not in 'iu'
                                    or np.any(arrays[name] < 0) or np.any(arrays[name] >= limit)):
                 raise ValueError('actual original finite chance operands required: '+name)
+        # W05: each multihit cell must itself be an integer (a JSON true / false or 1.0 cell refuses, never coerced).
+        if 'multihit' in raw and not integral_cells(raw['multihit']):
+            raise ValueError('actual original finite chance operands required: multihit')
         draws=state.residual_draws[0] if pending else arrays['draws'][0]
         secondary=state.secondary_draws[0] if pending else arrays['secondary'][0]
         sleep=state.sleep_talk_draws[0] if pending else arrays['sleep_talk'][0]
@@ -166,6 +214,18 @@ class ChanceControl:
             if ties.shape!=(8,) or ties.dtype.kind not in 'iu' or np.any(ties<0) or np.any(ties>=2):
                 raise ValueError('actual original finite chance operands required')
             value['residual_ties']=ties.tolist()
+        if 'multihit' in raw:
+            # Gen 3 batch W05: the saved copy on a suspended turn (state.multihit_draws, as transition.py's resume restores
+            # it), else the step's input; chance_hooks.cjs answers the later hits' rolls from it. A layout from before
+            # W05 has no saved copy (restore_state's zero bank is a decode neutral, not that turn's draws), so a
+            # suspended turn whose capture carries the stream over such a layout refuses.
+            if pending and 'multihit_draws' not in layout:
+                raise ValueError('actual original finite chance operands required: multihit')
+            bank=state.multihit_draws[0] if pending else arrays['multihit'][0]
+            if (bank.shape!=MULTIHIT_SHAPE or bank.dtype.kind not in 'iu' or np.any(bank<0)
+                    or np.any(bank>=np.asarray(MULTIHIT_BOUNDS))):
+                raise ValueError('actual original finite chance operands required')
+            value['multihit']=bank.tolist()
         self.control.write_text(json.dumps(value));return value
 
     def end(self):
@@ -180,13 +240,15 @@ def _state_values(packet, layout):
     if fields not in STATE_SCHEMAS or layout_fields not in (fields, STATE_FIELDS):
         raise ValueError('literal complete actual state packet required')
     # Every appended leaf the supplied layout declares is checked against its explicit committed shape/type, whether the
-    # packet carries it or not: a present leaf (e.g. W03b random_power_draws, W13 residual_tie_draws) is validated below
-    # against the layout, so a malformed layout with a matching malformed packet must refuse here, not decode.
+    # packet carries it or not: a present leaf (e.g. W03b random_power_draws, W13 residual_tie_draws, W05 multihit_draws)
+    # is validated below against the layout, so a malformed layout with a matching malformed packet must refuse here, not
+    # decode.
     for extra, kind, extra_shape in (('shed_skin_draws', 'int32', (2,)), ('queued_switch_target', 'int32', (2,)),
                                      ('queued_run_switch', 'bool', (2,)), ('attract_source', 'int32', (2, 6)),
                                      *((name, 'int32', (2,)) for name in SIDE_CONDITION_FIELDS),
                                      *((name, 'int32', (2,)) for name in RANDOM_POWER_FIELDS),
-                                     *((name, 'int32', (8,)) for name in RESIDUAL_TIES_FIELDS)):
+                                     *((name, 'int32', (8,)) for name in RESIDUAL_TIES_FIELDS),
+                                     *((name, 'int32', MULTIHIT_SHAPE) for name in MULTIHIT_FIELDS)):
         if extra in layout:
             spec = layout[extra]
             if tuple(spec['shape']) != extra_shape or np.dtype(spec['dtype']) != np.dtype(kind):
@@ -206,6 +268,10 @@ def _state_values(packet, layout):
             raise ValueError('actual state shape/type changed: '+name)
         if dtype.kind != 'b' and (np.any(value < np.iinfo(dtype).min) or np.any(value > np.iinfo(dtype).max)):
             raise ValueError('state integer outside original dtype: '+name)
+        if name in MULTIHIT_FIELDS:
+            # W05: the current packet's saved multihit copy is also validated on its own, independently of the supplied
+            # layout (frozen (1,2,20), integral cells, each column within MULTIHIT_BOUNDS).
+            multihit_bank(packet[name])
         values[name] = value.astype(dtype)
     return values, fields != STATE_FIELDS
 
@@ -290,30 +356,40 @@ def no_residual_ties():
     return {name: np.zeros((1, 8), np.int32) for name in RESIDUAL_TIES_FIELDS}
 
 
+def no_multihit():
+    """W05's saved multihit copy for a recognised layout from before W05 (STATE_SCHEMAS[1:]): the neutral zero bank
+    ([1,2,20] int32), the value the step itself writes on every turn that is not suspended. Exact for those layouts: no
+    earlier engine ran a multi-hit member's hit loop, the copy's only reader, so no saved turn's later hits depended on
+    it. Used only on restore_state's path."""
+    return {name: np.zeros((1, *MULTIHIT_SHAPE), np.int32) for name in MULTIHIT_FIELDS}
+
+
 def _no_suspension_queue(values):
     """A layout from before PR 2's switch-queue suspension leaves: neutral defaults (-1, False), not a missing
     chance operand, so closed and suspended turns both decode. It also predates the infatuation source, bound once
     (or refused) by historical_attract_source, the TRUANT volatile bit, bound once (or refused) by
-    historical_truant_volatile, W04's side-condition counters (zero), W03b's saved random_power copy (zero) and W13's
-    saved residual_ties copy (zero)."""
+    historical_truant_volatile, W04's side-condition counters (zero), W03b's saved random_power copy (zero), W13's
+    saved residual_ties copy (zero) and W05's saved multihit copy (zero)."""
     return {**values, 'volatile': historical_truant_volatile(values),
             'queued_switch_target': np.full((1, 2), -1, np.int32),
             'queued_run_switch': np.zeros((1, 2), np.bool_), 'attract_source': historical_attract_source(values),
-            **no_side_conditions(), **no_random_power(), **no_residual_ties()}
+            **no_side_conditions(), **no_random_power(), **no_residual_ties(), **no_multihit()}
 
 
 def restore_state(values):
-    """Decode a validated older layout. The complete W03b layout gains W13's saved residual_ties copy as zero; the
-    complete W04 layout also gains W03b's saved random_power copy as zero; the complete layout before W04 also gains its
-    four side-condition counters as zero; missing switch-queue suspension leaves are filled as inactive (-1, False);
-    missing saved chance operands (layouts before the Shed Skin bank) decode only on a closed turn. Any other field set
-    refuses."""
+    """Decode a validated older layout. The complete W13 layout gains W05's saved multihit copy as zero; the complete
+    W03b layout also gains W13's saved residual_ties copy as zero; the complete W04 layout also gains W03b's saved
+    random_power copy as zero; the complete layout before W04 also gains its four side-condition counters as zero;
+    missing switch-queue suspension leaves are filled as inactive (-1, False); missing saved chance operands (layouts
+    before the Shed Skin bank) decode only on a closed turn. Any other field set refuses."""
+    if values.keys() == PRE_MULTIHIT_FIELDS:
+        return BattleState(**values, **no_multihit())
     if values.keys() == PRE_RESIDUAL_TIES_FIELDS:
-        return BattleState(**values, **no_residual_ties())
+        return BattleState(**values, **no_residual_ties(), **no_multihit())
     if values.keys() == PRE_RANDOM_POWER_FIELDS:
-        return BattleState(**values, **no_random_power(), **no_residual_ties())
+        return BattleState(**values, **no_random_power(), **no_residual_ties(), **no_multihit())
     if values.keys() == PRE_SIDE_CONDITION_FIELDS:
-        return BattleState(**values, **no_side_conditions(), **no_random_power(), **no_residual_ties())
+        return BattleState(**values, **no_side_conditions(), **no_random_power(), **no_residual_ties(), **no_multihit())
     if missing_saved_cure(values.keys()):
         return _restore_closed_state(values)
     if values.keys() != PRE_SUSPENSION_FIELDS:

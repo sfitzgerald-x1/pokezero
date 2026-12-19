@@ -41,6 +41,16 @@ RANDOM_POWER_BOUND = 30300   # random_power.RANDOM_POWER_BOUND, restated without
 SAVED_RESIDUAL_TIES = "residual_tie_draws"
 RESIDUAL_TIES_COLUMNS, RESIDUAL_TIES_BOUND = 8, 2   # transition.RESIDUAL_TIES_COLUMNS / _BOUND, restated without JAX
 _NO_RESIDUAL_TIES = (0,) * RESIDUAL_TIES_COLUMNS
+# Gen 3 batch W05 (multi-hit), bound at the wave-2 refit on K (VERDICT-W05-DESIGN Q3): the one saved suspended-turn copy
+# of ChanceInputs.multihit (state.py multihit_draws [B,2,20] int32, BattleState position 83, per lane (2,20); column c of
+# each seat in [0, MULTIHIT_BOUNDS[c])). JAX-only exactly like SAVED_RESIDUAL_TIES. CAPSULE_FIELDS above is the version-1
+# native wire and is NOT widened: the KEY binds this copy, the native wire still cannot supply it, so a native successor
+# takes it by the engine's save rule (still suspended: the copy its resumed step replayed; otherwise all zero).
+SAVED_MULTIHIT = "multihit_draws"
+# multihit.MULTIHIT_BOUNDS (= finite_law.MULTIHIT_BOUNDS), restated without importing JAX: 8 | 16 x 8 | 100 x 3 | 60 x 4 | 4 x 4.
+MULTIHIT_BOUNDS = (8,) + (16,) * 8 + (100,) * 3 + (60,) * 4 + (4,) * 4
+MULTIHIT_WIDTH = len(MULTIHIT_BOUNDS)   # 20
+_NO_MULTIHIT = ((0,) * MULTIHIT_WIDTH,) * 2
 
 
 def _saved_cure(data):
@@ -74,6 +84,26 @@ def _saved_residual_ties(data):
     if (mapping._shape(value) != (RESIDUAL_TIES_COLUMNS,)
             or any(type(v) is not int or not 0 <= v < RESIDUAL_TIES_BOUND for v in value)):
         raise ValueError("INVALID_SAVED_RESIDUAL_TIES_BLOCK")
+    return value
+
+
+def _saved_multihit(data):
+    """Gen 3 batch W05: the saved multihit copy, validated without casting: required on a pending root (the resumed step
+    replays all forty cells, dormant columns included), all-zero on a closed root without the leaf (historical pre-W05
+    storage decoders zero-fill it before it reaches here). Integral; exactly the per-lane shape of the state leaf (2, 20);
+    cell [s][c] in [0, MULTIHIT_BOUNDS[c]). A malformed or PARTIAL bank (a missing seat or column, an extra one, a ragged
+    row, a bool, a float, a non-number, an out-of-range value) refuses by name; nothing is padded, truncated or cast."""
+    if data.get("pending_residual") and SAVED_MULTIHIT not in data:
+        raise ValueError("MISSING_SAVED_MULTIHIT_BLOCK")
+    try:
+        value = mapping._freeze(data.get(SAVED_MULTIHIT, _NO_MULTIHIT))
+        shape = mapping._shape(value)   # raises on a float, a string, None or a ragged/empty row
+    except (ValueError, TypeError):
+        raise ValueError("INVALID_SAVED_MULTIHIT_BLOCK") from None
+    if (shape != (2, MULTIHIT_WIDTH)
+            or any(type(v) is not int or not 0 <= v < bound
+                   for row in value for v, bound in zip(row, MULTIHIT_BOUNDS, strict=True))):
+        raise ValueError("INVALID_SAVED_MULTIHIT_BLOCK")
     return value
 
 _EFFECT_BOUNDS = (16, 16, 4, 2, 2)
@@ -113,6 +143,7 @@ def _check_binding(value):
     _saved_cure(dict(value.raw_jax))
     _saved_random_power(dict(value.raw_jax))
     _saved_residual_ties(dict(value.raw_jax))
+    _saved_multihit(dict(value.raw_jax))
     if (value.integrity_sha256 != _binding_digest(value.raw_native, value.raw_jax,
             value.capsule, value.certificate, value.source_certificate)
             or value.certificate.input_fields != value.raw_jax
@@ -181,6 +212,7 @@ def suspended_input_from_jax(state, index, metadata, *, certificate, module=None
         _saved_cure(data)
         _saved_random_power(data)
         _saved_residual_ties(data)
+        _saved_multihit(data)
         if not isinstance(certificate, mapping.Certificate):
             raise ValueError("SUSPENSION_PROVENANCE_REQUIRED")
         required_static = {f"{side}.pokemon[{p}]" for side in mapping.SIDE_NAMES for p in range(6)}
@@ -228,7 +260,8 @@ def suspended_input_from_jax(state, index, metadata, *, certificate, module=None
         if native_successor is not None:
             complete = _complete_key(mapping.CanonicalFuture(tuple(mapping._flat(expected)),
                 bound_certificate, raw, native_wire), capsule, _saved_block(data), _saved_cure(data),
-                _saved_random_power(data), saved_residual_ties=_saved_residual_ties(data))
+                _saved_random_power(data), saved_residual_ties=_saved_residual_ties(data),
+                saved_multihit=_saved_multihit(data))
             if complete.key != native_successor.key:
                 raise ValueError("NATIVE_SUCCESSOR_KEY_MISMATCH")
         digest = _binding_digest(native_wire, raw, capsule, bound_certificate, certificate)
@@ -237,7 +270,7 @@ def suspended_input_from_jax(state, index, metadata, *, certificate, module=None
         return mapping.Refused((mapping.Gap("suspension", "SUSPENSION_INPUT_REFUSED", str(error)),), raw, native_wire)
 
 
-def _complete_key(physical, capsule, saved_block, saved_cure, saved_random_power, *, saved_residual_ties):
+def _complete_key(physical, capsule, saved_block, saved_cure, saved_random_power, *, saved_residual_ties, saved_multihit):
     if isinstance(physical, mapping.Refused):
         return physical
     # Complete physical state and all future-reused/external carry participate.
@@ -246,11 +279,15 @@ def _complete_key(physical, capsule, saved_block, saved_cure, saved_random_power
     # fails loudly instead of keying a suspended future without it.
     # Gen 3 wave-1 integration (W13 binding): saved_residual_ties is a REQUIRED KEYWORD-ONLY argument (no default; the five
     # positional arguments above are unchanged), validated here again so no caller can key a malformed or partial bank.
+    # Gen 3 batch W05 (wave-2 refit, VERDICT-W05-DESIGN Q3): saved_multihit likewise, after saved_residual_ties: REQUIRED
+    # KEYWORD-ONLY (no default), re-validated here; all forty cells join the key, dormant columns included.
     saved_residual_ties = _saved_residual_ties({SAVED_RESIDUAL_TIES: saved_residual_ties})
+    saved_multihit = _saved_multihit({SAVED_MULTIHIT: saved_multihit})
     return ConditionedFuture(tuple(sorted((*physical.key,
         *mapping._flat({"capsule": dict(capsule), "saved": {SAVED_BLOCK: saved_block,SAVED_CURE: saved_cure,
                                                             SAVED_RANDOM_POWER: saved_random_power,
-                                                            SAVED_RESIDUAL_TIES: saved_residual_ties}})))),
+                                                            SAVED_RESIDUAL_TIES: saved_residual_ties,
+                                                            SAVED_MULTIHIT: saved_multihit}})))),
         physical.certificate, physical.raw_jax, physical.raw_native, capsule)
 
 
@@ -312,7 +349,8 @@ def canonical_resumed_jax(state, index, metadata, *, native_input):
     try:
         sampled = mapping._sample(state, index)
         return _complete_key(physical, _from_data(sampled), _saved_block(sampled), _saved_cure(sampled),
-            _saved_random_power(sampled), saved_residual_ties=_saved_residual_ties(sampled))
+            _saved_random_power(sampled), saved_residual_ties=_saved_residual_ties(sampled),
+            saved_multihit=_saved_multihit(sampled))
     except (ValueError, TypeError, KeyError, IndexError) as error:
         return mapping.Refused((mapping.Gap("capsule", "INVALID_SUCCESSOR_CAPSULE", str(error)),),
             physical.raw_jax)
@@ -359,6 +397,9 @@ def native_successors(native_input, replacement, entry_ties, *, module=None, rul
         resumed_random_power = _saved_random_power(dict(native_input.raw_jax))
         # Gen 3 wave-1 integration: the resumed step's saved residual_ties copy, carried by the same save rule.
         resumed_residual_ties = _saved_residual_ties(dict(native_input.raw_jax))
+        # Gen 3 batch W05 (wave-2 refit): and its saved multihit copy. A successor still suspended keeps exactly this
+        # copy (the engine re-saves the replayed bank on a repeated suspension); a completed successor carries all zero.
+        resumed_multihit = _saved_multihit(dict(native_input.raw_jax))
         if choices is None:
             report = json.loads(module.conditioned_resume(native_input.raw_native, json.dumps(capsule), replacement, ties))
         else:
@@ -389,7 +430,8 @@ def native_successors(native_input, replacement, entry_ties, *, module=None, rul
                 resumed_block if dict(carry)["pending_residual"] else _NO_BLOCK,
                 _saved_cure(dict(native_input.raw_jax)) if dict(carry)["pending_residual"] else (0,0),
                 resumed_random_power if dict(carry)["pending_residual"] else (0, 0),
-                saved_residual_ties=resumed_residual_ties if dict(carry)["pending_residual"] else _NO_RESIDUAL_TIES)))
+                saved_residual_ties=resumed_residual_ties if dict(carry)["pending_residual"] else _NO_RESIDUAL_TIES,
+                saved_multihit=resumed_multihit if dict(carry)["pending_residual"] else _NO_MULTIHIT)))
         if not results or abs(math.fsum(mass for mass, _ in results) - 1) > 1e-6:
             raise ValueError("CONDITIONAL_MASS_NOT_ONE")
         return tuple(results)

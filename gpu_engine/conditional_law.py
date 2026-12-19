@@ -109,6 +109,12 @@ def _law():
             # (conditioned_future.SAVED_RESIDUAL_TIES).
             axes.append(Axis(name, (), inactive_reason="A legal live pending-residual request replays its saved "
                 "residual_ties copy (state.residual_tie_draws), overriding this fresh coordinate"))
+        elif name.startswith("multihit."):
+            # Gen 3 wave 2 (W05 on K; VERDICT-W05-DESIGN Q2/Q3): the resumed step reads state.multihit_draws
+            # (transition.py, where(resuming, state.multihit_draws, ..)), all forty values; the copy joins every suspended
+            # key (conditioned_future.SAVED_MULTIHIT, the required keyword-only `saved_multihit` of _complete_key).
+            axes.append(Axis(name, (), inactive_reason="A legal live pending-residual request replays its saved "
+                "multihit copy (state.multihit_draws), overriding this fresh coordinate"))
         else:
             reason = ("No unresolved initial entry; initial_tie is not consumed" if name == "initial_tie"
                 else "A legal live pending-residual request uses its saved capsule, overriding this fresh coordinate")
@@ -297,6 +303,40 @@ def _saved_residual_ties_native_order(metadata, data):
     return tuple(found)
 
 
+def _multihit_flags(table):
+    """Gen 3 batch W05: per move, whether the step's W05 hit loop runs it (transition.py `_w05_move`: multihit.hits != 0,
+    or multihit.contact_per_hit, i.e. the members and Double Kick), as a host tuple of bools; () for a table (or host
+    dictionary) without the multihit group."""
+    group = table.get("multihit") if isinstance(table, dict) else getattr(table, "multihit", None)
+    if group is None:
+        return ()
+    get = (lambda name: group.get(name)) if isinstance(group, dict) else (lambda name: getattr(group, name, None))
+    hits, contact = get("hits"), get("contact_per_hit")
+    if hits is None:
+        return ()
+    hits = hits.tolist() if hasattr(hits, "tolist") else list(hits)
+    contact = [False] * len(hits) if contact is None else (contact.tolist() if hasattr(contact, "tolist") else list(contact))
+    return tuple(bool(h != 0 or c) for h, c in zip(hits, contact))
+
+
+def _queued_multihit_reachable(table, data):
+    """Gen 3 batch W05 (condition 7): whether the resumed step can EXECUTE a W05 hit-loop move, the only reader of the
+    saved multihit_draws copy (transition.py: multihit_draws = where(resuming, state.multihit_draws, fresh)). Same
+    conservative predicate as _queued_random_power_reachable: a live queued actor (0/1) whose ACTIVE knows such a move (its
+    charge move, queued slot, Encore lock and Sleep Talk callables are all moves of that active). Gen 3 wave 2
+    (VERDICT-W05-DESIGN Q2/Q3): conditioned_future binds the saved copy into every suspended key (SAVED_MULTIHIT, the
+    required keyword-only `saved_multihit` of _complete_key), which makes every other suspended root exact; but the
+    version-1 native resume wire (CAPSULE_FIELDS, unchanged) still cannot supply it, so the native successor of such a
+    root would draw its own hits instead of the ones the JAX step replays: refused by name (SAVED_MULTIHIT_QUEUED_MEMBER),
+    never planned on a fresh draw."""
+    actor = data["queued_actor"]
+    if actor not in (0, 1):
+        return False
+    flags = _multihit_flags(table)
+    active = data["active"][actor]
+    return any(0 <= move < len(flags) and flags[move] for move in data["moves"][actor][active])
+
+
 def plan_for_suspension(state, index, actions, table, metadata, *, certificate,
                         cap, native_module=None, search_module=None):
     """Bind legality and all four fresh entry-tie cases before JAX executes.
@@ -348,6 +388,15 @@ def plan_for_suspension(state, index, actions, table, metadata, *, certificate,
             return refuse(SAVED_RESIDUAL_TIES_NATIVE_ORDER, "Both actives of the resumed residual may hold "
                 + " and ".join(order_kinds) + ": that pair's order (the saved residual_tie_draws column 1 or 2) can decide "
                 "which side faints first, and the version-1 native resume wire (CAPSULE_FIELDS) cannot carry the saved copy")
+        # Gen 3 batch W05 (condition 7), at the wave-2 integration (VERDICT-W05-DESIGN Q2/Q3): the saved multihit_draws copy
+        # is replayed by a resumed W05 hit loop. The suspended key binds it (conditioned_future.SAVED_MULTIHIT), but the
+        # version-1 native resume wire (CAPSULE_FIELDS, unchanged) still cannot supply it, so a queued actor that can
+        # execute a W05 row is refused, after the two refusals above.
+        if _queued_multihit_reachable(table, data):
+            return refuse("SAVED_MULTIHIT_QUEUED_MEMBER", "The queued actor's active knows a multi-hit move or Double Kick "
+                "(W05): the resumed step replays the saved multihit_draws copy (M01.R5). The suspended key binds that copy, "
+                "but the version-1 native resume wire (CAPSULE_FIELDS) cannot supply it, so the native successor cannot be "
+                "conditioned on the same draws")
         from .transition import action_mask
         # The actual supplied table participates in legality. No native-value
         # equality test is used to hide deterministic table divergences.

@@ -53,6 +53,10 @@ RANDOM_POWER_SALT,RANDOM_POWER_BOUND=2828427,30300
 # Gen 3 batch W13 (X12): ChanceInputs.residual_ties, restated here independently of transition.residual_ties_chance
 # (fold_in(split key, 3872983), [8] uniform {0, 1}; columns 0 Ingrain, 1 Nightmare, 2 Curse, 3-7 later waves).
 RESIDUAL_TIES_SALT,RESIDUAL_TIES_COLUMNS,RESIDUAL_TIES_BOUND=3872983,8,2
+# Gen 3 batch W05 (M01.R1/R5): ChanceInputs.multihit, restated here independently of multihit.multihit_chance
+# (fold_in(split key, 2645751), [2,20] with column bounds 8 | 16 x8 | 100 x3 | 60 x4 | 4 x4) so a drift shows as a divergence.
+MULTIHIT_SALT=2645751
+MULTIHIT_BOUNDS=(8,)+(16,)*8+(100,)*3+(60,)*4+(4,)*4
 # The first 50000..50199 panel is immutable historical evidence. Following
 # its authored adapter correction, use one disjoint fixed panel, not a replay.
 FIRST_GAME=50200
@@ -148,6 +152,8 @@ def chance_tape(state,game,index,saved_effect=None):
         RANDOM_POWER_BOUND))(split)
     residual_ties=jax.vmap(lambda key:jax.random.randint(jax.random.fold_in(key,RESIDUAL_TIES_SALT),(RESIDUAL_TIES_COLUMNS,),0,
         RESIDUAL_TIES_BOUND))(split)
+    multihit=jax.vmap(lambda key:jax.random.randint(jax.random.fold_in(key,MULTIHIT_SALT),(2,len(MULTIHIT_BOUNDS)),0,
+        j.array(MULTIHIT_BOUNDS,j.int32)))(split)
     entry=jax.vmap(lambda key,count:jax.random.randint(jax.random.fold_in(
         key,j.uint32(982451653)+count.astype(j.uint32)),(2,),0,2))(state.keys,state.replacement_count)
     resuming=bool(np.asarray(state.pending_residual)[0])
@@ -157,13 +163,15 @@ def chance_tape(state,game,index,saved_effect=None):
         if hasattr(state,'shed_skin_draws'):shed_skin=state.shed_skin_draws
         if hasattr(state,'random_power_draws'):random_power=state.random_power_draws
         if hasattr(state,'residual_tie_draws'):residual_ties=state.residual_tie_draws
+        if hasattr(state,'multihit_draws'):multihit=state.multihit_draws
         if hasattr(state,'effect_draws'):effect=np.asarray(state.effect_draws)[0].tolist()
         elif saved_effect is not None:effect=[list(row) for row in saved_effect]
     return dict(schema=TAPE_SCHEMA,nonce=f'{game}:{index}',draws=np.asarray(draws)[0].tolist(),
         secondary=np.asarray(secondary)[0].tolist(),sleep_talk=np.asarray(sleep)[0].tolist(),effect=effect,
         phazing=np.asarray(phazing)[0].tolist(),entry_ties=np.asarray(entry)[0].tolist(),resuming=resuming,
         shed_skin=np.asarray(shed_skin)[0].tolist(),random_power=np.asarray(random_power)[0].tolist(),
-        residual_ties=np.asarray(residual_ties)[0].tolist())
+        residual_ties=np.asarray(residual_ties)[0].tolist(),
+        multihit=np.asarray(multihit)[0].tolist())
 
 
 def initial_chance(state, *, allow_inert_gender):

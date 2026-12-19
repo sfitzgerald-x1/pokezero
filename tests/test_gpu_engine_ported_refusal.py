@@ -673,6 +673,8 @@ FRAGMENT_DELTAS = {
     'm11a_psywave.json': ('W03b', _ids('move', 'psywave'), ()),
     # Gen 3 batch W15 (M11c; X24 literal delta): Magnitude, Present and Tri Attack, no retirement.
     'm11c.json': ('W15', _ids('move', 'magnitude present triattack'), ()),
+    # Gen 3 batch W05 (M01): the fourteen multi-hit members and Double Kick (fifteen moves), no retirement.
+    'm01.json': ('W05', _ids('move', 'armthrust barrage bonerush bulletseed cometpunch doublekick doubleslap furyattack furyswipes iciclespear pinmissile rockblast spikecannon triplekick twineedle'), ()),
     # Gen 3 batch W04 (M05): the four side-condition setters; Brick Break's B00 conditional is retired (its id stays admitted).
     'm05.json': ('W04', _ids('move', 'reflect lightscreen mist safeguard'), ('B00:brickbreak',)),
     # Gen 3 batch W13 (M09b): Ingrain, Memento, Nightmare; Curse's B00 Ghost-form conditional is retired (curse stays
@@ -1152,6 +1154,136 @@ class W15FragmentTests(unittest.TestCase):
                 self.assertIn(('W15', move), retired.retired)
                 found = ported.unported([self.m(0, 0, moves=(move,), item='kingsrock')], self.vocabulary, ported=retired)
                 self.assertNotIn(move, {f.id for f in found})
+
+
+# Gen 3 batch W05 (M01): the fifteen admitted moves (fourteen multihit members plus Double Kick) and the two held items
+# refused with each of them until I4 (W21).
+W05_MOVES = ('armthrust', 'barrage', 'bonerush', 'bulletseed', 'cometpunch', 'doublekick', 'doubleslap', 'furyattack',
+             'furyswipes', 'iciclespear', 'pinmissile', 'rockblast', 'spikecannon', 'triplekick', 'twineedle')
+W05_REFUSED_ITEMS = ('focusband', 'kingsrock')
+# The proof families the fifteen m01.json rows name (gpu_engine/ported/m01.json `family`). At the wave-2 integration on K
+# (VERDICT-W05-DESIGN section 5) these six carry the repository's actual "TODAY" status with no waiting batch
+# (gpu_engine/proof_families.json), not a new "ported" status.
+W05_FAMILIES = ('D03a', 'D03b', 'D03c', 'D04b', 'SG-triplekick', 'SG-twineedle')
+
+
+def _proof_family_rows(node, out=None):
+    """Every (name, row) in gpu_engine/proof_families.json whose row carries both `status` and `wire_batch`."""
+    out = {} if out is None else out
+    if isinstance(node, dict):
+        for name, value in node.items():
+            if isinstance(value, dict) and 'status' in value and 'wire_batch' in value:
+                out.setdefault(name, []).append(value)
+            _proof_family_rows(value, out)
+    elif isinstance(node, list):
+        for value in node:
+            _proof_family_rows(value, out)
+    return out
+
+
+class W05FragmentTests(unittest.TestCase):
+    """gpu_engine/ported/m01.json (WIRE-RULINGS M01), batch W05: it admits exactly the fifteen moves, retires nothing,
+    refuses Focus Band and King's Rock against each MOVE subject under W05:<move>:invalid_with:item:<x> (W21 retires
+    them), does not touch Bonemerang (B00's), and the list without it refuses every member.
+
+    Wave-2 integration on K (VERDICT-W05-DESIGN section 5): the fifteen conditional admissions are integrated WITHOUT
+    promoting the deferred item behaviours (Focus Band and King's Rock stay unported, every W05 rule stays active), and
+    the six proof families the rows name carry the actual TODAY status with no waiting batch."""
+
+    FILE = 'm01.json'
+
+    @classmethod
+    def setUpClass(cls):
+        folder = ROOT / 'gpu_engine' / 'ported'
+        cls.doc = ported.loads_fragment((folder / cls.FILE).read_text(encoding='utf-8'))
+        cls.plist = ported.load()
+        cls.without = _list_without(cls.FILE)
+        cls.vocabulary = vocabulary_for(cls.plist, *EXTRA)
+        cls.pool = Pool(cls.plist)
+        cls.pool.vocabulary = cls.vocabulary
+
+    def m(self, team, slot, **kw):
+        return self.pool.member(team, slot, **kw)
+
+    def test_the_fragment_admits_exactly_the_fifteen_and_retires_nothing(self):
+        d = self.doc
+        self.assertEqual((d['schema'], d['batch']), (ported.SCHEMA, 'W05'))
+        self.assertEqual(fragment_admissions(d), _ids('move', W05_MOVES))
+        self.assertEqual(sorted(row['id'] for row in d['moves']), sorted(W05_MOVES))
+        self.assertEqual((d['abilities'], d['items']), ([], []))
+        self.assertEqual(d['noop'], {'moves': [], 'abilities': [], 'items': []})
+        self.assertEqual(d.get('retires', []), [])
+        self.assertEqual({r['id']: (r['kind'], r['invalid_with']) for r in d['conditional']},
+                         {move: ('move', {'items': list(W05_REFUSED_ITEMS)}) for move in W05_MOVES})
+        for rule in d['conditional']:
+            with self.subTest(move=rule['id']):
+                self.assertIn('W21', rule['reason'])
+                self.assertIn(f"W05:{rule['id']}", rule['reason'])
+        self.assertEqual(self.plist.moves - self.without.moves, frozenset(W05_MOVES))
+        self.assertEqual(self.without.moves - self.plist.moves, frozenset())
+        self.assertEqual(set(self.plist.retired), set(self.without.retired))
+        self.assertNotIn(('move', 'bonemerang'), fragment_admissions(d))
+        self.assertIn('bonemerang', self.without.moves)
+        # Integrated on K without promoting the deferred item behaviours: no item or ability is admitted by this
+        # fragment, both refused items stay unported, and every one of the fifteen W05 rules is active (none retired).
+        self.assertEqual((self.plist.abilities, self.plist.items), (self.without.abilities, self.without.items))
+        for item in W05_REFUSED_ITEMS:
+            self.assertNotIn(item, self.plist.items)
+        self.assertEqual({(r.batch, r.id) for r in self.plist.rules} - {(r.batch, r.id) for r in self.without.rules},
+                         {('W05', move) for move in W05_MOVES})
+        self.assertFalse({('W05', move) for move in W05_MOVES} & set(self.plist.retired))
+
+    def test_each_member_is_admitted_and_refused_under_the_list_without_this_fragment(self):
+        for move in W05_MOVES:
+            with self.subTest(move=move):
+                pool = [self.m(0, 0, moves=(move, 'tackle'))]
+                self.assertEqual(ported.unported(pool, self.vocabulary, ported=self.plist), ())
+                self.assertEqual(ported.unported(pool, self.vocabulary, ported=self.without),
+                                 (ported.Finding(0, 0, 'move', move, 'unported'),))
+
+    def test_both_item_restrictions_name_the_move_the_item_and_batch_w05(self):
+        for move in W05_MOVES:
+            for item in W05_REFUSED_ITEMS:
+                with self.subTest(move=move, item=item):
+                    for pool in ([self.m(0, 0, moves=(move,)), self.m(1, 0, moves=('tackle',), item=item)],
+                                 [self.m(0, 0, moves=(move,), item=item)]):
+                        found = ported.unported(pool, self.vocabulary, ported=self.plist)
+                        self.assertIn(ported.Finding(0, 0, 'move', move, f'W05:{move}:invalid_with:item:{item}'), found)
+        # Negative control: the same pools with Leftovers raise no member finding.
+        for move in W05_MOVES:
+            with self.subTest(move=move, item='leftovers'):
+                found = ported.unported([self.m(0, 0, moves=(move,)), self.m(1, 0, moves=('tackle',), item='leftovers')],
+                                        self.vocabulary, ported=self.plist)
+                self.assertEqual(found, ())
+
+    def test_a_fragment_without_the_focus_band_refusal_admits_a_focus_band_pool(self):
+        """Mutation control (fragment omitting Focus Band): the same fragment with Focus Band dropped from every rule no
+        longer refuses a member next to Focus Band, so the literal rule above is what refuses it."""
+        mutated = json.loads(json.dumps(self.doc))
+        for rule in mutated['conditional']:
+            rule['invalid_with'] = {'items': ['kingsrock']}
+        fragments = [(name, doc) for name, doc in _fragments() if name != self.FILE] + [(self.FILE, mutated)]
+        weakened = ported.build(fragments)
+        pool = [self.m(0, 0, moves=('furyswipes',)), self.m(1, 0, moves=('tackle',), item='focusband')]
+        rule = ported.Finding(0, 0, 'move', 'furyswipes', 'W05:furyswipes:invalid_with:item:focusband')
+        self.assertIn(rule, ported.unported(pool, self.vocabulary, ported=self.plist))
+        self.assertNotIn(rule, ported.unported(pool, self.vocabulary, ported=weakened))
+
+    def test_the_six_families_are_today_with_no_waiting_batch(self):
+        """Wave-2 integration (VERDICT-W05-DESIGN section 5): the families the fifteen rows name are exactly the six W05
+        families, and each carries the repository's actual TODAY status with wire_batch null in
+        gpu_engine/proof_families.json; Bonemerang's family keeps its separate W05 conditional re-proof obligation."""
+        self.assertEqual({row['family'] for row in self.doc['moves']}, set(W05_FAMILIES))
+        families = _proof_family_rows(json.loads((ROOT / 'gpu_engine' / 'proof_families.json').read_text(encoding='utf-8')))
+        for name in W05_FAMILIES:
+            with self.subTest(family=name):
+                self.assertEqual(len(families.get(name, ())), 1, name)
+                row = families[name][0]
+                self.assertEqual((row['status'], row['wire_batch']), ('TODAY', None))
+        self.assertFalse(any(row['wire_batch'] == 'W05' for rows in families.values() for row in rows))
+        reproofs = [obligation for row in families.get('D04a', ()) for obligation in
+                    row.get('spec', {}).get('conditional_reproofs', ())]
+        self.assertIn('W05', [obligation.get('wire_batch') for obligation in reproofs])
 
 
 # Gen 3 batch W04 (M05): the four admitted setters, the retired B00 rule, and every pool-level refusal, literal.

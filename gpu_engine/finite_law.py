@@ -34,6 +34,15 @@ PSYWAVE_MODULUS = 101
 # order-11 pair, 7 spare. All eight are saved and replayed; a planner branches only on a REACHABLE column.
 RESIDUAL_TIES_COLUMNS = 8
 RESIDUAL_TIES_BOUND = 2
+# Gen 3 batch W05 (multi-hit), registered at the wave-2 refit on K (VERDICT-W05-DESIGN Q2; V05): multihit.MULTIHIT_BOUNDS
+# (ChanceInputs.multihit [B,2,20] int32, salt 2645751, ChanceInputs position 10), restated without importing JAX. The
+# column assignment per seat is FROZEN (multihit.py:123-173): 0 the hit count (bound 8 over HIT_SAMPLE, masses 3/8, 3/8,
+# 1/8, 1/8 for 2-5 hits); 1-6 the independent critical/damage rolls of hits 3-5; 7-8 dormant (Beat Up, bound 16 like
+# 1-6); 9-10 later Triple Kick accuracy; 11 Twineedle's second secondary; 12-15 the contact rolls of hits 2-5; 16-19 the
+# Effect Spore sleep durations of hits 2-5. All forty are saved and replayed; a planner branches only on a REACHABLE
+# column and declares every other one inactive with a domain reason (a dormant column included).
+MULTIHIT_BOUNDS = (8,) + (16,) * 8 + (100,) * 3 + (60,) * 4 + (4,) * 4
+MULTIHIT_WIDTH = len(MULTIHIT_BOUNDS)   # 20 = multihit.MULTIHIT_WIDTH
 # Names follow ChanceInputs, without importing JAX or mutating a native flag. The effect stream is appended last
 # (§6), so every earlier coordinate keeps its position.
 COORDINATES = tuple(
@@ -54,10 +63,15 @@ COORDINATES = tuple(
     # Gen 3 wave-1 integration (W13 binding): ChanceInputs.residual_ties, appended after random_power.* so every earlier
     # coordinate keeps its position. One coordinate per frozen COLUMN (the stream is per step, not per side).
     + [(f"residual_ties.{column}", RESIDUAL_TIES_BOUND) for column in range(RESIDUAL_TIES_COLUMNS)]
+    # Gen 3 batch W05 (wave-2 refit, VERDICT-W05-DESIGN Q2): ChanceInputs.multihit, appended after residual_ties.* so
+    # every earlier coordinate keeps its position. Seat-major, column-minor: multihit.0.0 .. multihit.0.19, then
+    # multihit.1.0 .. multihit.1.19, each with its frozen MULTIHIT_BOUNDS column bound.
+    + [(f"multihit.{side}.{column}", bound) for side in range(2) for column, bound in enumerate(MULTIHIT_BOUNDS)]
 )
 EFFECT_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("effect."))
 RANDOM_POWER_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("random_power."))
 RESIDUAL_TIES_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("residual_ties."))
+MULTIHIT_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("multihit."))
 
 
 def chance_fields(values: Mapping[str, int]) -> dict:
@@ -68,6 +82,8 @@ def chance_fields(values: Mapping[str, int]) -> dict:
     would sample the stream from the state's keys (one draw per world, not the enumerated law). The same holds for
     `random_power` (W03b): it is always passed, never left None. And for `residual_ties` (W13, bound at the wave-1
     integration): all eight columns are always passed, never left None (None samples the stream from the keys).
+    And for `multihit` (W05, registered at the wave-2 refit): both seats' twenty columns are always passed, [2][20],
+    never left None, dormant columns included.
     """
     missing = [name for name, _ in COORDINATES if name not in values]
     if missing:
@@ -80,6 +96,7 @@ def chance_fields(values: Mapping[str, int]) -> dict:
         shed_skin=[values[f"shed_skin.{s}"] for s in range(2)],
         random_power=[values[f"random_power.{s}"] for s in range(2)],
         residual_ties=[values[name] for name in RESIDUAL_TIES_COORDINATES],
+        multihit=[[values[f"multihit.{s}.{c}"] for c in range(MULTIHIT_WIDTH)] for s in range(2)],
         effect=[[values[f"effect.{s}.{c}"] for c in range(len(EFFECT_BOUNDS))] for s in range(2)])
 
 

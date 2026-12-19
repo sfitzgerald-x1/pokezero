@@ -197,11 +197,24 @@ def _batched(raw):
     # random_power copy (otherwise it is an older layout with a leaf it never had: refused). A root without it is the
     # complete W03b layout or older, and gains all eight columns as zero (no earlier engine admitted Ingrain, Nightmare or
     # Ghost Curse, the copy's only readers, and NIGHTMARE / CURSED did not exist before W13).
-    from .finite_gameplay_comparison import (PRE_SIDE_CONDITION_FIELDS, PRE_SUSPENSION_FIELDS, RANDOM_POWER_FIELDS,
-                                             RESIDUAL_TIES_FIELDS, SIDE_CONDITION_FIELDS, SUSPENSION_QUEUE_FIELDS)
+    # Gen 3 batch W05: W05's saved multihit copy (finite_gameplay_comparison.MULTIHIT_FIELDS, [2,20] per root) exists only
+    # in the current layout: a root carrying it must also carry W13's residual_ties copy (otherwise it is an older layout
+    # with a leaf it never had: refused), and the copy is validated on its own (finite_gameplay_comparison.multihit_bank:
+    # exactly [2,20], integral cells, each column within multihit.MULTIHIT_BOUNDS), so a malformed current root refuses and
+    # is never decoded as an older one. A root without it is the complete W13 layout or older, and gains the neutral zero
+    # bank (no earlier engine ran a multi-hit member's hit loop, the copy's only reader).
+    from .finite_gameplay_comparison import (MULTIHIT_FIELDS, MULTIHIT_SHAPE, PRE_SIDE_CONDITION_FIELDS,
+                                             PRE_SUSPENSION_FIELDS, RANDOM_POWER_FIELDS, RESIDUAL_TIES_FIELDS,
+                                             SIDE_CONDITION_FIELDS, SUSPENSION_QUEUE_FIELDS, multihit_bank)
     present = [name for name in SIDE_CONDITION_FIELDS if name in raw]
     if present and len(present) != len(SIDE_CONDITION_FIELDS):
         raise ValueError('partial side-condition layout: refused')
+    if any(name in raw for name in MULTIHIT_FIELDS):
+        if not all(name in raw for name in RESIDUAL_TIES_FIELDS):
+            raise ValueError('multihit copy on a layout from before W13: refused')
+        raw = {**raw, **{name: multihit_bank([raw[name]])[0].tolist() for name in MULTIHIT_FIELDS}}
+    else:
+        raw = {**raw, **{name: np.zeros(MULTIHIT_SHAPE, np.int32).tolist() for name in MULTIHIT_FIELDS}}
     if any(name in raw for name in RESIDUAL_TIES_FIELDS):
         if not all(name in raw for name in RANDOM_POWER_FIELDS):
             raise ValueError('residual_ties copy on a layout from before W03b: refused')
@@ -221,7 +234,7 @@ def _batched(raw):
         missing = sorted(PRE_SUSPENSION_FIELDS - set(raw))
         if missing:
             raise KeyError(missing[0])   # a required leaf, as indexing it below always raised
-        if set(raw) - set(RANDOM_POWER_FIELDS) - set(RESIDUAL_TIES_FIELDS) not in (
+        if set(raw) - set(RANDOM_POWER_FIELDS) - set(RESIDUAL_TIES_FIELDS) - set(MULTIHIT_FIELDS) not in (
                 PRE_SIDE_CONDITION_FIELDS, PRE_SUSPENSION_FIELDS, PRE_SUSPENSION_FIELDS | frozenset(SUSPENSION_QUEUE_FIELDS)):
             raise ValueError('saved root is not a recognised historical layout: refused')
         raw = {**raw, **{name: [0, 0] for name in SIDE_CONDITION_FIELDS}}
@@ -236,7 +249,7 @@ def _batched(raw):
     raw = {**{'queued_switch_target': [-1, -1], 'queued_run_switch': [False, False]}, **raw}
     return BattleState(**{name: np.asarray([raw[name]], dtype=np.uint32 if name in ('keys', 'volatile')
         else np.int32 if name in ('queued_switch_target', 'attract_source', *SIDE_CONDITION_FIELDS, *RANDOM_POWER_FIELDS,
-                                  *RESIDUAL_TIES_FIELDS)
+                                  *RESIDUAL_TIES_FIELDS, *MULTIHIT_FIELDS)
         else np.bool_ if name == 'queued_run_switch'
         else None)
         for name in BattleState._fields})

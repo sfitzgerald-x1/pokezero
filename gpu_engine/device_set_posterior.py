@@ -64,7 +64,8 @@ CONDITIONAL_POWER_MOVES = frozenset({'weatherball', 'magnitude', 'lowkick', 'sme
     'triplekick', 'rollout', 'iceball', 'furycutter', 'futuresight', 'doomdesire', 'frustration', 'stomp', 'rage',
     'falseswipe'})   # Gen 3 W03: a False Swipe cap (data/moves.ts:5156) prints no line; its loss is not a roll
 MULTI_HIT_MOVES = frozenset({'doublekick', 'bonemerang', 'twineedle', 'doubleslap', 'cometpunch', 'furyattack', 'furyswipes',
-    'pinmissile', 'spikecannon', 'barrage', 'bulletseed', 'iciclespear', 'rockblast', 'armthrust', 'triplekick', 'beatup'})
+    'pinmissile', 'spikecannon', 'barrage', 'bulletseed', 'iciclespear', 'rockblast', 'armthrust', 'triplekick', 'beatup',
+    'bonerush'})   # Gen 3 W05: Bone Rush, a [2,5] member (damage_moves.hits -1 is not > 1, so only this name list marks it)
 FULL_HP_MOVES = frozenset({'eruption', 'waterspout'})
 
 # Refusal codes in set_posterior's order (parse_strikes/_refusal, then the single-variant skip, then _counts), then the

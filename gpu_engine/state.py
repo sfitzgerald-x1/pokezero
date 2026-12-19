@@ -130,6 +130,10 @@ class BattleState(NamedTuple):
     # Nightmare, 2 Curse (W13); 3 Uproar, 4 Taunt, 5 Disable, 6 the delayed order-11 pair, 7 spare (later waves). Saved
     # with the other blocks when a turn is suspended, zero otherwise; a resumed step replays it verbatim.
     residual_tie_draws: jax.Array      # [B,8] int32, saved ChanceInputs.residual_ties while suspended; 0 otherwise
+    # Gen 3 batch W05 (WIRE-RULINGS M01.R1/R5, X22, P12; g01_multi_hit.md 3.3): the saved suspended-turn copy of the
+    # multihit stream ([B,2,20], salt 2645751; column bounds multihit.MULTIHIT_BOUNDS). Saved like random_power_draws when
+    # a turn is suspended, zero otherwise; a resumed step replays it. Not a volatile: no Baton copy, no faint reset.
+    multihit_draws: jax.Array          # [B,2,20] int32, saved ChanceInputs.multihit while suspended; 0 otherwise
 
 
 def empty_state(batch_size: int, *, seed: int = 0) -> BattleState:
@@ -184,7 +188,8 @@ def empty_state(batch_size: int, *, seed: int = 0) -> BattleState:
         attract_source=jnp.full((b,2,6),-1,jnp.int32),
         reflect_counter=side(),light_screen_counter=side(),safeguard_counter=side(),mist_counter=side(),
         random_power_draws=side(),
-        residual_tie_draws=jnp.zeros((b,8),jnp.int32))
+        residual_tie_draws=jnp.zeros((b,8),jnp.int32),
+        multihit_draws=jnp.zeros((b,2,20),jnp.int32))
 
 
 def bench_indices(active: jax.Array) -> jax.Array:

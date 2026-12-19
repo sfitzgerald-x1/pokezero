@@ -71,9 +71,23 @@ DEFAULT_TAPE = dict(draws=[list(DEFAULT_ROW), list(DEFAULT_ROW)], secondary=[99,
 # Entry coordinates are authored separately, then shared with the v6 Showdown tape.
 # The initial coin is shared by both initializers; resuming is derived from engine state.
 DEFAULT_AUX = dict(entry_ties=[0, 0], initial_tie=0)
+# Gen 3 batch W05 (design ruling Q6; frozen layout Q1-Q2): multihit [2][20], the engine's ChanceInputs.multihit
+# (gpu_engine/multihit.py MULTIHIT_BOUNDS, salt 2645751; field multihit.<side>.<column>), an OPTIONAL appended bank of
+# tape v6. It is not in DEFAULT_TAPE: a scenario's tapes carry it only when the scenario requires it ('multihit' in
+# require_fields) or names one of its fields (tape, tape_steps or an axis), so every other scenario sends the tape it sent
+# before (carries_multihit). chance_hooks.cjs reads it for Gen 3's multi-hit loop (column 0 the [2,5] count index, 1-6
+# critical / damage of hits 3-5, 7-8 dormant, 9-10 Triple Kick's later accuracy, 11 Twineedle's second secondary, 12-15
+# the contact roll of hits 2-5, 16-19 an Effect Spore sleep of hits 2-5) and refuses a reader of it on a tape without it
+# (MULTIHIT_STREAM_ABSENT). Neutral row: two hits (index 0), no critical hit (15), the minimum damage roll (0), later
+# accuracy hits (0), no second poison (99), no contact proc (59), the shortest Effect Spore sleep (0).
+MULTIHIT_BOUNDS = (8,) + (16,) * 8 + (100,) * 3 + (60,) * 4 + (4,) * 4
+MULTIHIT_ROW = [0] + [15, 0] * 4 + [0, 0, 99] + [59] * 4 + [0] * 4
+OPTIONAL_TAPE = dict(multihit=[list(MULTIHIT_ROW), list(MULTIHIT_ROW)])
+MULTIHIT_HIT_SAMPLE = (2, 2, 2, 3, 3, 3, 4, 5)    # data/mods/gen3/scripts.ts:420 (multihit.HIT_SAMPLE)
+MULTIHIT_MAX_HITS = 5                             # multihit.MAX_HITS
 RANDOM_POWER_BOUND = 30300
 BOUNDS = dict(draws=DRAW_BOUNDS, effect=EFFECT_BOUNDS, secondary=100, sleep_talk=60, phazing=60, entry_ties=2, initial_tie=2,shed_skin=100,
-              random_power=RANDOM_POWER_BOUND, residual_ties=2)
+              random_power=RANDOM_POWER_BOUND, residual_ties=2, multihit=MULTIHIT_BOUNDS)
 
 
 def psywave_percent(draw):
@@ -102,8 +116,9 @@ OPTIONAL = {
     'recharge_counter': (lambda v: v['mustrecharge'] or 0, 0),
 }
 # require_fields names: the OPTIONAL leaves, item_knocked, destiny_bond (state.DESTINY_BOND),
-# effect (ChanceInputs.effect) and transform (the Transform leaves: compare_lane's transform fields).
-REQUIRABLE = tuple(OPTIONAL) + ('item_knocked', 'destiny_bond', 'effect', 'transform')
+# effect (ChanceInputs.effect), transform (the Transform leaves: compare_lane's transform fields) and multihit
+# (ChanceInputs.multihit; a scenario requiring it also carries the bank on its tapes).
+REQUIRABLE = tuple(OPTIONAL) + ('item_knocked', 'destiny_bond', 'effect', 'transform', 'multihit')
 # Transform's state leaves (gpu_engine/state.py); a scenario requiring 'transform' needs them all.
 TRANSFORM_LEAVES = ('transformed', 'transform_species', 'transform_stats', 'transform_moves', 'transform_pp',
                     'transform_hidden_power')
@@ -152,9 +167,9 @@ def _parse_field(field):
 def _check_value(field, value):
     name, index = _parse_field(field)
     bound = BOUNDS[name]
-    expected = {'draws': 2, 'effect': 2, 'initial_tie': 0}.get(name, 1)
+    expected = {'draws': 2, 'effect': 2, 'multihit': 2, 'initial_tie': 0}.get(name, 1)
     if len(index) != expected:raise ValueError(f'{field}: {expected} indices required')
-    if name in ('draws', 'effect'):
+    if name in ('draws', 'effect', 'multihit'):
         if index[0] not in (0, 1) or not 0 <= index[1] < len(bound):raise ValueError(f'{field}: out of range')
         bound = bound[index[1]]
     elif name == 'residual_ties':
@@ -162,6 +177,14 @@ def _check_value(field, value):
         if not 0 <= index[0] < RESIDUAL_TIES_COLUMNS:raise ValueError(f'{field}: column must be in [0,{RESIDUAL_TIES_COLUMNS})')
     elif index and index[0] not in (0, 1):raise ValueError(f'{field}: side must be 0 or 1')
     if type(value) is not int or not 0 <= value < bound:raise ValueError(f'{field}={value}: outside [0,{bound})')
+
+
+def carries_multihit(scenario):
+    """Whether this scenario's tapes carry the optional multihit bank (OPTIONAL_TAPE): it requires the field, or its
+    tape, tape_steps or axes name one of the bank's fields."""
+    named = [*scenario.get('tape', {}), *(f for fields in scenario.get('tape_steps', {}).values() for f in fields),
+             *(axis['field'] for axis in scenario.get('axes', []))]
+    return 'multihit' in scenario.get('require_fields', ()) or any(_parse_field(f)[0] == 'multihit' for f in named)
 
 
 def enumerate_cases(scenario):
@@ -185,6 +208,7 @@ def _set(tape, field, value):
 def step_inputs(scenario, case, step):
     """(Showdown tape body, engine auxiliary inputs) for one ordinary step of one case."""
     tape = copy.deepcopy(DEFAULT_TAPE);aux = copy.deepcopy(DEFAULT_AUX)
+    if carries_multihit(scenario):tape.update(copy.deepcopy(OPTIONAL_TAPE))
     for field, value in scenario.get('tape', {}).items():_set(tape if _parse_field(field)[0] in tape else aux, field, value)
     for field, value in scenario.get('tape_steps', {}).get(str(step), {}).items():
         _set(tape if _parse_field(field)[0] in tape else aux, field, value)
@@ -343,6 +367,126 @@ def judge(scenario, cases):
     return not reasons, '; '.join(reasons) or 'expected mismatches only'
 
 
+# Gen 3 batch W05 (design ruling Q6): per-hit attribution of the simulator's multi-hit draws. When the tape carries the
+# multihit bank, chance_hooks.cjs writes `hit` (1-based), `move`, the bank `column` and, on critical / damage /
+# secondary / contact rows, `substitute` on every COUPLED row of a multi-hit move use; multihit_attribution summarises and
+# checks those rows per (nonce, seat, move). Rows without `hit` (every earlier tape, every other move) are ignored. Pure.
+_HIT_SUFFIX = re.compile(r'_hit[0-9]+$')
+_HIT_ROLE_KINDS = {'accuracy': 'accuracy', 'critical': 'critical', 'damage': 'damage', 'secondary': 'secondary',
+                   'multihit_count': 'count', 'effect_spore_status': 'spore_status',
+                   'effect_spore_sleep_duration': 'spore_sleep', 'static': 'contact'}
+
+
+def _hit_role_kind(role):
+    base = _HIT_SUFFIX.sub('', str(role))
+    return _HIT_ROLE_KINDS.get(base, 'contact' if base.startswith('contact_') else None)
+
+
+def _ident_side(ident):
+    """'p1a: Name' -> 0, 'p2a: Name' -> 1, else None."""
+    return {'p1': 0, 'p2': 1}.get(str(ident)[:2])
+
+
+def _protocol_moves(lines):
+    """[{side, move, hitcount, miss}] per |move| line of `lines`, in order: the -hitcount value that follows it and whether
+    a -miss line whose source is the user follows it, before the next |move|, |turn| or |upkeep| line."""
+    blocks, current = [], None
+    for line in lines or ():
+        parts = str(line).split('|')
+        if len(parts) < 3:continue
+        tag = parts[1]
+        if tag == 'move' and len(parts) >= 4:
+            current = dict(side=_ident_side(parts[2]), move=re.sub(r'[^a-z0-9]', '', parts[3].lower()), hitcount=None,
+                           miss=False)
+            blocks.append(current)
+        elif tag in ('turn', 'upkeep'):current = None
+        elif current is not None and tag == '-hitcount' and len(parts) >= 4:
+            current['hitcount'] = int(parts[3]) if parts[3].isdigit() else parts[3]
+        elif current is not None and tag == '-miss' and _ident_side(parts[2]) == current['side']:current['miss'] = True
+    return blocks
+
+
+def multihit_attribution(audit, lines=None):
+    """(uses, problems) from one step's chance_hooks.cjs audit (and, optionally, that step's protocol lines).
+
+    uses: one dict per (nonce, seat, move) with hit-tagged rows: `sampled` (the [2,5] count the simulator drew, None for a
+    fixed count), `executed` (the hits that actually ran: the highest hit with a damage roll, NEVER the sampled count),
+    `later_stop` (the hit whose re-rolled Triple Kick accuracy failed, else None), `substitute_hits` (hits a Substitute
+    absorbed), `secondary` (the per-hit secondary rolls with `reaches_target`: False on a Substitute hit), `rows`
+    ([hit, role, raw] in draw order) and, with `lines`, `public_hitcount` (the -hitcount of the one matching |move| block,
+    None when absent or ambiguous). problems: named strings, [] when the attribution holds:
+    - MULTIHIT_ROW_UNKNOWN: a tagged row whose hit or role this harness does not know;
+    - MULTIHIT_HIT_ORDER: a row of an earlier hit after a row of a later hit (a first-hit draw attributed to the second
+      hit or the reverse);
+    - MULTIHIT_DUPLICATE_ROLE: one role twice for one hit;
+    - MULTIHIT_MISSING_ROLL: an executed hit without its critical or damage roll;
+    - MULTIHIT_ROLL_AFTER_STOP: a roll of a hit beyond the executed count (a roll after the loop stopped), except the
+      failed re-rolled accuracy of the stopping hit and hit 1's accuracy / count on a first-roll miss;
+    - MULTIHIT_EXECUTED_EXCEEDS_COUNT: more executed hits than the sampled count;
+    - MULTIHIT_CONTACT_BEHIND_SUBSTITUTE: a contact roll on a hit a Substitute absorbed;
+    - MULTIHIT_HITCOUNT_DIFFERS (with lines): the public -hitcount differs from the executed count;
+    - MULTIHIT_LATER_STOP_PUBLIC_MISS (with lines): a later Triple Kick termination printed -miss (it is not a public miss).
+    """
+    uses, order, problems = {}, [], []
+    for e in audit:
+        if e.get('kind') != 'COUPLED' or 'hit' not in e:continue
+        key = (e.get('nonce'), e.get('side'), e.get('move'))
+        if key not in uses:
+            uses[key] = dict(last=0, rolls={}, sampled=None, rows=[])
+            order.append(key)
+        use, hit, kind = uses[key], e['hit'], _hit_role_kind(e.get('role'))
+        where = f"{key[2]} seat {key[1]} hit {hit} {e.get('role')}"
+        if type(hit) is not int or not 1 <= hit <= MULTIHIT_MAX_HITS or kind is None:
+            problems.append(f'MULTIHIT_ROW_UNKNOWN: {where}');continue
+        if hit < use['last']:problems.append(f"MULTIHIT_HIT_ORDER: {where} after hit {use['last']}")
+        use['last'] = max(use['last'], hit)
+        if (hit, kind) in use['rolls']:problems.append(f'MULTIHIT_DUPLICATE_ROLE: {where}')
+        use['rolls'][(hit, kind)] = e
+        use['rows'].append([hit, e.get('role'), e.get('raw')])
+        if kind == 'count':use['sampled'] = e.get('count')
+    blocks = _protocol_moves(lines) if lines is not None else None
+    out = []
+    for key in order:
+        use = uses[key];rolls = use['rolls'];nonce, side, move = key
+        executed = max([h for h, k in rolls if k == 'damage'], default=0)
+        failed = sorted(h for (h, k), e in rolls.items() if k == 'accuracy' and h > 1
+                        and e.get('threshold') is not None and not e['raw'] < e['threshold'])
+        stop = failed[0] if failed else None
+        where = f'{move} seat {side}'
+        for h in range(1, executed + 1):
+            missing = [k for k in ('critical', 'damage') if (h, k) not in rolls]
+            if missing:problems.append(f'MULTIHIT_MISSING_ROLL: {where} hit {h} lacks {missing}')
+        for (h, k) in sorted(rolls):
+            if h <= executed:continue
+            if k == 'accuracy' and h == executed + 1 and h == stop:continue
+            if executed == 0 and h == 1 and k in ('accuracy', 'count'):continue
+            problems.append(f'MULTIHIT_ROLL_AFTER_STOP: {where} hit {h} {k} after {executed} executed hits')
+        if stop is not None and executed != stop - 1:
+            problems.append(f'MULTIHIT_ROLL_AFTER_STOP: {where} executed {executed} hits past the failed accuracy of hit {stop}')
+        if use['sampled'] is not None and executed > use['sampled']:
+            problems.append(f"MULTIHIT_EXECUTED_EXCEEDS_COUNT: {where} executed {executed} of {use['sampled']}")
+        sub = {h: bool(e.get('substitute')) for (h, k), e in rolls.items() if k == 'damage'}
+        for (h, k), e in sorted(rolls.items()):
+            if k == 'contact' and (e.get('substitute') or sub.get(h)):
+                problems.append(f"MULTIHIT_CONTACT_BEHIND_SUBSTITUTE: {where} hit {h} {e.get('role')}")
+        summary = dict(nonce=nonce, side=side, move=move, sampled=use['sampled'], executed=executed, later_stop=stop,
+                       substitute_hits=sorted(h for h, v in sub.items() if v),
+                       secondary=[dict(hit=h, raw=e.get('raw'), threshold=e.get('threshold'),
+                                       reaches_target=not (e.get('substitute') or sub.get(h)))
+                                  for (h, k), e in sorted(rolls.items()) if k == 'secondary'],
+                       rows=use['rows'])
+        if blocks is not None:
+            matches = [b for b in blocks if b['side'] == side and b['move'] == move]
+            summary['public_hitcount'] = matches[0]['hitcount'] if len(matches) == 1 else None
+            if len(matches) == 1:
+                if executed and matches[0]['hitcount'] is not None and matches[0]['hitcount'] != executed:
+                    problems.append(f"MULTIHIT_HITCOUNT_DIFFERS: {where} -hitcount {matches[0]['hitcount']}, executed {executed}")
+                if stop is not None and matches[0]['miss']:
+                    problems.append(f'MULTIHIT_LATER_STOP_PUBLIC_MISS: {where} hit {stop} printed -miss')
+        out.append(summary)
+    return out, problems
+
+
 # ---------------------------------------------------------------------------
 # Engines.
 
@@ -385,6 +529,7 @@ class Engine:
         self.fields |= ({'destiny_bond'} if self.destiny_bond is not None else set())
         self.fields |= ({'effect'} if 'effect' in transition.ChanceInputs._fields else set())
         self.fields |= ({'transform'} if set(TRANSFORM_LEAVES) <= set(state_module.BattleState._fields) else set())
+        self.fields |= ({'multihit'} if 'multihit' in transition.ChanceInputs._fields else set())
         self.has_effect = 'effect' in transition.ChanceInputs._fields
         self.pstep = None
 
@@ -451,6 +596,15 @@ class Engine:
         if 'random_power' in self.transition.ChanceInputs._fields:fields['random_power']=stack('random_power')
         # Gen 3 batch W13: the same explicit residual_ties row the Showdown tape carries (never key-derived here).
         if 'residual_ties' in self.transition.ChanceInputs._fields:fields['residual_ties']=stack('residual_ties')
+        # Gen 3 batch W05 (ruling Q6): the optional multihit bank, exactly the [2][20] rows the Showdown tape carries, when
+        # every tape of the step carries it. A step whose tapes carry none leaves ChanceInputs.multihit to the engine's
+        # key-derived stream; chance_hooks.cjs then refuses every simulator reader of it (MULTIHIT_STREAM_ABSENT), so no
+        # lane is compared on an uncoupled multi-hit draw. A step that mixes the two is refused by name.
+        if 'multihit' in self.transition.ChanceInputs._fields:
+            carried = ['multihit' in t for t in tapes]
+            if any(carried) and not all(carried):
+                raise ValueError('MULTIHIT_BANK_MIXED: every tape of one step carries the multihit bank, or none does')
+            if all(carried):fields['multihit']=stack('multihit')
         return self.transition.ChanceInputs(**fields)
 
     def advance(self, state, actions, tapes, auxes):
@@ -674,6 +828,12 @@ def run_scenario(scenario, engine, showdown, metadata, device=None):
             record['steps'].append(entry)
             if unresolved:
                 entry['unresolved'] = unresolved;record.update(status='UNRESOLVED', live=False);continue
+            # Gen 3 batch W05 (ruling Q6): the per-hit attribution of a multi-hit use's simulator draws (rows chance_hooks.cjs
+            # tags only on a tape carrying the multihit bank); a broken attribution stops the case, never compared.
+            attribution, attribution_problems = multihit_attribution(sd['audit'])
+            if attribution:entry['multihit'] = attribution
+            if attribution_problems:
+                entry['multihit_problems'] = attribution_problems;record.update(status='MULTIHIT_ATTRIBUTION', live=False);continue
             if sd['ignored']:entry['ignored_choices'] = sd['ignored']
             if sd['error']:
                 entry['showdown_error'] = sd['error'];record.update(status='SHOWDOWN_ERROR', live=False);continue
@@ -715,7 +875,7 @@ def run_scenario(scenario, engine, showdown, metadata, device=None):
     for record in records:counts[record['status']] = counts.get(record['status'], 0) + 1
     out = dict(schema=RESULT_SCHEMA, move=scenario['move'], format=scenario['format'], cases=len(records),
         status_counts=counts, expectation=scenario.get('expect'), expectation_met=met, expectation_detail=reason,
-        engine_fields=sorted(engine.fields), neutral_engine_fields=sorted(set(REQUIRABLE) - engine.fields - {'effect'}),
+        engine_fields=sorted(engine.fields), neutral_engine_fields=sorted(set(REQUIRABLE) - engine.fields - {'effect', 'multihit'}),
         require_fields=scenario.get('require_fields', []),
         effect_stream_in_engine=engine.has_effect, sets=prepared['sets'], script=scenario['script'],
         axes=scenario.get('axes', []), results=records)

@@ -13,6 +13,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from . import future_state as mapping
+from . import held_extra
 from . import mechanics
 from .chance_consumers_pins import DOMAIN_PINS, SOURCE_PINS
 from .finite_law import (Axis, COORDINATES, Observation, PSYWAVE_MODULUS, RESIDUAL_TIES_COLUMNS,
@@ -41,7 +42,7 @@ CONSUMERS = {
     "draws.0.11": ("transition switch installation ordering",),
     "draws.1.11": ("transition residual Encore ordering",),
     **{f"{name}.{s}": (use,) for s in range(2) for name, use in (
-        ("phazing", "phazing.choose_bench modulo bench count OR secondary.apply_contact Static/Poison Point/Flame Body/Cute Charm<20, Effect Spore<6 then its status draw//2 (<2, <4); dispatched Gen3 moves are disjoint, and no contact move is multi-hit"),
+        ("phazing", "phazing.choose_bench modulo bench count OR secondary.apply_contact Static/Poison Point/Flame Body/Cute Charm<20, Effect Spore<6 then its status draw//2 (<2, <4); dispatched Gen3 moves are disjoint; a W05 per-hit contact row (Double Kick and the contact multi-hit members) reads it for hit 1 only, its hits 2-5 read the seat's multihit columns 12-15"),
         ("secondary", "secondary.apply and secondary.apply_chance_effects: shared draw<chance*SereneGrace (Tri Attack's chance 20 through random_power.secondary_chance)"),
         ("sleep_talk", "sleep_talk.choose: draw modulo callable count before PP test"))},
     "entry_ties.0": ("transition resumed switch installation ordering OR non-resuming second voluntary runSwitch callback ordering (transition.py:1088-1092, chance_hooks.cjs:528-529)",),
@@ -50,8 +51,8 @@ CONSUMERS = {
     **{f"shed_skin.{s}": ("transition residual Shed Skin: independent roll<33 of 100",) for s in range(2)},
     # Fidelity R (design 2.1): the appended effect stream's consumers, finite_law.COORDINATES' effect.{s}.{c} axes (§6).
     **{f"effect.{s}.{c}": (use,) for s in range(2) for c, use in (
-        (0, "transition Bonemerang second hit: critical<1 or<2, or <4 with Stick (critical.is_critical)"),
-        (1, "transition Bonemerang second hit: damage 85+draw"),
+        (0, "transition Bonemerang second hit: critical<1 or<2, or <4 with Stick (critical.is_critical); W05 hit loop hit 2 (multihit.hit_rolls) of every multi-hit member and Double Kick"),
+        (1, "transition Bonemerang second hit: damage 85+draw; W05 hit loop hit 2 (multihit.hit_rolls) of every multi-hit member and Double Kick"),
         # Fidelity M2: the reserved columns. Column 2 is the drowsy mon's own side; column 3 is a pair tie per row.
         (2, "transition residual Yawn sleep duration 2+draw (the drowsy mon's side); secondary.apply_contact Effect Spore sleep duration 2+draw (the attacker's side; fidelity tier D: a Yawn sleep of that side reads it again in one step only after a Lum Berry cured this sleep at once, which discards the first value)"))},
     **{f"effect.{s}.4": ("mechanics.before_move: infatuation immobilizes before paralysis on draw<1",) for s in range(2)},
@@ -68,6 +69,21 @@ CONSUMERS = {
     "residual_ties.0": ("transition residual Ingrain pair ordering, order 10 subOrder 1 (both actives ROOTED at equal Speed; state-inert: each heal touches only its holder)",),
     "residual_ties.1": ("transition residual Nightmare pair ordering, order 10 subOrder 7 (both actives NIGHTMARE at equal Speed; decides which side faints first)",),
     "residual_ties.2": ("transition residual Curse pair ordering, order 10 subOrder 8 (both actives CURSED at equal Speed; decides which side faints first)",),
+    # Gen 3 wave 2 (W05 on K; VERDICT-W05-DESIGN Q2): the registered multihit columns, read on the EXECUTING side's row
+    # (multihit_draws[rows, side]) by transition.py's W05 hit loop through multihit.py's selectors; simulator side
+    # data/mods/gen3/scripts.ts:412-476. Columns 7 and 8 (Beat Up's sixth hit) have no reader and no entry here.
+    **{f"multihit.{s}.0": ("transition W05 hit loop: multihit.hit_count HIT_SAMPLE[draw] (2,2,2,3,3,3,4,5) for a [2,5] member, cuts 3, 6, 7 with masses 3/8, 3/8, 1/8, 1/8; fixed-count rows (Twineedle, Triple Kick, Double Kick) ignore it",) for s in range(2)},
+    **{f"multihit.{s}.{2 * h - 5}": (f"transition W05 hit {h}: critical<1 or<2, or <4 with Stick (multihit.hit_rolls, critical.is_critical); read only when hit {h} runs (later-hit stopping over-declared)",)
+       for s in range(2) for h in (3, 4, 5)},
+    **{f"multihit.{s}.{2 * h - 4}": (f"transition W05 hit {h}: damage 85+draw (multihit.hit_rolls); read only when hit {h} runs (later-hit stopping over-declared)",)
+       for s in range(2) for h in (3, 4, 5)},
+    **{f"multihit.{s}.{c}": (f"transition Triple Kick hit {h}: re-rolled accuracy draw<count (multihit.later_hit_accuracy through held_extra.accuracy_hit: stages, Foresight, Hustle, Compound Eyes, Sand Veil, the target's Bright Powder or Lax Incense); not read after an earlier stop (over-declared)",)
+       for s in range(2) for h, c in ((2, 9), (3, 10))},
+    **{f"multihit.{s}.11": ("transition Twineedle hit 2: secondary.apply draw<chance*SereneGrace (multihit.secondary_event; drawn on a Substitute hit, not on a direct hit into Shield Dust: over-declared on both)",) for s in range(2)},
+    **{f"multihit.{s}.{c}": (f"transition W05 hit {h} DamagingHit: secondary.apply_contact Static/Poison Point/Flame Body/Cute Charm<20, Effect Spore<6 then its status draw//2 (<2, <4) (multihit.contact_event: positive damage, no Substitute hit; over-declared)",)
+       for s in range(2) for h, c in ((2, 12), (3, 13), (4, 14), (5, 15))},
+    **{f"multihit.{s}.{c}": (f"transition W05 hit {h} DamagingHit: Effect Spore sleep duration 2+draw on the attacker (multihit.contact_rolls; read only on an actual sleep, over-declared)",)
+       for s in range(2) for h, c in ((2, 16), (3, 17), (4, 18), (5, 19))},
 }
 
 # Changing any source that supplies the consumer/domain proof requires review: SOURCE_PINS and DOMAIN_PINS (one
@@ -252,6 +268,88 @@ def _tri_attack(table, move):
     return bool(_opt(table, "random_power", "tri_attack", move, False))
 
 
+def _multihit_count(table, move):
+    """Gen 3 batch W05: whether DamageMoveTable.hits gives `move` more than one hit (a fixed count > 1, or
+    multihit.RANGE_2_5 = -1 for the [2,5] sample). A host table without the field has none."""
+    count = _opt(table, "damage_moves", "hits", move, 1)
+    return count > 1 or count < 0
+
+
+def _multihit_seats(table, selected):
+    """Gen 3 batch W05: per seat, the sorted moves of its closed selected set that run the W05 hit loop (transition.py,
+    `_w05_move`): a multihit member (multihit.hits != 0) or a per-hit contact row (multihit.contact_per_hit, Double Kick).
+    Bonemerang is neither and keeps its effect.{s}.0/1 declaration. A host table without `multihit` has none."""
+    return tuple(tuple(sorted(move for move in selected[s] if _opt(table, "multihit", "hits", move, 0) != 0
+                              or _opt(table, "multihit", "contact_per_hit", move, False)))
+                 for s in range(2))
+
+
+# Gen 3 wave 2 (W05 on K; VERDICT-W05-DESIGN Q2, V05 section 3.1): the appended multihit stream (ChanceInputs.multihit
+# [B,2,20] int32, salt 2645751; BattleState.multihit_draws is its saved copy) is REGISTERED, not refused: finite_law
+# appends multihit.{seat}.{column} after the eight residual_ties coordinates, seat-major and column-minor, and this
+# planner declares every reader the W05 hit loop (transition.py `_w05_move`) can reach on the EXECUTING side's row.
+# Restated without importing JAX (multihit.py:124-173): column 0 the [2,5] count index (bound 8); columns 1-6 the
+# independent crit / damage rolls of hits 3-5 (bound 16; hit h reads columns 2h-5 and 2h-4); columns 7-8 dormant (Beat
+# Up's sixth hit, not admitted); columns 9-10 Triple Kick's re-rolled accuracy of hits 2 and 3 (bound 100); column 11
+# Twineedle's hit-2 secondary (bound 100); columns 12-15 the contact-ability roll of hits 2-5 (bound 60); columns 16-19
+# the Effect Spore sleep length of hits 2-5 (bound 4). Hit 1 keeps draws[s][4..6], secondary[s], phazing[s] and
+# effect[s][2]; hit 2 keeps effect[s][0/1] (multihit.hit_rolls, contact_rolls), declared on those axes below.
+# Every later-hit reader is declared for every hit the row CAN reach (its count), whatever stops the loop earlier (a KO,
+# a newly sleeping user, a missed Triple Kick re-roll): a hit that does not run only leaves a declared cut unread, which
+# splits a cell and never under-declares. Twineedle's hit-2 roll is declared whether or not a Shield Dust holder or a
+# Substitute takes the hit; the contact columns whether or not the hit deals positive real damage.
+MULTIHIT_BOUNDS = (8,) + (16,) * 8 + (100,) * 3 + (60,) * 4 + (4,) * 4
+MULTIHIT_COORDINATES = tuple((f"multihit.{s}.{c}", bound) for s in range(2) for c, bound in enumerate(MULTIHIT_BOUNDS))
+# finite_law must register exactly MULTIHIT_COORDINATES, last, right after residual_ties.*: else a whole-root refusal.
+MULTIHIT_LAYOUT_REFUSAL = "MULTIHIT_COORDINATE_LAYOUT"
+MULTIHIT_RANGE_2_5 = -1                     # multihit.RANGE_2_5
+MULTIHIT_MAX_HITS = 5                       # multihit.MAX_HITS
+MULTIHIT_COUNT_COLUMN = 0                   # multihit.COUNT_COLUMN
+# multihit.HIT_SAMPLE (2, 2, 2, 3, 3, 3, 4, 5)[draw]: the cuts 3, 6 and 7 give exactly the four count cells, masses 3/8,
+# 3/8, 1/8, 1/8 (an exact partition, not a superset).
+MULTIHIT_COUNT_OBSERVATIONS = (Observation("less_than", 3), Observation("less_than", 6), Observation("less_than", 7))
+MULTIHIT_ROLL_COLUMNS = {3: (1, 2), 4: (3, 4), 5: (5, 6)}      # hit -> (crit column, damage column), multihit.hit_rolls
+MULTIHIT_DORMANT_COLUMNS = (7, 8)                              # Beat Up's sixth hit (multihit.MAX_ROLL_HIT 6)
+MULTIHIT_ACCURACY_COLUMNS = {2: 9, 3: 10}                      # multihit.ACCURACY_COLUMNS
+MULTIHIT_SECONDARY_COLUMNS = {2: 11}                           # multihit.SECONDARY_COLUMNS
+MULTIHIT_CONTACT_COLUMNS = {2: 12, 3: 13, 4: 14, 5: 15}        # multihit.CONTACT_COLUMNS
+MULTIHIT_SLEEP_COLUMNS = {2: 16, 3: 17, 4: 18, 5: 19}          # multihit.SLEEP_COLUMNS
+# The contact-ability cuts on a [0,60) roll (secondary.apply_contact; multihit.CONTACT_BOUND): Static, Poison Point, Flame
+# Body and Cute Charm <20; Effect Spore <6, then its slp / par / psn roll // 2 (<2, <4).
+MULTIHIT_SPORE_CUTS = (2, 4, 6)
+MULTIHIT_ABILITY_CUT = 20
+MULTIHIT_TWINEEDLE_CHANCE = 20              # multihit.TWINEEDLE_CHANCE, when the host table carries no secondary chance
+MULTIHIT_PSN = 3                            # mechanics PSN: Twineedle's per-hit poison
+# The target's evasion item codes held_extra.accuracy_count reads (0 none, 1 Bright Powder, 2 Lax Incense): all three are
+# declared for every later Triple Kick roll (a superset: the target's current item and a Trick are not tracked here).
+MULTIHIT_EVASION_ITEMS = (0, 1, 2)
+
+
+def _multihit_layout_problem():
+    """Gen 3 wave 2: None when finite_law.COORDINATES ends with exactly MULTIHIT_COORDINATES (names and bounds), registers
+    no other multihit coordinate, and puts them right after the eight residual_ties coordinates; else the problem."""
+    width = len(MULTIHIT_COORDINATES)
+    names = [name for name, _ in COORDINATES]
+    if tuple(COORDINATES[-width:]) != MULTIHIT_COORDINATES:
+        return "finite_law.COORDINATES does not end with the forty multihit.{seat}.{column} coordinates and bounds"
+    if sum(name.startswith("multihit.") for name in names) != width:
+        return "finite_law.COORDINATES registers a multihit coordinate outside the frozen tail"
+    if names[-width-RESIDUAL_TIES_COLUMNS:-width] != [f"residual_ties.{c}" for c in range(RESIDUAL_TIES_COLUMNS)]:
+        return "the multihit coordinates do not follow the eight residual_ties coordinates"
+    return None
+
+
+def _multihit_hits(table, move):
+    """Gen 3 wave 2: the most hits the W05 hit loop can run for `move` (multihit.hit_count): MAX_HITS for a [2,5] member,
+    the fixed count (Twineedle 2, Triple Kick 3), else damage_moves.hits (Double Kick 2; hit_count's `default`)."""
+    kind = _opt(table, "multihit", "hits", move, 0)
+    if kind == MULTIHIT_RANGE_2_5:
+        return MULTIHIT_MAX_HITS
+    if kind > 0:
+        return min(kind, MULTIHIT_MAX_HITS)
+    return max(1, min(_opt(table, "damage_moves", "hits", move, 1), MULTIHIT_MAX_HITS))
+
+
 def _formula_random_damage(table, move):
     """Gen 3 batch W03: whether a move reads the crit and damage-roll draws through the ordinary damage path.
     Eruption / Water Spout (formula_moves.hp_scaled) do at every HP: the scaled base power is at least 1
@@ -348,10 +446,22 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
             return refuse('CONTACT_PHAZING_OVERLAP',
                 'The shared auxiliary stream requires mutually exclusive dispatched moves')
         # Fidelity tier D: the contact abilities read one roll per action; a multi-hit contact move would need one per hit.
-        if any(_at(t, 'secondary', 'contact', move) and _opt(t, 'damage_moves', 'hits', move, 1) > 1
+        # Gen 3 batch W05 amendment (M01.R2/R4): a multi-hit contact row the W05 hit loop runs per hit (multihit
+        # contact_per_hit: the contact members and Double Kick) reads one contact roll per hit (hit 1 phazing[s], hits 2-5
+        # multihit cols 12-15); only a contact row with a multi-hit count (a fixed count > 1, or -1 = [2,5]) OUTSIDE that
+        # route still makes the table inconsistent. A state that can execute a W05 row is planned below: its multihit
+        # columns are registered (wave 2, VERDICT-W05-DESIGN Q2) and declared per seat.
+        if any(_at(t, 'secondary', 'contact', move) and _multihit_count(t, move)
+               and not _opt(t, 'multihit', 'contact_per_hit', move, False)
                for move in range(moves_count)):
             return refuse('CONTACT_MULTIHIT',
                 'One contact-ability roll per action cannot serve a DamagingHit per hit')
+        # Gen 3 wave 2 (VERDICT-W05-DESIGN Q2): the forty multihit coordinates must be registered exactly as frozen (after
+        # residual_ties.*, seat-major, column-minor, bounds 8 | 16x8 | 100x3 | 60x4 | 4x4); otherwise this planner cannot
+        # declare them and refuses the whole root by name rather than mis-declare a column.
+        layout = _multihit_layout_problem()
+        if layout is not None:
+            return refuse(MULTIHIT_LAYOUT_REFUSAL, layout)
         if any(len(t[name]) != moves_count for name in ("power", "accuracy", "always_hit", "priority")):
             return refuse("TABLE_VOCABULARY_SHAPE", "Move table/vocabulary lengths must agree")
         active = data["active"]
@@ -395,6 +505,11 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
         random_power_seats = _random_power_seats(t, selected)
         # Gen 3 batch W15: every reading of the axis reachable for each seat (Magnitude, Present, Tri Attack join Psywave).
         random_power_observations = _random_power_observations(t, selected)
+        # Gen 3 batch W05 (M01.R2, X22, condition 7), registered at the wave-2 integration (VERDICT-W05-DESIGN Q2): a seat
+        # whose CLOSED selected set holds a W05 hit-loop row reads the multihit stream (count col 0, crit/damage cols 1-6,
+        # Triple Kick accuracy 9/10, Twineedle 11, contact 12-15, sleep 16-19), and its hit 1 / hit 2 read phazing[s],
+        # secondary[s], effect[s][0..2]. Declared below (no whole-root refusal; MULTIHIT_COORDINATE_UNDECLARED is retired).
+        multihit_seats = _multihit_seats(t, selected)
 
         # A reachable Trace entrant may gain the opposing current ability.
         # Close both seats together before declaring an existing chance axis
@@ -440,6 +555,22 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
                 # the residual (the thaw and full-paralysis gates, the major-status residual order, Synchronize below).
                 if _tri_attack(t, move):
                     statuses[s].update(TRI_ATTACK_STATUSES)
+        # Gen 3 wave 2 (W05 on K; VERDICT-W05-DESIGN Q2, status-induced later-action draws): a W05 per-hit contact row
+        # (multihit contact_per_hit) runs the target's contact ability on EVERY hit, and a Twineedle may poison on either
+        # hit (secondary.EFFECTS' Twineedle row). Close both here as well, so a host table whose SecondaryTable contact flag
+        # or Twineedle row is missing still reaches the later gates and the residual order (a superset: it only splits
+        # cells). A per-hit cure (Lum Berry at the Update) only removes a status, so the closure stays a superset.
+        for s in range(2):
+            if any(_opt(t, 'multihit', 'contact_per_hit', move, False) for move in selected[s]):
+                for ability in abilities[1-s]:
+                    if _at(t, 'secondary', 'static', ability):
+                        statuses[s].add(1)
+                    if _opt(t, 'secondary', 'contact_status', ability):
+                        statuses[s].add(_opt(t, 'secondary', 'contact_status', ability))
+                    if _opt(t, 'secondary', 'effect_spore', ability, False):
+                        statuses[s].update((5, 1, 3))
+            if any(_opt(t, 'multihit', 'per_hit_secondary', move, False) for move in selected[1-s]):
+                statuses[s].add(MULTIHIT_PSN)
         # Fresh status from either a move or a contact ability may reflect onto
         # the other seat before its queued action or residual ordering. Use the
         # actual table and Trace-closed current abilities, never base ability.
@@ -658,6 +789,10 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
             # table) and damage roll 85+effect[s][1]. Callers and Encore are already in the selected closure.
             critical = (t.get("critical") or {}).get("high")
             second_hit = [move for move in selected[s] if _at(t, "damage_moves", "hits", move) > 1]
+            # Gen 3 wave 2 (W05 on K): hit 2 of every W05 hit-loop row reads effect[s][0/1] exactly as Bonemerang's second
+            # hit does (multihit.hit_rolls). damage_moves.hits > 1 already names Double Kick, Twineedle and Triple Kick; the
+            # [2,5] members (hits -1) join here. Read only when hit 2 runs: a first-hit stop only leaves the cut unread.
+            second_hit = sorted(set(second_hit) | set(multihit_seats[s]))
             if second_hit:
                 use(f"effect.{s}.0", *(Observation("less_than", 2 if critical is not None and critical[move] else 1)
                                        for move in sorted(second_hit)))
@@ -668,6 +803,107 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
             # for 2+effect[s][2], s the drowsy mon's own side. A Yawn landing this turn sets 2 (:1803-1811), which ends
             # at the next turn's residual, and only a holder that stays in keeps a count (entry.py, baton.py drop it).
             if not replacement and any(_counter(data, "yawn_counter", s, p) == 1 for p in participants[s]):
+                use(f"effect.{s}.2", Observation("identity"))
+        # Gen 3 wave 2 (W05 on K; VERDICT-W05-DESIGN Q2; V05 section 3.1): the registered multihit stream, per seat, on
+        # the CLOSED selected set (the effective selected or called move: Sleep Talk callables and an Encore lock
+        # included). A seat with no W05 hit-loop row reads none of its twenty columns. Every reader is declared up to each
+        # row's count (_multihit_hits), never cut by a stop predicate (a KO, a newly sleeping user, a missed Triple Kick
+        # re-roll; a cure only lets more hits run, all of which are declared): a complete, conservative superset except
+        # the count index, which is an exact partition. Over the cap stays a whole-root refusal (CHANCE_CARDINALITY_CAP).
+        compound = (t.get('combat') or {}).get('compound_eyes')
+        sand = (t.get('weather') or {}).get('sand_veil')
+        critical = (t.get("critical") or {}).get("high")
+        for s in range(2):
+            moves = multihit_seats[s]
+            names = [f"multihit.{s}.{column}" for column in range(len(MULTIHIT_BOUNDS))]
+            if not moves:
+                for name in names:
+                    inactive(name, "No W05 hit-loop row (a multi-hit member or Double Kick) in this seat's closed selected "
+                        "set (Sleep Talk callables and Encore lock included); only the executing side's hit loop reads its row")
+                continue
+            hits = {move: _multihit_hits(t, move) for move in moves}
+            # Column 0: multihit.hit_count reads the [2,5] index only for a RANGE_2_5 member (exact count partition).
+            if any(_opt(t, "multihit", "hits", move, 0) == MULTIHIT_RANGE_2_5 for move in moves):
+                use(names[MULTIHIT_COUNT_COLUMN], *MULTIHIT_COUNT_OBSERVATIONS)
+            else:
+                inactive(names[MULTIHIT_COUNT_COLUMN], "Only fixed-count rows (Twineedle 2, Triple Kick 3, Double Kick's "
+                    "damage_moves.hits) in this seat's closed selected set: multihit.hit_count reads no count index for them")
+            # Columns 1-6: hits 3-5's own crit roll (critical.is_critical, as for hit 2) and damage roll 85+draw.
+            for hit, (crit_column, damage_column) in MULTIHIT_ROLL_COLUMNS.items():
+                reach = [move for move in moves if hits[move] >= hit]
+                if not reach:
+                    for column in (crit_column, damage_column):
+                        inactive(names[column], f"No W05 row in this seat's closed selected set can reach hit {hit}")
+                    continue
+                use(names[crit_column], *(Observation("less_than", 2 if critical is not None and critical[move] else 1)
+                                          for move in reach))
+                if _stick(t, data, s, active):
+                    use(names[crit_column], Observation("less_than", 4))
+                use(names[damage_column], Observation("identity"))
+            for column in MULTIHIT_DORMANT_COLUMNS:
+                inactive(names[column], "Dormant multihit column (Beat Up's sixth hit; Beat Up is not admitted): "
+                    "transition.py's W05 hit loop stops at multihit.MAX_HITS 5 and never reads it")
+            # Columns 9-10: Triple Kick's re-rolled accuracy of hits 2 and 3 (multihit.later_hit_accuracy through
+            # held_extra.accuracy_hit): every reachable accuracy / evasion stage pair (a positive evasion read as 0 under
+            # Foresight), Hustle on or off, Compound Eyes, Sand Veil in sand, and each target evasion item.
+            for hit, column in MULTIHIT_ACCURACY_COLUMNS.items():
+                reach = [move for move in moves if _opt(t, "multihit", "multiaccuracy", move, False) and hits[move] >= hit]
+                if not reach:
+                    inactive(names[column], f"No multiaccuracy row (Triple Kick) in this seat's closed selected set can "
+                        f"reach hit {hit}")
+                    continue
+                thresholds = set()
+                for move in reach:
+                    for climate in weather:
+                        for a in stages[s][0]:
+                            for e in stages[1-s][1] | {0}:
+                                for ability in abilities[s]:
+                                    hustles = {False, bool(_at(t, 'combat', 'hustle', ability))}
+                                    for target in abilities[1-s]:
+                                        for hustle in hustles:
+                                            for item in MULTIHIT_EVASION_ITEMS:
+                                                thresholds.add(Fraction(held_extra.accuracy_count(t["accuracy"][move], a, e,
+                                                    evasion_item=item, hustle=hustle,
+                                                    compound_eyes=bool(compound is not None and compound[ability]),
+                                                    sand_veil=bool(climate == 3 and sand is not None and sand[target]))))
+                use(names[column], *(Observation("less_than", value) for value in sorted(thresholds)))
+            # Column 11: Twineedle's hit-2 poison roll (multihit.secondary_event), both Serene Grace multipliers.
+            for hit, column in MULTIHIT_SECONDARY_COLUMNS.items():
+                reach = [move for move in moves if _opt(t, "multihit", "per_hit_secondary", move, False) and hits[move] >= hit]
+                if not reach:
+                    inactive(names[column], f"No per-hit secondary row (Twineedle) in this seat's closed selected set can "
+                        f"reach hit {hit}")
+                    continue
+                for move in reach:
+                    chance = _at(t, "secondary", "chance", move) or MULTIHIT_TWINEEDLE_CHANCE
+                    use(names[column], Observation("less_than", chance), Observation("less_than", 2*chance))
+            # Columns 12-19: the target's contact ability on hits 2-5 of a per-hit contact row (multihit.contact_event),
+            # and the Effect Spore sleep length of the same hit. The cuts are the target seat's reachable abilities'.
+            contact = [move for move in moves if _opt(t, "multihit", "contact_per_hit", move, False)]
+            cuts = set()
+            if any(_at(t, 'secondary', 'static', ability) or _opt(t, 'secondary', 'contact_status', ability)
+                   or _opt(t, 'infatuation', 'cute_charm', ability, False) for ability in abilities[1-s]):
+                cuts.add(MULTIHIT_ABILITY_CUT)
+            spore = any(_opt(t, 'secondary', 'effect_spore', ability, False) for ability in abilities[1-s])
+            if spore:
+                cuts.update(MULTIHIT_SPORE_CUTS)
+            for hit, column in MULTIHIT_CONTACT_COLUMNS.items():
+                reach = [move for move in contact if hits[move] >= hit]
+                if reach and cuts:
+                    use(names[column], *(Observation("less_than", cut) for cut in sorted(cuts)))
+                else:
+                    inactive(names[column], f"No per-hit contact row in this seat's closed selected set can reach hit {hit} "
+                        "against a reachable Static, Poison Point, Flame Body, Cute Charm or Effect Spore holder")
+                if reach and spore:
+                    use(names[MULTIHIT_SLEEP_COLUMNS[hit]], Observation("identity"))
+                else:
+                    inactive(names[MULTIHIT_SLEEP_COLUMNS[hit]], f"No per-hit contact row in this seat's closed selected set "
+                        f"can reach hit {hit} against a reachable Effect Spore holder")
+            # Hit 1 of a per-hit contact row reads phazing[s] and effect[s][2] (multihit.contact_rolls), the same draws as the
+            # single post-move contact event above; declared here too in case the host table's contact flag misses the row.
+            if contact and cuts:
+                use(f"phazing.{s}", *(Observation("less_than", cut) for cut in sorted(cuts)))
+            if contact and spore:
                 use(f"effect.{s}.2", Observation("identity"))
         # Shed Skin may become statused or be copied by Trace during either action.
         # Preserve the exact 33/100 partition even when the current holder is healthy.

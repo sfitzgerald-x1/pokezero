@@ -72,6 +72,10 @@ EFFECTS = {
     "rollingkick": (30, m.NONE, False, True),     # data/mods/gen7/moves.ts:801 (secondary data/moves.ts:15360-15363)
     "stomp": (30, m.NONE, False, True),           # data/moves.ts:18039 (secondary :18048-18051)
     "twister": (20, m.NONE, False, True),         # data/moves.ts:20177 (secondary :20186-20189)
+    # Gen 3 batch W05 (amendment): Twineedle, secondary {chance: 20, status: 'psn'} (data/moves.ts:20142-20158, secondary
+    # :20153-20156), equal to multihit.SECONDARY_ROWS. Read once PER HIT by the W05 hit loop (transition.py); the step's
+    # post-move secondaries.apply excludes W05 lanes, so it is never applied a second time.
+    "twineedle": (20, m.PSN, False, False),
 }
 
 EXTRA_CHANCES = {"silverwind": 10, "ancientpower": 10, "mudshot": 100,
@@ -483,6 +487,16 @@ def apply_contact(state, side, move, roll, table, *, eligible, item_table=None, 
             _rough_skin_capture,state,side,move,table,requested=rough)
     hp=jnp.maximum(0,old_hp-jnp.maximum(1,state.max_hp[rows,side,own]//16))
     state=state._replace(hp=state.hp.at[rows,side,own].set(jnp.where(rough,hp,old_hp)))
+    # W05 amendment F2: Rough Skin's |-damage|ATTACKER|...|[from] ability: Rough Skin|[of] HOLDER is an actual
+    # action-phase HP line (src/pokezero/belief.py:2677-2680 classifies it as a snapshot update): notify the negative-item
+    # updater at this cutpoint (engine_device_negative_items.hp_line), then observe. Every caller with device hooks (the
+    # single-hit post-move contact and each W05 hit) goes through here; Pursuit's intercept passes no _device_public
+    # (its own no-hook route, _reveal_masks) and keeps its separate public replay.
+    if _device_public is not None:
+        device_public.hp_line(
+            _device_public, state, side, rough,
+            source_class=device_public.HP_ACTION,
+        )
     if _status_trace is not None:
         _status_trace=rough_callbacks.record(_status_trace,pending,state)
         return state,_status_trace

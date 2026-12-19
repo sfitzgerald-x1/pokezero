@@ -153,22 +153,29 @@ def decode_state(packet):
 
 def decode_chance(packet):
     from .transition import ChanceInputs, EFFECT_BOUNDS
+    from .multihit import MULTIHIT_BOUNDS
     # The appended effect stream (fidelity R) is optional: a packet saved before it omits it, and the
     # transition then derives it from the state's keys exactly as sample_chance_inputs does.
     # Gen 3 batch W03b: random_power is appended and optional too; an older packet without it stays loadable (the step
     # then draws it from the state's keys, as sample_chance_inputs does).
     # Gen 3 batch W13 (wave-1 integration): residual_ties ([1,8], each column bound 2) is appended and optional as well; an
     # older packet without it stays loadable (the step then draws it from the state's keys, as sample_chance_inputs does).
-    required=set(ChanceInputs._fields)-{'effect','shed_skin','random_power','residual_ties'}
+    # Gen 3 batch W05 (wave 2): multihit ([1,2,20], column c bound multihit.MULTIHIT_BOUNDS[c], integral cells) is appended
+    # and optional as well; K's ten-field packet without it stays loadable (the step then draws it from the state's keys).
+    required=set(ChanceInputs._fields)-{'effect','shed_skin','random_power','residual_ties','multihit'}
     if type(packet)is not dict or not required<=set(packet)<=set(ChanceInputs._fields):raise ValueError('all saved ChanceInputs required')
     arrays={}
     for key in ChanceInputs._fields:
         if key not in packet:continue
+        if key=='multihit':
+            from .finite_gameplay_comparison import integral_cells
+            if not integral_cells(packet[key]):raise ValueError('saved chance shape/range differs: '+key)
         a=np.asarray(packet[key])
         effect_width = 4 if a.shape == (1, 2, 4) else len(EFFECT_BOUNDS)
         shape=((1,2,12)if key=='draws'else(1,)if key=='initial_tie'else(1,2,effect_width)if key=='effect'
-            else(1,8)if key=='residual_ties'else(1,2))
+            else(1,8)if key=='residual_ties'else(1,2,20)if key=='multihit'else(1,2))
         bound=(np.array([2,100,100,100,16,16,100,4,8,2,2,2]) if key=='draws' else np.array(EFFECT_BOUNDS[:effect_width]) if key=='effect'
+            else np.array(MULTIHIT_BOUNDS) if key=='multihit'
             else 100 if key in ('secondary','shed_skin') else 2 if key in ('entry_ties','initial_tie','residual_ties')
             else 30300 if key=='random_power' else 60)
         if a.shape!=shape or a.dtype.kind not in 'iu' or np.any(a<0) or np.any(a>=bound):

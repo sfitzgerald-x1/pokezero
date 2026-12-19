@@ -22,8 +22,9 @@ class DamageMoveTable(NamedTuple):
     liquid_ooze: jax.Array    # [A], gen4 abilities.ts liquidooze onSourceTryHeal (drain -> damage)
     counter_kind: jax.Array   # [M], 1 Counter, 2 Mirror Coat (gen3 moves.ts counter/mirrorcoat)
     hidden_power: jax.Array   # [M], counted by Counter, never by Mirror Coat (gen3 onDamage)
-    # Fidelity patch R (appended).
-    hits: jax.Array           # [M], fixed multihit count: Bonemerang 2 (data/moves.ts multihit:2), else 1
+    # Fidelity patch R (appended); meaning widened by Gen 3 batch W05 (WIRE-RULINGS M01; g01_multi_hit.md section 2).
+    hits: jax.Array           # [M] int32 multihit count: a fixed count (Bonemerang 2, Double Kick 2, Twineedle 2, Triple
+    #                           Kick 3), RANGE_2_5 = -1 for the [2,5] sample (multihit.HIT_SAMPLE[multihit[s][0]]), else 1
 
 
 def from_metadata(metadata):
@@ -48,7 +49,32 @@ def from_metadata(metadata):
         jnp.asarray([name=="liquidooze" for name in vocab["abilities"]]),
         jnp.asarray([{"counter":1,"mirrorcoat":2}.get(name,0) for name in names],jnp.int32),
         jnp.asarray([name.startswith("hiddenpower") for name in names]),
-        jnp.asarray([{"bonemerang":2}.get(name,1) for name in names],jnp.int32))
+        jnp.asarray([hit_row(name) for name in names],jnp.int32))
+
+
+# Gen 3 batch W05: the fixed-count rows outside multihit.MEMBERS. Bonemerang data/moves.ts:1670-1680 (multihit 2, not
+# contact; its second hit stays the step's patch-R path); Double Kick data/moves.ts:3936-3945 (multihit 2 :3945, contact
+# :3944; the W05 loop runs it, multihit.PER_HIT_CONTACT_ROWS).
+FIXED_HIT_ROWS = {"bonemerang": 2, "doublekick": 2}
+
+
+def hit_row(name):
+    """The `hits` cell of move `name`: multihit.MEMBERS's count (RANGE_2_5 = -1 for [2,5]; Twineedle 2, Triple Kick 3),
+    else FIXED_HIT_ROWS, else 1. Read `hits[move] > 1` only as "a fixed count of at least 2"; a -1 row is a [2,5] row."""
+    from .multihit import MEMBERS
+    if name in MEMBERS:
+        return MEMBERS[name][0]
+    return FIXED_HIT_ROWS.get(name, 1)
+
+
+def hit_count(table,move,count_draw):
+    """[B] int32 hits to attempt for `move` from this table alone: a fixed count as stored, the [2,5] sample
+    multihit.HIT_SAMPLE[count_draw] for a -1 row (data/mods/gen3/scripts.ts:419-420), `count_draw` the acting side's
+    multihit[s][0] in [0,8). Equal to multihit.hit_count(..., default=hits[move]) on every row."""
+    from .multihit import HIT_SAMPLE, RANGE_2_5
+    kind=table.hits[move]
+    sampled=jnp.asarray(HIT_SAMPLE,jnp.int32)[jnp.clip(jnp.asarray(count_draw,jnp.int32),0,len(HIT_SAMPLE)-1)]
+    return jnp.where(kind==RANGE_2_5,sampled,kind)
 
 
 def resolve_fixed(table,move,level,ordinary_damage,*,immune):

@@ -768,6 +768,10 @@ def lane_teams(scenario, lane):
 # its row after entry_ties; residual_ties is appended after it). Shapes and bounds are the loaded engine's own
 # declarations (_engine_tape_streams), never literals here.
 APPENDED_TAPE_STREAMS = ('random_power', 'residual_ties')
+# Gen 3 batch W05: the OPTIONAL per-hit bank (chance_hooks.cjs validMultihit; effect_probe.OPTIONAL_TAPE), drawn after
+# the appended streams, and only when the loaded engine's ChanceInputs declares it (_engine_tape_banks): every
+# historical draw keeps its value for every seed, and a tape for an engine without the bank is the K tape exactly.
+OPTIONAL_TAPE_BANKS = ('multihit',)
 TAPE_STREAM_MISSING = 'TAPE_STREAM_MISSING'
 TAPE_FORCE_UNCARRIED = 'TAPE_FORCE_UNCARRIED'
 NO_ENGINE_TAPE_STREAMS = ((), ())
@@ -779,7 +783,8 @@ def _engine_tape_streams(engine):
     draws it, in [0, random_power.RANDOM_POWER_BOUND); residual_ties [transition.RESIDUAL_TIES_COLUMNS] in
     [0, transition.RESIDUAL_TIES_BOUND)), and chance_fields = the loaded transition.ChanceInputs._fields. The transition
     is the one effect_probe.Engine loaded (engine.inner.transition); an engine object with no loaded transition (a
-    simulator-free, JAX-free stand-in) declares no ChanceInputs and gets NO_ENGINE_TAPE_STREAMS: the historical body."""
+    simulator-free, JAX-free stand-in) declares no ChanceInputs and gets NO_ENGINE_TAPE_STREAMS: the historical body.
+    The optional W05 bank is not an appended stream: _engine_tape_banks declares it."""
     transition = getattr(getattr(engine, 'inner', None), 'transition', None)
     if transition is None:return NO_ENGINE_TAPE_STREAMS
     from gpu_engine import random_power as power_stream
@@ -788,11 +793,24 @@ def _engine_tape_streams(engine):
             tuple(transition.ChanceInputs._fields))
 
 
-def _random_tape(ep, scenario, lane, step, streams=NO_ENGINE_TAPE_STREAMS):
+def _engine_tape_banks(engine):
+    """((name, shape, bounds), ...) of OPTIONAL_TAPE_BANKS the loaded engine declares: ('multihit', (2,
+    multihit.MULTIHIT_WIDTH), multihit.MULTIHIT_BOUNDS) when engine.inner.transition.ChanceInputs has a multihit field,
+    else () (an engine at K, or a stand-in with no loaded transition: the K tape, unchanged)."""
+    transition = getattr(getattr(engine, 'inner', None), 'transition', None)
+    fields = getattr(getattr(transition, 'ChanceInputs', None), '_fields', ())
+    if 'multihit' not in fields:return ()
+    from gpu_engine import multihit as multihit_bank
+    return (('multihit', (2, multihit_bank.MULTIHIT_WIDTH), tuple(multihit_bank.MULTIHIT_BOUNDS)),)
+
+
+def _random_tape(ep, scenario, lane, step, streams=NO_ENGINE_TAPE_STREAMS, banks=()):
     """(body, aux) for one lane's step. ``streams`` is _engine_tape_streams(engine): its appended streams are drawn after
     entry_ties, and every ChanceInputs field that is a tape body stream (effect_probe.DEFAULT_TAPE) must then be in the
     body (TAPE_STREAM_MISSING by name). The default draws the historical body only; a lane force on a stream the tape
-    does not carry is refused by name (TAPE_FORCE_UNCARRIED). _run_scenario passes the engine's streams at every call."""
+    does not carry is refused by name (TAPE_FORCE_UNCARRIED). ``banks`` is _engine_tape_banks(engine): each optional
+    bank is drawn after the appended streams, one row per side, column by column within its own bound. _run_scenario
+    passes the engine's streams and banks at every call."""
     appended, chance_fields = streams
     r = random.Random(f'{SEED}|{scenario["move"]}|{scenario["name"]}|{lane}|{step}')
     body = dict(draws=[[r.randrange(b) for b in ep.DRAW_BOUNDS] for _ in range(2)],
@@ -809,6 +827,14 @@ def _random_tape(ep, scenario, lane, step, streams=NO_ENGINE_TAPE_STREAMS):
             raise ValueError(f'TAPE_STREAM_DECLARATION_MISMATCH: {name} is {shape} in [0,{bound}) for the engine, '
                              f'{np.shape(ep.DEFAULT_TAPE.get(name))} in [0,{ep.BOUNDS.get(name)}) for effect_probe')
         body[name] = [r.randrange(bound) for _ in range(shape[0])]
+    # The optional banks (W05 multihit), after the appended streams: effect_probe.OPTIONAL_TAPE / BOUNDS and the
+    # adapter (chance_hooks.cjs MULTIHIT_BOUNDS) must declare the engine's shape and every column bound.
+    for name, shape, bounds in banks:
+        declared = getattr(ep, 'OPTIONAL_TAPE', {}).get(name)
+        if np.shape(declared) != shape or tuple(ep.BOUNDS.get(name) or ()) != tuple(bounds) or len(bounds) != shape[1]:
+            raise ValueError(f'TAPE_STREAM_DECLARATION_MISMATCH: {name} is {shape} in {tuple(bounds)} for the engine, '
+                             f'{np.shape(declared)} in {ep.BOUNDS.get(name)} for effect_probe')
+        body[name] = [[r.randrange(b) for b in bounds] for _ in range(shape[0])]
     missing = [n for n in chance_fields if n in ep.DEFAULT_TAPE and n not in body]
     if missing:
         raise ValueError(f'{TAPE_STREAM_MISSING}: the move-proof tape body lacks {", ".join(missing)} '
@@ -828,7 +854,7 @@ def _random_tape(ep, scenario, lane, step, streams=NO_ENGINE_TAPE_STREAMS):
 
 def _wire_tape(ep, scenario, lane, step, body, aux, resuming):
     """The one tape a lane's step sends to the simulator and (through effect_probe.Engine.chance) to the engine: the
-    body's every stream, the entry coins and the resuming flag (pure)."""
+    body's every stream (the optional multihit bank included when drawn), the entry coins and the resuming flag (pure)."""
     return dict(schema=ep.TAPE_SCHEMA, nonce=f"{scenario['move']}:{scenario['name']}:{lane}:{step}", **body,
                 entry_ties=list(aux['entry_ties']), resuming=bool(resuming))
 
@@ -1331,6 +1357,7 @@ def _run_scenario(ep, engine, showdown, metadata, scenario, move, contract, bloc
     if lanes > engine.lanes:raise ValueError('scenario lanes exceed the engine batch')
     vocab = metadata['vocabulary']
     tape_streams = _engine_tape_streams(engine)      # finding A: the engine's appended streams and ChanceInputs fields
+    tape_banks = _engine_tape_banks(engine)          # W05: the optional multihit bank when the engine declares it
     if capture is not None:
         if device is None:raise ValueError('capture requires the device leg (device=...)')
         if not callable(capture):raise TypeError('capture must be callable')
@@ -1385,7 +1412,7 @@ def _run_scenario(ep, engine, showdown, metadata, scenario, move, contract, bloc
     # The initial-coin lookup builds the same step-0 tape as the step loop (the engine's streams included): a lane force
     # on an appended stream (random_power.*, residual_ties.*) must find it in the body here too. initial_tie has its own
     # generator, so its value is the one the historical body gave.
-    ties = [_random_tape(ep, scenario, i, 0, tape_streams)[1]['initial_tie'] for i in range(lanes)]
+    ties = [_random_tape(ep, scenario, i, 0, tape_streams, tape_banks)[1]['initial_tie'] for i in range(lanes)]
     snaps, audits, channels0, bridges = [None] * lanes, [None] * lanes, [None] * lanes, []
     for key, prepared in orders.items():
         members = [l for l in range(lanes) if json.dumps(lane_teams(scenario, l), sort_keys=True) == key]
@@ -1439,6 +1466,7 @@ def _run_scenario(ep, engine, showdown, metadata, scenario, move, contract, bloc
     # in step order; returned as the scenario result's choice_log and carried by each capture event.
     choice_logs = [[] for _ in range(lanes)]
     mixed_order_steps = 0     # device leg: compared steps whose lanes differ in which side moved first
+    multihit_uses = []        # W05: per-hit attribution of every multi-hit use (effect_probe.multihit_attribution)
     for step in range(scenario['steps']):
         if not any(r['live'] for r in recs):break
         if stop_on_mismatch and any(r['status'] in ('MISMATCH', 'INITIAL_MISMATCH') for r in recs):break
@@ -1446,7 +1474,7 @@ def _run_scenario(ep, engine, showdown, metadata, scenario, move, contract, bloc
         tapes, auxes, actions, choices = [], [], [], []
         step_choice_recs = [None] * lanes
         for i in range(lanes):
-            body, aux = _random_tape(ep, scenario, i, step, tape_streams)
+            body, aux = _random_tape(ep, scenario, i, step, tape_streams, tape_banks)
             if pending[i] and recs[i]['last'] is not None:
                 body, aux = recs[i]['last'][0], dict(recs[i]['last'][1], entry_ties=aux['entry_ties'])
             else:recs[i]['last'] = (body, aux)
@@ -1510,6 +1538,14 @@ def _run_scenario(ep, engine, showdown, metadata, scenario, move, contract, bloc
             fresh, cut = new_lines(rec['tail'], sd['snapshot']['log_tail']);truncated += cut
             sd['_fresh'] = fresh
             rec['tail'] = sd['snapshot']['log_tail']
+            # W05 (ruling Q6): the per-hit attribution of this step's multi-hit uses, by nonce, seat and hit. Only rows a
+            # bank-carrying tape tags are read (none on a K tape), so a K run is unchanged; a failed attribution stops the
+            # lane as UNRESOLVED (a coupling the tape cannot vouch for), never a pass.
+            mh_uses, mh_problems = ep.multihit_attribution(sd['audit'], fresh)
+            multihit_uses.extend(dict(lane=i, step=step, **u) for u in mh_uses)
+            if mh_problems:
+                rec.update(status='UNRESOLVED', live=False, detail=dict(step=step, multihit_attribution=mh_problems[:6],
+                                                                        choices=choices[i]));continue
             problems = _check_switches(step, step_choice_recs[i], sd, fresh, lane_sets[i], choice_logs[i],
                                        device=device is not None)
             if problems:
@@ -1622,7 +1658,8 @@ def _run_scenario(ep, engine, showdown, metadata, scenario, move, contract, bloc
                 unmapped_volatiles=dict(unmapped), log_tail_truncations=truncated,
                 not_exact=[r for r in recs if r['status'] != 'EXACT'],
                 choice_log=dict(schema=CHOICE_LOG_SCHEMA, script_fallback=scenario.get('script_fallback'),
-                                lanes=[list(x) for x in choice_logs]))
+                                lanes=[list(x) for x in choice_logs]),
+                **({'multihit_attribution': multihit_uses} if multihit_uses else {}))
 
 
 def scenario_uses(results):

@@ -271,7 +271,9 @@ def _check_requests(state,phase,j):
 
 
 # The pending-residual tail's saved operands beyond the original six copies: (state leaf, ChanceInputs stream).
-SAVED_OPERANDS=(('random_power_draws','random_power'),('residual_tie_draws','residual_ties'))
+# Gen 3 batch W05 (wave-2 refit, VERDICT-W05-DESIGN Q3-Q4 "Missing writer scope"): the multihit copy (BattleState 83
+# multihit_draws, per lane (2,20); ChanceInputs 10 multihit) appended after K's two, in the state's leaf order.
+SAVED_OPERANDS=(('random_power_draws','random_power'),('residual_tie_draws','residual_ties'),('multihit_draws','multihit'))
 SAVED_OPERAND_UNAVAILABLE='PUBLIC_REPLACEMENT_SAVED_OPERAND_UNAVAILABLE'
 
 
@@ -321,6 +323,10 @@ def restore(state,original_spec,cursors,tail,*,metadata,checks):
             # sample. The resumed step replays both verbatim (transition.step_with_chance: random_power_draws /
             # residual_tie_draws = where(resuming, state.<copy>, ..)) and re-saves them on a repeated suspension. Never the
             # state's prior value: a sample without the operand, or of another shape or a non-integer dtype, is refused.
+            # Gen 3 batch W05 (wave-2 refit): likewise the multihit operand (multihit_draws = where(resuming,
+            # state.multihit_draws, ..)), from this SAME sampled hypothetical block, never a prior state leaf or a second
+            # draw: a sample without `multihit` (a ten-field ChanceInputs or K's eight-field _Residual), of another shape
+            # than the leaf's [1,2,20], or of a non-integer (float or boolean) dtype refuses by the same name.
             for leaf,stream in SAVED_OPERANDS:
                 if leaf not in state._fields:continue
                 value=getattr(chance,stream,None);held=getattr(state,leaf)

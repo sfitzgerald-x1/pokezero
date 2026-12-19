@@ -43,6 +43,10 @@ RANDOM_POWER_FIELD = "random_power_draws"
 # The three volatile bits it orders: ROOTED (bit 3) is VOLATILES' native "ingrain" below; NIGHTMARE (bit 18) and CURSED
 # (bit 19) have no entry there, so a live one is refused by the existing UNMAPPED_VOLATILE_BITS gap (never guessed).
 RESIDUAL_TIES_FIELD = "residual_tie_draws"
+# Gen 3 batch W05 (WIRE-RULINGS M01.R5, condition 9): the saved suspended-turn copy of the multihit stream ([B,2,20]
+# int32, state.py). The same policy as RANDOM_POWER_FIELD: future-reused while suspended (where this ordinary mapper
+# refuses the root anyway), otherwise an inactive consumed draw. A historical state without the leaf maps.
+MULTIHIT_FIELD = "multihit_draws"
 
 # Every field must have an explicit policy, including external chance addresses.
 FIELD_POLICY = {
@@ -118,6 +122,7 @@ FIELD_POLICY = {
     **{name: SIDE_CONDITION_REASON for name in SIDE_CONDITION_FIELDS},
     RANDOM_POWER_FIELD: "future-reused while suspended; otherwise inactive consumed random_power draw (Psywave, W03b)",
     RESIDUAL_TIES_FIELD: "future-reused while suspended; otherwise inactive consumed residual_ties draws (order-10 pair ties, W13)",
+    MULTIHIT_FIELD: "future-reused while suspended; otherwise inactive consumed multihit draws (multi-hit moves, W05)",
 }
 NATIVE_PATHS = {
     "species": ("side[].pokemon[].id",), "level": ("side[].pokemon[].level",),
@@ -189,6 +194,7 @@ NATIVE_PATHS = {
        for name, native in zip(SIDE_CONDITION_FIELDS, ("reflect", "light_screen", "safeguard", "mist"))},
     RANDOM_POWER_FIELD: ("EXTERNAL_CHANCE: random_power (Psywave) draw, saved while suspended",),
     RESIDUAL_TIES_FIELD: ("EXTERNAL_CHANCE: residual_ties (order-10 Ingrain/Nightmare/Curse pair ties) draws, saved while suspended",),
+    MULTIHIT_FIELD: ("EXTERNAL_CHANCE: multihit (multi-hit moves) draws, saved while suspended",),
 }
 SIDE_NAMES = ("side_one", "side_two")
 BOOST_NAMES = ("attack", "defense", "special_attack", "special_defense", "speed", "accuracy", "evasion")
@@ -224,6 +230,7 @@ SHAPES.update({name: () for name in ("queued_actor", "pending_residual", "replac
     "weather_counter", "turn", "done", "winner")})
 SHAPES.update(types=(2, 6, 2), base_types=(2, 6, 2), stats=(2, 6, 6), moves=(2, 6, 4), pp=(2, 6, 4), disabled=(2, 6, 4),
     boosts=(2, 6, 7), residual_draws=(2, 12), effect_draws=(2, 5), shed_skin_draws=(2,), residual_tie_draws=(8,),
+    **{MULTIHIT_FIELD: (2, 20)},
     transform_stats=(2, 5), transform_moves=(2, 4), transform_pp=(2, 4), transform_hidden_power=(2, 2))
 TRANSFORM_FIELDS = ("transformed", "transform_species", "transform_stats", "transform_moves", "transform_pp",
     "transform_hidden_power")
@@ -406,13 +413,19 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
     expected = set(FIELD_POLICY) - {"truant_loaf", "gender", "item_knocked", "effect_draws", "shed_skin_draws", "recharge_counter",
         "perish_counter", "yawn_counter", "partial_trap_counter", "partial_trap_source",
         "queued_switch_target", "queued_run_switch", "attract_source",
-        *TRANSFORM_FIELDS, *SIDE_CONDITION_FIELDS, RANDOM_POWER_FIELD, RESIDUAL_TIES_FIELD}  # legacy fields remain explicitly unknown
+        *TRANSFORM_FIELDS, *SIDE_CONDITION_FIELDS, RANDOM_POWER_FIELD, RESIDUAL_TIES_FIELD, MULTIHIT_FIELD}  # legacy fields remain explicitly unknown
     if set(data) - set(FIELD_POLICY) or expected - set(data):
         add("schema", "UNCLASSIFIED_JAX_FIELD", repr(sorted(set(data) ^ expected)))
         return None, gaps, (), False, False
     for name, value in data.items():
         if _shape(value) != SHAPES[name]:
             add(name, "INVALID_FIELD_SHAPE", f"Expected {SHAPES[name]}, received {_shape(value)}")
+    # Gen 3 batch W05 (condition 9): the native state has no multihit stream. The step saves multihit_draws only for a
+    # suspended turn (zero otherwise), so a nonzero copy outside a suspension is no state the step produces: refused.
+    if (not gaps and MULTIHIT_FIELD in data and not data["pending_residual"]
+            and any(value for row in data[MULTIHIT_FIELD] for value in row)):
+        add(MULTIHIT_FIELD, "MULTIHIT_DRAWS_UNREPRESENTED",
+            "A nonzero saved multihit copy outside a suspended turn has no native field")
     if gaps:
         return None, gaps, (), False, False
     for side, (kind, index) in enumerate(zip(data["last_action_kind"], data["last_action_index"])):
@@ -750,7 +763,7 @@ def _native_input_from_data(data, metadata, *, module=None,
     # Optional inactive leaves, in this order. (A loop over leaf names: "queued_run_switch" is also a replay-rule
     # choice word, and this compares state leaf names, not rule values.)
     for name in ("effect_draws", "shed_skin_draws", "queued_switch_target", "queued_run_switch", *SIDE_CONDITION_FIELDS,
-                 RANDOM_POWER_FIELD, RESIDUAL_TIES_FIELD):
+                 RANDOM_POWER_FIELD, RESIDUAL_TIES_FIELD, MULTIHIT_FIELD):
         if name in data:inactive += ((name, data[name]),)
     certificate = Certificate(tuple((k, FIELD_POLICY[k]) for k in sorted(data)),
         tuple((k, NATIVE_PATHS[k]) for k in sorted(data)), raw, static, _metadata_sha(metadata), last, damage, inactive)
