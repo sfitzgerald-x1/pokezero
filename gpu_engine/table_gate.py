@@ -756,7 +756,10 @@ LEGACY_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v1'
 # The PR 2/PR 3 generation (queued_switch_target, queued_run_switch, attract_source present), preserved as a historical
 # layout that omits exactly the Gen 3 wave-1 state leaves added after it.
 V2_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v2'
-CURRENT_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v3'
+# The Gen 3 wave-1 generation (the six wave-1 state leaves present), preserved as a historical layout that omits exactly
+# the Gen 3 wave-2 state leaf added after it.
+V3_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v3'
+CURRENT_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v4'
 
 # Independently prescribed immutable primitive declarations that every registry validation checks exact key sets and
 # field-by-field values/types against (no mutable backing dictionary or alias exists anywhere in this module).
@@ -771,15 +774,18 @@ _PRESCRIBED_ADDED_LEAVES = (
     ('state.mist_counter', (2,), 'int32', 0),
     ('state.random_power_draws', (2,), 'int32', 0),
     ('state.residual_tie_draws', (8,), 'int32', 0),
+    # Gen 3 wave 2 (W05 multihit): see ADDED_LEAVES below.
+    ('state.multihit_draws', (2, 20), 'int32', 0),
 )
 _PRESCRIBED_SNAPSHOT_SCHEMAS = (
     (LEGACY_SNAPSHOT_SCHEMA, (
-        'state.attract_source', 'state.light_screen_counter', 'state.mist_counter', 'state.queued_run_switch',
-        'state.queued_switch_target', 'state.random_power_draws', 'state.reflect_counter',
+        'state.attract_source', 'state.light_screen_counter', 'state.mist_counter', 'state.multihit_draws',
+        'state.queued_run_switch', 'state.queued_switch_target', 'state.random_power_draws', 'state.reflect_counter',
         'state.residual_tie_draws', 'state.safeguard_counter')),
     (V2_SNAPSHOT_SCHEMA, (
-        'state.light_screen_counter', 'state.mist_counter', 'state.random_power_draws', 'state.reflect_counter',
-        'state.residual_tie_draws', 'state.safeguard_counter')),
+        'state.light_screen_counter', 'state.mist_counter', 'state.multihit_draws', 'state.random_power_draws',
+        'state.reflect_counter', 'state.residual_tie_draws', 'state.safeguard_counter')),
+    (V3_SNAPSHOT_SCHEMA, ('state.multihit_draws',)),
     (CURRENT_SNAPSHOT_SCHEMA, ()),
 )
 _PRESCRIBED_TRUSTED_HISTORICAL_FIXTURES = (
@@ -1374,16 +1380,20 @@ ADDED_LEAVES = validate_added_leaves(MappingProxyType({
     'state.random_power_draws': make_added_leaf('state.random_power_draws', (2,), 'int32', 0),
     # W13: saved suspended-turn copy of the residual_ties stream (battle-level [B,8]); 0 whenever no turn is suspended.
     'state.residual_tie_draws': make_added_leaf('state.residual_tie_draws', (8,), 'int32', 0),
+    # Gen 3 wave 2. W05: saved suspended-turn copy of the multihit stream (per lane [2,20]); 0 whenever no turn is
+    # suspended.
+    'state.multihit_draws': make_added_leaf('state.multihit_draws', (2, 20), 'int32', 0),
 }))
 
 SNAPSHOT_SCHEMAS = validate_snapshot_schemas(MappingProxyType({
     LEGACY_SNAPSHOT_SCHEMA: make_snapshot_schema(LEGACY_SNAPSHOT_SCHEMA, (
-        'state.attract_source', 'state.light_screen_counter', 'state.mist_counter', 'state.queued_run_switch',
-        'state.queued_switch_target', 'state.random_power_draws', 'state.reflect_counter',
+        'state.attract_source', 'state.light_screen_counter', 'state.mist_counter', 'state.multihit_draws',
+        'state.queued_run_switch', 'state.queued_switch_target', 'state.random_power_draws', 'state.reflect_counter',
         'state.residual_tie_draws', 'state.safeguard_counter')),
     V2_SNAPSHOT_SCHEMA: make_snapshot_schema(V2_SNAPSHOT_SCHEMA, (
-        'state.light_screen_counter', 'state.mist_counter', 'state.random_power_draws', 'state.reflect_counter',
-        'state.residual_tie_draws', 'state.safeguard_counter')),
+        'state.light_screen_counter', 'state.mist_counter', 'state.multihit_draws', 'state.random_power_draws',
+        'state.reflect_counter', 'state.residual_tie_draws', 'state.safeguard_counter')),
+    V3_SNAPSHOT_SCHEMA: make_snapshot_schema(V3_SNAPSHOT_SCHEMA, ('state.multihit_draws',)),
     CURRENT_SNAPSHOT_SCHEMA: make_snapshot_schema(CURRENT_SNAPSHOT_SCHEMA, ()),
 }), ADDED_LEAVES)
 
