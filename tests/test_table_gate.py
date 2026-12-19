@@ -51,7 +51,10 @@ With the pinned Showdown checkout (TableGateTests):
 - independent oracles: the production encoder, calculator and actor called directly on the stored states equal the
   gate's rows byte for byte, floats included (in-process), and a digest of the encoder rows' integer, boolean and
   categorical fields equals the pinned one (reference architecture x86_64), as does one of bundle A's tables' integer
-  and boolean leaves;
+  and boolean leaves (the current identity, after Gen 3 wave 2);
+- the tables identity at the Gen 3 wave-1 closure stays a literal: today's tables, with the one move_class row wave 2
+  changed set back to its literal wave-1 value and the posterior binding recomputed, hash to it; removing a changed
+  leaf, leaving out either restoration step, or changing one element of a changed or an untouched leaf is caught;
 - the determinism control (bundle A against an independently compiled bundle that shares no array with it, every leaf
   equal) is 0 differing bytes in every channel;
 - the gate can fail: one K1 prior lane, one species pool-mask bit, one calculator class-table entry and one category
@@ -87,7 +90,36 @@ FIXTURE = Path(__file__).parent / 'fixtures' / 'table_gate' / 'states.npz'
 PINNED_OBSERVATION_DISCRETE_SHA256 = '91e503f89f115532d3c707b693087674580efb93824c365186c3c53aae68910c'   # the 32-game corpus fixture
 # sha256 of the integer and boolean leaves of bundle A's observation tables (table_gate._digest), which the fixture's
 # states were recorded under.
+# HISTORICAL: the identity at the Gen 3 wave-1 closure (commit a99c37495ed8df401b11d1c0c3711fcbe4a6b1fc). Kept literal
+# and never overwritten; test_tables_predecessor_reconstruction_is_the_wave_1_identity rebuilds it from today's tables.
 PINNED_TABLES_DISCRETE_SHA256 = '3f3ce8853866279a47c6f92afd6ad44381b174fb428424b70d7999988c46572d'
+# CURRENT (proposed for acceptance by name): the same digest after Gen 3 wave 2 (W05), as measured on x86_64 CPU. Wave 2
+# adds no leaf to these tables; it changes two rows of leaves that existed at the wave-1 closure (below).
+CURRENT_TABLES_DISCRETE_SHA256 = 'd49158ac9b2ffe165a71cf3ac94c607e626724c85d842c863d6459dfd62c307e'
+# The leaves wave 2 added to bundle A's observation tables, by the gate's path: none. The committed leaf manifest
+# (gpu_engine/table_gate_manifest.json) is unchanged since the wave-1 closure and still lists 179 observation leaves.
+W05_ADDED_TABLE_LEAVES = ()
+# The leaves present at the wave-1 closure whose contents wave 2 changed, by the gate's path.
+W05_MOVE_CLASS_LEAF = '.belief.law_strike.posterior.move_class'
+W05_BINDING_LEAF = '.belief.law_strike.posterior.binding'
+# move_class rows wave 2 changed: move -> (value at the wave-1 closure, current value). 64 = 1 << 6, the 'multi-hit'
+# refusal bit (device_set_posterior.REASONS position 6): Bone Rush joined the multi-hit name list in wave 2, and its
+# damage_moves.hits row (-1, the [2,5] sample) is not > 1, so the list alone sets the bit. Before wave 2 it had no class.
+W05_MOVE_CLASS_ROWS = {'bonerush': (0, 64)}
+# The posterior tables' binding (device_set_posterior.assemble): sha256 of json [schema, source hash, sorted names], then
+# for each name in order json [name, shape, dtype] and the array's bytes, read as eight big-endian uint32 words. Its
+# schema string and the exact names it binds (every direct array leaf of the posterior tables except the binding itself;
+# the engine sub-tables items, combat, weather, absorption, variable, solar, explosion and pursuit are not bound).
+POSTERIOR_SCHEMA = 'pokezero.device_set_posterior.v1'
+POSTERIOR_PREFIX = '.belief.law_strike.posterior.'
+POSTERIOR_BOUND_ARRAYS = ('ability', 'boost_den', 'boost_num', 'boost_type', 'count', 'damaging', 'engine_species',
+                          'flail_ambiguous', 'flail_power', 'full_hp', 'hp_power', 'hp_type', 'item', 'level', 'move_class',
+                          'move_key', 'moves', 'participant', 'physical', 'pinch_ambiguous', 'pinch_on', 'power', 'revenge',
+                          'species_types', 'stats', 'type', 'type_den', 'type_num', 'valid')
+# A leaf present at the wave-1 closure that wave 2 did not change and that the binding does not cover (the mutation
+# control for the reconstruction), and one the binding covers.
+UNCHANGED_TABLE_LEAF = '.species'
+UNCHANGED_BOUND_LEAF = '.belief.law_strike.posterior.power'
 # What the fixture's states contain (table_gate_world.coverage), as docs/table_gate.md states it.
 # The committed leaf manifest's version and its leaves per family (gpu_engine/table_gate_manifest.json).
 MANIFEST_VERSION = 2
@@ -1740,6 +1772,76 @@ class CanonicalCorpusTests(unittest.TestCase):
         self.assertIn('does not reproduce its own digest', str(caught.exception))
 
 
+# ------------------------------------------------------------------------------------------------ the tables identity
+
+class ReconstructionRefused(AssertionError):
+    """Today's observation tables are not the starting point the declared wave-2 delta was written against."""
+
+
+def _move_id(name):
+    """A move name as the engine vocabulary compares it: lower case, letters and digits only."""
+    return ''.join(c for c in str(name).lower() if c.isalnum())
+
+
+def _table_leaves(tree):
+    """(paths, arrays, treedef) of a tables tree in the gate's own order: table_gate._iter_digest_leaves takes the host
+    copy (jax.device_get), walks jax.tree_util.tree_leaves_with_path and hashes np.ascontiguousarray(np.asarray(leaf))."""
+    import jax
+    flat, treedef = jax.tree_util.tree_flatten_with_path(jax.device_get(tree))
+    return ([jax.tree_util.keystr(p) for p, _ in flat], [np.ascontiguousarray(np.asarray(x)) for _, x in flat], treedef)
+
+
+def _posterior_binding(paths, arrays, source_hash):
+    """The posterior tables' binding recomputed from the bound arrays as they stand in ``arrays`` (the recipe spelled
+    out above POSTERIOR_SCHEMA). Refuses unless the posterior's direct leaves are exactly the declared bound arrays and
+    the binding."""
+    direct = {p[len(POSTERIOR_PREFIX):] for p in paths
+              if p.startswith(POSTERIOR_PREFIX) and '.' not in p[len(POSTERIOR_PREFIX):]}
+    declared = set(POSTERIOR_BOUND_ARRAYS) | {'binding'}
+    if direct != declared:
+        raise ReconstructionRefused(f'posterior direct leaves differ from the declared ones: {sorted(direct ^ declared)}')
+    at = dict(zip(paths, arrays))
+    names = sorted(POSTERIOR_BOUND_ARRAYS)
+    h = hashlib.sha256(json.dumps([POSTERIOR_SCHEMA, source_hash, names]).encode())
+    for name in names:
+        a = np.ascontiguousarray(at[POSTERIOR_PREFIX + name])
+        h.update(json.dumps([name, a.shape, a.dtype.str]).encode())
+        h.update(a.tobytes())
+    return np.frombuffer(h.digest(), '>u4').astype(np.uint32)
+
+
+def _wave_1_tables(paths, arrays, *, moves, source_hash):
+    """The observation tables of the wave-1 closure, rebuilt from today's (paths, arrays): the leaves wave 2 added
+    removed (W05_ADDED_TABLE_LEAVES, none today), each declared move_class row set back to its literal wave-1 value
+    (W05_MOVE_CLASS_ROWS), and the binding recomputed over the restored arrays. Returns (paths, arrays) in the gate's
+    order. Refuses unless today's tables are exactly the declared starting point: every added leaf present, the binding
+    equal to its own arrays' recomputation, the move vocabulary as long as move_class, and each declared row holding its
+    declared current value."""
+    missing = [p for p in W05_ADDED_TABLE_LEAVES if p not in paths]
+    if missing:
+        raise ReconstructionRefused(f'wave-2 leaves missing from the current tables: {missing}')
+    at = dict(zip(paths, arrays))
+    binding = at[W05_BINDING_LEAF]
+    if binding.dtype != np.uint32 or binding.tobytes() != _posterior_binding(paths, arrays, source_hash).tobytes():
+        raise ReconstructionRefused('the current posterior binding is not the binding of its own arrays')
+    move_class = np.array(at[W05_MOVE_CLASS_LEAF], copy=True)
+    if move_class.shape != (len(moves),):
+        raise ReconstructionRefused(f'move_class {move_class.shape} does not match {len(moves)} vocabulary moves')
+    names = [_move_id(n) for n in moves]
+    for move, (before, now) in W05_MOVE_CLASS_ROWS.items():
+        rows = [i for i, n in enumerate(names) if n == move]
+        if len(rows) != 1:
+            raise ReconstructionRefused(f'{move}: {len(rows)} rows in the move vocabulary, expected one')
+        if int(move_class[rows[0]]) != now:
+            raise ReconstructionRefused(f'{move}: move_class row {rows[0]} is {int(move_class[rows[0]])}, declared {now}')
+        move_class[rows[0]] = before
+    kept = [(p, move_class if p == W05_MOVE_CLASS_LEAF else a) for p, a in zip(paths, arrays)
+            if p not in W05_ADDED_TABLE_LEAVES]
+    kept_paths, kept_arrays = [p for p, _ in kept], [a for _, a in kept]
+    restored_binding = _posterior_binding(kept_paths, kept_arrays, source_hash)
+    return kept_paths, [restored_binding if p == W05_BINDING_LEAF else a for p, a in zip(kept_paths, kept_arrays)]
+
+
 # ------------------------------------------------------------------------------------------------ the stored fixture
 
 @requires_showdown('the fixture is bound to the pinned generator\'s teams and tables')
@@ -1804,7 +1906,8 @@ class TableGateTests(CorpusWorld, unittest.TestCase):
         tables = self.gate._digest(self.bundle_a.observation)
         print('TABLE_GATE ' + json.dumps(dict(case='fixture:tables_discrete', sha256=tables, machine=platform.machine())),
               file=sys.stderr, flush=True)
-        self.assertEqual(tables, PINNED_TABLES_DISCRETE_SHA256)
+        self.assertEqual(tables, CURRENT_TABLES_DISCRETE_SHA256)
+        self.assertEqual(self.wave_1_tables_digest(), PINNED_TABLES_DISCRETE_SHA256)   # the historical identity, rebuilt
         encoded = self.encoded('a', self.bundle_a, full=False)
         self.assertGreaterEqual(encoded.states, 60)
         rows = {hashlib.sha256(encoded.observation['numeric_features'][n].tobytes()
@@ -1814,6 +1917,124 @@ class TableGateTests(CorpusWorld, unittest.TestCase):
         measured = coverage(self.snap, self)
         print('TABLE_GATE ' + json.dumps(dict(case='fixture:coverage', **measured), sort_keys=True), file=sys.stderr, flush=True)
         self.assertEqual(measured, PINNED_COVERAGE)
+
+    # ------------------------------------------------------------------------------------------- the tables identity
+
+    def tables_inputs(self):
+        """Bundle A's observation tables as (paths, arrays, treedef) in the gate's order, the world's move vocabulary
+        and the posterior's source hash (the catalog's source tables, which the law-3 strike tables are bound to)."""
+        paths, arrays, treedef = _table_leaves(self.bundle_a.observation)
+        moves = [str(n) for n in self.metadata['vocabulary']['moves']]
+        return paths, arrays, treedef, moves, self.catalog.source.source_hash
+
+    def wave_1_tables_digest(self):
+        paths, arrays, _, moves, source_hash = self.tables_inputs()
+        _, restored = _wave_1_tables(paths, arrays, moves=moves, source_hash=source_hash)
+        return self.gate._digest(restored)
+
+    def test_tables_predecessor_reconstruction_is_the_wave_1_identity(self):
+        """Gen 3 wave 2, exact predecessor reconstruction. Today's observation tables carry no leaf wave 2 added (the
+        manifest's 179 leaves) and hash to the current identity. Rebuilt as the wave-1 closure's, they hash to the
+        historical identity, by the gate's own digest in the gate's own order: the wave-2 leaves removed (none), Bone
+        Rush's move_class row set back to its literal wave-1 value, and the posterior binding recomputed over the
+        restored arrays. The recomputation first reproduces today's binding exactly. The rebuilt tables differ from
+        today's in exactly that row and the binding."""
+        import jax
+        paths, arrays, treedef, moves, source_hash = self.tables_inputs()
+        self.assertEqual(len(paths), MANIFEST_COUNTS['observation'])
+        self.assertEqual(len(set(paths)), len(paths))
+        self.assertEqual([p for p in W05_ADDED_TABLE_LEAVES if p not in paths], [])
+        # The gate's digest is a path-free stream on this tree: the bare leaf list hashes as the tree does.
+        self.assertEqual(self.gate._digest(arrays), self.gate._digest(self.bundle_a.observation))
+        self.assertEqual(self.gate._digest(arrays), CURRENT_TABLES_DISCRETE_SHA256)
+        self.assertEqual(_posterior_binding(paths, arrays, source_hash).tobytes(),
+                         arrays[paths.index(W05_BINDING_LEAF)].tobytes())
+        restored_paths, restored = _wave_1_tables(paths, arrays, moves=moves, source_hash=source_hash)
+        self.assertEqual(restored_paths, [p for p in paths if p not in W05_ADDED_TABLE_LEAVES])
+        found = self.gate._digest(restored)
+        index = {m: [i for i, n in enumerate(moves) if _move_id(n) == m] for m in W05_MOVE_CLASS_ROWS}
+        print('TABLE_GATE ' + json.dumps(dict(case='fixture:tables_reconstruction', current=self.gate._digest(arrays),
+                                              reconstructed=found, rows=index,
+                                              binding=restored[restored_paths.index(W05_BINDING_LEAF)].tolist())),
+              file=sys.stderr, flush=True)
+        self.assertEqual(found, PINNED_TABLES_DISCRETE_SHA256)
+        if not W05_ADDED_TABLE_LEAVES:   # the same tree structure: the rebuilt tree itself hashes the same
+            self.assertEqual(self.gate._digest(jax.tree_util.tree_unflatten(treedef, restored)), PINNED_TABLES_DISCRETE_SHA256)
+        today = dict(zip(paths, arrays))
+        changed = [p for p, a in zip(restored_paths, restored)
+                   if (a.shape, a.dtype.str, a.tobytes()) != (today[p].shape, today[p].dtype.str, today[p].tobytes())]
+        self.assertEqual(sorted(changed), sorted([W05_MOVE_CLASS_LEAF, W05_BINDING_LEAF]))
+        before = restored[restored_paths.index(W05_MOVE_CLASS_LEAF)]
+        after = today[W05_MOVE_CLASS_LEAF]
+        self.assertEqual(np.flatnonzero(before != after).tolist(), sorted(i for rows in index.values() for i in rows))
+        for move, (old, new) in W05_MOVE_CLASS_ROWS.items():
+            self.assertEqual((int(before[index[move][0]]), int(after[index[move][0]])), (old, new), move)
+
+    def test_tables_omission_negatives(self):
+        """Gen 3 wave 2, omission negatives. Today's tables with any one leaf wave 2 added (none) or changed removed
+        hash to neither identity. The reconstruction with its row restoration left out, or with its binding
+        recomputation left out, does not give the historical identity (nor the current one)."""
+        paths, arrays, _, moves, source_hash = self.tables_inputs()
+        self.assertEqual(self.gate._digest(arrays), CURRENT_TABLES_DISCRETE_SHA256)
+        targets = W05_ADDED_TABLE_LEAVES + (W05_MOVE_CLASS_LEAF, W05_BINDING_LEAF)
+        for path in targets:
+            with self.subTest(omitted=path):
+                rest = [a for p, a in zip(paths, arrays) if p != path]
+                self.assertEqual(len(rest), len(arrays) - 1)
+                found = self.gate._digest(rest)
+                self.assertNotEqual(found, CURRENT_TABLES_DISCRETE_SHA256)
+                self.assertNotEqual(found, PINNED_TABLES_DISCRETE_SHA256)
+        restored_paths, restored = _wave_1_tables(paths, arrays, moves=moves, source_hash=source_hash)
+        today = dict(zip(paths, arrays))
+        no_row = [today[p] if p == W05_MOVE_CLASS_LEAF else a for p, a in zip(restored_paths, restored)]
+        no_binding = [today[p] if p == W05_BINDING_LEAF else a for p, a in zip(restored_paths, restored)]
+        for name, leaves in (('row restoration', no_row), ('binding recomputation', no_binding)):
+            with self.subTest(left_out=name):
+                found = self.gate._digest(leaves)
+                self.assertNotEqual(found, PINNED_TABLES_DISCRETE_SHA256)
+                self.assertNotEqual(found, CURRENT_TABLES_DISCRETE_SHA256)
+
+    def test_tables_mutation_negatives(self):
+        """Gen 3 wave 2, mutation negatives. One changed element of each leaf wave 2 added (none) or changed moves the
+        current digest; the reconstruction drops a changed added leaf (its digest stays put) and refuses tables whose
+        changed row or binding was altered (they are no longer its declared starting point).
+        One changed element of a wave-1 leaf wave 2 did not touch (.species) moves both the current digest and the
+        reconstruction's; one in a wave-1 leaf the binding covers (the posterior's power) moves the current digest and
+        makes the reconstruction refuse."""
+        paths, arrays, _, moves, source_hash = self.tables_inputs()
+        current = self.gate._digest(arrays)
+        self.assertEqual(current, CURRENT_TABLES_DISCRETE_SHA256)
+        _, restored = _wave_1_tables(paths, arrays, moves=moves, source_hash=source_hash)
+        historical = self.gate._digest(restored)
+
+        def mutated(path, element=0):
+            out = [np.array(a, copy=True) if p == path else a for p, a in zip(paths, arrays)]
+            leaf = out[paths.index(path)]
+            leaf.reshape(-1).view(np.uint8)[element * leaf.itemsize] ^= 1
+            return out
+        for path in W05_ADDED_TABLE_LEAVES:   # an added leaf: the current digest moves; the reconstruction drops it
+            with self.subTest(changed=path):
+                changed = mutated(path)
+                self.assertNotEqual(self.gate._digest(changed), current)
+                _, dropped = _wave_1_tables(paths, changed, moves=moves, source_hash=source_hash)
+                self.assertEqual(self.gate._digest(dropped), historical)
+        rows = [i for i, n in enumerate(moves) if _move_id(n) in W05_MOVE_CLASS_ROWS]
+        self.assertEqual(len(rows), len(W05_MOVE_CLASS_ROWS))
+        cases = [(W05_MOVE_CLASS_LEAF, r) for r in rows] + [(W05_BINDING_LEAF, 0)]
+        for path, element in cases:   # a changed wave-1 leaf: the current digest moves; the reconstruction refuses
+            with self.subTest(changed=path, element=element):
+                changed = mutated(path, element)
+                self.assertNotEqual(self.gate._digest(changed), current)
+                with self.assertRaises(ReconstructionRefused):
+                    _wave_1_tables(paths, changed, moves=moves, source_hash=source_hash)
+        changed = mutated(UNCHANGED_TABLE_LEAF)
+        self.assertNotEqual(self.gate._digest(changed), current)
+        _, moved = _wave_1_tables(paths, changed, moves=moves, source_hash=source_hash)
+        self.assertNotEqual(self.gate._digest(moved), historical)
+        changed = mutated(UNCHANGED_BOUND_LEAF)
+        self.assertNotEqual(self.gate._digest(changed), current)
+        with self.assertRaises(ReconstructionRefused):
+            _wave_1_tables(paths, changed, moves=moves, source_hash=source_hash)
 
     def test_oracles_direct_encoder_calculator_actor_and_pinned_digest(self):
         """The production encoder, calculator (v5_model.calc_features) and actor (v5_model.forward) called directly on
