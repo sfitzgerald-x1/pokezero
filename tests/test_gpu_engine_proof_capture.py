@@ -12,7 +12,9 @@ negative control), initial and resumed turns, terminal and wait boundaries, earl
 independence, the per-boundary device status (five-step rule, joint across observers, never inherited), scenario end
 (early exhaustion refused, truncation and deferred differences kept), training input identity (swapped-state,
 swapped-lane and foreign-table controls), raw owning streams and the declared wire normalisation, the step identity
-fields, padded lanes, callback failure, lost captures, named refusals for an absent live-Python view and oracle, the
+fields, padded lanes, callback failure, lost captures, batch W05's per-hit multihit attribution (the effect-probe
+stand-in's call surface before and after W05, an untagged audit, a named attribution problem, a clean use carried with
+the capture), named refusals for an absent live-Python view and oracle, the
 real oracle entry point (gpu_engine/proof_oracle.py expected_view) through the recorder with oracle refusals recorded
 in the verifier's named-code form, the live-Python reader against v6_live_python_view's call surface
 (capture_python_state, then complete_view returning fields and blocks) on a stand-in module, and (when the v6 reducer
@@ -83,11 +85,13 @@ class World:
     ``b2_diff``: (lane, step) -> 'open' | 'allowed', a B2 difference the device stand-in records at that comparison.
     ``state_unequal_clock``: the engine clock at which the device public state differs from the engine state.
     ``win_at``: (lane, step) boundaries whose owning streams carry a battle-end line although the battle goes on.
-    ``drop_detector``: (lane, step) step results returned without their detector record."""
+    ``drop_detector``: (lane, step) step results returned without their detector record.
+    ``multihit_rows``: (lane, step) -> the audit rows that step result carries (default: an empty audit, as before)."""
     def __init__(self, lanes=3, engine_lanes=4, steps=3, end_at=None, mismatch=(), pending=(), b2_refuse_from=None,
                  wait=None, error_at=(), drop_owning=(), drop_request=(), wrong_standing=(), b2_diff=None,
-                 state_unequal_clock=None, win_at=(), drop_detector=()):
+                 state_unequal_clock=None, win_at=(), drop_detector=(), multihit_rows=None):
         self.lanes, self.engine_lanes, self.steps = lanes, engine_lanes, steps
+        self.multihit_rows = dict(multihit_rows or {})
         self.end_at, self.mismatch, self.pending = dict(end_at or {}), set(mismatch), set(pending)
         self.b2_refuse_from, self.wait, self.error_at = b2_refuse_from, dict(wait or {}), set(error_at)
         self.drop_owning, self.drop_request, self.wrong_standing = set(drop_owning), set(drop_request), set(wrong_standing)
@@ -146,7 +150,8 @@ class World:
         return [dict(field='0:0:hp', showdown=1, engine=2)] if (lane, t) in self.mismatch else []
 
 
-class FakeEP:
+class PreW05FakeEP:
+    """The effect-probe call surface before batch W05 (historical case, kept): no ``multihit_attribution``."""
     TAPE_SCHEMA = 'pokezero.test-tape'
     DRAW_BOUNDS = (2, 100, 100, 100, 16, 16, 100, 4, 8, 2, 2, 2)
     EFFECT_BOUNDS = (16, 16, 4, 2, 2)
@@ -158,6 +163,41 @@ class FakeEP:
     @staticmethod
     def engine_action(text, active):
         return 0
+
+
+class FakeEP(PreW05FakeEP):
+    """The current effect-probe call surface: the pre-W05 one plus batch W05's per-hit ``multihit_attribution``
+    (gpu_engine/effect_probe.py), which move_proof._run_scenario calls once per compared lane step."""
+
+    @staticmethod
+    def multihit_attribution(audit, lines=None):
+        """effect_probe.multihit_attribution's return shape, authored: (uses, problems). Only COUPLED rows that carry
+        ``hit`` are read (no row of a bank-less tape carries it, so such an audit gives ([], [])); one use per
+        (nonce, side, move); ``executed`` is the highest hit with a damage row; ``sampled`` the ``count`` of a
+        multihit_count row; one role twice for one hit is MULTIHIT_DUPLICATE_ROLE. With ``lines``, ``public_hitcount``
+        is None (the authored logs print no -hitcount line)."""
+        uses, order, problems = {}, [], []
+        for e in audit:
+            if e.get('kind') != 'COUPLED' or 'hit' not in e:continue
+            key = (e.get('nonce'), e.get('side'), e.get('move'))
+            if key not in uses:
+                uses[key] = dict(roles=set(), rows=[], sampled=None)
+                order.append(key)
+            use, hit, role = uses[key], e['hit'], e.get('role')
+            if (hit, role) in use['roles']:
+                problems.append(f'MULTIHIT_DUPLICATE_ROLE: {key[2]} seat {key[1]} hit {hit} {role}')
+            use['roles'].add((hit, role))
+            use['rows'].append([hit, role, e.get('raw')])
+            if role == 'multihit_count':use['sampled'] = e.get('count')
+        out = []
+        for nonce, side, move in order:
+            use = uses[(nonce, side, move)]
+            summary = dict(nonce=nonce, side=side, move=move, sampled=use['sampled'],
+                           executed=max([h for h, r in use['roles'] if r == 'damage'], default=0), later_stop=None,
+                           substitute_hits=[], secondary=[], rows=use['rows'])
+            if lines is not None:summary['public_hitcount'] = None
+            out.append(summary)
+        return out, problems
 
 
 class FakeEngine:
@@ -256,7 +296,8 @@ class FakeBridge:
                 continue
             t = self.clock.get(lane, 0)
             self.clock[lane] = t + 1
-            result = dict(snapshot=w.snapshot(lane, t), audit=[], error='boom' if (lane, t) in w.error_at else None,
+            result = dict(snapshot=w.snapshot(lane, t), audit=copy.deepcopy(w.multihit_rows.get((lane, t), [])),
+                          error='boom' if (lane, t) in w.error_at else None,
                           ignored=[], channels=[[], []], owning=w.owning(lane, t), standing=w.standing(lane, t),
                           # move_proof._check_switches: the PRE-step choice boundary, a fresh move-only record per lane
                           # and step (the sibling stand-in's form), never derived from the post-step standing requests
@@ -279,9 +320,9 @@ def scenario(lanes=3, steps=3, name='s1'):
                 policy=dict(prefer=[None, None], p_move=[0.0, 0.0], p_switch=[0.0, 0.0]))
 
 
-def run_with(world, engine, device, capture=None):
+def run_with(world, engine, device, capture=None, ep=FakeEP):
     with mock.patch.object(mp, '_compare_full', side_effect=world.compare):
-        return mp._run_scenario(FakeEP, engine, FakeBridge(world), dict(vocabulary=copy.deepcopy(VOCAB)),
+        return mp._run_scenario(ep, engine, FakeBridge(world), dict(vocabulary=copy.deepcopy(VOCAB)),
                                 scenario(world.lanes, world.steps), MOVE, [], {}, device, capture=capture)
 
 
@@ -595,6 +636,91 @@ class HookTests(unittest.TestCase):
             run(World(), capture=Events(), device=False)
         with self.assertRaisesRegex(TypeError, 'callable'):
             run(World(), capture='not callable')
+
+
+# ---------------------------------------------------------------------------------------------------- W05 attribution
+
+def _hit_row(hit, role, raw, nonce=7, side=0, move='doublekick'):
+    """One per-hit COUPLED audit row in the tagged form chance_hooks.cjs writes on a bank-carrying tape."""
+    return dict(kind='COUPLED', role=role, side=side, raw=raw, threshold=None, nonce=nonce, hit=hit, move=move)
+
+
+TWO_CLEAN_HITS = [_hit_row(1, 'critical', 15), _hit_row(1, 'damage', 0), _hit_row(2, 'critical', 15),
+                  _hit_row(2, 'damage', 0)]
+
+
+class MultihitAttributionTests(unittest.TestCase):
+    """Batch W05: move_proof._run_scenario asks the effect probe for each compared step's per-hit attribution; a
+    problem closes the lane as UNRESOLVED before comparison, clean uses are carried in the scenario result."""
+
+    def test_the_pre_w05_effect_probe_surface_is_not_enough(self):
+        """Historical case: the effect-probe stand-in as it was before W05 has no multihit_attribution, and the run
+        stops at the first compared step on that name; the current stand-in completes the same world."""
+        world = World(lanes=1, steps=1)
+        with self.assertRaisesRegex(AttributeError, 'multihit_attribution'):
+            run_with(world, FakeEngine(world), FakeDevice(world), Events(), ep=PreW05FakeEP)
+        self.assertEqual(run(World(lanes=1, steps=1), capture=Events())['status_counts'], {'EXACT': 1})
+
+    def test_an_untagged_audit_gives_the_pre_w05_result(self):
+        """Without hit-tagged rows (every bank-less tape) there is nothing to attribute: the lanes are compared as
+        before and the result has no multihit_attribution key; an untagged COUPLED row is not a use."""
+        untagged = dict(kind='COUPLED', role='damage', side=0, raw=0, threshold=None)
+        for rows in ({}, {(0, 1): [untagged]}):
+            with self.subTest(rows=rows):
+                world, events = World(multihit_rows=rows), Events()
+                result = run(world, capture=events)
+                self.assertNotIn('multihit_attribution', result)
+                self.assertEqual(result['status_counts'], {'EXACT': 3})
+                self.assertEqual(events.of('lane_closed'), [])
+                self.assertEqual([e['step'] for e in events.of('step', 0)], [0, 1, 2])
+
+    def test_an_attribution_problem_closes_the_lane_unresolved(self):
+        """Negative control: one hit's damage row twice in lane 1's step 1 audit; the lane is closed UNRESOLVED with
+        the named problem before comparison, the other lanes go on being compared."""
+        rows = TWO_CLEAN_HITS[:2] + [_hit_row(1, 'damage', 3)]
+        world, events = World(multihit_rows={(1, 1): rows}), Events()
+        result = run(world, capture=events)
+        closed = events.of('lane_closed')
+        self.assertEqual([(e['lane'], e['step'], e['lane_status']) for e in closed], [(1, 1, 'UNRESOLVED')])
+        detail = closed[0]['lane_record']['detail']
+        self.assertEqual(detail['step'], 1)
+        self.assertEqual(detail['multihit_attribution'], ['MULTIHIT_DUPLICATE_ROLE: doublekick seat 0 hit 1 damage'])
+        # closed before comparison: one step counted, no device comparison and no compared boundary at step 1
+        self.assertEqual(closed[0]['lane_record']['steps'], 1)
+        self.assertNotIn(('compare', 1, 1), world.calls)
+        self.assertEqual([e['step'] for e in events.of('step', 1)], [0])
+        self.assertEqual([(r['lane'], r['status']) for r in result['not_exact']], [(1, 'UNRESOLVED')])
+        self.assertEqual(result['status_counts'], {'EXACT': 2, 'UNRESOLVED': 1})
+        for lane in (0, 2):
+            self.assertEqual([e['step'] for e in events.of('step', lane)], [0, 1, 2])
+        # the use of the failed step is still listed with its lane and step
+        self.assertEqual([(u['lane'], u['step'], u['move']) for u in result['multihit_attribution']],
+                         [(1, 1, 'doublekick')])
+
+    def test_a_clean_attribution_is_carried_with_the_capture(self):
+        """Two clean hits in lane 0's step 1: the lane stays EXACT and is captured at every step, the step event
+        carries the tagged rows as the simulator gave them, and the run's result lists the use by lane and step."""
+        world = World(multihit_rows={(0, 1): TWO_CLEAN_HITS})
+        rec = recorder([scenario()])
+        with mock.patch.object(mp, '_compare_full', side_effect=world.compare):
+            out = pc.run_public_capture(FakeEP, FakeEngine(world), FakeBridge(world), dict(vocabulary=copy.deepcopy(VOCAB)),
+                                        [scenario()], MOVE, [], {}, FakeDevice(world), rec)
+        result = out['results'][0]
+        self.assertEqual(result['status_counts'], {'EXACT': 3})
+        self.assertEqual(result['multihit_attribution'], [dict(
+            lane=0, step=1, nonce=7, side=0, move='doublekick', sampled=None, executed=2, later_stop=None,
+            substitute_hits=[], secondary=[], rows=[[1, 'critical', 15], [1, 'damage', 0], [2, 'critical', 15],
+                                                    [2, 'damage', 0]], public_hitcount=None)])
+        self.assertEqual(out['accounting']['lanes']['t:s1:0']['closed']['reason'], 'STEPS_EXHAUSTED')
+        # the same world through a plain recording callback: every boundary of lane 0 is a compared step
+        events = Events()
+        run(World(multihit_rows={(0, 1): TWO_CLEAN_HITS}), capture=events)
+        self.assertEqual(events.of('lane_closed'), [])
+        steps = events.of('step', 0)
+        self.assertEqual([e['step'] for e in steps], [0, 1, 2])
+        self.assertEqual(steps[1]['simulator']['audit'], TWO_CLEAN_HITS)
+        self.assertEqual(steps[0]['simulator']['audit'], [])
+        self.assertEqual(events.of('scenario_end', 0)[0]['lane_status'], 'EXACT')
 
 
 # ---------------------------------------------------------------------------------------------------- the recorder

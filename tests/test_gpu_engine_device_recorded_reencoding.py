@@ -39,12 +39,16 @@ def packet(s):
         requested=[not bool(s.done[0])]*2)
 
 
-def chance():
+def chance(*,k_historical=False):
     from gpu_engine.transition import ChanceInputs, EFFECT_BOUNDS, RESIDUAL_TIES_COLUMNS
     # Gen 3 batch W13 appended ChanceInputs.residual_ties, [B,RESIDUAL_TIES_COLUMNS] = [1,8], not [1,2].
-    return {key:np.zeros((1,2,12)if key=='draws'else(1,)if key=='initial_tie'else(1,2,len(EFFECT_BOUNDS))if key=='effect'
-            else(1,RESIDUAL_TIES_COLUMNS)if key=='residual_ties'else(1,2),np.int32).tolist()
+    # Gen 3 batch W05 appended ChanceInputs.multihit, [B,2,20] = [1,2,20], not [1,2] (current eleven-field packet).
+    # k_historical=True is the previous ten-field packet, saved before the multihit stream existed; it omits the field.
+    value={key:np.zeros((1,2,12)if key=='draws'else(1,)if key=='initial_tie'else(1,2,len(EFFECT_BOUNDS))if key=='effect'
+            else(1,RESIDUAL_TIES_COLUMNS)if key=='residual_ties'else(1,2,20)if key=='multihit'else(1,2),np.int32).tolist()
         for key in ChanceInputs._fields}
+    if k_historical:del value['multihit']
+    return value
 
 
 class Runtime:
@@ -66,7 +70,7 @@ class Runtime:
         return NS(step=NS(state=after,invalid_actions=np.array([False])),trackers=t+1)
 
 
-def dataset(folder,*,reference_value=0,routing_mismatch=False,legacy_suspended=False):
+def dataset(folder,*,reference_value=0,routing_mismatch=False,legacy_suspended=False,k_historical_chance=False):
     root=Path(folder)/'old';writer=c.Evidence(root)
     legacy=json.loads((Path(__file__).parent/'fixtures/state_schemas/pre_shed_skin_6caf071b.json').read_text()) if legacy_suspended else None
     source_commit=legacy['source_commit'] if legacy else LEGACY_SOURCE_COMMIT
@@ -78,7 +82,8 @@ def dataset(folder,*,reference_value=0,routing_mismatch=False,legacy_suspended=F
             value['state']['pending_residual']=[root_id==0 and step==1]
         return value
     def saved_chance():
-        value=chance()
+        # The legacy pre-Shed-Skin packet was built from the ten-field packet and stays exactly that packet.
+        value=chance(k_historical=k_historical_chance or bool(legacy))
         if legacy:
             value.pop('shed_skin')
             value['effect']=[[[0, 0, 0, 1], [15, 0, 3, 0]]]
@@ -123,16 +128,18 @@ def dataset(folder,*,reference_value=0,routing_mismatch=False,legacy_suspended=F
 
 
 class DeviceRecordedReencodingTests(unittest.TestCase):
-    def run_stored(self,folder,*,runtime=None,reference_value=0):
-        root,plan,summary,bindings=dataset(folder,reference_value=reference_value)
+    def run_stored(self,folder,*,runtime=None,reference_value=0,k_historical_chance=False):
+        root,plan,summary,bindings=dataset(folder,reference_value=reference_value,k_historical_chance=k_historical_chance)
         writer=c.Evidence(Path(folder)/'new');runtime=Runtime()if runtime is None else runtime
         try:result=r.reencode_records(runtime,root,plan,summary,bindings,root/'physical.jsonl',root/'decisions.jsonl',writer)
         finally:writer.close()
         return result,runtime,root,Path(folder)/'new'
 
     def test_same_rows_flags_refs_continuous_public_and_no_reference_leak(self):
-        with tempfile.TemporaryDirectory()as folder:
-            result,runtime,old,new=self.run_stored(folder,reference_value=7)
+        # Current eleven-field saved chance packets, and the previous ten-field packets beside them: same expectations.
+        for k_historical_chance in (False,True):
+          with self.subTest(k_historical_chance=k_historical_chance),tempfile.TemporaryDirectory()as folder:
+            result,runtime,old,new=self.run_stored(folder,reference_value=7,k_historical_chance=k_historical_chance)
             self.assertEqual(result['counts']['attempted'],8);self.assertEqual(result['counts']['agreement'],4)
             self.assertEqual(result['counts']['compared'],4);self.assertEqual(result['counts']['joint_match'],0)
             self.assertEqual(result['counts']['state_agreement_unknown'],2);self.assertEqual(result['counts']['state_disagreement'],2)
@@ -201,6 +208,19 @@ class DeviceRecordedReencodingTests(unittest.TestCase):
         with self.assertRaises(ValueError):r.decode_chance(bad)
         bad=chance();bad['phazing']=[[2**32,0]]
         with self.assertRaises(ValueError):r.decode_chance(bad)
+        # Gen 3 batch W05: the current multihit bank decodes as [1,2,20] int32; the previous ten-field packet stays
+        # loadable without it; a malformed bank (the old [1,2] shape, a float or bool cell, column 0 at its bound 8) refuses.
+        decoded_chance=r.decode_chance(chance())
+        self.assertEqual(decoded_chance.multihit.shape,(1,2,20));self.assertEqual(decoded_chance.multihit.dtype,np.int32)
+        self.assertIsNone(r.decode_chance(chance(k_historical=True)).multihit)
+        bad=chance();bad['multihit']=np.zeros((1,2),np.int32).tolist()
+        with self.assertRaisesRegex(ValueError,'saved chance shape/range differs: multihit'):r.decode_chance(bad)
+        bad=chance();bad['multihit'][0][0][1]=0.0
+        with self.assertRaisesRegex(ValueError,'saved chance shape/range differs: multihit'):r.decode_chance(bad)
+        bad=chance();bad['multihit'][0][1][2]=True
+        with self.assertRaisesRegex(ValueError,'saved chance shape/range differs: multihit'):r.decode_chance(bad)
+        bad=chance();bad['multihit'][0][0][0]=8
+        with self.assertRaisesRegex(ValueError,'saved chance shape/range differs: multihit'):r.decode_chance(bad)
         with self.assertRaises(ValueError):r.decode_actions([[True,False]])
         runtime=Runtime();replay=r.Replay(runtime);replay.constructor(dict(raw=packet(original),initialized=packet(original)))
         record=dict(before=packet(original),actions=[[0,1]],chance=chance(),engine_error={'literal':'original'})

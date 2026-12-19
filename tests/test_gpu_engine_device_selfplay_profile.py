@@ -23,7 +23,9 @@ def fixture():
         hp=j.broadcast_to(j.arange(4,dtype=j.int32)[:,None,None]+50,(4,2,6)),max_hp=mon(100),gender=mon(1))
     public=hooks.initialize(s).trackers
     # The real sampled shapes (transition.ChanceInputs / sample_chance_inputs): residual_ties is [B,8], not [B,2].
-    shapes=dict(draws=(4,2,12),initial_tie=(4,),effect=(4,2,len(EFFECT_BOUNDS)),residual_ties=(4,RESIDUAL_TIES_COLUMNS))
+    # Gen 3 batch W05 appends the eleventh field multihit, [B,2,20]; K's ten-field block is ChanceInputs(*chance[:10]).
+    shapes=dict(draws=(4,2,12),initial_tie=(4,),effect=(4,2,len(EFFECT_BOUNDS)),residual_ties=(4,RESIDUAL_TIES_COLUMNS),
+        multihit=(4,2,20))
     chance=ChanceInputs(**{k:j.zeros(shapes.get(k,(4,2)),j.int32) for k in ChanceInputs._fields})
     return p.FixedInputs(s,public,j.zeros((4,2),j.int32),chance,~s.done)
 
@@ -51,10 +53,12 @@ class DeviceSelfplayProfileTests(unittest.TestCase):
     def test_six_field_chance_gather_preserves_optional_streams_and_literal_cure_bank(self):
         snapshot=fixture()
         for chance in (ChanceInputs(*snapshot.chance[:6]),snapshot.chance._replace(effect=None),
-                snapshot.chance._replace(shed_skin=None)):
+                snapshot.chance._replace(shed_skin=None),
+                ChanceInputs(*snapshot.chance[:10]),                 # K's ten-field block: before W05, no multihit
+                snapshot.chance._replace(multihit=None)):
             original=p.FixedInputs(snapshot.state,snapshot.trackers,snapshot.actions,chance,snapshot.active_rows)
             tail,meta=p.gather_tail(original,capacity=3)
-            for name in ('effect','shed_skin'):
+            for name in ('effect','shed_skin','multihit'):
                 value=getattr(chance,name)
                 if value is None:self.assertIsNone(getattr(tail.chance,name))
                 else:np.testing.assert_array_equal(getattr(tail.chance,name),np.asarray(value)[meta['source_rows']])
@@ -62,6 +66,10 @@ class DeviceSelfplayProfileTests(unittest.TestCase):
             wrong=p.FixedInputs(snapshot.state,snapshot.trackers,snapshot.actions,
                 snapshot.chance._replace(shed_skin=value),snapshot.active_rows)
             with self.assertRaisesRegex(ValueError,'shed_skin'):p.gather_tail(wrong)
+        for value in (j.zeros((4,2),j.int32),j.zeros((4,2,20),j.float32)):
+            wrong=p.FixedInputs(snapshot.state,snapshot.trackers,snapshot.actions,
+                snapshot.chance._replace(multihit=value),snapshot.active_rows)
+            with self.assertRaisesRegex(ValueError,'multihit'):p.gather_tail(wrong)
 
     def test_current_historical_and_malformed_chance_blocks(self):
         # Verdict section 5: residual ties are [B,8]; None only for the key-derived appended streams.
@@ -69,16 +77,21 @@ class DeviceSelfplayProfileTests(unittest.TestCase):
         snapshot=fixture()
         def check(chance):
             return p._validate(p.FixedInputs(snapshot.state,snapshot.trackers,snapshot.actions,chance,snapshot.active_rows))
-        self.assertEqual(check(sample_chance_inputs(snapshot.state)),4)   # a real sampled ten-field block
+        self.assertEqual(check(sample_chance_inputs(snapshot.state)),4)   # a real sampled eleven-field block (W05 multihit)
         self.assertEqual(check(snapshot.chance),4)
         for historical in (ChanceInputs(*snapshot.chance[:8]),                       # before W03b: no random_power
                            ChanceInputs(*snapshot.chance[:9]),                       # before W13: no residual_ties
+                           ChanceInputs(*snapshot.chance[:10]),                      # before W05: no multihit (K)
                            snapshot.chance._replace(random_power=None),
-                           snapshot.chance._replace(residual_ties=None)):
+                           snapshot.chance._replace(residual_ties=None),
+                           snapshot.chance._replace(multihit=None)):
             self.assertEqual(check(historical),4)
         for name,value in (('residual_ties',j.zeros((4,2),j.int32)),('residual_ties',j.zeros((4,8),j.float32)),
                            ('residual_ties',j.zeros((4,9),j.int32)),('random_power',j.zeros((4,8),j.int32)),
-                           ('random_power',j.zeros((4,2),j.float32))):
+                           ('random_power',j.zeros((4,2),j.float32)),
+                           ('multihit',j.zeros((4,2),j.int32)),('multihit',j.zeros((4,2,20),j.float32)),
+                           ('multihit',j.zeros((4,2,20),j.bool_)),('multihit',j.zeros((4,2,19),j.int32)),
+                           ('multihit',j.zeros((4,20),j.int32))):
             with self.subTest(name=name,shape=value.shape,dtype=str(value.dtype)),self.assertRaisesRegex(ValueError,name):
                 check(snapshot.chance._replace(**{name:value}))
         for name in ('draws','phazing','secondary','sleep_talk','entry_ties','initial_tie'):

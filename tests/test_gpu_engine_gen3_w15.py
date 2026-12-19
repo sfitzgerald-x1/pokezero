@@ -81,6 +81,16 @@ MAGNITUDE_BANDS = ((5, 10), (15, 30), (35, 50), (65, 70), (85, 90), (95, 110), (
 PRESENT_BANDS = ((2, 0), (6, 40), (9, 80), (10, 120))                                        # :13934-13944
 TRI_ATTACK = (BRN, PAR, FRZ)                                                                 # :19864
 
+# gpu_engine/chance_hooks.cjs, Battle.prototype.sample's last statement (fixed literals, not read from the source).
+# SAMPLE_REFUSAL is the generic refusal call both layouts share. K_SAMPLE_TAIL is the historical pre-W05 tail, a bare
+# refusal. W05_SAMPLE_TAIL is the current tail: the W05 batch puts the same refusal behind the [2,5] hit-count sample
+# (tape v6 appended multihit bank, column 0), so the refusal call is no longer preceded by `return `.
+SAMPLE_REFUSAL = "unknown('SAMPLE',{move:this.activeMove?.id,length:items.length})"
+K_SAMPLE_TAIL = "return unknown('SAMPLE',{move:this.activeMove?.id,length:items.length});"
+W05_COUNT_GUARD = "countSample(this,items)?items[multihitCount(this,c,s)]:"
+W05_SAMPLE_TAIL = ("return countSample(this,items)?items[multihitCount(this,c,s)]:"
+                   "unknown('SAMPLE',{move:this.activeMove?.id,length:items.length});")
+
 
 def magnitude_power(v):
     i = v % 100
@@ -1190,8 +1200,36 @@ class ChanceHookMappingTests(unittest.TestCase):
         pre = self.source.index("this.activeMove?.id==='present'")
         tri = self.source.index("this.activeMove?.id==='triattack'")
         self.assertTrue(rand < psy < mag < pre < self.source.index("return unknown('RANDOM',{from,m,n", rand) < sample)
+        # The generic refusal anchor is the call itself, which both layouts share; the W05 layout reaches it through the
+        # [2,5] count guard instead of a bare return (see test_sample_tail_layouts).
         self.assertTrue(sample < self.source.index("this.activeMove?.id==='sleeptalk'", sample) < tri
-                        < self.source.index("return unknown('SAMPLE'", sample))
+                        < self.source.index(SAMPLE_REFUSAL, sample))
+
+    def test_sample_tail_layouts(self):
+        """Battle.prototype.sample's last statement. Historical (pre-W05) layout: a bare generic refusal. Current (W05)
+        layout: the same refusal behind the [2,5] hit-count sample only (tape v6 appended multihit bank, column 0)."""
+        # The two reviewed literals differ only by the count guard in front of the unchanged refusal call.
+        self.assertEqual(K_SAMPLE_TAIL, 'return ' + SAMPLE_REFUSAL + ';')
+        self.assertEqual(W05_SAMPLE_TAIL, 'return ' + W05_COUNT_GUARD + SAMPLE_REFUSAL + ';')
+        sample = self.source.index('Battle.prototype.sample=function(items){')
+        tail = self.source.index(W05_SAMPLE_TAIL, sample)
+        tri = self.source.index("this.activeMove?.id==='triattack'", sample)
+        self.assertTrue(sample < tri < tail)
+        # The tail closes sample: the next statement is the end of the function.
+        self.assertTrue(self.source[tail + len(W05_SAMPLE_TAIL):].lstrip().startswith('};'))
+        # The bare historical tail is gone, so every sample that reaches the end is either the count draw or refused.
+        self.assertNotIn(K_SAMPLE_TAIL, self.source)
+        self.assertEqual(self.source.count("unknown('SAMPLE'"), 1)
+        # The guard admits only the range-count sample [2,2,2,3,3,3,4,5] taken from tryMoveHit on a range multihit move.
+        self.assertIn("const MULTIHIT_HIT_SAMPLE=Object.freeze([2,2,2,3,3,3,4,5]);", self.source)
+        guard = self.branch('function countSample(b,items){', 'function multihitCount(b,c,s){')
+        for part in ('Array.isArray(b.activeMove?.multihit)', 'items.length===MULTIHIT_HIT_SAMPLE.length',
+                     'items.every((v,i)=>v===MULTIHIT_HIT_SAMPLE[i])', "new Error().stack.includes('tryMoveHit')"):
+            self.assertIn(part, guard)
+        # The Tri Attack branch above it is unchanged: still the acting side's random_power column.
+        body = self.branch("if(this.activeMove?.id==='triattack'", W05_SAMPLE_TAIL)
+        self.assertIn("return items[take(c,'random_power',s,c.random_power[s])%TRI_ATTACK_STATUSES.length];", body)
+        self.assertNotIn('multihit', self.branch("if(this.activeMove?.id==='triattack'", '// Tier D'))
 
     def test_inverse_classes(self):
         """The inverse from a simulator value to the engine class: least member = the value, class size = bound/modulus."""

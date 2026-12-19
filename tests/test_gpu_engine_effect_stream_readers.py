@@ -55,15 +55,12 @@ REVIEWED = {
     ('step_with_chance', 'effect_draws.shape', 'e62018b93d213ded'): 1,
     ('step_with_chance', 'effect_draws[:, 1, 3]', 'a58fb5741ca7831d'): 1,
     ('step_with_chance', 'effect_draws[:, side, 2]', '817f323b84511227'): 1,
-    ('step_with_chance', 'effect_draws[rows, side, 2]', 'e16344807b2214e1'): 1,
-    ('step_with_chance', 'effect_draws[rows, side, 2]', 'e3536277377b7b2a'): 1,
     ('step_with_chance', 'effect_draws[rows, side, 2]', 'ea96e049c275d980'): 1,
     ('step_with_chance', 'effect_draws[rows, side, 4]', '57342f1bbef6bd5b'): 1,
     ('step_with_chance', 'effect_draws[rows, side]', '7f5df1dc7c8e6bf2'): 1,
     ('step_with_chance', 'gate _perish_continues', 'c56f7684931b73f4'): 1,
     ('step_with_chance', 'gate _perish_first', 'a58fb5741ca7831d'): 1,
     ('step_with_chance', 'gate _perish_holder', 'c3217ad029f1bd93'): 1,
-    ('step_with_chance', 'gate _second', 'c9e42262b234db09'): 1,
     ('step_with_chance', 'gate _wrap_held', '22569d4bbf65f598'): 1,
     ('step_with_chance', 'gate _wrap_holder', '7a99fb53264f7804'): 1,
     ('step_with_chance', 'gate _wrap_tick', 'd01dc288c92376e7'): 1,
@@ -96,7 +93,37 @@ REVIEWED = {
     ('step_with_chance', 'gate tie', '9142d97f43b70e90'): 1,
     ('step_with_chance', 'effect_draws[:, 0, 3, None]', '9142d97f43b70e90'): 1,
     ('step_with_chance', 'chance_inputs.residual_ties', 'a9d539dea1992cd9'): 1,
+    # Gen 3 W05 multi-hit loop. The Bonemerang second-hit gate and the two post-move apply_contact calls gain
+    # `& ~_w05_move` and nothing else (test_the_w05_exclusions_restore_the_k_statements): a W05 lane (multihit.hits != 0
+    # or multihit.contact_per_hit) skips them, every other lane keeps the K statement's columns, thresholds and offsets.
+    ('step_with_chance', 'gate _second', 'c563e7f8d9a453a3'): 1,
+    ('step_with_chance', 'effect_draws[rows, side, 2]', 'bd988be67bdf21c8'): 1,
+    ('step_with_chance', 'effect_draws[rows, side, 2]', 'b32436ab4e0db95d'): 1,
+    # The W05 hit loop's actor row: multihit.hit_rolls reads effect[s][0] / effect[s][1] for hit 2 (the columns and
+    # 85 + roll offset of the second-hit reads above) and multihit.contact_rolls reads effect[s][2] for hit 1's Effect
+    # Spore sleep (the column of the post-move apply_contact reads above). Same columns, same meaning; a lane reads them
+    # either here or there (the `_w05_move` exclusions), never both. Hits 3+ read the multihit stream, not effect.
+    ('step_with_chance', 'effect_draws[rows, side]', '98170396438285bd'): 1,
+    # Gen 3 W05 multihit stream: a whole-ChanceInputs access (the stream is not an effect coordinate).
+    ('step_with_chance', 'chance_inputs.multihit', '8269944e0f49eae0'): 1,
 }
+
+# K's entries for the three statements the W05 batch changed only by `& ~_w05_move` (the K snapshot, kept literal).
+K_REVIEWED_BEFORE_W05 = {
+    ('step_with_chance', 'effect_draws[rows, side, 2]', 'e16344807b2214e1'): 1,
+    ('step_with_chance', 'effect_draws[rows, side, 2]', 'e3536277377b7b2a'): 1,
+    ('step_with_chance', 'gate _second', 'c9e42262b234db09'): 1,
+}
+# The current entries for those three statements, and the source edits that take each back to its K text.
+W05_EXCLUDED = (
+    ('step_with_chance', 'gate _second', 'c563e7f8d9a453a3'),
+    ('step_with_chance', 'effect_draws[rows, side, 2]', 'bd988be67bdf21c8'),
+    ('step_with_chance', 'effect_draws[rows, side, 2]', 'b32436ab4e0db95d'),
+)
+W05_EXCLUSIONS = (
+    ('(table.damage_moves.hits[move]>1) & ~_w05_move', '(table.damage_moves.hits[move]>1)', 1),
+    ('& ~hits_sub & ~_w05_move,item_table=table.items,', '& ~hits_sub,item_table=table.items,', 2),
+)
 
 
 # Fidelity tier D: the effect[s][2] value transition passes on as `sleep_roll` is consumed in secondary.apply_contact
@@ -208,6 +235,22 @@ class EffectStreamReaderTests(unittest.TestCase):
                          "reviewed. Re-check the effect gating in chance_consumers, phase_d_chance and ordinary_law's "
                          'plan_for_state, then update REVIEWED (--print shows the current snapshot).\nNew or changed:\n'
                          + detail)
+
+    def test_the_w05_exclusions_restore_the_k_statements(self):
+        # Removing exactly the `& ~_w05_move` exclusions gives back K's reviewed statements (K's literal fingerprints),
+        # so the W05 change to the second-hit gate and the Effect Spore sleep reads is the lane exclusion alone.
+        base = TRANSITION.read_text()
+        self.assertEqual(tuple(base.count(old) for old, _, _ in W05_EXCLUSIONS),
+                         tuple(count for _, _, count in W05_EXCLUSIONS))
+        restored = base
+        for old, new, _ in W05_EXCLUSIONS:
+            restored = restored.replace(old, new)
+        self.assertNotEqual(restored, base)
+        found, _, _ = readers(restored)
+        self.assertEqual({k: found.get(k) for k in K_REVIEWED_BEFORE_W05}, K_REVIEWED_BEFORE_W05)
+        self.assertEqual({k: found.get(k) for k in W05_EXCLUDED}, dict.fromkeys(W05_EXCLUDED))
+        current, _, _ = readers(base)
+        self.assertEqual({k: current.get(k) for k in K_REVIEWED_BEFORE_W05}, dict.fromkeys(K_REVIEWED_BEFORE_W05))
 
     def test_every_sleep_roll_use_is_reviewed(self):
         found, statements = sleep_roll_readers()

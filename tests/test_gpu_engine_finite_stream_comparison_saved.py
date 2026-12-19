@@ -97,9 +97,14 @@ class SavedConstructorComparisonTests(unittest.TestCase):
                 with self.subTest(index=index),self.assertRaisesRegex(ValueError,'LITERAL_ORIGINAL_POOL_IVS'):
                     saved.comparison.load_original_ivs(path,pool,expected_pool_sha256=sha)
 
+    # Gen 3 W05 current layout: the saved multihit copy is [B,2,20] int32 with each column inside its bound (column 0
+    # below 8, column 19 below 4). One in-bound nonzero cell per root so the direct decode is seen to keep the copy.
+    MULTIHIT_DRAWS=[[[5]+[0]*19,[0]*20],[[0]*20,[0]*19+[3]]]
+
     def packet(self):
         actual={name:[[0],[0]] for name in saved.BattleState._fields}
         actual['hp']=[[[341]*6,[287]*6],[[193]*6,[211]*6]]
+        actual['multihit_draws']=copy.deepcopy(self.MULTIHIT_DRAWS)
         observations=[]
         for side in (0,1):
             value={name:np.zeros((2,*shape),np.float32 if name=='numeric_features' else
@@ -131,6 +136,7 @@ class SavedConstructorComparisonTests(unittest.TestCase):
             self.assertEqual(kwargs['root_ids'],[101+index])
             self.assertEqual(teams,[packet['cohort'][index]['team_indices']])
             np.testing.assert_array_equal(state.hp,np.asarray(packet['initial_engine_state']['hp'])[index:index+1])
+            np.testing.assert_array_equal(state.multihit_draws,np.asarray(self.MULTIHIT_DRAWS)[index:index+1])
             owners=kwargs['engine_observations']
             self.assertIsNone(owners[1-index])
             self.assertEqual(owners[index]['numeric_features'].dtype,np.float32)
@@ -143,6 +149,35 @@ class SavedConstructorComparisonTests(unittest.TestCase):
         self.assertEqual(len(calls),2)
         self.assertEqual(result['summary']['original_roots'],2)
         self.assertEqual(packet,original)
+
+    def test_k_layout_without_multihit_copy_decodes_with_zero_bank_and_malformed_current_copy_refuses(self):
+        # K's complete 83-field layout (before Gen 3 W05's saved multihit copy) with K's literal [B] bool pending flags.
+        packet=self.packet();packet['initial_engine_state'].pop('multihit_draws')
+        packet['initial_engine_state']['pending_residual']=[False,False]
+        self.assertEqual(len(packet['initial_engine_state']),83)
+        self.assertIn('residual_tie_draws',packet['initial_engine_state'])
+        original=copy.deepcopy(packet);calls=[]
+        def collect(pool,teams,state,captured,catalog,**kwargs):
+            index=len(calls);calls.append(index)
+            self.assertEqual(kwargs['native_seed_start'],700+index)
+            self.assertEqual(kwargs['root_ids'],[101+index])
+            np.testing.assert_array_equal(state.hp,np.asarray(packet['initial_engine_state']['hp'])[index:index+1])
+            np.testing.assert_array_equal(state.multihit_draws,np.zeros((1,2,20),np.int32))
+            return dict(rows=[dict(root_id=101+index,state_status='UNKNOWN',owners=[])])
+        with patch.object(saved.comparison,'collect_constructors',side_effect=collect):
+            result=saved.compare_saved(packet,None,None,showdown_root='/not-read',node='not-run',native_seed_start=700)
+        self.assertEqual(calls,[0,1])
+        self.assertEqual([row['root_id'] for row in result['rows']],[101,102])
+        self.assertEqual(packet,original)
+        # A current packet whose multihit copy is not [B,2,20] in-bound integers refuses before any native work; it is
+        # never decoded as the K layout.
+        for bad in ([[0],[0]],np.zeros((2,2,19),np.int32).tolist(),np.full((2,2,20),0.0).tolist(),
+                [[[True]+[0]*19,[0]*20],[[0]*20,[0]*20]],[[[8]+[0]*19,[0]*20],[[0]*20,[0]*20]]):
+            packet=self.packet();packet['initial_engine_state']['multihit_draws']=bad
+            with self.subTest(bad=np.asarray(bad).shape),patch.object(saved.comparison,'collect_constructors') as collect:
+                with self.assertRaisesRegex(ValueError,'multihit_draws'):
+                    saved.compare_saved(packet,None,None,showdown_root='/not-read',node='not-run',native_seed_start=700)
+                collect.assert_not_called()
 
     def test_duplicate_or_dropped_original_roster_rejected_before_any_native_work(self):
         packet=self.packet();packet['original_denominator']=3
