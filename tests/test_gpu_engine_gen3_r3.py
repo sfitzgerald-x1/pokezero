@@ -9,6 +9,13 @@ the chance planners refuse for the whole table (chance_consumers.py and phase_d_
 contact abilities read one roll per action, while Gen 3 runs DamagingHit after every hit). It waits for the multi-hit
 mechanism (M01).
 
+Gen 3 batch W05 (wave-2 refit, design ruling Q8): the multi-hit mechanism has landed. damage_moves.hits now holds the
+W05 meaning (a fixed count, -1 for the [2,5] sample, else 1; gpu_engine/damage_moves.py hits / hit_row), Double Kick is a
+fixed two-hit CONTACT row run by the W05 hit loop (multihit.PER_HIT_CONTACT_ROWS), and the twelve [2,5] members, Twineedle
+and Triple Kick have rows. R3's census (only Bonemerang above one hit, no such row making contact) is kept below as a
+historical fixture (R3_HITS, R3_CONTACT); the W05 rows are a separately declared exact delta (W05_FIXED, W05_RANGE,
+W05_CONTACT). R3's own rows (the drain batch, Giga Drain, Bonemerang) are unchanged.
+
 Four kinds of check:
 - rows: each member's cells against the simulator's numbers, written here as literals with their source lines;
 - identity: with the batch named, every damage-move table equals the one where those slots hold unknown moves,
@@ -49,6 +56,21 @@ SIMULATOR = {
     # data/moves.ts:3936-3950 (multihit 2 at :3945, flags contact at :3944); no gen3-gen8 mod entry. LEFT OUT.
     'doublekick': dict(drain=None, multihit=2, basePower=30, type='Fighting', category='Physical'),
 }
+
+# The `hits` census. HISTORICAL (R3, kept as evidence, not a live invariant): Bonemerang was the only row above one hit
+# (data/moves.ts:1671 multihit 2) and no such row made contact.
+R3_HITS = {'bonemerang': 2}
+R3_CONTACT = frozenset()
+# CURRENT, the exact W05 delta (the fifteen rows the W05 review accepted; literals, not read from the code under test):
+# fixed counts Double Kick 2 (data/moves.ts:3945), Twineedle 2 (:20152), Triple Kick 3 (:20056); the twelve [2,5]
+# members (-1, the RANGE_2_5 row: data/mods/gen3/scripts.ts:419-420); contact (flags.contact) Double Kick (:3944),
+# Triple Kick and the five D03a members Arm Thrust, Comet Punch, Double Slap, Fury Attack and Fury Swipes.
+RANGE_2_5 = -1
+W05_FIXED = {'doublekick': 2, 'twineedle': 2, 'triplekick': 3}
+W05_RANGE = ('armthrust', 'barrage', 'bonerush', 'bulletseed', 'cometpunch', 'doubleslap', 'furyattack', 'furyswipes',
+             'iciclespear', 'pinmissile', 'rockblast', 'spikecannon')
+W05_CONTACT = frozenset(('doublekick', 'triplekick', 'armthrust', 'cometpunch', 'doubleslap', 'furyattack',
+                         'furyswipes'))
 
 
 def metadata(moves, contact=()):
@@ -91,14 +113,20 @@ class RowTests(unittest.TestCase):
         self.assertEqual(self.cell('hits', 'bonemerang'), 2)           # data/moves.ts:1671 multihit 2
         self.assertEqual(np.asarray(self.t.drain_den).nonzero()[0].tolist(),
                          sorted(MOVES.index(m) for m in ('gigadrain', *BATCH)))
-        self.assertEqual(np.asarray(self.t.hits).tolist(),
-                         [2 if m == 'bonemerang' else 1 for m in MOVES])
+        # W05 amendment: the current hits column of this vocabulary (Bonemerang and Double Kick fixed 2, else 1); R3's
+        # column (Bonemerang only) is kept as history, and the difference is exactly Double Kick's row.
+        hits = np.asarray(self.t.hits).tolist()
+        r3 = [R3_HITS.get(m, 1) for m in MOVES]
+        self.assertEqual(hits, [2 if m in ('bonemerang', 'doublekick') else 1 for m in MOVES])
+        self.assertEqual([MOVES[i] for i, (now, then) in enumerate(zip(hits, r3)) if now != then], ['doublekick'])
 
     def test_double_kick_is_left_out(self):
-        """Double Kick (multihit 2, contact) stays one hit: a multi-hit contact row is refused by the chance planners
-        (CONTACT_MULTIHIT), so it is not in this batch's ported fragment."""
+        """Historical name (R3 left Double Kick out). W05 amendment: Double Kick's row is now its simulator count, a
+        fixed two-hit row (data/moves.ts:3945) that the W05 hit loop runs with a contact event per hit
+        (multihit.PER_HIT_CONTACT_ROWS); it still has no drain cell."""
         self.assertEqual(SIMULATOR['doublekick']['multihit'], 2)
-        self.assertEqual(self.cell('hits', 'doublekick'), 1)
+        self.assertEqual(self.cell('hits', 'doublekick'), W05_FIXED['doublekick'])
+        self.assertNotIn('doublekick', R3_HITS)                       # R3's census: one hit (history)
         self.assertEqual(self.cell('drain_den', 'doublekick'), 0)
 
 
@@ -161,14 +189,21 @@ class SimulatorDataTests(unittest.TestCase):
         self.assertEqual({self.moves[i] for i in np.flatnonzero(den)}, {'gigadrain', *BATCH})
 
     def test_no_multi_hit_contact_row(self):
-        """The invariant behind leaving Double Kick out: no move with hits > 1 makes contact (chance_consumers.py and
-        phase_d_chance.py refuse such a table), and every hits row equals the simulator's fixed multihit."""
+        """Historical name (R3's invariant: no move with hits > 1 makes contact). W05 amendment: over the whole Gen 3 move
+        list the rows other than one hit are exactly R3's census plus the declared W05 delta (fixed counts and [2,5]
+        rows), each equal to the simulator's multihit, and exactly the declared W05 rows make contact. R3's census is
+        checked as history: its rows are still fixed and non-contact."""
         hits = np.asarray(self.all.hits)
-        for i in np.flatnonzero(hits > 1):
-            move = self.moves[int(i)]
+        census = {**R3_HITS, **W05_FIXED, **{move: RANGE_2_5 for move in W05_RANGE}}
+        self.assertEqual({self.moves[int(i)]: int(hits[i]) for i in np.flatnonzero(hits != 1)}, census)
+        for move, count in census.items():
             with self.subTest(move=move):
+                self.assertEqual(self.facts[move]['multihit'], [2, 5] if count == RANGE_2_5 else count)
+                self.assertEqual(bool(self.facts[move]['flags'].get('contact')), move in W05_CONTACT | R3_CONTACT)
+        for move, count in R3_HITS.items():                         # the R3 census, as history
+            with self.subTest(r3=move):
+                self.assertEqual(int(hits[self.moves.index(move)]), count)
                 self.assertFalse(self.facts[move]['flags'].get('contact'))
-                self.assertEqual(self.facts[move]['multihit'], int(hits[i]))
         self.assertTrue(self.facts['doublekick']['flags'].get('contact'))
 
 

@@ -11,6 +11,12 @@ block (captured before W03b's random_power and / or W13's residual_ties) and a M
   present appended leaf (W03b random_power_draws, W13 residual_tie_draws), not only a malformed packet against a correct
   layout; ChanceControl.begin checks a present appended input stream whole.
 
+Gen 3 wave 2 (W05 multi-hit refit on K, VERDICT-W05-DESIGN Q7 and section 3): the CURRENT block now has eleven
+ChanceInputs fields (multihit [B,2,20] at position 10) and the current state 84 leaves (multihit_draws at 83). K's
+ten-field block (multihit absent / None) and K's complete 83-field layout are kept as actual HISTORICAL cases beside the
+earlier admitted widths, and malformed multihit banks refuse. The optional raw `multihit` input stream never becomes an
+optional saved-state operand: a suspended root's saved copy is its own state leaf.
+
 Nothing in this file has been run by its author.
 """
 import importlib.util
@@ -25,15 +31,29 @@ import numpy as np
 
 HAS_JAX = bool(importlib.util.find_spec('jax'))
 REQUIRED = ('draws', 'phazing', 'secondary', 'sleep_talk', 'entry_ties', 'initial_tie')
+# Gen 3 batch W05 (VERDICT-W05-DESIGN Q2, frozen and reviewed): the multihit stream's per-column bounds, restated from the
+# ruling (not read from the implementation under test). A bank is [seat][column], 2 x 20.
+W05_BOUNDS = (8,) + (16,) * 8 + (100,) * 3 + (60,) * 4 + (4,) * 4
+W05_ZERO = [[0] * 20, [0] * 20]
+W05_BANK = [[bound - 1 for bound in W05_BOUNDS], [column % 4 for column in range(20)]]   # every column's top; small values
+W05_SAVED = [[column % 4 for column in range(20)], [(column + 1) % 4 for column in range(20)]]   # differs from W05_BANK
 
 
 def _zeros_block(batch=1):
+    """K's ten-field block: every field through residual_ties, multihit absent (None, key-derived)."""
     import jax.numpy as j
     from gpu_engine import transition
     z = lambda *shape: j.zeros(shape, j.int32)
     return transition.ChanceInputs(z(batch, 2, 12), z(batch, 2), z(batch, 2), z(batch, 2), z(batch, 2), z(batch),
                                    effect=z(batch, 2, len(transition.EFFECT_BOUNDS)), shed_skin=z(batch, 2),
                                    random_power=z(batch, 2), residual_ties=z(batch, transition.RESIDUAL_TIES_COLUMNS))
+
+
+def _current_block(batch=1, bank=None):
+    """W05's eleven-field block: K's ten fields and a [B,2,20] multihit bank (zero unless given)."""
+    import jax.numpy as j
+    value = j.zeros((batch, 2, 20), j.int32) if bank is None else j.asarray([bank] * batch, j.int32)
+    return _zeros_block(batch)._replace(multihit=value)
 
 
 def _sampled_block(batch=1):
@@ -67,6 +87,9 @@ class GridBatchChanceTests(unittest.TestCase):
         shapes = self.p.grid_chance_shapes()
         self.assertEqual(tuple(shapes), transition.ChanceInputs._fields)
         self.assertEqual(shapes['residual_ties'], (1, 8))
+        self.assertEqual(shapes['multihit'], (1, 2, 20))                      # W05: CI position 10
+        self.assertEqual(tuple(shapes).index('multihit'), 10)
+        self.assertEqual(len(shapes), 11)
         sampled = _sampled_block(1)
         for name in transition.ChanceInputs._fields:
             self.assertEqual(tuple(getattr(sampled, name).shape), shapes[name], name)
@@ -74,7 +97,8 @@ class GridBatchChanceTests(unittest.TestCase):
 
     def test_current_block_passes(self):
         # Before the repair: zip(chance, eight shapes, strict=True) raised for every ten-field block.
-        for chance in (_zeros_block(), _sampled_block(1)):
+        # W05: the current block is the eleven-field one (a zero bank and a bank at every column's top) and a real sample.
+        for chance in (_current_block(), _current_block(bank=W05_BANK), _sampled_block(1)):
             self.p.check_grid_chance(chance)
             with self.assertRaisesRegex(ValueError, 'typed in-bounds grid root index'):
                 self.grid(chance)
@@ -82,7 +106,10 @@ class GridBatchChanceTests(unittest.TestCase):
     def test_historical_block_passes(self):
         from gpu_engine import transition
         block = _zeros_block()
-        for chance in (transition.ChanceInputs(*block[:6]),                     # six-field explicit caller
+        self.assertIsNone(block.multihit)
+        for chance in (block,                                                   # K's ten-field block (before W05)
+                       transition.ChanceInputs(*block[:10]),                    # the same, positional
+                       transition.ChanceInputs(*block[:6]),                     # six-field explicit caller
                        transition.ChanceInputs(*block[:8]),                     # before W03b
                        transition.ChanceInputs(*block[:9]),                     # before W13
                        block._replace(random_power=None), block._replace(residual_ties=None),
@@ -108,11 +135,35 @@ class GridBatchChanceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'original chance block required'):
             self.grid(tuple(block))
 
+    def test_malformed_multihit_bank_refuses_by_name(self):
+        """W05 only: a wrong-shape or non-int32 bank refuses by name (bounds are _chance's, not this name check's)."""
+        import jax.numpy as j
+        block = _zeros_block()
+        for value in (j.zeros((1, 2, 19), j.int32), j.zeros((1, 20), j.int32), j.zeros((2, 2, 20), j.int32),
+                      j.zeros((1, 2, 20), j.float32), j.zeros((1, 2, 20), j.bool_), j.zeros((1, 2, 20), j.int16)):
+            chance = block._replace(multihit=value)
+            with self.subTest(shape=value.shape, dtype=str(value.dtype)):
+                with self.assertRaisesRegex(ValueError, 'chance layout required: multihit'):
+                    self.p.check_grid_chance(chance)
+                with self.assertRaisesRegex(ValueError, 'chance layout required: multihit'):
+                    self.grid(chance)
+
     def test_an_undeclared_appended_field_refuses_by_name(self):
         shapes = self.p.grid_chance_shapes()
         with patch.object(self.p, 'grid_chance_shapes', lambda: {k: v for k, v in shapes.items() if k != 'residual_ties'}):
             with self.assertRaisesRegex(ValueError, 'undeclared residual_ties'):
                 self.p.check_grid_chance(_zeros_block())
+        with patch.object(self.p, 'grid_chance_shapes', lambda: {k: v for k, v in shapes.items() if k != 'multihit'}):
+            with self.assertRaisesRegex(ValueError, 'undeclared multihit'):
+                self.p.check_grid_chance(_current_block())
+
+    def test_a_grid_mixing_k_and_current_blocks_refuses_by_name(self):
+        """W05: one grid either supplies or key-derives multihit in every world; K's ten-field block beside an
+        eleven-field one is refused by name, never filled from the other world."""
+        self.p.check_grid_chance_presence((_current_block(), _current_block(bank=W05_BANK)))
+        self.p.check_grid_chance_presence((_zeros_block(), _zeros_block()))
+        with self.assertRaisesRegex(ValueError, self.p.MIXED_CHANCE_PRESENCE + ': multihit$'):
+            self.p.check_grid_chance_presence((_zeros_block(), _current_block()))
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -123,6 +174,7 @@ class GridBatchChanceTests(unittest.TestCase):
 # 3. device_rollout_truth: the historical chance-capsule reader.
 
 def _capsule(**overrides):
+    """K's ten-field capsule (no multihit) unless `multihit=` is given; `name=...` drops a field."""
     z = lambda *shape: np.zeros(shape, int).tolist()
     capsule = dict(draws=z(1, 2, 12), phazing=z(1, 2), secondary=z(1, 2), sleep_talk=z(1, 2), entry_ties=z(1, 2),
                    initial_tie=z(1), effect=z(1, 2, 5), shed_skin=z(1, 2), random_power=[[17, 30299]],
@@ -152,27 +204,37 @@ class RolloutTruthCapsuleTests(unittest.TestCase):
 
     def test_current_capsule(self):
         from gpu_engine import transition
-        arrays = self.drt.chance_capsule(_capsule())
+        # W05: the current capsule carries all eleven fields (K's ten plus the [1,2,20] multihit bank).
+        current = _capsule(multihit=[W05_BANK])
+        arrays = self.drt.chance_capsule(current)
         self.assertEqual(tuple(arrays), transition.ChanceInputs._fields)
         self.assertTrue(all(a.dtype == np.int32 for a in arrays.values()))
-        out = self.child(_capsule())
+        self.assertEqual(arrays['multihit'].tolist(), [W05_BANK])
+        out = self.child(current)
         self.assertEqual(np.asarray(out.residual_ties).tolist(), [[1, 0, 1, 1, 0, 0, 1, 0]])
         self.assertEqual(np.asarray(out.random_power).tolist(), [[17, 30299]])
+        self.assertEqual(np.asarray(out.multihit).tolist(), [W05_BANK])
         sampled = {k: np.asarray(v).tolist() for k, v in _sampled_block(1)._asdict().items()}   # as the bank's _host
         self.assertEqual(set(self.drt.chance_capsule(sampled)), set(transition.ChanceInputs._fields))
 
     def test_historical_capsules(self):
         # Before the repair: only effect / shed_skin could be absent, so a pre-W13 capture was rejected.
-        for absent in (('residual_ties',), ('random_power', 'residual_ties'),
+        # W05: _capsule() is K's ten-field capture (multihit absent), so each case below also lacks multihit.
+        for absent in ((), ('residual_ties',), ('random_power', 'residual_ties'),
                        ('effect', 'shed_skin', 'random_power', 'residual_ties'), ('random_power',)):
             with self.subTest(absent=absent):
                 capsule = _capsule(**{name: ... for name in absent})
+                self.assertNotIn('multihit', capsule)
                 self.assertEqual(set(self.drt.chance_capsule(capsule)), set(capsule))
                 out = self.child(capsule)
-                for name in absent:
+                for name in (*absent, 'multihit'):
                     self.assertIsNone(getattr(out, name), name)       # the step derives it from the keys
         legacy = self.drt.chance_capsule(_capsule(effect=[[[0, 0, 0, 1], [15, 0, 3, 0]]]))   # pre-infatuation width
         self.assertEqual(legacy['effect'].shape, (1, 2, 4))
+        # K's ten-field capture keeps its own residual_ties / random_power values.
+        out = self.child(_capsule())
+        self.assertEqual(np.asarray(out.residual_ties).tolist(), [[1, 0, 1, 1, 0, 0, 1, 0]])
+        self.assertEqual(np.asarray(out.random_power).tolist(), [[17, 30299]])
 
     def test_malformed_capsules_refuse_by_name(self):
         cases = dict(
@@ -186,7 +248,18 @@ class RolloutTruthCapsuleTests(unittest.TestCase):
             ties_none=(_capsule(residual_ties=None), 'residual_ties'),
             power_bound=(_capsule(random_power=[[0, 30300]]), 'random_power'),
             power_shape=(_capsule(random_power=[[0] * 8]), 'random_power'),
-            effect_bound=(_capsule(effect=[[[16, 0, 0, 0, 0], [0] * 5]]), 'effect'))
+            effect_bound=(_capsule(effect=[[[16, 0, 0, 0, 0], [0] * 5]]), 'effect'),
+            # W05 only: malformed multihit banks.
+            multihit_one_seat=(_capsule(multihit=[[[0] * 20]]), 'multihit'),
+            multihit_nineteen_columns=(_capsule(multihit=[[[0] * 19] * 2]), 'multihit'),
+            multihit_two_rows=(_capsule(multihit=[W05_BANK, W05_BANK]), 'multihit'),
+            multihit_unbatched=(_capsule(multihit=W05_BANK), 'multihit'),
+            multihit_column0_bound=(_capsule(multihit=[[[8] + [0] * 19, [0] * 20]]), 'multihit'),
+            multihit_column19_bound=(_capsule(multihit=[[[0] * 19 + [4], [0] * 20]]), 'multihit'),
+            multihit_negative=(_capsule(multihit=[[[-1] + [0] * 19, [0] * 20]]), 'multihit'),
+            multihit_float=(_capsule(multihit=[[[0.5] * 20] * 2]), 'multihit'),
+            multihit_bool_cell=(_capsule(multihit=[[[True] + [0] * 19, [0] * 20]]), 'multihit'),
+            multihit_none=(_capsule(multihit=None), 'multihit'))
         for label, (capsule, name) in cases.items():
             with self.subTest(label=label):
                 with self.assertRaisesRegex(ValueError, name):
@@ -198,11 +271,15 @@ class RolloutTruthCapsuleTests(unittest.TestCase):
 
     def test_capsule_streams_are_optional_inputs_not_saved_operands(self):
         # The saved operands of a suspended root are its state's leaves, which the step replays (transition.py
-        # random_power_draws / residual_tie_draws = where(resuming, state.<copy>, input)); the capsule carries none.
+        # random_power_draws / residual_tie_draws / multihit_draws = where(resuming, state.<copy>, input)); the capsule
+        # carries none.
         from gpu_engine import state as engine_state
-        self.assertEqual(set(self.drt.OPTIONAL_CAPSULE_FIELDS), {'effect', 'shed_skin', 'random_power', 'residual_ties'})
-        self.assertTrue({'random_power_draws', 'residual_tie_draws'} <= set(engine_state.BattleState._fields))
+        self.assertTrue({'effect', 'shed_skin', 'random_power', 'residual_ties'} <= set(self.drt.OPTIONAL_CAPSULE_FIELDS))
+        self.assertEqual(set(self.drt.OPTIONAL_CAPSULE_FIELDS),
+                         {'effect', 'shed_skin', 'random_power', 'residual_ties', 'multihit'})
+        self.assertTrue({'random_power_draws', 'residual_tie_draws', 'multihit_draws'} <= set(engine_state.BattleState._fields))
         self.assertFalse(set(self.drt.OPTIONAL_CAPSULE_FIELDS) & set(engine_state.BattleState._fields))
+        self.assertNotIn('multihit_draws', self.drt.OPTIONAL_CAPSULE_FIELDS)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -229,11 +306,15 @@ class StorageLayoutTests(unittest.TestCase):
 
     def test_current_layout(self):
         ties = np.asarray([[1, 0, 1, 0, 0, 0, 0, 1]], np.int32); power = np.asarray([[3, 30299]], np.int32)
+        bank = np.asarray([W05_BANK], np.int32)
         packet, layout = _packet(self.g.STATE_FIELDS, residual_tie_draws=ties, random_power_draws=power,
-                                 pending_residual=np.asarray([True]))
+                                 multihit_draws=bank, pending_residual=np.asarray([True]))
+        self.assertIn('multihit_draws', packet)
         state = self.g.decode_state(packet, layout)
         np.testing.assert_array_equal(np.asarray(state.residual_tie_draws), ties)
         np.testing.assert_array_equal(np.asarray(state.random_power_draws), power)
+        np.testing.assert_array_equal(np.asarray(state.multihit_draws), bank)
+        self.assertEqual(np.asarray(state.multihit_draws).dtype, np.int32)
 
     def test_historical_layouts(self):
         g = self.g
@@ -247,6 +328,26 @@ class StorageLayoutTests(unittest.TestCase):
                     self.assertEqual(np.asarray(state.residual_tie_draws).tolist(), [[0] * 8])
                     if fields != g.PRE_RESIDUAL_TIES_FIELDS:
                         self.assertEqual(np.asarray(state.random_power_draws).tolist(), [[0, 0]])
+                    self.assertEqual(np.asarray(state.multihit_draws).tolist(), [W05_ZERO])      # W05: neutral bank
+
+    def test_ks_complete_layout_is_a_historical_layout(self):
+        """W05: K's complete 83-field layout (the current layout before W05) is an actual historical generation: it keeps
+        its own saved copies and gains only the neutral zero multihit bank, with its own layout or the current one."""
+        g = self.g
+        self.assertEqual(len(g.PRE_MULTIHIT_FIELDS), 83)
+        self.assertNotIn('multihit_draws', g.PRE_MULTIHIT_FIELDS)
+        ties = np.asarray([[0, 1, 1, 0, 0, 0, 0, 0]], np.int32); power = np.asarray([[30299, 4]], np.int32)
+        for own_layout in (True, False):
+            with self.subTest(own_layout=own_layout):
+                packet, layout = _packet(g.PRE_MULTIHIT_FIELDS, residual_tie_draws=ties, random_power_draws=power,
+                                         pending_residual=np.asarray([True]))
+                if not own_layout:
+                    layout = _packet(g.STATE_FIELDS)[1]
+                state = g.decode_state(packet, layout)
+                np.testing.assert_array_equal(np.asarray(state.residual_tie_draws), ties)
+                np.testing.assert_array_equal(np.asarray(state.random_power_draws), power)
+                self.assertEqual(np.asarray(state.multihit_draws).tolist(), [W05_ZERO])
+                self.assertEqual(np.asarray(state.multihit_draws).dtype, np.int32)
 
     def test_malformed_layout_with_matching_malformed_packet_refuses(self):
         # Before the repair the explicit appended-leaf check ran only when the packet LACKED the leaf, so each of these
@@ -260,7 +361,13 @@ class StorageLayoutTests(unittest.TestCase):
                  (g.PRE_RESIDUAL_TIES_FIELDS, 'random_power_draws', [8], 'int32', [[0] * 8]),   # W03b, its own layout
                  (g.PRE_RESIDUAL_TIES_FIELDS, 'random_power_draws', [2], 'int16', [[0, 0]]),
                  (g.PRE_RANDOM_POWER_FIELDS, 'reflect_counter', [3], 'int32', [[0, 0, 0]]),    # W04, its own layout
-                 (g.PRE_SIDE_CONDITION_FIELDS, 'shed_skin_draws', [2], 'int64', [[0, 0]])]
+                 (g.PRE_SIDE_CONDITION_FIELDS, 'shed_skin_draws', [2], 'int64', [[0, 0]]),
+                 # W05: the multihit leaf on the current layout, and W13's leaf on K's (now historical) own layout.
+                 (g.STATE_FIELDS, 'multihit_draws', [2, 19], 'int32', [[[0] * 19] * 2]),
+                 (g.STATE_FIELDS, 'multihit_draws', [1, 20], 'int32', [[[0] * 20]]),
+                 (g.STATE_FIELDS, 'multihit_draws', [20], 'int32', [[0] * 20]),
+                 (g.STATE_FIELDS, 'multihit_draws', [2, 20], 'int64', [W05_ZERO]),
+                 (g.PRE_MULTIHIT_FIELDS, 'residual_tie_draws', [7], 'int32', [[0] * 7])]
         for fields, name, shape, dtype, value in cases:
             with self.subTest(fields=len(fields), name=name, shape=shape, dtype=dtype):
                 packet, layout = _packet(fields)
@@ -270,11 +377,29 @@ class StorageLayoutTests(unittest.TestCase):
 
     def test_malformed_packet_against_a_correct_layout_still_refuses(self):
         g = self.g
-        for name, value in (('residual_tie_draws', [[0] * 7]), ('random_power_draws', [[0, 0, 0]])):
-            with self.subTest(name=name):
+        for name, value in (('residual_tie_draws', [[0] * 7]), ('random_power_draws', [[0, 0, 0]]),
+                            # W05: a malformed current multihit copy (shape, bound, sign, float, bool cell)
+                            ('multihit_draws', [[[0] * 20]]), ('multihit_draws', [[[0] * 19] * 2]),
+                            ('multihit_draws', [[[8] + [0] * 19, [0] * 20]]),
+                            ('multihit_draws', [[[0] * 19 + [4], [0] * 20]]),
+                            ('multihit_draws', [[[-1] + [0] * 19, [0] * 20]]),
+                            ('multihit_draws', [[[0.0] * 20] * 2]),
+                            ('multihit_draws', [[[True] + [0] * 19, [0] * 20]])):
+            with self.subTest(name=name, value=value):
                 packet, layout = _packet(g.STATE_FIELDS)
                 packet[name] = value
                 with self.assertRaisesRegex(ValueError, name):
+                    g.decode_state(packet, layout)
+
+    def test_the_multihit_leaf_never_makes_an_older_layout(self):
+        """W05: the leaf on any layout before K's complete one, or the current layout without K's leaf, refuses."""
+        g = self.g
+        for fields in (g.PRE_RESIDUAL_TIES_FIELDS | frozenset(g.MULTIHIT_FIELDS),
+                       g.PRE_RANDOM_POWER_FIELDS | frozenset(g.MULTIHIT_FIELDS),
+                       g.STATE_FIELDS - frozenset(g.RESIDUAL_TIES_FIELDS)):
+            with self.subTest(fields=sorted(set(g.STATE_FIELDS) ^ set(fields))):
+                packet, layout = _packet(fields)
+                with self.assertRaises(ValueError):
                     g.decode_state(packet, layout)
 
     def control(self, folder):
@@ -294,21 +419,58 @@ class StorageLayoutTests(unittest.TestCase):
                 packet, layout = _packet(g.STATE_FIELDS, pending_residual=np.asarray([pending]))
                 captured = lambda chance: dict(before=dict(state=packet), chance=chance, stream_id=1, request=2)
                 with self.subTest(pending=pending, block='current'):
-                    value = control.begin(captured(self.chance(random_power=[[5, 6]], residual_ties=[[1] * 8])), layout)
+                    value = control.begin(captured(self.chance(random_power=[[5, 6]], residual_ties=[[1] * 8],
+                                                               multihit=[W05_BANK])), layout)
                     self.assertEqual(value['random_power'], [0, 0] if pending else [5, 6])
                     self.assertEqual(value['residual_ties'], [0] * 8 if pending else [1] * 8)
+                    self.assertEqual(value['multihit'], W05_ZERO if pending else W05_BANK)
                     self.assertEqual(json.loads(control.control.read_text()), value)
+                with self.subTest(pending=pending, block='k_ten_field'):
+                    # K's ten-field capture (no multihit stream) on the current layout: no multihit tape key.
+                    value = control.begin(captured(self.chance(random_power=[[5, 6]], residual_ties=[[1] * 8])), layout)
+                    self.assertEqual(value['residual_ties'], [0] * 8 if pending else [1] * 8)
+                    self.assertNotIn('multihit', value)
                 with self.subTest(pending=pending, block='historical'):
                     value = control.begin(captured(self.chance()), layout)
                     self.assertNotIn('random_power', value); self.assertNotIn('residual_ties', value)
+                    self.assertNotIn('multihit', value)
                 # Before the repair a second row was sliced away ([0]) and, on a suspended turn, the captured input
                 # stream was never looked at; both now refuse.
                 for name, bad in (('residual_ties', [[0] * 8, [0] * 8]), ('residual_ties', [[0] * 7]),
                                   ('residual_ties', [[2] + [0] * 7]), ('random_power', [[0, 0], [0, 0]]),
-                                  ('random_power', [[0, 30300]]), ('random_power', [[0.5, 0.5]])):
+                                  ('random_power', [[0, 30300]]), ('random_power', [[0.5, 0.5]]),
+                                  # W05 only: malformed multihit input streams, checked whole on either turn.
+                                  ('multihit', [W05_BANK, W05_BANK]), ('multihit', [[[0] * 19] * 2]),
+                                  ('multihit', [[[8] + [0] * 19, [0] * 20]]), ('multihit', [[[-1] + [0] * 19, [0] * 20]]),
+                                  ('multihit', [[[0.5] * 20] * 2]), ('multihit', [[[True] + [0] * 19, [0] * 20]])):
                     with self.subTest(pending=pending, name=name, bad=bad):
                         with self.assertRaisesRegex(ValueError, 'actual original finite chance operands required'):
                             control.begin(captured(self.chance(**{name: bad})), layout)
+
+    def test_chance_control_replays_the_saved_multihit_copy_not_the_input(self):
+        """W05: on a suspended turn the tape's multihit is the state's saved copy, never the captured input (an optional
+        raw input is not a saved-state operand); on a closed turn it is the input."""
+        g = self.g
+        with tempfile.TemporaryDirectory() as folder:
+            control = self.control(folder)
+            for pending in (False, True):
+                with self.subTest(pending=pending):
+                    packet, layout = _packet(g.STATE_FIELDS, pending_residual=np.asarray([pending]),
+                                             multihit_draws=np.asarray([W05_SAVED if pending else W05_ZERO], np.int32))
+                    value = control.begin(dict(before=dict(state=packet), chance=self.chance(multihit=[W05_BANK]),
+                                               stream_id=1, request=2), layout)
+                    self.assertEqual(value['multihit'], W05_SAVED if pending else W05_BANK)
+                    self.assertEqual(json.loads(control.control.read_text())['multihit'], value['multihit'])
+            # A suspended turn on K's 83-field layout has no saved multihit copy: the captured input is never replayed in
+            # its place (refused, or at least not the input).
+            packet, layout = _packet(g.PRE_MULTIHIT_FIELDS, pending_residual=np.asarray([True]))
+            try:
+                value = control.begin(dict(before=dict(state=packet), chance=self.chance(multihit=[W05_BANK]),
+                                           stream_id=1, request=2), layout)
+            except ValueError:
+                pass
+            else:
+                self.assertNotEqual(value.get('multihit'), W05_BANK)
 
 
 if __name__ == '__main__':

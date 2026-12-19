@@ -16,9 +16,17 @@ AFTER_W15_TRANSITION_SHA256), the wave-1 integration's W15 merge (GEN3_W15_TRANS
 Gen 3 W02 (GEN3_W02_TRANSITION_DELTA), then Gen 3 W01 as amended (GEN3_W01_TRANSITION_DELTA). After undoing W15 and
 after undoing W13 the text must equal the actual intermediate source byte for byte (by sha256). The historical anchor
 below is unchanged.
+
+Gen 3 wave 2 (the W05 multi-hit refit on K a99c37495e; VERDICT-W05-DESIGN section 3, run-switch delta controls): W05's
+transition.py edits are declared as their own reversible delta, GEN3_W05_TRANSITION_DELTA, undone FIRST (it is the head
+of GEN3_TRANSITION_DELTA). Its reversal must give K's exact transition.py (BEFORE_W05_TRANSITION_SHA256, K's reviewed
+literal restated); K's whole chain (GEN3_K_TRANSITION_DELTA, exactly as K declared it) and every earlier byte / digest
+guard then run unchanged on that text. The live identity of the merged source is left to the reviewer-gated pin step:
+CURRENT_TRANSITION_SHA256 is not substituted here.
 """
 from __future__ import annotations
 
+import ast
 import hashlib
 from pathlib import Path
 import unittest
@@ -28,10 +36,16 @@ PREVIOUS_TRANSITION_SHA256 = 'fc175ee0cc49e82cc3fa957773b0209b0ec7ff07e15c4c87e6
 # The wave-1 integration's transition.py identities (sha256 of the git blobs), one per reversal of a declared delta.
 # CURRENT_TRANSITION_SHA256 is the amended source's identity (after the position-zero anchor amendment). It is not
 # computed here: a measured value must fill it, and test_current_source_is_the_measured_amended_source FAILS until then.
+# PIN STEP (wave 2, W05): CURRENT_TRANSITION_SHA256 is still K's literal, left exactly as it was; the reviewer-gated
+# refresh replaces it with the measured identity of the W05 transition.py. Until then
+# test_current_source_is_the_measured_amended_source fails by design. K's identity is kept separately as
+# BEFORE_W05_TRANSITION_SHA256 (the same reviewed K literal), which GEN3_W05_TRANSITION_DELTA's reversal must reach.
 CURRENT_TRANSITION_SHA256 = 'ec4b6d7805157d6b1484088c0cc76f7a68c61d3bab7e5e1a26625b072b171090'  # MEASURE: sha256 of gpu_engine/transition.py with the anchor amendment applied
 AFTER_W15_TRANSITION_SHA256 = '31205f39448b62fcc88d341fab4148ff8324eed71f5d4c53f5cc1542f6ad9a62'  # after the W15 merge 4bda9fbbb7 (the anchor amendment's predecessor)
 BEFORE_W15_TRANSITION_SHA256 = 'bfa56679c7d6bea8f1ccbdf2e54beb9ed2e51e02e42d13ab728e135efa7eeb2c'  # W15 merge's first parent = W13 merge 2effffe5cd
 BEFORE_W13_TRANSITION_SHA256 = 'c24e7b7aa2c7411082aa3157147ee7664a58d4510d1723d713f4ffb21426f8cd'  # W13 merge's first parent a9d9c3e766 (W03b-amended base)
+# K a99c37495e's transition.py (the wave-1 closure after the anchor amendment): W05's predecessor.
+BEFORE_W05_TRANSITION_SHA256 = 'ec4b6d7805157d6b1484088c0cc76f7a68c61d3bab7e5e1a26625b072b171090'
 
 # (current text, previous text): every edit, in file order (each with one line of leading context).
 SPEED_DELTA = (
@@ -1041,10 +1055,297 @@ GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA = (
      "        if order in residual_order.POSITIONS['ability'] or _all_positions:\n"),
 )
 
-# Each Gen 3 batch's delta, named separately; the latest is undone first (the integration amendment, then W15, W13, ...).
-GEN3_TRANSITION_DELTA = (GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA + GEN3_W15_TRANSITION_DELTA + GEN3_W13_TRANSITION_DELTA
-                         + GEN3_W03B_TRANSITION_DELTA + GEN3_W04_TRANSITION_DELTA + GEN3_W03_TRANSITION_DELTA
-                         + GEN3_W02_TRANSITION_DELTA + GEN3_W01_TRANSITION_DELTA)
+# (current text, previous text): Gen 3 wave 2, batch W05 (multi-hit) refitted on K a99c37495e (VERDICT-W05-DESIGN; the
+# engine-core merge: its ten conflict hunks resolved K first, the W05 regions merged clean, and the two design-ruling Q5
+# Nightmare snapshot/sync pairs in _w05_after_hit). Every line of the merged transition.py that is not K's, in file order:
+# each current text is the W05 region with the context needed to occur exactly once in the merged source, each previous
+# text the same place in K's source. Undone FIRST, before K's whole chain (GEN3_K_TRANSITION_DELTA); the result must be
+# K's transition.py byte for byte (BEFORE_W05_TRANSITION_SHA256). K lines the merge changed: the closing `)` of the
+# random_power tables_from_metadata line, of the residual_ties sample_chance_inputs line and of the ten-entry shapes tuple,
+# and the `& ~_w05_move` gate added to six eligibility lines (two secondaries.apply, two apply_contact, two
+# apply_color_change). No K line is deleted.
+GEN3_W05_TRANSITION_DELTA = (
+    # 1. imports (merge hunk 1: K's random_power import, then W05's three)
+    ("from . import random_power\n"
+     "from . import multihit as multihit_rules\n"
+     "from . import held_extra as held_rules\n"
+     "from .markers import FORESIGHT as _W05_FORESIGHT\n",
+     "from . import random_power\n"),
+    # 2. MoveTable: multihit (39) and held_extra (40) after K's random_power (38) (merge hunk 2)
+    ("    random_power: random_power.RandomPowerTable | None = None\n"
+     "    # Gen 3 batch W05 (WIRE-RULINGS M01): the multi-hit rows (count, Triple Kick power and re-rolled accuracy, Twineedle's\n"
+     "    # per-hit secondary, per-hit contact incl. Double Kick) and the held_extra rows Triple Kick's later accuracy reads\n"
+     "    # (held_extra.accuracy_hit: Bright Powder / Lax Incense). Appended with a None default; None runs no W05 hit loop.\n"
+     "    multihit: multihit_rules.MultiHitTable | None = None\n"
+     "    held_extra: held_rules.HeldExtraTable | None = None\n",
+     "    random_power: random_power.RandomPowerTable | None = None\n"),
+    # 3. tables_from_metadata (merge hunk 3: K's closing `)` becomes `,`)
+    ("        random_power=random_power.from_metadata(metadata),\n"
+     "        multihit=multihit_rules.from_metadata(metadata),held_extra=held_rules.from_metadata(metadata))\n",
+     "        random_power=random_power.from_metadata(metadata))\n"),
+    # 4. _w05_update, the per-hit Update (merged clean); its context is the following definition
+    ("def _w05_update(state,table,eligible,*,_device_public=None):\n"
+     "    \"\"\"Gen 3 batch W05: the per-hit Update of a multi-hit move (data/mods/gen3/scripts.ts:472, eachEvent('Update') after\n"
+     "    EACH hit; WIRE-RULINGS M01.R2). The step's existing Update handlers: Lum (_lum_update) and the existing infatuation\n"
+     "    Update (infatuation.update: the attract condition's source test, Oblivious, Mental Herb), each under the hit's `ran`\n"
+     "    mask. W05 amendment F1: Cute Charm x Mental Herb is admitted, so a relation started by hit h's DamagingHit is cured\n"
+     "    (and the herb consumed) at hit h's own Update, and a later hit may start it again (data/mods/gen3/abilities.ts:18-26,\n"
+     "    data/mods/gen4/items.ts:303-319). The source test runs where this Update runs (source_update = eligible: a real\n"
+     "    simulator Update, never a stand-in for one that has not run). The separate post-move Update after recoil (step,\n"
+     "    source_update=_move_action_ran) is kept. No new Update handler is added here (W09 owns the rest). Gen 3 pinch berries\n"
+     "    are residual-only (items.consume_pinch; data/mods/gen3/items.ts), so they are not Update handlers. `eligible` [B] is\n"
+     "    the hit that ran. A named function so the per-hit call sites are countable and replaceable by tests.\"\"\"\n"
+     "    return _lum_update(state,table,eligible,_device_public=_device_public,_infatuation_update=True,\n"
+     "        _source_update=eligible)\n"
+     "\n"
+     "\n"
+     "def _white_herb(state,table,side,eligible,*,_device_public=None):\n",
+     "def _white_herb(state,table,side,eligible,*,_device_public=None):\n"),
+    # 5. ChanceInputs.multihit at index 10, after K's residual_ties (merge hunk 4)
+    ("    residual_ties: jax.Array | None = None  # [B,8]; None means the value sample_chance_inputs draws\n"
+     "    # Gen 3 batch W05 (WIRE-RULINGS M01.R1/R5, X22; g01_multi_hit.md 3.3): the multihit stream, [B,2,20], salt 2645751,\n"
+     "    # column bounds 8 | 16 x8 | 100 x3 | 60 x4 | 4 x4 (multihit.MULTIHIT_BOUNDS). The ACTING side's row, 1-based by hit.\n"
+     "    multihit: jax.Array | None = None  # [B,2,20]; None means the value sample_chance_inputs draws\n",
+     "    residual_ties: jax.Array | None = None  # [B,8]; None means the value sample_chance_inputs draws\n"),
+    # 6. sample_chance_inputs (merge hunk 5: K's closing `)` becomes `,`)
+    ("        residual_ties=residual_ties_chance(keys),\n"
+     "        multihit=multihit_rules.multihit_chance(keys))\n",
+     "        residual_ties=residual_ties_chance(keys))\n"),
+    # 7. the eleven-entry ChanceInputs shapes tuple (merge hunk 6); the previous text is GEN3_W13_TRANSITION_DELTA[9]'s
+    #    current text
+    ("    batch = state.hp.shape[0]\n"
+     "    # Gen 3 batch W05: the ELEVENTH entry (index 10, after W13's residual_ties (batch,8) at index 9) is ChanceInputs.multihit\n"
+     "    # [B,2,20] (bounds multihit.MULTIHIT_BOUNDS), optional like effect/shed_skin/random_power/residual_ties; no bounds table\n"
+     "    # exists here for any stream, so only its shape is checked.\n"
+     "    shapes = ((batch,2,12),(batch,2),(batch,2),(batch,2),(batch,2),(batch,),(batch,2,5),(batch,2),(batch,2),(batch,8),\n"
+     "              (batch,2,multihit_rules.MULTIHIT_WIDTH))\n",
+     "    batch = state.hp.shape[0]\n"
+     "    shapes = ((batch,2,12),(batch,2),(batch,2),(batch,2),(batch,2),(batch,),(batch,2,5),(batch,2),(batch,2),(batch,8))\n"),
+    # 8. the multihit stream sampled when absent and the saved copy replayed on a resumed turn (merge hunk 7)
+    ("    residual_tie_draws=jnp.where(resuming[:,None],state.residual_tie_draws,residual_tie_draws)\n"
+     "    # Gen 3 batch W05 (M01.R5, X22): the multihit stream, exactly like random_power_draws above: a caller without it gets\n"
+     "    # what sample_chance_inputs draws from these keys (its own fold_in, no key advance), a resumed turn replays its copy.\n"
+     "    multihit_draws=chance_inputs.multihit\n"
+     "    if multihit_draws is None:multihit_draws=multihit_rules.multihit_chance(splits[:,1])\n"
+     "    multihit_draws=jnp.where(resuming[:,None,None],state.multihit_draws,multihit_draws)\n",
+     "    residual_tie_draws=jnp.where(resuming[:,None],state.residual_tie_draws,residual_tie_draws)\n"),
+    # 9. the base power each later hit re-enters (merged clean)
+    ("            phase1_num,phase1_den = absorb.damage_phase1(table.absorption,typ,_active(work.volatile,work,side))\n"
+     "        # Gen 3 batch W05: the base power before the BasePower chain, which each later hit of a multi-hit move re-enters\n"
+     "        # (multihit.hit_power, then combat.base_power with the user's HP at that hit).\n"
+     "        _w05_power0=power\n",
+     "            phase1_num,phase1_den = absorb.damage_phase1(table.absorption,typ,_active(work.volatile,work,side))\n"),
+    # 10. the W05 lanes (merged clean); its context is the following Bonemerang block's first line
+    ("        # Gen 3 batch W05 (WIRE-RULINGS M01.R2): the lanes whose move runs the W05 hit loop below: a multihit member\n"
+     "        # (multihit.hits != 0) or a per-hit contact row (Double Kick, multihit.PER_HIT_CONTACT_ROWS). Every other move,\n"
+     "        # Bonemerang included, keeps the single-hit / second-hit path unchanged. The hit loop needs damage_moves.hits.\n"
+     "        _w05_move=jnp.zeros_like(acts)\n"
+     "        if table.multihit is not None and table.damage_moves is not None:\n"
+     "            _w05_move=(table.multihit.hits[move]!=0) | table.multihit.contact_per_hit[move]\n"
+     "        if table.damage_moves is not None:\n",
+     "        if table.damage_moves is not None:\n"),
+    # 11. Bonemerang's second hit excludes the W05 lanes (merged clean)
+    ("            # Gen 3 batch W05: the multi-hit members and Double Kick run the W05 hit loop below; this keeps Bonemerang.\n"
+     "            _second=(acts & hit & ~immune & (table.damage_moves.hits[move]>1) & ~_w05_move\n",
+     "            _second=(acts & hit & ~immune & (table.damage_moves.hits[move]>1)\n"),
+    # 12. the hit loop, with the two Q5 Nightmare snapshot/sync pairs in _w05_after_hit (merged clean, plus Q5)
+    ("            foe_hp=jnp.where(_second,_foe_hp2,foe_hp)\n"
+     "        # Gen 3 batch W05 (amendment): Twineedle's 20% psn row now lives in secondary.EFFECTS (equal to\n"
+     "        # multihit.SECONDARY_ROWS, data/moves.ts:20153-20156); the per-hit Twineedle secondary below reads table.secondary,\n"
+     "        # and the post-move secondaries.apply excludes W05 lanes.\n"
+     "        _w05_total_damage=jnp.zeros_like(dealt)\n"
+     "        _w05_hit_count=jnp.zeros_like(dealt)\n"
+     "        if table.multihit is not None and table.damage_moves is not None:\n"
+     "            # Gen 3 batch W05 (WIRE-RULINGS M01.R2-R4, X7.10, X22; the multihit module's per-hit loop contract): Gen 3's\n"
+     "            # tryMoveHit loop (data/mods/gen3/scripts.ts:412-476). Accuracy, Protect, TryHit and the immunity ran once\n"
+     "            # above; hit 1's crit/damage (draws[s][4], draws[s][5]), Substitute / Endure capacity, Counter record and\n"
+     "            # damage reveal ran above as for any move. Per hit, in order: [hits 2+] the loop guard (target HP, user HP,\n"
+     "            # user sleep unless the source is sleep-usable, the previous hit ran; scripts.ts:431-432) BEFORE Triple Kick's\n"
+     "            # re-rolled accuracy (:436-462, multihit cols 9/10); crit and damage (hit 2 effect[s][0/1], hit h>=3 multihit\n"
+     "            # cols 2h-5/2h-4) with this hit's BasePower chain, modifiers, statuses and types; Substitute / Endure capacity\n"
+     "            # (Focus Band is refused, ported/m01.json); then for every hit: Twineedle's secondary after ModifySecondaries\n"
+     "            # (sim/battle-actions.ts:1396-1411; hit 1 secondary[s], hit 2 multihit col 11), DamagingHit (contact\n"
+     "            # abilities: hit 1 phazing[s] / effect[s][2], hit h multihit cols 10+h / 14+h; Color Change), and the Update\n"
+     "            # (scripts.ts:472; the existing Lum and infatuation Update handlers, _w05_update). A Substitute hit does not stop the loop\n"
+     "            # (moveHit returns undefined, sim/battle-actions.ts:1430-1436). Counter / Mirror Coat keep the LAST hit that\n"
+     "            # reached the Pokemon (:470, :486); `_w05_total_damage` sums the real damage (totalDamage, :471; Shell Bell is\n"
+     "            # W21's and refused here); dealt / hits_sub / foe_hp end as the last hit's, as Bonemerang's do. Recoil, the\n"
+     "            # post-move Update and the rest of the move run once after the loop. Every W05 lane is UNKNOWN on the\n"
+     "            # lifecycle tape (no per-hit owner; fail closed).\n"
+     "            if table.held_extra is None:\n"
+     "                raise ValueError('W05: MoveTable.multihit requires MoveTable.held_extra (Triple Kick later accuracy)')\n"
+     "            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & _w05_move)\n"
+     "            _w05_rows=multihit_draws[rows,side]\n"
+     "            _w05_effect=effect_draws[rows,side]\n"
+     "            _w05_ran=acts & hit & ~immune & _w05_move\n"
+     "            _w05_count=multihit_rules.hit_count(table.multihit,move,_w05_rows[:,multihit_rules.COUNT_COLUMN],\n"
+     "                default=table.damage_moves.hits[move])\n"
+     "            _w05_total_damage=jnp.where(_w05_ran & ~hits_sub,dealt,0)\n"
+     "            _w05_hit_count=_w05_ran.astype(dealt.dtype)\n"
+     "\n"
+     "            def _w05_after_hit(work,h,ran,dealt_h,sub_h):\n"
+     "                \"\"\"Steps 5-8 of hit `h` (1-based, static): secondary, DamagingHit (contact, Color Change), Update.\n"
+     "\n"
+     "                Gen 3 batch W05 on W13 (design ruling Q5): each status-writing call here has its own Nightmare snapshot\n"
+     "                and sync, K's W13 convention (a status change at that site ends Nightmare on that slot), so a per-hit\n"
+     "                status write is synchronised at its own hit: (a) the Twineedle secondary (secondaries.apply: its status,\n"
+     "                Synchronize reflection and status-berry cures) and (b) the contact event (secondaries.apply_contact:\n"
+     "                Static, Poison Point, Flame Body, Effect Spore's sleep, their reflections and berry cures). Color Change\n"
+     "                writes no status. The Update (_w05_update -> _lum_update) already synchronises Lum's cure itself.\"\"\"\n"
+     "                if table.secondary is not None:\n"
+     "                    if h<=2:\n"
+     "                        # The per-hit event selector: `_ev.drawn` is the chance witness (the simulator draws this hit's\n"
+     "                        # random(100)); `_ev.reaches_target` (drawn, no Substitute took the hit) gates the application.\n"
+     "                        _ev=multihit_rules.secondary_event(table.multihit,move,h,ran,sub_h,secondary_draws[rows,side],\n"
+     "                            _w05_rows,shield_dust=table.secondary.dust[_active(work.ability,work,foe)])\n"
+     "                        _nightmare_before=work   # Gen 3 batch W05 (Q5 site a): Twineedle's per-hit poison and its cures\n"
+     "                        work=secondaries.apply(work,side,move,_ev.roll,table.secondary,eligible=_ev.reaches_target,\n"
+     "                            effective_weather=effective_weather,substitute_hit=sub_h,item_table=table.items,\n"
+     "                            _device_public=_device_public)\n"
+     "                        work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)\n"
+     "                    _ce=multihit_rules.contact_event(table.multihit,move,h,ran,dealt_h,sub_h,phazing_draws[rows,side],\n"
+     "                        _w05_effect,_w05_rows)\n"
+     "                    _nightmare_before=work   # Gen 3 batch W05 (Q5 site b): a per-hit contact status, an Effect Spore sleep included\n"
+     "                    work=secondaries.apply_contact(work,side,move,_ce.roll,table.secondary,eligible=_ce.eligible,\n"
+     "                        item_table=table.items,_device_public=_device_public,sleep_roll=_ce.sleep_roll,\n"
+     "                        infatuation_table=table.infatuation)\n"
+     "                    work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)\n"
+     "                    work=secondaries.apply_color_change(work,side,typ,table.secondary,\n"
+     "                        eligible=ran & ~sub_h & (dealt_h>0),_device_public=_device_public)\n"
+     "                return _w05_update(work,table,ran,_device_public=_device_public)\n"
+     "\n"
+     "            work=_w05_after_hit(work,1,_w05_ran,dealt,hits_sub)\n"
+     "            _w05_running=_w05_ran\n"
+     "            for _w05_h in range(2,multihit_rules.MAX_HITS+1):\n"
+     "                _w05_run=multihit_rules.next_hit(_w05_h,_w05_count,_w05_running,target_hp=_active(work.hp,work,foe),\n"
+     "                    user_hp=_active(work.hp,work,side),user_asleep=_active(work.status,work,side)==m.SLP,\n"
+     "                    sleep_usable=sleep_usable)\n"
+     "                if _w05_h<=3:\n"
+     "                    # Lock-On / Mind Reader's sure hit (markers.sure_hit_pair) needs a lock_on_target leaf this base does\n"
+     "                    # not carry, and no admitted move sets lockon: False here (W11 binds it). Foresight is read from the\n"
+     "                    # target's volatile bit (no admitted move sets it at this base either).\n"
+     "                    _w05_run&=multihit_rules.later_hit_accuracy(table.multihit,move,_w05_h,accuracy,\n"
+     "                        _active(work.boosts,work,side)[:,5],_active(work.boosts,work,foe)[:,6],_w05_rows,\n"
+     "                        held_table=table.held_extra,target_item=_active(work.item,work,foe),\n"
+     "                        foresight=(_active(work.volatile,work,foe) & jnp.uint32(_W05_FORESIGHT))!=0,\n"
+     "                        sure_hit=jnp.zeros_like(acts),hustle=hustle_accuracy,compound_eyes=compound_eyes,sand_veil=sand_veil)\n"
+     "                _w05_as=_active(work.stats,work,side);_w05_ds=_active(work.stats,work,foe)\n"
+     "                _w05_ab=_active(work.boosts,work,side);_w05_db=_active(work.boosts,work,foe)\n"
+     "                _w05_power=multihit_rules.hit_power(table.multihit,move,_w05_h,_w05_power0)\n"
+     "                _w05_an,_w05_ad=(1,1);_w05_dn,_w05_dd=(1,1)\n"
+     "                if table.items is not None:\n"
+     "                    _w05_an,_w05_ad=held.attack_modifier(table.items,_active(work.item,work,side),\n"
+     "                        _active(work.species,work,side),physical,move_type=typ)\n"
+     "                    _w05_dn,_w05_dd=held.defense_modifier(table.items,_active(work.item,work,foe),\n"
+     "                        _active(work.species,work,foe),physical)\n"
+     "                if table.combat is not None:\n"
+     "                    _w05_power=traits.base_power(table.combat,_active(work.ability,work,foe),typ,_w05_power,\n"
+     "                        attacker_ability=_active(work.ability,work,side),hp=_active(work.hp,work,side),\n"
+     "                        max_hp=_active(work.max_hp,work,side))\n"
+     "                    _w05_an,_w05_ad=traits.attack_modifier(table.combat,_active(work.ability,work,side),\n"
+     "                        _active(work.status,work,side),physical,item_num=_w05_an,item_den=_w05_ad,\n"
+     "                        foe_ability=_active(work.ability,work,foe),foe_hp=_active(work.hp,work,foe))\n"
+     "                    _w05_dn,_w05_dd=traits.defense_modifier(table.combat,_active(work.ability,work,foe),\n"
+     "                        _active(work.status,work,foe),physical,item_num=_w05_dn,item_den=_w05_dd)\n"
+     "                # getDamage reads the target's CURRENT types (a Color Change on an earlier hit; sim/battle-actions.ts).\n"
+     "                _w05_types=_active(work.types,work,foe)\n"
+     "                _w05_num=table.type_num[typ,_w05_types[:,0]]*table.type_num[typ,_w05_types[:,1]]\n"
+     "                _w05_den=table.type_den[typ,_w05_types[:,0]]*table.type_den[typ,_w05_types[:,1]]\n"
+     "                _w05_crit_roll,_w05_damage_roll=multihit_rules.hit_rolls(_w05_h,chance,_w05_effect,_w05_rows)\n"
+     "                _w05_crit=_w05_crit_roll==0\n"
+     "                if table.critical is not None:\n"
+     "                    _w05_crit=crits.is_critical(table.critical,move,_active(work.ability,work,foe),_w05_crit_roll,\n"
+     "                        item=_active(work.item,work,side),species=_active(work.species,work,side))\n"
+     "                _w05_damage=m.gen3_damage(level=_active(work.level,work,side),power=_w05_power,\n"
+     "                    attack=jnp.where(physical,_w05_as[:,1],_w05_as[:,3]),\n"
+     "                    defense=jnp.where(physical,_w05_ds[:,2],_w05_ds[:,4]),\n"
+     "                    attack_stage=jnp.where(physical,_w05_ab[:,0],_w05_ab[:,2]),\n"
+     "                    defense_stage=jnp.where(physical,_w05_db[:,1],_w05_db[:,3]),\n"
+     "                    physical=physical,critical=_w05_crit,halve_defense=explodes & physical,hustle=hustle,\n"
+     "                    attack_num=_w05_an,attack_den=_w05_ad,defense_num=_w05_dn,defense_den=_w05_dd,\n"
+     "                    weather_num=weather_num,weather_den=weather_den,phase1_num=phase1_num,phase1_den=phase1_den,\n"
+     "                    stab=jnp.any(own_types==typ[:,None],axis=1) & (typ!=0),typeless=typ==0,\n"
+     "                    burned=_active(work.status,work,side)==m.BRN,guts=guts,\n"
+     "                    effectiveness_num=_w05_num,effectiveness_den=_w05_den,immune=_w05_num==0,\n"
+     "                    roll=85+_w05_damage_roll,screen=_w04_screen)\n"
+     "                _w05_hp=_active(work.hp,work,foe);_w05_sub=_active(work.substitute_hp,work,foe)\n"
+     "                _w05_hits_sub=(_w05_sub>0) & ~bypass_sub\n"
+     "                _w05_capacity=jnp.where(_w05_hits_sub,_w05_sub,\n"
+     "                    jnp.where(enduring[rows,foe],jnp.maximum(0,_w05_hp-1),_w05_hp))\n"
+     "                _w05_dealt=jnp.where(_w05_run,jnp.minimum(_w05_capacity,_w05_damage),0)\n"
+     "                _w05_foe_hp=_w05_hp-jnp.where(_w05_hits_sub,0,_w05_dealt)\n"
+     "                work=work._replace(hp=_set_active(work.hp,work,foe,_w05_foe_hp),\n"
+     "                    substitute_hp=_set_active(work.substitute_hp,work,foe,_w05_sub-jnp.where(_w05_hits_sub,_w05_dealt,0)))\n"
+     "                if _device_public is not None:\n"
+     "                    device_public.damage(_device_public,work,side,jnp.where(_w05_hits_sub,0,_w05_dealt),\n"
+     "                        jnp.where(_w05_hits_sub,0,_w05_dealt),_w05_run)\n"
+     "                    device_public.negative_hp_line(_device_public,work,foe,_w05_run & ~_w05_hits_sub & (_w05_dealt>0),\n"
+     "                        source_class=device_public.negative_items.HP_ACTION)\n"
+     "                    device_public.observe(_device_public,work,_w05_run)\n"
+     "                _w05_taken=_w05_run & ~_w05_hits_sub & (_w05_dealt>0)\n"
+     "                _taken_amount=_taken_amount.at[rows,foe].set(jnp.where(_w05_taken,_w05_dealt,_taken_amount[rows,foe]))\n"
+     "                _taken_kind=_taken_kind.at[rows,foe].set(jnp.where(_w05_taken,\n"
+     "                    jnp.where(physical | table.damage_moves.hidden_power[move],1,2),_taken_kind[rows,foe]))\n"
+     "                dealt=jnp.where(_w05_run,_w05_dealt,dealt)\n"
+     "                hits_sub=jnp.where(_w05_run,_w05_hits_sub,hits_sub)\n"
+     "                foe_hp=jnp.where(_w05_run,_w05_foe_hp,foe_hp)\n"
+     "                _w05_total_damage=_w05_total_damage+jnp.where(_w05_run & ~_w05_hits_sub,_w05_dealt,0)\n"
+     "                _w05_hit_count=_w05_hit_count+_w05_run.astype(dealt.dtype)\n"
+     "                work=_w05_after_hit(work,_w05_h,_w05_run,_w05_dealt,_w05_hits_sub)\n"
+     "                _w05_running=_w05_run\n",
+     "            foe_hp=jnp.where(_second,_foe_hp2,foe_hp)\n"),
+    # 13. the post-move secondary's W05 comment (merge hunk 8: K's W15 comment first)
+    ("            # then goes through secondary.apply's existing law unchanged. Other rows keep their static chance and status.\n"
+     "            # Gen 3 batch W05: a W05 lane ran its secondaries per hit (the hit loop above); it is excluded here (Twineedle's\n"
+     "            # row is in table.secondary, so removing the exclusion would visibly re-run it).\n",
+     "            # then goes through secondary.apply's existing law unchanged. Other rows keep their static chance and status.\n"),
+    # 14. the lifecycle post-move secondaries.apply excludes W05 lanes (merged clean)
+    ("                work,_public_trace=secondaries.apply(work,side,move,secondary_draws[rows,side],table.secondary,\n"
+     "                    eligible=acts & hit & ~immune & ~_w05_move,effective_weather=effective_weather,\n",
+     "                work,_public_trace=secondaries.apply(work,side,move,secondary_draws[rows,side],table.secondary,\n"
+     "                    eligible=acts & hit & ~immune,effective_weather=effective_weather,\n"),
+    # 15. the non-lifecycle post-move secondaries.apply excludes W05 lanes (merge hunk 9: K's call, `& ~_w05_move` added)
+    ("                work=secondaries.apply(work,side,move,secondary_draws[rows,side],table.secondary,\n"
+     "                    eligible=acts & hit & ~immune & ~_w05_move,effective_weather=effective_weather,\n",
+     "                work=secondaries.apply(work,side,move,secondary_draws[rows,side],table.secondary,\n"
+     "                    eligible=acts & hit & ~immune,effective_weather=effective_weather,\n"),
+    # 16. the lifecycle post-move apply_contact excludes W05 lanes (merged clean)
+    ("                # Gen 3 batch W05: a W05 lane ran its contact event per hit (the hit loop above): excluded here.\n"
+     "                work,_public_trace = secondaries.apply_contact(work,side,move,phazing_draws[rows,side],table.secondary,\n"
+     "                    eligible=acts & hit & (dealt>0) & ~hits_sub & ~_w05_move,item_table=table.items,_status_trace=_public_trace,\n",
+     "                work,_public_trace = secondaries.apply_contact(work,side,move,phazing_draws[rows,side],table.secondary,\n"
+     "                    eligible=acts & hit & (dealt>0) & ~hits_sub,item_table=table.items,_status_trace=_public_trace,\n"),
+    # 17. the non-lifecycle post-move apply_contact excludes W05 lanes (merged clean)
+    ("                work = secondaries.apply_contact(work,side,move,phazing_draws[rows,side],table.secondary,\n"
+     "                    eligible=acts & hit & (dealt>0) & ~hits_sub & ~_w05_move,item_table=table.items,_device_public=_device_public,\n",
+     "                work = secondaries.apply_contact(work,side,move,phazing_draws[rows,side],table.secondary,\n"
+     "                    eligible=acts & hit & (dealt>0) & ~hits_sub,item_table=table.items,_device_public=_device_public,\n"),
+    # 18. the lifecycle end-of-move Color Change excludes W05 lanes (merged clean)
+    ("                # Gen 3 batch W05: a W05 lane ran Color Change per hit (the hit loop above): excluded here.\n"
+     "                work,_public_trace=secondaries.apply_color_change(work,side,typ,table.secondary,\n"
+     "                    eligible=acts & hit & (dealt>0) & ~hits_sub & ~_w05_move,_status_trace=_public_trace,\n",
+     "                work,_public_trace=secondaries.apply_color_change(work,side,typ,table.secondary,\n"
+     "                    eligible=acts & hit & (dealt>0) & ~hits_sub,_status_trace=_public_trace,\n"),
+    # 19. the non-lifecycle end-of-move Color Change excludes W05 lanes (merged clean); the first line alone occurs twice
+    ("                work=secondaries.apply_color_change(work,side,typ,table.secondary,\n"
+     "                    eligible=acts & hit & (dealt>0) & ~hits_sub & ~_w05_move,_device_public=_device_public)\n",
+     "                work=secondaries.apply_color_change(work,side,typ,table.secondary,\n"
+     "                    eligible=acts & hit & (dealt>0) & ~hits_sub,_device_public=_device_public)\n"),
+    # 20. the saved suspended-turn copy of the multihit stream, zero otherwise (merge hunk 10: K's residual_ties save first)
+    ("    work = work._replace(residual_tie_draws=jnp.where(defer_residual[:,None],residual_tie_draws,0))\n"
+     "    # Gen 3 batch W05 (M01.R5): the saved suspended-turn copy of the multihit stream, zero otherwise (as random_power_draws).\n"
+     "    work = work._replace(multihit_draws=jnp.where(defer_residual[:,None,None],multihit_draws,0))\n",
+     "    work = work._replace(residual_tie_draws=jnp.where(defer_residual[:,None],residual_tie_draws,0))\n"),
+)
+
+# K a99c37495e's chain, exactly as K declared it as GEN3_TRANSITION_DELTA: the integration amendment, then W15, W13, ...
+GEN3_K_TRANSITION_DELTA = (GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA + GEN3_W15_TRANSITION_DELTA + GEN3_W13_TRANSITION_DELTA
+                           + GEN3_W03B_TRANSITION_DELTA + GEN3_W04_TRANSITION_DELTA + GEN3_W03_TRANSITION_DELTA
+                           + GEN3_W02_TRANSITION_DELTA + GEN3_W01_TRANSITION_DELTA)
+
+# Each Gen 3 batch's delta, named separately; the latest is undone first: wave 2's W05, then K's chain unchanged (the
+# integration amendment, then W15, W13, ...).
+GEN3_TRANSITION_DELTA = GEN3_W05_TRANSITION_DELTA + GEN3_K_TRANSITION_DELTA
 
 # Mutants of the anchor amendment's declared statement (good text occurring once in the current transition.py, bad
 # replacement): the clause dropped, not lifecycle-gated, at the wrong position, or conditioned on more than the mode.
@@ -1131,6 +1432,40 @@ GEN3_W15_MUTANTS = {
         '                    random_power_draw=None if table.random_power is None else random_power_draws[rows,1-side])'),
 }
 
+# Mutants of the wave-2 W05 declared statements (good text occurring once in the current, merged transition.py; bad
+# replacement): the saved copy, its save / clear, the eleventh shape, the W05 lane gates, the two Q5 Nightmare syncs, the
+# per-hit Update and its source test, and the Substitute exclusion of the total damage. Each lies inside a
+# GEN3_W05_TRANSITION_DELTA region, so GEN3_W05_TRANSITION_DELTA's reversal no longer reaches K's identity.
+GEN3_W05_MUTANTS = {
+    'W05 saved multihit copy not replayed on a resumed turn': (
+        'jnp.where(resuming[:,None,None],state.multihit_draws,multihit_draws)', 'multihit_draws'),
+    'W05 multihit copy not saved while suspended': (
+        'multihit_draws=jnp.where(defer_residual[:,None,None],multihit_draws,0))',
+        'multihit_draws=jnp.zeros_like(multihit_draws))'),
+    'W05 shapes tuple without the multihit entry': (
+        '(batch,8),\n              (batch,2,multihit_rules.MULTIHIT_WIDTH))', '(batch,8))'),
+    'W05 Bonemerang path also takes W05 lanes': (
+        ' & (table.damage_moves.hits[move]>1) & ~_w05_move\n', ' & (table.damage_moves.hits[move]>1)\n'),
+    'W05 post-move secondary re-runs on W05 lanes': (
+        '                    eligible=acts & hit & ~immune & ~_w05_move,effective_weather=effective_weather,\n'
+        '                    substitute_hit=hits_sub,item_table=table.items,_device_public=_device_public,\n',
+        '                    eligible=acts & hit & ~immune,effective_weather=effective_weather,\n'
+        '                    substitute_hit=hits_sub,item_table=table.items,_device_public=_device_public,\n'),
+    'W05 Q5 site a sync dropped': (
+        '                            _device_public=_device_public)\n'
+        '                        work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)\n',
+        '                            _device_public=_device_public)\n'),
+    'W05 Q5 site b sync dropped': (
+        '                        infatuation_table=table.infatuation)\n'
+        '                    work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)\n',
+        '                        infatuation_table=table.infatuation)\n'),
+    'W05 per-hit Update dropped': (
+        '                return _w05_update(work,table,ran,_device_public=_device_public)\n', '                return work\n'),
+    'W05 per-hit Update without the infatuation source test': ('        _source_update=eligible)\n', '        _source_update=None)\n'),
+    'W05 total damage counts Substitute hits': (
+        '_w05_total_damage+jnp.where(_w05_run & ~_w05_hits_sub,_w05_dealt,0)', '_w05_total_damage+jnp.where(_w05_run,_w05_dealt,0)'),
+}
+
 
 def _sha256(text):
     return hashlib.sha256(text.encode()).hexdigest()
@@ -1158,9 +1493,22 @@ _AFTER_W13 = (GEN3_W03B_TRANSITION_DELTA + GEN3_W04_TRANSITION_DELTA + GEN3_W03_
               + GEN3_W01_TRANSITION_DELTA + PART3_TRANSITION_DELTA + SPEED_DELTA)
 
 
+def _class_fields(text, name):
+    """The annotated field names of the top-level class `name` in `text`, in order (no import of the source)."""
+    tree = ast.parse(text)
+    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == name)
+    return [s.target.id for s in cls.body if isinstance(s, ast.AnnAssign)]
+
+
 class DeclaredSpeedDeltaTests(unittest.TestCase):
     def setUp(self):
         self.current = (ROOT / 'gpu_engine/transition.py').read_text()
+
+    def k_source(self):
+        """K a99c37495e's exact transition.py: the live source with GEN3_W05_TRANSITION_DELTA undone (identity asserted)."""
+        k = undo(self.current, GEN3_W05_TRANSITION_DELTA)
+        self.assertEqual(_sha256(k), BEFORE_W05_TRANSITION_SHA256)
+        return k
 
     def assertRefusedAt(self, text, delta, pair):
         """Undoing `delta` on `text` refuses, and the refusal names `pair` (the intended edit, not an unrelated one)."""
@@ -1173,19 +1521,26 @@ class DeclaredSpeedDeltaTests(unittest.TestCase):
 
     def test_current_source_is_the_measured_amended_source(self):
         # FAILS (never skips) until the measured identity of the amended transition.py is filled in.
+        # Wave 2 (W05): it still holds K's literal, so it fails until the reviewer-gated pin step fills the W05 identity.
         self.assertIsNotNone(CURRENT_TRANSITION_SHA256,
                              'CURRENT_TRANSITION_SHA256 is unfilled: fill it with the measured sha256 of the amended '
                              'gpu_engine/transition.py (after GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA)')
         self.assertEqual(_sha256(self.current), CURRENT_TRANSITION_SHA256)
         # The amended source is not the W15 merge's: the amendment is a real, declared change.
         self.assertNotEqual(CURRENT_TRANSITION_SHA256, AFTER_W15_TRANSITION_SHA256)
+        # Nor is the W05 source K's: W05 is a real, declared change (GEN3_W05_TRANSITION_DELTA).
+        self.assertNotEqual(CURRENT_TRANSITION_SHA256, BEFORE_W05_TRANSITION_SHA256)
 
     def test_each_reversal_gives_the_actual_intermediate_source(self):
-        # Byte equality (sha256) with the actual git source after EACH wave-1 reversal, then the existing anchor. The
-        # current identity itself is checked by test_current_source_is_the_measured_amended_source.
+        # Byte equality (sha256) with the actual git source after EACH reversal: wave 2's W05 first (K's source), then
+        # each wave-1 reversal, then the existing anchor. The current identity itself is checked by
+        # test_current_source_is_the_measured_amended_source.
         current = self.current
-        self.assertNotEqual(_sha256(current), AFTER_W15_TRANSITION_SHA256)
-        undone_anchor = undo(current, GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA)
+        self.assertNotEqual(_sha256(current), BEFORE_W05_TRANSITION_SHA256)
+        k = undo(current, GEN3_W05_TRANSITION_DELTA)
+        self.assertEqual(_sha256(k), BEFORE_W05_TRANSITION_SHA256)   # K a99c37495e, W05's predecessor
+        self.assertNotEqual(_sha256(k), AFTER_W15_TRANSITION_SHA256)
+        undone_anchor = undo(k, GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA)
         self.assertEqual(_sha256(undone_anchor), AFTER_W15_TRANSITION_SHA256)   # the explicit W15 intermediate
         undone_w15 = undo(undone_anchor, GEN3_W15_TRANSITION_DELTA)
         self.assertEqual(_sha256(undone_w15), BEFORE_W15_TRANSITION_SHA256)
@@ -1212,7 +1567,8 @@ class DeclaredSpeedDeltaTests(unittest.TestCase):
         current = self.current
         # The unmutated restoration through the very path each mutant takes (outside assertRaises).
         self.assertEqual(_sha256(undo(current)), PREVIOUS_TRANSITION_SHA256)
-        for name, (good, bad) in {**GEN3_INT1_ANCHOR_MUTANTS, **GEN3_W15_MUTANTS, **GEN3_W13_MUTANTS, **GEN3_MUTANTS}.items():
+        for name, (good, bad) in {**GEN3_W05_MUTANTS, **GEN3_INT1_ANCHOR_MUTANTS, **GEN3_W15_MUTANTS, **GEN3_W13_MUTANTS,
+                                  **GEN3_MUTANTS}.items():
             with self.subTest(mutant=name):
                 self.assertEqual(current.count(good), 1)
                 self.assertNotEqual(bad, good)
@@ -1222,7 +1578,8 @@ class DeclaredSpeedDeltaTests(unittest.TestCase):
                     self.assertEqual(hashlib.sha256(undo(changed).encode()).hexdigest(), PREVIOUS_TRANSITION_SHA256)
 
     def test_anchor_mutants_are_rejected_by_their_own_reversal(self):
-        current = self.current
+        # Wave 2: on K's exact source (W05 undone first, its identity asserted), K's control unchanged.
+        current = self.k_source()
         # Unmutated: the anchor amendment's reversal reaches the W15 merge's bytes (outside assertRaises).
         self.assertEqual(_sha256(undo(current, GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA)), AFTER_W15_TRANSITION_SHA256)
         for name, (good, bad) in GEN3_INT1_ANCHOR_MUTANTS.items():
@@ -1241,7 +1598,8 @@ class DeclaredSpeedDeltaTests(unittest.TestCase):
                                      BEFORE_W13_TRANSITION_SHA256)
 
     def test_w15_and_w13_mutants_are_rejected_by_their_own_reversal(self):
-        current = self.current
+        # Wave 2: on K's exact source (W05 undone first, its identity asserted), K's control unchanged.
+        current = self.k_source()
         # Unmutated: each reversal reaches its actual intermediate source (the anchor amendment is undone first).
         undone_anchor = undo(current, GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA)
         self.assertEqual(_sha256(undone_anchor), AFTER_W15_TRANSITION_SHA256)
@@ -1271,7 +1629,8 @@ class DeclaredSpeedDeltaTests(unittest.TestCase):
                     self.assertEqual(_sha256(undo(changed, GEN3_W13_TRANSITION_DELTA)), BEFORE_W13_TRANSITION_SHA256)
 
     def test_wave1_declarations_refuse_missing_duplicate_and_out_of_order_edits(self):
-        current = self.current
+        # Wave 2: on K's exact source (W05 undone first, its identity asserted), K's control unchanged.
+        current = self.k_source()
         undone_anchor = undo(current, GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA)
         undone_w15 = undo(undone_anchor, GEN3_W15_TRANSITION_DELTA)
         undone_w13 = undo(undone_w15, GEN3_W13_TRANSITION_DELTA)
@@ -1316,12 +1675,15 @@ class DeclaredSpeedDeltaTests(unittest.TestCase):
     def test_each_gen3_batch_delta_is_declared_separately_and_undone_latest_first(self):
         # W02's Sturdy block follows W01's last Soundproof line, so undoing W01 first would not find W02's context.
         current = self.current
-        self.assertEqual(GEN3_TRANSITION_DELTA, GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA
+        # Wave 2: W05 is the head of the chain, and the rest is K's chain exactly as K declared it.
+        self.assertEqual(GEN3_TRANSITION_DELTA, GEN3_W05_TRANSITION_DELTA + GEN3_K_TRANSITION_DELTA)
+        self.assertEqual(GEN3_K_TRANSITION_DELTA, GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA
                          + GEN3_W15_TRANSITION_DELTA + GEN3_W13_TRANSITION_DELTA
                          + GEN3_W03B_TRANSITION_DELTA + GEN3_W04_TRANSITION_DELTA
                          + GEN3_W03_TRANSITION_DELTA + GEN3_W02_TRANSITION_DELTA + GEN3_W01_TRANSITION_DELTA)
         self.assertEqual(len(GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA), 1)
-        undone_anchor = undo(current, GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA)
+        k = self.k_source()
+        undone_anchor = undo(k, GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA)
         self.assertEqual(_sha256(undone_anchor), AFTER_W15_TRANSITION_SHA256)
         undone_w15 = undo(undone_anchor, GEN3_W15_TRANSITION_DELTA)
         self.assertEqual(_sha256(undone_w15), BEFORE_W15_TRANSITION_SHA256)
@@ -1331,9 +1693,13 @@ class DeclaredSpeedDeltaTests(unittest.TestCase):
         self.assertEqual(undo(current), undo(undo(undo(undo(undo(undone_w03b, GEN3_W04_TRANSITION_DELTA),
                                                             GEN3_W03_TRANSITION_DELTA), GEN3_W02_TRANSITION_DELTA),
                                                   GEN3_W01_TRANSITION_DELTA), PART3_TRANSITION_DELTA + SPEED_DELTA))
+        # W05 rewrites W15's tables_from_metadata random_power line (its closing `)`), so K's chain cannot be undone
+        # before W05.
+        with self.assertRaises(AssertionError):
+            undo(current, GEN3_K_TRANSITION_DELTA)
         # W15 rewrites W13's tables_from_metadata line, so W13 cannot be undone before W15.
         with self.assertRaises(AssertionError):
-            undo(current, GEN3_W13_TRANSITION_DELTA)
+            undo(k, GEN3_W13_TRANSITION_DELTA)
         # W13 extends W03b's sample_chance_inputs and ChanceInputs-shape lines, so W03b cannot be undone before W13.
         with self.assertRaises(AssertionError):
             undo(undone_w15, GEN3_W03B_TRANSITION_DELTA)
@@ -1351,6 +1717,87 @@ class DeclaredSpeedDeltaTests(unittest.TestCase):
         undone_w03 = undo(undone_w04, GEN3_W03_TRANSITION_DELTA)
         with self.assertRaises(AssertionError):
             undo(undo(undone_w03, GEN3_W01_TRANSITION_DELTA), GEN3_W02_TRANSITION_DELTA)
+
+    # Gen 3 wave 2: the W05 delta's own controls.
+
+    def test_w05_reversal_gives_ks_exact_source_and_ks_chain_continues_unchanged(self):
+        current = self.current
+        self.assertEqual(len(GEN3_W05_TRANSITION_DELTA), 20)
+        self.assertEqual(GEN3_TRANSITION_DELTA[:len(GEN3_W05_TRANSITION_DELTA)], GEN3_W05_TRANSITION_DELTA)
+        self.assertEqual(GEN3_TRANSITION_DELTA[len(GEN3_W05_TRANSITION_DELTA):], GEN3_K_TRANSITION_DELTA)
+        self.assertNotEqual(_sha256(current), BEFORE_W05_TRANSITION_SHA256)
+        k = undo(current, GEN3_W05_TRANSITION_DELTA)
+        self.assertEqual(_sha256(k), BEFORE_W05_TRANSITION_SHA256)
+        # K's whole chain then runs unchanged from K's bytes to the stored-speed anchor.
+        rest = GEN3_K_TRANSITION_DELTA + PART3_TRANSITION_DELTA + SPEED_DELTA
+        self.assertEqual(_sha256(undo(k, rest)), PREVIOUS_TRANSITION_SHA256)
+        self.assertEqual(undo(current), undo(k, rest))
+
+    def test_w05_declaration_refuses_missing_duplicate_and_out_of_order_edits(self):
+        current = self.current
+        delta, target = GEN3_W05_TRANSITION_DELTA, BEFORE_W05_TRANSITION_SHA256
+        self.assertEqual(_restoration(current, delta), target)   # unmutated
+        for index, pair in enumerate(delta):
+            with self.subTest(pair=index):
+                self.assertEqual(current.count(pair[0]), 1)
+                self.assertNotEqual(pair[0], pair[1])
+                # Missing edit: a source that lacks this declared edit is refused at that edit.
+                self.assertRefusedAt(undo(current, (pair,)), delta, pair)
+                # Incomplete declaration: leaving this edit undeclared does not reach K's identity.
+                self.assertNotEqual(_restoration(current, delta[:index] + delta[index + 1:]), target)
+                # Duplicate edit: a second copy of the declared text in the source is refused at that edit.
+                self.assertRefusedAt(current + pair[0], delta, pair)
+                # Duplicated declaration: the same edit cannot be undone twice.
+                self.assertRefusedAt(current, delta + (pair,), pair)
+        k = undo(current, delta)
+        # W05 cannot be undone twice: K's source has none of its edits (refused at the first, the imports).
+        self.assertRefusedAt(k, delta, delta[0])
+        # W05 is undone first: K's chain on the merged source is refused at W15's tables_from_metadata hunk, whose last
+        # line W05 extended (the anchor amendment and W15's first two hunks lie outside every W05 region).
+        self.assertRefusedAt(current, GEN3_K_TRANSITION_DELTA, GEN3_W15_TRANSITION_DELTA[2])
+        # Nor can W13 be undone first on the merged source: its tables_from_metadata hunk's last line was extended by W15
+        # and that line again by W05 (refused at that hunk, as on K's source).
+        self.assertRefusedAt(current, GEN3_W13_TRANSITION_DELTA, GEN3_W13_TRANSITION_DELTA[2])
+
+    def test_w05_mutants_are_rejected_by_their_own_reversal(self):
+        current = self.current
+        # Unmutated: W05's reversal reaches K's bytes (outside assertRaises).
+        self.assertEqual(_restoration(current, GEN3_W05_TRANSITION_DELTA), BEFORE_W05_TRANSITION_SHA256)
+        for name, (good, bad) in GEN3_W05_MUTANTS.items():
+            with self.subTest(mutant=name):
+                self.assertEqual(current.count(good), 1)
+                self.assertNotEqual(bad, good)
+                changed = current.replace(good, bad)
+                self.assertNotEqual(changed, current)
+                self.assertNotEqual(_restoration(changed, GEN3_W05_TRANSITION_DELTA), BEFORE_W05_TRANSITION_SHA256)
+                # Nor does the whole chain reach the stored-speed anchor.
+                self.assertNotEqual(_restoration(changed, None), PREVIOUS_TRANSITION_SHA256)
+
+    def test_w05_live_layout_and_zero_initialisation(self):
+        # The frozen layout (VERDICT-W05-DESIGN: ChanceInputs.multihit at position 10, MoveTable multihit 39 and
+        # held_extra 40), read from the source text by ast (no import). K's layout is checked on K's restored text.
+        current, k = self.current, self.k_source()
+        chance = _class_fields(current, 'ChanceInputs')
+        self.assertEqual(len(chance), 11)
+        self.assertEqual(chance[9:], ['residual_ties', 'multihit'])
+        self.assertEqual(_class_fields(k, 'ChanceInputs')[9:], ['residual_ties'])
+        self.assertEqual(len(_class_fields(k, 'ChanceInputs')), 10)
+        moves = _class_fields(current, 'MoveTable')
+        self.assertEqual(len(moves), 41)
+        self.assertEqual(moves[37:], ['residual_volatiles', 'random_power', 'multihit', 'held_extra'])
+        self.assertEqual(_class_fields(k, 'MoveTable')[37:], ['residual_volatiles', 'random_power'])
+        self.assertEqual(len(_class_fields(k, 'MoveTable')), 39)
+        # Zero initialisation: a closed turn saves a zero multihit copy (a suspended one its bank), right after K's
+        # residual_ties save; a resumed turn replays the saved copy. K's source has neither.
+        save_ties = '    work = work._replace(residual_tie_draws=jnp.where(defer_residual[:,None],residual_tie_draws,0))\n'
+        save_multihit = '    work = work._replace(multihit_draws=jnp.where(defer_residual[:,None,None],multihit_draws,0))\n'
+        resume_multihit = '    multihit_draws=jnp.where(resuming[:,None,None],state.multihit_draws,multihit_draws)\n'
+        for text in (save_ties, save_multihit, resume_multihit):
+            self.assertEqual(current.count(text), 1)
+        self.assertLess(current.index(save_ties), current.index(save_multihit))
+        self.assertEqual(k.count(save_ties), 1)
+        self.assertEqual(k.count(save_multihit), 0)
+        self.assertEqual(k.count(resume_multihit), 0)
 
 
 if __name__ == '__main__':

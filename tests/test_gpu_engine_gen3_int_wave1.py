@@ -18,10 +18,19 @@ Covers the integration TASK's item 7:
 Real planner cases (replacing W13's refusal-only assertions) are in tests/test_gpu_engine_gen3_w13.py PlannerTests /
 PlannerPredicateTests.
 
+Gen 3 wave 2 (W05 multi-hit refit on K, VERDICT-W05-DESIGN Q3, Q4, Q5, Q7, Q8): the current layout is extended, not
+relaxed. ChanceInputs gains `multihit` at position 10 after K's ten fields; BattleState gains `multihit_draws` at 83;
+STATE_SCHEMAS gains the 84-field current generation ahead of K's complete 83-field one (PRE_MULTIHIT_FIELDS), which stays
+an accepted historical generation and keeps its own residual_ties copy; `_complete_key` requires the keyword-only
+`saved_multihit` after `saved_residual_ties`; Baton's SUSPENSION_FIELDS ends with `multihit_draws`; the lexical Nightmare
+snapshot / sync count is the reviewed (14, 14). K's ten-field blocks, K's key negatives and K's refusals are kept as
+their own cases; the multihit-only negatives are separate.
+
 Nothing in this file has been run by its author.
 """
 import ast
 import importlib.util
+import inspect
 import json
 import re
 import sys
@@ -39,6 +48,12 @@ import test_gpu_engine_gen3_w13 as w13  # noqa: E402  (module attribute access o
 
 HAS_JAX = bool(importlib.util.find_spec('jax'))
 NONE_, PAR, BRN, FRZ = 0, 1, 2, 6            # gpu_engine/mechanics.py status codes (as tests/test_gpu_engine_gen3_w15.py)
+
+# Gen 3 batch W05 (VERDICT-W05-DESIGN Q2, frozen and reviewed): the multihit stream's per-column bounds, restated here
+# from the ruling, not read from the implementation under test. A bank is [seat][column], 2 x 20.
+W05_BOUNDS = (8,) + (16,) * 8 + (100,) * 3 + (60,) * 4 + (4,) * 4
+W05_ZERO = [[0] * 20, [0] * 20]
+W05_BANK = [[bound - 1 for bound in W05_BOUNDS], [column % 4 for column in range(20)]]   # every column's top; small values
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -63,7 +78,9 @@ class OldStreamTests(unittest.TestCase):
         state = state._replace(replacement_count=j.arange(4, dtype=state.replacement_count.dtype))
         np.testing.assert_array_equal(np.asarray(state.keys), np.asarray(ref['keys'], dtype=np.asarray(state.keys).dtype))
         sampled = transition.sample_chance_inputs(state)
-        self.assertEqual(transition.ChanceInputs._fields, (*w13.PREDECESSOR_STREAM_FIELDS, 'residual_ties'))
+        # K's ten-field prefix exactly (the predecessor's nine, then W13's residual_ties at 9), then W05's multihit at 10.
+        self.assertEqual(transition.ChanceInputs._fields[:10], (*w13.PREDECESSOR_STREAM_FIELDS, 'residual_ties'))
+        self.assertEqual(transition.ChanceInputs._fields, (*w13.PREDECESSOR_STREAM_FIELDS, 'residual_ties', 'multihit'))
         for field in w13.PREDECESSOR_STREAM_FIELDS:
             with self.subTest(field=field):
                 got = np.asarray(getattr(sampled, field))
@@ -97,6 +114,7 @@ class SaltTests(unittest.TestCase):
             self.assertEqual(len(values), 1, f'{name} restated with different values: {values}')
         self.assertEqual(found['RESIDUAL_TIES_SALT'], {3872983})
         self.assertEqual(found['RANDOM_POWER_SALT'], {2828427})
+        self.assertEqual(found['MULTIHIT_SALT'], {2645751})          # W05, frozen by VERDICT-W05-DESIGN Q2
         by_value = {}
         for name, values in found.items():
             by_value.setdefault(next(iter(values)), set()).add(name)
@@ -244,14 +262,30 @@ class LayoutDecodeTests(unittest.TestCase):
         self.assertEqual(g.RESIDUAL_TIES_FIELDS, ('residual_tie_draws',))
         self.assertEqual(g.PRE_RESIDUAL_TIES_FIELDS, g.PRE_RANDOM_POWER_FIELDS | frozenset(g.RANDOM_POWER_FIELDS))
         self.assertEqual(g.STATE_FIELDS, frozenset(BattleState._fields))
-        self.assertEqual(g.STATE_SCHEMAS[:4], (g.STATE_FIELDS, g.PRE_RESIDUAL_TIES_FIELDS, g.PRE_RANDOM_POWER_FIELDS,
-                                               g.PRE_SIDE_CONDITION_FIELDS))
-        # The complete W03b layout plus the leaf IS the current layout (finite_gameplay_comparison.py:73 defines
-        # STATE_FIELDS as exactly that union), so it is checked by equality, not excluded.
-        self.assertEqual(g.STATE_SCHEMAS[1] | frozenset(g.RESIDUAL_TIES_FIELDS), g.STATE_FIELDS)
-        # The leaf on any layout OLDER than W03b is not an accepted schema.
-        for schema in g.STATE_SCHEMAS[2:]:
+        # W05 (VERDICT-W05-DESIGN Q7, the exact declaration): K's complete W13 layout is PRE_MULTIHIT_FIELDS (83 fields),
+        # the current layout adds the one leaf (84), and the current generation precedes K's in STATE_SCHEMAS.
+        self.assertEqual(g.MULTIHIT_FIELDS, ('multihit_draws',))
+        self.assertEqual(g.PRE_MULTIHIT_FIELDS, g.PRE_RESIDUAL_TIES_FIELDS | frozenset(g.RESIDUAL_TIES_FIELDS))
+        self.assertEqual(g.STATE_FIELDS, g.PRE_MULTIHIT_FIELDS | frozenset(g.MULTIHIT_FIELDS))
+        self.assertEqual((len(g.STATE_FIELDS), len(g.PRE_MULTIHIT_FIELDS)), (84, 83))
+        self.assertEqual(g.STATE_SCHEMAS, (g.STATE_FIELDS, g.PRE_MULTIHIT_FIELDS, g.PRE_RESIDUAL_TIES_FIELDS,
+                                           g.PRE_RANDOM_POWER_FIELDS, g.PRE_SIDE_CONDITION_FIELDS, g.PRE_SUSPENSION_FIELDS,
+                                           g.PRE_CURE_FIELDS, g.PRE_TRANSFORM_FIELDS))
+        self.assertEqual(g.STATE_SCHEMAS[:5], (g.STATE_FIELDS, g.PRE_MULTIHIT_FIELDS, g.PRE_RESIDUAL_TIES_FIELDS,
+                                               g.PRE_RANDOM_POWER_FIELDS, g.PRE_SIDE_CONDITION_FIELDS))
+        # K's wave-1 identity, kept as history: the complete W03b layout plus the residual_ties leaf IS K's complete W13
+        # layout (K's finite_gameplay_comparison.py:73 defined K's STATE_FIELDS as exactly that union), now
+        # STATE_SCHEMAS[1]; that layout plus the multihit leaf is the current one. Checked by equality, not excluded.
+        self.assertEqual(g.STATE_SCHEMAS[2] | frozenset(g.RESIDUAL_TIES_FIELDS), g.STATE_SCHEMAS[1])
+        self.assertEqual(g.STATE_SCHEMAS[1] | frozenset(g.MULTIHIT_FIELDS), g.STATE_FIELDS)
+        # The residual_ties leaf on any layout OLDER than W03b is not an accepted schema (K's check, same layouts).
+        for schema in g.STATE_SCHEMAS[3:]:
             self.assertNotIn(schema | frozenset(g.RESIDUAL_TIES_FIELDS), g.STATE_SCHEMAS)
+        # W05: the multihit leaf on any layout OLDER than W13 is not an accepted schema, with or without the W13 leaf.
+        for schema in g.STATE_SCHEMAS[2:]:
+            self.assertNotIn(schema | frozenset(g.MULTIHIT_FIELDS), g.STATE_SCHEMAS)
+        for schema in g.STATE_SCHEMAS[3:]:
+            self.assertNotIn(schema | frozenset(g.RESIDUAL_TIES_FIELDS) | frozenset(g.MULTIHIT_FIELDS), g.STATE_SCHEMAS)
 
     def test_the_w03b_layout_and_older_zero_fill(self):
         from gpu_engine import finite_gameplay_comparison as g
@@ -264,12 +298,38 @@ class LayoutDecodeTests(unittest.TestCase):
                     state = g.decode_state(packet, layout)
                     self.assertEqual(np.asarray(state.residual_tie_draws).tolist(), [[0] * 8])
                     self.assertEqual(np.asarray(state.residual_tie_draws).dtype, np.int32)
+                    # W05: every layout before W05 also gains the neutral zero multihit bank.
+                    self.assertEqual(np.asarray(state.multihit_draws).tolist(), [W05_ZERO])
+                    self.assertEqual(np.asarray(state.multihit_draws).dtype, np.int32)
+
+    def test_ks_w13_layout_is_historical_keeps_its_copy_and_zero_fills_multihit(self):
+        """W05: K's complete 83-field layout (the current layout before W05, an accepted historical generation) decodes
+        with its own residual_ties copy kept and the neutral zero multihit bank, with its own layout or the current one."""
+        from gpu_engine import finite_gameplay_comparison as g
+        ties = np.asarray([[1, 0, 1, 0, 0, 0, 0, 1]], np.int32)
+        for layout_full in (False, True):
+            with self.subTest(layout_full=layout_full):
+                packet, layout = _packet(g.PRE_MULTIHIT_FIELDS, residual_tie_draws=ties, pending_residual=np.asarray([True]))
+                self.assertNotIn('multihit_draws', packet)
+                if layout_full:
+                    layout = _packet(g.STATE_FIELDS)[1]
+                state = g.decode_state(packet, layout)
+                np.testing.assert_array_equal(np.asarray(state.residual_tie_draws), ties)
+                self.assertEqual(np.asarray(state.multihit_draws).tolist(), [W05_ZERO])
+                self.assertEqual(np.asarray(state.multihit_draws).dtype, np.int32)
 
     def test_the_current_layout_keeps_its_copy(self):
         from gpu_engine import finite_gameplay_comparison as g
         ties = np.asarray([[1, 0, 1, 0, 0, 0, 0, 1]], np.int32)
         packet, layout = _packet(g.STATE_FIELDS, residual_tie_draws=ties, pending_residual=np.asarray([True]))
         np.testing.assert_array_equal(np.asarray(g.decode_state(packet, layout).residual_tie_draws), ties)
+        # W05: the current layout keeps its saved multihit copy too, beside the residual_ties copy.
+        bank = np.asarray([W05_BANK], np.int32)
+        packet, layout = _packet(g.STATE_FIELDS, residual_tie_draws=ties, multihit_draws=bank,
+                                 pending_residual=np.asarray([True]))
+        state = g.decode_state(packet, layout)
+        np.testing.assert_array_equal(np.asarray(state.residual_tie_draws), ties)
+        np.testing.assert_array_equal(np.asarray(state.multihit_draws), bank)
 
     def test_old_layout_with_the_leaf_partial_and_malformed_refuse(self):
         from gpu_engine import finite_gameplay_comparison as g
@@ -287,6 +347,31 @@ class LayoutDecodeTests(unittest.TestCase):
             g.decode_state(packet, layout)
         packet, layout = _packet(g.PRE_RESIDUAL_TIES_FIELDS)
         layout['residual_tie_draws'] = {'shape': [7], 'dtype': 'int32'}                # the layout's own spec drifted
+        with self.assertRaises(ValueError):
+            g.decode_state(packet, layout)
+
+    def test_the_multihit_leaf_on_an_older_layout_partial_and_malformed_refuse(self):
+        """W05 only: the multihit leaf on a layout older than K's, the current layout missing K's leaf, a malformed
+        current copy, and a drifted multihit spec over K's 83-field packet all refuse; none decodes as an older layout."""
+        from gpu_engine import finite_gameplay_comparison as g
+        bad = [g.PRE_RESIDUAL_TIES_FIELDS | frozenset(g.MULTIHIT_FIELDS),               # leaf on the W03b layout
+               g.PRE_RANDOM_POWER_FIELDS | frozenset(g.RESIDUAL_TIES_FIELDS) | frozenset(g.MULTIHIT_FIELDS),
+               g.STATE_FIELDS - frozenset(g.RESIDUAL_TIES_FIELDS)]                      # partial current layout
+        for fields in bad:
+            with self.subTest(fields=sorted(set(g.STATE_FIELDS) ^ set(fields))):
+                packet, layout = _packet(fields)
+                with self.assertRaises(ValueError):
+                    g.decode_state(packet, layout)
+        for broken in ([[[0] * 20]], [[[0] * 19] * 2], [[[0] * 20] * 3],                     # one seat, 19 columns, 3 seats
+                       [[[8] + [0] * 19, [0] * 20]], [[[0] * 19 + [4], [0] * 20]],         # column 0 / column 19 at bound
+                       [[[-1] + [0] * 19, [0] * 20]], [[[0.0] * 20] * 2],                  # negative, float
+                       [[[True] + [0] * 19, [0] * 20]]):                                   # a bool cell among ints
+            with self.subTest(broken=broken), self.assertRaises(ValueError):
+                packet, layout = _packet(g.STATE_FIELDS)
+                packet['multihit_draws'] = broken
+                g.decode_state(packet, layout)
+        packet, layout = _packet(g.PRE_MULTIHIT_FIELDS)
+        layout['multihit_draws'] = {'shape': [2, 19], 'dtype': 'int32'}                 # the layout's own spec drifted
         with self.assertRaises(ValueError):
             g.decode_state(packet, layout)
 
@@ -319,15 +404,34 @@ class LayoutDecodeTests(unittest.TestCase):
 
     def test_ordinary_panel_layout_gate(self):
         from gpu_engine import ordinary_panel
-        d = _arrays(residual_tie_draws=np.asarray([[0, 1, 0, 1, 0, 1, 0, 1]], np.int32))
+        d = _arrays(residual_tie_draws=np.asarray([[0, 1, 0, 1, 0, 1, 0, 1]], np.int32),
+                    multihit_draws=np.asarray([W05_BANK], np.int32))
         raw = {k: v[0].tolist() for k, v in d.items()}
         self.assertEqual(np.asarray(ordinary_panel._batched(raw).residual_tie_draws).tolist(), [[0, 1, 0, 1, 0, 1, 0, 1]])
-        old = {k: v for k, v in raw.items() if k != 'residual_tie_draws'}
+        self.assertEqual(np.asarray(ordinary_panel._batched(raw).multihit_draws).tolist(), [W05_BANK])
+        # K's W03b-layout root (no residual_ties copy) predates W05 as well: it carries neither leaf and gains both as zero.
+        old = {k: v for k, v in raw.items() if k not in ('residual_tie_draws', 'multihit_draws')}
         out = ordinary_panel._batched(old).residual_tie_draws
         self.assertEqual((np.asarray(out).tolist(), np.asarray(out).dtype), ([[0] * 8], np.int32))
+        out = ordinary_panel._batched(old).multihit_draws
+        self.assertEqual((np.asarray(out).tolist(), np.asarray(out).dtype), ([W05_ZERO], np.int32))
         no_power = {k: v for k, v in raw.items() if k != 'random_power_draws'}
         with self.assertRaisesRegex(ValueError, 'before W03b'):
             ordinary_panel._batched(no_power)
+        # W05: K's complete W13 root keeps its residual_ties copy and gains the zero bank; the multihit leaf on a root
+        # without K's leaf refuses; a malformed current copy refuses.
+        k83 = {k: v for k, v in raw.items() if k != 'multihit_draws'}
+        out = ordinary_panel._batched(k83)
+        self.assertEqual(np.asarray(out.residual_tie_draws).tolist(), [[0, 1, 0, 1, 0, 1, 0, 1]])
+        self.assertEqual((np.asarray(out.multihit_draws).tolist(), np.asarray(out.multihit_draws).dtype),
+                         ([W05_ZERO], np.int32))
+        no_ties = {k: v for k, v in raw.items() if k != 'residual_tie_draws'}
+        with self.assertRaisesRegex(ValueError, 'before W13'):
+            ordinary_panel._batched(no_ties)
+        for broken in ([[0] * 20], [[0] * 19] * 2, [[8] + [0] * 19, [0] * 20], [[True] + [0] * 19, [0] * 20],
+                       [[0.5] * 20] * 2):
+            with self.subTest(broken=broken), self.assertRaises(ValueError):
+                ordinary_panel._batched(dict(raw, multihit_draws=broken))
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
@@ -346,6 +450,22 @@ class AppendedChanceFieldTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 d.decode_chance(self.packet(residual_ties=bad))
 
+    def test_device_recorded_reencoding_decode_chance_multihit(self):
+        """W05: K's ten-field packet stays loadable (multihit key-derived); the current eleven-field packet keeps its
+        bank; a malformed bank refuses by name."""
+        from gpu_engine import device_recorded_reencoding as d
+        ten = d.decode_chance(self.packet(residual_ties=[[1, 0, 1, 1, 0, 0, 1, 0]]))
+        self.assertIsNone(ten.multihit)
+        self.assertEqual(np.asarray(ten.residual_ties).tolist(), [[1, 0, 1, 1, 0, 0, 1, 0]])
+        current = d.decode_chance(self.packet(residual_ties=[[1, 0, 1, 1, 0, 0, 1, 0]], multihit=[W05_BANK]))
+        self.assertEqual(np.asarray(current.multihit).tolist(), [W05_BANK])
+        self.assertEqual(np.asarray(current.multihit).dtype, np.int32)
+        for bad in ([[[0] * 20]], [[[0] * 19] * 2], [W05_BANK, W05_BANK], [[[8] + [0] * 19, [0] * 20]],
+                    [[[0] * 19 + [4], [0] * 20]], [[[-1] + [0] * 19, [0] * 20]], [[[0.5] * 20] * 2],
+                    [[[True] + [0] * 19, [0] * 20]]):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, 'multihit'):
+                d.decode_chance(self.packet(multihit=bad))
+
     def test_v5_hypothetical_batch_chance(self):
         import jax.numpy as j
         from gpu_engine import transition, v5_hypothetical_batch as v5
@@ -358,6 +478,25 @@ class AppendedChanceFieldTests(unittest.TestCase):
         for bad in (z(1, 2), j.full((1, 8), 2, j.int32), j.zeros((1, 8), j.float32)):
             with self.subTest(shape=bad.shape, dtype=str(bad.dtype)), self.assertRaises(ValueError):
                 v5._chance(base._replace(residual_ties=bad))
+
+    def test_v5_hypothetical_batch_chance_multihit(self):
+        """W05: the block above is K's ten-field block (multihit None, key-derived); the eleven-field block passes with a
+        zero bank and with every column at its top; a malformed bank refuses."""
+        import jax.numpy as j
+        from gpu_engine import transition, v5_hypothetical_batch as v5
+        z = lambda *shape: j.zeros(shape, j.int32)
+        base = transition.ChanceInputs(z(1, 2, 12), z(1, 2), z(1, 2), z(1, 2), z(1, 2), z(1),
+                                       effect=z(1, 2, len(transition.EFFECT_BOUNDS)), shed_skin=z(1, 2),
+                                       random_power=z(1, 2), residual_ties=z(1, 8))
+        self.assertIsNone(base.multihit)
+        v5._chance(base)
+        v5._chance(base._replace(multihit=z(1, 2, 20)))
+        v5._chance(base._replace(multihit=j.asarray([W05_BANK], j.int32)))
+        for bad in (z(1, 2, 19), z(1, 20), z(2, 2, 20), j.zeros((1, 2, 20), j.float32), j.zeros((1, 2, 20), j.bool_),
+                    j.asarray([[[8] + [0] * 19, [0] * 20]], j.int32), j.asarray([[[0] * 19 + [4], [0] * 20]], j.int32),
+                    j.asarray([[[-1] + [0] * 19, [0] * 20]], j.int32)):
+            with self.subTest(shape=bad.shape, dtype=str(bad.dtype)), self.assertRaises(ValueError):
+                v5._chance(base._replace(multihit=bad))
 
 
 class EffectProbeTapeTests(unittest.TestCase):
@@ -376,7 +515,7 @@ class EffectProbeTapeTests(unittest.TestCase):
 
 
 class ConditionedFutureBankTests(unittest.TestCase):
-    """conditioned_future._saved_residual_ties and _complete_key (no JAX)."""
+    """conditioned_future._saved_residual_ties, _saved_multihit and _complete_key (no JAX)."""
 
     def test_validator(self):
         from gpu_engine import conditioned_future as cf
@@ -390,21 +529,72 @@ class ConditionedFutureBankTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 cf._saved_residual_ties({'pending_residual': True, cf.SAVED_RESIDUAL_TIES: bad})
 
+    def test_multihit_validator(self):
+        """W05 (VERDICT-W05-DESIGN Q3): the saved multihit bank, validated without casting."""
+        from gpu_engine import conditioned_future as cf
+        zero = ((0,) * 20,) * 2
+        self.assertEqual(cf.SAVED_MULTIHIT, 'multihit_draws')
+        self.assertEqual(cf._saved_multihit({}), zero)                                  # closed root without the leaf
+        self.assertEqual(cf._saved_multihit({'pending_residual': True, cf.SAVED_MULTIHIT: W05_BANK}),
+                         tuple(tuple(row) for row in W05_BANK))
+        with self.assertRaisesRegex(ValueError, 'MISSING_SAVED_MULTIHIT_BLOCK'):
+            cf._saved_multihit({'pending_residual': True})
+        for bad in ([[0] * 20], [[0] * 19] * 2, [[0] * 21] * 2, [[0] * 20] * 3, [[0] * 20, [0] * 19],
+                    [[True] + [0] * 19, [0] * 20], [[0.0] * 20] * 2, [[8] + [0] * 19, [0] * 20],
+                    [[0] * 19 + [4], [0] * 20], [[-1] + [0] * 19, [0] * 20], [0] * 40, None, 0, 'bank'):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                cf._saved_multihit({'pending_residual': True, cf.SAVED_MULTIHIT: bad})
+
     def test_complete_key_requires_the_keyword(self):
         from gpu_engine import conditioned_future as cf, future_state as mapping
         physical = mapping.CanonicalFuture(key=(), certificate=None)
         args = (physical, (), cf._NO_BLOCK, (0, 0), (0, 0))
+        multihit = ((0,) * 20,) * 2                                                     # W05's required bank (Q3)
         with self.assertRaises(TypeError):
             cf._complete_key(*args)                                                     # missing
         with self.assertRaises(TypeError):
             cf._complete_key(*args, (0,) * 8)                                           # positional
-        a = cf._complete_key(*args, saved_residual_ties=(0,) * 8)
-        b = cf._complete_key(*args, saved_residual_ties=(0,) * 7 + (1,))
+        a = cf._complete_key(*args, saved_residual_ties=(0,) * 8, saved_multihit=multihit)
+        b = cf._complete_key(*args, saved_residual_ties=(0,) * 7 + (1,), saved_multihit=multihit)
         self.assertNotEqual(a.key, b.key)
         self.assertIn(('saved.residual_tie_draws[7]', 1), b.key)
         with self.assertRaises(ValueError):
-            cf._complete_key(*args, saved_residual_ties=(0,) * 7)
+            cf._complete_key(*args, saved_residual_ties=(0,) * 7, saved_multihit=multihit)
         self.assertNotIn(cf.SAVED_RESIDUAL_TIES, cf.CAPSULE_FIELDS)                     # the native wire is unchanged
+
+    def test_complete_key_requires_the_multihit_keyword(self):
+        """W05 only (VERDICT-W05-DESIGN Q3): `saved_multihit` is required, keyword-only, after `saved_residual_ties`, has
+        no default, keys all forty cells, and a single-cell change keys a different future."""
+        from gpu_engine import conditioned_future as cf, future_state as mapping
+        physical = mapping.CanonicalFuture(key=(), certificate=None)
+        args = (physical, (), cf._NO_BLOCK, (0, 0), (0, 0))
+        ties, zero = (0,) * 8, ((0,) * 20,) * 2
+        parameters = inspect.signature(cf._complete_key).parameters
+        kwonly = [p.name for p in parameters.values() if p.kind is inspect.Parameter.KEYWORD_ONLY]
+        self.assertEqual(kwonly, ['saved_residual_ties', 'saved_multihit'])
+        self.assertTrue(all(parameters[name].default is inspect.Parameter.empty for name in kwonly))
+        with self.assertRaises(TypeError):
+            cf._complete_key(*args, saved_residual_ties=ties)                           # multihit missing alone
+        with self.assertRaises(TypeError):
+            cf._complete_key(*args, zero, saved_residual_ties=ties)                     # multihit positional
+        with self.assertRaises(TypeError):
+            cf._complete_key(*args, saved_multihit=zero)                                # K's keyword still required
+        a = cf._complete_key(*args, saved_residual_ties=ties, saved_multihit=zero)
+        cells = [name for name, _ in a.key if name.startswith('saved.' + cf.SAVED_MULTIHIT + '[')]
+        self.assertEqual(len(cells), 40)
+        for seat, column in ((0, 0), (0, 9), (1, 19)):
+            with self.subTest(seat=seat, column=column):
+                rows = [list(row) for row in zero]
+                rows[seat][column] = 1
+                b = cf._complete_key(*args, saved_residual_ties=ties, saved_multihit=tuple(map(tuple, rows)))
+                self.assertNotEqual(a.key, b.key)
+                self.assertIn((f'saved.multihit_draws[{seat}][{column}]', 1), b.key)
+                self.assertEqual(len(set(a.key) ^ set(b.key)), 2)                       # exactly that one cell differs
+        for bad in (((0,) * 20,), ((0,) * 19,) * 2, ((0,) * 20,) * 3, ((8,) + (0,) * 19, (0,) * 20),
+                    ((0,) * 19 + (4,), (0,) * 20), ((True,) + (0,) * 19, (0,) * 20), ((0.0,) * 20,) * 2):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                cf._complete_key(*args, saved_residual_ties=ties, saved_multihit=bad)
+        self.assertNotIn(cf.SAVED_MULTIHIT, cf.CAPSULE_FIELDS)                          # the native wire is unchanged
 
 
 class CallbackAndHookSourceTests(unittest.TestCase):
@@ -414,9 +604,12 @@ class CallbackAndHookSourceTests(unittest.TestCase):
         node = next(n for n in tree.body if isinstance(n, ast.Assign)
                     and any(isinstance(t, ast.Name) and t.id == 'SUSPENSION_FIELDS' for t in n.targets))
         fields = ast.literal_eval(node.value)
-        self.assertEqual(fields[-2:], ('random_power_draws', 'residual_tie_draws'))
+        # K's two saved copies, in K's order, then W05's (VERDICT-W05-DESIGN Q4: appended, last).
+        self.assertEqual(fields[-3:-1], ('random_power_draws', 'residual_tie_draws'))
+        self.assertEqual(fields[-1], 'multihit_draws')
         self.assertEqual(len(fields), len(set(fields)))
         self.assertIn("(8,)if name=='residual_tie_draws'", source)
+        self.assertIn("(2,20)if name=='multihit_draws'", source)
 
     def test_chance_hooks_residual_tie_reader(self):
         hooks = (ROOT / 'gpu_engine' / 'chance_hooks.cjs').read_text(encoding='utf-8')
@@ -506,7 +699,10 @@ class W13PublicHooksUnchangedTests(unittest.TestCase):
                      'device_public.observe(_device_public,work,_w13_memento.lands,record_damage=False)',
                      '~(DESTINY_BOND|TRUANT|residual_volatiles.FAINT_CLEAR)'):
             self.assertEqual(source.count(site), 1, site)
-        self.assertEqual(source.count('_nightmare_sync(_nightmare_before,work,_device_public=_device_public)'), 12)
+        # The reviewed lexical literal (VERDICT-W05-DESIGN Q5): K's twelve status-writing sites plus W05's two per-hit sites
+        # (around secondaries.apply and secondaries.apply_contact in the hit helper), each a snapshot / sync pair: (14, 14).
+        self.assertEqual(source.count('_nightmare_sync(_nightmare_before,work,_device_public=_device_public)'), 14)
+        self.assertEqual(source.count('_nightmare_before=work'), 14)
         hooks = ast.parse((ROOT / 'gpu_engine' / 'engine_device_public_hooks.py').read_text(encoding='utf-8'))
         fn = next(n for n in ast.walk(hooks) if isinstance(n, ast.FunctionDef) and n.name == 'baton_copy')
         names = next(n.value for n in ast.walk(fn) if isinstance(n, ast.Assign)

@@ -535,7 +535,9 @@ class LogicalIdentityTests(unittest.TestCase):
         storage = manifest.read_tree(manifest.STORAGE)
         accepted = manifest.accepted_storage_sets(storage)
         self.assertTrue(manifest.storage_complete(layout, manifest.storage_layout(storage)[0]))
-        self.assertEqual(frozenset(layout['battle_state']), accepted[-1])
+        # Gen 3 wave 2: the W13-complete set is the generation its own declared generations reach (the newest through
+        # K), not the tree's newest; the W05 generation after it is the wave-2 manifest's.
+        self.assertEqual(frozenset(layout['battle_state']), accepted[len(layout['storage_generations'])])
         self.assertEqual(len(layout['battle_state']), 83)
         self.assertEqual(layout['move_table'], (*manifest.BASE['move_table'], 'residual_volatiles'))
         for bank in layout['key_banks']:
@@ -552,7 +554,7 @@ class LogicalIdentityTests(unittest.TestCase):
     def test_w13_plus_w15_is_the_tree_and_the_actual_chain(self):
         complete = manifest.forward(manifest.BASE, LOGICAL_STEPS[0][1], manifest.DELTAS)[-1]
         layout = manifest.forward(manifest.BASE, LOGICAL_STEPS[1][1], manifest.DELTAS)[-1]
-        self.assertEqual(layout, manifest.current_layout())
+        self.assertEqual(layout, manifest.wave1_layout())     # Gen 3 wave 2: the tree's unchanged prefix through K
         self.assertEqual(layout, manifest.forward(manifest.BASE, manifest.ORDER, manifest.DELTAS)[-1])
         self.assertEqual(manifest.partition_summary(layout), manifest.EXPECTED_PARTITIONS['W13-binding'])
         self.assertEqual(manifest.layout_diff(complete, layout), ['move_table', 'random_power_readers'])
@@ -654,7 +656,7 @@ def _has_supplement_history(candidate):
     if not manifest._has_history():
         return False
     try:
-        for rev in (candidate, ROUND2_HEAD, manifest.STEP_COMMITS['W13-binding']):
+        for rev in (candidate, ROUND2_HEAD, manifest.STEP_COMMITS['W13-binding'], manifest.WAVE1_PREFIX_END):
             manifest._git('rev-parse', '--verify', '--quiet', rev + '^{commit}')
         return True
     except (OSError, subprocess.CalledProcessError):
@@ -670,7 +672,7 @@ class SupplementGitHistoryTests(unittest.TestCase):
         gate = manifest.git_history_gate(_has_supplement_history(self.candidate), os.environ)
         if gate == 'fail':
             self.fail(f'GIT HISTORY REQUIRED and missing ({manifest.REQUIRE_GIT_HISTORY_ENV}=1): the manifest history, '
-                      f'{ROUND2_HEAD} or the candidate {self.candidate} does not resolve here')
+                      f'{ROUND2_HEAD}, K {manifest.WAVE1_PREFIX_END} or the candidate {self.candidate} does not resolve here')
         if gate == 'skip':
             self.skipTest(f'GIT HISTORY REQUIRED (a skip is not evidence; {manifest.REQUIRE_GIT_HISTORY_ENV}=1 makes it '
                           'a failure)')
@@ -693,11 +695,15 @@ class SupplementGitHistoryTests(unittest.TestCase):
         self.assertEqual(problems, [])
 
     def test_later_first_parent_commits_do_not_move_the_structures(self):
+        # Gen 3 wave 2: every first-parent commit after the binding THROUGH K (the unchanged prefix) is checked here;
+        # the W05 boundary after K and the immobility after it are the wave-2 manifest's
+        # (tests/test_gpu_engine_gen3_int_wave2_manifest.py).
         binding = declarations_at(manifest.STEP_COMMITS['W13-binding'])
         final = manifest.forward(manifest.BASE, manifest.ORDER, manifest.DELTAS)[-1]
         want = {k: final[k] for k in manifest.GIT_STRUCTURES}
-        listed = later_first_parent(self.candidate)
+        listed = later_first_parent(manifest.WAVE1_PREFIX_END)
         self.assertGreater(len(listed), 0)
+        self.assertEqual(listed[-1], manifest.WAVE1_PREFIX_END)
         for rev in listed:
             got = manifest.extract(lambda path, rev=rev: manifest._git('show', f'{rev}:{path}'), manifest.GIT_STRUCTURES,
                                    tolerant=True)

@@ -69,10 +69,13 @@ class DeterministicAbilityTests(unittest.TestCase):
         # W13 binding (wave-1 integration): the required keyword-only saved residual_ties bank is likewise the ORIGINAL
         # BOUND input's (never a fresh draw, a zero default or another root's bank). The version-1 native wire is
         # unchanged: the bank is JAX-only and joins the key here, exactly like the random_power copy.
+        # W05 (wave-2 refit on K, VERDICT-W05-DESIGN Q3): the required keyword-only saved multihit bank, after
+        # saved_residual_ties, is likewise the ORIGINAL BOUND input's; the version-1 native wire is still unchanged.
         native_physical=h.f._canonical_native_future(native,source.certificate,boundary='suspended')
         saved_ties=c._saved_residual_ties(dict(bound.raw_jax))
+        saved_multihit=c._saved_multihit(dict(bound.raw_jax))
         native_key=c._complete_key(native_physical,bound.capsule,c._saved_block(dict(bound.raw_jax)),c._saved_cure(dict(bound.raw_jax)),
-            c._saved_random_power(dict(bound.raw_jax)),saved_residual_ties=saved_ties)
+            c._saved_random_power(dict(bound.raw_jax)),saved_residual_ties=saved_ties,saved_multihit=saved_multihit)
         jax_key=c.canonical_resumed_jax(paused,0,h.meta,native_input=bound)
         self.assertNotIsInstance(native_key,h.f.Refused,native_key)
         self.assertNotIsInstance(jax_key,h.f.Refused,jax_key)
@@ -83,7 +86,17 @@ class DeterministicAbilityTests(unittest.TestCase):
             c._complete_key(native_physical,bound.capsule,c._saved_block(dict(bound.raw_jax)),c._saved_cure(dict(bound.raw_jax)),
                 c._saved_random_power(dict(bound.raw_jax)))
         mutated=c._complete_key(native_physical,bound.capsule,c._saved_block(dict(bound.raw_jax)),c._saved_cure(dict(bound.raw_jax)),
-            c._saved_random_power(dict(bound.raw_jax)),saved_residual_ties=(1-saved_ties[0],*saved_ties[1:]))
+            c._saved_random_power(dict(bound.raw_jax)),saved_residual_ties=(1-saved_ties[0],*saved_ties[1:]),
+            saved_multihit=saved_multihit)
+        self.assertNotEqual(mutated.key,jax_key.key)
+        # W05 only: omitting just the multihit bank fails loudly, and changing one cell of it (seat 0, column 0, bound 8)
+        # keys a different suspended future, so the equality above also depends on the original bound multihit bank.
+        with self.assertRaises(TypeError):
+            c._complete_key(native_physical,bound.capsule,c._saved_block(dict(bound.raw_jax)),c._saved_cure(dict(bound.raw_jax)),
+                c._saved_random_power(dict(bound.raw_jax)),saved_residual_ties=saved_ties)
+        cells=[list(row) for row in saved_multihit];cells[0][0]=(cells[0][0]+1)%8
+        mutated=c._complete_key(native_physical,bound.capsule,c._saved_block(dict(bound.raw_jax)),c._saved_cure(dict(bound.raw_jax)),
+            c._saved_random_power(dict(bound.raw_jax)),saved_residual_ties=saved_ties,saved_multihit=tuple(map(tuple,cells)))
         self.assertNotEqual(mutated.key,jax_key.key)
         return paused,source.certificate,chance
 

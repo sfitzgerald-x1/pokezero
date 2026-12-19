@@ -28,12 +28,16 @@ What is enforced:
   branches; D13a has a witness and a representative for every encoded status; every typed Hidden Power key has an IV
   spread whose Gen 3 derived type (sim/dex.ts:324-358) is its own type;
 - cross-family references and conditional re-proofs name real families and real waiting wire batches; the Brick Break,
-  Curse, Stick and D08 Lock-On re-proofs are recorded on their owning families;
+  Curse, Stick and D08 Lock-On re-proofs are recorded on their owning families, and so is D04a's Bonemerang re-proof
+  at W05 (review decision 9), which is MANDATORY now that W05 has landed: the verifier's expected coverage of D04a
+  requires it as reproof:W05:<obligation> instead of deferring it (mechanic_proof_verify module docstring, V2);
 - status agrees with what gpu_engine.ported admits now (W04 admitted Reflect, Light Screen, Mist and Safeguard, so S24,
-  SG-mist and SG-safeguard are TODAY); waiting families name a W04..W27 batch or a declared lettered sub-batch (W +
-  two digits + one lowercase letter, e.g. W03b, W04b); Psywave is TODAY by its W03b admission (X23 decided), so no live
-  family is WAIT_OWNER_DECISION: that status stays a schema capability, tested on a synthetic owner-decision fixture,
-  and only an owner-decision family may carry spec.decision / spec.candidate_wire_batch;
+  SG-mist and SG-safeguard are TODAY; Gen 3 batch W05 admitted the fifteen multi-hit moves of
+  gpu_engine/ported/m01.json, so D03a, D03b, D03c, D04b, SG-triplekick and SG-twineedle are TODAY); waiting families
+  name a W04..W27 batch or a declared lettered sub-batch (W + two digits + one lowercase letter, e.g. W03b, W04b);
+  Psywave is TODAY by its W03b admission (X23 decided), so no live family is WAIT_OWNER_DECISION: that status stays a
+  schema capability, tested on a synthetic owner-decision fixture, and only an owner-decision family may carry
+  spec.decision / spec.candidate_wire_batch;
 - #noeffect is one key standing for the 54 no-effect names, with Mail separate;
 - code review B.2 (order model): spec.order_models gives every family but the owner-decision one an order subject
   (action, holder, entry_handler, residual_event) with its event-order witness (action_lines, entry_lines,
@@ -51,6 +55,13 @@ What is enforced:
   when the synthetic fixture adds one) is accepted by the verifier's own parse_family_table, which assigns exactly
   the table's family members plus the two doubles-only exception members, and reads each family's branches as the
   table lists them.
+
+Gen 3 batch W05 (wave-2 refit on K): the waiting-family fixtures that used D03a (WAIT at W05 before W05 landed) now use
+SG-magiccoat, a family that is still WAIT (at W27) with the same shape for these checks: one status / wire_batch pair
+that check_wire_batches and the verifier read, no owner-decision metadata, and no admitted member. Each such test also
+keeps D03a's history: the same mutation on D03a, TODAY now, is flagged as a TODAY family naming a wire batch. The
+unadmitted-member fixture on D04a uses Beat Up (SG-beatup, WAIT at W17) instead of Double Kick, which W05 admits; the
+Double Kick case is kept against the pre-W05 admission set.
 
 Run: python -B -m unittest tests.test_gpu_engine_proof_families
 """
@@ -108,8 +119,12 @@ D03_MOVES = frozenset(('armthrust', 'barrage', 'bonerush', 'bulletseed', 'cometp
                        'furyswipes', 'iciclespear', 'pinmissile', 'rockblast', 'spikecannon'))
 D03_CONTACT = frozenset(('armthrust', 'cometpunch', 'doubleslap', 'furyattack', 'furyswipes'))
 D03_SPECIAL = frozenset(('bulletseed', 'iciclespear'))
-# Conditional re-proofs the review requires on their owning families.
-REQUIRED_REPROOFS = frozenset((('SG-brickbreak', 'W04'), ('SG-curse', 'W13'), ('I-stick', 'W18'), ('D08', 'W11')))
+# Conditional re-proofs the review requires on their owning families. Gen 3 batch W05 (wave-2 refit, ruling section 5):
+# D04a's Bonemerang re-proof at W05 (review decision 9) is required too, and mandatory now that W05 has landed.
+REQUIRED_REPROOFS = frozenset((('SG-brickbreak', 'W04'), ('SG-curse', 'W13'), ('I-stick', 'W18'), ('D08', 'W11'),
+                               ('D04a', 'W05')))
+# The reviewed obligation text of that re-proof (gpu_engine/proof_families.json, D04a spec.conditional_reproofs).
+D04A_REPROOF_OBLIGATION = 'Bonemerang re-proof alongside Double Kick (review decision 9)'
 FAMILY_COUNT = 245                           # no reviewed split changed the family count (code review B.2)
 MEMBER_KEY_COUNT = 506                       # 368 family move keys + 76 abilities + 62 item keys
 
@@ -133,6 +148,16 @@ CITATION_FIELDS = ('equivalence', 'engine', 'sim')
 CITATION_RE = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_./\-]*\.[A-Za-z0-9]+:[0-9]+')
 # W04 (gpu_engine/ported/m05.json) admits Reflect, Light Screen, Mist and Safeguard: their families are TODAY.
 W04_ADMITTED_FAMILIES = ('S24', 'SG-mist', 'SG-safeguard')
+# Gen 3 batch W05 (gpu_engine/ported/m01.json) admits these fifteen multi-hit moves; their six families are TODAY.
+W05_MOVES = frozenset(('armthrust', 'barrage', 'bonerush', 'bulletseed', 'cometpunch', 'doublekick', 'doubleslap',
+                       'furyattack', 'furyswipes', 'iciclespear', 'pinmissile', 'rockblast', 'spikecannon', 'triplekick',
+                       'twineedle'))
+W05_ADMITTED_FAMILIES = ('D03a', 'D03b', 'D03c', 'D04b', 'SG-triplekick', 'SG-twineedle')
+# The waiting-family fixture of the wire-batch tests (D03a's role until W05 landed): still WAIT, at W27, no admitted
+# member, no owner-decision metadata.
+WAITING_FIXTURE, WAITING_FIXTURE_BATCH = 'SG-magiccoat', 'W27'
+# The unadmitted-member fixture of the status test (Double Kick's role until W05 admitted it): Beat Up, WAIT at W17.
+UNADMITTED_MOVE, UNADMITTED_MOVE_FAMILY = 'beatup', 'SG-beatup'
 # The spec keys only a WAIT_OWNER_DECISION family may carry (mechanic_proof_verify._FAMILY_SPEC_OWNER_DECISION).
 OWNER_DECISION_SPEC_KEYS = frozenset(('decision', 'candidate_wire_batch'))
 # X23 is decided and W03b admits Psywave (gpu_engine/ported/m11a_psywave.json:3, :5): SG-psywave is TODAY, and no live
@@ -1155,6 +1180,30 @@ class FamilyTableTests(unittest.TestCase):
 
     def test_conditional_reproofs(self):
         self.assertClean(check_reproofs(self.doc))
+        # Gen 3 batch W05 (wave-2 refit; ruling section 5; review decision 9): D04a records the Bonemerang re-proof at
+        # W05, and W05 having landed (no WAIT family names it), the verifier's expected coverage of D04a REQUIRES it as
+        # an interaction requirement reproof:W05:<obligation> (mechanic_proof_verify module docstring, V2) instead of
+        # deferring it: a record of D04a without that re-proof cannot be final.
+        self.assertEqual(fam(self.doc, 'D04a')['spec']['conditional_reproofs'],
+                         [{'wire_batch': 'W05', 'obligation': D04A_REPROOF_OBLIGATION}])
+        required = f'reproof:W05:{D04A_REPROOF_OBLIGATION}'
+        deferred = f'conditional_reproof:W05:{D04A_REPROOF_OBLIGATION}'
+        table = mpv.parse_family_table(self.doc)
+        self.assertNotIn('W05', mpv.pending_wire_batches(table))
+        expected = mpv.expected_coverage(table, 'D04a')
+        self.assertIn((required, 'interaction'), expected.requirements)
+        self.assertIn(required, expected.reproofs)
+        self.assertNotIn(deferred, expected.deferred)
+        # Historical control (the table before W05 landed, when D04b still waited at W05): the same re-proof is
+        # deferred, not required.
+        doc = self.mutated()
+        fam(doc, 'D04b').update(status='WAIT', wire_batch='W05')
+        table = mpv.parse_family_table(doc)
+        self.assertIn('W05', mpv.pending_wire_batches(table))
+        expected = mpv.expected_coverage(table, 'D04a')
+        self.assertIn(deferred, expected.deferred)
+        self.assertNotIn(required, expected.reproofs)
+        self.assertNotIn((required, 'interaction'), expected.requirements)
 
     def test_conditional_reproofs_negative(self):
         doc = self.mutated()
@@ -1172,18 +1221,31 @@ class FamilyTableTests(unittest.TestCase):
         doc = self.mutated()
         fam(doc, 'I-stick')['spec']['conditional_reproofs'][0]['obligation'] = ''
         self.assertFlags(check_reproofs(doc), "I-stick: re-proof at 'W18' has no obligation")
+        # Gen 3 batch W05: the mandatory Bonemerang re-proof cannot be dropped.
+        doc = self.mutated()
+        del fam(doc, 'D04a')['spec']['conditional_reproofs']
+        self.assertFlags(check_reproofs(doc), 'required re-proof missing: D04a at W05')
 
     def test_wire_batches(self):
         self.assertClean(check_wire_batches(self.doc))
         self.assertEqual(len(WAITING_WIRE_BATCHES), 24)
 
     def test_wire_batches_negative(self):
+        # Gen 3 batch W05: the waiting-family fixture is WAITING_FIXTURE (D03a's role until W05 admitted D03a).
+        self.assertEqual((fam(self.doc, WAITING_FIXTURE)['status'], fam(self.doc, WAITING_FIXTURE)['wire_batch']),
+                         ('WAIT', WAITING_FIXTURE_BATCH))
         doc = self.mutated()
-        fam(doc, 'D03a')['wire_batch'] = 'W05-M01-wire'  # the verifier's format is W + two digits
-        self.assertFlags(check_wire_batches(doc), "D03a: waiting family names wire batch 'W05-M01-wire'")
+        fam(doc, WAITING_FIXTURE)['wire_batch'] = 'W05-M01-wire'  # the verifier's format is W + two digits
+        self.assertFlags(check_wire_batches(doc), f"{WAITING_FIXTURE}: waiting family names wire batch 'W05-M01-wire'")
         doc = self.mutated()
-        fam(doc, 'D03a')['wire_batch'] = 'W03'  # landed
-        self.assertFlags(check_wire_batches(doc), "D03a: waiting family names wire batch 'W03'")
+        fam(doc, WAITING_FIXTURE)['wire_batch'] = 'W03'  # landed
+        self.assertFlags(check_wire_batches(doc), f"{WAITING_FIXTURE}: waiting family names wire batch 'W03'")
+        # Historical evidence: D03a, the fixture while it waited for W05, is TODAY now; the same mutation on it is a TODAY
+        # family naming a wire batch.
+        self.assertEqual((fam(self.doc, 'D03a')['status'], fam(self.doc, 'D03a')['wire_batch']), ('TODAY', None))
+        doc = self.mutated()
+        fam(doc, 'D03a')['wire_batch'] = 'W05-M01-wire'
+        self.assertFlags(check_wire_batches(doc), "D03a: TODAY family names wire batch 'W05-M01-wire'")
         doc = self.mutated()
         fam(doc, 'D05')['wire_batch'] = 'W04'
         self.assertFlags(check_wire_batches(doc), 'D05: TODAY family names wire batch')
@@ -1221,10 +1283,13 @@ class FamilyTableTests(unittest.TestCase):
         # Positive: declared lettered sub-batches may be named by a waiting family and by a re-proof.
         doc = self.mutated()
         doc['spec']['wire_batches'].update({'W03b': 'W03b-M02-wire', 'W04b': 'W04b-M05-wire'})
-        fam(doc, 'D03a')['wire_batch'] = 'W03b'
+        fam(doc, WAITING_FIXTURE)['wire_batch'] = 'W03b'      # Gen 3 batch W05: D03a's role before W05 admitted it
         fam(doc, 'SG-curse')['spec']['conditional_reproofs'].append({'wire_batch': 'W04b', 'obligation': 'x'})
         self.assertClean(check_wire_batches(doc))
         self.assertClean(check_reproofs(doc))
+        # Historical evidence: the same declared sub-batch on D03a, TODAY now, is a TODAY family naming a wire batch.
+        fam(doc, 'D03a')['wire_batch'] = 'W03b'
+        self.assertFlags(check_wire_batches(doc), "D03a: TODAY family names wire batch 'W03b'")
         # Negative: malformed ids in spec.wire_batches are refused.
         for bad in ('W3', 'W003', 'W03B', 'W03bb'):
             doc = self.mutated()
@@ -1234,8 +1299,8 @@ class FamilyTableTests(unittest.TestCase):
         # Negative: a family or re-proof naming a malformed or undeclared lettered id is refused.
         for bad in ('W3', 'W003', 'W03B', 'W03bb', 'W04b'):
             doc = self.mutated()
-            fam(doc, 'D03a')['wire_batch'] = bad
-            self.assertFlags(check_wire_batches(doc), f"D03a: waiting family names wire batch {bad!r}")
+            fam(doc, WAITING_FIXTURE)['wire_batch'] = bad
+            self.assertFlags(check_wire_batches(doc), f"{WAITING_FIXTURE}: waiting family names wire batch {bad!r}")
             doc = self.mutated()
             fam(doc, 'SG-curse')['spec']['conditional_reproofs'][0]['wire_batch'] = bad
             self.assertFlags(check_reproofs(doc), f"SG-curse: re-proof names wire batch {bad!r}")
@@ -1289,11 +1354,41 @@ class FamilyTableTests(unittest.TestCase):
             self.assertTrue(all(k in self.admitted[kind] for kind, k in refs(family)), fid)
         self.assertNotIn('W04', {f['wire_batch'] for f in self.doc['families'].values()})
 
-    def test_status_matches_ported_negative(self):
+    def test_w05_families_are_today(self):
+        """Gen 3 batch W05 (gpu_engine/ported/m01.json) admits the fifteen multi-hit moves W05_MOVES: their six families
+        are TODAY with every member admitted, they hold exactly those moves, and no family waits at W05 any more (W05
+        survives only as D04a's re-proof batch, test_conditional_reproofs). Negative control: D03a put back to WAIT at
+        W05 is a waiting family with admitted members."""
+        self.assertLessEqual(W05_MOVES, self.admitted['move'])
+        for fid in W05_ADMITTED_FAMILIES:
+            family = fam(self.doc, fid)
+            self.assertEqual((family['status'], family['wire_batch']), ('TODAY', None), fid)
+            self.assertTrue(all(k in self.admitted[kind] for kind, k in refs(family)), fid)
+        self.assertEqual({k for fid in W05_ADMITTED_FAMILIES for _, k in refs(fam(self.doc, fid))}, W05_MOVES)
+        self.assertNotIn('W05', {f['wire_batch'] for f in self.doc['families'].values()})
         doc = self.mutated()
-        add_member(doc, 'D04a', 'move', 'doublekick')  # R3 did not admit Double Kick
+        fam(doc, 'D03a').update(status='WAIT', wire_batch='W05')
         self.assertFlags(check_status_vs_ported(doc, self.admitted),
+                         "D03a: waiting family has admitted members ['armthrust', 'cometpunch', 'doubleslap', "
+                         "'furyattack', 'furyswipes']")
+
+    def test_status_matches_ported_negative(self):
+        # Gen 3 batch W05: the unadmitted-member fixture is Beat Up (Double Kick's role until W05 admitted it).
+        self.assertNotIn(UNADMITTED_MOVE, self.admitted['move'])
+        self.assertEqual(fam(self.doc, UNADMITTED_MOVE_FAMILY)['status'], 'WAIT')
+        doc = self.mutated()
+        add_member(doc, 'D04a', 'move', UNADMITTED_MOVE)
+        self.assertFlags(check_status_vs_ported(doc, self.admitted),
+                         f"D04a: TODAY family has unadmitted members ['{UNADMITTED_MOVE}']")
+        # Historical evidence: against the admission set before W05 (today's minus the fifteen W05 moves), Double Kick
+        # added to D04a is still flagged exactly as before ("R3 did not admit Double Kick"); today it is admitted.
+        before_w05 = {k: set(v) for k, v in self.admitted.items()}
+        before_w05['move'] -= W05_MOVES
+        doc = self.mutated()
+        add_member(doc, 'D04a', 'move', 'doublekick')
+        self.assertFlags(check_status_vs_ported(doc, before_w05),
                          "D04a: TODAY family has unadmitted members ['doublekick']")
+        self.assertIn('doublekick', self.admitted['move'])
         doc = self.mutated()
         add_member(doc, 'S25', 'move', 'brickbreak')  # admitted today: B00 lists it; M05 retired only its conditional
         self.assertFlags(check_status_vs_ported(doc, self.admitted),
@@ -1462,8 +1557,9 @@ class FamilyTableTests(unittest.TestCase):
         fam(doc, 'D05')['branches'] = ['M', 'O']
         self.assertFlags(check_core_parses(doc), 'the verifier refuses the core table')
         doc = self.mutated()
-        fam(doc, 'D03a')['wire_batch'] = None
+        fam(doc, WAITING_FIXTURE)['wire_batch'] = None        # Gen 3 batch W05: D03a's role before W05 admitted it
         self.assertFlags(check_core_parses(doc), 'a WAIT family names its wire batch')
+        self.assertEqual(fam(self.doc, 'D03a')['wire_batch'], None)   # history: D03a, TODAY now, names none
         doc = self.mutated()
         add_member(doc, 'D05', 'move', 'followme')         # an exception member placed in a family too
         self.assertFlags(check_core_parses(doc), "move 'followme' is already assigned")

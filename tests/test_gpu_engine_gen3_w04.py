@@ -102,8 +102,11 @@ class StepSourceTests(unittest.TestCase):
         names = [f.target.id for f in fields]
         # ohko 34, formula_moves 35, side_conditions 36 (W04's field); then residual_volatiles (W13) 37, random_power (W15) 38.
         self.assertEqual(names[34:37], ['ohko', 'formula_moves', 'side_conditions'])
-        self.assertEqual(names[37:], ['residual_volatiles', 'random_power'])
-        for index in (36, 37, 38):
+        # Gen 3 batch W05 (wave-2 refit, design ruling Q8): the wave-1 suffix stays at 37-38 (frozen prefix); W05's
+        # multihit 39 and held_extra 40 are declared separately and exactly.
+        self.assertEqual(names[37:39], ['residual_volatiles', 'random_power'])
+        self.assertEqual(names[39:], ['multihit', 'held_extra'])
+        for index in (36, 37, 38, 39, 40):
             with self.subTest(field=names[index]):
                 self.assertIsInstance(fields[index].value, ast.Constant);self.assertIsNone(fields[index].value.value)
 
@@ -114,7 +117,10 @@ class StepSourceTests(unittest.TestCase):
         # four counters 77-80. After them exactly the later suffix: random_power_draws (W03b) 81, residual_tie_draws (W13) 82.
         self.assertEqual(names[76], 'attract_source')
         self.assertEqual(names[77:81], ['reflect_counter', 'light_screen_counter', 'safeguard_counter', 'mist_counter'])
-        self.assertEqual(names[81:], ['random_power_draws', 'residual_tie_draws'])
+        # Gen 3 batch W05 (wave-2 refit, design ruling Q8): the wave-1 suffix stays at 81-82 (frozen prefix); W05's
+        # multihit_draws 83 is declared separately and exactly.
+        self.assertEqual(names[81:83], ['random_power_draws', 'residual_tie_draws'])
+        self.assertEqual(names[83:], ['multihit_draws'])
 
 
 class ModuleLiteralTests(unittest.TestCase):
@@ -182,7 +188,10 @@ class TableRowTests(unittest.TestCase):
         table = transition.tables_from_metadata(transition_metadata())
         # side_conditions at its fixed position 36; then exactly residual_volatiles (W13) and random_power (W15).
         self.assertEqual(transition.MoveTable._fields[36], 'side_conditions')
-        self.assertEqual(transition.MoveTable._fields[37:], ('residual_volatiles', 'random_power'))
+        # Gen 3 batch W05 (wave-2 refit, design ruling Q8): the frozen wave-1 suffix at 37-38, then W05's multihit (39)
+        # and held_extra (40), declared separately and exactly.
+        self.assertEqual(transition.MoveTable._fields[37:39], ('residual_volatiles', 'random_power'))
+        self.assertEqual(transition.MoveTable._fields[39:], ('multihit', 'held_extra'))
         self.assertIsNone(transition.MoveTable._field_defaults['side_conditions'])
         codes = {'reflect': sc.REFLECT, 'lightscreen': sc.LIGHT_SCREEN, 'mist': sc.MIST, 'safeguard': sc.SAFEGUARD}
         self.assertEqual(np.asarray(table.side_conditions.sets).tolist(), [codes.get(n, sc.NONE) for n in TRANSITION_MOVES])

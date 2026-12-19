@@ -251,6 +251,28 @@ def current_layout():
     return extract(read_tree)
 
 
+# Gen 3 wave 2 (VERDICT-W05-DESIGN section 2 (b)): the live-tree checks of this file verify the UNCHANGED PREFIX through
+# K (WAVE1_PREFIX_END below), not the whole tree. Names appended after K (the W05 step) and the immobility after that
+# boundary are established by tests/test_gpu_engine_gen3_int_wave2_manifest.py. Neither function enters a digest body.
+def prefix_layout(current, final=None):
+    """The wave-1 part of a live layout. Each appendable structure must BEGIN with exactly its wave-1 composition (`final`,
+    by default the forward composition of the declared deltas) and is cut to that length; an invariant must be equal
+    whole. An edit inside the prefix raises LayoutError (it is never cut away)."""
+    final = forward(BASE, ORDER, DELTAS)[-1] if final is None else final
+    out = {}
+    for key in STRUCTURES:
+        present, want = tuple(current[key]), tuple(final[key])
+        if (present != want) if key in INVARIANT else (present[:len(want)] != want):
+            raise LayoutError(f'{key}: the tree does not keep the wave-1 composition {want!r} as its prefix')
+        out[key] = present[:len(want)]
+    return out
+
+
+def wave1_layout():
+    """The live tree's unchanged prefix through K: prefix_layout(current_layout())."""
+    return prefix_layout(current_layout())
+
+
 # ---------------------------------------------------------------------------------------------------------------------
 # The frozen base and the declared deltas.
 
@@ -357,6 +379,9 @@ FROZEN_COMMITS = {
 FROZEN_COMMIT_REVS = {'base': '2effffe5cd99ba4044d620488d910ceb45c6f0b4^1',
                       'W13 head': '2effffe5cd99ba4044d620488d910ceb45c6f0b4^2',
                       'W15 head': '4bda9fbbb7507555d3c64f54840c79109b1d0c87^2'}
+# Gen 3 wave 2: K, the wave-1 closure commit (VERDICT-W05-DESIGN line 3), where this wave's unchanged prefix ends. The
+# supplement checks every first-parent commit from the W13 binding through K; the wave-2 manifest takes over after K.
+WAVE1_PREFIX_END = 'a99c37495ed8df401b11d1c0c3711fcbe4a6b1fc'
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -623,9 +648,13 @@ class CompleteKeyReaderTests(unittest.TestCase):
     or any other SAVED_*-keyed dict is refused, never accepted."""
 
     def test_the_tree(self):
+        # Gen 3 wave 2: the tree keeps the wave-1 composition as its unchanged prefix through K (positional parameters
+        # whole; keyword-only parameters and keyed banks as a prefix); what follows them is the wave-2 manifest's.
         composed = forward(BASE, ORDER, DELTAS)[-1]
-        self.assertEqual(complete_key_layout(read_tree(CONDITIONED)),
-                         (composed['complete_key_positional'], composed['complete_key_kwonly'], composed['key_banks']))
+        positional, keyword_only, banks = complete_key_layout(read_tree(CONDITIONED))
+        self.assertEqual(positional, composed['complete_key_positional'])
+        self.assertEqual(keyword_only[:len(composed['complete_key_kwonly'])], composed['complete_key_kwonly'])
+        self.assertEqual(banks[:len(composed['key_banks'])], composed['key_banks'])
 
     def test_one_mapping_and_a_validator_input(self):
         text = _key_source('saved_b = _saved_b({SAVED_B: saved_b})',
@@ -668,7 +697,7 @@ class ChainTests(unittest.TestCase):
         self.assertEqual(set(BASE), set(STRUCTURES))
 
     def test_the_actual_chain_composes_and_reconstructs_latest_first(self):
-        current = current_layout()
+        current = wave1_layout()
         self.assertEqual(chain_problems(BASE, current, ORDER, DELTAS), [])
         rebuilt = latest_first(current, ORDER, DELTAS)
         # The W13-only layout (after the W13 merge, before W15) and the base, reconstructed from the merged tree.
@@ -681,12 +710,12 @@ class ChainTests(unittest.TestCase):
     def test_the_logical_order_reaches_the_same_tree(self):
         """W13 complete (merge + binding) then W15: the frozen allocation's order. W15 and the binding touch disjoint
         structures, so both orders reach the tree; positions of every W13 name are the same in both."""
-        current = current_layout()
+        current = wave1_layout()
         self.assertEqual(chain_problems(BASE, current, LOGICAL_ORDER, DELTAS), [])
 
     def test_reversed_orders_are_rejected(self):
         """Every order that puts W15's MoveTable row before W13's is rejected by the layout checker itself."""
-        current = current_layout()
+        current = wave1_layout()
         for order in (tuple(reversed(ORDER)), ('W15', 'W13', 'W13-binding'), ('W15', 'W13-binding', 'W13')):
             with self.subTest(order=order):
                 self.assertNotEqual(chain_problems(BASE, current, order, DELTAS), [])
@@ -695,7 +724,7 @@ class ChainTests(unittest.TestCase):
         """W13-binding touches no structure W13 or W15 touches, so moving it earlier reaches the same tree and the layout
         checker cannot see it. The intermediate step digests differ, so the frozen digests (and the per-commit git test)
         are what pin the ACTUAL order."""
-        current = current_layout()
+        current = wave1_layout()
         commuted = ('W13-binding', 'W13', 'W15')
         self.assertEqual(chain_problems(BASE, current, commuted, DELTAS), [])
         actual = [r['digest'] for r in step_records()]
@@ -703,7 +732,7 @@ class ChainTests(unittest.TestCase):
         self.assertNotEqual(actual[1:], moved[1:])
 
     def test_every_dropped_edit_is_rejected(self):
-        current = current_layout()
+        current = wave1_layout()
         cases = 0
         for step in ORDER:
             for key, names in DELTAS[step].items():
@@ -723,7 +752,7 @@ class ChainTests(unittest.TestCase):
                 self.assertNotEqual(chain_problems(BASE, current, tuple(s for s in ORDER if s != step), DELTAS), [])
 
     def test_an_undeclared_change_in_the_tree_is_rejected(self):
-        current = current_layout()
+        current = wave1_layout()
         for key in STRUCTURES:
             mutated = dict(current)
             mutated[key] = tuple(current[key]) + ('an_undeclared_append',)
@@ -743,7 +772,7 @@ class ChainTests(unittest.TestCase):
         """Wave plan v3.1 section 5: dropping a sibling is a mechanical regeneration. Without W15, W13's positions are
         unchanged; without W13, W15's MoveTable row moves to index 37 (W13's slot)."""
         without_w15 = forward(BASE, ('W13', 'W13-binding'), DELTAS)[-1]
-        current = current_layout()
+        current = wave1_layout()
         for key in ('battle_state', 'chance_inputs'):
             self.assertEqual(without_w15[key], current[key])
         self.assertEqual(without_w15['move_table'].index('residual_volatiles'), 37)
@@ -759,7 +788,7 @@ class PredecessorDigestTests(unittest.TestCase):
         self.assertEqual(link_problems(records), [])
         self.assertIsNone(records[0]['predecessor'])
         self.assertEqual(len({r['digest'] for r in records}), len(records))
-        self.assertEqual(records[-1]['layout'], {k: list(v) for k, v in current_layout().items()})
+        self.assertEqual(records[-1]['layout'], {k: list(v) for k, v in wave1_layout().items()})
 
     def test_a_broken_link_or_edited_record_is_rejected(self):
         records = step_records()
@@ -905,14 +934,17 @@ class IntermediateLayoutTests(unittest.TestCase):
         generation; the wave's leaf on any generation older than the wave's base is never accepted."""
         accepted = accepted_storage_sets(read_tree(STORAGE))
         wave_leaves = set(DELTAS['W13']['battle_state'])
-        complete = [frozenset(layout['battle_state']) for layout in (BASE, current_layout())]
-        self.assertEqual(accepted[-2:], complete)
+        complete = [frozenset(layout['battle_state']) for layout in (BASE, wave1_layout())]
+        # Gen 3 wave 2: the wave's two generations are located by the base's own generation count (the unchanged
+        # prefix through K), not as the newest two; later generations are the wave-2 manifest's.
+        start = len(BASE['storage_generations'])
+        self.assertEqual(accepted[start:start + 2], complete)
         for fields in complete:
             previous = accepted[accepted.index(fields) - 1]
             for name in sorted(fields):
                 with self.subTest(fields=len(fields), dropped=name):
                     self.assertEqual(fields - {name} in accepted, fields - {name} == previous)
-        for older in accepted[:-2]:
+        for older in accepted[:start]:
             for leaf in wave_leaves:
                 with self.subTest(older=len(older), leaf=leaf):
                     self.assertNotIn(older | {leaf}, accepted)
@@ -959,10 +991,12 @@ class IntermediateLayoutDecodeTests(unittest.TestCase):
         import numpy as np
         from gpu_engine import finite_gameplay_comparison as g
         arrays = self.arrays()
-        current = frozenset(current_layout()['battle_state'])
+        # Gen 3 wave 2: the wave's complete layout is the tree's unchanged prefix through K (83 fields), and "older"
+        # means the generations before the wave's base; the newer W05 generation is the wave-2 manifest's.
+        current = frozenset(wave1_layout()['battle_state'])
         bad = [current - {'random_power_draws'},                                   # partial current layout
                frozenset(BASE['battle_state']) - {'mist_counter'} | {'residual_tie_draws'}]
-        bad += [older | {'residual_tie_draws'} for older in accepted_storage_sets(read_tree(STORAGE))[:-2]]
+        bad += [older | {'residual_tie_draws'} for older in accepted_storage_sets(read_tree(STORAGE))[:len(BASE['storage_generations'])]]
         for fields in bad:
             with self.subTest(fields=sorted(current ^ fields)), self.assertRaises(ValueError):
                 g.decode_state(*self.packet(arrays, fields))

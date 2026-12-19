@@ -209,9 +209,12 @@ class StepSourceTests(unittest.TestCase):
         self.assertEqual(fields.count('random_power'), 1)
         self.assertEqual(fields[:9], ['draws', 'phazing', 'secondary', 'sleep_talk', 'entry_ties', 'initial_tie',
                                       'effect', 'shed_skin', 'random_power'])
-        self.assertEqual(fields[9:], ['residual_ties'])
+        # Gen 3 batch W05 (wave-2 refit, design ruling Q8): W13's residual_ties stays at CI 9 (frozen prefix); W05's
+        # multihit at CI 10 (None default) is declared separately and exactly.
+        self.assertEqual(fields[9:10], ['residual_ties'])
+        self.assertEqual(fields[10:], ['multihit'])
         assigns = [s for s in chance.body if isinstance(s, ast.AnnAssign)]
-        for position in (8, 9):
+        for position in (8, 9, 10):
             with self.subTest(position=position, field=fields[position]):
                 self.assertIsInstance(assigns[position].value, ast.Constant)
                 self.assertIsNone(assigns[position].value.value)
@@ -225,8 +228,11 @@ class StepSourceTests(unittest.TestCase):
         # exactly. (The test id keeps its historical name.)
         names = [s.target.id for s in fields]
         self.assertEqual(names[34:37], ['ohko', 'formula_moves', 'side_conditions'])
-        self.assertEqual(names[37:], ['residual_volatiles', 'random_power'])
-        for position in (35, 36, 37, 38):
+        # Gen 3 batch W05 (wave-2 refit, design ruling Q8): the wave-1 suffix stays at 37-38 (frozen prefix); W05's
+        # multihit 39 and held_extra 40 (each None) are declared separately and exactly.
+        self.assertEqual(names[37:39], ['residual_volatiles', 'random_power'])
+        self.assertEqual(names[39:], ['multihit', 'held_extra'])
+        for position in (35, 36, 37, 38, 39, 40):
             with self.subTest(position=position, field=names[position]):
                 self.assertIsInstance(fields[position].value, ast.Constant)
                 self.assertIsNone(fields[position].value.value)
@@ -280,8 +286,11 @@ class TableRowTests(unittest.TestCase):
         # is checked separately and exactly.
         fields = self.transition.MoveTable._fields
         self.assertEqual(fields[34:37], ('ohko', 'formula_moves', 'side_conditions'))
-        self.assertEqual(fields[37:], ('residual_volatiles', 'random_power'))
-        for name in ('formula_moves', 'side_conditions', 'residual_volatiles', 'random_power'):
+        # Gen 3 batch W05 (wave-2 refit, design ruling Q8): the wave-1 suffix stays at 37-38 (frozen prefix); W05's
+        # multihit 39 and held_extra 40 are declared separately and exactly.
+        self.assertEqual(fields[37:39], ('residual_volatiles', 'random_power'))
+        self.assertEqual(fields[39:], ('multihit', 'held_extra'))
+        for name in ('formula_moves', 'side_conditions', 'residual_volatiles', 'random_power', 'multihit', 'held_extra'):
             self.assertIsNone(self.transition.MoveTable._field_defaults[name])
         f = self.table.formula_moves
         want = {'hp_scaled': {'eruption', 'waterspout'}, 'endeavor': {'endeavor'}, 'half_hp': {'superfang'},
@@ -541,8 +550,12 @@ class UnchangedTests(StepHarness, unittest.TestCase):
         # CI 9, None default) separately and exactly.
         self.assertEqual(self.t.ChanceInputs._fields[8], 'random_power')
         self.assertIsNone(self.t.ChanceInputs._field_defaults['random_power'])
-        self.assertEqual(self.t.ChanceInputs._fields[9:], ('residual_ties',))
+        # Gen 3 batch W05 (wave-2 refit, design ruling Q8): W13's residual_ties stays at CI 9 (frozen prefix); W05's
+        # multihit at CI 10 (None default) is declared separately and exactly.
+        self.assertEqual(self.t.ChanceInputs._fields[9:10], ('residual_ties',))
         self.assertIsNone(self.t.ChanceInputs._field_defaults['residual_ties'])
+        self.assertEqual(self.t.ChanceInputs._fields[10:], ('multihit',))
+        self.assertIsNone(self.t.ChanceInputs._field_defaults['multihit'])
 
     def test_ordinary_moves_are_unchanged_by_the_wiring(self):
         """Without formula rows in the lanes the step is bitwise the same with and without MoveTable.formula_moves: Tackle

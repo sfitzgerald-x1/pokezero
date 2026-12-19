@@ -22,6 +22,10 @@ Engine changes under test:
   four per-module pin tables and the witness SOURCE_PINS (seed '0'); the queued-Psywave refusal is kept because the native
   resume wire (CAPSULE_FIELDS / conditioned_resume.rs) cannot carry the saved copy; Sleep Talk's controls (called move on
   both sides, the user's level, the acting seat's draw, Pressure PP) are source / table level.
+- Gen 3 batch W05 (wave-2 refit on K): conditioned_future._complete_key gained a second required keyword-only saved bank,
+  saved_multihit (the saved multihit copy, [2][20]), after W13's saved_residual_ties. SavedCopyBindingTests' key test
+  supplies the original bound value of both banks on its positive reconstructions (a closed root's all-zero banks), so
+  only the random_power copy differs, and adds an independent multihit-only negative.
 
 Simulator (Showdown 24c80eef, Gen 3 view):
 - Psywave data/moves.ts:14297-14313: basePower 0 (:14300), damageCallback (this.random(50, 151) * pokemon.level) / 100
@@ -84,6 +88,9 @@ W13_SUSPENSION_FIELDS = ('residual_tie_draws',)
 # The original bound saved residual bank of a closed (not suspended) root: conditioned_future._NO_RESIDUAL_TIES, eight
 # zero columns (the W13 saved copy, [8] in {0, 1}).
 NO_RESIDUAL_TIES = (0,) * 8
+# Gen 3 batch W05 (wave-2 refit, design ruling Q3): the original bound saved multihit bank of a closed root:
+# conditioned_future._NO_MULTIHIT, both seats' twenty zero columns (the W05 saved copy, [2][20]).
+NO_MULTIHIT = ((0,) * 20,) * 2
 
 
 def psywave(level, draw):
@@ -748,22 +755,54 @@ class SavedCopyBindingTests(unittest.TestCase):
         physical = SimpleNamespace(key=(('hp', 1),), certificate=None, raw_jax=(), raw_native=None)
         block, cure = c._NO_BLOCK, (0, 0)
         # The positive reconstructions supply the original bound saved residual bank (W13's required keyword-only
-        # saved_residual_ties; here a closed root's eight zero columns), so only the random_power copy differs.
+        # saved_residual_ties; here a closed root's eight zero columns) and, since Gen 3 batch W05 (wave-2 refit, design
+        # ruling Q3), the original bound saved multihit bank (W05's required keyword-only saved_multihit; a closed root's
+        # forty zero cells), so only the random_power copy differs.
         self.assertEqual(c._NO_RESIDUAL_TIES, NO_RESIDUAL_TIES)
-        a = c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES)
-        b = c._complete_key(physical, (), block, cure, (0, 58), saved_residual_ties=NO_RESIDUAL_TIES)
+        self.assertEqual(c._NO_MULTIHIT, NO_MULTIHIT)
+        a = c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
+                            saved_multihit=NO_MULTIHIT)
+        b = c._complete_key(physical, (), block, cure, (0, 58), saved_residual_ties=NO_RESIDUAL_TIES,
+                            saved_multihit=NO_MULTIHIT)
         self.assertNotEqual(a.key, b.key)
         self.assertIn(('saved.random_power_draws[1]', 57), a.key)
         with self.assertRaises(TypeError):     # a caller predating the copy fails loudly
             c._complete_key(physical, (), block, cure)
-        with self.assertRaises(TypeError):     # ... even when it supplies the residual bank
-            c._complete_key(physical, (), block, cure, saved_residual_ties=NO_RESIDUAL_TIES)
+        with self.assertRaises(TypeError):     # ... even when it supplies the residual and multihit banks
+            c._complete_key(physical, (), block, cure, saved_residual_ties=NO_RESIDUAL_TIES, saved_multihit=NO_MULTIHIT)
         # A caller predating the W13 binding (five positional arguments, no bank) also fails loudly: the bank is
         # keyword-only and has no default, so it is never silently zero.
         with self.assertRaises(TypeError):
             c._complete_key(physical, (), block, cure, (0, 57))
+        with self.assertRaises(TypeError):     # ... also when only the multihit bank is supplied
+            c._complete_key(physical, (), block, cure, (0, 57), saved_multihit=NO_MULTIHIT)
         with self.assertRaises(TypeError):     # nor can the bank be passed positionally
-            c._complete_key(physical, (), block, cure, (0, 57), NO_RESIDUAL_TIES)
+            c._complete_key(physical, (), block, cure, (0, 57), NO_RESIDUAL_TIES, saved_multihit=NO_MULTIHIT)
+        # Gen 3 batch W05 (design ruling Q3), the independent multihit-only negatives. A caller predating the W05 binding
+        # (the K call shape: five positional arguments and the residual bank, no multihit bank) fails loudly: the bank
+        # is keyword-only with no default, so it is never silently zero; nor can it be passed positionally.
+        with self.assertRaises(TypeError):
+            c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES)
+        with self.assertRaises(TypeError):
+            c._complete_key(physical, (), block, cure, (0, 57), NO_RESIDUAL_TIES, NO_MULTIHIT)
+        # Only the multihit bank differs (one cell, seat 1 column 11, bound 100): the key changes, and the cell is keyed
+        # by its own path in both keys.
+        cell = [list(row) for row in NO_MULTIHIT];cell[1][11] = 57
+        d = c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
+                            saved_multihit=cell)
+        self.assertNotEqual(a.key, d.key)
+        self.assertIn(('saved.multihit_draws[1][11]', 0), a.key)
+        self.assertIn(('saved.multihit_draws[1][11]', 57), d.key)
+        # A malformed or partial multihit bank is refused by name, never padded, truncated or cast: one seat only, a
+        # short row, a bool cell, a float cell, column 0 at its bound 8.
+        bool_cell = [list(row) for row in NO_MULTIHIT];bool_cell[0][3] = True
+        float_cell = [list(row) for row in NO_MULTIHIT];float_cell[0][3] = 0.0
+        at_bound = [list(row) for row in NO_MULTIHIT];at_bound[0][0] = 8
+        for label, bad in (('one seat', NO_MULTIHIT[:1]), ('short row', (NO_MULTIHIT[0], NO_MULTIHIT[1][:19])),
+                           ('bool cell', bool_cell), ('float cell', float_cell), ('column 0 at bound', at_bound)):
+            with self.subTest(bad=label), self.assertRaisesRegex(ValueError, '^INVALID_SAVED_MULTIHIT_BLOCK$'):
+                c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
+                                saved_multihit=bad)
 
     def test_baton_suspension_fields_carry_the_copy(self):
         """W03b appended random_power_draws directly after the fixed pre-W03b seventeen-field Baton suspension capture;

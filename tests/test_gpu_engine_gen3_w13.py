@@ -42,6 +42,14 @@ W13 second amendment (the clearance verdict, section 1): NightmareClearTests' Lu
 (item 5); RepeatedPauseTests (item 3: a second pause of one turn keeps the original saved block);
 PredecessorStreamInvarianceTests (item 5: the independent predecessor reference values, produced at 34576d9e8c, are
 pasted into PREDECESSOR_STREAM_REFERENCE at the wave-1 integration).
+
+Gen 3 batch W05 (wave-2 refit on K, the frozen layout): W05 appends ChanceInputs.multihit at position 10, the state leaf
+multihit_draws after residual_tie_draws, the MoveTable fields multihit and held_extra after random_power, and the forty
+finite-law coordinates multihit.{seat}.{column} after the eight residual_ties.* coordinates. W13's names keep their frozen
+positions (residual_ties at ChanceInputs position 9, no longer last); the W13 expectations below are restated against
+those positions, followed by an exact W05 suffix. W05's per-hit loop adds two status-writing sites with their own
+Nightmare snapshot and sync (design ruling Q5, sites a and b), so the snapshot / sync census is (14, 14): the twelve W13
+anchors are all kept and the two new ones are checked where they sit.
 """
 import ast
 import importlib.util
@@ -130,7 +138,10 @@ PRE_W13_BATTLE_STATE = (
     'reflect_counter', 'light_screen_counter', 'safeguard_counter', 'mist_counter',
     'random_power_draws')
 W13_STATE_LEAVES = ('residual_tie_draws',)          # state.py:128-132
-LATER_STATE_LEAVES = ()                             # no later wave's leaf is declared in state.py at this head
+# Gen 3 batch W05 (wave-2 refit, frozen layout): W05's saved multihit copy is the one later leaf declared after W13's
+# (BattleState position 83, after residual_tie_draws at 82). Before W05 this was () ("no later wave's leaf is declared in
+# state.py at this head").
+LATER_STATE_LEAVES = ('multihit_draws',)
 # gpu_engine/transition.py:58-94: MoveTable through Gen 3 batch W04's side_conditions, in declaration order; W13's
 # residual_volatiles follows it (:95-96); W15's random_power is declared after it, "appended last" (:97-98).
 PRE_W13_MOVE_TABLE = (
@@ -140,7 +151,9 @@ PRE_W13_MOVE_TABLE = (
     'self_destruct', 'encore', 'focus_punch', 'solar_beam', 'public_port', 'infatuation', 'transform', 'forecast', 'ohko',
     'formula_moves', 'side_conditions')
 W13_TABLE_FIELDS = ('residual_volatiles',)          # transition.py:95-96
-LATER_TABLE_FIELDS = ('random_power',)              # W15, declared after W13 (transition.py:97-98)
+# W15, declared after W13; then Gen 3 batch W05's multihit and held_extra (wave-2 refit, frozen layout: MoveTable
+# positions 39 and 40). Before W05 this was ('random_power',).
+LATER_TABLE_FIELDS = ('random_power', 'multihit', 'held_extra')
 
 
 def appended_layout_problems(names, prefix, own, later=()):
@@ -225,9 +238,18 @@ class SourceTests(unittest.TestCase):
         return [s for s in node.body if isinstance(s, ast.AnnAssign)]
 
     def test_chance_inputs_append_residual_ties_after_random_power(self):
-        names = [f.target.id for f in self.fields(self.transition, 'ChanceInputs')]
-        self.assertEqual(names[-2:], ['random_power', 'residual_ties'])
-        self.assertIsNone(self.fields(self.transition, 'ChanceInputs')[-1].value.value)
+        """Gen 3 batch W05 (wave-2 refit, frozen layout): residual_ties keeps ChanceInputs position 9, directly after
+        random_power at 8, with a None default; it is no longer last. W05's multihit follows it at position 10 (None
+        default), checked as a separate exact suffix. Before W05 this test read names[-2:] == ['random_power',
+        'residual_ties'] and the LAST field's default."""
+        fields = self.fields(self.transition, 'ChanceInputs')
+        names = [f.target.id for f in fields]
+        self.assertEqual(names[8:10], ['random_power', 'residual_ties'])
+        self.assertEqual(names.index('residual_ties'), 9)
+        self.assertEqual(names.count('residual_ties'), 1)
+        self.assertIsNone(fields[9].value.value)
+        self.assertEqual(names[10:], ['multihit'])
+        self.assertIsNone(fields[10].value.value)
 
     def test_the_state_leaf_is_last_and_the_table_field_appended(self):
         """Wave-1 integration: the name is historical. W13's leaf and table field need not be last (W15's random_power is
@@ -287,13 +309,20 @@ class SourceTests(unittest.TestCase):
     def test_every_named_sleep_site_is_followed_by_the_nightmare_sync(self):
         """W13 condition 5: each status-writing site keeps a `_nightmare_before` snapshot and calls _nightmare_sync after
         it (_lum_update covers every Lum call). Mutation negatives "omitting the clear at Lum / Rest" fail here and in
-        NightmareClearTests."""
+        NightmareClearTests.
+
+        Gen 3 batch W05 (wave-2 refit, design ruling Q5): W05's per-hit loop (_w05_after_hit) adds two status-writing
+        sites, each with its own snapshot and sync: (a) Twineedle's per-hit secondaries.apply and (b) the per-hit
+        secondaries.apply_contact. The census is (14, 14) (before W05: (12, 12)); the twelve W13 anchors are all kept, and
+        the two new anchors are checked site-locally: inside _w05_after_hit, in order, each anchor on its own snapshot line,
+        followed by its call and then its own sync with no other snapshot or secondaries call between."""
         lum = next(n for n in self.transition.body if isinstance(n, ast.FunctionDef) and n.name == '_lum_update')
         self.assertIn('_nightmare_sync(_nightmare_before,state', ast.unparse(lum).replace(' ', ''))
+        sync = '_nightmare_sync(_nightmare_before,work,_device_public=_device_public)'
         snapshots = self.source.count('_nightmare_before=work')
-        syncs = self.source.count('_nightmare_sync(_nightmare_before,work,_device_public=_device_public)')
+        syncs = self.source.count(sync)
         self.assertEqual(snapshots, syncs)
-        self.assertEqual((snapshots, syncs), (12, 12))
+        self.assertEqual((snapshots, syncs), (14, 14))
         for anchor in ("# Gen 3 batch W13: Rest's new sleep", '# Gen 3 batch W13: the natural wake',
                        "# Gen 3 batch W13: Heal Bell's cureStatus", "# Gen 3 batch W13: and Aromatherapy's",
                        '# Gen 3 batch W13: a primary sleep', '# Gen 3 batch W13: Synchronize',
@@ -301,6 +330,28 @@ class SourceTests(unittest.TestCase):
                        "# Gen 3 batch W13: the intercept's Effect Spore", '# Gen 3 batch W13: a copied Insomnia',
                        '# W13: a Shed Skin sleep cure', '# W13: the Yawn sleep'):
             self.assertIn(anchor, self.source, anchor)
+        # The two W05 sites (design ruling Q5), site-local.
+        helper = self.source.index('def _w05_after_hit(')
+        helper_end = self.source.index('return _w05_update(', helper)
+        self.assertEqual(self.source[helper:helper_end].count('_nightmare_before=work'), 2)
+        self.assertEqual(self.source[helper:helper_end].count('work=' + sync), 2)
+        previous = helper
+        for anchor, call in (('# Gen 3 batch W05 (Q5 site a)', 'work=secondaries.apply(work,side,move,_ev.roll'),
+                             ('# Gen 3 batch W05 (Q5 site b)', 'work=secondaries.apply_contact(work,side,move,_ce.roll')):
+            with self.subTest(anchor=anchor):
+                self.assertEqual(self.source.count(anchor), 1, anchor)
+                at = self.source.index(anchor)
+                self.assertLess(previous, at)
+                self.assertLess(at, helper_end)
+                line_start = self.source.rindex('\n', 0, at) + 1
+                self.assertEqual(self.source[line_start:at].strip(), '_nightmare_before=work')
+                call_at = self.source.index(call, at)
+                sync_at = self.source.index('work=' + sync, call_at)
+                self.assertLess(sync_at, helper_end)
+                between = self.source[at:sync_at]
+                self.assertNotIn('_nightmare_before=', between)
+                self.assertEqual(between.count('secondaries.'), 1, between)
+                previous = sync_at
 
     def test_the_faint_block_clears_faint_clear(self):
         # Mutation negative "faint block not clearing CURSED" (also FaintClearTests).
@@ -938,13 +989,23 @@ class PlannerPredicateTests(unittest.TestCase):
                         law.index('from .transition import action_mask'))
 
     def test_the_coordinate_is_registered(self):
+        """Gen 3 batch W05 (wave-2 refit, design ruling Q2): residual_ties.* is no longer the coordinate tail. The eight
+        residual_ties coordinates stay anchored directly after random_power.1, and are followed by exactly the forty W05
+        coordinates multihit.{seat}.{column} (seat-major, column-minor) with the reviewed column bounds 8 | 16 x8 | 100 x3
+        | 60 x4 | 4 x4 (literal here, not read from the implementation). Before W05 this test read names[-8:] == tail and
+        names[-9] == 'random_power.1'."""
         from gpu_engine import finite_law
         names = [name for name, _ in finite_law.COORDINATES]
         tail = [f'residual_ties.{c}' for c in range(8)]
-        self.assertEqual(names[-8:], tail)
-        self.assertEqual(names[-9], 'random_power.1')
+        self.assertEqual(names.count('residual_ties.0'), 1)
+        at = names.index('residual_ties.0')
+        self.assertEqual(names[at - 1], 'random_power.1')
+        self.assertEqual(names[at:at + 8], tail)
         self.assertEqual(finite_law.RESIDUAL_TIES_COORDINATES, tuple(tail))
         self.assertEqual({bound for name, bound in finite_law.COORDINATES if name in tail}, {2})
+        bounds = (8,) + (16,) * 8 + (100,) * 3 + (60,) * 4 + (4,) * 4
+        w05 = [(f'multihit.{s}.{c}', bound) for s in range(2) for c, bound in enumerate(bounds)]
+        self.assertEqual(list(finite_law.COORDINATES[at + 8:at + 48]), w05)
 
     def test_future_state_policy(self):
         source = (ROOT / 'gpu_engine' / 'future_state.py').read_text(encoding='utf-8')

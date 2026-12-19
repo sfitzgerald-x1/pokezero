@@ -15,6 +15,10 @@ ROOT = Path(__file__).resolve().parents[1]
 RUST_STEP_CHANCE = ('draws', 'phazing', 'secondary', 'sleep_talk', 'entry_ties', 'initial_tie')
 RAW = 12345            # a raw random_power value; RAW % 101 == 23
 SAME_CLASS = RAW + 101 # a DIFFERENT raw value in the SAME modulo-101 class
+# Gen 3 batch W05 (wave-2 refit, design ruling Q2): the multihit stream's frozen per-column bounds, restated as the
+# reviewed literal (8 | 16 x 8 | 100 x 3 | 60 x 4 | 4 x 4), not read from the code under test.
+MULTIHIT_BOUNDS = (8,) + (16,) * 8 + (100,) * 3 + (60,) * 4 + (4,) * 4
+NO_MULTIHIT = [[0] * 20, [0] * 20]
 
 
 def _values(**overrides):
@@ -44,7 +48,10 @@ def _capsule(pending, random_power=(0, 0), **overrides):
              'effect_draws': [[0] * 5, [0] * 5], 'shed_skin_draws': [0, 0], 'random_power_draws': list(random_power),
              # The wave-1 integration (W13 binding) appended the saved residual_ties copy to ordinary_law.CAPSULE
              # (conditioned_future.SAVED_RESIDUAL_TIES, shape (8,), bound 2); a complete capsule carries it, all zero here.
-             'residual_tie_draws': [0] * 8}
+             'residual_tie_draws': [0] * 8,
+             # Gen 3 batch W05 (wave-2 refit, design ruling Q2/Q3) appended the saved multihit copy after it
+             # (conditioned_future.SAVED_MULTIHIT, shape (2, 20), per-column MULTIHIT_BOUNDS); all forty cells zero here.
+             'multihit_draws': [list(row) for row in NO_MULTIHIT]}
     value.update(overrides)
     return value
 
@@ -109,20 +116,34 @@ class CarryBankTests(unittest.TestCase):
         # follows: 10 effect rows (30-39 of BANK, 0-9 of EFFECT_BANK), the shed_skin pair (40-41; 10-11), W03b's random_power
         # pair (42-43; 12-13), then exactly the eight residual_tie_draws rows the wave-1 integration (W13 binding) appended
         # (44-51; 14-21). CAPSULE is the 13 native CAPSULE_FIELDS (0-12), then the four JAX-only saved blocks (13-16).
+        # Gen 3 batch W05 (wave-2 refit; amended expectation): the bounded W13 slices [44:52] / [16:17] keep the history,
+        # and the W05 suffix is declared separately and exactly: BANK and SPACE gain the forty multihit_draws rows (52-91,
+        # seat-major, column-minor, finite_law multihit.{seat}.{column} order, per-column bound), CAPSULE gains the fifth
+        # JAX-only saved block multihit_draws (17). EFFECT_BANK itself is unchanged.
         later = tuple((f'residual_tie_draws.{col}', f'residual_ties.{col}', 2) for col in range(8))
+        w05 = tuple((f'multihit_draws.{seat}.{col}', f'multihit.{seat}.{col}', bound)
+                    for seat in range(2) for col, bound in enumerate(MULTIHIT_BOUNDS))
+        self.assertEqual(len(w05), 40)
         self.assertEqual(law.BANK[42:44], rows)
-        self.assertEqual(law.BANK[44:], later)
+        self.assertEqual(law.BANK[44:52], later)
+        self.assertEqual(law.BANK[52:], w05)
         self.assertEqual(law.EFFECT_BANK[10:12], (('shed_skin_draws.0', 'shed_skin.0', 100), ('shed_skin_draws.1', 'shed_skin.1', 100)))
         self.assertEqual(law.EFFECT_BANK[14:], later)
         self.assertEqual(law.SPACE.bounds[42:44], tuple((name, bound) for name, _, bound in rows))
-        self.assertEqual(law.SPACE.bounds[44:], tuple((name, bound) for name, _, bound in later))
+        self.assertEqual(law.SPACE.bounds[44:52], tuple((name, bound) for name, _, bound in later))
+        self.assertEqual(law.SPACE.bounds[52:], tuple((name, bound) for name, _, bound in w05))
         self.assertEqual(law.CAPSULE[:13], c.CAPSULE_FIELDS)
         self.assertEqual(law.CAPSULE[13:16], (c.SAVED_BLOCK, c.SAVED_CURE, c.SAVED_RANDOM_POWER))
-        self.assertEqual(law.CAPSULE[16:], (c.SAVED_RESIDUAL_TIES,))
+        self.assertEqual(law.CAPSULE[16:17], (c.SAVED_RESIDUAL_TIES,))
+        self.assertEqual(law.CAPSULE[17:], (c.SAVED_MULTIHIT,))
+        self.assertEqual(c.SAVED_MULTIHIT, 'multihit_draws')
         self.assertIn(c.SAVED_RANDOM_POWER, law.BANK_FIELDS)
+        self.assertIn(c.SAVED_MULTIHIT, law.BANK_FIELDS)
         # The native ordinary-step bank (the Rust wire) is unchanged: the saved copy is JAX-only, like shed_skin.
         self.assertFalse(any('random_power' in name for name, _, _ in law.NATIVE_BANK))
         self.assertNotIn(c.SAVED_RANDOM_POWER, c.CAPSULE_FIELDS)
+        self.assertFalse(any('multihit' in name for name, _, _ in law.NATIVE_BANK))
+        self.assertNotIn(c.SAVED_MULTIHIT, c.CAPSULE_FIELDS)
 
     def test_capsule_validation_drops_types_and_bounds(self):
         from gpu_engine import ordinary_law as law
@@ -138,6 +159,30 @@ class CarryBankTests(unittest.TestCase):
                           ([-1, 0], 'ORDINARY_CAPSULE_BANK: random_power_draws.0')):
             with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, '^' + re.escape(code) + '$'):
                 law._capsule(_capsule(True, random_power=(0, 0), random_power_draws=bad))
+        # Gen 3 batch W05: the saved multihit copy, independently of the random_power copy. Positive: every cell at its
+        # column's largest value is kept exactly; a missing copy, a partial or mis-shaped bank, a bool cell and a cell
+        # outside its column bound refuse by name.
+        top = [[bound - 1 for bound in MULTIHIT_BOUNDS] for _ in range(2)]
+        self.assertEqual(dict(law._capsule(_capsule(True, multihit_draws=top)))['multihit_draws'],
+                         tuple(tuple(row) for row in top))
+        missing = _capsule(True)
+        del missing['multihit_draws']
+        with self.assertRaisesRegex(ValueError, '^ORDINARY_CAPSULE_FIELDS$'):
+            law._capsule(missing)
+
+        def cell(seat, column, value):
+            bank = [list(row) for row in NO_MULTIHIT]
+            bank[seat][column] = value
+            return bank
+        for bad, code in (([[0] * 20], 'ORDINARY_CAPSULE_TYPE_OR_SHAPE: multihit_draws'),
+                          ([[0] * 19, [0] * 19], 'ORDINARY_CAPSULE_TYPE_OR_SHAPE: multihit_draws'),
+                          ([[0] * 20] * 3, 'ORDINARY_CAPSULE_TYPE_OR_SHAPE: multihit_draws'),
+                          (cell(1, 4, True), 'ORDINARY_CAPSULE_TYPE_OR_SHAPE: multihit_draws'),
+                          (cell(0, 0, 8), 'ORDINARY_CAPSULE_BANK: multihit_draws.0.0'),
+                          (cell(1, 19, 4), 'ORDINARY_CAPSULE_BANK: multihit_draws.1.19'),
+                          (cell(0, 11, -1), 'ORDINARY_CAPSULE_BANK: multihit_draws.0.11')):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, '^' + re.escape(code) + '$'):
+                law._capsule(_capsule(True, multihit_draws=bad))
 
 
 class OutputLawTests(unittest.TestCase):
@@ -256,16 +301,33 @@ class LegacyEvidenceSchemaTests(unittest.TestCase):
         # Genuine historical pre-F1 emissions predate BOTH later additions: their capsule carries neither W03b's
         # random_power_draws nor the wave-1 integration's (W13 binding) residual_tie_draws, and their space has neither the
         # two random_power_draws rows nor the eight residual_tie_draws rows. Neither is silently completed: the capsule
-        # refuses, and audit_evidence's space binding differs.
+        # refuses, and audit_evidence's space binding differs. (Gen 3 batch W05: they carry W05's multihit_draws copy and
+        # its forty rows even less; that third omission is removed too, so the packet is the genuine pre-F1 shape.)
         from gpu_engine import ordinary_law as law
         legacy = _capsule(True)
         del legacy['random_power_draws']
         del legacy['residual_tie_draws']
+        del legacy['multihit_draws']
         with self.assertRaisesRegex(ValueError, '^ORDINARY_CAPSULE_FIELDS$'):
             law._capsule(legacy)
         legacy_space = tuple(row for row in law.SPACE.bounds
-                             if not row[0].startswith(('random_power_draws.', 'residual_tie_draws.')))
-        self.assertEqual(len(legacy_space), len(law.SPACE.bounds) - 2 - 8)
+                             if not row[0].startswith(('random_power_draws.', 'residual_tie_draws.', 'multihit_draws.')))
+        self.assertEqual(len(legacy_space), len(law.SPACE.bounds) - 2 - 8 - 40)
+        self.assertNotEqual(json.dumps(legacy_space), json.dumps(law.SPACE.bounds))
+
+    def test_pre_w05_ordinary_evidence_is_refused_not_zero_filled(self):
+        # Gen 3 batch W05 (wave-2 refit): genuine pre-W05 emissions (the wave-1 closure K) carry W03b's random_power_draws
+        # and W13's residual_tie_draws but not W05's multihit_draws copy, and their space lacks its forty rows. The capsule
+        # refuses rather than zero-filling the copy, and the space binding differs; with the copy restored it is accepted.
+        from gpu_engine import ordinary_law as law
+        legacy = _capsule(True)
+        del legacy['multihit_draws']
+        with self.assertRaisesRegex(ValueError, '^ORDINARY_CAPSULE_FIELDS$'):
+            law._capsule(legacy)
+        self.assertEqual(dict(law._capsule(_capsule(True)))['multihit_draws'], tuple(tuple(row) for row in NO_MULTIHIT))
+        legacy_space = tuple(row for row in law.SPACE.bounds if not row[0].startswith('multihit_draws.'))
+        self.assertEqual(len(legacy_space), len(law.SPACE.bounds) - 40)
+        self.assertEqual(legacy_space[-8:], tuple((f'residual_tie_draws.{col}', 2) for col in range(8)))
         self.assertNotEqual(json.dumps(legacy_space), json.dumps(law.SPACE.bounds))
 
 
