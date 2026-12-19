@@ -201,7 +201,12 @@ class ChanceControl:
             value['shed_skin']=cure.tolist()
         if 'random_power' in raw:
             # The saved copy on a suspended turn (state.random_power_draws), else the step's input; chance_hooks.cjs
-            # answers Psywave's random(50, 151) with 50 + v % 101 from it.
+            # answers Psywave's random(50, 151) with 50 + v % 101 from it. A packet from before W03b has no saved copy
+            # (restore_state's zero is a decode neutral, not that turn's draws), so a suspended turn whose capture carries
+            # the stream refuses unless the actual saved packet itself carries random_power_draws (as for multihit below).
+            if pending and ('random_power_draws' not in captured['before']['state']
+                            or 'random_power_draws' not in layout):
+                raise ValueError('actual original finite chance operands required: random_power')
             power=state.random_power_draws[0] if pending else arrays['random_power'][0]
             if power.shape!=(2,) or power.dtype.kind not in 'iu' or np.any(power<0) or np.any(power>=30300):
                 raise ValueError('actual original finite chance operands required')
@@ -209,7 +214,12 @@ class ChanceControl:
         if 'residual_ties' in raw:
             # The saved copy on a suspended turn (state.residual_tie_draws, as transition.py's resume restores it), else
             # the step's input; chance_hooks.cjs orders a two-handler Ingrain / Nightmare / Curse Residual group from
-            # columns 0 / 1 / 2 of it.
+            # columns 0 / 1 / 2 of it. A packet from before W13 has no saved copy (restore_state's zero is a decode
+            # neutral), so a suspended turn whose capture carries the stream refuses unless the actual saved packet itself
+            # carries residual_tie_draws (as for multihit below).
+            if pending and ('residual_tie_draws' not in captured['before']['state']
+                            or 'residual_tie_draws' not in layout):
+                raise ValueError('actual original finite chance operands required: residual_ties')
             ties=state.residual_tie_draws[0] if pending else arrays['residual_ties'][0]
             if ties.shape!=(8,) or ties.dtype.kind not in 'iu' or np.any(ties<0) or np.any(ties>=2):
                 raise ValueError('actual original finite chance operands required')

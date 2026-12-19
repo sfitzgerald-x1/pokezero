@@ -16,8 +16,11 @@ What each class proves (one method per numbered requirement or named negative):
   native successor is executed here and no native successor equality is claimed.
 - MissingInputBoundaryTests (requirement 6): at each reachable malformed-input boundary a missing W05 input gives a named
   refusal or a whole-slot UNKNOWN, never an escaping KeyError.
-- ExecutedSuccessorTests (requirement 2 on executed successors; JAX, the isolated conditioned native bindings and current
-  pins): both engines' actual successors of a suspending and of a closing turn carry the raw bank or zero.
+- ExecutedSuccessorTests (requirement 2 on executed successors, revision-aware): when the engine revision differs from
+  the native oracle's, the named revision refusal (REFUSE_NATIVE_ORACLE_REVISION) at the direct
+  ordinary_law._native_requirements boundary, before the native crate, needing JAX only; when they match (and with the
+  isolated conditioned native bindings and current pins), both engines' actual successors of a suspending and of a
+  closing turn carry the raw bank or zero. No native successor equality is claimed under the revision split.
 
 Importing gpu_engine.ordinary_law imports JAX (chance_consumers -> mechanics), as for
 tests/test_gpu_engine_gen3_w03b_ordinary.py; only RegisteredPlannerRefusalTests and ExecutedSuccessorTests execute JAX.
@@ -65,6 +68,8 @@ ZERO = ((0,) * 20, (0,) * 20)
 SOURCE = ('authored source certificate',)
 ADDRESS = (('turn', 0), ('keys', (1, 2)), ('next_keys', (3, 4)))
 MULTIHIT_REFUSAL = 'ORDINARY_NATIVE_MULTIHIT_CONSUMER'
+# pokezero.search_world.ORACLE_CODE, restated: the native oracle's named refusal of an engine at another revision.
+REVISION_REFUSAL = 'REFUSE_NATIVE_ORACLE_REVISION'
 NUMERIC = 'NUMERIC_OUTPUT_DOES_NOT_MATCH_COPY_CONSTANT_PROOF: '
 
 
@@ -733,17 +738,68 @@ class MissingInputBoundaryTests(_Root, unittest.TestCase):
 
 
 # ------------------------------------------------------------------------------ requirement 2, executed successors
-@unittest.skipUnless(NATIVE, 'requires JAX and the isolated fixed-chance native bindings')
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
 class ExecutedSuccessorTests(unittest.TestCase):
-    """tests/test_conditioned_native_ordinary.py OrdinaryCarryTests' fixture and table: both engines execute one case
-    whose (inactive, single-cell) multihit coordinates carry the chosen raw bank. Goes through the real
-    ordinary_law.plan_for_state, so it needs current ordinary pins and the current native build."""
+    """The native oracle (pokezero_search's conditioned step) implements only its own simulator revision
+    (pokezero.search_world.require_native_oracle_revision); ordinary_law._native_requirements calls that guard before
+    the crate, and ordinary_law.plan_for_state calls _native_requirements. So:
+    - when the engine revision differs from the native oracle's (the revision split), the named revision refusal is
+      asserted at the direct _native_requirements boundary, with no native build and no heavy fixture, and the
+      executed comparison is skipped as the revision split;
+    - only when the two revisions match does the executed comparison run: tests/test_conditioned_native_ordinary.py
+      OrdinaryCarryTests' fixture and table, both engines execute one case whose (inactive, single-cell) multihit
+      coordinates carry the chosen raw bank. It goes through the real ordinary_law.plan_for_state, so it also needs
+      current ordinary pins and the current native build.
+    The revision guard is never stubbed here, and the engine's rules are never replaced in the executed comparison."""
 
     @classmethod
     def setUpClass(cls):
+        from tests.native_oracle_revision_helper import native_oracle_matches_engine
+        cls.matching = native_oracle_matches_engine()
+        if not (cls.matching and NATIVE):
+            return                                                          # no heavy fixture on the light paths
         from tests import test_conditioned_native_ordinary as native_ordinary
         native_ordinary.OrdinaryCarryTests.setUpClass.__func__(cls)
         cls.fixture = native_ordinary.OrdinaryCarryTests.fixture
+
+    def test_on_the_revision_split_the_native_requirements_reader_refuses_by_name_before_the_crate(self):
+        """The real guard, reached through the real ordinary_law._native_requirements: the named revision refusal, raised
+        before the native crate is imported or called and without consulting the build-provenance certificate (whose
+        own refusal, ORDINARY_NATIVE_BUILD_NOT_CURRENT, is a different failure)."""
+        from gpu_engine import ordinary_law as law
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero import replay_rules as rr, search_world as sw
+        if self.matching:
+            self.skipTest('the engine revision is the native oracle revision: there is no revision split to refuse')
+        self.assertNotEqual(ENGINE_MECHANICS_REVISION, rr.CHAMPION_REVISION)
+        self.assertEqual(rr.engine_rules().revision, ENGINE_MECHANICS_REVISION)
+        self.assertEqual(sw.ORACLE_CODE, REVISION_REFUSAL)
+        imports, calls = [], []
+        crate = SimpleNamespace(conditioned_step_requirements=lambda raw, actions: calls.append((raw, actions)) or
+                                '{"version": 1, "schema": "pokezero.native-step-consumers", "requirements": []}')
+
+        def load(name):
+            imports.append(name)
+            return crate
+        native_input = SimpleNamespace(raw_native='authored native state')
+        with mock.patch.object(law, 'import_module', load), \
+                mock.patch.object(law, '_source_certificate',
+                                  side_effect=AssertionError('the build-provenance certificate was consulted')):
+            with self.assertRaises(sw.NativeOracleRevisionRefused) as caught:
+                law._native_requirements(native_input, (2, 1))
+            refused = (list(imports), list(calls))
+            # Control at the same direct boundary only (no comparison is run): given the native oracle's own rules
+            # record, the same reader does import and call the same authored crate, so the empty lists are not vacuous.
+            control = law._native_requirements(native_input, (2, 1), rules=rr.described_rules(rr.CHAMPION_REVISION))
+        error = caught.exception
+        self.assertIsInstance(error, ValueError)                            # compare_slot turns it into UNKNOWN
+        self.assertEqual((error.code, error.where), (REVISION_REFUSAL, 'ordinary_law._native_requirements'))
+        self.assertEqual(str(error), REVISION_REFUSAL + ': ordinary_law._native_requirements: '
+                         "the engine's revision is not the native oracle's")
+        self.assertNotIn('ORDINARY_NATIVE_BUILD_NOT_CURRENT', str(error))
+        self.assertEqual(refused, ([], []))                                 # refused before the crate
+        self.assertEqual(control, [])
+        self.assertEqual((imports, calls), (['pokezero_search'], [('authored native state', '[2, 1]')]))
 
     def outputs(self, state, actions, bank):
         import json
@@ -767,6 +823,12 @@ class ExecutedSuccessorTests(unittest.TestCase):
 
     def test_executed_suspending_and_closing_turns_carry_the_raw_bank_or_zero(self):
         from gpu_engine import carry_law as algebra
+        if not self.matching:
+            self.skipTest('revision split: the engine revision is not the native oracle revision, so the native oracle '
+                          'refuses by name (asserted by the revision-split test in this class); this is not a missing '
+                          'native build')
+        if not NATIVE:
+            self.skipTest('requires JAX and the isolated fixed-chance native bindings')
         for pivot in (0, 1):
             with self.subTest(pivot=pivot, kind='suspended'):
                 names = ['splash', 'splash']

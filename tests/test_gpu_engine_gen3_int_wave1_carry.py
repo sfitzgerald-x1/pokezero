@@ -516,6 +516,141 @@ class StorageLayoutTests(unittest.TestCase):
                                                stream_id=1, request=2), layout)
                     self.assertEqual(value['multihit'], W05_SAVED if pending else W05_BANK)
 
+    # The same rule for the two older optional streams: a suspended turn replays a saved random_power / residual_ties copy
+    # only when the actual saved packet carries that leaf. The complete layout immediately before each leaf is the
+    # historical case: PRE_RANDOM_POWER_FIELDS (W04, no random_power_draws) and PRE_RESIDUAL_TIES_FIELDS (W03b, which has
+    # random_power_draws but no residual_tie_draws).
+
+    def test_chance_control_refuses_a_random_power_copy_the_saved_packet_never_had(self):
+        """A suspended turn saved as the complete W04 packet has no saved random_power copy. Against its own layout or the
+        current one, a capture carrying a valid random_power stream refuses exactly and writes no tape; the decode itself
+        is still admitted with the neutral zero copy."""
+        g = self.g
+        packet, own_layout = _packet(g.PRE_RANDOM_POWER_FIELDS, pending_residual=np.asarray([True]))
+        self.assertNotIn('random_power_draws', packet)
+        current_layout = _packet(g.STATE_FIELDS)[1]
+        self.assertIn('random_power_draws', current_layout)
+        with tempfile.TemporaryDirectory() as folder:
+            control = self.control(folder)
+            for label, layout in (('historical_layout', own_layout), ('current_layout', current_layout)):
+                for streams in (dict(random_power=[[5, 6]]),
+                                # several streams: random_power's block is reached first, so it refuses first
+                                dict(random_power=[[5, 6]], residual_ties=[[1] * 8], multihit=[W05_BANK])):
+                    with self.subTest(pending=True, packet='w04', layout=label, streams=sorted(streams)):
+                        decoded = g.decode_state(packet, layout)
+                        self.assertEqual(np.asarray(decoded.random_power_draws).tolist(), [[0, 0]])
+                        control.control.unlink(missing_ok=True)
+                        with self.assertRaisesRegex(ValueError,
+                                                    '^actual original finite chance operands required: random_power$'):
+                            control.begin(dict(before=dict(state=packet), chance=self.chance(**streams),
+                                               stream_id=1, request=2), layout)
+                        self.assertFalse(control.control.exists())     # nothing was written for the refused turn
+
+    def test_chance_control_random_power_positive_controls(self):
+        """Beside the refusal above: the same W04 packet closed replays the captured stream; a W04 capture without the
+        stream keeps its historical reading (no tape key) pending or closed; a packet that actually carries
+        random_power_draws replays its saved copy, including a legitimate all-zero one."""
+        g = self.g
+        current_layout = _packet(g.STATE_FIELDS)[1]
+        with tempfile.TemporaryDirectory() as folder:
+            control = self.control(folder)
+            for pending in (False, True):
+                packet, own_layout = _packet(g.PRE_RANDOM_POWER_FIELDS, pending_residual=np.asarray([pending]))
+                captured = lambda chance: dict(before=dict(state=packet), chance=chance, stream_id=1, request=2)
+                for label, layout in (('historical_layout', own_layout), ('current_layout', current_layout)):
+                    if not pending:
+                        with self.subTest(pending=pending, packet='w04', layout=label, capture='random_power'):
+                            # Closed historical decoding: the step's own input, not a saved copy.
+                            value = control.begin(captured(self.chance(random_power=[[5, 6]])), layout)
+                            self.assertEqual(value['random_power'], [5, 6])
+                            self.assertEqual(json.loads(control.control.read_text())['random_power'], [5, 6])
+                    with self.subTest(pending=pending, packet='w04', layout=label, capture='without_random_power'):
+                        decoded = g.decode_state(packet, layout)
+                        self.assertEqual(np.asarray(decoded.random_power_draws).tolist(), [[0, 0]])
+                        value = control.begin(captured(self.chance()), layout)
+                        self.assertNotIn('random_power', value)
+                        self.assertEqual(json.loads(control.control.read_text()), value)
+            for fields in (g.PRE_RESIDUAL_TIES_FIELDS, g.PRE_MULTIHIT_FIELDS, g.STATE_FIELDS):
+                for saved in ([[30299, 4]], [[0, 0]]):
+                    packet, own_layout = _packet(fields, pending_residual=np.asarray([True]),
+                                                 random_power_draws=np.asarray(saved, np.int32))
+                    self.assertIn('random_power_draws', packet)
+                    for label, layout in (('own_layout', own_layout), ('current_layout', current_layout)):
+                        with self.subTest(pending=True, fields=len(fields), saved=saved, layout=label):
+                            chance = self.chance(random_power=[[5, 6]])
+                            value = control.begin(dict(before=dict(state=packet), chance=chance, stream_id=1, request=2),
+                                                  layout)
+                            self.assertEqual(value['random_power'], saved[0])
+                            self.assertEqual(json.loads(control.control.read_text())['random_power'], saved[0])
+
+    def test_chance_control_refuses_a_residual_ties_copy_the_saved_packet_never_had(self):
+        """A suspended turn saved as the complete W03b packet has no saved residual_ties copy. Against its own layout or
+        the current one, a capture carrying a valid residual_ties stream refuses exactly and writes no tape; the packet's
+        own random_power copy does not refuse, and the decode itself is still admitted with the neutral zero copy."""
+        g = self.g
+        packet, own_layout = _packet(g.PRE_RESIDUAL_TIES_FIELDS, pending_residual=np.asarray([True]),
+                                     random_power_draws=np.asarray([[30299, 4]], np.int32))
+        self.assertNotIn('residual_tie_draws', packet)
+        self.assertIn('random_power_draws', packet)
+        current_layout = _packet(g.STATE_FIELDS)[1]
+        self.assertIn('residual_tie_draws', current_layout)
+        with tempfile.TemporaryDirectory() as folder:
+            control = self.control(folder)
+            for label, layout in (('historical_layout', own_layout), ('current_layout', current_layout)):
+                for streams in (dict(residual_ties=[[1] * 8]),
+                                dict(random_power=[[5, 6]], residual_ties=[[1] * 8]),
+                                dict(random_power=[[5, 6]], residual_ties=[[1] * 8], multihit=[W05_BANK])):
+                    with self.subTest(pending=True, packet='w03b', layout=label, streams=sorted(streams)):
+                        decoded = g.decode_state(packet, layout)
+                        self.assertEqual(np.asarray(decoded.residual_tie_draws).tolist(), [[0] * 8])
+                        control.control.unlink(missing_ok=True)
+                        with self.assertRaisesRegex(ValueError,
+                                                    '^actual original finite chance operands required: residual_ties$'):
+                            control.begin(dict(before=dict(state=packet), chance=self.chance(**streams),
+                                               stream_id=1, request=2), layout)
+                        self.assertFalse(control.control.exists())     # nothing was written for the refused turn
+
+    def test_chance_control_residual_ties_positive_controls(self):
+        """Beside the refusal above: the same W03b packet closed replays the captured stream; a W03b capture without the
+        stream keeps its historical reading (no tape key; its own saved random_power copy on a suspended turn) pending
+        or closed; a packet that actually carries residual_tie_draws replays its saved copy, including a legitimate
+        all-zero one."""
+        g = self.g
+        power = np.asarray([[30299, 4]], np.int32)
+        current_layout = _packet(g.STATE_FIELDS)[1]
+        with tempfile.TemporaryDirectory() as folder:
+            control = self.control(folder)
+            for pending in (False, True):
+                packet, own_layout = _packet(g.PRE_RESIDUAL_TIES_FIELDS, random_power_draws=power,
+                                             pending_residual=np.asarray([pending]))
+                captured = lambda chance: dict(before=dict(state=packet), chance=chance, stream_id=1, request=2)
+                for label, layout in (('historical_layout', own_layout), ('current_layout', current_layout)):
+                    if not pending:
+                        with self.subTest(pending=pending, packet='w03b', layout=label, capture='residual_ties'):
+                            # Closed historical decoding: the step's own input, not a saved copy.
+                            value = control.begin(captured(self.chance(residual_ties=[[1] * 8])), layout)
+                            self.assertEqual(value['residual_ties'], [1] * 8)
+                            self.assertEqual(json.loads(control.control.read_text())['residual_ties'], [1] * 8)
+                    with self.subTest(pending=pending, packet='w03b', layout=label, capture='without_residual_ties'):
+                        decoded = g.decode_state(packet, layout)
+                        self.assertEqual(np.asarray(decoded.residual_tie_draws).tolist(), [[0] * 8])
+                        value = control.begin(captured(self.chance(random_power=[[5, 6]])), layout)
+                        self.assertNotIn('residual_ties', value)
+                        self.assertEqual(value['random_power'], power[0].tolist() if pending else [5, 6])
+                        self.assertEqual(json.loads(control.control.read_text()), value)
+            for fields in (g.PRE_MULTIHIT_FIELDS, g.STATE_FIELDS):
+                for saved in ([[0, 1, 1, 0, 0, 0, 0, 0]], [[0] * 8]):
+                    packet, own_layout = _packet(fields, pending_residual=np.asarray([True]),
+                                                 residual_tie_draws=np.asarray(saved, np.int32))
+                    self.assertIn('residual_tie_draws', packet)
+                    for label, layout in (('own_layout', own_layout), ('current_layout', current_layout)):
+                        with self.subTest(pending=True, fields=len(fields), saved=saved, layout=label):
+                            chance = self.chance(residual_ties=[[1] * 8])
+                            value = control.begin(dict(before=dict(state=packet), chance=chance, stream_id=1, request=2),
+                                                  layout)
+                            self.assertEqual(value['residual_ties'], saved[0])
+                            self.assertEqual(json.loads(control.control.read_text())['residual_ties'], saved[0])
+
 
 if __name__ == '__main__':
     unittest.main()
