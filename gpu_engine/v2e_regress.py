@@ -1327,8 +1327,8 @@ def lane_verdict(changed, effects, side_axis, *, cascade=None, waive=(), cascade
     accepted on both sides, e.g. ('residual', 'residual_trackers') on a phase shift, optional effect_ok=[2] bool:
     this tree's saved effect block equals the design derivation per side (state.effect_draws is accepted only there),
     optional retype_ok=callable(leaf, side) -> bool: that side's RETYPE_LEAVES differ from the base only at a Color Change
-    holder that fainted this step here or (un)fainted relative to the base), optional shed_skin_ok / random_power_ok=[2]
-    bool and residual_ties_ok=bool (one per lane; the leaf has no side axis): this tree's saved copy equals its law copy).
+    holder that fainted this step here or (un)fainted relative to the base), optional shed_skin_ok / random_power_ok /
+    multihit_ok=[2] bool and residual_ties_ok=bool (one per lane; no side axis): this tree's saved copy equals its law copy).
     effect_ok: independent saved-block validation, including lanes without a cascade; false is never waived.
     shed_skin_member_ok: required per-member status evidence for the Shed Skin allowance.
     cascade_accepted: an optional list that collects the entries only CASCADE_ALLOWED accepted (listed, so they stay visible).
