@@ -43,6 +43,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -1140,6 +1141,12 @@ def mutated_engine_module(target):
             yield engine, mutated
 
 
+class _ReachedNativeBuildCheck(Exception):
+    """Raised in place of scripts.engine_build_fingerprint.check: ordinary_law._source_certificate reached its native
+    build check, i.e. its domain and mapping pins passed. Never an admission: the build check itself is not run here,
+    and tests.test_native_w05_ordinary_admission runs the whole gate against a stamped native build."""
+
+
 class W05EnrolmentGateTests(unittest.TestCase):
     """Ruling Q10 mutation negatives through the gates themselves. EXPECTED TO FAIL BEFORE THE PIN STEP: until the three
     modules are listed and every held pin is refreshed, a gate names another (stale) module or none of these."""
@@ -1158,7 +1165,9 @@ class W05EnrolmentGateTests(unittest.TestCase):
     def test_kernel_and_ordinary_gates_refuse_a_mutated_w05_module(self):
         from gpu_engine import conditional_law as cl, ordinary_law as ol
         cl._source_certificate()
-        ol._source_certificate()
+        with mock.patch('scripts.engine_build_fingerprint.check', side_effect=_ReachedNativeBuildCheck):
+            with self.assertRaises(_ReachedNativeBuildCheck):
+                ol._source_certificate()               # domain and mapping pins pass on the unmutated tree
         for module in W05_MODULES:
             target = module + '.py'
             with self.subTest(module=module), mutated_engine_module(target):
