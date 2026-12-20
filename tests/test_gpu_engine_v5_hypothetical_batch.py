@@ -132,26 +132,30 @@ class ActualBatchTests(unittest.TestCase):
         draws=j.zeros((1,2,12),j.int32).at[:,:,4].set(1).at[:,:,5].set(0)
         cls.chance=transition.ChanceInputs(draws,*[j.zeros((1,2),j.int32) for _ in range(4)],j.zeros(1,j.int32))
 
-    def test_batched_original_kernel_full_public29_equals_scalar_and_preserves_unknown_cell(self):
+    def _batched_and_scalar(self):
+        # Shared set-up for parts a-c below. The original test was split into parts a-d, each run in its own
+        # process, so that no single process compiles enough large programs to exhaust the per-process mapping limit.
         # TWO distinct worlds/actions share one real B2 numerical kernel call.
-        # This fixture's switched branch is refused by the actual pipeline;
-        # it remains an executed UNKNOWN, never dropped or called an invalid route.
         cells=(GridCell(self.roots[0].root.address,0,0,0,0),GridCell(self.roots[1].root.address,1,1,1,0),
             GridCell(self.roots[0].root.address,0,0,4,0))
-        declared=GridBatch(self.roots,(self.chance,self.chance),cells)
         executor=batch._executor(self.roots[0].prepared,self.adapter)
-        # Numerical comparisons use device output via the immutable executor,
-        # then public API chunks reuse the compiled stages from the same object.
+        # Numerical comparisons use device output via the immutable executor.
         original_contexts=[executor.prepare_row(self.roots[i]) for i in (0,1)]
         contexts=[batch._transport(value,self.roots[i],cells[i],i+1,i)[0] for i,value in enumerate(original_contexts)]
         core,layout=batch._stack([x.core for x in contexts]);pub,_=batch._stack([x.publics for x in contexts])
         streams,_=batch._stack([x.streams for x in contexts]);profiles,_=batch._stack([x.record for x in contexts])
         chance,_=batch._stack([self.chance,self.chance]);choices=j.array([[0,0],[1,0]],j.int32)
-        routes=executor.route(core,choices);self.assertTrue(bool((routes[0].admitted&routes[1].admitted).all()))
+        routes=executor.route(core,choices)
         engine_actions=j.stack([x.engine_action for x in routes],axis=1)
         result=jax.block_until_ready(executor.run(core,pub,streams,profiles,engine_actions,chance,j.ones(2,bool)))
         scalar_results=[branch.step(self.roots[row],choice,chance_inputs=self.chance,hypothetical_profiles=True)
             for row,choice in enumerate(((0,0),(1,0)))]
+        return original_contexts,contexts,routes,result,scalar_results
+
+    def test_batched_original_kernel_full_public29_equals_scalar_and_preserves_unknown_cell__a_route_good_and_state(self):
+        """Part of the original batched-kernel test: B2 routes and good rows, and the B2 state equals each scalar step."""
+        original_contexts,contexts,routes,result,scalar_results=self._batched_and_scalar()
+        self.assertTrue(bool((routes[0].admitted&routes[1].admitted).all()))
         if not bool(result.good.all()):
             comparison=[]
             for row,scalar in enumerate(scalar_results):
@@ -165,8 +169,23 @@ class ActualBatchTests(unittest.TestCase):
             Path('/tmp/pokezero-v5-batch-diagnostic.json').write_text(json.dumps(comparison))
         self.assertEqual(result.good.tolist(),[True,True],msg=str((result.diagnostics.tolist(),
             [(x.refusals,x.diagnostics) for x in scalar_results])))
+        for row,scalar in enumerate(scalar_results):
+            self.assertFalse(scalar.refusals,(scalar.refusals,scalar.diagnostics))
+            for actual,expected in zip(jax.tree.leaves(result.frame.state),jax.tree.leaves(scalar.state),strict=True):
+                np.testing.assert_array_equal(actual[row:row+1],expected)
+
+    def test_batched_original_kernel_full_public29_equals_scalar_and_preserves_unknown_cell__b_full_words(self):
+        """Part of the original batched-kernel test: each owner's B2 FULL words equal the scalar frame's consumed words."""
+        original_contexts,contexts,routes,result,scalar_results=self._batched_and_scalar()
+        import gc
         from gpu_engine import engine_execution_completeness as accounting
         from gpu_engine import v5_hypothetical_profile as profiles
+        # Host copies of the completed B2 FULL frames the comparison reads, and completed scalar consume inputs.
+        batched_frames=tuple((np.asarray(result.frames[owner].words),np.asarray(result.frames[owner].valid)) for owner in (0,1))
+        jax.block_until_ready([(scalar.raw_frame,prior.streams,prior.publics) for scalar,prior in zip(scalar_results,original_contexts,strict=True)])
+        # Release boundary: drops JAX's tracing/compilation caches and their CPU executables (B2 run, scalar step);
+        # the executor and every operand stay alive, and no compared value below is recomputed from released code.
+        jax.clear_caches();gc.collect()
         scalar_consume=jax.jit(lambda source,stream,public:accounting.consume_frame_device(
             source.callbacks.execution.ledger,source,stream,public,active=j.ones(1,bool),
             tables=self.runtime['execution_compiled'].device,adapter_tables=self.runtime['public'].device,
@@ -174,19 +193,32 @@ class ActualBatchTests(unittest.TestCase):
             leftovers_no_output=self.runtime['no_output_compiled'].device,
             hypothetical_hp=profiles.Context(source.weather_profile,self.runtime['speed_profile'].device)))
         for row,scalar in enumerate(scalar_results):
-            self.assertFalse(scalar.refusals,(scalar.refusals,scalar.diagnostics))
-            for actual,expected in zip(jax.tree.leaves(result.frame.state),jax.tree.leaves(scalar.state),strict=True):
-                np.testing.assert_array_equal(actual[row:row+1],expected)
             for owner in (0,1):
                 source=scalar.raw_frame
                 prior=original_contexts[row]
                 _,consumed=jax.block_until_ready(scalar_consume(source,prior.streams[owner],prior.publics[owner]))
                 original_words=np.asarray(consumed.projection.frames.words)[:,0][np.asarray(consumed.projection.frames.valid)[:,0]]
-                batched_words=np.asarray(result.frames[owner].words)[:,row][np.asarray(result.frames[owner].valid)[:,row]]
+                words,valid=batched_frames[owner]
+                batched_words=words[:,row][valid[:,row]]
                 np.testing.assert_array_equal(batched_words,original_words)
+
+    def test_batched_original_kernel_full_public29_equals_scalar_and_preserves_unknown_cell__c_public29_append(self):
+        """Part of the original batched-kernel test: each owner's B2 public29 append equals the scalar step's append."""
+        original_contexts,contexts,routes,result,scalar_results=self._batched_and_scalar()
+        for row,scalar in enumerate(scalar_results):
+            for owner in (0,1):
                 expected=observation.append_device(scalar.encoded[owner],scalar.public[owner],self.adapter,observer_sides=j.array([owner],j.int32))
                 for name in ('numeric_features','categorical_ids','token_type_ids','attention_mask','legal_action_mask'):
                     np.testing.assert_array_equal(getattr(result.appended[owner],name)[row:row+1],getattr(expected,name),err_msg=name)
+
+    def test_batched_original_kernel_full_public29_equals_scalar_and_preserves_unknown_cell__d_public_grid_chunks(self):
+        """Part of the original batched-kernel test: public grid chunks keep every cell and the refused cell as UNKNOWN."""
+        # This fixture's switched branch is refused by the actual pipeline;
+        # it remains an executed UNKNOWN, never dropped or called an invalid route.
+        cells=(GridCell(self.roots[0].root.address,0,0,0,0),GridCell(self.roots[1].root.address,1,1,1,0),
+            GridCell(self.roots[0].root.address,0,0,4,0))
+        declared=GridBatch(self.roots,(self.chance,self.chance),cells)
+        executor=batch._executor(self.roots[0].prepared,self.adapter)
         chunks=list(batch.iter_execute(declared,self.adapter,max_rows=2))
         self.assertEqual(tuple(cell for chunk in chunks for cell in chunk.cells),cells)
         self.assertEqual([chunk.admitted.tolist() for chunk in chunks],[[True,True],[False]])
