@@ -17,8 +17,9 @@ stand-in's call surface before and after W05, an untagged audit, a named attribu
 the capture), named refusals for an absent live-Python view and oracle, the
 real oracle entry point (gpu_engine/proof_oracle.py expected_view) through the recorder with oracle refusals recorded
 in the verifier's named-code form, the live-Python reader against v6_live_python_view's call surface
-(capture_python_state, then complete_view returning fields and blocks) on a stand-in module, and (when the v6 reducer
-is importable) the written capture reduced by the reducer itself.
+(capture_python_state, then complete_view returning fields and blocks) on a stand-in module. The written capture
+reduced by the v6 reducer itself (only where the reducer is importable) is in
+tests/test_gpu_engine_proof_capture_v6_reducer.py, a manual nightly exclusion.
 
     JAX_PLATFORMS=cpu python -B -m unittest tests.test_gpu_engine_proof_capture
 """
@@ -1583,22 +1584,6 @@ class LivePythonSeamTests(unittest.TestCase):
 
 # ---------------------------------------------------------------------------------------------------- the written capture
 
-def _reducer():
-    try:
-        return importlib.import_module('pokezero.v6_reader_parity')
-    except ImportError:
-        return None
-
-
-def _reducer_script():
-    path = ROOT / 'scripts/v6_reader_parity.py'
-    if _reducer() is None or not path.is_file():return None
-    spec = importlib.util.spec_from_file_location('v6_reader_parity_script_for_proof_capture', path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
 class WrittenCaptureTests(unittest.TestCase):
     def test_capture_files_and_digests(self):
         rec, _ = run_recorded(World(lanes=2, steps=1))
@@ -1638,60 +1623,6 @@ class WrittenCaptureTests(unittest.TestCase):
         rec = recorder([scenario()])
         with tempfile.TemporaryDirectory() as folder, self.assertRaises(pc.ProofCaptureRefusal):
             pc.write_capture(rec, folder)
-
-    @unittest.skipIf(_reducer() is None, 'pokezero.v6_reader_parity is not on this branch (v6 worktree)')
-    def test_constants_match_the_reducer(self):
-        parity = _reducer()
-        self.assertEqual(pc.CAPTURE_SCHEMA, parity.CAPTURE_SCHEMA)
-        self.assertEqual(pc.READERS, parity.READERS)
-        self.assertEqual(pc.ORACLE, parity.ORACLE)
-        self.assertEqual(pc.LANE_KINDS, parity.LANE_KINDS)
-        self.assertEqual(pc.COMPARISON_KEY_FIELDS, parity.COMPARISON_KEY_FIELDS)
-        self.assertEqual({k: (tuple(s), d) for k, (s, d) in pc.FIELDS.items()},
-                         {k: (tuple(s), d) for k, (s, d) in parity.FIELDS.items()})
-        meta = dict(contract_version=CONTRACT, owner_side=1, own_request_sha256='a' * 64,
-                    owning_prefix_sha256='b' * 64, table_selection_sha256='c' * 64)
-        self.assertEqual(parity.comparison_key(meta),
-                         pc.comparison_key(contract_version=CONTRACT, observer_side=1, own_request_sha256='a' * 64,
-                                           owning_prefix_sha256='b' * 64, table_selection_sha256='c' * 64))
-
-    @unittest.skipIf(_reducer_script() is None, 'scripts/v6_reader_parity.py is not on this branch (v6 worktree)')
-    def test_reducer_reads_the_capture_and_refuses_a_foreign_input(self):
-        script = _reducer_script()
-        rec, _ = run_recorded(World(lanes=2, steps=2))
-        with tempfile.TemporaryDirectory() as folder:
-            out = pc.write_capture(rec, folder)
-            report = script.reduce_capture(Path(folder) / 'capture.json', out['capture_sha256'])
-        self.assertEqual(report['counts']['compared'], len(rec.views))
-        self.assertEqual(report['refusals'], [])
-        self.assertEqual(report['mismatches'], [])
-        # negative control: one reader fed other lines is refused by the reducer for its input key
-        rec, _ = run_recorded(World(lanes=2, steps=2),
-                              readers=echo_readers(wire_fold=EchoReader('wire_fold', drop_first=True)))
-        with tempfile.TemporaryDirectory() as folder:
-            out = pc.write_capture(rec, folder)
-            report = script.reduce_capture(Path(folder) / 'capture.json', out['capture_sha256'])
-        self.assertEqual(report['counts'].get('compared', 0), 0)
-        self.assertTrue(any(r['source'] == 'wire_fold' and r['reason'].startswith('READER_INPUT_KEY')
-                            for r in report['refusals']))
-        self.assertFalse(report['passed'])
-
-    @unittest.skipIf(_reducer_script() is None, 'scripts/v6_reader_parity.py is not on this branch (v6 worktree)')
-    def test_three_readers_agreeing_on_a_wrong_value_do_not_pass(self):
-        """Negative control: all three readers share one wrong cell; the oracle asserts it; the reducer fails it."""
-        def wrong(packet):
-            view = _zeros_view(packet)
-            view['token_type_ids'][0] = 5
-            return view
-        readers = {name: EchoReader(name, fields=wrong) for name in pc.READERS}
-        readers['training_device'] = DeviceEchoReader(fields=wrong)
-        script = _reducer_script()
-        rec, _ = run_recorded(World(lanes=2, steps=1), readers=readers)
-        with tempfile.TemporaryDirectory() as folder:
-            out = pc.write_capture(rec, folder)
-            report = script.reduce_capture(Path(folder) / 'capture.json', out['capture_sha256'])
-        self.assertFalse(report['passed'])
-        self.assertTrue(any(m['right'] == 'oracle' and m['field'] == 'token_type_ids' for m in report['mismatches']))
 
 
 if __name__ == '__main__':

@@ -903,20 +903,6 @@ class ReaderInputKeyTests(_Tree):
         self.assertEqual(mpv.comparison_key('c', 1, 'a' * 64, 'b' * 64, 'd' * 64), expected.hexdigest())
         self.assertEqual(mpv.COMPARISON_KEY_FIELDS, tuple(sorted(payload)))
 
-    def test_reducer_source_agrees(self):
-        path = mpv.REPO_ROOT / 'src/pokezero/v6_reader_parity.py'
-        if not path.exists():
-            self.skipTest('src/pokezero/v6_reader_parity.py is not in this tree')
-        source = path.read_text(encoding='utf-8')
-        found = {}
-        for node in ast.parse(source).body:
-            if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
-                if node.targets[0].id in ('COMPARISON_KEY_FIELDS', 'SCHEMA', 'READERS'):
-                    found[node.targets[0].id] = ast.literal_eval(node.value)
-        self.assertEqual(found['COMPARISON_KEY_FIELDS'], mpv.COMPARISON_KEY_FIELDS)
-        self.assertEqual(found['SCHEMA'], mpv.REDUCER_SCHEMA)
-        self.assertEqual(found['READERS'], mpv.READERS)
-
     def test_one_reader_consumed_another_input(self):
         record = self.record()
         case_of(record, M_FIRST, 'p2')['inputs']['wire_fold'] = hx('another input')

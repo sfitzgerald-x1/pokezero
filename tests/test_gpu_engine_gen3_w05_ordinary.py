@@ -20,7 +20,9 @@ What each class proves (one method per numbered requirement or named negative):
   the native oracle's, the named revision refusal (REFUSE_NATIVE_ORACLE_REVISION) at the direct
   ordinary_law._native_requirements boundary, before the native crate, needing JAX only; when they match (and with the
   isolated conditioned native bindings and current pins), both engines' actual successors of a suspending and of a
-  closing turn carry the raw bank or zero. No native successor equality is claimed under the revision split.
+  closing turn carry the raw bank or zero. No native successor equality is claimed under the revision split. The
+  executed comparison is in tests/test_gpu_engine_gen3_w05_executed_successor.py (a manual nightly exclusion); the
+  revision refusal stays here.
 
 Importing gpu_engine.ordinary_law imports JAX (chance_consumers -> mechanics), as for
 tests/test_gpu_engine_gen3_w03b_ordinary.py; only RegisteredPlannerRefusalTests and ExecutedSuccessorTests execute JAX.
@@ -750,23 +752,17 @@ class ExecutedSuccessorTests(unittest.TestCase):
     (pokezero.search_world.require_native_oracle_revision); ordinary_law._native_requirements calls that guard before
     the crate, and ordinary_law.plan_for_state calls _native_requirements. So:
     - when the engine revision differs from the native oracle's (the revision split), the named revision refusal is
-      asserted at the direct _native_requirements boundary, with no native build and no heavy fixture, and the
-      executed comparison is skipped as the revision split;
-    - only when the two revisions match does the executed comparison run: tests/test_conditioned_native_ordinary.py
-      OrdinaryCarryTests' fixture and table, both engines execute one case whose (inactive, single-cell) multihit
-      coordinates carry the chosen raw bank. It goes through the real ordinary_law.plan_for_state, so it also needs
-      current ordinary pins and the current native build.
-    The revision guard is never stubbed here, and the engine's rules are never replaced in the executed comparison."""
+      asserted here, at the direct _native_requirements boundary, with no native build and no heavy fixture;
+    - the executed comparison (both engines' actual successors of a suspending and of a closing turn carry the raw
+      bank or zero) is ExecutedSuccessorTests in tests/test_gpu_engine_gen3_w05_executed_successor.py. It runs only
+      when the two revisions match and the isolated native bindings are installed, so that module is a manual nightly
+      exclusion (tests/gpu_component_nightly_exclusions.json; the reason is in tests/guard_crosswalk.json).
+    The revision guard is never stubbed here."""
 
     @classmethod
     def setUpClass(cls):
         from tests.native_oracle_revision_helper import native_oracle_matches_engine
         cls.matching = native_oracle_matches_engine()
-        if not (cls.matching and NATIVE):
-            return                                                          # no heavy fixture on the light paths
-        from tests import test_conditioned_native_ordinary as native_ordinary
-        native_ordinary.OrdinaryCarryTests.setUpClass.__func__(cls)
-        cls.fixture = native_ordinary.OrdinaryCarryTests.fixture
 
     def test_on_the_revision_split_the_native_requirements_reader_refuses_by_name_before_the_crate(self):
         """The real guard, reached through the real ordinary_law._native_requirements: the named revision refusal, raised
@@ -806,57 +802,6 @@ class ExecutedSuccessorTests(unittest.TestCase):
         self.assertEqual(refused, ([], []))                                 # refused before the crate
         self.assertEqual(control, [])
         self.assertEqual((imports, calls), (['pokezero_search'], [('authored native state', '[2, 1]')]))
-
-    def outputs(self, state, actions, bank):
-        import json
-        from gpu_engine import carry_law as algebra, ordinary_law as law
-        from gpu_engine.fidelity_panel import JaxCaseExecutor
-        from gpu_engine.finite_law import Case, chance_fields
-        native_input = self.f.native_input_from_jax(state, 0, self.meta, module=self.engine)
-        plan = law.plan_for_state(state, actions, self.table, self.meta, cap=16384, native_input=native_input)
-        self.assertIsInstance(plan, law.OrdinaryPlan, plan)
-        self.assertEqual(law._multihit_consumers(plan.law), ())
-        cell = next(algebra.execution_cells(plan.law, cap=16384))
-        values = dict(cell.case.values)
-        values.update(_chosen(bank))
-        reference = JaxCaseExecutor(state, actions, self.table, plan, batch_size=1)((Case(tuple(values.items()),
-                                                                                           cell.case.mass),))[0]
-        request = law._native_request(plan, chance_fields(values))
-        self.assertEqual(tuple(request['chance']), RUST_STEP_CHANCE)
-        raw = json.loads(pokezero_search.conditioned_step(native_input.raw_native, json.dumps(request)))['branches'][0]
-        self.assertNotIn('multihit_draws', raw['capsule'])
-        return reference, law._native_output(raw, native_input.certificate, values)
-
-    def test_executed_suspending_and_closing_turns_carry_the_raw_bank_or_zero(self):
-        from gpu_engine import carry_law as algebra
-        if not self.matching:
-            self.skipTest('revision split: the engine revision is not the native oracle revision, so the native oracle '
-                          'refuses by name (asserted by the revision-split test in this class); this is not a missing '
-                          'native build')
-        if not NATIVE:
-            self.skipTest('requires JAX and the isolated fixed-chance native bindings')
-        for pivot in (0, 1):
-            with self.subTest(pivot=pivot, kind='suspended'):
-                names = ['splash', 'splash']
-                names[pivot] = 'batonpass'
-                reference, native = self.outputs(*self.fixture(names, fast=pivot), CHOSEN)
-                for output in (reference, native):
-                    capsule, rows = dict(output.capsule), dict(output.expressions)
-                    self.assertIs(capsule['pending_residual'], True)
-                    self.assertEqual(capsule['multihit_draws'], CHOSEN)
-                    for seat, column in CELLS:
-                        self.assertEqual(rows[f'multihit_draws.{seat}.{column}'], algebra.Copy(f'multihit.{seat}.{column}'))
-                self.assertEqual(reference.capsule, native.capsule)
-                self.assertEqual(reference.expressions, native.expressions)
-        with self.subTest(kind='closed'):
-            reference, native = self.outputs(*self.fixture(), CHOSEN)
-            for output in (reference, native):
-                capsule, rows = dict(output.capsule), dict(output.expressions)
-                self.assertIs(capsule['pending_residual'], False)
-                self.assertEqual(capsule['multihit_draws'], ZERO)
-                for seat, column in CELLS:
-                    self.assertEqual(rows[f'multihit_draws.{seat}.{column}'], algebra.Constant(0))
-            self.assertEqual(reference.capsule, native.capsule)
 
 
 if __name__ == '__main__':
