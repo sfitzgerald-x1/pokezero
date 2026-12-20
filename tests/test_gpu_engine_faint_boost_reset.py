@@ -11,7 +11,7 @@ import unittest
 import jax
 import jax.numpy as j
 import numpy as np
-from gpu_engine import transition as tr,state,mechanics
+from gpu_engine import transition as tr,state,mechanics,multihit
 from gpu_engine_transition_certification import CURRENT_TRANSITION
 from test_gpu_engine_runswitch_speed_transition_delta import GEN3_TRANSITION_DELTA,PART3_TRANSITION_DELTA,SPEED_DELTA,PREVIOUS_TRANSITION_SHA256,undo as undo_transition_delta
 import test_gpu_engine_self_destruct as destruct
@@ -41,9 +41,11 @@ class FaintBoostResetTests(unittest.TestCase):
         z=j.zeros((b,2),j.int32)
         return tr.ChanceInputs(draws=j.zeros((b,2,12),j.int32),phazing=z,secondary=z,sleep_talk=z,entry_ties=z,initial_tie=j.zeros(b,j.int32),
             shed_skin=j.broadcast_to(j.array([32,99],j.int32),(b,2)),
-            # Explicit nonzero W03b random_power and W13 residual_ties draws, so each saved bank is checked on real values.
+            # Explicit nonzero W03b random_power, W13 residual_ties and W05 multihit draws, so each saved bank is checked on
+            # real values (multihit: each column's largest in-bound value, bound-1, from multihit.MULTIHIT_BOUNDS).
             random_power=j.broadcast_to(j.array([1234,29999],j.int32),(b,2)),
-            residual_ties=j.broadcast_to(j.array([1,0,1,0,1,0,1,0],j.int32),(b,8)))
+            residual_ties=j.broadcast_to(j.array([1,0,1,0,1,0,1,0],j.int32),(b,8)),
+            multihit=j.broadcast_to(j.array(multihit.MULTIHIT_BOUNDS,j.int32)-1,(b,2,multihit.MULTIHIT_WIDTH)))
 
     def compare_original(self,before,table,actions):
         chance=self.chance(len(actions))
@@ -52,15 +54,17 @@ class FaintBoostResetTests(unittest.TestCase):
         # Preserve the existing effect exclusion; verify the cure bank save rule separately.
         old=self.old.step_with_chance(before,actions,table,self.old.ChanceInputs(*chance[:6]))
         for name in actual.state._fields:
-            if name not in ('boosts','effect_draws','shed_skin_draws','queued_switch_target','queued_run_switch','attract_source','random_power_draws','residual_tie_draws'):
+            if name not in ('boosts','effect_draws','shed_skin_draws','queued_switch_target','queued_run_switch','attract_source','random_power_draws','residual_tie_draws','multihit_draws'):
                 np.testing.assert_array_equal(getattr(actual.state,name),getattr(old.state,name),err_msg=name)
         np.testing.assert_array_equal(actual.state.shed_skin_draws,
             j.where(actual.state.pending_residual[:,None],chance.shed_skin,0))
-        # The original also predates the W03b and W13 saved banks; each is checked on its own against the suspension mask.
+        # The original also predates the W03b, W13 and W05 saved banks; each is checked on its own against the suspension mask.
         np.testing.assert_array_equal(actual.state.random_power_draws,
             j.where(actual.state.pending_residual[:,None],chance.random_power,0),err_msg='random_power_draws')
         np.testing.assert_array_equal(actual.state.residual_tie_draws,
             j.where(actual.state.pending_residual[:,None],chance.residual_ties,0),err_msg='residual_tie_draws')
+        np.testing.assert_array_equal(actual.state.multihit_draws,
+            j.where(actual.state.pending_residual[:,None,None],chance.multihit,0),err_msg='multihit_draws')
         np.testing.assert_array_equal(actual.state.queued_switch_target,j.full((len(actions),2),-1,j.int32))
         np.testing.assert_array_equal(actual.state.queued_run_switch,j.zeros((len(actions),2),j.bool_))
         np.testing.assert_array_equal(actual.state.attract_source,j.full((len(actions),2,6),-1,j.int32))
@@ -83,8 +87,9 @@ class FaintBoostResetTests(unittest.TestCase):
         s=s._replace(moves=s.moves.at[0,0,0,0].set(6),hp=s.hp.at[0,1,0].set(1),
             boosts=s.boosts.at[0,1,0,2:4].set(1).at[1,0,0,0].set(2).at[:,:,2,:].set(3))
         result,old=self.compare_original(s,f.table,j.zeros((2,2),j.int32))
-        # Not vacuous: this suspended turn saves the explicit nonzero draws in both new banks.
+        # Not vacuous: this suspended turn saves the explicit nonzero draws in all three new banks.
         self.assertTrue(bool(result.random_power_draws.any()));self.assertTrue(bool(result.residual_tie_draws.any()))
+        self.assertTrue(bool(result.multihit_draws.any()))
         self.assertEqual(int(result.hp[0,1,0]),0);self.assertEqual(int(result.hp[1,0,0]),0)
         self.assertEqual(result.boosts[0,1,0].tolist(),[0]*7)
         self.assertEqual(result.boosts[1,0,0].tolist(),[0]*7)

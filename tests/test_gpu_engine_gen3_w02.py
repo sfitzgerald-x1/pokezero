@@ -156,10 +156,11 @@ class TableRowTests(unittest.TestCase):
 
     def test_the_move_table_carries_the_ohko_rows(self):
         # Fixed positions (transition.MoveTable): ohko 34, formula_moves 35, side_conditions 36; then exactly the later
-        # suffix the two wave-1 batches appended: residual_volatiles (W13) 37, random_power (W15) 38.
+        # suffix the two wave-1 batches appended: residual_volatiles (W13) 37, random_power (W15) 38; then the wave-2 refit
+        # (W05) appended multihit 39 and held_extra 40.
         fields = self.transition.MoveTable._fields
         self.assertEqual(fields[34:37], ('ohko', 'formula_moves', 'side_conditions'))
-        self.assertEqual(fields[37:], ('residual_volatiles', 'random_power'))
+        self.assertEqual(fields[37:], ('residual_volatiles', 'random_power', 'multihit', 'held_extra'))
         self.assertIsNone(self.transition.MoveTable._field_defaults['ohko'])
         rows = np.asarray(self.table.ohko.ohko)
         for i, move in enumerate(TRANSITION_MOVES):

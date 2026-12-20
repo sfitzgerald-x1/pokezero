@@ -11,8 +11,8 @@ import re
 import unittest
 
 from gpu_engine import conditional_law
-from gpu_engine.finite_law import (COORDINATES, DRAW_BOUNDS, EFFECT_BOUNDS, EFFECT_COORDINATES, Axis, Observation, Plan,
-    chance_fields)
+from gpu_engine.finite_law import (COORDINATES, DRAW_BOUNDS, EFFECT_BOUNDS, EFFECT_COORDINATES, MULTIHIT_BOUNDS,
+    MULTIHIT_WIDTH, Axis, Observation, Plan, chance_fields)
 
 ENGINE = Path(conditional_law.__file__).parent
 
@@ -34,9 +34,10 @@ class EffectCoordinateTests(unittest.TestCase):
         self.assertEqual(EFFECT_BOUNDS, (16, 16, 4, 2, 2))
         self.assertEqual(EFFECT_BOUNDS, _assigned(ENGINE/'transition.py', 'EFFECT_BOUNDS'))   # transition's own constant
         # 33 original + ten effect + two shed_skin + (Gen 3 batch W03b, X10) two random_power axes = 47, then the wave-1
-        # integration (W13 binding) appends the eight residual_ties columns (finite_law.RESIDUAL_TIES_COLUMNS): 47 + 8 = 55.
-        self.assertEqual(len(COORDINATES), 55)
-        self.assertEqual(len(dict(COORDINATES)), 55)
+        # integration (W13 binding) appends the eight residual_ties columns (finite_law.RESIDUAL_TIES_COLUMNS): 47 + 8 = 55,
+        # then the wave-2 refit (W05) appends two seats x twenty multihit columns (finite_law.MULTIHIT_WIDTH): 55 + 40 = 95.
+        self.assertEqual(len(COORDINATES), 95)
+        self.assertEqual(len(dict(COORDINATES)), 95)
         # The 33 original coordinates keep their positions; the stream follows initial_tie.
         self.assertEqual(COORDINATES[32], ('initial_tie', 2))
         self.assertEqual(COORDINATES[:24], tuple((f'draws.{s}.{c}', b) for s in range(2) for c, b in enumerate(DRAW_BOUNDS)))
@@ -44,8 +45,11 @@ class EffectCoordinateTests(unittest.TestCase):
         self.assertEqual(COORDINATES[41:43], (('effect.0.4',2),('effect.1.4',2)))
         self.assertEqual(COORDINATES[43:45], (('shed_skin.0', 100), ('shed_skin.1', 100)))
         self.assertEqual(COORDINATES[45:47], (('random_power.0', 30300), ('random_power.1', 30300)))
-        # The exact later suffix (W13 binding): one coordinate per frozen residual_ties column, bound 2.
-        self.assertEqual(COORDINATES[47:], tuple((f'residual_ties.{c}', 2) for c in range(8)))
+        # The W13 binding: one coordinate per frozen residual_ties column, bound 2.
+        self.assertEqual(COORDINATES[47:55], tuple((f'residual_ties.{c}', 2) for c in range(8)))
+        # The exact later suffix (W05, wave-2 refit): seat-major, column-minor, each column's frozen MULTIHIT_BOUNDS bound.
+        self.assertEqual(MULTIHIT_WIDTH, 20)
+        self.assertEqual(COORDINATES[55:], tuple((f'multihit.{s}.{c}', b) for s in range(2) for c, b in enumerate(MULTIHIT_BOUNDS)))
         self.assertEqual(EFFECT_COORDINATES, tuple(name for name, _ in COORDINATES[33:43]))
 
     def test_an_inactive_effect_axis_is_one_point_and_an_active_one_partitions_its_bound(self):
@@ -61,13 +65,15 @@ class EffectCoordinateTests(unittest.TestCase):
 
 class ChanceFieldsTests(unittest.TestCase):
     def test_every_field_comes_from_the_case_effect_included(self):
-        fields = chance_fields(_case(**{'effect.0.1': 7, 'effect.1.3': 1, 'draws.1.5': 15, 'initial_tie': 1}))
-        # The ten ChanceInputs fields: the nine through W03b's random_power, plus residual_ties (W13 binding at the wave-1
-        # integration, finite_law.chance_fields), always passed as all eight columns, never left None.
+        fields = chance_fields(_case(**{'effect.0.1': 7, 'effect.1.3': 1, 'draws.1.5': 15, 'initial_tie': 1, 'multihit.1.19': 3}))
+        # The eleven ChanceInputs fields: the nine through W03b's random_power, plus residual_ties (W13 binding at the wave-1
+        # integration, finite_law.chance_fields), always passed as all eight columns, never left None, plus multihit (W05,
+        # wave-2 refit), always passed as both seats' twenty columns, never left None.
         self.assertEqual(set(fields), {'draws', 'phazing', 'secondary', 'sleep_talk', 'entry_ties', 'initial_tie', 'effect', 'shed_skin',
-                                       'random_power', 'residual_ties'})
+                                       'random_power', 'residual_ties', 'multihit'})
         self.assertEqual(fields['random_power'], [0, 0])
         self.assertEqual(fields['residual_ties'], [0] * 8)
+        self.assertEqual(fields['multihit'], [[0] * MULTIHIT_WIDTH, [0] * (MULTIHIT_WIDTH - 1) + [3]])
         self.assertEqual(fields['effect'], [[0, 7, 0, 0, 0], [0, 0, 0, 1, 0]])
         self.assertEqual(fields['draws'][1][5], 15)
         self.assertEqual(fields['initial_tie'], 1)
@@ -134,9 +140,9 @@ class TransformLawTests(unittest.TestCase):
             with self.subTest(name=chance):
                 self.assertNotIn(chance, names)
         self.assertIn('transform', conditional_law.KERNEL_MODULES)
-        # 47 (both infatuation axes and W03b's random_power pair included) + 8 residual_ties columns (W13 binding) = 55;
-        # no Transform axis.
-        self.assertEqual(len(COORDINATES), 55)
+        # 47 (both infatuation axes and W03b's random_power pair included) + 8 residual_ties columns (W13 binding) = 55,
+        # + 40 multihit columns (W05, wave-2 refit) = 95; no Transform axis.
+        self.assertEqual(len(COORDINATES), 95)
         self.assertFalse(any(name.startswith('transform') for name, _ in COORDINATES))
 
 

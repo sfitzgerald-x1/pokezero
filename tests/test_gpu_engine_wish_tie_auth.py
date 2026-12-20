@@ -7,7 +7,7 @@ Covers:
 - Negatives reaching a real Residual speedSort tie: simultaneously mutated wish.onEnd, mutated
   Side.prototype.removeSlotCondition, mutated Battle.prototype.heal, non-finite handler speeds,
   wrong battle.dex, and fainted recipient — all refused with SPIKE_UNRESOLVED:TIE_ORDER;
-- Cited chance_hooks.cjs lines 473-486 unchanged.
+- Cited chance_hooks.cjs entry-tie branch (resolved by content from its fromDrag line) unchanged.
 """
 from __future__ import annotations
 
@@ -71,13 +71,17 @@ class WishTieAuthTests(unittest.TestCase):
     def test_april_f76228a1_wish_tie_positive_and_negatives(self):
         self._run_oracle('POKEZERO_SHOWDOWN_ROOT')
 
-    def test_cited_chance_hooks_lines_473_to_486_unchanged(self):
+    def test_cited_chance_hooks_entry_tie_branch_unchanged(self):
+        # The branch is resolved from chance_hooks.cjs by content (it was hard-coded as :473-485, stale since
+        # the branch moved): the unique fromDrag line, then the four constructs at their fixed offsets from it.
         lines = HOOKS.read_text().splitlines()
-        self.assertIn('if(fromDrag){', lines[472])
-        self.assertIn("take(c,'drag_entry_tie',0,", lines[473])
-        self.assertIn("take(c,'entry_tie',0,", lines[480])
-        self.assertIn("take(c,'entry_tie',1,c.entry_ties[0])", lines[482])
-        self.assertIn("unknown('ENTRY_TIE_OVERFLOW'", lines[484])
+        at = [i for i, line in enumerate(lines) if 'if(fromDrag){' in line]
+        self.assertEqual(len(at), 1, at)
+        i = at[0]
+        self.assertIn("take(c,'drag_entry_tie',0,", lines[i + 1])
+        self.assertIn("take(c,'entry_tie',0,", lines[i + 8])
+        self.assertIn("take(c,'entry_tie',1,c.entry_ties[0])", lines[i + 10])
+        self.assertIn("unknown('ENTRY_TIE_OVERFLOW'", lines[i + 12])
 
 
 if __name__ == '__main__':
