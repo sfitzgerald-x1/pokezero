@@ -3511,9 +3511,6 @@ def _flatten(suite):
             yield item
 
 
-_DISCOVERY_ERRORS = {}
-
-
 def _discover(test_ids):
     """{test id: (wrapper, marker)} for the given ids whose method is a wrapper the decorators made, with the marker
     recorded when that wrapper was made."""
@@ -3523,8 +3520,7 @@ def _discover(test_ids):
         try:
             suite = unittest.defaultTestLoader.loadTestsFromName(test_id)
         except Exception as error:
-            _DISCOVERY_ERRORS[test_id] = f'{type(error).__name__}: {error}'
-            continue
+            _DISCOVERY_ERRORS[test_id] = f'{type(error).__name__}: {error}'; continue
         for test in _flatten(suite):
             method = getattr(test, test._testMethodName, None)
             function = getattr(method, '__func__', method)
@@ -3752,3 +3748,7 @@ _KINDS = {
     'april_guarded': (_april_guarded, 'april_guarded',
                       lambda d: (d['site'], d['site_callable'], d['field'])),
 }
+
+
+# test ids _discover could not load, with the error (defined last so that no cited line above moves)
+_DISCOVERY_ERRORS = {}
