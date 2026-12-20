@@ -9,8 +9,9 @@ behaviour on a suspended boundary.
 Gen 3 wave 2 (W05 multi-hit refit on K, VERDICT-W05-DESIGN section 3): state.py's W05 edits (multihit_draws appended at
 BattleState position 83, a [B,2,20] int32 zero array in empty_state) are declared as their own reversible delta,
 GEN3_W05_STATE_DELTA, undone FIRST; it reaches K's exact state.py identity, after which K's whole restoration chain and
-every earlier byte / digest guard run unchanged. The live identity of the current state.py is left to the reviewer-gated
-pin step (CURRENT_STATE_SHA256 below is not substituted here).
+every earlier byte / digest guard run unchanged. The live identity of the current state.py, CURRENT_STATE_SHA256 below,
+is the W05 state.py's sha256, proposed at the wave-2 pin step for the reviewer's
+acceptance; K's identity stays as BEFORE_W05_STATE_SHA256.
 """
 from __future__ import annotations
 
@@ -32,10 +33,12 @@ PREVIOUS_TRANSITION_SHA256 = '565b242dfba91176d539d908d7340e8dfc6f6d29fdfc46c6c5
 PREVIOUS_STATE_SHA256 = 'a4e8b505c4ee5e1a0df143c392f5a9f2897bc0f71176ee413e4140c6dc0bf33c'
 # The wave-1 integration's state.py identities (sha256 of the git blobs): the current source (the W13 merge 2effffe5cd;
 # W15 and later commits leave state.py unchanged) and the W13 merge's first parent a9d9c3e766.
-# PIN STEP (wave 2, W05): CURRENT_STATE_SHA256 is still K's literal, left exactly as it was; the reviewer-gated refresh
-# replaces it with the W05 state.py identity. Until then test_current_state_identity fails by design. K's identity is
-# kept separately as BEFORE_W05_STATE_SHA256 (the same reviewed K literal), which GEN3_W05_STATE_DELTA must reach.
-CURRENT_STATE_SHA256 = 'abd05c68ed2a4e225ddc11ca535c22d305c0269154837a0e1808d0788953b474'
+# PIN STEP (wave 2, W05): CURRENT_STATE_SHA256 is the
+# W05 state.py identity. It is the sha256 of git's bytes of gpu_engine/state.py at the wave-2 head (unchanged since the
+# structural merge b62fafc0af; the pin step does not edit state.py), to be confirmed on the candidate tree's final bytes.
+# It replaces K's literal abd05c68ed2a4e225ddc11ca535c22d305c0269154837a0e1808d0788953b474, which is kept, unchanged, as
+# BEFORE_W05_STATE_SHA256: GEN3_W05_STATE_DELTA's reversal must still reach it.
+CURRENT_STATE_SHA256 = 'f5c95f7f8ec6912913c0cb66c220e33f3396a2705fcda211752bee980ddc880e'
 BEFORE_W13_STATE_SHA256 = '226f2b29145eb2cd7f540e0c61a11be2960126332febe4567d804f142b1b1fc6'
 # K a99c37495e's state.py (W15 and the wave-1 closure leave the W13 merge's state.py unchanged): W05's predecessor.
 BEFORE_W05_STATE_SHA256 = 'abd05c68ed2a4e225ddc11ca535c22d305c0269154837a0e1808d0788953b474'
@@ -317,9 +320,8 @@ class DeclaredDeltaTests(unittest.TestCase):
         self.assertEqual(restored, _undo_k_state(undone_w05))
 
     def test_current_state_identity(self):
-        # PIN STEP: the live state.py identity. CURRENT_STATE_SHA256 still holds K's literal (not substituted here), so
-        # this fails until the reviewer-gated refresh installs the W05 identity; the restoration above does not depend
-        # on it.
+        # PIN STEP: the live state.py identity, the W05 state.py (wave-2 pin step). The restoration above does not
+        # depend on it.
         current = (ROOT / 'gpu_engine/state.py').read_text()
         self.assertEqual(_sha256(current), CURRENT_STATE_SHA256)
 

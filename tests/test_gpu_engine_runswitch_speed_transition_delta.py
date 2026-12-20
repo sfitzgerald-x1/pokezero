@@ -21,8 +21,9 @@ Gen 3 wave 2 (the W05 multi-hit refit on K a99c37495e; VERDICT-W05-DESIGN sectio
 transition.py edits are declared as their own reversible delta, GEN3_W05_TRANSITION_DELTA, undone FIRST (it is the head
 of GEN3_TRANSITION_DELTA). Its reversal must give K's exact transition.py (BEFORE_W05_TRANSITION_SHA256, K's reviewed
 literal restated); K's whole chain (GEN3_K_TRANSITION_DELTA, exactly as K declared it) and every earlier byte / digest
-guard then run unchanged on that text. The live identity of the merged source is left to the reviewer-gated pin step:
-CURRENT_TRANSITION_SHA256 is not substituted here.
+guard then run unchanged on that text. The live identity of the merged source, CURRENT_TRANSITION_SHA256, is the W05
+transition.py's sha256, proposed at the wave-2 pin step for the reviewer's acceptance;
+K's identity stays as BEFORE_W05_TRANSITION_SHA256.
 """
 from __future__ import annotations
 
@@ -36,11 +37,12 @@ PREVIOUS_TRANSITION_SHA256 = 'fc175ee0cc49e82cc3fa957773b0209b0ec7ff07e15c4c87e6
 # The wave-1 integration's transition.py identities (sha256 of the git blobs), one per reversal of a declared delta.
 # CURRENT_TRANSITION_SHA256 is the amended source's identity (after the position-zero anchor amendment). It is not
 # computed here: a measured value must fill it, and test_current_source_is_the_measured_amended_source FAILS until then.
-# PIN STEP (wave 2, W05): CURRENT_TRANSITION_SHA256 is still K's literal, left exactly as it was; the reviewer-gated
-# refresh replaces it with the measured identity of the W05 transition.py. Until then
-# test_current_source_is_the_measured_amended_source fails by design. K's identity is kept separately as
-# BEFORE_W05_TRANSITION_SHA256 (the same reviewed K literal), which GEN3_W05_TRANSITION_DELTA's reversal must reach.
-CURRENT_TRANSITION_SHA256 = 'ec4b6d7805157d6b1484088c0cc76f7a68c61d3bab7e5e1a26625b072b171090'  # MEASURE: sha256 of gpu_engine/transition.py with the anchor amendment applied
+# PIN STEP (wave 2, W05): CURRENT_TRANSITION_SHA256 is
+# the measured identity of the W05 transition.py: the sha256 of git's bytes of gpu_engine/transition.py at the wave-2 head
+# (unchanged since the structural merge b62fafc0af; the pin step does not edit transition.py), to be confirmed on the
+# candidate tree's final bytes. It replaces K's literal ec4b6d7805157d6b1484088c0cc76f7a68c61d3bab7e5e1a26625b072b171090,
+# which is kept, unchanged, as BEFORE_W05_TRANSITION_SHA256: GEN3_W05_TRANSITION_DELTA's reversal must still reach it.
+CURRENT_TRANSITION_SHA256 = 'a600a7c00cfef38b1b07f3e803a461c1b3bbaed84763acdd7b2207f983083b9d'  # sha256 of gpu_engine/transition.py, W05 merged on K (confirm on the candidate's final bytes)
 AFTER_W15_TRANSITION_SHA256 = '31205f39448b62fcc88d341fab4148ff8324eed71f5d4c53f5cc1542f6ad9a62'  # after the W15 merge 4bda9fbbb7 (the anchor amendment's predecessor)
 BEFORE_W15_TRANSITION_SHA256 = 'bfa56679c7d6bea8f1ccbdf2e54beb9ed2e51e02e42d13ab728e135efa7eeb2c'  # W15 merge's first parent = W13 merge 2effffe5cd
 BEFORE_W13_TRANSITION_SHA256 = 'c24e7b7aa2c7411082aa3157147ee7664a58d4510d1723d713f4ffb21426f8cd'  # W13 merge's first parent a9d9c3e766 (W03b-amended base)
@@ -1521,7 +1523,7 @@ class DeclaredSpeedDeltaTests(unittest.TestCase):
 
     def test_current_source_is_the_measured_amended_source(self):
         # FAILS (never skips) until the measured identity of the amended transition.py is filled in.
-        # Wave 2 (W05): it still holds K's literal, so it fails until the reviewer-gated pin step fills the W05 identity.
+        # Wave 2 (W05): it holds the W05 identity proposed at the pin step (K's stays as BEFORE_W05_TRANSITION_SHA256).
         self.assertIsNotNone(CURRENT_TRANSITION_SHA256,
                              'CURRENT_TRANSITION_SHA256 is unfilled: fill it with the measured sha256 of the amended '
                              'gpu_engine/transition.py (after GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA)')

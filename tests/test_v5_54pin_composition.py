@@ -144,9 +144,10 @@ class CompositionTests(unittest.TestCase):
         # Part 2 (217e75def) added request_law.py to SOURCE_PINS (89 -> 92 on main -> 93 with Part 2; Part 3 adds none).
         # Gen 3: the OHKO enrolment added ohko.py (94); the W03 formula enrolment (section 0.3) adds formula_moves.py (95);
         # the W04 side-condition enrolment adds side_conditions.py (96); the W03b random-power enrolment adds random_power.py;
-        # the wave-1 integration (W13) enrols residual_volatiles.py.
+        # the wave-1 integration (W13) enrols residual_volatiles.py; wave 2 (W05) enrols held_extra.py, markers.py and multihit.py.
         self.assertEqual(set(witness.SOURCE_PINS)-set(inherited),{'infatuation.py','transform.py','forecast.py','request_law.py',
-            'ohko.py','formula_moves.py','side_conditions.py','random_power.py','residual_volatiles.py'})
+            'ohko.py','formula_moves.py','side_conditions.py','random_power.py','residual_volatiles.py',
+            'held_extra.py','markers.py','multihit.py'})
         self.assertEqual(set(inherited)-set(witness.SOURCE_PINS),set())
         from test_gpu_engine_direct_hit_span_diagnostics import _apply_inherited
         for file,expected,historical_count in [('engine_full_v4_event_device.py',62,34),('engine_lifecycle_event_device.py',53,41),('engine_kernel_frame_risk.py',107,28)]:

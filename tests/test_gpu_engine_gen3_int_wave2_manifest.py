@@ -65,9 +65,9 @@ PRINT_BOUNDARIES_COMMAND = 'python -B -m tests.test_gpu_engine_gen3_int_wave2_ma
 # PLACEHOLDERS. Installed at the reviewer-gated pin step, never computed or guessed here. Every test that needs one
 # FAILS with a message naming it while it is None (inside the Git-history class, the wave-1 convention applies first:
 # without history the test skips, and POKEZERO_REQUIRE_GIT_HISTORY=1 turns that skip into a failure).
-W05_STRUCTURAL_COMMIT = None  # installed at the reviewer-gated pin step: the full id of the ONE structural merge commit (first parent K)
-FROZEN_W2_STEP_DIGESTS = {'K': None, 'W05': None}  # installed at the pin step: DIGEST_COMMAND output on unmodified source, accepted by name
-W2_PLANNER_BOUNDARY_DIGEST = None  # installed at the pin step: PRINT_BOUNDARIES_COMMAND output (needs Git history), accepted by name
+W05_STRUCTURAL_COMMIT = 'b62fafc0af91738de42a6b07f8a7d99b796a8085'  # the ONE structural merge commit (first parent K), accepted by name at review
+FROZEN_W2_STEP_DIGESTS = {'K': '1cedb77748bee0de21300c5c930f6c6fec4d88758db0e1cc00166863cc8fdacb', 'W05': 'e9df1b247108c685637a8538bb57b7e4bb1af38fae7e4e5beaf8e3e5d934361e'}  # installed at the pin step: DIGEST_COMMAND output on unmodified source, accepted by name
+W2_PLANNER_BOUNDARY_DIGEST = 'd2484ee11e10d82fd739adf4ee80a8dc5aa91933c8034a39e66ae6d062dcd1c6'  # installed at the pin step: PRINT_BOUNDARIES_COMMAND output (needs Git history), accepted by name
 # =====================================================================================================================
 
 # Known commits (not placeholders). K: VERDICT-W05-DESIGN line 3. The provisional W05 commit is the structural merge's

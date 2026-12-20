@@ -14,10 +14,12 @@ PARENT = "c1faadcc20345261b13fd9d0eab208e19577f77b"
 SOURCE = ROOT / "gpu_engine/transition.py"
 # The reviewed transition-domain membership, in module order: a deliberate literal, not read from the source it guards.
 # Gen 3 enrolments, each in its sorted position: formula_moves (W03), ohko (OHKO enrolment), random_power (W03b),
-# residual_volatiles (wave-1 integration, W13: after residual_order), side_conditions (W04).
+# residual_volatiles (wave-1 integration, W13: after residual_order), side_conditions (W04), and held_extra, markers
+# and multihit (wave-2 integration, W05).
 REVIEWED_DOMAIN_MODULES = tuple((
     "absorption action_history baton combat critical damage_moves effects encore "
-    "entry focus_punch forecast formula_moves infatuation items linked_traps mechanics ohko phazing pressure pursuit "
+    "entry focus_punch forecast formula_moves held_extra infatuation items linked_traps markers mechanics multihit ohko "
+    "phazing pressure pursuit "
     "random_power request_law residual_order residual_volatiles secondary "
     "self_destruct side_conditions sleep_talk solar_beam state sustain transform transition variable_moves weather").split())
 

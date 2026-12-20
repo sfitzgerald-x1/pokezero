@@ -618,22 +618,28 @@ class RegisteredPlannerRefusalTests(unittest.TestCase):
         self.assertEqual([gap.code for gap in refused.gaps], [MULTIHIT_REFUSAL])
         self.assertIn('declares multihit.0.7 (', refused.gaps[0].detail)
 
-    def test_through_the_real_planner_gate_the_refusal_or_that_gate_s_own_drift(self):
-        """With the planner's own source and domain gate NOT stubbed: the named ordinary refusal when the pins admit the
-        tree, else exactly the planner's drift refusal, returned unchanged by the ordinary law (pre-pin-step state)."""
-        from gpu_engine import chance_consumers, ordinary_law as law
+    def test_through_the_real_planner_gate_the_registered_member_reaches_the_ordinary_multihit_refusal(self):
+        """With the planner's own source and domain gate NOT stubbed (pins current): the real gate admits the tree, the
+        registered planner returns a ConsumerPlan declaring the member's columns, and the ordinary law's planning
+        defence (not the planner's drift refusal) refuses the whole slot by name."""
+        from gpu_engine import chance_consumers, future_state as mapping, ordinary_law as law
         state, t, meta, native = self.root('armthrust')
         with self.isolated(gate=False):
             consumer = chance_consumers.plan_for_state(state, 0, (0, 0), t, meta, cap=self.BIG, native_input=native,
                                                        exact_move_slots=True)
             result = law.plan_for_state(state, (0, 0), t, meta, cap=self.BIG, native_input=native)
-        codes = [gap.code for gap in result.gaps]
-        if isinstance(consumer, chance_consumers.ConsumerPlan):
-            self.assertEqual(codes, [MULTIHIT_REFUSAL])
-        else:
-            consumer_codes = [gap.code for gap in consumer.gaps]
-            self.assertIn(consumer_codes, (['CONSUMER_SOURCE_DRIFT'], ['CONSUMER_DOMAIN_DRIFT']))
-            self.assertEqual(codes, consumer_codes)
+        # The ConsumerPlan branch: a drift refusal here is a failure, not an accepted alternative.
+        self.assertIsInstance(consumer, chance_consumers.ConsumerPlan, consumer)
+        declared = tuple(f'multihit.0.{column}' for column in range(7))
+        self.assertEqual(tuple(axis.coordinate for axis in consumer.law.axes
+                               if axis.coordinate.startswith('multihit.') and axis.observations), declared)
+        # ORDINARY_NATIVE_MULTIHIT_CONSUMER from the ordinary law's own gap ('ordinary_plan'), never a passed-through
+        # planner gap ('chance_plan').
+        self.assertIsInstance(result, mapping.Refused, result)
+        self.assertEqual([(gap.field, gap.code) for gap in result.gaps], [('ordinary_plan', MULTIHIT_REFUSAL)])
+        self.assertTrue(result.gaps[0].detail.startswith('The JAX source domain declares ' + ','.join(declared) + ' ('),
+                        result.gaps[0].detail)
+        self.assertEqual(result.raw_actions, (0, 0))
 
 
 # ------------------------------------------------------------------------------------------------- requirement 6
