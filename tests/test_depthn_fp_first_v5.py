@@ -49,11 +49,11 @@ class V5ClientTests(unittest.TestCase):
             c, belief_set_source_hash=record_lin.source_hash,
             model_config_sha256=v5_contract._sha(dec_config.metadata()),
             set_source="sets-24c80eef", mechanics_revision=ENGINE_MECHANICS_REVISION,
-            showdown_revision=ENGINE_MECHANICS_REVISION,
+            showdown_revision=ENGINE_MECHANICS_REVISION, switch_legality="request",
         )
         dec_catalog = v4_encoder.compile_encoder(
             dec_source, cls.fixture.catalog.dex, cls.fixture.catalog.vocabulary,
-            checkpoint_sha256="a" * 64, feature_masks=cls.fixture.f.fixture.masks,
+            checkpoint_sha256="a" * 64, feature_masks=dec_contract.encoder_masks(),
             simulator_revision=ENGINE_MECHANICS_REVISION,
         )
         meta = {"weights_archive_sha256": "b" * 64}

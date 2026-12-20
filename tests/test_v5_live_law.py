@@ -25,7 +25,6 @@ import numpy as np
 
 from pokezero import posterior_law_flag as flag
 from pokezero.set_posterior_tables import K1_PRIOR_SHA256
-from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 def _catalog(law, source_hash='5' * 16):
@@ -115,12 +114,17 @@ class LiveLawSeam(unittest.TestCase):
         cls.jax, cls.j, cls.p, cls.live = jax, j, p, live
         cls.law = law_fixture.LawB2
         cls.fixture = cls.law.on
-        cls.catalog = cls.fixture.catalog
+        # An undeclared contract is at the champion's revision (24c80eef needs its declaration), so the law catalog is
+        # compiled again at that revision, as test_gpu_engine_v5_live_protocol does.
+        from gpu_engine import v4_encoder
+        cls.april = live.ActorContract.champion().showdown_revision
+        cls.catalog = v4_encoder.compile_encoder(cls.law.base.source, cls.law.base.inputdex, cls.law.base.vocab,
+            checkpoint_sha256='a' * 64, feature_masks=dict(cls.law.base.masks, set_posterior_law=3), simulator_revision=cls.april)
         adapter, _ = cls.law().adapter()
         cls.config = adapter.model_config
         masks = cls.law.base.masks
         cls.contract = live.ActorContract('a' * 64, live._vocab_sha(cls.catalog.vocabulary), cls.catalog.source.source_hash,
-            contract._sha(cls.config.metadata()), tuple((k, masks[k]) for k in live.MASK_NAMES), ENGINE_MECHANICS_REVISION,
+            contract._sha(cls.config.metadata()), tuple((k, masks[k]) for k in live.MASK_NAMES), cls.april,
             categorical_vocab_size=cls.catalog.vocabulary.size, set_posterior_law=3)
 
         def forward(params, inputs, config, **kwargs):
@@ -160,7 +164,7 @@ class LiveLawSeam(unittest.TestCase):
     def test_law_archive_needs_a_law_factory(self):
         from gpu_engine import v4_encoder
         plain = v4_encoder.compile_encoder(self.law.base.source, self.law.base.inputdex, self.law.base.vocab,
-            checkpoint_sha256='a' * 64, feature_masks=dict(self.law.base.masks), simulator_revision=ENGINE_MECHANICS_REVISION)
+            checkpoint_sha256='a' * 64, feature_masks=dict(self.law.base.masks), simulator_revision=self.april)
         with self.jax.default_matmul_precision('highest'):
             with self.assertRaisesRegex(ValueError, 'declaration'):
                 self.make_factory(self.metadata, catalog=plain, contract=replace(self.contract, set_posterior_law=None))
