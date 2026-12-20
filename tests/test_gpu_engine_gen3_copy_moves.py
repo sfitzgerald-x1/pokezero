@@ -16,12 +16,13 @@ Four kinds of check:
 """
 import importlib.util
 import math
-import os
 from pathlib import Path
 import shutil
 import unittest
 
 import numpy as np
+
+from _showdown_root import DECEMBER_SHOWDOWN_REVISION, engine_showdown_root
 
 ROOT = Path(__file__).resolve().parents[1]
 HAS_JAX = bool(importlib.util.find_spec('jax'))
@@ -155,11 +156,6 @@ def metadata(moves=MOVES, abilities=ABILITIES, type_chart=None):
                                types=TYPES), 'moves': rows, 'type_chart': type_chart or chart()}
 
 
-def showdown_root():
-    root = os.environ.get('POKEZERO_SHOWDOWN_ROOT')
-    return Path(root) if root and (Path(root) / 'dist/sim/index.js').exists() else None
-
-
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
 class RowTests(unittest.TestCase):
     def setUp(self):
@@ -277,13 +273,29 @@ class RowTests(unittest.TestCase):
             self.c.from_metadata(meta)
 
 
-@unittest.skipUnless(HAS_JAX and shutil.which('node') and showdown_root(), 'requires JAX, node and a built Showdown')
+@unittest.skipUnless(HAS_JAX and shutil.which('node'), 'requires JAX and node')
 class SimulatorDataTests(unittest.TestCase):
-    """Each member's Gen 3 data against the pinned simulator (the oracle), not against constants in the code."""
+    """Each member's Gen 3 data against the pinned simulator (the oracle), not against constants in the code.
+
+    The oracle is the PINNED engine (December, 24c80eef) checkout, never POKEZERO_SHOWDOWN_ROOT (April in the nightly,
+    whose gen3 type order puts 'ghost' second): engine_showdown_root() (tests/_showdown_root.py:64-81) fails closed
+    (RuntimeError, never a skip) when POKEZERO_ENGINE_SHOWDOWN_ROOT is unset or not a built checkout. It checks presence
+    only, so the checked-out commit is read here (pokezero.local_showdown.checkout_simulator_revision, as
+    tests/test_pressure_pp_charge.py's pinned-root class does) and must be DECEMBER_SHOWDOWN_REVISION before any fact
+    is loaded or compared. A wrong or unreadable revision fails setUpClass with a message naming the root.
+    """
     @classmethod
     def setUpClass(cls):
+        from pokezero.local_showdown import checkout_simulator_revision
         from gpu_engine import move_proof
-        cls.all = move_proof.load_facts(shutil.which('node'), showdown_root())
+        root = engine_showdown_root()   # raises RuntimeError (fail closed) when unset or not a built checkout
+        revision = checkout_simulator_revision(root)
+        if revision != DECEMBER_SHOWDOWN_REVISION:
+            raise AssertionError(
+                f'the engine Showdown root {root} is at {revision!r} (None: no readable git revision), not the pinned '
+                f'DECEMBER_SHOWDOWN_REVISION {DECEMBER_SHOWDOWN_REVISION}; point POKEZERO_ENGINE_SHOWDOWN_ROOT at a git '
+                'checkout of that commit')
+        cls.all = move_proof.load_facts(shutil.which('node'), root)
         cls.facts = cls.all['moves']
 
     def test_member_data(self):

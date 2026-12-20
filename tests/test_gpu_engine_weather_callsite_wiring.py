@@ -1,5 +1,6 @@
 """Actual initializer trace threading, literal engine states; no public claims."""
 import ast
+import hashlib
 from gpu_engine_default_observer_ast import default_program, dump_default_program, assert_hp_rng_mutations_detected
 import subprocess
 from types import SimpleNamespace
@@ -11,6 +12,7 @@ from gpu_engine import transition, weather
 from gpu_engine import engine_weather_callbacks as callbacks
 from test_gpu_engine_engine_weather_callbacks import table, state, tape
 from gpu_engine_transition_certification import CURRENT_TRANSITION
+from test_gpu_engine_runswitch_speed_transition_delta import GEN3_TRANSITION_DELTA,PART3_TRANSITION_DELTA,SPEED_DELTA,PREVIOUS_TRANSITION_SHA256,undo as undo_transition_delta
 
 
 class WeatherCallsiteTests(unittest.TestCase):
@@ -69,12 +71,19 @@ class WeatherCallsiteTests(unittest.TestCase):
         # Re-certify the complete program at the reviewed CURRENT_TRANSITION, including the
         # repaired tracker guards. This does not claim byte identity with the earlier
         # device snapshot. All numerical/default/import mutation checks below
-        # still apply to the current program; no observer predicate is erased.
+        # still apply to the restored program; no observer predicate is erased.
         old=subprocess.check_output(['git','show',CURRENT_TRANSITION+':gpu_engine/transition.py'])
         from pathlib import Path
-        current=Path(transition.__file__).read_text()
+        # The reviewed Gen 3 batches after CURRENT_TRANSITION are undone first by their exact declared text deltas (the
+        # accepted GEN3_TRANSITION_DELTA, as the direct-KO, leftovers, faint-boost and other sibling controls do); the
+        # original comparison, its HP / RNG mutation controls and the observer refusals then run on the restored program.
+        # Its identity: the remaining declared reversals reach the anchor.
+        source=Path(transition.__file__).read_text();current=undo_transition_delta(source,GEN3_TRANSITION_DELTA)
+        self.assertEqual(hashlib.sha256(undo_transition_delta(current,PART3_TRANSITION_DELTA+SPEED_DELTA).encode()).hexdigest(),PREVIOUS_TRANSITION_SHA256)
         baseline=normalized(old)
         self.assertEqual(baseline,normalized(current))
+        # Not vacuous: with the delta NOT reversed, the same comparison differs.
+        self.assertNotEqual(normalized(source),baseline)
         assert_hp_rng_mutations_detected(self,ast.parse(current),baseline,dump=normalized)
         with self.assertRaises(ValueError):normalized(current.replace('weather_profile: object', 'weather_profile: object = 1',1))
         with self.assertRaises(ValueError):normalized(current+'\nBAD=WeatherProfileTracedStep\n')
