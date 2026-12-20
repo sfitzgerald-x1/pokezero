@@ -134,6 +134,10 @@ jobs:
             npm ci --prefix "$root"
             npm run build --prefix "$root"
           done
+      # tests.test_python_law_not_threaded is selected by class and method. Two of its methods need external
+      # inputs that this workflow does not supply (POKEZERO_TRANSFORMER_POLICY_FIXTURE and
+      # POKEZERO_COMPARISON_MAIN_TREE) and would skip, which this strict runner counts as a failure. Both stay
+      # in the module for manual runs with those inputs.
       - name: Run broader learner, evaluation and adapter coverage
         run: >-
           python -m scripts.run_ci_unittest
@@ -173,7 +177,14 @@ jobs:
           tests.test_websocket_owning_maybe_trapped
           tests.test_v5_model_loss
           tests.test_v5_model_types
-          tests.test_python_law_not_threaded
+          tests.test_python_law_not_threaded.ServingRefusalTests
+          tests.test_python_law_not_threaded.EncoderChokePointTests
+          tests.test_python_law_not_threaded.StateGateRegressionTests
+          tests.test_python_law_not_threaded.ServingIgnoresTheCapabilityTests
+          tests.test_python_law_not_threaded.LegacyLoaderTests.test_a_law_declaring_checkpoint_is_refused_through_the_real_legacy_route
+          tests.test_python_law_not_threaded.AprilAgainstMainTests.test_april_encode_digest_refuses_december_root_before_producing_digest
+          tests.test_python_law_not_threaded.MutantTests
+          tests.test_python_law_not_threaded.ConstructionSiteScanTests
           tests.test_v5_training
           tests.test_v5_training_diagnostics
           tests.test_v5_worker
