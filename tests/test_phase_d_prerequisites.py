@@ -29,7 +29,7 @@ class Backend(OwnedProvider):
         packet=json.loads(snapshot.own_request_line[9:])
         arrays={k:np.zeros(s,np.float32 if k=='numeric_features' else bool if k.endswith('mask') else np.int32) for k,s in SHAPES.items()}
         arrays['attention_mask'][:]=True
-        arrays['legal_action_mask'][:]=_legal_action_mask(packet)
+        arrays['legal_action_mask'][:]=_legal_action_mask(packet,allow_maybe_trapped=self.contract.switch_legality=='request')
         return arrays,_request_targets(packet)
 
 
