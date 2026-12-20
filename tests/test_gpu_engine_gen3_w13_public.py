@@ -52,6 +52,20 @@ W13 third amendment (the host reader's residual tags):
 - PartialTrapHostTests: `-damage|X|hp|[from] move: <M>|[partiallytrapped]` (sim/battle.ts:2176-2178) is at-or-after
   the item slot for all six trapping moves; Wrap unchanged; an unknown `[from]` still discards; `-end` lines and the
   Leech Seed `[silent]` heal are unchanged.
+
+Layout. The twelve classes that run a full EAGER device step through DeviceHarness live in seven sibling modules, so
+that no light-tier shard runs all of them in one block; each moved class is unchanged except that it subclasses
+base.DeviceHarness from this module:
+- tests/test_gpu_engine_gen3_w13_public_baton.py: BatonPublicTests, BatonCarryPublicTests;
+- tests/test_gpu_engine_gen3_w13_public_curse_cost.py: CurseCostTakenTests;
+- tests/test_gpu_engine_gen3_w13_public_curse_memento.py: CursePublicTests, MementoPublicTests;
+- tests/test_gpu_engine_gen3_w13_public_ingrain_nightmare.py: IngrainPublicTests, NightmarePublicTests;
+- tests/test_gpu_engine_gen3_w13_public_item_timing_device.py: NegativeItemTimingDeviceTests;
+- tests/test_gpu_engine_gen3_w13_public_replacement.py: FaintReplacementPublicTests,
+  BatonThenFaintReplacementPublicTests;
+- tests/test_gpu_engine_gen3_w13_public_seat_hidden.py: SeatOrderPublicTests, HiddenStateNonLeakTests.
+This module keeps DeviceHarness, percent and the module-level fixtures (PASS, TRACE_STAND_IN, COPIED_SET,
+DEVICE_TO_HOST, ...), the hook-level and host classes, and BatonCopyHookTests.
 """
 import math
 import sys
@@ -165,175 +179,9 @@ class DeviceHarness(w13.StepHarness):
                 np.testing.assert_array_equal(np.asarray(x), np.asarray(y))
 
 
-class IngrainPublicTests(DeviceHarness, unittest.TestCase):
-    def test_start_and_heal(self):
-        """0 Ingrain at 100 HP: 'ingrain' in the bag for both observers, public HP after the -heal 120. 1 a duplicate
-        (ROOTED authored, the bag empty at start): -fail prints no -start, so the bag stays empty while the hidden bit
-        heals. 2 control Splash: nothing."""
-        lanes = [(INGRAIN, HP(0, 100)), (INGRAIN, merge(HP(0, 100), bits(0, w13.ROOTED))), (SPLASH, HP(0, 100))]
-        _, out, views = self.device(lanes)
-        self.assertEqual(self.bag(out, views, 0, 'ingrain'), [True, False, False])
-        self.assertEqual(self.public_hp(out, 0), [percent(120), percent(120), percent(100)])
-        self.assertEqual(self.a(out.trackers.observed_moves)[:, 0, 0, 0].tolist(), [INGRAIN, INGRAIN, SPLASH])
-
-
-class NightmarePublicTests(DeviceHarness, unittest.TestCase):
-    def test_start_damage_failures_and_the_silent_end(self):
-        """Step 1: 0 Nightmare into a sleeper (counter 2): -start, residual -80 (public 75). 1 awake target: -fail. 2 behind
-        a Substitute: -fail. 3 an evasion +6 sleeper: accuracy true, it still lands (the miss control). Step 2 (Splash):
-        lane 0's sleeper wakes (counter 1 -> 0) and the bag drops 'nightmare' with no damage; lane 3 (counter 5) keeps it
-        and takes another 80."""
-        lanes = [(NIGHTMARE_MOVE, ASLEEP(1, 2)), (NIGHTMARE_MOVE, {}), (NIGHTMARE_MOVE, merge(ASLEEP(1), SUB(1, 80))),
-                 (NIGHTMARE_MOVE, merge(ASLEEP(1), {'boosts': [((1, 0, 6), 6)]}))]
-        _, one, views1 = self.device(lanes)
-        self.assertEqual(self.bag(one, views1, 1, 'nightmare'), [True, False, False, True])
-        self.assertEqual(self.public_hp(one, 1), [percent(240), 100, 100, percent(240)])
-        _, two, views2 = self.device(lanes, steps=((0, 0), (1, 0)))
-        self.assertEqual(self.bag(two, views2, 1, 'nightmare'), [False, False, False, True])
-        self.assertEqual(self.public_hp(two, 1), [percent(240), 100, 100, percent(160)])
-
-
-class CursePublicTests(DeviceHarness, unittest.TestCase):
-    def test_start_cost_residual_and_failures(self):
-        """0 Ghost Curse: 'curse' on the target, the user's public HP 50 (cost 160), the target's 75 (residual 80). 1 a
-        Substitute: nothing. 2 an already-cursed target (the bag empty): -fail, no cost, no -start (the hidden bit still
-        deals 80). 3 a non-Ghost Curse: no volatile, the user's stages +1 / +1 / -1."""
-        lanes = [(CURSE, GHOST_USER), (CURSE, merge(GHOST_USER, SUB(1, 80))), (CURSE, merge(GHOST_USER, bits(1, CURSED))),
-                 (CURSE, {})]
-        _, out, views = self.device(lanes)
-        self.assertEqual(self.bag(out, views, 1, 'curse'), [True, False, False, False])
-        self.assertEqual(self.public_hp(out, 0), [50, 100, 100, 100])
-        self.assertEqual(self.public_hp(out, 1), [percent(240), 100, percent(240), 100])
-        self.assertEqual(self.a(out.trackers.boosts)[3, 0, 0, :5].tolist(), [1, 1, 0, 0, -1])
-        self.assertFalse(self.a(out.trackers.boosts)[:3, 0, 0].any())
-
-
-class MementoPublicTests(DeviceHarness, unittest.TestCase):
-    def test_drop_faint_and_controls(self):
-        """0 Memento: the target's carried stages -2 Atk / -2 SpA, the user's public HP 0. 1 the target's Protect, 2 a
-        Substitute: no drop, the user stays at 100."""
-        lanes = [(MEMENTO, {}), (MEMENTO, FOE(PROTECT)), (MEMENTO, SUB(1, 80))]
-        _, out, views = self.device(lanes)
-        state, t = out.step.state, out.trackers
-        self.assertEqual(self.a(state.boosts)[:, 1, 0, [0, 2]].tolist(), [[-2, -2], [0, 0], [0, 0]])
-        np.testing.assert_array_equal(self.a(t.boosts)[:, 1, 0], self.a(state.boosts)[:, 1, 0])
-        self.assertEqual(self.public_hp(out, 0), [0, 100, 100])
-        # Both observers read the carried stages: the foe view of observer 0 is side 1's active.
-        slot = self.a(views[0].active).argmax(axis=1)
-        np.testing.assert_array_equal(self.a(views[0].boosts)[np.arange(3), slot], self.a(t.boosts)[:, 1, 0])
-
-
-class BatonPublicTests(DeviceHarness, unittest.TestCase):
-    def test_the_recipient_carries_ingrain(self):
-        """Step 1 Ingrain (the bag gains it); step 2 Baton Pass (pauses); step 3 the pass to bench slot 1 (action 4): the
-        recipient's public bag holds 'ingrain' for both observers. Control lane: Splash, Baton Pass, pass."""
-        lanes = [(INGRAIN, {'moves': [((0, 0, 1), BATONPASS)]}), (SPLASH, {'moves': [((0, 0, 1), BATONPASS)]})]
-        _, out, views = self.device(lanes, steps=((0, 1), (1, 1), (4, 0)))
-        self.assertEqual(self.a(out.step.state.active)[:, 0].tolist(), [1, 1])
-        self.assertEqual(self.bag(out, views, 0, 'ingrain'), [True, False])
-        self.assertEqual(self.bag(out, views, 0, 'curse'), [False, False])
-        # The other half: the passer (physical 0, now benched) keeps nothing for either observer (withdraw).
-        self.assertEqual(self.departed_bag(out, views, 0, 0, 'ingrain'), [False, False])
-        self.assertEqual(self.departed_bag(out, views, 0, 0, 'curse'), [False, False])
-
-
-class SeatOrderPublicTests(DeviceHarness, unittest.TestCase):
-    def test_a_faster_side_one_user_publishes_the_mirror_facts(self):
-        """The members used by side 1 at Speed 400 against side 0 (Splash): the same facts with the sides exchanged."""
-        lanes = [(SPLASH, merge(FASTER_FOE, FOE(INGRAIN), {'hp': [((1, 0), 100)]})),
-                 (SPLASH, merge(FASTER_FOE, FOE(NIGHTMARE_MOVE), ASLEEP(0))),
-                 (SPLASH, merge(FASTER_FOE, FOE(CURSE), {'types': [((1, 0, 0), GHOST)]}))]
-        _, out, views = self.device(lanes)
-        self.assertEqual(self.bag(out, views, 1, 'ingrain'), [True, False, False])
-        self.assertEqual(self.bag(out, views, 0, 'nightmare'), [False, True, False])
-        self.assertEqual(self.bag(out, views, 0, 'curse'), [False, False, True])
-        self.assertEqual(self.public_hp(out, 1), [percent(120), 100, 50])
-        self.assertEqual(self.public_hp(out, 0), [100, percent(240), percent(240)])
-
-
-class HiddenStateNonLeakTests(DeviceHarness, unittest.TestCase):
-    def test_unrevealed_facts_publish_nothing(self):
-        """Two worlds identical in every public fact differ in unused move slots and a bench member's HP on each side;
-        every W13 branch above runs in them. The carry at initialization and after the step is bitwise the same."""
-        lanes = [(INGRAIN, HP(0, 100)), (NIGHTMARE_MOVE, ASLEEP(1)), (CURSE, GHOST_USER), (MEMENTO, {}),
-                 (CURSE, merge(GHOST_USER, SUB(1, 80)))]
-        hidden = {'moves': [((0, 0, 1), TACKLE), ((0, 0, 2), PROTECT), ((1, 0, 1), GROWL), ((1, 1, 0), TACKLE)],
-                  'hp': [((1, 1), 150), ((0, 2), 200)]}
-        twin = [(move, merge(edits, hidden)) for move, edits in lanes]
-        init_a, out_a, _ = self.device(lanes)
-        init_b, out_b, _ = self.device(twin)
-        self.assert_same_carry(init_a.trackers, init_b.trackers)
-        self.assert_same_carry(out_a.trackers, out_b.trackers)
-
-
 # ---------------------------------------------------------------------------------------------------------------------
-# W13 amend, item 1: the Ghost Curse cost is damage TAKEN by its user.
-
-class CurseCostTakenTests(DeviceHarness, unittest.TestCase):
-    def damage(self, out, views, side, name):
-        """(the foe observer's readout, the owner's readout) of mon feature `name` for side `side`'s active."""
-        foe_view, own_view = views[1 - side], views[side]
-        rows = np.arange(len(self.a(foe_view.active)))
-        slot = self.a(foe_view.active).argmax(axis=1)
-        own_index = (self.a(own_view.own_order) == self.a(out.step.state.active)[:, side, None]).argmax(axis=1)
-        return (self.a(foe_view.mon_features[name])[rows, slot],
-                self.a(own_view.own_mon_features[name])[rows, own_index])
-
-    def test_cost_paid_and_survived_both_readouts(self):
-        """0 Ghost Curse at max HP 333: cost 166 (max(1, 333 // 2)), the user at 167. The owner reads 166/333 exactly; the
-        foe reads the shown loss 100 - ceil(100*167/333) = 49 points. 1 at 320: 160, both 0.5. 2 a Substitute, 3 an
-        already-cursed target: the move fails before onHit, no cost, nothing taken. 4 non-Ghost Curse: boosts only. In
-        every lane the user DEALT nothing (its own cost; the residual is [from] Curse), and the target's residual is the
-        target's TAKEN (0.25 where it is cursed: lanes 0, 1 and the authored bit of 3)."""
-        lanes = [(CURSE, merge(GHOST_USER, HP(0, 333, 333))), (CURSE, GHOST_USER), (CURSE, merge(GHOST_USER, SUB(1, 80))),
-                 (CURSE, merge(GHOST_USER, bits(1, CURSED))), (CURSE, {})]
-        _, out, views = self.device(lanes)
-        self.assertEqual(self.a(out.step.state.hp)[:, 0, 0].tolist(), [167, 160, 320, 320, 320])
-        shown, exact = self.damage(out, views, 0, 'last_damage_taken')
-        np.testing.assert_allclose(exact, [166 / 333, 0.5, 0, 0, 0], rtol=1e-6, atol=1e-7)
-        np.testing.assert_allclose(shown, [(100 - percent(167, 333)) / 100, 0.5, 0, 0, 0], rtol=1e-6, atol=1e-7)
-        self.assertEqual(percent(167, 333), 51)    # so the foe's 0.49 differs from the owner's 0.4985
-        for side in (0, 1):
-            dealt_shown, dealt_exact = self.damage(out, views, side, 'last_damage_dealt')
-            np.testing.assert_array_equal(dealt_shown, 0)
-            np.testing.assert_array_equal(dealt_exact, 0)
-        target_shown, target_exact = self.damage(out, views, 1, 'last_damage_taken')
-        np.testing.assert_allclose(target_exact, [0.25, 0.25, 0, 0.25, 0], rtol=1e-6, atol=1e-7)
-        np.testing.assert_allclose(target_shown, [0.25, 0.25, 0, 0.25, 0], rtol=1e-6, atol=1e-7)
-
-    def test_the_cost_ko_is_taken(self):
-        """0 Ghost Curse at 100 HP: the cost is min(100, 160), the user faints and the turn pauses for its replacement
-        (GhostCurseTests lane 4), so the round has not settled; showdown.py:3930 reads 0 fnt as 0 HP, the full 100 taken.
-        Read as accumulator + settled (whichever holds it): exact 100/320, shown ceil(100*100/320) = 32 points. Control 1:
-        the surviving cost, settled at the turn's end. Nothing is DEALT by the user."""
-        lanes = [(CURSE, merge(GHOST_USER, HP(0, 100))), (CURSE, GHOST_USER)]
-        _, out, _ = self.device(lanes)
-        self.assertEqual(self.a(out.step.state.hp)[:, 0, 0].tolist(), [0, 160])
-        t = out.trackers
-        pending = self.a(t.damage_history.taken).sum(axis=-1)     # [B,2,(shown,exact)]
-        dealt = self.a(t.damage_history.dealt).sum(axis=-1)
-        exact = pending[:, 0, 1] + self.a(t.damage_exact_taken)[:, 0, 0]
-        shown = pending[:, 0, 0] + self.a(t.mon_features['last_damage_taken'])[:, 0, 0]
-        np.testing.assert_allclose(exact, [100 / 320, 0.5], rtol=1e-6, atol=1e-7)
-        np.testing.assert_allclose(shown, [percent(100) / 100, 0.5], rtol=1e-6, atol=1e-7)
-        self.assertEqual(percent(100), 32)
-        np.testing.assert_array_equal(dealt[:, 0] + self.a(t.damage_exact_dealt)[:, 0, :1], 0)
-        # The public HP shows the faint.
-        self.assertEqual(self.public_hp(out, 0), [0, 50])
-
-    def test_hidden_state_twin(self):
-        """The cost lanes above (paid, KO, Sub, already cursed) in two worlds differing only in unused move slots and a
-        side-1 bench member's HP: the carry is bitwise the same."""
-        lanes = [(CURSE, merge(GHOST_USER, HP(0, 333, 333))), (CURSE, merge(GHOST_USER, HP(0, 100))),
-                 (CURSE, merge(GHOST_USER, SUB(1, 80))), (CURSE, merge(GHOST_USER, bits(1, CURSED)))]
-        hidden = {'moves': [((0, 0, 2), TACKLE), ((0, 0, 3), PROTECT), ((1, 0, 1), GROWL), ((1, 1, 0), TACKLE)],
-                  'hp': [((1, 1), 150)]}
-        twin = [(move, merge(edits, hidden)) for move, edits in lanes]
-        init_a, out_a, _ = self.device(lanes)
-        init_b, out_b, _ = self.device(twin)
-        self.assert_same_carry(init_a.trackers, init_b.trackers)
-        self.assert_same_carry(out_a.trackers, out_b.trackers)
-
+# W13 amend, item 1: the Ghost Curse cost is damage TAKEN by its user (CurseCostTakenTests, now in
+# tests/test_gpu_engine_gen3_w13_public_curse_cost.py).
 
 # ---------------------------------------------------------------------------------------------------------------------
 # W13 amend, item 2: one Baton mechanism (baton_copy's name set).
@@ -390,30 +238,6 @@ class BatonCopyHookTests(unittest.TestCase):
             want = bag[:, col[name]].tolist()
             self.assertEqual(np.asarray(foe.volatiles)[np.arange(2), at, col[name]].tolist(), want, name)
             self.assertEqual(np.asarray(own.own_volatiles)[np.arange(2), own_at, col[name]].tolist(), want, name)
-
-
-class BatonCarryPublicTests(DeviceHarness, unittest.TestCase):
-    def test_a_pass_carries_public_curse_and_ingrain_only(self):
-        """Step 1: lane 0 side 1 (Ghost) Curses side 0 (its slot 1); lane 1 side 0 Ingrains; lane 2 side 0 holds
-        authored hidden CURSED | ROOTED that no line published. Step 2: side 0 Baton Pass (slot 1); step 3 the pass to
-        bench slot 1. The recipient's bag: lane 0 curse, lane 1 ingrain (both observers), lane 2 nothing, though its
-        hidden bits passed (the removed call-site patch wrote them from those hidden bits)."""
-        pass_edits = {'moves': [((0, 0, 1), BATONPASS)]}
-        lanes = [(SPLASH, merge(pass_edits, {'moves': [((1, 0, 1), CURSE)], 'types': [((1, 0, 0), GHOST)]})),
-                 (INGRAIN, pass_edits),
-                 (SPLASH, merge(pass_edits, bits(0, CURSED | w13.ROOTED)))]
-        _, out, views = self.device(lanes, steps=((0, 1), (1, 0), (4, 0)))
-        state = out.step.state
-        self.assertEqual(self.a(state.active)[:, 0].tolist(), [1, 1, 1])
-        self.assertEqual(self.bag(out, views, 0, 'curse'), [True, False, False])
-        self.assertEqual(self.bag(out, views, 0, 'ingrain'), [False, True, False])
-        self.assertEqual(self.bag(out, views, 0, 'nightmare'), [False, False, False])
-        # The other half: the passer (physical 0, now benched) keeps nothing for either observer (withdraw).
-        for name in ('curse', 'ingrain', 'nightmare'):
-            self.assertEqual(self.departed_bag(out, views, 0, 0, name), [False, False, False], name)
-        got = self.a(state.volatile)[:, 0, 1].astype(np.uint64)
-        self.assertEqual([bool(v & CURSED) for v in got], [True, False, True])
-        self.assertEqual([bool(v & w13.ROOTED) for v in got], [False, True, True])
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -578,89 +402,10 @@ class BeliefPressureTargetTests(unittest.TestCase):
 # cost KO, duplicate, Substitute and non-Ghost lanes (CurseCostTakenTests); Baton versus ordinary departure and no private
 # reconstruction (BatonCopyHookTests, BatonCarryPublicTests).
 
-# item 3: actual forced / faint REPLACEMENTS.
-
-class FaintReplacementPublicTests(DeviceHarness, unittest.TestCase):
-    """An actual faint REPLACEMENT of a holder of the volatile facts (not a voluntary departure).
-
-    Lane 0: side 0 (Ghost) Curses side 1 at 130 HP: the residual takes it to 50 (step 1), then to 0 on step 2 (side 0
-    Splash, its slot 1): an END-OF-TURN faint, so side 1 is a forced_switch seat and step 3 is a replacement-only step.
-    Lane 1: Nightmare into a sleeper (counter 5) at 130 HP, the same timing. Lane 2: side 1 Ingrains at 1 HP (+20 -> 21,
-    step 1), then side 0's Tackle (its slot 1) KOs it on step 2: a MID-TURN faint, so the turn pauses (pending_residual)
-    and step 3's replacement completes it. Step 3: side 1 sends bench slot 1 (action 4).
-    The fainted holder's public bag is emptied (engine_device_public_hooks.faint_clear) and the replacement's bag is empty
-    for both observers; the hidden ROOTED / NIGHTMARE / CURSED neither stay on the fainted mon (FAINT_CLEAR) nor reach
-    the replacement (only a Baton Pass copies: transition.py passes baton_copy `do_switch & _device_baton`)."""
-
-    HELD = w13.ROOTED | w13.NIGHTMARE | CURSED
-    LANES = [(CURSE, merge(GHOST_USER, HP(1, 130))), (NIGHTMARE_MOVE, merge(ASLEEP(1), HP(1, 130))),
-             (SPLASH, merge(FOE(INGRAIN), HP(1, 1), {'moves': [((0, 0, 1), TACKLE)]}))]
-    STEPS = ((0, 0), (1, 0), (0, 4))
-
-    def test_the_replacement_carries_nothing(self):
-        _, one, views1 = self.device(self.LANES, steps=self.STEPS[:1])
-        # Control: each fact was public before the faint.
-        self.assertEqual(self.bag(one, views1, 1, 'curse'), [True, False, False])
-        self.assertEqual(self.bag(one, views1, 1, 'nightmare'), [False, True, False])
-        self.assertEqual(self.bag(one, views1, 1, 'ingrain'), [False, False, True])
-        self.assertEqual(self.a(one.step.state.hp)[:, 1, 0].tolist(), [50, 50, 21])
-        # Both replacement kinds are reached.
-        _, two, _ = self.device(self.LANES, steps=self.STEPS[:2])
-        self.assertEqual(self.a(two.step.state.hp)[:, 1, 0].tolist(), [0, 0, 0])
-        # forced_switch marks every seat whose active is at 0 HP (transition.py's final forced_switch); pending_residual
-        # separates the mid-turn pause (lane 2) from the end-of-turn requests (lanes 0, 1).
-        self.assertEqual(self.a(two.step.state.forced_switch)[:, 1].tolist(), [True, True, True])
-        self.assertEqual(self.a(two.step.state.pending_residual).tolist(), [False, False, True])
-        _, three, views3 = self.device(self.LANES, steps=self.STEPS)
-        state = three.step.state
-        self.assertEqual(self.a(state.active)[:, 1].tolist(), [1, 1, 1])
-        self.assertEqual(self.a(state.pending_residual).tolist(), [False] * 3)
-        for name in ('curse', 'nightmare', 'ingrain'):
-            self.assertEqual(self.bag(three, views3, 1, name), [False] * 3, name)
-        # The fainted holder's own public slot keeps nothing (the carry itself, not only the readout).
-        slot = self.a(three.trackers.physical_to_public)[:, 1, 0]
-        fainted = self.a(three.trackers.public_volatiles)[np.arange(3), 1, slot]
-        for name in ('curse', 'nightmare', 'ingrain'):
-            self.assertEqual(fainted[:, self.col[name]].tolist(), [False] * 3, name)
-        hidden = self.a(state.volatile)[:, 1, :2].astype(np.uint64) & np.uint64(self.HELD)
-        self.assertEqual(hidden.tolist(), [[0, 0]] * 3)
-
+# item 3: actual forced / faint REPLACEMENTS (FaintReplacementPublicTests, BatonThenFaintReplacementPublicTests, now in
+# tests/test_gpu_engine_gen3_w13_public_replacement.py, which imports PASS from here).
 
 PASS = {'moves': [((0, 0, 1), BATONPASS)]}
-
-
-class BatonThenFaintReplacementPublicTests(DeviceHarness, unittest.TestCase):
-    """The Baton facts through an actual forced / faint replacement after a pass.
-
-    Lane 0: step 1 side 1 (Ghost, Speed 400) Curses side 0 (the bag gains 'curse'); step 2 side 1's second Curse fails
-    and side 0 Baton Passes (its slot 1); step 3 the pass to bench slot 1 (action 4, 50 HP): the recipient takes the
-    passed Curse and its residual KOs it, an END-OF-TURN faint (forced_switch); step 4 the replacement, bench slot 2
-    (action 5: bench_indices of active 1 is 0, 2, 3, 4, 5). Lane 1: step 1 side 0 Ingrains (side 1 Tackles); step 2
-    side 0 Baton Passes first and side 1's Tackle stays queued; step 3 the pass to bench slot 1 (1 HP, it takes ROOTED
-    and the public 'ingrain'); the queued Tackle KOs it: a SECOND pause of the same turn (replacement_count 1);
-    step 4 the replacement (bench slot 2) completes the turn. The replacement's bag holds neither fact (both observers)
-    and its hidden bits are clear: a faint replacement is not a Baton Pass."""
-
-    LANES = [(SPLASH, merge(FASTER_FOE, FOE(CURSE), {'types': [((1, 0, 0), GHOST)]}, PASS, {'hp': [((0, 1), 50)]})),
-             (INGRAIN, merge(FOE(TACKLE), PASS, {'hp': [((0, 1), 1)]}))]
-    STEPS = ((0, 0), (1, 0), (4, 0), (5, 0))
-
-    def test_the_replacement_after_a_pass_carries_nothing(self):
-        _, three, _ = self.device(self.LANES, steps=self.STEPS[:3])
-        state = three.step.state
-        self.assertEqual(self.a(state.active)[:, 0].tolist(), [1, 1])
-        self.assertEqual(self.a(state.hp)[:, 0, 1].tolist(), [0, 0])   # lane 0: only the passed CURSED can deal it
-        self.assertEqual(self.a(state.forced_switch)[:, 0].tolist(), [True, True])
-        self.assertEqual(self.a(state.pending_residual).tolist(), [False, True])   # end-of-turn vs a second pause
-        self.assertEqual(self.a(state.replacement_count).tolist(), [0, 1])
-        _, four, views4 = self.device(self.LANES, steps=self.STEPS)
-        state = four.step.state
-        self.assertEqual(self.a(state.active)[:, 0].tolist(), [2, 2])
-        self.assertEqual(self.a(state.pending_residual).tolist(), [False, False])
-        for name in ('curse', 'ingrain', 'nightmare'):
-            self.assertEqual(self.bag(four, views4, 0, name), [False, False], name)
-        hidden = self.a(state.volatile)[:, 0, :3].astype(np.uint64) & np.uint64(w13.ROOTED | CURSED)
-        self.assertEqual(hidden.tolist(), [[0, 0, 0]] * 2)
 
 
 # item 2: TRANSFORM. The host real-set ledger skips a transformed user's moves (src/pokezero/belief.py, the `if
@@ -982,31 +727,6 @@ class PartialTrapHostTests(unittest.TestCase):
         self.assertEqual(self.action("|-heal|p1a: Gengar|60/100|[silent]", residual=False), 'update')
         self.assertEqual(self.action("|-damage|p2a: Snorlax|88/100|[from] Leech Seed|[of] p1a: Gengar", residual=True),
                          'keep')
-
-
-class NegativeItemTimingDeviceTests(DeviceHarness, unittest.TestCase):
-    """The device's pre-item snapshot (trackers.negative_items.percent at the active's public slot) after one real step.
-    The initial switch-in sets it (install: HP_ACTION). 0 Ingrain at 100 HP: the residual heal (HP_PRE_ITEM) moves it
-    32 -> 38. 1 Ghost Curse: the user's cost (HP_ACTION) moves the user's to 50; the target's residual -80 (HP_POST_ITEM)
-    leaves the target's at 100 while its public HP shows 75. 2 Nightmare into a sleeper: the same, post-item. 3 control
-    (Splash at 100 HP): 32 throughout. A post-item class for Ingrain would leave lane 0 at 32; a pre-item one for
-    Nightmare / Curse would move lanes 1-2's target to 75."""
-
-    def snapshot(self, trackers, side):
-        slot = self.a(trackers.active_slot)[:, side]
-        return self.a(trackers.negative_items.percent)[np.arange(len(slot)), side, slot].tolist()
-
-    def test_each_w13_hp_line_against_the_snapshot_rule(self):
-        lanes = [(INGRAIN, HP(0, 100)), (CURSE, GHOST_USER), (NIGHTMARE_MOVE, ASLEEP(1)), (SPLASH, HP(0, 100))]
-        init, out, _ = self.device(lanes)
-        self.assertEqual(self.snapshot(init.trackers, 0), [percent(100), 100, 100, percent(100)])
-        self.assertEqual(self.snapshot(init.trackers, 1), [100] * 4)
-        self.assertEqual(self.a(out.step.state.hp)[:, 0, 0].tolist(), [120, 160, 320, 100])
-        self.assertEqual(self.a(out.step.state.hp)[:, 1, 0].tolist(), [320, 240, 240, 320])
-        self.assertEqual(self.snapshot(out.trackers, 0), [percent(120), percent(160), 100, percent(100)])
-        self.assertEqual(self.snapshot(out.trackers, 1), [100] * 4)
-        self.assertEqual(self.public_hp(out, 1), [100, percent(240), percent(240), 100])
-        self.assertEqual((percent(100), percent(120), percent(160)), (32, 38, 50))
 
 
 if __name__ == '__main__':

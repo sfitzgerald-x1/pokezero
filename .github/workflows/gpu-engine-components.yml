@@ -39,6 +39,7 @@ jobs:
       POKEZERO_SHOWDOWN_ROOT: ${{ github.workspace }}/.ci/pokemon-showdown
       POKEZERO_ENGINE_SHOWDOWN_ROOT: ${{ github.workspace }}/.ci/pokemon-showdown-engine
       POKEZERO_GPU_TEAM_POOL: ${{ github.workspace }}/.ci/gpu-component-teams.npz
+      POKEZERO_PART1_WITNESS: '1'
     steps:
       - uses: actions/checkout@v5
         with:
