@@ -1,7 +1,7 @@
 # TEMPORARY diagnostic, on a diag/ branch only; never merged. It repeats the nightly learner job's setup and runs one
 # selector, tests.test_v2_distributed, which did not finish within 37 minutes in nightly run 50655107146. If it has
 # not finished after 7 minutes, every Python process in its group is sent SIGABRT so that faulthandler prints each
-# thread's stack; that output is the result.
+# thread's stack; that output is the result. Second form: the job's first eight selectors in one process (12 minutes).
 name: diag v2dist (temporary)
 
 on:
@@ -74,11 +74,15 @@ jobs:
         run: |
           python - <<'PY'
           import os, signal, subprocess, sys, time
-          cmd = [sys.executable, '-X', 'faulthandler', '-u', '-m', 'scripts.run_ci_unittest', 'tests.test_v2_distributed']
+          # Second diagnostic: the nightly learner job's first EIGHT selectors in one process, in its order.
+          sel = ['tests.test_ci_unittest_state_guard', 'tests.test_cluster_env', 'tests.test_warm_only',
+                 'tests.test_offline_target', 'tests.test_foulplay_bridge', 'tests.test_local_showdown',
+                 'tests.test_public_opponent_levels', 'tests.test_v2_distributed']
+          cmd = [sys.executable, '-X', 'faulthandler', '-u', '-m', 'scripts.run_ci_unittest', *sel]
           t0 = time.time()
           p = subprocess.Popen(cmd, start_new_session=True)
           try:
-              rc = p.wait(timeout=420)
+              rc = p.wait(timeout=720)
               print(f'DIAG_RC={rc} DIAG_SECONDS={time.time() - t0:.1f}', flush=True)
               sys.exit(rc)
           except subprocess.TimeoutExpired:
