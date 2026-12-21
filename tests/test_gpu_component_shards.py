@@ -1,8 +1,11 @@
 """Component shards retain discovery blocks and fail closed."""
 import ast
+import contextlib
+import hashlib
 import io
 import json
 import os
+import random
 import re
 from pathlib import Path
 import subprocess
@@ -17,6 +20,7 @@ from scripts.run_gpu_component_shard import (
     partition_suite, run_suite, run_process_blocks, _valid_receipt, _digest, _resource_snapshot,
     _manifest, _isolation_units, _one_case_suite, _discover_modules, partition_tier, load_heavy_modules,
     load_extended_modules, HEAVY_MANIFEST, EXTENDED_MANIFEST,
+    assign_weighted, load_light_weights, LIGHT_WEIGHTS, _child, main,
 )
 
 
@@ -908,3 +912,398 @@ raise SystemExit(run_process_blocks(suite, 0, 1, start_dir=sys.argv[1], tier=sys
         for cases, expected in (([Pass()], 0), ([Fail()], 1), ([Skip()], 1), ([], 1)):
             with self.subTest(expected=expected, cases=len(cases)):
                 self.assertEqual(run_suite(unittest.TestSuite(cases), stream=io.StringIO()), expected)
+
+
+LIGHT_WORKFLOW = ROOT / '.github' / 'workflows' / 'gpu-engine-components.yml'
+NIGHTLY_EXCLUSIONS = ROOT / 'tests' / 'gpu_component_nightly_exclusions.json'
+LIGHT_SHARD_BUDGET_SECONDS = 6600   # 110 minutes: 40 minutes of headroom under the light job's 150-minute limit
+REMEDY = ('Re-measure the light shards and regenerate tests/gpu_component_light_weights.json, or raise the light '
+          "workflow's --count and its matrix together. Never raise the 150-minute job limit.")
+LIGHT_COMMAND = re.compile(r"python scripts/run_gpu_component_shard\.py --tier light --index '\$\{\{ matrix\.shard \}\}'"
+                           r" --count (\d+) --weights (\S+) --process-blocks")
+
+
+def light_eligible_modules():
+    """The light tier's eligible module names, from files and manifests alone (no test module is imported):
+    sorted tests/test_gpu_engine*.py stems, minus the heavy and extended manifests' modules, minus the nightly
+    exclusions' historical and manual lists. For importable modules this is partition_tier's light eligible set,
+    because discovery of tests/ yields one block per such file, named by its stem."""
+    heavy, extended = load_heavy_modules(), load_extended_modules()
+    exclusions = json.loads(NIGHTLY_EXCLUSIONS.read_text())
+    omitted = set(heavy) | set(extended) | set(exclusions['historical']) | set(exclusions['manual'])
+    stems = sorted(path.stem for path in (ROOT / 'tests').glob('test_gpu_engine*.py'))
+    return [stem for stem in stems if stem not in omitted]
+
+
+class WeightedShardTests(unittest.TestCase):
+    MODULES = ['test_gpu_engine_a', 'test_gpu_engine_b', 'test_gpu_engine_c', 'test_gpu_engine_d']
+    SECONDS = {'test_gpu_engine_a': 10, 'test_gpu_engine_b': 1, 'test_gpu_engine_c': 1, 'test_gpu_engine_d': 10}
+
+    def write_table(self, folder, modules=None, default=5, name='weights.json', **extra):
+        path = Path(folder) / name
+        path.write_text(json.dumps(dict(schema='gpu-component-light-weights.v1', default_seconds=default,
+            modules=self.SECONDS if modules is None else modules, **extra)))
+        return path
+
+    def suite(self, modules=None):
+        # One plain block per module, each a single FunctionTestCase: no JAX, no discovery.
+        blocks = []
+        for name in (self.MODULES if modules is None else modules):
+            def case():
+                pass
+            case.__name__ = case.__qualname__ = name.replace('test_gpu_engine_', 'case_')
+            blocks.append(unittest.TestSuite([unittest.FunctionTestCase(case)]))
+        return unittest.TestSuite(blocks)
+
+    # ---- the pure packing function
+
+    def test_weighted_assignment_is_a_disjoint_exact_cover_ascending_per_bin(self):
+        generator = random.Random(20261221)
+        for trial in range(40):
+            names = [f'test_gpu_engine_m{i}' for i in range(generator.randrange(0, 60))]
+            weights = {name: generator.randrange(0, 500) for name in names if generator.random() < 0.8}
+            count = generator.randrange(1, 9)
+            with self.subTest(trial=trial, items=len(names), count=count):
+                bins = assign_weighted(names, count, weights, 177)
+                self.assertEqual(len(bins), count)
+                every = [position for positions in bins for position in positions]
+                self.assertEqual(sorted(every), list(range(len(names))))
+                self.assertEqual(len(every), len(set(every)))
+                for positions in bins:
+                    self.assertEqual(positions, sorted(set(positions)))
+
+    def test_weighted_assignment_is_deterministic_and_independent_of_input_order(self):
+        generator = random.Random(7)
+        names = [f'test_gpu_engine_m{i}' for i in range(50)]
+        weights = {name: generator.choice((0, 5, 5, 60, 600)) for name in names}
+        first = assign_weighted(names, 6, weights, 30)
+        self.assertEqual(assign_weighted(list(names), 6, dict(weights), 30), first)
+        shuffled = names[:]
+        generator.shuffle(shuffled)
+        again = assign_weighted(shuffled, 6, weights, 30)
+        # Unique names: the placement order is (-weight, name), so each bin holds the same names in any input order.
+        self.assertEqual([sorted(shuffled[p] for p in positions) for positions in again],
+                         [sorted(names[p] for p in positions) for positions in first])
+
+    def test_weighted_assignment_balance_is_within_the_largest_single_weight(self):
+        generator = random.Random(1690)
+        for trial in range(60):
+            names = [f'test_gpu_engine_m{i}' for i in range(generator.randrange(1, 80))]
+            weights = {name: generator.choice((generator.randrange(0, 50), generator.randrange(0, 3500))) for name in names}
+            count = generator.randrange(1, 30)
+            with self.subTest(trial=trial, items=len(names), count=count):
+                bins = assign_weighted(names, count, weights, 1)
+                totals = [sum(weights[names[p]] for p in positions) for positions in bins]
+                self.assertLessEqual(max(totals) - min(totals), max(weights.values()))
+                self.assertEqual(sum(totals), sum(weights.values()))
+
+    def test_weighted_assignment_unknown_names_ties_and_repeated_names(self):
+        # unknown names weigh the default: b(7) and c(7) first, by name, then a(5)
+        self.assertEqual(assign_weighted(['a', 'b', 'c'], 3, {'a': 5}, 7), [[1], [2], [0]])
+        # equal weights: name order, then the lowest bin index among equal totals
+        self.assertEqual(assign_weighted(['c', 'a', 'b'], 2, {}, 1), [[0, 1], [2]])
+        self.assertEqual(assign_weighted(['a', 'b'], 3, {'a': 0, 'b': 0}, 1), [[0], [1], []])
+        # a repeated name is ordered by its position, so the result stays a function of the input
+        self.assertEqual(assign_weighted(['x', 'x', 'y'], 2, {'x': 3, 'y': 3}, 1), [[0, 2], [1]])
+        self.assertEqual(assign_weighted(['x', 'x', 'y'], 2, {'x': 3, 'y': 3}, 1),
+                         assign_weighted(('x', 'x', 'y'), 2, {'x': 3, 'y': 3}, 1))
+        self.assertEqual(assign_weighted([], 2, {}, 1), [[], []])
+        self.assertEqual(assign_weighted(['a'], 2, {}, 1), [[0], []])
+
+    def test_weighted_assignment_refuses_invalid_inputs(self):
+        good = dict(names=['a', 'b'], count=2, weights={'a': 1}, default=1)
+        for key, value in [('count', 0), ('count', -1), ('count', True), ('count', 1.5), ('count', None),
+                ('default', 0), ('default', -3), ('default', True), ('default', 2.0), ('default', None),
+                ('weights', None), ('weights', [('a', 1)]), ('weights', {'a': -1}), ('weights', {'a': True}),
+                ('weights', {'a': 1.5}), ('weights', {'a': '3'}), ('weights', {1: 2}),
+                ('names', ['a', 3]), ('names', [None]), ('names', 'ab'), ('names', b'ab')]:
+            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                assign_weighted(**dict(good, **{key: value}))
+
+    # ---- the table loader
+
+    def test_light_weights_loader_returns_table_default_and_file_digest(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = self.write_table(folder, measured=dict(tier='light'))
+            table, default, digest = load_light_weights(path)
+            self.assertEqual(table, self.SECONDS)
+            self.assertEqual(default, 5)
+            self.assertEqual(digest, hashlib.sha256(path.read_bytes()).hexdigest())
+
+    def test_light_weights_loader_refuses_malformed_tables(self):
+        good = dict(schema='gpu-component-light-weights.v1', default_seconds=5, modules={'test_gpu_engine_a': 1})
+        bad = [[1, 2], dict(good, schema='gpu-component-heavy.v1'), {k: v for k, v in good.items() if k != 'schema'},
+               {k: v for k, v in good.items() if k != 'default_seconds'}, dict(good, default_seconds=0),
+               dict(good, default_seconds=-1), dict(good, default_seconds=True), dict(good, default_seconds=1.5),
+               {k: v for k, v in good.items() if k != 'modules'}, dict(good, modules=['test_gpu_engine_a']),
+               dict(good, modules={'test_gpu_engine_a': -1}), dict(good, modules={'test_gpu_engine_a': True}),
+               dict(good, modules={'test_gpu_engine_a': 2.5}), dict(good, modules={'test_gpu_engine_a': '2'}),
+               dict(good, modules={'other_a': 1}), dict(good, modules={'test_gpu_engine-a': 1})]
+        for number, data in enumerate(bad):
+            with self.subTest(number=number), tempfile.TemporaryDirectory() as folder:
+                path = Path(folder) / 'weights.json'
+                path.write_text(json.dumps(data))
+                with self.assertRaises(ValueError):
+                    load_light_weights(path)
+
+    # ---- partition_tier with weights
+
+    def test_partition_tier_weights_are_light_only_and_none_keeps_the_stride(self):
+        modules = self.MODULES + ['test_gpu_engine_h', 'test_gpu_engine_x']
+        suite = self.suite(modules)
+        tiers = dict(heavy={'test_gpu_engine_h'}, extended={'test_gpu_engine_x'})
+        weights = (dict(self.SECONDS), 5)
+        for tier in ('all', 'heavy', 'extended'):
+            with self.subTest(tier=tier), self.assertRaisesRegex(ValueError, 'duration weights require the light tier'):
+                partition_tier(suite, modules, 0, 1, tier, weights=weights, **tiers)
+        eligible = [0, 1, 2, 3]
+        for count in (1, 2, 3, 4):
+            for k in range(count):
+                with self.subTest(count=count, shard=k):
+                    self.assertEqual(partition_tier(suite, modules, k, count, 'light', weights=None, **tiers)[1],
+                                     eligible[k::count])
+        for bad in ({'test_gpu_engine_a': 1}, [dict(self.SECONDS), 5], (dict(self.SECONDS),), (dict(self.SECONDS), 0)):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                partition_tier(suite, modules, 0, 1, 'light', weights=bad, **tiers)
+
+    def test_partition_tier_weights_pack_the_same_eligible_blocks(self):
+        modules = self.MODULES + ['test_gpu_engine_h', 'test_gpu_engine_x']
+        suite = self.suite(modules)
+        tiers = dict(heavy={'test_gpu_engine_h'}, extended={'test_gpu_engine_x'})
+        weights = (dict(self.SECONDS), 5)
+        # a(10), d(10), b(1), c(1): a -> 0, d -> 1, b -> 0 (tie, lowest bin), c -> 1
+        self.assertEqual([partition_tier(suite, modules, k, 2, 'light', weights=weights, **tiers)[1] for k in range(2)],
+                         [[0, 1], [2, 3]])
+        self.assertEqual([partition_tier(suite, modules, k, 2, 'light', **tiers)[1] for k in range(2)], [[0, 2], [1, 3]])
+        # exclusions and tier membership are applied first, exactly as without weights
+        got = [partition_tier(suite, modules, k, 2, 'light', excluded={'test_gpu_engine_c'}, weights=weights, **tiers)
+               for k in range(2)]
+        self.assertEqual([indices for _, indices, _ in got], [[0, 1], [3]])
+        self.assertEqual([total for _, _, total in got], [6, 6])
+        self.assertIs(next(iter(got[1][0])), list(suite)[3])
+        with self.assertRaisesRegex(ValueError, 'empty component shard'):
+            partition_tier(suite, modules, 4, 5, 'light', weights=weights, **tiers)
+
+    # ---- plan and child agreement
+
+    def child_plan(self, folder, selected, **extra):
+        suite = self.suite()
+        plan = dict(schema='component-block-plan.v1', discovery=dict(start_dir=str(folder), pattern='test_gpu_engine*.py'),
+            index=0, count=2, selected_blocks=selected, manifest=[_manifest(block) for block in suite],
+            low_optimization_cases=[], isolate_standard_classes=[],
+            execution_units=[dict(block_index=i, case_index=None) for i in selected], isolation_decisions=[],
+            tier='light', heavy_modules=[], extended_modules=[], **extra)
+        path = Path(folder) / 'plan.json'
+        path.write_text(json.dumps(plan, sort_keys=True) + '\n')
+        return path, _digest(plan)
+
+    def test_child_repacks_with_the_planned_table_and_refuses_the_stride(self):
+        with tempfile.TemporaryDirectory() as folder:
+            table = self.write_table(folder)
+            digest = hashlib.sha256(table.read_bytes()).hexdigest()
+            rediscover = lambda spec: (self.suite(), list(self.MODULES))
+            with mock.patch('scripts.run_gpu_component_shard._discover_modules', side_effect=rediscover), \
+                    mock.patch('sys.stderr', new=io.StringIO()):
+                plan_path, plan_sha = self.child_plan(folder, [0, 1], weights_sha256=digest, weights_path=str(table))
+                receipt = Path(folder) / 'receipt.json'
+                self.assertEqual(_child(plan_path, plan_sha, 1, receipt), 0)
+                self.assertTrue(json.loads(receipt.read_text())['successful'])
+                # the same selection without the table is the stride's [0, 2]: the existing check refuses it
+                plan_path, plan_sha = self.child_plan(folder, [0, 1])
+                with self.assertRaisesRegex(ValueError, 'rediscovery manifest/index/count differs'):
+                    _child(plan_path, plan_sha, 1, Path(folder) / 'other.json')
+
+    def test_child_refuses_a_changed_or_incomplete_weights_table_before_discovery(self):
+        with tempfile.TemporaryDirectory() as folder:
+            table = self.write_table(folder)
+            digest = hashlib.sha256(table.read_bytes()).hexdigest()
+            with mock.patch('scripts.run_gpu_component_shard._discover_modules') as rediscover:
+                plan_path, plan_sha = self.child_plan(folder, [0, 1], weights_sha256=digest, weights_path=str(table))
+                self.write_table(folder, modules=dict(self.SECONDS, test_gpu_engine_b=11))
+                with self.assertRaisesRegex(ValueError, 'child weights table changed'):
+                    _child(plan_path, plan_sha, 0, Path(folder) / 'receipt.json')
+                for extra in (dict(weights_sha256=digest), dict(weights_path=str(table)),
+                              dict(weights_sha256=None, weights_path=str(table))):
+                    plan_path, plan_sha = self.child_plan(folder, [0, 1], **extra)
+                    with self.subTest(extra=sorted(extra)), self.assertRaisesRegex(ValueError, 'weights table plan incomplete'):
+                        _child(plan_path, plan_sha, 0, Path(folder) / 'receipt.json')
+                rediscover.assert_not_called()
+            self.assertFalse((Path(folder) / 'receipt.json').exists())
+
+    def test_process_blocks_refuse_weights_outside_the_light_tier(self):
+        with tempfile.TemporaryDirectory() as folder:
+            table = self.write_table(folder)
+            for tier in ('all', 'heavy', 'extended'):
+                with self.subTest(tier=tier), mock.patch('scripts.run_gpu_component_shard._discover_modules') as rediscover, \
+                        mock.patch('subprocess.Popen') as launch:
+                    with self.assertRaisesRegex(ValueError, 'duration weights require the light tier'):
+                        run_process_blocks(unittest.TestSuite(), 0, 1, start_dir=folder, stream=io.StringIO(),
+                            tier=tier, weights_path=table)
+                    rediscover.assert_not_called()
+                    launch.assert_not_called()
+
+    def test_real_weighted_process_blocks_children_reproduce_the_packing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'suite'
+            root.mkdir()
+            log = ComponentShardTests.fixture(self, root)
+            # beta(100) -> bin 0; alpha(1) -> bin 1; zz_shard_package (default 1) -> bin 1. The stride's shard 1 is [1].
+            table = self.write_table(tmp, modules={'test_gpu_engine_alpha': 1, 'test_gpu_engine_beta': 100}, default=1)
+            code = """
+import sys, unittest
+from scripts.run_gpu_component_shard import run_process_blocks
+suite = unittest.TestLoader().discover(sys.argv[1], 'test_gpu_engine*.py')
+raise SystemExit(run_process_blocks(suite, 1, 2, start_dir=sys.argv[1], tier='light', weights_path=sys.argv[2]))
+"""
+            environment = dict(os.environ)
+            environment['PYTHONPATH'] = os.pathsep.join([str(ROOT / 'src'), str(ROOT), environment.get('PYTHONPATH', '')])
+            result = subprocess.run([sys.executable, '-c', code, str(root), str(table)], cwd=ROOT, env=environment,
+                                    text=True, capture_output=True, timeout=30)
+            terminal = [json.loads(l) for l in result.stdout.splitlines() if l.startswith('{') and 'process_blocks_terminal' in l]
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertTrue(terminal[0]['passed'])
+            self.assertEqual(terminal[0]['selected_blocks'], [0, 2])
+            self.assertEqual(terminal[0]['tests_run'], 4)
+            labels = [json.loads(line)['label'] for line in log.read_text().splitlines()]
+            self.assertNotIn('beta', labels)
+            self.assertEqual(sorted(labels), sorted(['custom_reverse', 'alpha_b', 'alpha_a', 'custom_package', 'package', 'nested']))
+
+    # ---- the command line
+
+    def run_main(self, *arguments, folder):
+        heavy = Path(folder) / 'heavy.json'
+        heavy.write_text(json.dumps(dict(schema='gpu-component-heavy.v1', modules=[dict(module='test_gpu_engine_h')])))
+        extended = Path(folder) / 'extended.json'
+        extended.write_text(json.dumps(dict(schema='gpu-component-extended.v1', modules=[dict(module='test_gpu_engine_x')])))
+        modules = self.MODULES + ['test_gpu_engine_h', 'test_gpu_engine_x']
+        argv = ['run_gpu_component_shard.py', '--heavy-manifest', str(heavy), '--extended-manifest', str(extended), *arguments]
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch('scripts.run_gpu_component_shard._discover_modules',
+                        side_effect=lambda spec: (self.suite(modules), list(modules))) as rediscover, \
+                mock.patch('scripts.run_gpu_component_shard.run_suite') as run, \
+                mock.patch('scripts.run_gpu_component_shard.run_process_blocks') as blocks, \
+                mock.patch.object(sys, 'argv', argv), mock.patch.object(sys, 'path', sys.path.copy()), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                code = main()
+            except SystemExit as stop:
+                code = ('exit', stop.code)
+            run.assert_not_called()
+            blocks.assert_not_called()
+            discovered = rediscover.called
+        return code, [json.loads(line) for line in out.getvalue().splitlines() if line.startswith('{')], err.getvalue(), discovered
+
+    def test_plan_only_prints_every_shard_and_runs_nothing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            table = self.write_table(folder)
+            code, lines, _, _ = self.run_main('--tier', 'light', '--count', '2', '--plan-only', '--weights', str(table),
+                                              folder=folder)
+            self.assertEqual(code, 0)
+            self.assertEqual(lines[:2], [
+                dict(shard=0, count=2, tier='light', modules=['test_gpu_engine_a', 'test_gpu_engine_b'],
+                     projected_seconds=11, unweighted_modules=0),
+                dict(shard=1, count=2, tier='light', modules=['test_gpu_engine_c', 'test_gpu_engine_d'],
+                     projected_seconds=11, unweighted_modules=0)])
+            self.assertEqual(len(lines), 3)
+            self.assertTrue(lines[2]['plan_summary'])
+            self.assertEqual((lines[2]['max_projected_seconds'], lines[2]['mean_projected_seconds']), (11, 11.0))
+            self.assertEqual(lines[2]['weights_sha256'], hashlib.sha256(table.read_bytes()).hexdigest())
+            # without --weights: the stride's shards, nothing to project from
+            code, lines, _, _ = self.run_main('--tier', 'light', '--count', '2', '--plan-only', folder=folder)
+            self.assertEqual(code, 0)
+            self.assertEqual([line['modules'] for line in lines[:2]],
+                             [['test_gpu_engine_a', 'test_gpu_engine_c'], ['test_gpu_engine_b', 'test_gpu_engine_d']])
+            self.assertEqual([line['unweighted_modules'] for line in lines[:2]], [2, 2])
+            self.assertIsNone(lines[0]['projected_seconds'])
+            self.assertIsNone(lines[2]['max_projected_seconds'])
+            # an unmeasured module takes the default and is counted
+            table = self.write_table(folder, modules={'test_gpu_engine_a': 10}, default=4, name='partial.json')
+            code, lines, _, _ = self.run_main('--tier', 'light', '--count', '1', '--plan-only', '--weights', str(table),
+                                              folder=folder)
+            self.assertEqual(code, 0)
+            self.assertEqual((lines[0]['projected_seconds'], lines[0]['unweighted_modules']), (22, 3))
+            # more shards than eligible blocks: the empty shard is shown and the plan fails, as the run would
+            code, lines, _, _ = self.run_main('--tier', 'light', '--count', '5', '--plan-only', '--weights', str(table),
+                                              folder=folder)
+            self.assertEqual(code, 1)
+            self.assertEqual(lines[4]['modules'], [])
+            self.assertEqual(lines[5]['empty_shards'], 1)
+
+    def test_command_line_refuses_weights_off_light_and_plan_only_with_a_run(self):
+        with tempfile.TemporaryDirectory() as folder:
+            table = self.write_table(folder)
+            broken = Path(folder) / 'broken.json'
+            broken.write_text('{"schema": "gpu-component-light-weights.v1"}')
+            for arguments, message in [
+                    (('--tier', 'heavy', '--index', '0', '--count', '1', '--weights', str(table)), '--weights requires the light tier'),
+                    (('--index', '0', '--count', '1', '--weights', str(table)), '--weights requires the light tier'),
+                    (('--tier', 'light', '--index', '0', '--count', '1', '--weights', str(broken)), 'default_seconds'),
+                    (('--tier', 'light', '--index', '0', '--count', '1', '--weights', str(Path(folder) / 'gone.json')), 'gone.json'),
+                    (('--tier', 'light', '--count', '2', '--plan-only', '--process-blocks'), '--plan-only runs no test'),
+                    (('--tier', 'light', '--plan-only'), '--plan-only requires a positive --count')]:
+                with self.subTest(arguments=arguments):
+                    code, _, err, discovered = self.run_main(*arguments, folder=folder)
+                    self.assertEqual(code, ('exit', 2))
+                    self.assertIn(message, err)
+                    self.assertFalse(discovered)
+
+    # ---- guards on the committed table and the light workflow (no test module is imported)
+
+    def committed_table(self):
+        if not LIGHT_WEIGHTS.is_file():
+            self.fail(f'{LIGHT_WEIGHTS.relative_to(ROOT).as_posix()} is missing; the light workflow packs its shards by it. '
+                      + REMEDY)
+        return load_light_weights()
+
+    def light_workflow_count(self):
+        workflow = LIGHT_WORKFLOW.read_text()
+        commands = LIGHT_COMMAND.findall(workflow)
+        self.assertEqual(len(commands), 1, 'the light workflow must run one weighted light shard command: '
+                         '--tier light --index <matrix.shard> --count N --weights <table> --process-blocks')
+        return workflow, int(commands[0][0]), commands[0][1]
+
+    def test_committed_light_weights_name_only_light_eligible_modules(self):
+        # Discovery of tests/ descends only into packages; with none, its blocks are exactly the module files.
+        self.assertEqual(sorted(path.parent.name for path in (ROOT / 'tests').glob('*/__init__.py')), [],
+                         'a test package under tests/ adds discovery blocks light_eligible_modules does not list')
+        table, default, _ = self.committed_table()
+        self.assertGreater(default, 0)
+        eligible = set(light_eligible_modules())
+        stale = sorted(set(table) - eligible)
+        self.assertEqual(stale, [], 'tests/gpu_component_light_weights.json names modules that are not light-eligible '
+                         '(removed, renamed, heavy, extended or excluded). ' + REMEDY)
+
+    def test_committed_light_weights_measure_most_light_modules(self):
+        table, _, _ = self.committed_table()
+        eligible = light_eligible_modules()
+        self.assertTrue(eligible)
+        unmeasured = [name for name in eligible if name not in table]
+        self.assertLessEqual(10 * len(unmeasured), len(eligible),
+            f'{len(unmeasured)} of {len(eligible)} light-eligible modules have no measured weight (at most 10% may '
+            f'take the default), for example {unmeasured[:10]}. ' + REMEDY)
+
+    def test_committed_light_weights_project_every_shard_within_budget(self):
+        table, default, _ = self.committed_table()
+        _, count, _ = self.light_workflow_count()
+        eligible = light_eligible_modules()
+        bins = assign_weighted(eligible, count, table, default)
+        self.assertTrue(all(bins), f'--count {count} leaves a light shard with no module; lower the count')
+        totals = [sum(table.get(eligible[p], default) for p in positions) for positions in bins]
+        worst = max(totals)
+        self.assertLessEqual(worst, LIGHT_SHARD_BUDGET_SECONDS,
+            f'with --count {count} the heaviest light shard projects {worst} s ({worst / 60:.0f} min), above the '
+            f'{LIGHT_SHARD_BUDGET_SECONDS} s ({LIGHT_SHARD_BUDGET_SECONDS // 60} min) budget; unmeasured modules take '
+            f'{default} s. ' + REMEDY)
+
+    def test_light_workflow_matrix_count_and_weights_agree(self):
+        workflow, count, table = self.light_workflow_count()
+        matrices = re.findall(r'\n        shard: \[([0-9, ]*)\]\n', workflow)
+        self.assertEqual(len(matrices), 1)
+        shards = [int(value) for value in matrices[0].split(',') if value.strip()]
+        self.assertEqual(shards, list(range(count)),
+                         f'the light matrix must list shards 0..{count - 1} for --count {count}; change both together')
+        self.assertEqual(table, 'tests/gpu_component_light_weights.json')
+        self.assertEqual(table, LIGHT_WEIGHTS.relative_to(ROOT).as_posix())
+        self.assertEqual(workflow.count('python scripts/run_gpu_component_shard.py'), 1)
+        self.assertIn('--exclude-modules tests/gpu_component_nightly_exclusions.json', workflow)
+        self.assertIn('    timeout-minutes: 150\n', workflow, 'the light job limit stays 150 minutes. ' + REMEDY)

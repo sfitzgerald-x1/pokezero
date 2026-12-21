@@ -20,13 +20,19 @@ jobs:
   cpu-component-shards:
     name: CPU component shard ${{ matrix.shard }}
     runs-on: ubuntu-latest
-    # Successful shards since 2026-11-14 took at most 107 min (p95 81).
-    # If a shard nears this cap, split it or move tests; do not raise it.
+    # Since the Gen 3 landing the light tier holds about 1,700 min of test wall time in 574 modules,
+    # and its heaviest modules are alphabetical neighbours (test_gpu_engine_gen3_*). The former
+    # 16-shard stride over discovery order overran this cap: on one nightly three shards were cancelled
+    # at 150 min, one passed at 148 and two more took 124-139 min. Shards are now packed
+    # longest-first by measured module seconds (--weights) into 24; the measured table projects a
+    # worst shard of about 72 min. tests/test_gpu_component_shards.py refuses a table or count that
+    # projects any shard above 110 min. If a shard nears this cap, re-measure and regenerate
+    # tests/gpu_component_light_weights.json or raise --count and the matrix; do not raise this cap.
     timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]
     env:
       JAX_PLATFORMS: cpu
       PYTHONPATH: src:.
@@ -117,7 +123,7 @@ jobs:
           # process, so every case starts with a fresh process heap and fresh module/class fixtures.
           python scripts/run_component_memory_check.py --output "$ci_memory_dir" \
             --label 'shard-${{ matrix.shard }}' --summary "$GITHUB_STEP_SUMMARY" -- \
-            python scripts/run_gpu_component_shard.py --tier light --index '${{ matrix.shard }}' --count 16 --process-blocks \
+            python scripts/run_gpu_component_shard.py --tier light --index '${{ matrix.shard }}' --count 24 --weights tests/gpu_component_light_weights.json --process-blocks \
             --exclude-modules tests/gpu_component_nightly_exclusions.json \
             --low-optimization-case test_gpu_engine_color_change_owning.ColorChangeOwningTests.test_actual_original_frame_both_views_public_types_requests_and_physics \
             --low-optimization-case test_gpu_engine_fidelity_a1_public.FidelityA1PublicTests.test_device_reveals_follow_showdown_ability_lines \
