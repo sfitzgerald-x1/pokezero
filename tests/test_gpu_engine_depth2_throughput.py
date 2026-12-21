@@ -55,10 +55,10 @@ class ParseTests(unittest.TestCase):
             (3, 27, 4, 5, 10, True, True, True))
 
     def test_head_override_flags(self):
-        head = ['--head-archive', '/shared/x/actor-99.npz', '--head-archive-sha256', '1' * 64, '--head-checkpoint-sha256', '2' * 64,
+        head = ['--head-archive', '/fixture-root/x/actor-99.npz', '--head-archive-sha256', '1' * 64, '--head-checkpoint-sha256', '2' * 64,
             '--head-model-sha256', '3' * 64, '--value-reference', 'B1 iter~95']
         args = throughput.parse(REQUIRED + head)
-        self.assertEqual((args.head_archive, args.head_model_sha256, args.value_reference), ('/shared/x/actor-99.npz', '3' * 64, 'B1 iter~95'))
+        self.assertEqual((args.head_archive, args.head_model_sha256, args.value_reference), ('/fixture-root/x/actor-99.npz', '3' * 64, 'B1 iter~95'))
         self.assertIn('label only', throughput.WEIGHTS_NOTE)
         with contextlib.redirect_stderr(io.StringIO()):
             for argv in (REQUIRED + head[:2], REQUIRED + ['--head-category-sha256', 'c' * 64]):

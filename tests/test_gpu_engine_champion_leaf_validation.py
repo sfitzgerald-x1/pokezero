@@ -557,7 +557,7 @@ class ParseTests(unittest.TestCase):
         saved = ['--out', '/tmp/o', '--saved-roots', '/bank/attempt', '--index-sha256', '3' * 64]
         args = v.parse(saved + CE.CHAMPION + CE.HEAD + ['--depth3-k', '0', '--fixed-shapes', '--max-roots', '5'])
         self.assertEqual((args.saved_roots, args.champion_archive, args.head_archive, args.depth3_k, args.fixed_shapes, args.max_roots, args.sample),
-            ('/bank/attempt', '/shared/x/champion.npz', '/shared/x/actor-99.npz', 0, True, 5, v.SAMPLE))
+            ('/bank/attempt', '/fixture-root/x/champion.npz', '/fixture-root/x/actor-99.npz', 0, True, 5, v.SAMPLE))
         chunk = ['--out', '/tmp/o', '--d3-root', '/d3', '--chunk', '0', '--memory-policy'];args = v.parse(chunk + CE.CHAMPION + CE.HEAD)
         self.assertEqual((args.d3_root, args.chunk, args.memory_policy, args.capacity, args.walk_chunk, args.seed, args.oracle_chunk), ('/d3', 0, True, 512, v.CHUNK, v.SEED, 512))
         self.assertEqual(v.parse(chunk + CE.CHAMPION + CE.HEAD + ['--oracle-chunk', '256']).oracle_chunk, 256);self.refused(chunk + CE.CHAMPION + CE.HEAD + ['--oracle-chunk', '0'], 'positive')

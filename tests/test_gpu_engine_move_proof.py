@@ -32,8 +32,8 @@ from gpu_engine import move_proof_contract as mc
 
 ROOT = Path(__file__).resolve().parents[1]
 HAS_JAX = bool(importlib.util.find_spec('jax'))
-NODE = os.environ.get('NODE') or shutil.which('node')
 POOL = os.environ.get('POKEZERO_GPU_TEAM_POOL')
+NODE = os.environ.get('NODE') or shutil.which('node')
 
 
 def facts():

@@ -454,7 +454,7 @@ def _durable_output_root(value: str | Path) -> Path:
         return root
     raise HeadToHeadError(
         "--out-dir must be outside the PokeZero source checkout; write durable games to "
-        "/shared (or another external evidence root) so a resumed result never dirties its "
+        "an external evidence root so a resumed result never dirties its "
         "own source identity."
     )
 

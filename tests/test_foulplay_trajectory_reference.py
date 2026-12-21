@@ -229,7 +229,7 @@ class TrajectoryReferenceBridgeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
             checkpoint = Path(directory) / "checkpoint.pt"
             checkpoint.write_bytes(b"authored-checkpoint")
-            cfg = self.config(checkpoint=checkpoint, games=2, node_binary="custom-node")
+            cfg = self.config(checkpoint=checkpoint, games=2, node_binary="custom-node")  # a stand-in executable name
             pools, spawn = self.patch_entry(stack, cfg)
             async def authored_game(**args):
                 policy = args["policy"]
