@@ -216,7 +216,7 @@ values a new lineage records, from a clean, built checkout of the pin's commit.
 
 ## Tests and CI
 
-`tests/test_set_source.py` is in the nightly learner-and-adapters lane. Its December tests (`DecemberLineageTests`) and
+`tests/test_set_source.py` is in the nightly learner-and-adapters-2 lane. Its December tests (`DecemberLineageTests`) and
 the default-pin tests need built checkouts (`POKEZERO_SHOWDOWN_ROOT`, `POKEZERO_SEARCH_TABLES_ROOT_24C80EEF`, the
 variable `tests/test_search_tables_worlds.py` reads); until the nightly provisions the December checkout they skip
 there and run in each pull request's evidence job.

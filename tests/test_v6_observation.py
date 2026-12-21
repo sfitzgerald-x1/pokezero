@@ -520,16 +520,29 @@ class FactSourceTests(projector_tests.RefusalAssertions, unittest.TestCase):
 
 
 class SourceTests(unittest.TestCase):
+    # NAMED ALLOWANCE, accepted BY NAME. Key: (file, the hit line's exact stripped text), never a line number. Value:
+    # (kind, hits with this text in that file, one-line reason). Any other hit fails, and so does an unused allowance.
+    ALLOWED = {
+        ('gpu_engine/mechanic_proof_verify.py', "'gpu_engine/v6_observation.py',"):
+            ('path string', 1, "SOURCE_CLOSURE_FILES entry: the verifier hashes this module's bytes; a str in a tuple, never an import"),
+    }
+
     def test_nothing_imports_the_new_modules(self):
-        hits = []
+        hits, used = [], {}
         for top in ('src', 'gpu_engine', 'scripts'):
             for path in sorted((REPO / top).rglob('*.py')):
                 if path.name in ('v6_observation.py', 'v6_fact_sources.py'):
                     continue
                 for number, line in enumerate(path.read_text(errors='replace').splitlines(), 1):
                     if re.search(r'\bv6_observation\b|\bv6_fact_sources\b', line):
-                        hits.append(f'{path.relative_to(REPO)}:{number}')
+                        entry = (path.relative_to(REPO).as_posix(), line.strip())
+                        if entry in self.ALLOWED:
+                            used[entry] = used.get(entry, 0) + 1
+                        else:
+                            hits.append(f'{path.relative_to(REPO)}:{number}')
         self.assertEqual(hits, [])
+        # the allowance is used, exactly as often as it says: a stale or miscounted allowance fails
+        self.assertEqual(used, {entry: uses for entry, (kind, uses, reason) in self.ALLOWED.items()})
 
     def test_imports(self):
         def imported(path):

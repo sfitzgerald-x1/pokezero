@@ -243,7 +243,8 @@ class ContractTests(unittest.TestCase):
         self.assertIs(type(ActorContract.for_set_source(None)), ActorContract)
         self.assertEqual(ActorContract.for_set_source(None), champion)
         self.assertNotIn('set_source', champion.identity())
-        legacy = {k: v for k, v in champion.__dict__.items() if k not in ('self_moves', 'set_posterior_law', 'set_source', 'mechanics_revision')}
+        self.assertEqual(champion.switch_legality, 'execution')   # the April convention, omitted from the identity
+        legacy = {k: v for k, v in champion.__dict__.items() if k not in ('self_moves', 'set_posterior_law', 'set_source', 'mechanics_revision', 'switch_legality')}
         self.assertEqual(champion.namespace, _sha(_canonical(legacy)))
 
     def test_declared_contract_takes_its_lineage_and_keeps_mechanics(self):
@@ -1380,8 +1381,9 @@ class MechanicsContractTests(unittest.TestCase):
         self.assertIsNone(champion.mechanics_revision)
         self.assertNotIn('mechanics_revision', champion.identity())
         self.assertEqual(ActorContract.for_set_source(None, None), champion)
+        self.assertEqual(champion.switch_legality, 'execution')
         legacy = {k: v for k, v in champion.__dict__.items()
-                  if k not in ('self_moves', 'set_posterior_law', 'set_source', 'mechanics_revision')}
+                  if k not in ('self_moves', 'set_posterior_law', 'set_source', 'mechanics_revision', 'switch_legality')}
         self.assertEqual(champion.namespace, _sha(_canonical(legacy)))
         with _registered(REV):
             declared = ActorContract.for_set_source(DEC, REV)

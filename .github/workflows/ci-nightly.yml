@@ -192,6 +192,63 @@ jobs:
           tests.test_v5_run_token_backward
           tests.test_build_v2_scratch_initializer
           tests.test_build_v2_scratch_initializer_declared
+
+  # The second half of the learner selectors (the first half is learner-and-adapters), split by measured test time so
+  # that each half fits its 40 minutes; same set-up and runner. Keep both lists in their order.
+  learner-and-adapters-2:
+    needs: source
+    if: needs.source.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      JAX_PLATFORMS: cpu
+      PYTHONPATH: src:.:tests:scripts
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      XLA_FLAGS: '--xla_cpu_parallel_codegen_split_count=1 --xla_backend_optimization_level=3'
+      POKEZERO_SHOWDOWN_ROOT: ${{ github.workspace }}/.ci/pokemon-showdown
+      # The second search-table pin (src/pokezero/search_tables.py 'sets-24c80eef') and engine mechanics pin (24c80eef).
+      POKEZERO_SEARCH_TABLES_ROOT_24C80EEF: ${{ github.workspace }}/.ci/pokemon-showdown-24c80eef
+      POKEZERO_ENGINE_SHOWDOWN_ROOT: ${{ github.workspace }}/.ci/pokemon-showdown-24c80eef
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/checkout@v5
+        with:
+          repository: smogon/pokemon-showdown
+          ref: f76228a1354b5d0f307ca2d16101294ad3a2308b
+          path: .ci/pokemon-showdown
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: smogon/pokemon-showdown
+          ref: 24c80eefdadc02bbcac1d3a3e69c9f89dad244f7
+          path: .ci/pokemon-showdown-24c80eef
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22.22.2'
+          cache: npm
+          cache-dependency-path: |
+            .ci/pokemon-showdown/package-lock.json
+            .ci/pokemon-showdown-24c80eef/package-lock.json
+      - name: Install CPU dependencies and build both pinned Showdown checkouts
+        run: |
+          python -m pip install 'jax==0.12.0' 'numpy==2.5.4' 'scipy==1.18.1' 'websockets==15.0.1'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.13.0+cpu'
+          for root in "$POKEZERO_SHOWDOWN_ROOT" "$POKEZERO_SEARCH_TABLES_ROOT_24C80EEF"; do
+            npm ci --prefix "$root"
+            npm run build --prefix "$root"
+          done
+      - name: Run broader learner, evaluation and adapter coverage
+        run: >-
+          python -m scripts.run_ci_unittest
           tests.test_search_tables
           tests.test_search_tables_worlds
           tests.test_set_source
@@ -223,7 +280,7 @@ jobs:
           tests.test_mutation_evidence
 
   mark-tested:
-    needs: [source, light, extended, depthn, search-serving, learner-and-adapters]
+    needs: [source, light, extended, depthn, search-serving, learner-and-adapters, learner-and-adapters-2]
     if: ${{ !cancelled() && needs.source.result == 'success' && needs.source.outputs.run == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
