@@ -1002,7 +1002,8 @@ class WeightedShardTests(unittest.TestCase):
         self.assertEqual(assign_weighted(['a', 'b', 'c'], 3, {'a': 5}, 7), [[1], [2], [0]])
         # equal weights: name order, then the lowest bin index among equal totals
         self.assertEqual(assign_weighted(['c', 'a', 'b'], 2, {}, 1), [[0, 1], [2]])
-        self.assertEqual(assign_weighted(['a', 'b'], 3, {'a': 0, 'b': 0}, 1), [[0], [1], []])
+        # zero-weight items never raise a total, so both land on the same least-loaded bin (the lowest index)
+        self.assertEqual(assign_weighted(['a', 'b'], 3, {'a': 0, 'b': 0}, 1), [[0, 1], [], []])
         # a repeated name is ordered by its position, so the result stays a function of the input
         self.assertEqual(assign_weighted(['x', 'x', 'y'], 2, {'x': 3, 'y': 3}, 1), [[0, 2], [1]])
         self.assertEqual(assign_weighted(['x', 'x', 'y'], 2, {'x': 3, 'y': 3}, 1),
