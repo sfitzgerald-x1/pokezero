@@ -36,8 +36,17 @@ class FidelityA1PublicTests(FidelityA1Fixture, unittest.TestCase):
         del s
         self.jax.clear_caches()
         gc.collect()
-        out = self.jax.jit(lambda st, a, tk, c: self.t.step_with_public(st, a, self.table, tk, chance_inputs=c))(
-            init.state, actions, init.trackers, chance)
+        # The same one B8 compile of step_with_public, in JAX's ahead-of-time spelling (trace and lower, then
+        # compile), so the tracing state can be released before the backend compile, where memory peaks.
+        stepped = self.jax.jit(lambda st, a, tk, c: self.t.step_with_public(st, a, self.table, tk, chance_inputs=c))
+        lowered = stepped.lower(init.state, actions, init.trackers, chance)
+        del stepped
+        self.jax.clear_caches()
+        gc.collect()
+        compiled = lowered.compile()
+        del lowered
+        gc.collect()
+        out = compiled(init.state, actions, init.trackers, chance)
         shown = np.asarray(out.trackers.shown_ability)[:, 1, 0]
         self.assertEqual((shown != 0).tolist(), [True, True, False, False, True, True, False, False])
         self.assertEqual(shown[[0, 1, 4, 5]].tolist(), [CLEARBODY, HYPERCUTTER, INSOMNIA, VITALSPIRIT])
