@@ -20,6 +20,7 @@ except ImportError:
 from gpu_engine import v2_fused
 from gpu_engine.v2_distributed import Distribution
 from pokezero import v2_rank_state as rs
+from _bounded_spawn import spawn_bounded
 
 FIELDS = ('parameters', 'optimizer', 'rng', 'counters', 'cursor')   # stated independently of the module
 HEX = 'a' * 64
@@ -310,7 +311,8 @@ class FourRankTests(unittest.TestCase):
     def test_four_gloo_ranks_commit_agree_and_restore(self):
         with tempfile.TemporaryDirectory() as directory:
             try:
-                torch.multiprocessing.spawn(_commit_and_restore_rank, args=(Path(directory),), nprocs=4, join=True)
+                spawn_bounded(self, _commit_and_restore_rank, (Path(directory),), nprocs=4,
+                              describe='four rank-state ranks')
             except torch.multiprocessing.ProcessRaisedException as error:
                 if 'AssertionError' in str(error):
                     self.fail(f'a rank failed an assertion:\n{error}')

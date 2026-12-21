@@ -124,7 +124,7 @@ def exchange_rank(rank, directory):
 class BothSeatsTests(unittest.TestCase):
     def test_seat_projections_terminal_targets_and_exchange(self):
         import torch
-        import torch.multiprocessing as mp
+        from _bounded_spawn import spawn_bounded
 
         original, flipped, both = collect(), collect(flip=True), collect(both=True)
         expected_parities = {both.ordinal[stream] % 2 for stream, kind in both.game_kinds.items() if kind == 'SELFPLAY'}
@@ -169,7 +169,7 @@ class BothSeatsTests(unittest.TestCase):
             path = Path(directory)
             torch.save(dict(keys=both.keys, batches=both.batches, columns=both.store.to_torch(),
                 model=both.model, loss=both.loss), path / 'rows.pt')
-            mp.spawn(exchange_rank, args=(directory,), nprocs=2)
+            spawn_bounded(self, exchange_rank, (directory,), nprocs=2, describe='two row-exchange ranks')
             seen = [index for rank in range(2) for index in json.loads((path / f'{rank}.json').read_text())]
         self.assertEqual(sorted(seen), list(range(len(both.keys))))
         off = row_digest(original)

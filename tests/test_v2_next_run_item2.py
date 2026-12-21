@@ -161,14 +161,14 @@ class WorldSizeAndPreflightTests(unittest.TestCase):
         import os, socket, tempfile
         from pathlib import Path
         import torch
-        import torch.multiprocessing as mp
+        from _bounded_spawn import spawn_bounded
         from pokezero import v2_trainer as t2
         from test_v2_trainer import _ddp_setup, _ddp_worker, store_of, varied_batch
         torch.set_num_threads(1)
         with tempfile.TemporaryDirectory() as directory:
             with socket.socket() as probe:
                 probe.bind(('127.0.0.1', 0)); port = probe.getsockname()[1]
-            mp.spawn(_ddp_worker, args=(2, port, directory), nprocs=2, join=True)
+            spawn_bounded(self, _ddp_worker, (2, port, directory), nprocs=2, describe='two-process gloo DDP ranks')
             path = Path(directory) / 'ddp.pt'
             payload = torch.load(path, weights_only=True)
             self.assertEqual(payload['v2']['world_size'], 2)

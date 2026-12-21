@@ -27,6 +27,7 @@ from pokezero.neural_policy import (
 )
 from pokezero.observation import ObservationSpec, PokeZeroObservationV0
 from pokezero.trajectory import BattleTrajectory, TrajectoryStep
+from _bounded_spawn import spawn_bounded
 
 
 def _free_local_port() -> int:
@@ -291,11 +292,12 @@ class DistributedTrainingTest(unittest.TestCase):
             )
             save_transformer_checkpoint(single_path, single_model, result=single_result)
 
-            torch.multiprocessing.spawn(
+            spawn_bounded(
+                self,
                 _ddp_train_worker,
                 args=(2, _free_local_port(), str(data_path), str(initial_path), str(ddp_path), training_options),
                 nprocs=2,
-                join=True,
+                describe="two DDP behavior-cloning ranks",
             )
             ddp_model, ddp_result = load_transformer_checkpoint(ddp_path, map_location="cpu")
             self.assertEqual(ddp_result.final_metrics.examples, single_result.final_metrics.examples)
@@ -341,11 +343,12 @@ class DistributedTrainingTest(unittest.TestCase):
                     epochs=(),
                 ),
             )
-            torch.multiprocessing.spawn(
+            spawn_bounded(
+                self,
                 _ddp_value_selection_worker,
                 args=(2, _free_local_port(), str(data_path), str(initial_path), str(selection_summary)),
                 nprocs=2,
-                join=True,
+                describe="two DDP value-selection ranks",
             )
             self.assertEqual(
                 json.loads(selection_summary.read_text(encoding="utf-8")),
@@ -400,11 +403,12 @@ class DistributedTrainingTest(unittest.TestCase):
                 "objective": "behavior-cloning",
                 "random_seed": 101,
             }
-            torch.multiprocessing.spawn(
+            spawn_bounded(
+                self,
                 _ddp_train_worker,
                 args=(2, _free_local_port(), str(data_path), str(initial_path), str(ddp_path), training_options),
                 nprocs=2,
-                join=True,
+                describe="two DDP value-ranking ranks",
             )
             _, result = load_transformer_checkpoint(ddp_path, map_location="cpu")
             metrics = result.final_metrics
@@ -478,11 +482,12 @@ class DistributedTrainingTest(unittest.TestCase):
                 initial_model=single_initial,
                 training_config=TransformerTrainingConfig(**training_options),
             )
-            torch.multiprocessing.spawn(
+            spawn_bounded(
+                self,
                 _ddp_train_worker,
                 args=(2, _free_local_port(), str(data_path), str(initial_path), str(ddp_path), training_options),
                 nprocs=2,
-                join=True,
+                describe="two DDP PPO ranks",
             )
             _, ddp_result = load_transformer_checkpoint(ddp_path, map_location="cpu")
             single = single_result.final_metrics

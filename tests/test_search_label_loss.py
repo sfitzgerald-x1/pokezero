@@ -17,6 +17,7 @@ from pokezero.neural_policy import (
     _distributed_transformer_loss, _training_value_targets, _transformer_loss,
     _TorchMetricTotals,
 )
+from _bounded_spawn import spawn_bounded
 
 
 def fixture():
@@ -202,7 +203,7 @@ class SearchLabelLossTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             with socket.socket() as listener:
                 listener.bind(("127.0.0.1", 0)); port = listener.getsockname()[1]
-            torch.multiprocessing.spawn(distributed_worker, args=(port, root), nprocs=2, join=True)
+            spawn_bounded(self, distributed_worker, (port, root), nprocs=2, describe="two search-label reduction ranks")
             out, t, cfg = fixture(); expected = reference(out, t)
             pg, vg = torch.autograd.grad(expected, (out.policy_logits, out.value))
             for case in ("uneven", "zero_labels", "inactive"):
