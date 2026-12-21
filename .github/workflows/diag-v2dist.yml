@@ -2,6 +2,8 @@
 # selector, tests.test_v2_distributed, which did not finish within 37 minutes in nightly run 50655107146. If it has
 # not finished after 7 minutes, every Python process in its group is sent SIGABRT so that faulthandler prints each
 # thread's stack; that output is the result. Second form: the job's first eight selectors in one process (12 minutes).
+# Third form: the wait is 7 minutes and, before SIGABRT, py-spy prints each live process's NATIVE stacks; the runner
+# image, kernel and C library are printed, so that a run on an older commit can be compared on the same image.
 name: diag v2dist (temporary)
 
 on:
@@ -61,6 +63,7 @@ jobs:
         run: |
           python -m pip install 'jax==0.12.0' 'numpy==2.5.4' 'scipy==1.18.1' 'websockets==15.0.1'
           python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.13.0+cpu'
+          python -m pip install 'py-spy==0.4.1' || python -m pip install py-spy
           for root in "$POKEZERO_SHOWDOWN_ROOT" "$POKEZERO_SEARCH_TABLES_ROOT_24C80EEF"; do
             npm ci --prefix "$root"
             npm run build --prefix "$root"
@@ -68,6 +71,7 @@ jobs:
       - name: Machine facts
         run: |
           nproc
+          echo "IMAGE=$ImageOS $ImageVersion"; uname -r; ldd --version | head -1; git rev-parse HEAD; git log --format='%H %s' -3 | cut -c1-120
           free -g | head -2
           python -c "import torch, sys; print(sys.version); print('torch', torch.__version__, 'threads', torch.get_num_threads())"
       - name: Run the one selector; on a hang print every process's stacks
@@ -82,12 +86,18 @@ jobs:
           t0 = time.time()
           p = subprocess.Popen(cmd, start_new_session=True)
           try:
-              rc = p.wait(timeout=720)
+              rc = p.wait(timeout=420)
               print(f'DIAG_RC={rc} DIAG_SECONDS={time.time() - t0:.1f}', flush=True)
               sys.exit(rc)
           except subprocess.TimeoutExpired:
               print(f'DIAG_HANG after {time.time() - t0:.1f}s: process tree follows, then SIGABRT to the group', flush=True)
               subprocess.run(['ps', '-o', 'pid,ppid,stat,etime,pcpu,cmd', '--forest', '-g', str(os.getsid(p.pid))])
+              pids = subprocess.run(['ps', '-o', 'pid=', '-g', str(os.getsid(p.pid))], capture_output=True, text=True).stdout.split()
+              for pid in pids:
+                  print(f'===== NATIVE STACKS pid {pid}', flush=True)
+                  subprocess.run(['bash', '-c', f'grep -E "^(Name|State|Threads)" /proc/{pid}/status; '
+                                  f'sudo env "PATH=$PATH" timeout 60 py-spy dump --native --pid {pid} 2>&1 | head -150'])
+                  sys.stdout.flush()
               os.killpg(os.getpgid(p.pid), signal.SIGABRT)
               time.sleep(20)
               try:
