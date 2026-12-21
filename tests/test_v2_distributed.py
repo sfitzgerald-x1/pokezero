@@ -23,6 +23,7 @@ import numpy as np
 from pokezero import checkpoint_self_moves as encoding, v2_distributed as vd, v2_trainer as v2, v5_training as v5
 from pokezero.v2_lr_start import LRStart, scaled_peak_rate
 import test_v2_trainer as fixture
+from _bounded_spawn import _rank_entry
 
 try:
     import torch
@@ -276,7 +277,8 @@ class DistributedTests(unittest.TestCase):
     def run_ranks(self, world, dropout=0., lr_start=None):
         import torch.multiprocessing as mp
         with tempfile.TemporaryDirectory() as directory:
-            context = mp.spawn(rank_test, args=(world, directory, dropout, lr_start), nprocs=world, join=False)
+            context = mp.spawn(_rank_entry, args=(rank_test, (world, directory, dropout, lr_start)), nprocs=world,
+                               join=False)
             join_ranks_bounded(self, context, directory, world, RANK_EXIT_SECONDS)
             return torch.load(Path(directory) / 'result.pt', weights_only=True)
 

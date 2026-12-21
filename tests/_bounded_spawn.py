@@ -4,7 +4,8 @@
 ``torch.multiprocessing.spawn(function, args=args, nprocs=nprocs, join=True)`` in a test:
 
 - every rank starts through ``_rank_entry`` (module-level, so a spawned child can unpickle it), which registers
-  ``faulthandler`` on SIGUSR1 and then calls ``function(rank, *args)``, exactly what ``spawn`` would have called;
+  ``faulthandler`` on SIGUSR1, calls ``function(rank, *args)``, exactly what ``spawn`` would have called, and then
+  runs one garbage collection before the interpreter shuts down (see ``_rank_entry``);
 - a rank that raises or exits nonzero is reported by torch's own ``ProcessContext.join``: ``ProcessRaisedException``
   and ``ProcessExitedException`` propagate unchanged, as with ``join=True``;
 - a rank still alive at the deadline gets SIGUSR1 (its threads are dumped to the inherited stderr), then after two
@@ -14,6 +15,7 @@
 Torch is imported only when ranks are started, so importing this module does not import Torch.
 """
 import faulthandler
+import gc
 import os
 import signal
 import time
@@ -22,9 +24,19 @@ DEFAULT_SECONDS = 180
 
 
 def _rank_entry(rank, function, args):
-    """The one place every bounded rank starts: register the thread dump, then run the caller's function."""
+    """The one place every bounded rank starts: register the thread dump, run the caller's function, then collect.
+
+    The collection is the cure for the hang this module bounds. A rank's gloo process group can outlive
+    ``destroy_process_group()`` inside a reference cycle (the trainer runtime holds it). Left to the interpreter's
+    final collection, its C++ destructor was seen waiting on a mutex for ever (native stack of a stuck rank, hosted
+    runner, 21 December 2026: gc_collect_main -> pybind11 dealloc -> ProcessGroupGloo::~ProcessGroupGloo ->
+    pthread_mutex_lock). Collecting here, after the function's frame is gone and while the interpreter is whole,
+    destroys it at a point where its worker threads can still finish."""
     faulthandler.register(signal.SIGUSR1, all_threads=True)
-    function(rank, *args)
+    try:
+        function(rank, *args)
+    finally:
+        gc.collect()
 
 
 def join_bounded(test, context, seconds, describe):
