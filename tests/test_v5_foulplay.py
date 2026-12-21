@@ -28,7 +28,9 @@ class V5FoulPlayTests(unittest.TestCase):
         # requests, outside the learner budget, exactly as production primes before play (prime_evaluation). A cold CPU
         # compile is not part of the per-decision budget; the real clock and the real 60 s bound still time the decision.
         opening=lambda seat:tuple(cls.f.fixture.public.prefix)+('|turn|1','|request|'+json.dumps(cls.f.fixture.request(seat)))
-        p.prime_evaluation(cls.factory,battle_id='literal',seed=42,owner_lines={'p1':opening(0),'p2':opening(1)})
+        # the factory check runs in the caller's precision context, which production sets process-wide before priming
+        with jax.default_matmul_precision('highest'),jax.enable_x64(False):
+            p.prime_evaluation(cls.factory,battle_id='literal',seed=42,owner_lines={'p1':opening(0),'p2':opening(1)})
 
     def config(self,**updates):
         fields=dict(checkpoint=Path('/synthetic-checkpoint'),showdown_root=Path('/synthetic-source'),
