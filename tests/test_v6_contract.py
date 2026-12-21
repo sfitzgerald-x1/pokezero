@@ -5,8 +5,8 @@ Rules, each shown here by a test:
 1. Invisible by default: the frozen v5 sources, the actor's recorded digests and the v5 contract descriptor equal their
    pinned values; importing the module changes neither the v5 contract descriptor nor the registered capture source
    binding, compared relatively in fresh interpreters of the same tree; the capture's sources neither list nor
-   statically import a v6 module; no existing source imports the module or reads a name its types expose
-   (``FrozenSourceTests``, ``SourceScanTests``).
+   statically import a v6 module; no existing source imports the module, and none makes an unreviewed read of a name
+   its types expose: the named proof-only exceptions are listed in the scan (``FrozenSourceTests``, ``SourceScanTests``).
 2. A separate type: every guard site a scan of main finds, plus the named boundary points, has a direct control (a v5
    object passes that entry point) and a direct refusal (a v6 object, declaration or v6-stamped data is refused there),
    and a generated "accept v6 here" mutation of that site must fail the suite (``GuardMutationTests``).
