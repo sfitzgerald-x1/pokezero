@@ -18,10 +18,14 @@ REVIEWED = {
         "Focus Punch's preparation line: charges no PP (pp_use=False) and runs before any move of the turn",
     ('from_tag', 'pp_use', 'target_hp'):
         "Pursuit's interception: runs after the hit, so it passes the pre-hit target HP",
-    ('original', 'pp_use'):
-        "the ordinary move: runs right after the physical PP cost, before the move's damage, recoil or self-KO",
-    ('caller_move', 'count_turn', 'pp_use'):
-        "a Sleep Talk-called move: charges no PP itself and runs before the called move's damage",
+    ('original', 'pp_use', 'pressure_table'):
+        "the ordinary move: runs right after the physical PP cost, before the move's damage, recoil or self-KO; "
+        "pressure_table (W13 amend) only decides whether a Curse is foe-targeted, by the user's current types, and "
+        "reads no HP: the foe's HP is still the state's, read before this move's damage",
+    ('caller_move', 'count_turn', 'pp_use', 'pressure_table'):
+        "a Sleep Talk-called move: charges no PP itself and runs before the called move's damage; pressure_table "
+        "(W13 amend) only decides whether a called Curse is foe-targeted, by the user's current types (so whether "
+        "the caller pays Pressure's extra PP), and reads no HP: the foe's HP is still the state's, read before that damage",
 }
 
 

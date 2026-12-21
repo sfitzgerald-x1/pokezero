@@ -17,6 +17,7 @@ from gpu_engine import v2_distributed as launcher, v2_fused
 from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 from pokezero import checkpoint_self_moves as encoding, v2_trainer as trainer, v5_run as run, v5_training
 from test_v2_trainer import configurations, varied_batch
+from _bounded_spawn import _rank_entry
 
 DECLARED_SET_SOURCE = 'sets-24c80eef'
 
@@ -243,7 +244,7 @@ def run_four(root, attempt, **options):
 
     # Child startup uses the real process group. Fail well before its collective
     # deadline if peers get stranded by an injected checkpoint write error.
-    processes = mp.spawn(run_rank, args=(str(root), attempt, options), nprocs=4, join=False)
+    processes = mp.spawn(_rank_entry, args=(run_rank, (str(root), attempt, options)), nprocs=4, join=False)
     seconds = 30 if options.get('writer_failure') else 85
     deadline = time.monotonic() + seconds
     while not processes.join(timeout=max(.01, deadline - time.monotonic())):

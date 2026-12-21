@@ -12,6 +12,7 @@ from gpu_engine.v2_distributed import Distribution
 from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 from pokezero import checkpoint_self_moves, v2_trainer, v5_run
 from test_v2_trainer import configurations
+from _bounded_spawn import spawn_bounded
 
 DECLARED_SET_SOURCE = 'sets-24c80eef'
 
@@ -90,7 +91,7 @@ def exercise_rank(rank, root):
 def spawn_ranks(test, function, args, nprocs=4):
     """Run ``function`` on ``nprocs`` processes; a rank's failed assertion fails this test instead of erroring it."""
     try:
-        torch.multiprocessing.spawn(function, args=args, nprocs=nprocs, join=True)
+        spawn_bounded(test, function, args, nprocs, describe=f'spawn_ranks({function.__name__})')
     except torch.multiprocessing.ProcessRaisedException as error:
         if 'AssertionError' in str(error):
             test.fail(f'a rank failed an assertion:\n{error}')
@@ -301,12 +302,10 @@ class FusedResumeProvenanceTests(unittest.TestCase):
             exercise_resume(root)
 
     def test_four_ranks_refuse_wrong_encoding_digest_plan_and_placement(self):
-        import torch.multiprocessing as mp
-
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             self.checkpoint(root)
-            mp.spawn(exercise_rank, args=(root,), nprocs=4, join=True)
+            spawn_bounded(self, exercise_rank, (root,), nprocs=4, describe='four resume-refusal ranks')
 
 
 if __name__ == '__main__':

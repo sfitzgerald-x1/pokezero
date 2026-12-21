@@ -10,16 +10,18 @@ shape) with hand-computed expected cells, for both observers:
 - hidden-information perturbations (private snapshot fields used only to establish the hidden difference) that
   cannot change the oracle, with visible-change controls;
 - three readers that AGREE on one WRONG value (a wrong shared HP, a leaked exact HP, a filled absence), caught by the
-  oracle under the reducer's comparison rule; and, when the reducer module is present in this tree, by the reducer
-  itself;
+  oracle under the reducer's comparison rule (the same cases through the reducer itself are RealReducerTests in
+  tests/test_gpu_engine_proof_oracle_v6_reducer.py);
 - the B07 whole-view cases preserved: the uncovered cells form a named partition, and the whole-view answer refuses
   by name;
 - channel extraction (sim/battle.ts:33-66), request legality, format and every named refusal;
 - the transcribed layout against the contract source TEXT (parsed with ast, never imported), with a mutated-source
   control; and the oracle's import independence (an ast check with a control, and a fresh interpreter).
 
-The oracle tests use the stdlib and numpy only. Only RealReducerTests imports pokezero (the reducer), and only when
-src/pokezero/v6_reader_parity.py exists in this tree; the oracle itself never does.
+The tests in this module use the stdlib and numpy only, and the oracle itself never imports pokezero. RealReducerTests,
+which imports the reducer (pokezero.v6_reader_parity) and runs only when src/pokezero/v6_reader_parity.py exists in
+the tree, is in tests/test_gpu_engine_proof_oracle_v6_reducer.py, a manual nightly exclusion
+(tests/gpu_component_nightly_exclusions.json).
 """
 import ast
 import dataclasses
@@ -41,7 +43,6 @@ from gpu_engine import proof_oracle as po
 
 
 ROOT = Path(__file__).resolve().parents[1]
-REDUCER = ROOT / 'src' / 'pokezero' / 'v6_reader_parity.py'
 F = np.float32
 
 # ---- authored transcripts --------------------------------------------------------------------------------------------
@@ -513,62 +514,6 @@ class ReaderAgreementTests(unittest.TestCase):
         self.assertEqual(set(result['reader_bad']), {('training_device', 'wire_fold', 'categorical_ids'),
                                                      ('wire_fold', 'live_python', 'categorical_ids')})
         self.assertEqual(result['oracle_bad'], {})
-
-
-@unittest.skipUnless(REDUCER.is_file(), 'the reader-parity reducer is not in this tree yet')
-class RealReducerTests(unittest.TestCase):
-    """The decisive cases through the reducer itself (imports pokezero; the oracle never does)."""
-
-    def setUp(self):
-        from pokezero import v6_reader_parity as rp
-        self.rp = rp
-
-    def parity(self, cases):
-        rp = self.rp
-        return rp.ReaderParity(source_bindings={name: 'test:' + name for name in rp.READERS + (rp.ORACLE,)},
-                               cases=cases)
-
-    def metadata(self, case_id):
-        meta = dict(step_id='step-1', lane_id='lane-1', lane_kind='scripted', step_group='group-1', owner_side=0,
-                    turn=2, first_mover=None, owning_prefix_sha256='a' * 64, own_request_sha256='b' * 64,
-                    contract_version='v5', table_selection_sha256='c' * 64, hidden_state_sha256='d' * 64,
-                    case_ids=[case_id])
-        key = self.rp.comparison_key(meta)
-        meta['reader_input_keys'] = {name: key for name in self.rp.READERS}
-        return meta
-
-    def targeted_case(self):
-        rp = self.rp
-        return rp.ParityCase('pv3.t1_targeted', 'PV3', 'scripted', 'T1 targeted oracle facts',
-                             facts=tuple(rp.OracleFact(**fact) for fact in po.parity_facts()))
-
-    def test_three_readers_agreeing_on_a_wrong_value_fail(self):
-        rp = self.rp
-        truth = view(0, LOG_A, request('p1', P1_TEAM), exact_state=True).view
-        control = self.parity((self.targeted_case(),))
-        self.assertTrue(control.add(metadata=self.metadata('pv3.t1_targeted'), readers=agreeing_readers(truth),
-                                    oracle=truth))
-        readers = agreeing_readers(truth)
-        set_all(readers, 'numeric_features', (7, HP), F(29 / 48))
-        parity = self.parity((self.targeted_case(),))
-        self.assertFalse(parity.add(metadata=self.metadata('pv3.t1_targeted'), readers=readers, oracle=truth))
-        for name in rp.READERS:
-            self.assertTrue(parity.bad[((name, rp.ORACLE), 'numeric_features')][7, HP])
-        for pair in rp.PAIRS:
-            self.assertFalse(parity.bad[(pair, 'numeric_features')].any())
-
-    def test_b07_whole_view_cases_are_preserved_and_refuse_a_targeted_oracle(self):
-        rp = self.rp
-        self.assertEqual(tuple(case.case_id for case in rp.CASES[:3]), po.B07_WHOLE_VIEW_CASES)
-        for case in rp.CASES[:3]:
-            self.assertEqual((case.added_by, case.facts), ('B07', rp.V5_FULL_VIEW))
-        self.assertEqual(dict(rp.FIELDS), dict(po.FIELDS))
-        truth = view(0, LOG_A, request('p1', P1_TEAM), exact_state=True).view
-        parity = self.parity(rp.CASES)
-        self.assertFalse(parity.add(metadata=self.metadata('v5.scripted_lane'), readers=agreeing_readers(truth),
-                                    oracle=truth))
-        self.assertTrue(any(source == rp.ORACLE and reason.startswith('ORACLE_COVERAGE')
-                            for source, reason in parity.refusals))
 
 
 class WholeViewTests(unittest.TestCase):

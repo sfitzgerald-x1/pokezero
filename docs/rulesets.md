@@ -123,4 +123,4 @@ changes. Older runs keep their own rule set.
 
 ## Tests and CI
 
-`tests/test_rulesets.py` is in the nightly learner-and-adapters lane (`docs/ci.md`: new tests go to nightly).
+`tests/test_rulesets.py` is in the nightly learner-and-adapters-2 lane (`docs/ci.md`: new tests go to nightly).

@@ -873,7 +873,7 @@ class EnrolmentTests(unittest.TestCase):
         listed = list(_witness_tests())
         discovered, succeeded, problems = run_roster_isolated(listed)
         self.assertEqual(problems, {})
-        self.assertEqual(sorted(set(listed)), sorted(discovered), 'listed tests that are not decorated witnesses')
+        self.assertEqual(sorted(set(listed)), sorted(discovered), 'listed tests that are not decorated witnesses; import errors: ' + repr({i: witness._DISCOVERY_ERRORS.get(i) for i in sorted(set(listed) - set(discovered))}))
         self.assertEqual(sorted(succeeded), sorted(discovered))
 
     def test_the_engine_request_copies_follow_the_landed_parts(self):
@@ -7736,6 +7736,17 @@ class BadFixture(unittest.TestCase):
                 self.assertIn('errors', problems)
                 self.assertIn(tid, problems['errors'])
                 self.assertIn(snippet, problems['errors'][tid])
+
+
+def load_tests(loader, standard_tests, pattern):
+    """The component runner discovers tests/ with tests/ as the top-level directory, so it imports this file under its
+    bare name. Every identity here (SELF_MODULE, the witness ids, callables resolved through SELF_MODULE) is the
+    canonical tests.-qualified one, so a bare copy returns the canonical module's tests: one module object, under the
+    name its assertions use. Imported canonically, it returns its own tests unchanged."""
+    if __name__ == SELF_MODULE:
+        return standard_tests
+    import importlib
+    return loader.loadTestsFromModule(importlib.import_module(SELF_MODULE))
 
 
 if __name__ == '__main__':

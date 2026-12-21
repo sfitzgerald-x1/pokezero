@@ -21,6 +21,7 @@ except ImportError:
 from gpu_engine import v2_distributed, v2_fused
 from gpu_engine.v2_distributed import Distribution
 from pokezero import v2_gate_refusal as gr
+from _bounded_spawn import spawn_bounded
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('v2_resume_check', ROOT / 'scripts' / 'v2_resume_check.py')
@@ -675,7 +676,7 @@ class BothGatesOnFourRanksTests(unittest.TestCase):
     def test_both_corruption_gates_write_receipts_that_stop_a_resubmission(self):
         with tempfile.TemporaryDirectory() as directory:
             try:
-                torch.multiprocessing.spawn(_gate_rank, args=(Path(directory),), nprocs=4, join=True)
+                spawn_bounded(self, _gate_rank, (Path(directory),), nprocs=4, describe='four gate-refusal ranks')
             except torch.multiprocessing.ProcessRaisedException as error:
                 if 'AssertionError' in str(error):
                     self.fail(f'a rank failed an assertion:\n{error}')

@@ -23,6 +23,7 @@ try:
 except ImportError:
     torch = None
 
+from _bounded_spawn import spawn_bounded
 from gpu_engine import v2_fused
 from gpu_engine.mechanics_guard import EngineMechanicsMismatch
 from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
@@ -425,7 +426,7 @@ class LaunchRefusalTests(unittest.TestCase):
             v2_trainer.save_checkpoint(root / 'train-0.pt', v2_trainer.create(model, loss, train, enable_v5=True,
                                                                               device='cpu', self_moves=True))
             try:
-                torch.multiprocessing.spawn(_rank, args=(root,), nprocs=4, join=True)
+                spawn_bounded(self, _rank, (root,), nprocs=4, seconds=300, describe='four launch-refusal ranks')
             except torch.multiprocessing.ProcessRaisedException as error:
                 if 'AssertionError' in str(error):
                     self.fail(f'a rank failed an assertion:\n{error}')

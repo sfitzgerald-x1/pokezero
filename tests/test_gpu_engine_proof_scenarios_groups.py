@@ -1,8 +1,11 @@
 """Tests of the group re-enveloper (gpu_engine/proof_scenarios_groups.py, gen3-PV8).
 
-Pure Python: no JAX, no simulator, no file outside tmp_path except this repository's own module source. The base and
-group documents are synthetic; they copy the shapes the authored group files use (bare, half-enveloped, meta inside a
-family) without reading any of those files.
+Pure Python: no JAX, no simulator, no file outside a temporary directory except this repository's own module source. The
+base and group documents are synthetic; they copy the shapes the authored group files use (bare, half-enveloped, meta
+inside a family) without reading any of those files.
+
+Standard unittest (the component runner discovers this module with the unittest loader); each former pytest parameter
+set is a subTest loop over the same cases in the same order.
 """
 from __future__ import annotations
 
@@ -11,8 +14,8 @@ import copy
 import json
 from collections import Counter
 from pathlib import Path
-
-import pytest
+import tempfile
+import unittest
 
 from gpu_engine import proof_scenarios as ps
 from gpu_engine import proof_scenarios_groups as psg
@@ -93,402 +96,404 @@ def _lanes(doc):
     return {fid: lanes for fid, lanes in doc["families"].items() if fid not in ps.SENTINEL_KEYS}
 
 
-def _refusal(base, group, **kw):
-    with pytest.raises(psg.GroupAssemblyError) as exc:
+def _refusal(test, base, group, **kw):
+    with test.assertRaises(psg.GroupAssemblyError) as exc:
         psg.assemble(base, group, **kw)
-    return exc.value.errors
+    return exc.exception.errors
+
+
+def _tmp_path(test):
+    """A fresh empty directory removed when the test ends (the former pytest tmp_path)."""
+    directory = tempfile.TemporaryDirectory()
+    test.addCleanup(directory.cleanup)
+    return Path(directory.name)
 
 
 # ---- Module hygiene ------------------------------------------------------------------------------------------------------
 
-def test_module_imports_only_stdlib_and_the_converter():
-    tree = ast.parse((ROOT / "gpu_engine" / "proof_scenarios_groups.py").read_text(encoding="utf-8"))
-    names = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            names |= {a.name.split(".")[0] for a in node.names}
-        elif isinstance(node, ast.ImportFrom):
-            names.add(node.module.split(".")[0] if node.module and node.level == 0 else
-                      "." + ",".join(a.name for a in node.names))
-    assert names <= {"__future__", "copy", "json", "pathlib", ".proof_scenarios"}, names
+class ModuleHygieneTests(unittest.TestCase):
+    def test_module_imports_only_stdlib_and_the_converter(self):
+        tree = ast.parse((ROOT / "gpu_engine" / "proof_scenarios_groups.py").read_text(encoding="utf-8"))
+        names = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                names |= {a.name.split(".")[0] for a in node.names}
+            elif isinstance(node, ast.ImportFrom):
+                names.add(node.module.split(".")[0] if node.module and node.level == 0 else
+                          "." + ",".join(a.name for a in node.names))
+        self.assertLessEqual(names, {"__future__", "copy", "json", "pathlib", ".proof_scenarios"}, names)
 
-
-def test_synthetic_base_is_valid():
-    ps.validate(_base())
+    def test_synthetic_base_is_valid(self):
+        ps.validate(_base())
 
 
 # ---- Variants ------------------------------------------------------------------------------------------------------------
 
-def test_bare_group_assembles_and_passes_validate():
-    group = _bare()
-    doc = psg.assemble(_base(), group)
-    ps.validate(doc)
-    assert set(doc) <= ps.TOP_KEYS
-    assert set(_lanes(doc)) == {"FAM1", "FAM2"}                           # exactly the group's families
-    assert "BASEFAM" not in doc["family_meta"]
-    assert doc["family_meta"]["FAM1"] == META
-    assert "NEWSHAPE" in doc["shapes"] and "S_HIT" in doc["shapes"]       # group addition kept, base kept
-    assert doc["team_library"]["B9"] == B1 and "_why" not in doc["team_library"]
-    assert doc["note"]["library_notes"]["team_library"] == {"_meta.team_library_additions._why": "uniform bench"}
-    assert doc["note"]["family_meta_notes"] == {"_totals": {"lanes": 3}}
-    assert "_totals" not in doc["family_meta"]
-    assert doc["note"]["group_meta"] == group["_meta"]
-    assert doc["note"]["group_findings"] == group["_findings"]
-    assert doc["note"]["base_note"] == "base note"
-    assert "FAMILY_META_NOTE_MOVED: _totals: carried in note.family_meta_notes" in psg.assembly_findings(doc)
+class VariantTests(unittest.TestCase):
+    def test_bare_group_assembles_and_passes_validate(self):
+        group = _bare()
+        doc = psg.assemble(_base(), group)
+        ps.validate(doc)
+        self.assertLessEqual(set(doc), ps.TOP_KEYS)
+        self.assertEqual(set(_lanes(doc)), {"FAM1", "FAM2"})                    # exactly the group's families
+        self.assertNotIn("BASEFAM", doc["family_meta"])
+        self.assertEqual(doc["family_meta"]["FAM1"], META)
+        self.assertIn("NEWSHAPE", doc["shapes"])                                # group addition kept, base kept
+        self.assertIn("S_HIT", doc["shapes"])
+        self.assertEqual(doc["team_library"]["B9"], B1)
+        self.assertNotIn("_why", doc["team_library"])
+        self.assertEqual(doc["note"]["library_notes"]["team_library"], {"_meta.team_library_additions._why": "uniform bench"})
+        self.assertEqual(doc["note"]["family_meta_notes"], {"_totals": {"lanes": 3}})
+        self.assertNotIn("_totals", doc["family_meta"])
+        self.assertEqual(doc["note"]["group_meta"], group["_meta"])
+        self.assertEqual(doc["note"]["group_findings"], group["_findings"])
+        self.assertEqual(doc["note"]["base_note"], "base note")
+        self.assertIn("FAMILY_META_NOTE_MOVED: _totals: carried in note.family_meta_notes", psg.assembly_findings(doc))
 
+    def test_enveloped_group_with_top_level_family_ids_assembles_and_passes_validate(self):
+        group = _enveloped()
+        doc = psg.assemble(_base(), group)
+        ps.validate(doc)
+        self.assertEqual(set(_lanes(doc)), {"FAM3"})
+        self.assertEqual(doc["note"]["group_note"], "group note")
+        self.assertEqual(doc["note"]["extra_top_keys"], {"row_vocabulary": group["row_vocabulary"]})
+        self.assertNotIn("row_vocabulary", doc["families"])
+        self.assertTrue(any(f.startswith("GROUP_TOP_KEY_NOT_FAMILY: row_vocabulary") for f in psg.assembly_findings(doc)))
+        self.assertEqual(doc["lead_library"]["SETTER"], group["lead_library"]["SETTER"])
+        self.assertNotIn("_note", doc["lead_library"])
+        self.assertEqual(doc["note"]["library_notes"]["lead_library"], {"lead_library._note": "pilot aliases unchanged"})
+        self.assertEqual(doc["team_library"]["B2"], B2)                         # base entry kept beside the group's
 
-def test_enveloped_group_with_top_level_family_ids_assembles_and_passes_validate():
-    group = _enveloped()
-    doc = psg.assemble(_base(), group)
-    ps.validate(doc)
-    assert set(_lanes(doc)) == {"FAM3"}
-    assert doc["note"]["group_note"] == "group note"
-    assert doc["note"]["extra_top_keys"] == {"row_vocabulary": group["row_vocabulary"]}
-    assert "row_vocabulary" not in doc["families"]
-    assert any(f.startswith("GROUP_TOP_KEY_NOT_FAMILY: row_vocabulary") for f in psg.assembly_findings(doc))
-    assert doc["lead_library"]["SETTER"] == group["lead_library"]["SETTER"]
-    assert "_note" not in doc["lead_library"]
-    assert doc["note"]["library_notes"]["lead_library"] == {"lead_library._note": "pilot aliases unchanged"}
-    assert doc["team_library"]["B2"] == B2                                # base entry kept beside the group's
-
-
-def test_meta_inside_a_family_is_moved_without_touching_lanes():
-    group = {"_meta": {"schema": ps.AUTHORED_SCHEMA},
-             "FAM4": {"_meta": copy.deepcopy(META), "tackle.S.first": copy.deepcopy(LANE)}}
-    doc = psg.assemble(_base(), group)
-    ps.validate(doc)
-    assert doc["family_meta"]["FAM4"] == META
-    assert doc["families"]["FAM4"] == {"tackle.S.first": LANE}
+    def test_meta_inside_a_family_is_moved_without_touching_lanes(self):
+        group = {"_meta": {"schema": ps.AUTHORED_SCHEMA},
+                 "FAM4": {"_meta": copy.deepcopy(META), "tackle.S.first": copy.deepcopy(LANE)}}
+        doc = psg.assemble(_base(), group)
+        ps.validate(doc)
+        self.assertEqual(doc["family_meta"]["FAM4"], META)
+        self.assertEqual(doc["families"]["FAM4"], {"tackle.S.first": LANE})
 
 
 # ---- In-family meta versus lanes (gen3-PV10) ------------------------------------------------------------------------------
 
-def test_in_family_meta_kind_tells_the_impossible_list_from_the_impossible_lane():
-    assert psg.in_family_meta_kind(META) == "meta"                         # impossible: [ {...} ] is the meta list
-    assert psg.in_family_meta_kind({"impossible": []}) == "meta"
-    assert psg.in_family_meta_kind({}) == "meta"
-    assert psg.in_family_meta_kind(IMPOSSIBLE) == "lane"                   # impossible: "<rule>" is a lane
-    assert psg.in_family_meta_kind(LANE) == "lane"
-    assert psg.in_family_meta_kind({"reason": "r"}) == "lane"
-    assert psg.in_family_meta_kind(dict(META, sc="tackle.scripted")) == "ambiguous"
-    assert psg.in_family_meta_kind({"impossible": "protect_precedes", "lane_branches": ["S"]}) == "ambiguous"
-    assert psg.in_family_meta_kind({"impossible": [], "reason": "r"}) == "ambiguous"
-    assert psg.in_family_meta_kind({"impossible": {"branch": "P"}}) == "ambiguous"
-    assert psg.in_family_meta_kind({"impossible": None}) == "ambiguous"
-    assert psg.in_family_meta_kind("text") == "not_object"
+# Former stacked parametrize: `key` (outer decorator) over psg.IN_FAMILY_META_KEYS and `value` (inner decorator) over
+# this list. pytest varies the outer decorator's argument fastest, so the loop is value-outer, key-inner.
+AMBIGUOUS_IN_FAMILY_META = [dict(META, sc="tackle.scripted"),
+                            {"impossible": "protect_precedes", "lane_branches": ["S", "P"]},
+                            {"impossible": [], "reason": "synthetic"},
+                            {"impossible": {"branch": "P"}, "shape": "x"},
+                            dict(META, plan=["STRIKE0@1:95"])]
 
 
-def test_meta_only_keys_exclude_every_lane_and_impossible_key():
-    assert not psg.META_ONLY_KEYS & ps.LANE_KEYS
-    assert not psg.META_ONLY_KEYS & ps.IMPOSSIBLE_KEYS
-    assert {"shape", "lane_branches", "mixed_order"} <= psg.META_ONLY_KEYS
+class InFamilyMetaTests(unittest.TestCase):
+    def test_in_family_meta_kind_tells_the_impossible_list_from_the_impossible_lane(self):
+        self.assertEqual(psg.in_family_meta_kind(META), "meta")                 # impossible: [ {...} ] is the meta list
+        self.assertEqual(psg.in_family_meta_kind({"impossible": []}), "meta")
+        self.assertEqual(psg.in_family_meta_kind({}), "meta")
+        self.assertEqual(psg.in_family_meta_kind(IMPOSSIBLE), "lane")           # impossible: "<rule>" is a lane
+        self.assertEqual(psg.in_family_meta_kind(LANE), "lane")
+        self.assertEqual(psg.in_family_meta_kind({"reason": "r"}), "lane")
+        self.assertEqual(psg.in_family_meta_kind(dict(META, sc="tackle.scripted")), "ambiguous")
+        self.assertEqual(psg.in_family_meta_kind({"impossible": "protect_precedes", "lane_branches": ["S"]}), "ambiguous")
+        self.assertEqual(psg.in_family_meta_kind({"impossible": [], "reason": "r"}), "ambiguous")
+        self.assertEqual(psg.in_family_meta_kind({"impossible": {"branch": "P"}}), "ambiguous")
+        self.assertEqual(psg.in_family_meta_kind({"impossible": None}), "ambiguous")
+        self.assertEqual(psg.in_family_meta_kind("text"), "not_object")
 
+    def test_meta_only_keys_exclude_every_lane_and_impossible_key(self):
+        self.assertFalse(psg.META_ONLY_KEYS & ps.LANE_KEYS)
+        self.assertFalse(psg.META_ONLY_KEYS & ps.IMPOSSIBLE_KEYS)
+        self.assertLessEqual({"shape", "lane_branches", "mixed_order"}, psg.META_ONLY_KEYS)
 
-@pytest.mark.parametrize("key", psg.IN_FAMILY_META_KEYS)
-@pytest.mark.parametrize("value", [dict(META, sc="tackle.scripted"),
-                                   {"impossible": "protect_precedes", "lane_branches": ["S", "P"]},
-                                   {"impossible": [], "reason": "synthetic"},
-                                   {"impossible": {"branch": "P"}, "shape": "x"},
-                                   dict(META, plan=["STRIKE0@1:95"])])
-def test_ambiguous_in_family_meta_is_refused(key, value):
-    group = {"FAM4": {key: copy.deepcopy(value), "tackle.S.first": copy.deepcopy(LANE)}}
-    errors = _refusal(_base(), group)
-    assert any(e.startswith(f"GROUP_META_AMBIGUOUS: families.FAM4.{key}:") for e in errors), errors
+    def test_ambiguous_in_family_meta_is_refused(self):
+        for case, value in enumerate(AMBIGUOUS_IN_FAMILY_META):
+            for key in psg.IN_FAMILY_META_KEYS:
+                with self.subTest(key=key, value=case):
+                    group = {"FAM4": {key: copy.deepcopy(value), "tackle.S.first": copy.deepcopy(LANE)}}
+                    errors = _refusal(self, _base(), group)
+                    self.assertTrue(any(e.startswith(f"GROUP_META_AMBIGUOUS: families.FAM4.{key}:") for e in errors),
+                                    errors)
 
+    def test_meta_under_family_meta_key_inside_a_family_is_moved(self):
+        group = {"FAM4": {"family_meta": copy.deepcopy(META), "tackle.S.first": copy.deepcopy(LANE),
+                          "tackle.P.first": copy.deepcopy(IMPOSSIBLE)}}
+        doc = psg.assemble(_base(), group)
+        ps.validate(doc)
+        self.assertEqual(doc["family_meta"]["FAM4"], META)
+        self.assertEqual(doc["families"]["FAM4"], {"tackle.S.first": LANE, "tackle.P.first": IMPOSSIBLE})
 
-def test_meta_under_family_meta_key_inside_a_family_is_moved():
-    group = {"FAM4": {"family_meta": copy.deepcopy(META), "tackle.S.first": copy.deepcopy(LANE),
-                      "tackle.P.first": copy.deepcopy(IMPOSSIBLE)}}
-    doc = psg.assemble(_base(), group)
-    ps.validate(doc)
-    assert doc["family_meta"]["FAM4"] == META
-    assert doc["families"]["FAM4"] == {"tackle.S.first": LANE, "tackle.P.first": IMPOSSIBLE}
+    def test_lane_shaped_object_under_a_meta_key_stays_in_the_family(self):
+        group = {"FAM4": {"_meta": copy.deepcopy(IMPOSSIBLE), "tackle.S.first": copy.deepcopy(LANE)}}
+        doc = psg.assemble(_base(), group)
+        self.assertEqual(doc["families"]["FAM4"], {"_meta": IMPOSSIBLE, "tackle.S.first": LANE})   # nothing dropped or moved
+        self.assertNotIn("FAM4", doc["family_meta"])
+        found = psg.assembly_findings(doc)
+        self.assertTrue(any(f.startswith("GROUP_IN_FAMILY_META_IS_LANE: families.FAM4._meta:") for f in found))
+        self.assertTrue(any(f.startswith("FAMILY_META_MISSING: families.FAM4") for f in found))
+        errs = ps.schema_errors(doc)
+        self.assertIn("LANE_NAME_MALFORMED: families.FAM4._meta", errs)
+        self.assertIn("META_MISSING: families.FAM4 has no family_meta entry", errs)
 
+    def test_in_family_meta_conflicting_with_another_meta_is_refused(self):
+        group = {"family_meta": {"FAM4": {"shape": "other"}},
+                 "FAM4": {"_meta": copy.deepcopy(META), "tackle.S.first": copy.deepcopy(LANE)}}
+        self.assertTrue(any(e.startswith("GROUP_META_CONFLICT: FAM4") for e in _refusal(self, _base(), group)))
+        group = {"FAM4": {"_meta": copy.deepcopy(META), "family_meta": {"shape": "other"},
+                          "tackle.S.first": copy.deepcopy(LANE)}}
+        self.assertTrue(any(e.startswith("GROUP_META_CONFLICT: FAM4") for e in _refusal(self, _base(), group)))
 
-def test_lane_shaped_object_under_a_meta_key_stays_in_the_family():
-    group = {"FAM4": {"_meta": copy.deepcopy(IMPOSSIBLE), "tackle.S.first": copy.deepcopy(LANE)}}
-    doc = psg.assemble(_base(), group)
-    assert doc["families"]["FAM4"] == {"_meta": IMPOSSIBLE, "tackle.S.first": LANE}   # nothing dropped or moved
-    assert "FAM4" not in doc["family_meta"]
-    found = psg.assembly_findings(doc)
-    assert any(f.startswith("GROUP_IN_FAMILY_META_IS_LANE: families.FAM4._meta:") for f in found)
-    assert any(f.startswith("FAMILY_META_MISSING: families.FAM4") for f in found)
-    errs = ps.schema_errors(doc)
-    assert "LANE_NAME_MALFORMED: families.FAM4._meta" in errs
-    assert "META_MISSING: families.FAM4 has no family_meta entry" in errs
+    def test_in_family_meta_equal_to_another_meta_is_accepted(self):
+        group = {"family_meta": {"FAM4": copy.deepcopy(META)},
+                 "FAM4": {"_meta": copy.deepcopy(META), "tackle.S.first": copy.deepcopy(LANE)}}
+        doc = psg.assemble(_base(), group)
+        ps.validate(doc)
+        self.assertEqual(doc["family_meta"]["FAM4"], META)
+        self.assertEqual(doc["families"]["FAM4"], {"tackle.S.first": LANE})
 
+    def test_top_level_families_map_is_merged(self):
+        group = {"families": {"FAM5": {"tackle.S.first": copy.deepcopy(LANE)}},
+                 "FAM6": {"tackle.S.first": copy.deepcopy(LANE)},
+                 "family_meta": {"FAM5": {"shape": "a"}, "FAM6": {"shape": "b"}}}
+        doc = psg.assemble(_base(), group)
+        ps.validate(doc)
+        self.assertEqual(set(_lanes(doc)), {"FAM5", "FAM6"})
 
-def test_in_family_meta_conflicting_with_another_meta_is_refused():
-    group = {"family_meta": {"FAM4": {"shape": "other"}},
-             "FAM4": {"_meta": copy.deepcopy(META), "tackle.S.first": copy.deepcopy(LANE)}}
-    assert any(e.startswith("GROUP_META_CONFLICT: FAM4") for e in _refusal(_base(), group))
-    group = {"FAM4": {"_meta": copy.deepcopy(META), "family_meta": {"shape": "other"},
-                      "tackle.S.first": copy.deepcopy(LANE)}}
-    assert any(e.startswith("GROUP_META_CONFLICT: FAM4") for e in _refusal(_base(), group))
+    def test_sentinels_in_a_group_family_meta_are_kept(self):
+        group = _bare()
+        group["_meta"]["family_meta"]["_end_meta"] = None
+        doc = psg.assemble(_base(), group)
+        self.assertIsNone(doc["family_meta"]["_end_meta"])
+        ps.validate(doc)
 
+    def test_pointer_values_fall_back_to_the_base(self):
+        group = _bare()
+        group["_meta"]["macros"] = "as the pilot"
+        group["_meta"]["defaults"] = "as the pilot: level 100"
+        doc = psg.assemble(_base(), group)
+        ps.validate(doc)
+        self.assertEqual(doc["macros"], _base()["macros"])
+        self.assertEqual(doc["defaults"], DEFAULTS)
+        found = psg.assembly_findings(doc)
+        self.assertTrue(any(f.startswith("GROUP_ENVELOPE_POINTER: macros") for f in found))
+        self.assertTrue(any(f.startswith("GROUP_ENVELOPE_POINTER: defaults") for f in found))
 
-def test_in_family_meta_equal_to_another_meta_is_accepted():
-    group = {"family_meta": {"FAM4": copy.deepcopy(META)},
-             "FAM4": {"_meta": copy.deepcopy(META), "tackle.S.first": copy.deepcopy(LANE)}}
-    doc = psg.assemble(_base(), group)
-    ps.validate(doc)
-    assert doc["family_meta"]["FAM4"] == META and doc["families"]["FAM4"] == {"tackle.S.first": LANE}
-
-
-def test_top_level_families_map_is_merged():
-    group = {"families": {"FAM5": {"tackle.S.first": copy.deepcopy(LANE)}},
-             "FAM6": {"tackle.S.first": copy.deepcopy(LANE)},
-             "family_meta": {"FAM5": {"shape": "a"}, "FAM6": {"shape": "b"}}}
-    doc = psg.assemble(_base(), group)
-    ps.validate(doc)
-    assert set(_lanes(doc)) == {"FAM5", "FAM6"}
-
-
-def test_sentinels_in_a_group_family_meta_are_kept():
-    group = _bare()
-    group["_meta"]["family_meta"]["_end_meta"] = None
-    doc = psg.assemble(_base(), group)
-    assert doc["family_meta"]["_end_meta"] is None
-    ps.validate(doc)
-
-
-def test_pointer_values_fall_back_to_the_base():
-    group = _bare()
-    group["_meta"]["macros"] = "as the pilot"
-    group["_meta"]["defaults"] = "as the pilot: level 100"
-    doc = psg.assemble(_base(), group)
-    ps.validate(doc)
-    assert doc["macros"] == _base()["macros"] and doc["defaults"] == DEFAULTS
-    found = psg.assembly_findings(doc)
-    assert any(f.startswith("GROUP_ENVELOPE_POINTER: macros") for f in found)
-    assert any(f.startswith("GROUP_ENVELOPE_POINTER: defaults") for f in found)
-
-
-def test_envelope_absent_from_the_group_comes_from_the_base():
-    group = {"FAM1": {"tackle.S.first": copy.deepcopy(LANE)}, "family_meta": {"FAM1": {"shape": "a"}}}
-    doc = psg.assemble(_base(), group)
-    ps.validate(doc)
-    for key in ("schema", "format", "simulator_commit", "defaults", "macros", "team_library", "lead_library",
-                "shapes"):
-        assert doc[key] == _base()[key]
+    def test_envelope_absent_from_the_group_comes_from_the_base(self):
+        group = {"FAM1": {"tackle.S.first": copy.deepcopy(LANE)}, "family_meta": {"FAM1": {"shape": "a"}}}
+        doc = psg.assemble(_base(), group)
+        ps.validate(doc)
+        for key in ("schema", "format", "simulator_commit", "defaults", "macros", "team_library", "lead_library",
+                    "shapes"):
+            self.assertEqual(doc[key], _base()[key])
 
 
 # ---- Refusals and findings -----------------------------------------------------------------------------------------------
 
-def test_library_conflict_is_refused_by_name():
-    group = _bare()
-    group["_meta"]["lead_library"] = {"BLISSEY": ["Blissey", "Natural Cure", "", ["splash"]], "NEW": list(BLISSEY)}
-    group["_meta"]["shapes_added"]["S_HIT"] = {"witness": {"damaged": True}, "sim": ["other:1"]}
-    errors = _refusal(_base(), group)
-    assert "GROUP_LIBRARY_CONFLICT: lead_library.BLISSEY" in errors
-    assert "GROUP_LIBRARY_CONFLICT: shapes.S_HIT" in errors
+ENVELOPE_MISMATCHES = [("schema", "pokezero.other.v1"), ("format", "gen3ou"), ("simulator_commit", "deadbeef")]
 
 
-def test_equal_library_entries_are_not_a_conflict():
-    group = _bare()
-    group["_meta"]["lead_library"] = {"BLISSEY": list(BLISSEY)}
-    group["_meta"]["macros"] = {name: "doc" for name in ps.MACRO_NAMES}
-    psg.assemble(_base(), group)
+class RefusalAndFindingTests(unittest.TestCase):
+    def test_library_conflict_is_refused_by_name(self):
+        group = _bare()
+        group["_meta"]["lead_library"] = {"BLISSEY": ["Blissey", "Natural Cure", "", ["splash"]], "NEW": list(BLISSEY)}
+        group["_meta"]["shapes_added"]["S_HIT"] = {"witness": {"damaged": True}, "sim": ["other:1"]}
+        errors = _refusal(self, _base(), group)
+        self.assertIn("GROUP_LIBRARY_CONFLICT: lead_library.BLISSEY", errors)
+        self.assertIn("GROUP_LIBRARY_CONFLICT: shapes.S_HIT", errors)
 
+    def test_equal_library_entries_are_not_a_conflict(self):
+        group = _bare()
+        group["_meta"]["lead_library"] = {"BLISSEY": list(BLISSEY)}
+        group["_meta"]["macros"] = {name: "doc" for name in ps.MACRO_NAMES}
+        psg.assemble(_base(), group)
 
-def test_explicit_resolution_picks_and_is_recorded():
-    group = _bare()
-    group["_meta"]["lead_library"] = {"speeds_note": "group note", "BLISSEY": ["Blissey", "Natural Cure", "",
-                                                                              ["splash"]]}
-    doc = psg.assemble(_base(), group, resolutions={"lead_library.speeds_note": "group",
-                                                    "lead_library.BLISSEY": "base",
-                                                    "shapes.UNUSED": "base"})
-    assert doc["lead_library"]["speeds_note"] == "group note"
-    assert doc["lead_library"]["BLISSEY"] == BLISSEY
-    assert doc["note"]["resolutions"] == {"lead_library.BLISSEY": "base", "lead_library.speeds_note": "group"}
-    assert "RESOLUTION_UNUSED: shapes.UNUSED: no conflict under that name" in psg.assembly_findings(doc)
+    def test_explicit_resolution_picks_and_is_recorded(self):
+        group = _bare()
+        group["_meta"]["lead_library"] = {"speeds_note": "group note", "BLISSEY": ["Blissey", "Natural Cure", "",
+                                                                                  ["splash"]]}
+        doc = psg.assemble(_base(), group, resolutions={"lead_library.speeds_note": "group",
+                                                        "lead_library.BLISSEY": "base",
+                                                        "shapes.UNUSED": "base"})
+        self.assertEqual(doc["lead_library"]["speeds_note"], "group note")
+        self.assertEqual(doc["lead_library"]["BLISSEY"], BLISSEY)
+        self.assertEqual(doc["note"]["resolutions"], {"lead_library.BLISSEY": "base", "lead_library.speeds_note": "group"})
+        self.assertIn("RESOLUTION_UNUSED: shapes.UNUSED: no conflict under that name", psg.assembly_findings(doc))
 
+    def test_bad_resolution_value_is_refused(self):
+        errors = _refusal(self, _base(), _bare(), resolutions={"lead_library.BLISSEY": "pilot"})
+        self.assertTrue(any(e.startswith("RESOLUTION_MALFORMED: 'lead_library.BLISSEY'") for e in errors))
 
-def test_bad_resolution_value_is_refused():
-    errors = _refusal(_base(), _bare(), resolutions={"lead_library.BLISSEY": "pilot"})
-    assert any(e.startswith("RESOLUTION_MALFORMED: 'lead_library.BLISSEY'") for e in errors)
+    def test_conflict_inside_the_group_is_refused_and_not_resolvable(self):
+        group = _bare()
+        group["_meta"]["shapes_ext"] = {"NEWSHAPE": {"witness": {"crit": False}}}
+        errors = _refusal(self, _base(), group, resolutions={"shapes.NEWSHAPE": "group"})
+        self.assertTrue(any(e.startswith("GROUP_LIBRARY_CONFLICT: shapes.NEWSHAPE (") for e in errors))
 
+    def test_envelope_mismatch_is_refused(self):
+        for key, value in ENVELOPE_MISMATCHES:
+            with self.subTest(key=key, value=value):
+                group = _bare()
+                group["_meta"][key] = value
+                errors = _refusal(self, _base(), group)
+                self.assertTrue(any(e.startswith(f"GROUP_ENVELOPE_MISMATCH: {key}:") for e in errors))
 
-def test_conflict_inside_the_group_is_refused_and_not_resolvable():
-    group = _bare()
-    group["_meta"]["shapes_ext"] = {"NEWSHAPE": {"witness": {"crit": False}}}
-    errors = _refusal(_base(), group, resolutions={"shapes.NEWSHAPE": "group"})
-    assert any(e.startswith("GROUP_LIBRARY_CONFLICT: shapes.NEWSHAPE (") for e in errors)
+    def test_envelope_ambiguous_between_top_level_and_meta_is_refused(self):
+        group = _bare()
+        group["defaults"] = dict(DEFAULTS, level=50)
+        errors = _refusal(self, _base(), group)
+        self.assertTrue(any(e.startswith("GROUP_ENVELOPE_AMBIGUOUS: defaults") for e in errors))
 
+    def test_duplicate_family_id_is_refused(self):
+        group = _bare()
+        group["families"] = {"FAM1": {"tackle.S.first": copy.deepcopy(LANE)}}
+        errors = _refusal(self, _base(), group)
+        self.assertTrue(any(e.startswith("GROUP_FAMILY_DUPLICATE: FAM1") for e in errors))
 
-@pytest.mark.parametrize("key, value", [("schema", "pokezero.other.v1"), ("format", "gen3ou"),
-                                        ("simulator_commit", "deadbeef")])
-def test_envelope_mismatch_is_refused(key, value):
-    group = _bare()
-    group["_meta"][key] = value
-    errors = _refusal(_base(), group)
-    assert any(e.startswith(f"GROUP_ENVELOPE_MISMATCH: {key}:") for e in errors)
+    def test_meta_conflict_is_refused(self):
+        group = _bare()
+        group["family_meta"] = {"FAM1": {"shape": "different"}}
+        errors = _refusal(self, _base(), group)
+        self.assertTrue(any(e.startswith("GROUP_META_CONFLICT: FAM1") for e in errors))
 
+    def test_every_refusal_is_listed_at_once(self):
+        group = _bare()
+        group["_meta"]["format"] = "gen3ou"
+        group["family_meta"] = {"FAM1": {"shape": "different"}}
+        codes = {e.split(":", 1)[0] for e in _refusal(self, _base(), group)}
+        self.assertEqual(codes, {"GROUP_ENVELOPE_MISMATCH", "GROUP_META_CONFLICT"})
 
-def test_envelope_ambiguous_between_top_level_and_meta_is_refused():
-    group = _bare()
-    group["defaults"] = dict(DEFAULTS, level=50)
-    errors = _refusal(_base(), group)
-    assert any(e.startswith("GROUP_ENVELOPE_AMBIGUOUS: defaults") for e in errors)
+    def test_missing_meta_is_reported_not_invented(self):
+        group = _bare()
+        del group["_meta"]["family_meta"]["FAM2"]
+        doc = psg.assemble(_base(), group)
+        self.assertNotIn("FAM2", doc["family_meta"])
+        found = psg.assembly_findings(doc)
+        self.assertTrue(any(f.startswith("FAMILY_META_MISSING: families.FAM2") for f in found))
+        self.assertIn("META_MISSING: families.FAM2 has no family_meta entry", ps.schema_errors(doc))
 
+    def test_orphan_meta_and_family_list_mismatch_are_reported(self):
+        group = _bare()
+        group["_meta"]["family_meta"]["GHOST"] = {"shape": "no lanes"}
+        group["_meta"]["families"] = ["FAM1", "LISTED"]
+        doc = psg.assemble(_base(), group)
+        found = psg.assembly_findings(doc)
+        self.assertEqual(doc["note"]["orphan_family_meta"], {"GHOST": {"shape": "no lanes"}})
+        self.assertNotIn("GHOST", doc["family_meta"])
+        self.assertTrue(any(f.startswith("FAMILY_META_ORPHAN: GHOST") for f in found))
+        self.assertTrue(any(f.startswith("FAMILY_LISTED_NOT_AUTHORED: LISTED") for f in found))
+        self.assertTrue(any(f.startswith("FAMILY_AUTHORED_NOT_LISTED: FAM2") for f in found))
 
-def test_duplicate_family_id_is_refused():
-    group = _bare()
-    group["families"] = {"FAM1": {"tackle.S.first": copy.deepcopy(LANE)}}
-    errors = _refusal(_base(), group)
-    assert any(e.startswith("GROUP_FAMILY_DUPLICATE: FAM1") for e in errors)
-
-
-def test_meta_conflict_is_refused():
-    group = _bare()
-    group["family_meta"] = {"FAM1": {"shape": "different"}}
-    errors = _refusal(_base(), group)
-    assert any(e.startswith("GROUP_META_CONFLICT: FAM1") for e in errors)
-
-
-def test_every_refusal_is_listed_at_once():
-    group = _bare()
-    group["_meta"]["format"] = "gen3ou"
-    group["family_meta"] = {"FAM1": {"shape": "different"}}
-    codes = {e.split(":", 1)[0] for e in _refusal(_base(), group)}
-    assert codes == {"GROUP_ENVELOPE_MISMATCH", "GROUP_META_CONFLICT"}
-
-
-def test_missing_meta_is_reported_not_invented():
-    group = _bare()
-    del group["_meta"]["family_meta"]["FAM2"]
-    doc = psg.assemble(_base(), group)
-    assert "FAM2" not in doc["family_meta"]
-    found = psg.assembly_findings(doc)
-    assert any(f.startswith("FAMILY_META_MISSING: families.FAM2") for f in found)
-    assert "META_MISSING: families.FAM2 has no family_meta entry" in ps.schema_errors(doc)
-
-
-def test_orphan_meta_and_family_list_mismatch_are_reported():
-    group = _bare()
-    group["_meta"]["family_meta"]["GHOST"] = {"shape": "no lanes"}
-    group["_meta"]["families"] = ["FAM1", "LISTED"]
-    doc = psg.assemble(_base(), group)
-    found = psg.assembly_findings(doc)
-    assert doc["note"]["orphan_family_meta"] == {"GHOST": {"shape": "no lanes"}}
-    assert "GHOST" not in doc["family_meta"]
-    assert any(f.startswith("FAMILY_META_ORPHAN: GHOST") for f in found)
-    assert any(f.startswith("FAMILY_LISTED_NOT_AUTHORED: LISTED") for f in found)
-    assert any(f.startswith("FAMILY_AUTHORED_NOT_LISTED: FAM2") for f in found)
-
-
-def test_residue_is_left_for_the_converter():
-    """An unknown lane key and an undefined alias stay as authored; validate names them (gen3-PV9: g1 is now a real
-    lane parameter, so the unknown key here is a made-up one)."""
-    group = _bare()
-    group["FAM1"]["tackle.S.first"]["colour"] = "M"
-    group["FAM1"]["tackle.S.first"]["p2"] = "SNOR_TF:safeguard"
-    doc = psg.assemble(_base(), group)
-    assert doc["families"]["FAM1"]["tackle.S.first"]["colour"] == "M"
-    errs = ps.schema_errors(doc)
-    assert "LANE_KEY_UNKNOWN: families.FAM1.tackle.S.first: 'colour'" in errs
-    assert any(e.startswith("LEAD_UNKNOWN: families.FAM1.tackle.S.first.p2: 'SNOR_TF:safeguard'") for e in errs)
+    def test_residue_is_left_for_the_converter(self):
+        """An unknown lane key and an undefined alias stay as authored; validate names them (gen3-PV9: g1 is now a real
+        lane parameter, so the unknown key here is a made-up one)."""
+        group = _bare()
+        group["FAM1"]["tackle.S.first"]["colour"] = "M"
+        group["FAM1"]["tackle.S.first"]["p2"] = "SNOR_TF:safeguard"
+        doc = psg.assemble(_base(), group)
+        self.assertEqual(doc["families"]["FAM1"]["tackle.S.first"]["colour"], "M")
+        errs = ps.schema_errors(doc)
+        self.assertIn("LANE_KEY_UNKNOWN: families.FAM1.tackle.S.first: 'colour'", errs)
+        self.assertTrue(any(e.startswith("LEAD_UNKNOWN: families.FAM1.tackle.S.first.p2: 'SNOR_TF:safeguard'")
+                            for e in errs))
 
 
 # ---- Library notes (gen3-PV9) ----------------------------------------------------------------------------------------------
 
-def test_unreferenced_note_like_library_entries_move_to_the_note():
-    group = _bare()
-    group["_meta"]["lead_library"] = {"stats_note": "stat text", "formulas": "formula text"}
-    group["_meta"]["team_library_additions"]["B1G_note"] = "bench text"
-    group["_meta"]["macros"] = dict({name: "doc" for name in ps.MACRO_NAMES}, stall_rows_note="no macro")
-    group["_meta"]["shapes_added"]["ENTRY_PTR"] = "as the pilot"
-    doc = psg.assemble(_base(), group)
-    ps.validate(doc)
-    notes = doc["note"]["library_notes"]
-    assert notes["lead_library"] == {"lead_library.stats_note": "stat text", "lead_library.formulas": "formula text"}
-    assert notes["team_library"]["_meta.team_library_additions.B1G_note"] == "bench text"
-    assert notes["macros"] == {"macros.stall_rows_note": "no macro"}
-    assert notes["shapes"] == {"_meta.shapes_added.ENTRY_PTR": "as the pilot"}
-    for lib, name in (("lead_library", "stats_note"), ("team_library", "B1G_note"), ("macros", "stall_rows_note"),
-                      ("shapes", "ENTRY_PTR")):
-        assert name not in doc[lib]
-        assert any(f.startswith(f"GROUP_LIBRARY_NOTE_MOVED: {lib}.{name}:") for f in psg.assembly_findings(doc))
-
-
-def test_note_like_entry_that_a_lane_references_stays_and_refuses():
-    group = _bare()
-    group["_meta"]["shapes_added"]["S_HIT"] = "as the pilot"                # FAM1's lane uses sh S_HIT
-    group["_meta"]["lead_library"] = {"PTR": "a text lead"}
-    group["FAM2"]["tackle.N.first"]["p2"] = "PTR"
-    errors = _refusal(_base(), group)
-    assert "GROUP_LIBRARY_CONFLICT: shapes.S_HIT" in errors
-    doc = psg.assemble(_base(), group, resolutions={"shapes.S_HIT": "base"})
-    assert doc["lead_library"]["PTR"] == "a text lead"                     # stays: the converter names it
-    assert any(e.startswith("SET_MALFORMED: lead_library.PTR") for e in ps.schema_errors(doc))
-    assert doc["shapes"]["S_HIT"] == _base()["shapes"]["S_HIT"]
-
-
-def test_alias_definitions_and_converter_note_keys_are_not_moved():
-    group = _bare()
-    group["_meta"]["lead_library"] = {"SNOR_TF:<moves>": "['Snorlax', 'Thick Fat', '', [<moves>, 'splash']] text",
-                                      "speeds_note": "note"}
-    doc = psg.assemble(_base(), group)
-    assert "SNOR_TF:<moves>" in doc["lead_library"] and doc["lead_library"]["speeds_note"] == "note"
-    assert "library_notes" not in doc["note"] or "lead_library" not in doc["note"]["library_notes"]
-    ps.validate(doc)
-
-
-def test_library_references_reads_lanes_and_default_bench():
-    families = {"F": {"_meta": {"sh": "NOT_A_LANE"}, "a.S.first": {"p1": "J:tackle", "p2": "X", "b1": "B9",
-                                                                     "sh": "S", "plan": ["HIT0@1:95", ["row"]]}}}
-    refs = psg.library_references(families, {"bench": ["B1", "B2"]})
-    assert refs["lead_library"] == {"J:tackle", "X"}
-    assert refs["team_library"] == {"B9", "B1", "B2"}
-    assert refs["shapes"] == {"S"}
-    assert refs["macros"] == {"HIT0@1:95"}
-
-
-def test_resolved_away_keeps_the_losing_text():
-    group = _bare()
-    group["_meta"]["shapes_added"]["S_HIT"] = {"witness": {"damaged": True}, "sim": ["group:1"]}
-    doc = psg.assemble(_base(), group, resolutions={"shapes.S_HIT": "base"})
-    away = doc["note"]["resolved_away"]["shapes.S_HIT"]
-    assert away["kept"] == "base" and away["group"]["sim"] == ["group:1"] and away["base"] == _base()["shapes"]["S_HIT"]
-    assert doc["shapes"]["S_HIT"] == _base()["shapes"]["S_HIT"]
-
-
-def _referenced_names_present(doc):
+def _referenced_names_present(test, doc):
     """Every bench, shape and plain lead a lane (or the defaults) names is still in its library."""
     refs = psg.library_references(doc["families"], doc["defaults"])
     for lib in ("team_library", "shapes"):
-        assert refs[lib] <= set(doc[lib]), (lib, refs[lib] - set(doc[lib]))
+        test.assertLessEqual(refs[lib], set(doc[lib]), (lib, refs[lib] - set(doc[lib])))
     plain_leads = {r for r in refs["lead_library"] if ":" not in r}           # J:tackle etc. are aliases
-    assert plain_leads <= set(doc["lead_library"])
+    test.assertLessEqual(plain_leads, set(doc["lead_library"]))
 
 
-@pytest.mark.parametrize("choice", psg.RESOLUTION_CHOICES)
-def test_resolved_away_does_not_drop_or_rename_a_lane(choice):
-    group = _bare()
-    group["_meta"]["shapes_added"]["S_HIT"] = {"witness": {"damaged": True}, "sim": ["group:1"]}   # FAM1 uses S_HIT
-    doc = psg.assemble(_base(), group, resolutions={"shapes.S_HIT": choice})
-    ps.validate(doc)
-    assert "shapes.S_HIT" in doc["note"]["resolved_away"]
-    assert _lanes(doc) == {"FAM1": group["FAM1"], "FAM2": group["FAM2"]}
-    assert doc["families"]["FAM1"]["tackle.S.first"]["sh"] == "S_HIT"
-    kept = _base()["shapes"]["S_HIT"] if choice == "base" else group["_meta"]["shapes_added"]["S_HIT"]
-    assert doc["shapes"]["S_HIT"] == kept
-    _referenced_names_present(doc)
+class LibraryNoteTests(unittest.TestCase):
+    def test_unreferenced_note_like_library_entries_move_to_the_note(self):
+        group = _bare()
+        group["_meta"]["lead_library"] = {"stats_note": "stat text", "formulas": "formula text"}
+        group["_meta"]["team_library_additions"]["B1G_note"] = "bench text"
+        group["_meta"]["macros"] = dict({name: "doc" for name in ps.MACRO_NAMES}, stall_rows_note="no macro")
+        group["_meta"]["shapes_added"]["ENTRY_PTR"] = "as the pilot"
+        doc = psg.assemble(_base(), group)
+        ps.validate(doc)
+        notes = doc["note"]["library_notes"]
+        self.assertEqual(notes["lead_library"], {"lead_library.stats_note": "stat text",
+                                                 "lead_library.formulas": "formula text"})
+        self.assertEqual(notes["team_library"]["_meta.team_library_additions.B1G_note"], "bench text")
+        self.assertEqual(notes["macros"], {"macros.stall_rows_note": "no macro"})
+        self.assertEqual(notes["shapes"], {"_meta.shapes_added.ENTRY_PTR": "as the pilot"})
+        for lib, name in (("lead_library", "stats_note"), ("team_library", "B1G_note"), ("macros", "stall_rows_note"),
+                          ("shapes", "ENTRY_PTR")):
+            self.assertNotIn(name, doc[lib])
+            self.assertTrue(any(f.startswith(f"GROUP_LIBRARY_NOTE_MOVED: {lib}.{name}:")
+                                for f in psg.assembly_findings(doc)))
 
+    def test_note_like_entry_that_a_lane_references_stays_and_refuses(self):
+        group = _bare()
+        group["_meta"]["shapes_added"]["S_HIT"] = "as the pilot"                # FAM1's lane uses sh S_HIT
+        group["_meta"]["lead_library"] = {"PTR": "a text lead"}
+        group["FAM2"]["tackle.N.first"]["p2"] = "PTR"
+        errors = _refusal(self, _base(), group)
+        self.assertIn("GROUP_LIBRARY_CONFLICT: shapes.S_HIT", errors)
+        doc = psg.assemble(_base(), group, resolutions={"shapes.S_HIT": "base"})
+        self.assertEqual(doc["lead_library"]["PTR"], "a text lead")             # stays: the converter names it
+        self.assertTrue(any(e.startswith("SET_MALFORMED: lead_library.PTR") for e in ps.schema_errors(doc)))
+        self.assertEqual(doc["shapes"]["S_HIT"], _base()["shapes"]["S_HIT"])
 
-def test_library_note_move_does_not_drop_or_rename_a_lane():
-    group = _bare()
-    group["_meta"]["lead_library"] = {"stats_note": "stat text", "tackle.S.first": "a note named like a lane"}
-    group["_meta"]["team_library_additions"]["B9_note"] = "bench text"
-    group["_meta"]["shapes_added"]["FAM1"] = "a note named like a family"
-    doc = psg.assemble(_base(), group)
-    ps.validate(doc)
-    moved = [f for f in psg.assembly_findings(doc) if f.startswith("GROUP_LIBRARY_NOTE_MOVED:")]
-    assert len(moved) == 4, moved
-    assert _lanes(doc) == {"FAM1": group["FAM1"], "FAM2": group["FAM2"]}
-    assert doc["team_library"]["B9"] == B1                                  # FAM2's referenced bench stays
-    _referenced_names_present(doc)
+    def test_alias_definitions_and_converter_note_keys_are_not_moved(self):
+        group = _bare()
+        group["_meta"]["lead_library"] = {"SNOR_TF:<moves>": "['Snorlax', 'Thick Fat', '', [<moves>, 'splash']] text",
+                                          "speeds_note": "note"}
+        doc = psg.assemble(_base(), group)
+        self.assertIn("SNOR_TF:<moves>", doc["lead_library"])
+        self.assertEqual(doc["lead_library"]["speeds_note"], "note")
+        self.assertTrue("library_notes" not in doc["note"] or "lead_library" not in doc["note"]["library_notes"])
+        ps.validate(doc)
+
+    def test_library_references_reads_lanes_and_default_bench(self):
+        families = {"F": {"_meta": {"sh": "NOT_A_LANE"}, "a.S.first": {"p1": "J:tackle", "p2": "X", "b1": "B9",
+                                                                         "sh": "S", "plan": ["HIT0@1:95", ["row"]]}}}
+        refs = psg.library_references(families, {"bench": ["B1", "B2"]})
+        self.assertEqual(refs["lead_library"], {"J:tackle", "X"})
+        self.assertEqual(refs["team_library"], {"B9", "B1", "B2"})
+        self.assertEqual(refs["shapes"], {"S"})
+        self.assertEqual(refs["macros"], {"HIT0@1:95"})
+
+    def test_resolved_away_keeps_the_losing_text(self):
+        group = _bare()
+        group["_meta"]["shapes_added"]["S_HIT"] = {"witness": {"damaged": True}, "sim": ["group:1"]}
+        doc = psg.assemble(_base(), group, resolutions={"shapes.S_HIT": "base"})
+        away = doc["note"]["resolved_away"]["shapes.S_HIT"]
+        self.assertEqual(away["kept"], "base")
+        self.assertEqual(away["group"]["sim"], ["group:1"])
+        self.assertEqual(away["base"], _base()["shapes"]["S_HIT"])
+        self.assertEqual(doc["shapes"]["S_HIT"], _base()["shapes"]["S_HIT"])
+
+    def test_resolved_away_does_not_drop_or_rename_a_lane(self):
+        for choice in psg.RESOLUTION_CHOICES:
+            with self.subTest(choice=choice):
+                group = _bare()
+                group["_meta"]["shapes_added"]["S_HIT"] = {"witness": {"damaged": True}, "sim": ["group:1"]}   # FAM1 uses S_HIT
+                doc = psg.assemble(_base(), group, resolutions={"shapes.S_HIT": choice})
+                ps.validate(doc)
+                self.assertIn("shapes.S_HIT", doc["note"]["resolved_away"])
+                self.assertEqual(_lanes(doc), {"FAM1": group["FAM1"], "FAM2": group["FAM2"]})
+                self.assertEqual(doc["families"]["FAM1"]["tackle.S.first"]["sh"], "S_HIT")
+                kept = _base()["shapes"]["S_HIT"] if choice == "base" else group["_meta"]["shapes_added"]["S_HIT"]
+                self.assertEqual(doc["shapes"]["S_HIT"], kept)
+                _referenced_names_present(self, doc)
+
+    def test_library_note_move_does_not_drop_or_rename_a_lane(self):
+        group = _bare()
+        group["_meta"]["lead_library"] = {"stats_note": "stat text", "tackle.S.first": "a note named like a lane"}
+        group["_meta"]["team_library_additions"]["B9_note"] = "bench text"
+        group["_meta"]["shapes_added"]["FAM1"] = "a note named like a family"
+        doc = psg.assemble(_base(), group)
+        ps.validate(doc)
+        moved = [f for f in psg.assembly_findings(doc) if f.startswith("GROUP_LIBRARY_NOTE_MOVED:")]
+        self.assertEqual(len(moved), 4, moved)
+        self.assertEqual(_lanes(doc), {"FAM1": group["FAM1"], "FAM2": group["FAM2"]})
+        self.assertEqual(doc["team_library"]["B9"], B1)                         # FAM2's referenced bench stays
+        _referenced_names_present(self, doc)
 
 
 # ---- Assembled-output invariant (gen3-PV10) ---------------------------------------------------------------------------------
@@ -528,84 +533,96 @@ def _group_from(authored):
     return group
 
 
-@pytest.mark.parametrize("choice", psg.RESOLUTION_CHOICES)
-def test_assembled_lanes_equal_the_authored_lanes_exactly(choice):
-    group = _group_from(AUTHORED)
-    doc = psg.assemble(_base(), group, resolutions={"shapes.S_HIT": choice})
-    out = Counter(_key(fid, name, body) for fid, lanes in doc["families"].items() if fid not in ps.SENTINEL_KEYS
-                  for name, body in lanes.items())
-    assert out == Counter(_key(*row) for row in AUTHORED)                 # nothing dropped, duplicated or relabelled
-    assert set(doc["families"]) == {"FAM1", "FAM2", "FAM5"}
-    assert doc["family_meta"] == {"FAM1": META, "FAM2": {"shape": "two"}, "FAM5": {"shape": "five"}}
-    # the rules that move text did fire, and still left every lane as authored
-    assert "shapes.S_HIT" in doc["note"]["resolved_away"]
-    found = psg.assembly_findings(doc)
-    assert any(f.startswith("GROUP_LIBRARY_NOTE_MOVED: shapes.S_NOTE:") for f in found)
-    assert any(f.startswith("GROUP_LIBRARY_NOTE_MOVED: team_library.B9_note:") for f in found)
-    _referenced_names_present(doc)
+class AssembledOutputTests(unittest.TestCase):
+    def test_assembled_lanes_equal_the_authored_lanes_exactly(self):
+        for choice in psg.RESOLUTION_CHOICES:
+            with self.subTest(choice=choice):
+                group = _group_from(AUTHORED)
+                doc = psg.assemble(_base(), group, resolutions={"shapes.S_HIT": choice})
+                out = Counter(_key(fid, name, body) for fid, lanes in doc["families"].items()
+                              if fid not in ps.SENTINEL_KEYS for name, body in lanes.items())
+                self.assertEqual(out, Counter(_key(*row) for row in AUTHORED))   # nothing dropped, duplicated or relabelled
+                self.assertEqual(set(doc["families"]), {"FAM1", "FAM2", "FAM5"})
+                self.assertEqual(doc["family_meta"], {"FAM1": META, "FAM2": {"shape": "two"}, "FAM5": {"shape": "five"}})
+                # the rules that move text did fire, and still left every lane as authored
+                self.assertIn("shapes.S_HIT", doc["note"]["resolved_away"])
+                found = psg.assembly_findings(doc)
+                self.assertTrue(any(f.startswith("GROUP_LIBRARY_NOTE_MOVED: shapes.S_NOTE:") for f in found))
+                self.assertTrue(any(f.startswith("GROUP_LIBRARY_NOTE_MOVED: team_library.B9_note:") for f in found))
+                _referenced_names_present(self, doc)
 
-
-def test_invariant_counter_detects_a_dropped_duplicated_or_relabelled_lane():
-    """The comparison above is not vacuous: each kind of damage changes the multiset."""
-    good = Counter(_key(*row) for row in AUTHORED)
-    dropped = Counter(_key(*row) for row in AUTHORED[1:])
-    duplicated = Counter(_key(*row) for row in AUTHORED + AUTHORED[:1])
-    relabelled = Counter(_key(*row) for row in (("FAM2",) + AUTHORED[0][1:],) + AUTHORED[1:])
-    renamed = Counter(_key(*row) for row in ((AUTHORED[0][0], "tackle.X.first", AUTHORED[0][2]),) + AUTHORED[1:])
-    assert all(bad != good for bad in (dropped, duplicated, relabelled, renamed))
+    def test_invariant_counter_detects_a_dropped_duplicated_or_relabelled_lane(self):
+        """The comparison above is not vacuous: each kind of damage changes the multiset."""
+        good = Counter(_key(*row) for row in AUTHORED)
+        dropped = Counter(_key(*row) for row in AUTHORED[1:])
+        duplicated = Counter(_key(*row) for row in AUTHORED + AUTHORED[:1])
+        relabelled = Counter(_key(*row) for row in (("FAM2",) + AUTHORED[0][1:],) + AUTHORED[1:])
+        renamed = Counter(_key(*row) for row in ((AUTHORED[0][0], "tackle.X.first", AUTHORED[0][2]),) + AUTHORED[1:])
+        self.assertTrue(all(bad != good for bad in (dropped, duplicated, relabelled, renamed)))
 
 
 # ---- Purity, determinism, lanes unchanged ---------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("make", [_bare, _enveloped])
-def test_no_lane_is_changed_and_inputs_are_not_modified(make):
-    base, group = _base(), make()
-    base_before, group_before = copy.deepcopy(base), copy.deepcopy(group)
-    doc = psg.assemble(base, group)
-    assert base == base_before and group == group_before
-    for fid, lanes in _lanes(doc).items():
-        assert lanes == group[fid]
-    doc["families"][next(iter(_lanes(doc)))]["mutated"] = {}            # the output shares nothing with the input
-    assert group == group_before
+GROUP_MAKERS = [_bare, _enveloped]
 
 
-@pytest.mark.parametrize("make", [_bare, _enveloped])
-def test_same_input_gives_identical_dumps(make):
-    assert psg.dumps(psg.assemble(_base(), make())) == psg.dumps(psg.assemble(_base(), make()))
+class PurityTests(unittest.TestCase):
+    def test_no_lane_is_changed_and_inputs_are_not_modified(self):
+        for make in GROUP_MAKERS:
+            with self.subTest(make=make.__name__):
+                base, group = _base(), make()
+                base_before, group_before = copy.deepcopy(base), copy.deepcopy(group)
+                doc = psg.assemble(base, group)
+                self.assertEqual(base, base_before)
+                self.assertEqual(group, group_before)
+                for fid, lanes in _lanes(doc).items():
+                    self.assertEqual(lanes, group[fid])
+                doc["families"][next(iter(_lanes(doc)))]["mutated"] = {}            # the output shares nothing with the input
+                self.assertEqual(group, group_before)
 
+    def test_same_input_gives_identical_dumps(self):
+        for make in GROUP_MAKERS:
+            with self.subTest(make=make.__name__):
+                self.assertEqual(psg.dumps(psg.assemble(_base(), make())), psg.dumps(psg.assemble(_base(), make())))
 
-def test_dumps_is_canonical():
-    text = psg.dumps({"b": 1, "a": {"d": "\u00e9", "c": [1]}})
-    assert text == '{\n  "a": {\n    "c": [\n      1\n    ],\n    "d": "\\u00e9"\n  },\n  "b": 1\n}\n'
-    assert text.isascii()
+    def test_dumps_is_canonical(self):
+        text = psg.dumps({"b": 1, "a": {"d": "\u00e9", "c": [1]}})
+        self.assertEqual(text, '{\n  "a": {\n    "c": [\n      1\n    ],\n    "d": "\\u00e9"\n  },\n  "b": 1\n}\n')
+        self.assertTrue(text.isascii())
 
 
 # ---- Findings --------------------------------------------------------------------------------------------------------------
 
-def test_findings_returns_meta_and_each_finding():
-    group = _bare()
-    out = psg.findings(group)
-    assert [(f["source"], f["index"], f["id"]) for f in out] == [("_meta", None, None), ("_findings", 0, "F1"),
-                                                                  ("_findings", 1, "F2")]
-    assert all(f["group"] == 99 for f in out)
-    assert out[0]["finding"] == group["_meta"]
+class FindingsTests(unittest.TestCase):
+    def test_findings_returns_meta_and_each_finding(self):
+        group = _bare()
+        out = psg.findings(group)
+        self.assertEqual([(f["source"], f["index"], f["id"]) for f in out], [("_meta", None, None), ("_findings", 0, "F1"),
+                                                                             ("_findings", 1, "F2")])
+        self.assertTrue(all(f["group"] == 99 for f in out))
+        self.assertEqual(out[0]["finding"], group["_meta"])
 
-
-def test_findings_accepts_an_object_and_text_items():
-    group = {"_meta": {"group": 10}, "_findings": {"F1": "one", "F2": "two"}}
-    assert [(f["id"], f["finding"]) for f in psg.findings(group)[1:]] == [("F1", "one"), ("F2", "two")]
-    assert [f["finding"] for f in psg.findings({"_findings": ["text"]})] == ["text"]
-    assert psg.findings({"FAM": {}}) == []
+    def test_findings_accepts_an_object_and_text_items(self):
+        group = {"_meta": {"group": 10}, "_findings": {"F1": "one", "F2": "two"}}
+        self.assertEqual([(f["id"], f["finding"]) for f in psg.findings(group)[1:]], [("F1", "one"), ("F2", "two")])
+        self.assertEqual([f["finding"] for f in psg.findings({"_findings": ["text"]})], ["text"])
+        self.assertEqual(psg.findings({"FAM": {}}), [])
 
 
 # ---- Files ---------------------------------------------------------------------------------------------------------------
 
-def test_assemble_path_reads_strictly(tmp_path):
-    base_path, group_path = tmp_path / "base.json", tmp_path / "group.json"
-    base_path.write_text(json.dumps(_base()), encoding="utf-8")
-    group_path.write_text(json.dumps(_bare()), encoding="utf-8")
-    assert psg.assemble_path(base_path, group_path) == psg.assemble(_base(), _bare())
-    group_path.write_text('{"FAM1": {}, "FAM1": {}}', encoding="utf-8")
-    with pytest.raises(psg.GroupAssemblyError) as exc:
-        psg.assemble_path(base_path, group_path)
-    assert exc.value.errors[0].startswith("JSON_DUPLICATE_KEY: group.json:")
+class FileTests(unittest.TestCase):
+    def test_assemble_path_reads_strictly(self):
+        tmp_path = _tmp_path(self)
+        base_path, group_path = tmp_path / "base.json", tmp_path / "group.json"
+        base_path.write_text(json.dumps(_base()), encoding="utf-8")
+        group_path.write_text(json.dumps(_bare()), encoding="utf-8")
+        self.assertEqual(psg.assemble_path(base_path, group_path), psg.assemble(_base(), _bare()))
+        group_path.write_text('{"FAM1": {}, "FAM1": {}}', encoding="utf-8")
+        with self.assertRaises(psg.GroupAssemblyError) as exc:
+            psg.assemble_path(base_path, group_path)
+        self.assertTrue(exc.exception.errors[0].startswith("JSON_DUPLICATE_KEY: group.json:"))
+
+
+if __name__ == "__main__":
+    unittest.main()

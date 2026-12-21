@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock,patch
 
 import jax
 
+from gpu_engine import v5_live_protocol as p
 from pokezero import foulplay_bridge as old, live_protocol_bridge as bridge, v5_foulplay as v5
 from pokezero.policy import PolicyDecision
 from test_live_protocol_bridge import MemoryBridge,MemoryServer
@@ -21,7 +22,15 @@ from test_gpu_engine_v5_live_protocol import V5LiveProtocolTests as fixture
 
 class V5FoulPlayTests(unittest.TestCase):
     @classmethod
-    def setUpClass(cls):fixture.setUpClass();cls.factory=fixture.factory;cls.f=fixture.f
+    def setUpClass(cls):
+        fixture.setUpClass();cls.factory=fixture.factory;cls.f=fixture.f
+        # Warm-up, not a test: compile this factory's owning fold, encode, append and forward once on the opening
+        # requests, outside the learner budget, exactly as production primes before play (prime_evaluation). A cold CPU
+        # compile is not part of the per-decision budget; the real clock and the real 60 s bound still time the decision.
+        opening=lambda seat:tuple(cls.f.fixture.public.prefix)+('|turn|1','|request|'+json.dumps(cls.f.fixture.request(seat)))
+        # the factory check runs in the caller's precision context, which production sets process-wide before priming
+        with jax.default_matmul_precision('highest'),jax.enable_x64(False):
+            p.prime_evaluation(cls.factory,battle_id='literal',seed=42,owner_lines={'p1':opening(0),'p2':opening(1)})
 
     def config(self,**updates):
         fields=dict(checkpoint=Path('/synthetic-checkpoint'),showdown_root=Path('/synthetic-source'),

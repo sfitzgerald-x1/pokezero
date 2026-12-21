@@ -15,6 +15,7 @@ import numpy as np
 from pokezero import v2_trainer as v2, v5_data, v5_training as v5
 from pokezero.dataset import _combine_training_batches
 import test_v5_training as fixture
+from _bounded_spawn import spawn_bounded
 
 try:
     import torch
@@ -498,11 +499,10 @@ class V2TrainerTests(unittest.TestCase):
 
     # -- DDP -------------------------------------------------------------------
     def test_two_process_gloo_ddp_matches_rank_averaged_reference(self):
-        import torch.multiprocessing as mp
         with tempfile.TemporaryDirectory() as directory:
             with socket.socket() as probe:
                 probe.bind(('127.0.0.1', 0)); port = probe.getsockname()[1]
-            mp.spawn(_ddp_worker, args=(2, port, directory), nprocs=2, join=True)
+            spawn_bounded(self, _ddp_worker, (2, port, directory), nprocs=2, describe='two-process gloo DDP ranks')
             ranks = [torch.load(Path(directory) / f'rank{r}.pt', weights_only=True) for r in range(2)]
             fixture.assert_tree_equal(self, ranks[0]['state'], ranks[1]['state'])
             reference = _ddp_reference()
@@ -602,7 +602,7 @@ class FixedTokenBackwardTests(unittest.TestCase):
 def spawn_ranks(test, function, args, nprocs=4):
     """Run ``function`` on ``nprocs`` processes; a rank's failed assertion fails this test instead of erroring it."""
     try:
-        torch.multiprocessing.spawn(function, args=args, nprocs=nprocs, join=True)
+        spawn_bounded(test, function, args, nprocs, describe=f'spawn_ranks({function.__name__})')
     except torch.multiprocessing.ProcessRaisedException as error:
         if 'AssertionError' in str(error):
             test.fail(f'a rank failed an assertion:\n{error}')

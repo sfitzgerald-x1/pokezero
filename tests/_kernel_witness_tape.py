@@ -1,7 +1,7 @@
 """Historical recorded chance tapes of the kernel witnesses (test support only; no production interface).
 
-The kernel witnesses of tests/test_gpu_engine_part1_kernel_witness.py and
-tests/test_gpu_engine_switch_in_kernel_witnesses.py replay sha256-bound tapes. Five witnesses (simultaneous_weather,
+The kernel witnesses of tests/test_replay_rule_part1_kernel_witness.py and
+tests/test_replay_rule_switch_in_kernel_witnesses.py replay sha256-bound tapes. Five witnesses (simultaneous_weather,
 forecast_with_suppressor, tied_switch_in_sorts, spikes_ko_replacement, entry_ability_after_hazard_ko, with their
 observation controls) now use current recordings that carry every declared tape stream; five retain reviewed
 historical recordings made before the engine's ChanceInputs gained its two newest appended streams.

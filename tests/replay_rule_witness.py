@@ -3519,8 +3519,8 @@ def _discover(test_ids):
     for test_id in test_ids:
         try:
             suite = unittest.defaultTestLoader.loadTestsFromName(test_id)
-        except Exception:
-            continue
+        except Exception as error:
+            _DISCOVERY_ERRORS[test_id] = f'{type(error).__name__}: {error}'; continue
         for test in _flatten(suite):
             method = getattr(test, test._testMethodName, None)
             function = getattr(method, '__func__', method)
@@ -3748,3 +3748,7 @@ _KINDS = {
     'april_guarded': (_april_guarded, 'april_guarded',
                       lambda d: (d['site'], d['site_callable'], d['field'])),
 }
+
+
+# test ids _discover could not load, with the error (defined last so that no cited line above moves)
+_DISCOVERY_ERRORS = {}

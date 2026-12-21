@@ -5,10 +5,15 @@ independent rank dropout streams are checked separately by exact same-rank
 resume. The actual NCCL/collector gates remain required on allocated GPUs.
 """
 from dataclasses import replace
+import atexit
 import datetime
+import faulthandler
 import json
+import os
 from pathlib import Path
+import signal
 import tempfile
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -18,6 +23,7 @@ import numpy as np
 from pokezero import checkpoint_self_moves as encoding, v2_distributed as vd, v2_trainer as v2, v5_training as v5
 from pokezero.v2_lr_start import LRStart, scaled_peak_rate
 import test_v2_trainer as fixture
+from _bounded_spawn import _rank_entry
 
 try:
     import torch
@@ -36,7 +42,15 @@ def example(dropout=0.):
     return model, loss, train, store, keys, batches
 
 
+# Bound on the wait for every spawned rank to exit. The whole module took 19 s alone on hosted runners (GitHub run
+# 50677050232). The bound is twice gloo's 90 s collective timeout (rank_test's init_process_group), so a collective
+# stall inside the body still surfaces first as gloo's own error.
+RANK_EXIT_SECONDS = 180
+
+
 def rank_test(rank, world, directory, dropout, lr_start=None):
+    faulthandler.register(signal.SIGUSR1, all_threads=True)
+    atexit.register((Path(directory) / f'rank{rank}.atexit').touch)
     import torch.distributed as dist
     torch.set_num_threads(1)
     dist.init_process_group('gloo', init_method='file://' + str(Path(directory) / 'rendezvous'),
@@ -89,8 +103,51 @@ def rank_test(rank, world, directory, dropout, lr_start=None):
             torch.save(dict(state=expected, updates=prefix['updates'] + suffix['updates'],
                 steps=runtime.steps, rows=runtime.rows, counts=store.distributed_layout.counts,
                 outputs=fixture.eval_outputs(runtime.model, full.tensors)), Path(directory) / 'result.pt')
+        (Path(directory) / f'rank{rank}.body-done').touch()
     finally:
         dist.destroy_process_group()
+        (Path(directory) / f'rank{rank}.destroyed').touch()
+
+
+RANK_MARKERS = ('body-done', 'destroyed', 'atexit')
+
+
+def join_ranks_bounded(test, context, directory, world, seconds):
+    """Join spawned ranks for at most `seconds`; on the deadline dump, kill and FAIL by name.
+
+    torch's ProcessContext.join still raises when a rank exits with an error or a nonzero status. A rank still alive at
+    the deadline gets SIGUSR1 (its faulthandler dumps every Python thread to the inherited stderr), is killed, and the
+    test fails naming the live ranks and, for every rank, which exit markers it wrote. Never caught, never retried."""
+    deadline = time.monotonic() + seconds
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        if context.join(timeout=min(5, remaining)):
+            return
+    if context.join(timeout=0):
+        return
+    alive = [index for index, process in enumerate(context.processes) if process.is_alive()]
+    for index in alive:
+        try:
+            os.kill(context.processes[index].pid, signal.SIGUSR1)
+        except ProcessLookupError:
+            pass
+    time.sleep(2)
+    for index in alive:
+        context.processes[index].kill()
+        context.processes[index].join(10)
+    markers = ' '.join(
+        f'rank{rank}=[' + ','.join(m for m in RANK_MARKERS if (Path(directory) / f'rank{rank}.{m}').exists()) + ']'
+        for rank in range(world))
+    names = ', '.join(f'rank {index}' for index in alive) or 'no live rank'
+    test.fail(f'world {world}: {names} did not exit within {seconds} s; markers: {markers}')
+
+
+def _rank_never_exits(rank, directory):
+    faulthandler.register(signal.SIGUSR1, all_threads=True)
+    (Path(directory) / f'rank{rank}.body-done').touch()
+    time.sleep(3600)
 
 
 from _torch_state import torch_state_module_setup
@@ -220,8 +277,35 @@ class DistributedTests(unittest.TestCase):
     def run_ranks(self, world, dropout=0., lr_start=None):
         import torch.multiprocessing as mp
         with tempfile.TemporaryDirectory() as directory:
-            mp.spawn(rank_test, args=(world, directory, dropout, lr_start), nprocs=world, join=True)
+            context = mp.spawn(_rank_entry, args=(rank_test, (world, directory, dropout, lr_start)), nprocs=world,
+                               join=False)
+            join_ranks_bounded(self, context, directory, world, RANK_EXIT_SECONDS)
             return torch.load(Path(directory) / 'result.pt', weights_only=True)
+
+    def test_a_rank_that_never_exits_fails_by_name_within_the_bound(self):
+        import torch.multiprocessing as mp
+        with tempfile.TemporaryDirectory() as directory:
+            context = mp.spawn(_rank_never_exits, args=(directory,), nprocs=1, join=False)
+            try:
+                # Precondition, not part of the bound: wait until the rank has registered its SIGUSR1 handler and
+                # written its marker, so a slow spawn on a loaded runner cannot change what the bound reports.
+                started = time.monotonic() + 120
+                while not (Path(directory) / 'rank0.body-done').exists():
+                    if not context.processes[0].is_alive():
+                        context.join()
+                        self.fail('the never-exiting rank exited before writing its marker')
+                    if time.monotonic() > started:
+                        self.fail('the never-exiting rank did not start within 120 s')
+                    time.sleep(.1)
+                with self.assertRaises(self.failureException) as caught:
+                    join_ranks_bounded(self, context, directory, 1, 5)
+            finally:
+                for process in context.processes:
+                    if process.is_alive():
+                        process.kill()
+                        process.join(10)
+        self.assertIn('rank 0', str(caught.exception))
+        self.assertIn('body-done', str(caught.exception))
 
     def test_four_ranks_match_original_global_update_and_resume(self):
         model, loss, train, store, _, _ = example()

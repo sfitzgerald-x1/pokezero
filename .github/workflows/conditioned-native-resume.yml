@@ -1,6 +1,15 @@
 name: Conditional native continuation
 on:
   workflow_dispatch:
+    inputs:
+      source:
+        description: Optional branch, tag or commit to test
+        type: string
+  workflow_call:
+    inputs:
+      source:
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -22,6 +31,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: ${{ inputs.source || github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
@@ -84,7 +94,8 @@ jobs:
               'tests.test_native_gpu_accuracy_events',
               'tests.test_native_gpu_ordinary_switch',
               'tests.test_gpu_engine_panel_owner',
-              'tests.test_native_gpu_panel_execution']
+              'tests.test_native_gpu_panel_execution',
+              'tests.test_native_w05_ordinary_admission']
           first = {
               'tests.test_conditioned_native_faint_replacements',
               'tests.test_ordinary_carry_panel', 'tests.test_constructor_provenance',

@@ -1,6 +1,6 @@
 """Build part 1's kernel-witness fixtures from the December recording (tests/kernel_witness_tools/record_part1.py's output).
 
-Usage (repository root): python tests/kernel_witness_tools/build_part1.py <recording dir> tests/test_gpu_engine_part1_kernel_witness.py tests/fixtures/kernel_witness
+Usage (repository root): python tests/kernel_witness_tools/build_part1.py <recording dir> tests/test_replay_rule_part1_kernel_witness.py tests/fixtures/kernel_witness
 Each scenario's log and outcome are the simulator's own (the recorded detector log and state snapshot); its inputs are
 the engine inputs the harness gave the engine on the same battle. The activation predicates come from the witness module
 (the part above its registration marker), so the fixtures and the test use the same predicates."""

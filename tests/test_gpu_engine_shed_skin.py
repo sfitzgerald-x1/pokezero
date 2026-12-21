@@ -5,7 +5,7 @@ import numpy as np
 import jax
 import jax.numpy as j
 from gpu_engine import transition as t
-from gpu_engine.finite_law import Axis, COORDINATES, Observation, Plan, chance_fields
+from gpu_engine.finite_law import Axis, COORDINATES, MULTIHIT_BOUNDS, Observation, Plan, chance_fields
 from gpu_engine.state import BattleState, empty_state
 import test_gpu_engine_fidelity_m2 as fixtures
 
@@ -127,10 +127,12 @@ class ExactLawTests(unittest.TestCase):
             Fraction(33*67,10000),Fraction(33*67,10000)]))
         # Fixed positions (finite_law.COORDINATES): the shed_skin pair at 43-44, Gen 3 batch W03b's (X10) random_power pair
         # immediately after it at 45-46, then exactly the eight residual_ties columns the wave-1 integration (W13 binding)
-        # appended at 47-54.
+        # appended at 47-54, then exactly the forty multihit columns the wave-2 refit (W05) appended at 55-94, seat-major,
+        # each with its frozen finite_law.MULTIHIT_BOUNDS bound.
         self.assertEqual(COORDINATES[43:45],(('shed_skin.0',100),('shed_skin.1',100)))
         self.assertEqual(COORDINATES[45:47],(('random_power.0',30300),('random_power.1',30300)))
-        self.assertEqual(COORDINATES[47:],tuple((f'residual_ties.{c}',2) for c in range(8)))
+        self.assertEqual(COORDINATES[47:55],tuple((f'residual_ties.{c}',2) for c in range(8)))
+        self.assertEqual(COORDINATES[55:],tuple((f'multihit.{s}.{c}',b) for s in range(2) for c,b in enumerate(MULTIHIT_BOUNDS)))
         self.assertEqual(len(chance_fields(dict(cases[0].values))['shed_skin']),2)
 
 if __name__=='__main__':unittest.main()

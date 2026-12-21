@@ -34,4 +34,4 @@ classes or on the checked-record helper's. Protection against scoring a wrong pl
 evaluator calls `verify` itself and compares the digest with the execution registration, and the freeze check hashes
 the registered bytes with its own code.
 
-Tests: `tests/test_evaluation_plan.py` and `tests/test_checked_record.py`, in the nightly learner-and-adapters lane.
+Tests: `tests/test_evaluation_plan.py` and `tests/test_checked_record.py`, in the nightly learner-and-adapters-2 lane.
