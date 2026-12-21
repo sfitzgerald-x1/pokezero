@@ -1,4 +1,5 @@
 """A1 public ability attribution, isolated for its full device compile."""
+import gc
 import unittest
 
 import numpy as np
@@ -27,8 +28,16 @@ class FidelityA1PublicTests(FidelityA1Fixture, unittest.TestCase):
         ])
         init = self.t.initialize_with_public(s, self.table)
         actions = self.j.zeros((B, 2), self.j.int32)
+        chance = self.chance()
+        # Keep the exact arrays; release the eager executables that built them (fixture, public
+        # initialisation) before the one B8 compile of step_with_public. Only compiled and tracing caches
+        # are dropped: the inputs, the table and every assertion are unchanged.
+        self.jax.block_until_ready((init, actions, chance))
+        del s
+        self.jax.clear_caches()
+        gc.collect()
         out = self.jax.jit(lambda st, a, tk, c: self.t.step_with_public(st, a, self.table, tk, chance_inputs=c))(
-            init.state, actions, init.trackers, self.chance())
+            init.state, actions, init.trackers, chance)
         shown = np.asarray(out.trackers.shown_ability)[:, 1, 0]
         self.assertEqual((shown != 0).tolist(), [True, True, False, False, True, True, False, False])
         self.assertEqual(shown[[0, 1, 4, 5]].tolist(), [CLEARBODY, HYPERCUTTER, INSOMNIA, VITALSPIRIT])
