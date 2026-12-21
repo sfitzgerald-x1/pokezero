@@ -234,6 +234,13 @@ class W05Harness(w03.StepHarness):
     def tearDownClass(cls):
         for p in reversed(cls._patches):
             p.stop()
+        # Release this class's compiled step before the next class traces its own: every class jits a fresh callable,
+        # and a process that keeps them all grows by several GiB over the module.
+        import gc
+        import jax
+        cls.step = None
+        jax.clear_caches()
+        gc.collect()
 
     def chance(self, n, accuracy=0, crit=15, roll=15, *, mh=None, secondary=99, phazing=59, effect0=15, effect2=0,
                sleep_talk=0):
