@@ -50,5 +50,61 @@
   "jax": "0.12.0",
   "simulator_revision": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
   "source_commit": "cf792e5b6238182fee02fe6146498f10811c21af"
+ },
+ "generation_2": {
+  "champion": {
+   "compile_keys": {
+    "environment": {
+     "backend": "cpu",
+     "jax": "0.12.0",
+     "jaxlib": "0.12.0",
+     "machine": "x86_64",
+     "xla_flags": "--xla_cpu_parallel_codegen_split_count=1 --xla_backend_optimization_level=3"
+    },
+    "keys": {
+     "encode": [
+      "jit__lambda-b5857246d9c1c116125da76e7bb28445c999cf4171b552061bed4cb6e35db328-cache"
+     ],
+     "fold": [
+      "jit__lambda-c8b9cb35f0deb5d44af612c66176534df3b0ec89a06fa4a545c14bb7d6ccb0e2-cache"
+     ]
+    }
+   },
+   "digests": {
+    "encode": "eb4729db3bd7d3bf70742fb411a77bd387ad369ca89b1ffe23b03053fa8d4f6d",
+    "fold": "71e3fcb07d7460dbb84cae1b809cdb15e861898d9d33055c202b39866d300a0b"
+   },
+   "jax": "0.12.0",
+   "simulator_revision": "f76228a1354b5d0f307ca2d16101294ad3a2308b",
+   "source_commit": "45bd6428941f6b9feda99b3e13e6c840f552cc61"
+  },
+  "engine": {
+   "compile_keys": {
+    "environment": {
+     "backend": "cpu",
+     "jax": "0.12.0",
+     "jaxlib": "0.12.0",
+     "machine": "x86_64",
+     "xla_flags": "--xla_cpu_parallel_codegen_split_count=1 --xla_backend_optimization_level=3"
+    },
+    "keys": {
+     "encode": [
+      "jit__lambda-b5857246d9c1c116125da76e7bb28445c999cf4171b552061bed4cb6e35db328-cache"
+     ],
+     "fold": [
+      "jit__lambda-212449e6da1f7e5774bc33dcaaa04bbd0ae780971a903c6fbc078eaa39fa7047-cache"
+     ]
+    }
+   },
+   "digests": {
+    "encode": "eb4729db3bd7d3bf70742fb411a77bd387ad369ca89b1ffe23b03053fa8d4f6d",
+    "fold": "8e7ab02d6ec4502327c2be6de1fe316e752a42eb799ade56efb24b4487d04d3e"
+   },
+   "jax": "0.12.0",
+   "simulator_revision": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
+   "source_commit": "45bd6428941f6b9feda99b3e13e6c840f552cc61"
+  },
+  "rule": "generation 2: the Pressure PP target correction, recorded at its source commit in the recorded environment; generation 1 records are immutable",
+  "source_commit": "45bd6428941f6b9feda99b3e13e6c840f552cc61"
  }
 }
