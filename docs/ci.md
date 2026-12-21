@@ -26,6 +26,16 @@ Set `BIND_COMMIT` to the exact bind commit and dispatch the extended tier.
 gh workflow run gpu-engine-components-extended.yml --repo sfitzgerald-x1/pokezero --ref main -f source="$BIND_COMMIT"
 ```
 
+## Nightly on an unchanged commit
+
+A scheduled nightly does not re-test a commit that already had a nightly (that saves about 1,300 runner-minutes a night), but it repeats that nightly's outcome. Each tested run leaves a small cache marker keyed `nightly-outcome-<sha>-<run id>-<attempt>-passed` or `-failed`. `mark-tested` writes `passed` only when every job it needs succeeded. `mark-failed` writes `failed` when any of them failed, was cancelled or was skipped, or when the run was cancelled. A key is never written twice. A scheduled night looks the commit up by prefix and reads the most recently created marker:
+
+- `passed`: the test jobs are skipped and the night is green;
+- `failed`: the test jobs are skipped and `last-nightly-failed` turns the night red; its summary names the run that recorded the failure;
+- no marker (a new commit, or an evicted marker): everything runs.
+
+Manual dispatch and **Re-run all jobs** (`run_attempt` > 1) always run everything, and their outcome becomes the newest marker. So a passing re-run on a red commit makes later nights green, and a failing one makes them red. **Re-run failed jobs** on a red replay night re-runs only `last-nightly-failed` and stays red. Use **Re-run all jobs** or dispatch.
+
 ## Adding a test
 
 1. Put it in a nightly suite. GPU component and DepthN suites discover matching modules. Add other modules to the named nightly job selection.
