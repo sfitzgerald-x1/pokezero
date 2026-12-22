@@ -15,6 +15,7 @@ jobs:
     outputs:
       sha: ${{ steps.source.outputs.sha }}
       run: ${{ steps.decide.outputs.run }}
+      failed-run: ${{ steps.decide.outputs.failed-run }}
     steps:
       # Scheduled runs test the default branch tip; a manual dispatch tests
       # the ref it was dispatched on.
@@ -25,28 +26,47 @@ jobs:
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       # A scheduled night with no new commit would repeat the previous
       # night's jobs on the same source (about 1,300 runner-minutes). Each
-      # tested commit leaves a tiny cache marker (see mark-tested); the
-      # nightly definition is part of that commit, so changing it also
+      # tested run leaves a tiny cache marker of its outcome (see
+      # mark-tested and mark-failed), keyed
+      # nightly-outcome-<sha>-<run id>-<attempt>-passed|failed. A key is
+      # never written twice, and a prefix lookup returns the most recently
+      # created match, so the latest outcome on the commit wins. A scheduled
+      # night that finds "passed" skips and stays green; one that finds
+      # "failed" skips the test jobs and goes red (last-nightly-failed).
+      # The nightly definition is part of the commit, so changing it also
       # re-runs. Manual dispatch and "Re-run all jobs" (run_attempt > 1)
-      # always run.
-      - id: tested
+      # always run, and their outcome becomes the latest one.
+      - id: last
         if: github.event_name == 'schedule' && github.run_attempt == '1'
         uses: actions/cache/restore@v5
         with:
-          path: .nightly-tested
-          key: nightly-tested-${{ steps.source.outputs.sha }}
+          path: .nightly-outcome
+          key: nightly-outcome-${{ steps.source.outputs.sha }}-
+          restore-keys: nightly-outcome-${{ steps.source.outputs.sha }}-
           lookup-only: true
       - id: decide
         env:
-          TESTED: ${{ steps.tested.outputs.cache-hit }}
+          LAST: ${{ steps.last.outputs.cache-matched-key }}
           SHA: ${{ steps.source.outputs.sha }}
+          RUNS_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs
         run: |
-          if [ "$TESTED" = true ]; then
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "Commit $SHA already had a nightly run; skipping. Dispatch manually to force." >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          fi
+          case "$LAST" in
+            *-passed)
+              echo "run=false" >> "$GITHUB_OUTPUT"
+              echo "Commit $SHA passed its last nightly; skipping. Dispatch manually to force." >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            *-failed)
+              rest="${LAST#nightly-outcome-"$SHA"-}"
+              run_id="${rest%%-*}"
+              rest="${rest#*-}"
+              attempt="${rest%%-*}"
+              echo "run=false" >> "$GITHUB_OUTPUT"
+              echo "failed-run=$RUNS_URL/$run_id/attempts/$attempt" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "run=true" >> "$GITHUB_OUTPUT"
+              ;;
+          esac
       - uses: actions/setup-python@v6
         if: steps.decide.outputs.run == 'true'
         with:
@@ -279,16 +299,57 @@ jobs:
           tests.test_december_rule_reachability
           tests.test_mutation_evidence
 
-  mark-tested:
-    needs: [source, light, extended, depthn, search-serving, learner-and-adapters, learner-and-adapters-2]
-    if: ${{ !cancelled() && needs.source.result == 'success' && needs.source.outputs.run == 'true' }}
+  # A scheduled night whose commit's latest recorded nightly failed: the test jobs did not run, and this job turns the
+  # night red until a manual dispatch or "Re-run all jobs" records a newer outcome.
+  last-nightly-failed:
+    needs: source
+    if: needs.source.outputs.failed-run != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - env:
           SHA: ${{ needs.source.outputs.sha }}
-        run: echo "$SHA" > .nightly-tested
+          FAILED_RUN: ${{ needs.source.outputs.failed-run }}
+        run: |
+          message="The last nightly on commit $SHA failed (recorded by $FAILED_RUN); the test jobs were not re-run. Dispatch manually or re-run all jobs to test again."
+          echo "$message" >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::$message"
+          exit 1
+
+  # Both markers need the same jobs. Their outcome keys are unique per run attempt (a cache key cannot be overwritten),
+  # and the newest one is what a scheduled night reads.
+  mark-tested:
+    needs: [source, light, extended, depthn, search-serving, learner-and-adapters, learner-and-adapters-2]
+    if: >-
+      ${{ !cancelled() && needs.source.outputs.run == 'true'
+      && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+      && !contains(needs.*.result, 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          SHA: ${{ needs.source.outputs.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
+        run: echo "$SHA passed $RUN_URL" > .nightly-outcome
       - uses: actions/cache/save@v5
         with:
-          path: .nightly-tested
-          key: nightly-tested-${{ needs.source.outputs.sha }}
+          path: .nightly-outcome
+          key: nightly-outcome-${{ needs.source.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-passed
+
+  mark-failed:
+    needs: [source, light, extended, depthn, search-serving, learner-and-adapters, learner-and-adapters-2]
+    if: >-
+      ${{ always() && (needs.source.outputs.run == 'true' || needs.source.result != 'success')
+      && (cancelled() || contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+      || contains(needs.*.result, 'skipped')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          SHA: ${{ needs.source.outputs.sha || github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
+        run: echo "$SHA failed $RUN_URL" > .nightly-outcome
+      - uses: actions/cache/save@v5
+        with:
+          path: .nightly-outcome
+          key: nightly-outcome-${{ needs.source.outputs.sha || github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-failed
