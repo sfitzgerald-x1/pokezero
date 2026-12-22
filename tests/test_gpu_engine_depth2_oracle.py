@@ -1116,7 +1116,7 @@ class HeadOverrideTests(GateFixture, unittest.TestCase):
     """--head-archive: U1's load and arm checks, the head's root logits, one actor, the evaluator header, --raw-head-check."""
     PLAN = SimpleNamespace(model=FakeConfig(arm='D', replicate=0), historical_window=32)
     LABELS = SimpleNamespace(sha256='a' * 64)
-    HEAD = dict(head_archive='/shared/x/actor-99.npz', head_archive_sha256='1' * 64, head_checkpoint_sha256='2' * 64,
+    HEAD = dict(head_archive='/fixture-root/x/actor-99.npz', head_archive_sha256='1' * 64, head_checkpoint_sha256='2' * 64,
         head_category_sha256=None, head_model_sha256=None, value_reference='B1 iter~95: p50 0.57, p90 0.97')
 
     @classmethod
@@ -1168,7 +1168,7 @@ class HeadOverrideTests(GateFixture, unittest.TestCase):
             expected_category_vocabulary_sha256='c' * 64, expected_label_vocabulary_sha256='a' * 64, enable_v5=True,
             expected_set_source='sets-24c80eef', expected_mechanics_revision=ENGINE_MECHANICS_REVISION,
             expected_set_posterior_law=None, expected_v5_calc_sha256=None))
-        self.assertEqual(load.call_args.args, ('/shared/x/actor-99.npz',))
+        self.assertEqual(load.call_args.args, ('/fixture-root/x/actor-99.npz',))
         from pokezero import v5_run as runs
         self.assertEqual(model_sha, runs._sha(FakeConfig().metadata()))
         self.load(head_model_sha256=model_sha);self.load(head_category_sha256='c' * 64)   # matching optional checks pass
@@ -1242,7 +1242,7 @@ class HeadOverrideTests(GateFixture, unittest.TestCase):
         self.assertIn('UNTRAINED', own['warning'])
         head = gate.evaluator_header(args, loaded, ('PARAMS', FakeConfig(), dict(parameter_count=7), 'f' * 64))
         self.assertEqual((head['override'], head['iteration'], head['archive'], head['archive_sha256'], head['checkpoint_sha256']),
-            (True, None, '/shared/x/actor-99.npz', '1' * 64, '2' * 64))
+            (True, None, '/fixture-root/x/actor-99.npz', '1' * 64, '2' * 64))
         self.assertEqual((head['head_arm'], head['pricer_arm'], head['model_sha256'], head['parameter_count']), ('B', 'D', 'f' * 64, 7))
         self.assertNotIn('warning', head)
         scale = gate.value_scale([.5, .6, .7], dict(count=3, p50=.4, p90=.9, p1=0.), args.value_reference)

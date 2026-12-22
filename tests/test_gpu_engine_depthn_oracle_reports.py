@@ -725,8 +725,8 @@ class DeclaredBoundsTests(FixtureN, unittest.TestCase):
             archive=(declaration(evaluator=dict(declaration()['evaluator'], archive_sha256='7' * 63)), 'evaluator.archive_sha256'),
             naive_time=(declaration(declared_at='2026-11-01T00:00:00'), 'declared_at'), other_zone=(declaration(declared_at='2026-11-01T00:00:00+01:00'), 'declared_at'),
             empty_derivation=(declaration(derivation='  '), 'derivation: non-empty'), empty_author=(declaration(declared_by=''), 'declared_by: non-empty'),
-            measurement=(declaration(source_measurement=dict(path='/shared/m.json')), 'source_measurement.sha256: missing'),
-            measurement_sha=(declaration(source_measurement=dict(path='/shared/m.json', sha256='x')), 'source_measurement.sha256: a 64-hex'),
+            measurement=(declaration(source_measurement=dict(path='/fixture-root/m.json')), 'source_measurement.sha256: missing'),
+            measurement_sha=(declaration(source_measurement=dict(path='/fixture-root/m.json', sha256='x')), 'source_measurement.sha256: a 64-hex'),
             future=(declaration(declared_at='2999-01-01T00:00:00Z'), 'after the run\'s start'), not_an_object=([1], 'a JSON object'))
         for case, (content, message) in refused.items():
             with self.subTest(case):

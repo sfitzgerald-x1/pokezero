@@ -505,7 +505,7 @@ class ChampionCommandLineTests(ChampionFixture, unittest.TestCase):
     the full-width depth-2 gate and --n2-equivalence (DepthNPricer N=2 against the merged Depth2Pricer, both under the champion) PASS
     under the declared numbers, every report carrying the declaration; a declaration for another evaluator identity is refused before
     anything is created or loaded."""
-    FLAGS = ('--champion-archive', '/shared/x/champion.npz', '--champion-archive-sha256', 'f' * 64, '--champion-checkpoint-sha256', CHECKPOINT)
+    FLAGS = ('--champion-archive', '/fixture-root/x/champion.npz', '--champion-archive-sha256', 'f' * 64, '--champion-checkpoint-sha256', CHECKPOINT)
 
     def roots(self):
         """What load_roots resolves for FLAGS: the bound requests, the champion as the one evaluator and its header."""
@@ -864,8 +864,8 @@ class ChildBlockDependent:
 
 # ---------------------------------------------------------------- the tools' flags
 
-CHAMPION = ['--champion-archive', '/shared/x/champion.npz', '--champion-archive-sha256', 'e' * 64, '--champion-checkpoint-sha256', CHECKPOINT]
-HEAD = ['--head-archive', '/shared/x/actor-99.npz', '--head-archive-sha256', '1' * 64, '--head-checkpoint-sha256', '2' * 64]
+CHAMPION = ['--champion-archive', '/fixture-root/x/champion.npz', '--champion-archive-sha256', 'e' * 64, '--champion-checkpoint-sha256', CHECKPOINT]
+HEAD = ['--head-archive', '/fixture-root/x/actor-99.npz', '--head-archive-sha256', '1' * 64, '--head-checkpoint-sha256', '2' * 64]
 
 
 class ChampionFlagTests(unittest.TestCase):
@@ -890,9 +890,9 @@ class ChampionFlagTests(unittest.TestCase):
                 with self.subTest(tool=name):
                     args = parse(CHAMPION)
                     self.assertEqual((args.champion_archive, args.champion_archive_sha256, args.champion_checkpoint_sha256, args.champion_precision),
-                        ('/shared/x/champion.npz', 'e' * 64, CHECKPOINT, 'bf16'))
+                        ('/fixture-root/x/champion.npz', 'e' * 64, CHECKPOINT, 'bf16'))
                     self.assertEqual(parse(CHAMPION + ['--champion-precision', 'f32']).champion_precision, 'f32')
-                    self.assertEqual(ce.log_fields(args), dict(champion_archive='/shared/x/champion.npz', champion_archive_sha256='e' * 64,
+                    self.assertEqual(ce.log_fields(args), dict(champion_archive='/fixture-root/x/champion.npz', champion_archive_sha256='e' * 64,
                         champion_checkpoint_sha256=CHECKPOINT, champion_precision='bf16'))
                     self.refused(parse, CHAMPION[:4], 'go together')
                     self.refused(parse, CHAMPION[:2] + CHAMPION[4:], 'go together')
@@ -922,12 +922,12 @@ class ChampionFlagTests(unittest.TestCase):
 
     def test_evaluator_header(self):
         from gpu_engine import d3_depth2_gate as g2
-        ev = tiny_champion();args = SimpleNamespace(champion_archive='/shared/x/champion.npz', head_archive=None)
+        ev = tiny_champion();args = SimpleNamespace(champion_archive='/fixture-root/x/champion.npz', head_archive=None)
         loaded = SimpleNamespace(plan=SimpleNamespace(model=SimpleNamespace(arm='D')), labels=SimpleNamespace(sha256='l' * 64), category_sha256='k' * 64,
             snapshot=dict(iteration=-1, archive='run/actor--1.npz', archive_sha256='4' * 64))
         header = g2.evaluator_header(args, loaded, None, champion=ev)
         self.assertEqual((header['override'], header['kind'], header['identity'], header['archive'], header['archive_sha256'], header['checkpoint_sha256'],
-            header['precision'], header['pricer_arm']), (True, 'champion', ['champion', 'a' * 64, 'bfloat16'], '/shared/x/champion.npz', 'a' * 64, CHECKPOINT,
+            header['precision'], header['pricer_arm']), (True, 'champion', ['champion', 'a' * 64, 'bfloat16'], '/fixture-root/x/champion.npz', 'a' * 64, CHECKPOINT,
             'bfloat16', None))
         self.assertEqual(header['bank_actor']['iteration'], -1);self.assertNotIn('warning', header)
         own = g2.evaluator_header(args, replace_snapshot(loaded), None)
@@ -974,7 +974,7 @@ class ToolThreadingTests(unittest.TestCase):
         Capture.built = [];self.champion = exact_champion();self.requests = small_requests(self.champion.config)
 
     def args(self, **kw):
-        return SimpleNamespace(**dict(dict(head_archive=None, champion_archive='/shared/x/champion.npz', champion_archive_sha256='e' * 64,
+        return SimpleNamespace(**dict(dict(head_archive=None, champion_archive='/fixture-root/x/champion.npz', champion_archive_sha256='e' * 64,
             champion_checkpoint_sha256=CHECKPOINT, champion_precision='bf16', chunk=0, saved_roots=None, max_roots=None, capacity=4, w_values=(2,),
             worlds_blocks=1, k_own=9, k_opp=9, k1_own=9, k1_opp=9), **kw))
 

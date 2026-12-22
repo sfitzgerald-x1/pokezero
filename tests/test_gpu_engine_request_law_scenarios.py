@@ -38,8 +38,8 @@ from unittest.mock import patch
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-NODE = os.environ.get('NODE') or shutil.which('node')
 POOL = os.environ.get('POKEZERO_GPU_TEAM_POOL')
+NODE = os.environ.get('NODE') or shutil.which('node')
 SHOWDOWN = os.environ.get('POKEZERO_ENGINE_SHOWDOWN_ROOT')
 HAS_JAX = bool(importlib.util.find_spec('jax'))
 FIXTURES = ROOT / 'tests/fixtures/request_law_scenarios'

@@ -125,7 +125,7 @@ class RecollectionComparisonTests(unittest.TestCase):
                     np.testing.assert_array_equal(archive['candidate__switch_targets'],[1,2,3,4,0])
                     np.testing.assert_array_equal(archive['reference__switch_targets'],[0]*5)
         with patch.object(c,'prepare',side_effect=AssertionError('must not prepare')):
-            with self.assertRaises(ValueError):c.collect(plan,out='/shared/inert',enable_collection=True,comparison_mode='unknown')
+            with self.assertRaises(ValueError):c.collect(plan,out='/fixture-root/inert',enable_collection=True,comparison_mode='unknown')
 
 
 if __name__=='__main__':unittest.main()

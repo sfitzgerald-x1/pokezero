@@ -1383,15 +1383,15 @@ def saved_arrays(path):
 # ---------------------------------------------------------------- --declared-bounds
 
 DECLARED_ARCHIVE, DECLARED_CHECKPOINT = '7' * 64, '8' * 64
-HEAD_FLAGS = ('--head-archive', '/shared/x/head.npz', '--head-archive-sha256', DECLARED_ARCHIVE, '--head-checkpoint-sha256', DECLARED_CHECKPOINT)
-CHAMPION_FLAGS = ('--champion-archive', '/shared/x/champion.npz', '--champion-archive-sha256', DECLARED_ARCHIVE, '--champion-checkpoint-sha256', DECLARED_CHECKPOINT)
+HEAD_FLAGS = ('--head-archive', '/fixture-root/x/head.npz', '--head-archive-sha256', DECLARED_ARCHIVE, '--head-checkpoint-sha256', DECLARED_CHECKPOINT)
+CHAMPION_FLAGS = ('--champion-archive', '/fixture-root/x/champion.npz', '--champion-archive-sha256', DECLARED_ARCHIVE, '--champion-checkpoint-sha256', DECLARED_CHECKPOINT)
 
 
 def declaration(**changes):
     """A valid declaration for the champion CHAMPION_FLAGS name (DECLARED_ARCHIVE, bfloat16); each change replaces a top-level key (None drops it)."""
     content = dict(schema=gate.DECLARED_SCHEMA, evaluator=dict(kind='champion', archive_sha256=DECLARED_ARCHIVE, precision='bfloat16'),
         bounds=dict(value_bound=.008, turn1_logit_bound=.1, deeper_logit_rule=dict(factor=2)), derivation='2 x the bf16-vs-f32 spread, as B1 (test)',
-        declared_at='2026-11-01T00:00:00Z', source_measurement=dict(path='/shared/measure/spread.json', sha256='9' * 64), declared_by='test')
+        declared_at='2026-11-01T00:00:00Z', source_measurement=dict(path='/fixture-root/measure/spread.json', sha256='9' * 64), declared_by='test')
     for key, value in changes.items():
         if value is None:content.pop(key)
         else:content[key] = value

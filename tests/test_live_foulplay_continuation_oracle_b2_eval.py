@@ -528,7 +528,7 @@ class B2EvaluatorTest(unittest.TestCase):
                 "--showdown-root", "/showdown",
                 "--foulplay-root", "/foulplay",
                 "--foulplay-python", "/foulplay/.venv/bin/python",
-                "--out", "/shared/unit.json",
+                "--out", "/fixture-root/unit.json",
                 "--pokezero-player", "p1",
                 "--foulplay-player", "p2",
                 "--seed", "109000000",
@@ -537,14 +537,14 @@ class B2EvaluatorTest(unittest.TestCase):
                 "--max-decision-rounds", "1024",
                 "--max-continuation-decision-rounds", "128",
                 "--expanded-continuation-decision-rounds", str(module.EXPANDED_CONTINUATION_DECISION_ROUNDS),
-                "--oracle-progress-dir", "/shared/oracle-progress",
+                "--oracle-progress-dir", "/fixture-root/oracle-progress",
             ]
         )
         self.assertEqual(args.registration_seed_start, 109_000_000)
         self.assertEqual(args.max_continuation_decision_rounds, 128)
         self.assertEqual(args.expanded_continuation_decision_rounds, 2048)
         self.assertEqual(args.foulplay_mcts_iterations, 10_001)
-        self.assertEqual(args.oracle_progress_dir, Path("/shared/oracle-progress"))
+        self.assertEqual(args.oracle_progress_dir, Path("/fixture-root/oracle-progress"))
 
     def test_accepts_an_explicit_fresh_orientation_band_without_reusing_the_legacy_band(self) -> None:
         module = _module()
@@ -664,7 +664,7 @@ class B2EvaluatorTest(unittest.TestCase):
                 "--showdown-root", "/showdown",
                 "--foulplay-root", "/foulplay",
                 "--foulplay-python", "/foulplay/.venv/bin/python",
-                "--out", "/shared/unit.json",
+                "--out", "/fixture-root/unit.json",
                 "--pokezero-player", "p1",
                 "--foulplay-player", "p2",
                 "--seed", "119000000",
