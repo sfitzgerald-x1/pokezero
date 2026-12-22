@@ -78,6 +78,77 @@
    "simulator_revision": "f76228a1354b5d0f307ca2d16101294ad3a2308b",
    "source_commit": "45bd6428941f6b9feda99b3e13e6c840f552cc61"
   },
+  "compile_contract": {
+   "common": {
+    "XLA flags": "16c0d1510e5e77f299a54a068cd5b88ac1b805f2c37321d3413045db2354654c",
+    "backend version": "3357b7ac532f27e464d9a89c8adf0b5cc6e64ffd781cbe65ac474c2494e1b57c",
+    "compression": "0ea55c28f8014d8886b6248fe3da5d588f55c0823847a6b4579f1131b051b5e2",
+    "custom_hook": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "jax_lib version": "db7237057c06cdeec698d396503b392a4b9cefeb8a62e3727ab03853703eacda"
+   },
+   "environment": {
+    "backend": "cpu",
+    "compression": "zlib",
+    "jax": "0.12.0",
+    "jaxlib": "0.12.0",
+    "machine": "x86_64",
+    "num_devices": 1,
+    "platform_version": "cpu",
+    "xla_flags": "--xla_cpu_parallel_codegen_split_count=1 --xla_backend_optimization_level=3"
+   },
+   "programs": {
+    "champion_fold": {
+     "compile_options": "8fcf0c68d6b9939667884607f18085ea8c1dcd1416d4ab72eb0238d6494b78bb",
+     "computation": "dec8988b6c295d1099a3a2408fb5dbe676ad6c694fa5b98689b790c19ab5f1d4",
+     "cumulative_after_compile_options": "462db177f8c8ea112c338509e63eb278eac03ea2d63417132ce876ae2beb0df3"
+    },
+    "engine_fold": {
+     "compile_options": "4c71b4052d0100c7d899d803620b6248cf71daa615fdf8cb9dec9c55c2009bf2",
+     "computation": "686f4a44e57c517d48813e39fe39e6a8eeadf76941377a18fd19ab1038edce71",
+     "cumulative_after_compile_options": "c9ad4b3b567367e282c28f990f0733957feaa6bd686ee6fbde4582b839983e35"
+    },
+    "shared_encode": {
+     "compile_options": "e6ee951621b8a4403b7b18779835974e463e4d14d1b9e9a604125338e29621d3",
+     "computation": "782c37b1d73755afc482f009e9eda3a84411c548d3eafcabbb33efefa2646bef",
+     "cumulative_after_compile_options": "7402e3d2a19601bca8c2999484c54d56dc7e727065eac6de64013d3e52c41760"
+    }
+   },
+   "reference_profiles": [
+    {
+     "accelerator_config_sha256": "9cd8ad03a0ab1ffeb0be4e4b55b89b0394dd8559c05b27ab1e4662709133897a",
+     "compile_keys": {
+      "champion": {
+       "encode": [
+        "jit__lambda-64bd1fc94970a1c7ddeb493b216330dd2a3cfc27ba38ebe9a1b9c831733bc779-cache"
+       ],
+       "fold": [
+        "jit__lambda-f4831a339e38d636f27ad70714020a9a997b6996b6a8916adf964a83b446b957-cache"
+       ]
+      },
+      "engine": {
+       "encode": [
+        "jit__lambda-64bd1fc94970a1c7ddeb493b216330dd2a3cfc27ba38ebe9a1b9c831733bc779-cache"
+       ],
+       "fold": [
+        "jit__lambda-ea0c1da4d31b9ef7b83cecf2d336b9247f5b531808345548133de56b32bb658c-cache"
+       ]
+      }
+     },
+     "label": "reference_public"
+    }
+   ],
+   "revisions": {
+    "champion": {
+     "encode": "shared_encode",
+     "fold": "champion_fold"
+    },
+    "engine": {
+     "encode": "shared_encode",
+     "fold": "engine_fold"
+    }
+   },
+   "rule": "generation 2 compilation-environment contract (an extension of generation 2, not a new generation): on every supported CPU target the seven non-topology cache-key contributions, the cumulative digest through compile_options and the actual compilation trace ending in the written cache file are required; on a registered reference topology the written keys must also equal its literal lists"
+  },
   "engine": {
    "compile_keys": {
     "environment": {
