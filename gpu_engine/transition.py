@@ -4097,6 +4097,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 substitute_hp=_set_active(work.substitute_hp,work,side,jnp.where(_w08_r.hits_sub,_w08_r.substitute_hp,
                     _active(work.substitute_hp,work,side))),
                 hp=_set_active(work.hp,work,side,_w08_hp-_w08_dealt))
+            if table.power_markers is not None:   # Rage: delayed Future Sight / Doom Desire Hit event
+                work,_=_rage_hit(work,table,side,_w08_r.hits_mon,_device_public=_device_public)
             # A delayed KO joins the faint queue (spreadDamage's faint() only queues it).
             _w08_ko=_w08_r.hits_mon & (_w08_hp>0) & (_w08_dealt>=_w08_hp)
             _w08_queue_first=jnp.where(_w08_ko & ~jnp.any(_w08_pending,axis=1),side,_w08_queue_first)

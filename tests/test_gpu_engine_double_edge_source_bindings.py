@@ -114,8 +114,20 @@ WAVE2_REPLACED=frozenset({('chance_consumers.py','body'),('chance_consumers_pins
 # REFERENCE_NEEDED: it must be measured with PRINT_CERTIFIED AFTER scripts/refresh_source_pins.py has reached its fixed
 # point, and accepted by the reviewer by name (SHOW FIRST). A kept value is restated from WAVE2_CERTIFIED.
 WAVE3_REPLACED=WAVE2_REPLACED
-WAVE3_CERTIFIED={file:tuple(REFERENCE_NEEDED if (file,part) in WAVE3_REPLACED else value
-                            for part,value in zip(('body','mappings'),values)) for file,values in WAVE2_CERTIFIED.items()}
+WAVE3_CERTIFIED={
+ 'chance_consumers.py':('87580e43f1f5a24ebcb1d07e40e2c73c2e6dc43bce5c0018099ab4b5e1aa05f5',
+                        '44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a'),
+ 'chance_consumers_pins.py':('73a50c7e1460c113d8e301fc9eb37c303b13aace52ec5d170907385cadccba69',
+                             'f3c02f51097d90d6923e6fad0bb0bcaeed569e87b4c4bfb558c1599f5d9625f5'),
+ 'ordinary_law.py':('8b1e4f45a1d9accf5a207aaf927d1aa867d49713cf82a626d4037bdfd1764ed0',
+                    '815813fea2c948aa3987c229ed2585a4125618796174765915e55657ecc8df56'),
+ 'conditional_law.py':('4124402b6d50b3e65f28a2c83d9f1615aa67da71b29de3ee9d36aac899b59c80',
+                       '25b4c160a355facef539c30ce1c9f7a3860d932a137a26926d0210fde776e81b'),
+ 'engine_source_frame_witness.py':('6eabfc8cf8e6ae8b512e7aaf669984310f1e1c781bc48926b87c482dcd2cb5ff',
+                                   'bbccbfe7572ec507a733d519fffcf4e77958ba13d090c104a51709dac25343e1'),
+ 'phase_d_chance.py':('5482ffe8eeb057a1fb47cbf8be883f8a464e2b85361a214d220f2fd6c8b72a9c',
+                      'f3c02f51097d90d6923e6fad0bb0bcaeed569e87b4c4bfb558c1599f5d9625f5'),
+}
 class DoubleEdgeSourceBindingTests(unittest.TestCase):
  def test_device_port_recertification_keeps_guards_and_inventory(self):
   # Re-certify the already integrated device/driver source, without changing

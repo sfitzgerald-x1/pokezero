@@ -53,7 +53,7 @@ PREVIOUS_TRANSITION_SHA256 = 'fc175ee0cc49e82cc3fa957773b0209b0ec7ff07e15c4c87e6
 # wave-3 (W12, then W08) reversal must reach.
 # CURRENT_TRANSITION_SHA256 is UNMEASURED (None): the wave-3 pin step must fill it from the final bytes;
 # test_current_source_is_the_measured_amended_source FAILS until then.
-CURRENT_TRANSITION_SHA256: str | None = '3028240c955b4339f2935aec233fa9847653775c02c368047d4df219f5bd3b78'
+CURRENT_TRANSITION_SHA256: str | None = '80348e1343ef22ebfdc197bf274027686626818e524529506b527dc925591d9b'
 BEFORE_WAVE3_TRANSITION_SHA256 = '166c249af67ef35dd702f48dfc50ac7b44085f1b1a5d3a0e757047c4c0a26506'  # W20 on the Rage / Leppa batch (main 80391ef01)
 BEFORE_W20_TRANSITION_SHA256 = 'a01d4a18ab0eddd8626203c8d0b31af959b54c659f21b884aab3595389ca8300'  # the Rage / Leppa batch on W05
 BEFORE_RAGE_LEPPA_TRANSITION_SHA256 = 'a600a7c00cfef38b1b07f3e803a461c1b3bbaed84763acdd7b2207f983083b9d'  # W05 merged on K
