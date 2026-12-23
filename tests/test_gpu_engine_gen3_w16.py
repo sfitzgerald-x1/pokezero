@@ -16,8 +16,8 @@ tests/test_gpu_engine_gen3_stockpile.py):
 WIRE-RULINGS M09d Proof (docs/gen3/WIRE-RULINGS.md:66), one test class each: layers 1 to 3 and a failing fourth
 Stockpile with no stat boosts; Spit Up at zero layers and at 100, 200 and 300 BP; Spit Up into miss, Protect and Ghost;
 Spit Up aborted, called by a successful Sleep Talk and selected by a failed Sleep Talk; Swallow at odd maximum HP, at
-full HP and with layer removal; Switch and Baton Pass. "Both snatched moves" is PENDING-REFIT on W27 (M15 Snatch is not
-written): SnatchBoundaryTests checks the insertion boundary and the pool refusal that stands until then.
+full HP and with layer removal; Switch and Baton Pass. "Both snatched moves" cannot execute before W27 (M15 Snatch is not
+written): SnatchBoundaryTests checks the insertion boundary and runs the admission refusal that stands until then.
 
 Simulator (Showdown 24c80eef, Gen 3 view): Stockpile data/moves.ts:17967 (onTry :17976-17978) with the Gen 3 condition
 data/mods/gen3/moves.ts:591-610 (no boosts, noCopy :595, -start stockpileN :598/:603, -end :607); Spit Up
@@ -319,7 +319,7 @@ class TableAbsentTests(StepHarness, unittest.TestCase):
 
 class SnatchBoundaryTests(unittest.TestCase):
     """M09d.R2 / X1: Spit Up's and Swallow's Try gates sit where W27's Snatch PrepareHit will precede them. W27 is not
-    written, so the stolen-move outcomes are PENDING-REFIT; what W16 owns is the boundary and the standing refusal."""
+    written, so no stolen move can execute; what W16 owns is the boundary and the standing refusal."""
 
     @unittest.skipUnless(HAS_JAX, 'requires JAX')
     def test_the_try_gate_reads_the_effective_user_binding(self):
@@ -345,10 +345,33 @@ class SnatchBoundaryTests(unittest.TestCase):
         self.assertEqual(rules['swallow'], {'moves': ['metronome', 'snatch']})
         self.assertNotIn('moves', rules['spitup'])       # Spit Up has no snatch flag
 
-    @unittest.skip('PENDING-REFIT on W27 (M15 Snatch PrepareHit): a stolen Stockpile adds a layer to the snatcher and a '
-                   'stolen Swallow checks and spends the snatcher\'s layers (WIRE-RULINGS M09d.R2)')
-    def test_both_snatched_moves(self):
-        raise AssertionError('written by W27')
+    def test_both_snatched_moves_are_refused_at_admission(self):
+        """The loaded list refuses Snatch and Metronome themselves, and refuses Stockpile and Swallow beside either one,
+        on the same member or on another team of the pool. The three W16 moves without them are admitted."""
+        # W27 adds the stolen-move execution proofs when Snatch lands: a stolen Stockpile adds a layer to the snatcher,
+        # and a stolen Swallow checks and spends the snatcher's layers (WIRE-RULINGS M09d.R2).
+        from gpu_engine import ported
+        plist = ported.load()
+        names = {key: ['_none', *sorted(set(ids) | {'normal', 'a'} if key in ('types', 'species') else ids)]
+                 for key, ids in plist.referenced_ids().items()}
+
+        def member(team, *moves):
+            ids = [names['moves'].index(m) for m in moves]
+            return ported.Member(team, 0, names['species'].index('a'), (names['types'].index('normal'), 0),
+                                 tuple(ids + [0] * (4 - len(ids))), 0, names['abilities'].index('thickfat'))
+
+        def refusals(*members):
+            return ported.unported(members, names, ported=plist, require_complete=True)
+        self.assertEqual(refusals(member(0, 'stockpile', 'spitup', 'swallow', 'tackle')), ())
+        for thief in ('snatch', 'metronome'):
+            self.assertNotIn(thief, plist.moves)
+            for move in ('stockpile', 'swallow'):
+                with self.subTest(move=move, thief=thief):
+                    rule = ported.Finding(0, 0, 'move', move, f'W16:{move}:invalid_with:move:{thief}')
+                    self.assertEqual(set(refusals(member(0, move, thief))),
+                                     {rule, ported.Finding(0, 0, 'move', thief, 'unported')})
+                    self.assertEqual(set(refusals(member(0, move), member(1, thief))),
+                                     {rule, ported.Finding(1, 0, 'move', thief, 'unported')})
 
 
 class FragmentTests(unittest.TestCase):

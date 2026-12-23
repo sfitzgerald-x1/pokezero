@@ -80,8 +80,50 @@ def active_move_actions_from_lines(lines):
     return tuple(counts)
 
 
+STOCKPILE_MOVES = frozenset(('stockpile', 'spitup', 'swallow'))
+
+
+def stockpile_layers_from_lines(lines):
+    """Exact per-side current-stint Stockpile layers (``BattleState.stockpile_layers`` of the active) from public lines.
+
+    Gen 3 prints every change (data/mods/gen3/moves.ts:591-610), so the count is public:
+    - ``|-start|MON|stockpileN`` sets N (1 to 3); ``|-end|MON|Stockpile`` (an executed Spit Up or Swallow) sets 0;
+    - every ``|switch|``, ``|drag|``, ``|replace|`` (Baton Pass included: the condition is noCopy) and ``|faint|`` sets 0;
+    - a failed or aborted move, or a Sleep Talk whose selected move never executes, prints neither, so the layers stay.
+    """
+    layers = [None, None]
+    for raw in lines:
+        p = raw.split('|')
+        if len(p) < 2:
+            continue
+        kind = p[1]
+        if kind in ('switch', 'drag', 'replace', 'faint'):
+            if len(p) < 3 or p[2][:2] not in ('p1', 'p2'):
+                raise ValueError('public-active-owner-unavailable')
+            seat = int(p[2][1]) - 1
+            if kind == 'faint' and layers[seat] is None:
+                raise ValueError('public-stockpile-arrival-unavailable')
+            layers[seat] = 0
+        elif kind in ('-start', '-end') and len(p) >= 4 and p[2][:2] in ('p1', 'p2'):
+            name = normalize_id(p[3])
+            if not name.startswith('stockpile'):
+                continue
+            seat = int(p[2][1]) - 1
+            if layers[seat] is None:
+                raise ValueError('public-stockpile-arrival-unavailable')
+            if kind == '-end' and name == 'stockpile':
+                layers[seat] = 0
+            elif kind == '-start' and name in ('stockpile1', 'stockpile2', 'stockpile3'):
+                layers[seat] = int(name[-1])
+            else:
+                raise ValueError('public-stockpile-line-unrepresented')
+    if any(value is None for value in layers):
+        raise ValueError('public-stockpile-arrival-unavailable')
+    return tuple(layers)
+
+
 def map_spec(spec, *, metadata, seed, turn, active_turns, happiness, dex=None, held_volatiles=False, arrays=None, transform_last_moves=None,
-             live_types=False, active_move_actions=None):
+             live_types=False, active_move_actions=None, stockpile_layers=None):
     """Trusted lower mapping; the public-root factory supplies source inputs.
 
     ``live_types`` admits an untransformed mon whose types differ from its original static species types (a public Color
@@ -109,6 +151,10 @@ def map_spec(spec, *, metadata, seed, turn, active_turns, happiness, dex=None, h
     ``active_turns`` and happiness are absent from BattleSpec. They must be
     supplied by actual public arrival/TURN chronology and sampled packed-set
     semantics respectively, never recovered from neural numeric features.
+
+    ``stockpile_layers`` is each active's public Stockpile count (stockpile_layers_from_lines). An empty volatile bag
+    does not show zero layers (the readers record no stockpileN), so a non-initial root whose spec carries Stockpile,
+    Spit Up or Swallow refuses without it; only an initial root defaults to (0, 0).
     """
     if type(spec) is not BattleSpec:raise ValueError('original typed BattleSpec required')
     sides=(spec.side_one,spec.side_two);reasons=[]
@@ -129,6 +175,17 @@ def map_spec(spec, *, metadata, seed, turn, active_turns, happiness, dex=None, h
                 normalize_id(m.id)=='fakeout' for s in sides for mon in s.pokemon for m in mon.moves)):
             reasons.append('active-move-actions-unavailable')
         resolved_move_actions=(0,0)
+    resolved_stockpile=(0,0)
+    if stockpile_layers is not None:
+        if (not isinstance(stockpile_layers,(tuple,list)) or len(stockpile_layers)!=2
+                or any(type(v) is not int or not 0<=v<=3 for v in stockpile_layers)):
+            reasons.append('stockpile-layers-invalid')
+        else:resolved_stockpile=tuple(stockpile_layers)
+    elif turn>1 or any(v>0 for v in active_turns):
+        # A transformed mon counts by its copied moves and by its own.
+        forms=[form for s in sides for mon in s.pokemon for form in (mon,mon.pre_transform) if form is not None]
+        if any(normalize_id(m.id) in STOCKPILE_MOVES for form in forms for m in form.moves):
+            reasons.append('stockpile-layers-unavailable')
     if len(happiness)!=2 or any(len(values)!=len(side.pokemon) for values,side in zip(happiness,sides)):
         raise ValueError('one packed-set happiness per physical member required')
     for seat,side in enumerate(sides):
@@ -203,6 +260,7 @@ def map_spec(spec, *, metadata, seed, turn, active_turns, happiness, dex=None, h
             arrays['active'][0,seat]=active
             arrays['active_turns'][0,seat]=active_turns[seat]
             arrays['active_move_actions'][0,seat]=resolved_move_actions[seat]
+            arrays['stockpile_layers'][0,seat,active]=resolved_stockpile[seat]
             if set(side.boosts)-set(boosts):raise ValueError('boost-key')
             for index,key in enumerate(boosts):
                 value=side.boosts.get(key,0)

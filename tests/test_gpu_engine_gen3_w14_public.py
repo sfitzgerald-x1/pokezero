@@ -14,8 +14,10 @@ What is checked:
 - Mud Sport / Water Sport: -start for the user; a duplicate's -fail publishes nothing;
 - Rage: -singlemove|USER|Rage (data/moves.ts:14570-14572) and the holder's carried Atk stage after a Rage hit
   (-boost|HOLDER|atk|1), against the state;
-- two KNOWN public gaps outside W14's files, as expected failures (REVIEWER NEEDED): B2 never expires
-  'rage' (src/pokezero/showdown.py _SINGLEMOVE_VOLATILES lacks it), and the device Baton copy's name set
+- Rage's silent end at the holder's next move attempt, whatever stops the move, in the device carry (RagePublicTests)
+  and the host reader (RageHostReaderTests): not at a switch-time Pursuit, never passed by Baton Pass, set again by the
+  next Rage that lands;
+- one KNOWN public gap outside W14's files, as an expected failure: the device Baton copy's name set
   (engine_device_public_hooks.baton_copy) lacks the Sports (so gpu_engine/ported/m09c.json refuses each Sport beside
   Baton Pass).
 """
@@ -30,8 +32,8 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 import test_gpu_engine_gen3_w14 as w14  # noqa: E402
 from test_gpu_engine_gen3_w14 import (  # noqa: E402
-    HAS_JAX, SPLASH, TACKLE, CHARGE_MOVE, MUDSPORT, WATERSPORT, RAGE_MOVE, VOLT40, BATONPASS, CHARGE, MUD, FOE, SLOTS,
-    bits, merge)
+    HAS_JAX, SPLASH, TACKLE, CHARGE_MOVE, MUDSPORT, WATERSPORT, RAGE_MOVE, VOLT40, BATONPASS, PROTECT, PURSUIT, CHARGE, MUD, FOE,
+    SLOTS, bits, merge)
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
@@ -42,16 +44,18 @@ class DeviceHarness(w14.StepHarness):
         from gpu_engine.public_active import NAMES
         cls.col = {name: NAMES.index(name) for name in ('charge', 'mudsport', 'watersport', 'rage')}
 
-    def device(self, lanes, steps=((0, 0),)):
+    def device(self, lanes, steps=((0, 0),), chances=None):
+        """`chances`: one ChanceInputs per step (default: self.chance for every step)."""
         import jax
         import jax.numpy as j
         from gpu_engine import engine_device_trackers as tr
         n = len(lanes)
-        chance = self.chance(n)
+        chances = [self.chance(n)] * len(steps) if chances is None else chances
+        self.assertEqual(len(chances), len(steps))
         with jax.disable_jit():
             init = self.t.initialize_with_public(self.build(lanes), self.table)
             state, trackers, out = init.state, init.trackers, None
-            for actions in steps:
+            for actions, chance in zip(steps, chances):
                 acts = np.asarray(actions, np.int32)
                 acts = np.broadcast_to(acts, (n, 2)) if acts.ndim == 1 else acts
                 out = self.t.step_with_public(state, j.asarray(acts), self.table, trackers, chance_inputs=chance)
@@ -118,15 +122,97 @@ class RagePublicTests(DeviceHarness, unittest.TestCase):
         self.assertEqual(self.a(out.trackers.boosts)[:, 0, 0, 0].tolist(), [1, 0])
         np.testing.assert_array_equal(self.a(out.trackers.boosts)[:, 0, 0], self.a(out.step.state.boosts)[:, 0, 0])
 
-    @unittest.expectedFailure
-    def test_known_gap_b2_keeps_rage_after_the_next_attempt(self):
-        """KNOWN GAP (REVIEWER NEEDED): the engine removes RAGE at the holder's next BeforeMove, silently; B2 only expires
-        the names in showdown.py _SINGLEMOVE_VOLATILES, which lacks 'rage', so host and device keep it. This asserts the
-        simulator's truth and is expected to fail until that set (and a device writer like destiny_bond's) lands."""
+    def held(self, out, side=0):
+        """The engine's own RAGE bit on side `side`'s active, per lane."""
+        state = out.step.state
+        rows = np.arange(len(self.a(state.active)))
+        return w14.has(self.a(state.volatile)[rows, side, self.a(state.active)[:, side]], w14.RAGE)
+
+    def test_the_next_attempt_ends_rage(self):
+        """Turn 1 Rage lands, turn 2 Splash: the engine removes RAGE silently at BeforeMove and the bag drops 'rage'."""
         lanes = [(RAGE_MOVE, merge(SLOTS(0, RAGE_MOVE, SPLASH), FOE(TACKLE)))]
         _, out, views = self.device(lanes, steps=((0, 0), (1, 0)))
-        self.assertFalse(bool(self.a(out.step.state.volatile)[0, 0, 0] & w14.RAGE))
+        self.assertEqual(self.held(out), [False])
         self.assertEqual(self.bag(out, views, 0, 'rage'), [False])
+
+    def test_a_failed_attempt_ends_rage_and_a_landing_one_sets_it_again(self):
+        """Every lane's Rage lands on turn 1 and is used again on turn 2. 0 fully paralysed (paralysis draw 0). 1 a miss
+        (foe evasion +6, accuracy draw 99). 2 the foe's Protect. 3 it lands again: 'rage' is back, no attempt between.
+        Turn 1's draws let every lane land."""
+        par = {'status': [((0, 0), 1)]}
+        lanes = [(RAGE_MOVE, par), (RAGE_MOVE, {'boosts': [((1, 0, 6), 6)]}),
+                 (RAGE_MOVE, SLOTS(1, SPLASH, PROTECT)), (RAGE_MOVE, {})]
+        n = len(lanes)
+        first = self.chance(n)
+        second = self.chance(n, accuracy=[0, 99, 0, 0])
+        second = second._replace(draws=second.draws.at[0, 0, 2].set(0))   # BeforeMove's paralysis roll, lane 0, side 0
+        _, one, views = self.device(lanes, chances=[first])
+        self.assertEqual(self.held(one), [True] * n)
+        self.assertEqual(self.bag(one, views, 0, 'rage'), [True] * n)
+        _, two, views = self.device(lanes, steps=((0, 0), [[0, 0], [0, 0], [0, 1], [0, 0]]), chances=[first, second])
+        self.assertEqual(self.held(two), [False, False, False, True])
+        self.assertEqual(self.bag(two, views, 0, 'rage'), [False, False, False, True])
+
+    def test_switch_time_pursuit_keeps_rage(self):
+        """Turn 1 Rage. Turn 2, Pursuit (slot 1): 0 the foe switches out and the interception (useMove, no attempt) keeps
+        'rage'. 1 the foe stays: an ordinary Pursuit attempt ends it."""
+        lanes = [(RAGE_MOVE, SLOTS(0, RAGE_MOVE, PURSUIT))] * 2
+        _, out, views = self.device(lanes, steps=((0, 0), [[1, 4], [1, 0]]))
+        self.assertEqual(self.a(out.step.state.active)[:, 1].tolist(), [1, 0])
+        self.assertEqual(int(self.a(out.step.state.hp)[0, 1, 1]), 320)   # Pursuit hit the outgoing mon, not the entrant
+        self.assertEqual(self.held(out), [True, False])
+        self.assertEqual(self.bag(out, views, 0, 'rage'), [True, False])
+
+    def test_baton_pass_after_rage_passes_none(self):
+        """Turn 1 Rage, turn 2 Baton Pass (its own attempt ends Rage), then the pass to bench slot 1: the recipient's bag
+        has no 'rage', though baton_copy's name set holds it."""
+        lanes = [(RAGE_MOVE, SLOTS(0, RAGE_MOVE, BATONPASS))]
+        _, out, views = self.device(lanes, steps=((0, 0), (1, 0), (4, 0)))
+        self.assertEqual(self.a(out.step.state.active)[:, 0].tolist(), [1])
+        self.assertEqual(self.held(out), [False])
+        self.assertEqual(self.bag(out, views, 0, 'rage'), [False])
+
+
+class RageHostReaderTests(unittest.TestCase):
+    """The host reader (src/pokezero/showdown.py _update_volatiles) on literal protocol lines; no JAX."""
+    LEAD = ['|switch|p1a: Primeape|Primeape, L80|100/100', '|switch|p2a: Snorlax|Snorlax, L80|100/100', '|turn|1']
+    RAGE = ['|move|p1a: Primeape|Rage|p2a: Snorlax', '|-damage|p2a: Snorlax|90/100', '|-singlemove|p1a: Primeape|Rage',
+            '|upkeep', '|turn|2']
+
+    def rage(self, *lines):
+        from pokezero.showdown import parse_showdown_replay
+        replay = parse_showdown_replay([*self.LEAD, *self.RAGE, *lines], battle_id='rage-host-reader')
+        return 'rage' in replay.volatiles.get('p1', ())
+
+    def test_a_landed_rage_is_held_and_every_attempt_ends_it(self):
+        self.assertTrue(self.rage())
+        for name, lines in {
+                'another move': ['|move|p1a: Primeape|Tackle|p2a: Snorlax'],
+                'paralysis': ['|cant|p1a: Primeape|par'],
+                'flinch': ['|cant|p1a: Primeape|flinch'],
+                'confusion self-hit': ['|-activate|p1a: Primeape|confusion',
+                                       '|-damage|p1a: Primeape|90/100|[from] confusion'],
+                'miss': ['|move|p1a: Primeape|Rage|p2a: Snorlax|[miss]', '|-miss|p1a: Primeape|p2a: Snorlax'],
+                'Protect': ['|-singleturn|p2a: Snorlax|Protect', '|move|p1a: Primeape|Rage|p2a: Snorlax',
+                            '|-activate|p2a: Snorlax|Protect']}.items():
+            with self.subTest(attempt=name):
+                self.assertFalse(self.rage(*lines))
+
+    def test_consecutive_rage_hits_set_it_again(self):
+        self.assertTrue(self.rage(*self.RAGE[:3]))
+        self.assertFalse(self.rage(*self.RAGE[:2]))   # the second Rage's own attempt, before its -singlemove
+
+    def test_lines_that_are_no_attempt_of_the_holder_keep_it(self):
+        self.assertTrue(self.rage('|move|p1a: Primeape|Pursuit|p2a: Snorlax|[from] Pursuit',
+                                  '|-damage|p2a: Snorlax|60/100', '|switch|p2a: Absol|Absol, L80|100/100'))
+        self.assertTrue(self.rage('|move|p2a: Snorlax|Tackle|p1a: Primeape', '|-damage|p1a: Primeape|90/100'))
+        # Damp's cant names the ability's holder; the mon whose move it stops is the [of] one.
+        self.assertTrue(self.rage('|move|p2a: Snorlax|Self-Destruct|p1a: Primeape',
+                                  '|cant|p1a: Primeape|ability: Damp|Self-Destruct|[of] p2a: Snorlax'))
+
+    def test_baton_pass_after_rage_passes_none(self):
+        self.assertFalse(self.rage('|move|p1a: Primeape|Baton Pass|p1a: Primeape',
+                                   '|switch|p1a: Absol|Absol, L80|100/100|[from] Baton Pass'))
 
 
 class BatonPublicGapTests(DeviceHarness, unittest.TestCase):

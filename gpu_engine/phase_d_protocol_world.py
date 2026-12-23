@@ -33,7 +33,7 @@ from . import device_public_worlds as public_worlds,device_public_world_state as
 from . import phase_d_live_worlds as live,phase_d_tail as tail,phase_d_transform as transform_facts
 from . import phase_d_oracle as oracle
 from . import attract_world_source
-from .v5_hypothetical_state import active_move_actions_from_lines, map_spec
+from .v5_hypothetical_state import active_move_actions_from_lines, map_spec, stockpile_layers_from_lines
 from .phase_d_constructor_rules import public_hp_bin,request_ordered_packed,own_pp_carry,sleep_support
 from .state import BattleState,partially_trapped
 
@@ -1274,6 +1274,7 @@ def map_protocol_world(root,start,*,inputs,seed,key,diagnostics):
         transform_last_moves=tuple(projected['sides'][seat].get('lastUsedMove','') for seat in ('p1','p2')),
         turn=root.materialization_payload['turn'],active_turns=_once(inputs,root,'chronology',lambda:_chronology(inputs.lines)),
         active_move_actions=_once(inputs,root,'active_move_actions',lambda:active_move_actions_from_lines(inputs.lines)),
+        stockpile_layers=_once(inputs,root,'stockpile_layers',lambda:stockpile_layers_from_lines(inputs.lines)),
         happiness=tuple(mood),held_volatiles=True,
         arrays=(lambda:_host_arrays(seed,key)) if HOST_WORLDS else None,live_types=True)
     if mapped.state is None:

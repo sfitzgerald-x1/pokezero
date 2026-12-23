@@ -101,9 +101,19 @@ class PublicActiveTests(unittest.TestCase):
         for name in sorted(self.s.TRACKED_VOLATILES):events.append('|-start|p1a: Snorlax|'+name)
         events+=['|-start|p1a: Snorlax|perish3','|-singlemove|p1a: Snorlax|perish2',
             '|-singlemove|p1a: Snorlax|perish1','|-start|p1a: Snorlax|perish2']
-        events+=['|-mustrecharge|p1a: Snorlax','|cant|p1a: Snorlax|recharge']
+        # The parser ends Rage at this cant; this fold does not (next test), so end it explicitly first.
+        events+=['|-mustrecharge|p1a: Snorlax','|-end|p1a: Snorlax|Rage','|cant|p1a: Snorlax|recharge']
         for name in sorted(self.s.TRACKED_VOLATILES):events.append('|-end|p1a: Snorlax|'+name)
         self.prefixes(events)
+
+    def test_known_divergence_this_fold_keeps_rage_after_the_next_attempt(self):
+        """The parser clears 'rage' at the holder's next move attempt. This fold's EXPIRE_ACTION mask is compiled from
+        _SINGLEMOVE_VOLATILES, which lacks 'rage'; adding it would change the encoder tables, so the fold keeps it."""
+        state,mons,lines=self.prefixes(['|move|p1a: Snorlax|Rage|p2a: Absol','|-singlemove|p1a: Snorlax|Rage'])
+        line='|move|p1a: Snorlax|Tackle|p2a: Absol';state,mons=self.consume(state,mons,line,set())
+        replay=self.s.parse_showdown_replay(lines+[line],battle_id='active-public-fixture')
+        self.assertNotIn('rage',replay.volatiles.get('p1',()))
+        self.assertTrue(bool(state.volatiles[0,0,self.catalog.names.index('rage')]))
 
     def test_single_move_charge_expiry_abort_and_sunny_animation_match_parser(self):
         self.prefixes(['|-singlemove|p1a: Snorlax|Destiny Bond','|-singlemove|p1a: Snorlax|Grudge',

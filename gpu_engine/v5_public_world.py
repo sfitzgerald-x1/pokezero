@@ -24,7 +24,7 @@ from pokezero.saved_player_projection import _public_condition
 from . import engine_retained_encoder_driver as driver, v4_encoder, public_inputs
 from . import public_context, public_belief
 from . import v5_owning_history as capture
-from .v5_hypothetical_state import active_move_actions_from_lines, map_spec
+from .v5_hypothetical_state import active_move_actions_from_lines, map_spec, stockpile_layers_from_lines
 
 _FOLDS=OrderedDict()  # Bounded STATIC compiled functions only, no game carries.
 
@@ -253,7 +253,8 @@ def materialize(root, start, *, prepared, history, own_static, seed, retained=No
         mapped=map_spec(world.spec,metadata=metadata,dex=catalog.dex,seed=seed,
             transform_last_moves=tuple(payload['sides'][seat].get('lastUsedMove','') for seat in ('p1','p2')),
             turn=payload['turn'],active_turns=_chronology(history),
-            active_move_actions=active_move_actions_from_lines(decoded.lines),happiness=tuple(moods))
+            active_move_actions=active_move_actions_from_lines(decoded.lines),
+            stockpile_layers=stockpile_layers_from_lines(decoded.lines),happiness=tuple(moods))
         if mapped.state is None:return Result(None,mapped.refusals)
         physical_gender=np.array(mapped.state.gender,copy=True)
         for row in state.self_request['side']['pokemon']:

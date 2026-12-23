@@ -149,7 +149,7 @@ SOURCE_PINS = {
     'engine_weather_order_callbacks.py': 'fe21ff43c8e5687b2c1cf6a80596fcad466a93cf06ea57b4415cc8c069c3c6fe',
     'engine_weather_progress_callbacks.py': 'a643b28bce10d328ca7359e1685e7b692e316e975c10dc15786cec95b242729e',
     'engine_weather_speed_profile.py': '20e85c118deae704081a5938f8a7ae96e7dbec5aebb299aa62fca7ab81017850',
-    'engine_whirlwind_callbacks.py': '2a7f5c1a4156dadcbd3cb3c2513a2a6ad4e16f202c958b5b8ec589fa89a8b3f8',
+    'engine_whirlwind_callbacks.py': '7fde7845ebbe6b64d6806f4303ba711e8386122971767878473d9ef8d4c481d5',
     'entry.py': '5c1c8027513b58a7f2f3598b40c8c92963c715942415e3228e5eba6ed8bebade',
     'focus_punch.py': '881bd17a84dc22576aa618256ada2b0f67bee29224dbb50508925b55e119585f',
     'forecast.py': '3c08324c4012ab60b8aa33f1a3d217c820783c4b85e0e0f5b0bdc2feade97bcf',

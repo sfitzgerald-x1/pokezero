@@ -5216,9 +5216,9 @@ _PARTIAL_TRAP_MOVES = frozenset({"wrap", "bind", "clamp", "firespin", "whirlpool
 _OTHER_SLOT = {"p1": "p2", "p2": "p1"}
 # ``|-singlemove|`` volatiles with until-the-mon's-next-move semantics: the sim removes
 # them SILENTLY (onBeforeMove / onMoveAborted, no protocol line), so the parser clears
-# them on the mon's next |move| or |cant| line (audit bug C3). Destiny Bond is the pool's
-# only reachable member (Grudge/Rage are -singlemove emitters but their moves are not in
-# the gen3 randbats pool); Focus Punch's focus is ``-singleturn`` and is NOT tracked here.
+# them on the mon's next |move| or |cant| line (audit bug C3). Rage ends only at a real move
+# attempt, so _update_volatiles clears it by itself (this set is also compiled into the encoder's
+# tables: gpu_engine/public_active.py). Focus Punch's ``-singleturn`` focus is NOT tracked here.
 _SINGLEMOVE_VOLATILES = frozenset({"destinybond", "grudge"})
 # Perish Song's countdown is ONE value announced as successive ``-start perishN``
 # (Showdown never emits an ``-end`` between the ticks), so these are mutually
@@ -5283,16 +5283,16 @@ def _update_volatiles(parts: Sequence[str], volatiles: dict[str, set[str]]) -> N
         # (onBeforeMove / onMoveAborted); a successful re-click re-arms via the
         # following |-singlemove| line.
         #
-        # ``move``/``cant`` are not the whole story: MoveAborted fires on EVERY
-        # consumed action, and the Gen 3 confusion self-hit is the one path that
-        # emits neither line — just ``-activate|MON|confusion`` plus the damage
-        # (mods/gen4/conditions.ts). Without this arm a confused Destiny Bond
-        # user keeps the volatile forever, and since destinybond became a
-        # searchable volatile that phantom is seeded into every sampled world,
-        # pricing a KO-revenge that cannot happen. Every other Gen 3 abort
-        # (sleep, freeze, paralysis, flinch, recharge, Attract) does emit
-        # ``cant`` and is already covered above.
+        # MoveAborted fires on EVERY consumed action. The Gen 3 confusion self-hit is the one that emits
+        # neither line, just ``-activate|MON|confusion`` (mods/gen4/conditions.ts); without it a confused
+        # Destiny Bond user kept a phantom KO-revenge in every sampled world. Other aborts emit ``cant``.
         volatiles[slot] -= _SINGLEMOVE_VOLATILES
+        # Rage's onBeforeMove removes it silently at a real attempt only (a landing Rage's
+        # -singlemove re-adds it): not on a called or switch-time move ([from] Pursuit), nor
+        # on Damp's ``cant``, which names the ability's holder and not the mon that acted.
+        tagged = event_type == "move" and any(token.strip().startswith("[from]") for token in parts[4:])
+        if not tagged and not (event_type == "cant" and _side_condition_identifier("".join(parts[3:4])) == "damp"):
+            volatiles[slot].discard("rage")
         # A two-turn charge ends on whichever action consumes it, and BOTH ways end
         # here. `|move|SLOT|Solar Beam|TARGET|[from] lockedmove` is the release.
         # `|cant|SLOT|...` is an outright CANCEL: gen3's `twoturnmove.onMoveAborted`
