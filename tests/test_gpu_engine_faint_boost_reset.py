@@ -141,10 +141,14 @@ class FaintBoostResetTests(unittest.TestCase):
         # Not vacuous: with the delta NOT reversed, the same comparison differs.
         self.assertNotEqual(ast.dump(ast.parse(source)),ast.dump(original))
         expected_eligibility=['used','do_switch','live & move_context','ordinary','eligible','_perish_continues']
-        # The live source keeps exactly the six boundary calls, in order (the Gen 3 batches add none).
+        # The live Wave 3 source keeps the six pre-Wave-3 boundaries (with Perish gated by _perish_gate for W08's
+        # queued delayed KOs) plus W08's two queued-KO flush boundaries (_resolve_queued_faints's `flush` and the
+        # post-Perish `jnp.any(_w08_pending, axis=1)` flush). The restored pre-Gen-3 source keeps the exact six.
+        live_expected=['flush','used','do_switch','live & move_context','ordinary','eligible','_perish_gate',
+                       'jnp.any(_w08_pending, axis=1)']
         live_calls=[x for x in ast.walk(ast.parse(source)) if isinstance(x,ast.Call) and isinstance(x.func,ast.Name) and x.func.id=='_clear_fainted_boosts']
         live_calls.sort(key=lambda x:x.lineno)
-        self.assertEqual([ast.unparse(x.keywords[0].value) for x in live_calls],expected_eligibility)
+        self.assertEqual([ast.unparse(x.keywords[0].value) for x in live_calls],live_expected)
         calls=[x for x in ast.walk(current) if isinstance(x,ast.Call) and isinstance(x.func,ast.Name) and x.func.id=='_clear_fainted_boosts']
         calls.sort(key=lambda x:x.lineno)
         self.assertEqual([ast.unparse(x.keywords[0].value) for x in calls],expected_eligibility)
