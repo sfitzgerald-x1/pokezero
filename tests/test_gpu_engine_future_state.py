@@ -31,6 +31,7 @@ def fixture():
     data['queued_run_switch'] = [False, False]
     data['attract_source'] = nested(f.SHAPES['attract_source'], -1)
     data['future_source'] = nested(f.SHAPES['future_source'], -1)   # W08: an empty delayed-attack slot has no source
+    data['bide_source'] = nested(f.SHAPES['bide_source'], -1)       # W06: neutral bide_source is -1 (0 is party index 0)
     metadata = {"vocabulary": {
         "species": ["_none", "ditto"], "types": ["_none", "normal", "fire", "ice"],
         "abilities": ["_none", "truant"], "items": ["_none", "choiceband"],

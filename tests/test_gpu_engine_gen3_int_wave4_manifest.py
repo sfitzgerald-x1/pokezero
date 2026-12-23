@@ -39,7 +39,7 @@ DIGEST_COMMAND = 'python -B -m tests.test_gpu_engine_gen3_int_wave4_manifest --p
 
 # =====================================================================================================================
 # PLACEHOLDERS, installed at the reviewer-gated pin step.
-WAVE4_STRUCTURAL_COMMIT = 'b061ee188a11f9874e150e4d26b59afeec5ea016'     # the ONE first-parent commit after WAVE4_BASE_COMMIT that carries wave 4
+WAVE4_STRUCTURAL_COMMIT = '3de31269dcbae925543a671f4c3bbbae9c00ced6'     # the ONE first-parent commit after WAVE4_BASE_COMMIT that carries wave 4
 FROZEN_W4_STEP_DIGESTS = {
     'W12': '8644c972079e1ffc52cafb169947e9a0944565e4bbf4bdde412dbdd75e6aab2d',
     'W16': '01e6ab559a67f336d257279bb6adb98db3ef95ccef492b89f5e023d7ff134319',
@@ -252,7 +252,7 @@ class StorageTests(unittest.TestCase):
 
     def test_planted_edits_are_rejected(self):
         text = manifest.read_tree(manifest.STORAGE)
-        for old, new in (('STATE_SCHEMAS = (STATE_FIELDS, PRE_STOCKPILE_FIELDS,', 'STATE_SCHEMAS = (STATE_FIELDS,'),
+        for old, new in (('STATE_SCHEMAS = (STATE_FIELDS, PRE_LOCK_FIELDS, PRE_STOCKPILE_FIELDS,', 'STATE_SCHEMAS = (STATE_FIELDS, PRE_LOCK_FIELDS,'),
                          ("STOCKPILE_FIELDS = ('stockpile_layers',)", "STOCKPILE_FIELDS = ('stockpile_layers', 'extra')"),
                          ('PRE_STOCKPILE_FIELDS = PRE_ACTIVE_MOVE_ACTIONS_FIELDS | frozenset(ACTIVE_MOVE_ACTIONS_FIELDS)',
                           "PRE_STOCKPILE_FIELDS = PRE_ACTIVE_MOVE_ACTIONS_FIELDS | frozenset(('stockpile_layers',))")):

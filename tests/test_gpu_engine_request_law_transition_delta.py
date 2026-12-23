@@ -589,7 +589,7 @@ class DeclaredDeltaTests(unittest.TestCase):
         import numpy as np
         from gpu_engine.state import BattleState, empty_state
         self.assertEqual(BattleState._fields[81:83], (GEN3_W03B_STATE_FIELD, GEN3_W13_STATE_FIELD))
-        self.assertEqual(BattleState._fields[83:], (GEN3_W05_STATE_FIELD, *GEN3_W08_STATE_FIELDS, GEN3_W12_STATE_FIELD, GEN3_W16_STATE_FIELD))
+        self.assertEqual(BattleState._fields[83:91], (GEN3_W05_STATE_FIELD, *GEN3_W08_STATE_FIELDS, GEN3_W12_STATE_FIELD, GEN3_W16_STATE_FIELD))
         for batch in (1, 3):
             with self.subTest(batch=batch):
                 value = np.asarray(empty_state(batch).residual_tie_draws)
@@ -604,7 +604,7 @@ class DeclaredDeltaTests(unittest.TestCase):
             self.skipTest('requires JAX')
         import numpy as np
         from gpu_engine.state import BattleState, empty_state
-        self.assertEqual(len(BattleState._fields), 91)
+        self.assertEqual(len(BattleState._fields), 101)
         self.assertEqual(BattleState._fields.index(GEN3_W05_STATE_FIELD), 83)
         for batch in (1, 3):
             with self.subTest(batch=batch):

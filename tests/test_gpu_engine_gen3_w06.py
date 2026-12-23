@@ -443,16 +443,15 @@ class BideTests(StepHarness, unittest.TestCase):
         """W17 admission-refusal boundary control: Jump Kick and High Jump Kick remain refused by the ported registry
         until W17 wires their crash site into transition._lock_kick_crash."""
         from gpu_engine import ported
-        admitted = ported.admitted()
+        listed = ported.load()
         for move in ('jumpkick', 'highjumpkick'):
-            self.assertNotIn(move, admitted['move'], f'{move} admitted without wiring W17 crash into _lock_kick_crash')
+            self.assertNotIn(move, listed.moves, f'{move} admitted without wiring W17 crash into _lock_kick_crash')
         self.assertTrue(callable(self.t._lock_kick_crash))
 
     def test_delayed_damage_into_bide(self):
         """W06 x W08: an order-11 Future Sight impact reaching a Bide holder stores its dealt HP and the original caster
         party index (future_source); an impact absorbed by a Substitute adds nothing."""
         import jax.numpy as j
-        L = self.locks
         meta = transition_metadata()
         futuresight_id = len(MOVES)
         meta['vocabulary'] = dict(meta['vocabulary'], moves=list(MOVES) + ['futuresight'])
@@ -467,7 +466,7 @@ class BideTests(StepHarness, unittest.TestCase):
                        future_damage=s.future_damage.at[:, 0].set(55),
                        future_source=s.future_source.at[:, 0].set(2))
         c = self.chance(2)._replace(delayed_accuracy=j.zeros((2, 2), j.int32))
-        out = self.t.step_batch(s, table, j.zeros((2, 2), j.int32), chance_inputs=c).state
+        out = self.step(s, j.zeros((2, 2), j.int32), table, c).state
         self.assertEqual(self.at(out, 'hp', 0).tolist(), [265, 320])
         self.assertEqual(self.at(out, 'substitute_hp', 0).tolist(), [0, 25])
         self.assertEqual(self.at(out, 'bide_damage', 0).tolist(), [55, 0])
@@ -479,27 +478,39 @@ class WhirlwindDepartureMirrorTests(StepHarness, unittest.TestCase):
     """engine_whirlwind_callbacks._departed mirrors entry.depart's W06 lock clears on the departing active only."""
 
     def test_departed_clears_departing_active_locks_and_keeps_bench(self):
+        from types import SimpleNamespace
         import jax.numpy as j
         from gpu_engine import engine_whirlwind_callbacks as ww
         from gpu_engine.state import LOCK_MON_LEAVES, LOCK_SLOT_LEAVES
         L = self.locks
-        s = self.build([(TACKLE, {})])
-        # Populate every lock leaf on active (slot 0) AND a benched ally (slot 1) on side 1.
-        for name in LOCK_SLOT_LEAVES:
-            arr = getattr(s, name).at[0, 1, 0, L.SLOT_BIDE].set(7).at[0, 1, 1, L.SLOT_LOCKEDMOVE].set(5)
-            s = s._replace(**{name: arr})
-        for name in LOCK_MON_LEAVES:
-            arr = getattr(s, name).at[0, 1, 0].set(4).at[0, 1, 1].set(3)
-            s = s._replace(**{name: arr})
-        after = ww._departed(s, 1, j.asarray([0], j.int32), j.asarray([1], j.int32), s.boosts)
-        for name in LOCK_SLOT_LEAVES:
-            arr = np.asarray(getattr(after, name))
-            self.assertEqual(int(arr[0, 1, 0, L.SLOT_BIDE]), 0, name)
-            self.assertEqual(int(arr[0, 1, 1, L.SLOT_LOCKEDMOVE]), 5, name)
-        for name in LOCK_MON_LEAVES:
-            arr = np.asarray(getattr(after, name))
-            self.assertEqual(int(arr[0, 1, 0]), -1 if name == 'bide_source' else 0, name)
-            self.assertEqual(int(arr[0, 1, 1]), 3, name)
+        for drag_side in (0, 1):
+            with self.subTest(drag_side=drag_side):
+                s = self.build([(TACKLE, {})])
+                # Populate every lock leaf on active (slot 0) AND bench (slot 1) on drag_side, plus opposing active.
+                opp = 1 - drag_side
+                for name in LOCK_SLOT_LEAVES:
+                    arr = (getattr(s, name).at[0, drag_side, 0, L.SLOT_BIDE].set(7)
+                           .at[0, drag_side, 1, L.SLOT_LOCKEDMOVE].set(5)
+                           .at[0, opp, 0, L.SLOT_ROLLOUT].set(4))
+                    s = s._replace(**{name: arr})
+                for name in LOCK_MON_LEAVES:
+                    arr = (getattr(s, name).at[0, drag_side, 0].set(4)
+                           .at[0, drag_side, 1].set(3)
+                           .at[0, opp, 0].set(2))
+                    s = s._replace(**{name: arr})
+                # p.side is the phazer's side; _departed clears 1 - p.side == drag_side.
+                after = ww._departed(SimpleNamespace(before=s, side=j.asarray([opp], j.int32)),
+                                     j.asarray([1], j.int32))
+                for name in LOCK_SLOT_LEAVES:
+                    arr = np.asarray(getattr(after, name))
+                    self.assertEqual(int(arr[0, drag_side, 0, L.SLOT_BIDE]), 0, name)
+                    self.assertEqual(int(arr[0, drag_side, 1, L.SLOT_LOCKEDMOVE]), 5, name)
+                    self.assertEqual(int(arr[0, opp, 0, L.SLOT_ROLLOUT]), 4, name)
+                for name in LOCK_MON_LEAVES:
+                    arr = np.asarray(getattr(after, name))
+                    self.assertEqual(int(arr[0, drag_side, 0]), -1 if name == 'bide_source' else 0, name)
+                    self.assertEqual(int(arr[0, drag_side, 1]), 3, name)
+                    self.assertEqual(int(arr[0, opp, 0]), 2, name)
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')

@@ -61,9 +61,6 @@ DELTAS = {
         'coordinates': ('lock_fatigue.0:4', 'lock_fatigue.1:4'),
         'suspension_fields': ('lock_fatigue_draws',),
         'storage_generations': (W06_GENERATION,),
-        'conditioned_keywords': ('saved_lock_fatigue',),
-        'saved_key_fields': ('lock_fatigue_draws',),
-        'jax_only_chance': ('lock_fatigue',),
     },
 }
 STEP_WIDTHS = {'W16': (91, 46, 12, 97), 'W06': (101, 47, 13, 99)}   # (BattleState, MoveTable, ChanceInputs, coordinates)
