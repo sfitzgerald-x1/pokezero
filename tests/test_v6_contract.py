@@ -1981,6 +1981,15 @@ GUARD_APPROVALS = evidence.Approvals((
         reason="the batch factory's first call must refuse the v6 declaration before the actor runs; with the refusal accepting, execution reaches the actor's input read with the test's empty stub inputs (KeyError), the point the plain control reaches",
     ),
     evidence.Approval(
+        commitment='0cb55047f7b7d205b1fe3bdc57786c79e90b7bd477632b81794aa7fe7d91df0b',
+        site='gpu_engine/mixture_evaluation_device.py:make_conditioned_batch',
+        guard='',
+        test='tests.test_v6_contract.JaxConsumerRefusalTests.test_conditioned_evaluation_batch_factory',
+        subtest=None,
+        summary="builtins.KeyError from `inputs['categorical_ids']` in gpu_engine/v5_model.py:forward",
+        reason="the conditioned batch factory's first call must refuse the v6 declaration before the actor runs; with the refusal accepting, execution reaches the actor's input read with the test's empty stub inputs (KeyError), the point the plain control reaches",
+    ),
+    evidence.Approval(
         commitment='212fb618014f5a882a9774697bcab63733267a13b6afbb71ddda22006e2ef834',
         site='gpu_engine/v2_search_head_to_head.py:make_step',
         guard='',
