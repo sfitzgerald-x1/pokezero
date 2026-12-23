@@ -164,7 +164,9 @@ def prepare(args):
         refused = [flag for flag, value in (('--v5-calc', getattr(args, 'v5_calc', None)), ('--material', material),
             ('--fixed-token-startup', getattr(args, 'fixed_token_startup', False) or None),
             # Other ranks would wait for rank 0 to compile a format of which it may have drawn no game.
-            ('--compile-rank0-first', getattr(args, 'compile_rank0_first', False) or None)) if value is not None]
+            ('--compile-rank0-first', getattr(args, 'compile_rank0_first', False) or None),
+            # MixtureCollector compiles per-format collectors without restart_cache observe/commit wiring.
+            ('--restart-cache', getattr(args, 'restart_cache', None))) if value is not None]
         if refused:
             # --material names one source's segments; a mixture's runtime document names each format's (pool_segments).
             raise ValueError(f"training launch: {', '.join(refused)} is refused for a set-source mixture")

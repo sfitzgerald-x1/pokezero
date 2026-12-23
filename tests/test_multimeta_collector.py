@@ -465,6 +465,41 @@ class CollectorTests(unittest.TestCase):
                                           mechanics_revision=self.revision)
             self.assertEqual(resumed.set_source_mixture, live)
 
+    def test_restart_cache_modes_are_refused_for_a_mixture_launch(self):
+        import json
+        import os
+        from gpu_engine import restart_compilation_cache as restart, v2_fused
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            declaration = root / 'declaration.json'
+            declaration.write_text(json.dumps(mixtures.write_declaration({}, self.mixture())))
+            cache_dir = root / 'jax-cache'
+            cache_dir.mkdir()
+            previous = os.environ.get(restart.CACHE_ENV)
+            os.environ[restart.CACHE_ENV] = str(cache_dir)
+            try:
+                for mode in restart.MODES:
+                    args = v2_fused.parse_args(['--declaration', str(declaration), '--declaration-sha256', '0' * 64,
+                                                '--runtime', str(root / 'runtime.json'), '--runtime-sha256', '0' * 64,
+                                                '--out', str(root / 'out'), '--restart-cache', mode])
+                    with self.subTest(site='RestartCache', mode=mode), self.assertRaisesRegex(
+                            ValueError, '--restart-cache is refused for a set-source mixture'):
+                        restart.RestartCache(args, world_size=1)
+                    with self.subTest(site='v2_fused.prepare', mode=mode), self.assertRaisesRegex(
+                            ValueError, '--restart-cache is refused for a set-source mixture'):
+                        plan = self.plan(self.mixture())
+                        stub_inputs = NS(plan=plan, runtime={}, gender_policy=None)
+                        with patch('pokezero.v5_worker.load_inputs', return_value=stub_inputs), \
+                                patch('pokezero.mechanics_revision.require_launch'), \
+                                patch('gpu_engine.mechanics_guard.require_metadata_engine_mechanics'), \
+                                patch('gpu_engine.mechanics_guard.require_engine_mechanics_revision'):
+                            v2_fused.prepare(args)
+            finally:
+                if previous is None:
+                    os.environ.pop(restart.CACHE_ENV, None)
+                else:
+                    os.environ[restart.CACHE_ENV] = previous
+
 
 if __name__ == '__main__':
     unittest.main()
