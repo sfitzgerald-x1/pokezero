@@ -45,7 +45,7 @@ DIGEST_COMMAND = 'python -B -m tests.test_gpu_engine_gen3_int_wave3_manifest --p
 
 # =====================================================================================================================
 # PLACEHOLDERS, installed by hand after review: never computed or guessed here.
-W3_STEP_COMMITS: dict[str, str | None] = {'W08': None, 'W12': None}       # the structural commit(s) of the integration
+W3_STEP_COMMITS: dict[str, str | None] = {'W08': 'e3729e34b5442ed5540486b3976800c3c8b089ea', 'W12': 'e3729e34b5442ed5540486b3976800c3c8b089ea'}
 FROZEN_W3_STEP_DIGESTS: dict[str, str | None] = {'W08': None, 'W12': None}    # DIGEST_COMMAND output, accepted by name
 # =====================================================================================================================
 
