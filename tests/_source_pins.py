@@ -15,15 +15,15 @@ ENGINE = ROOT / 'gpu_engine'
 # (file, table) -> entries. SOURCE_PINS / MAPPING_PINS are sorted by file; DOMAIN_PINS / KERNEL_PINS hold one entry per
 # transition-domain module, in their module list's order.
 PIN_COUNTS = {
-    ('engine_source_frame_witness.py', 'SOURCE_PINS'): 101,   # includes residual_order, transform, infatuation, forecast, request_law, ohko, formula_moves, side_conditions, random_power (W03b), residual_volatiles (wave-1 integration, W13) and held_extra, markers, multihit (wave 2, W05)
+    ('engine_source_frame_witness.py', 'SOURCE_PINS'): 103,   # includes residual_order, transform, infatuation, forecast, request_law, ohko, formula_moves, side_conditions, random_power (W03b), residual_volatiles (wave-1 integration, W13), held_extra, markers, multihit (wave 2, W05) and future_attack, gated_moves (wave 3, W08 / W12)
     ('chance_consumers_pins.py', 'SOURCE_PINS'): 17,   # wave-1 integration: residual_volatiles.py (FAINT_CLEAR feeds the residual_ties holder proof); wave 2: held_extra.py (imported directly by the planner)
-    ('chance_consumers_pins.py', 'DOMAIN_PINS'): 38,   # W03b: random_power.py (between pursuit and request_law); wave-1: residual_volatiles.py (after residual_order); wave 2 (W05): held_extra.py, markers.py, multihit.py
+    ('chance_consumers_pins.py', 'DOMAIN_PINS'): 40,   # W03b: random_power.py (between pursuit and request_law); wave-1: residual_volatiles.py (after residual_order); wave 2 (W05): held_extra.py, markers.py, multihit.py; wave 3 (W08 / W12): future_attack.py, gated_moves.py (after formula_moves)
     ('phase_d_chance.py', 'SOURCE_PINS'): 17,   # wave-1 integration: residual_volatiles.py; wave 2: held_extra.py; as chance_consumers_pins
-    ('phase_d_chance.py', 'DOMAIN_PINS'): 38,
+    ('phase_d_chance.py', 'DOMAIN_PINS'): 40,
     ('ordinary_law.py', 'MAPPING_PINS'): 6,
-    ('ordinary_law.py', 'DOMAIN_PINS'): 38,
+    ('ordinary_law.py', 'DOMAIN_PINS'): 40,
     ('conditional_law.py', 'MAPPING_PINS'): 4,
-    ('conditional_law.py', 'KERNEL_PINS'): 38,
+    ('conditional_law.py', 'KERNEL_PINS'): 40,
 }
 # per-module tables -> (file holding the module list, list name); the gates require the table to name it in order
 DOMAIN_TABLES = {

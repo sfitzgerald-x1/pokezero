@@ -21,9 +21,12 @@ Gen 3 wave 2 (the W05 multi-hit refit on K a99c37495e; VERDICT-W05-DESIGN sectio
 transition.py edits are declared as their own reversible delta, GEN3_W05_TRANSITION_DELTA, undone FIRST (it is the head
 of GEN3_TRANSITION_DELTA). Its reversal must give K's exact transition.py (BEFORE_W05_TRANSITION_SHA256, K's reviewed
 literal restated); K's whole chain (GEN3_K_TRANSITION_DELTA, exactly as K declared it) and every earlier byte / digest
-guard then run unchanged on that text. The live identity of the merged source, CURRENT_TRANSITION_SHA256, is the W05
-transition.py's sha256, proposed at the wave-2 pin step for the reviewer's acceptance;
-K's identity stays as BEFORE_W05_TRANSITION_SHA256.
+guard then run unchanged on that text. K's identity stays as BEFORE_W05_TRANSITION_SHA256.
+
+Gen 3 wave 3 (W12 and W08 on main a2c4f4331): GEN3_W12_TRANSITION_DELTA then GEN3_W08_TRANSITION_DELTA are the head of
+GEN3_TRANSITION_DELTA. Their reversal must give the wave-2 source byte for byte (AFTER_W05_TRANSITION_SHA256); every
+wave-2 control then runs unchanged on that text. Their long insertions are declared as bounded regions, so the bytes inside
+them are bound by the live identity CURRENT_TRANSITION_SHA256, which the wave-3 pin step has yet to measure.
 """
 from __future__ import annotations
 
@@ -42,7 +45,11 @@ PREVIOUS_TRANSITION_SHA256 = 'fc175ee0cc49e82cc3fa957773b0209b0ec7ff07e15c4c87e6
 # (unchanged since the structural merge b62fafc0af; the pin step does not edit transition.py), to be confirmed on the
 # candidate tree's final bytes. It replaces K's literal ec4b6d7805157d6b1484088c0cc76f7a68c61d3bab7e5e1a26625b072b171090,
 # which is kept, unchanged, as BEFORE_W05_TRANSITION_SHA256: GEN3_W05_TRANSITION_DELTA's reversal must still reach it.
-CURRENT_TRANSITION_SHA256 = 'a600a7c00cfef38b1b07f3e803a461c1b3bbaed84763acdd7b2207f983083b9d'  # sha256 of gpu_engine/transition.py, W05 merged on K (confirm on the candidate's final bytes)
+# Wave 3 (W08 + W12): that literal is kept, unchanged, as AFTER_W05_TRANSITION_SHA256, which the wave-3 reversal must reach.
+# CURRENT_TRANSITION_SHA256 is UNMEASURED (None): the wave-3 pin step must fill it from the final bytes;
+# test_current_source_is_the_measured_amended_source FAILS until then.
+CURRENT_TRANSITION_SHA256: str | None = None
+AFTER_W05_TRANSITION_SHA256 = 'a600a7c00cfef38b1b07f3e803a461c1b3bbaed84763acdd7b2207f983083b9d'  # W05 merged on K (main a2c4f4331)
 AFTER_W15_TRANSITION_SHA256 = '31205f39448b62fcc88d341fab4148ff8324eed71f5d4c53f5cc1542f6ad9a62'  # after the W15 merge 4bda9fbbb7 (the anchor amendment's predecessor)
 BEFORE_W15_TRANSITION_SHA256 = 'bfa56679c7d6bea8f1ccbdf2e54beb9ed2e51e02e42d13ab728e135efa7eeb2c'  # W15 merge's first parent = W13 merge 2effffe5cd
 BEFORE_W13_TRANSITION_SHA256 = 'c24e7b7aa2c7411082aa3157147ee7664a58d4510d1723d713f4ffb21426f8cd'  # W13 merge's first parent a9d9c3e766 (W03b-amended base)
@@ -1345,9 +1352,145 @@ GEN3_K_TRANSITION_DELTA = (GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA + GEN3_W15
                            + GEN3_W03B_TRANSITION_DELTA + GEN3_W04_TRANSITION_DELTA + GEN3_W03_TRANSITION_DELTA
                            + GEN3_W02_TRANSITION_DELTA + GEN3_W01_TRANSITION_DELTA)
 
-# Each Gen 3 batch's delta, named separately; the latest is undone first: wave 2's W05, then K's chain unchanged (the
-# integration amendment, then W15, W13, ...).
-GEN3_TRANSITION_DELTA = GEN3_W05_TRANSITION_DELTA + GEN3_K_TRANSITION_DELTA
+# Gen 3 wave 3, W12 (M11b): declared edits on the merged source, undone FIRST. A pair is (current text, previous text) as
+# above. A triple is a declared region (its first text, its last text, previous text): everything from the one occurrence
+# of `first` through the next occurrence of `last` is replaced. The declaration binds a region's bounds, not the bytes
+# inside it: those are bound by CURRENT_TRANSITION_SHA256. The reversal still proves that nothing OUTSIDE the declared
+# edits changed, because it must reach the wave-2 source byte for byte (AFTER_W05_TRANSITION_SHA256).
+GEN3_W12_TRANSITION_DELTA = (
+    # 1. import
+    ('from . import gated_moves as gated\n', ''),
+    # 2. MoveTable.gated_moves (position 42)
+    ('    # Gen 3 batch W12 (M11b): Dream Eater, Snore, Fake Out, Smelling Salts, Revenge, Weather Ball (gpu_engine/gated_moves.py).\n',
+     '    gated_moves: gated.GatedMoveTable | None = None\n', ''),
+    # 3-5. tables_from_metadata: the optional table and the two flinch rows joined to the secondary table
+    ("    # Gen 3 batch W12: Fake Out's 100% and Snore's 30% flinch secondaries",
+     '        _secondary_rows = gated.with_flinch_rows(_secondary_rows, gated_table)\n', ''),
+    ('        _secondary_rows,talking.from_metadata(metadata)',
+     '        secondaries.from_metadata(metadata),talking.from_metadata(metadata)'),
+    (',gated_moves=gated_table)', ')'),
+    # 6. the step-local last-hit record
+    ("    # Gen 3 batch W12: [B,2] Revenge's attackedBy test",
+     '    _w12_damaged=jnp.zeros_like(state.active,dtype=jnp.bool_)\n', ''),
+    # 7. activeMoveActions
+    ("        # Gen 3 batch W12 (M11b.R2, X7 position 1): runMove's",
+     '            gated.count_move_action(work.active_move_actions[rows,side],_move_action_ran)))\n', ''),
+    # 8-11. Snore's sleep eligibility
+    ("        # Gen 3 batch W12 (M11b.R3, X3): Snore's sleepUsable", '        _sleep_eligible=sleep_usable | _snore_usable\n', ''),
+    ('            sleep_usable=_sleep_eligible,early_bird=early_bird,', '            sleep_usable=sleep_usable,early_bird=early_bird,'),
+    ('before,eligible,loafing=loafing,sleep_usable=_sleep_eligible)', 'before,eligible,loafing=loafing,sleep_usable=sleep_usable)'),
+    ('before.status,eligible=eligible,sleep_usable=_sleep_eligible)', 'before.status,eligible=eligible,sleep_usable=sleep_usable)'),
+    # 12. the onTry gates
+    ('        if table.gated_moves is not None:\n            # Gen 3 batch W12 (X7 position 5.2): the onTry gates',
+     '            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w12_try_fails)\n', ''),
+    # 13. Weather Ball, Smelling Salts and Revenge power
+    ('        if table.gated_moves is not None:\n            # Gen 3 batch W12, before every type- or power-dependent factor below',
+     '                    | table.gated_moves.smelling_salts[move] | table.gated_moves.fake_out[move]))\n', ''),
+    # 14. Dream Eater's immunity
+    ("        if table.gated_moves is not None:\n            # Gen 3 batch W12 (M11b.R1): Dream Eater's onTryImmunity",
+     '                _active(work.substitute_hp,work,foe))\n', ''),
+    # 15. Dream Eater's drain and Liquid Ooze exemption
+    ('            _drain_den=table.damage_moves.drain_den[move]\n',
+     '            _ooze=_drained & table.damage_moves.liquid_ooze[_active(work.ability,work,foe)] & ~_ooze_exempt\n',
+     '            _drained=acts & hit & ~immune & (dealt>0) & (table.damage_moves.drain_den[move]>0)\n'
+     '            _ooze=_drained & table.damage_moves.liquid_ooze[_active(work.ability,work,foe)]\n'),
+    # 16. Revenge's record and Smelling Salts' cure
+    ("        # Gen 3 batch W12: Revenge's record (gated.damaged_by_move / record_damage)",
+     '            if _device_public is not None:device_public.observe(_device_public,work,_w12_cured)\n', ''),
+)
+
+# Gen 3 wave 3, W08 (M07): undone after W12; its reversal reaches the wave-2 (W05) source, AFTER_W05_TRANSITION_SHA256.
+GEN3_W08_TRANSITION_DELTA = (
+    # 1. import
+    ('from . import future_attack as delayed\n', ''),
+    # 2-3. MoveTable.future_attack (position 41) and its builder
+    ('    # Gen 3 batch W08 (M07): Future Sight / Doom Desire rows (future_attack.from_metadata).',
+     '    future_attack: delayed.FutureTable | None = None\n', ''),
+    (',\n        future_attack=delayed.from_metadata(metadata))', ')'),
+    # 4. the queued faint resolution
+    ('def _resolve_queued_faints(', '    return state,pending & ~flush[:,None],_public_trace\n\n\n', ''),
+    # 5. ChanceInputs.delayed_accuracy (position 11)
+    ('    # Gen 3 batch W08 (M07; g05_delayed_attack.md): the delayed_accuracy stream, [B,2] uniform [0,100), salt 3741657\n',
+     '    delayed_accuracy: jax.Array | None = None  # [B,2]; None means the value sample_chance_inputs draws\n', ''),
+    # 6. the frozen tie column's note
+    ('    # 4 Taunt, 5 Disable, 7 spare (frozen by VERDICT-WAVE-PLAN-V3, unread until their waves); 6 the delayed order-11 pair\n'
+     '    # (read by W08: residual_order.FUTURE_TIE_COLUMN).',
+     '    # 4 Taunt, 5 Disable, 6 the delayed order-11 pair, 7 spare (frozen by VERDICT-WAVE-PLAN-V3, unread until their waves).'),
+    # 7-9. the stream: salt and bound, function, sampler
+    ("   # W13's order-10 readers; W08 reads column 6\n", 'DELAYED_ACCURACY_BOUND = 100\n',
+     "   # W13's readers; 3..7 belong to later waves\n"),
+    ('def delayed_accuracy_chance(keys):\n', '        DELAYED_ACCURACY_BOUND))(keys)\n\n\n', ''),
+    (',\n        delayed_accuracy=delayed_accuracy_chance(keys))', ')'),
+    # 10-11. the twelfth ChanceInputs shape
+    (' Gen 3 batch W08: the TWELFTH (index 11) is\n'
+     '    # ChanceInputs.delayed_accuracy [B,2] (bound DELAYED_ACCURACY_BOUND), optional the same way.\n', '\n'),
+    ('(batch,2,multihit_rules.MULTIHIT_WIDTH),(batch,2))', '(batch,2,multihit_rules.MULTIHIT_WIDTH))'),
+    # 12-13. replay on resume, save while suspended
+    ('    # Gen 3 batch W08 (M07): the delayed_accuracy stream, the same pattern:',
+     '    delayed_accuracy_draws=jnp.where(resuming[:,None],state.delayed_accuracy_draws,delayed_accuracy_draws)\n', ''),
+    ('    # Gen 3 batch W08 (M07): the one saved suspended-turn copy of the delayed_accuracy stream',
+     '    work = work._replace(delayed_accuracy_draws=jnp.where(defer_residual[:,None],delayed_accuracy_draws,0))\n', ''),
+    # 14. the move's use
+    ("        if table.future_attack is not None:\n            # Gen 3 batch W08 (M07): Future Sight / Doom Desire's onTry",
+     '            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w08_future)\n', ''),
+    # 15. the order-11 impacts
+    ('    if table.future_attack is not None:\n        # Gen 3 batch W08 (M07; WIRE-RULINGS X12 order 11, X14)',
+     '        _w08_queue_first=jnp.zeros(work.active.shape[:1],jnp.int32)\n', ''),
+    # 16-21. composition with the Perish pass
+    ('    # W08 composition (verdict W08 AMEND): a delayed KO still queued from order 11',
+     '    _w08_pending_mon=_w08_pending[:,:,None] & (jnp.arange(work.hp.shape[2])[None,None,:]==work.active[:,:,None])\n', ''),
+    ('        # BUG F1 (snapshot): each active whose Perish handler runs',
+     '        _upkeep_alive=(work.hp[rows[:,None],sides,work.active]>0) | _w08_pending\n',
+     "        # BUG F1 (snapshot): each active alive at the Perish pass's start and its perish counter (_perish_upkeep_line).\n"
+     '        _upkeep_alive=work.hp[rows[:,None],sides,work.active]>0\n'),
+    ('    _perish_continues=residual_ready & jnp.all(jnp.any((work.hp>0) | _w08_pending_mon,axis=2),axis=1)\n',
+     '    _perish_continues=residual_ready & jnp.all(jnp.any(work.hp>0,axis=2),axis=1)\n'),
+    ("    # The faint queue's snapshot and first side: queued order-11 KOs",
+     '    _perish_flush_end=jnp.zeros_like(_perish_continues)\n', '    _forecast_perish_hp=work.hp\n'),
+    ('        _perish_holder=_perish_gate & ((_active(work.hp,work,side)>0) | _w08_pending[rows,side]) & (_perish_counter>0)\n',
+     '        _perish_holder=_perish_continues & (_active(work.hp,work,side)>0) & (_perish_counter>0)\n'),
+    ('        work=_clear_fainted_boosts(work,_faint_before_hp,eligible=_perish_gate)\n',
+     '            _perish_gate=_perish_gate & ~_perish_ended\n',
+     '        work=_clear_fainted_boosts(work,_faint_before_hp,eligible=_perish_continues)\n'),
+    # 22-23. the |upkeep line and the post-Perish resolution
+    ('        # A queued delayed KO that empties a side is the same case.\n',
+     '        _upkeep_living=_upkeep_living & ~(_w08_pending_mon.any(axis=2))\n',
+     '        _upkeep_perish_end,_upkeep_living=_perish_upkeep_line(work,table,_perish_continues,_perish_first,_upkeep_alive,_upkeep_count)\n'),
+    ('    # Delayed KOs still queued from order 11 resolve with them (verdict W08 AMEND); an already resolved one re-runs\n',
+     '        work=_clear_fainted_boosts(work,_forecast_perish_hp,eligible=jnp.any(_w08_pending,axis=1))\n',
+     '    work,_public_trace=_forecast(work,table,_perish_continues,fainted_since=_forecast_perish_hp,queue_first=_perish_first,\n'
+     '        _public_trace=_public_trace,_lifecycle=_lifecycle_trace,_device_public=_device_public)\n'),
+    # 24-26. _perish_upkeep_line's flush_end
+    ('perish_first,alive,count,flush_end=None):', 'perish_first,alive,count):'),
+    ('    run; a W08 delayed KO still queued counts); count [B,2]: their perish counters then. flush_end [B]',
+     "prints |upkeep before their |faint| lines like Perish's.\"\"\"",
+     '    run); count [B,2]: their perish counters then."""'),
+    ('    if flush_end is not None:later |= jnp.asarray(flush_end,bool)\n', ''),
+)
+GEN3_W3_TRANSITION_DELTA = GEN3_W12_TRANSITION_DELTA + GEN3_W08_TRANSITION_DELTA
+
+# Mutants of the wave-3 source that its declaration must catch: a wave-2 statement changed next to a declared edit, or a
+# declared edge altered. (A change inside a region is caught by the live identity, not here; see the note above.)
+GEN3_W3_MUTANTS = {
+    'W12 count edge dropped': (
+        '            gated.count_move_action(work.active_move_actions[rows,side],_move_action_ran)))\n', '            0))\n'),
+    'W12 Snore eligibility not passed to before_move': (
+        'before.status,eligible=eligible,sleep_usable=_sleep_eligible)', 'before.status,eligible=eligible,sleep_usable=sleep_usable)'),
+    'W08 delayed_accuracy not replayed on a resumed turn': (
+        'jnp.where(resuming[:,None],state.delayed_accuracy_draws,delayed_accuracy_draws)', 'delayed_accuracy_draws'),
+    'W08 delayed_accuracy not saved while suspended': (
+        'delayed_accuracy_draws=jnp.where(defer_residual[:,None],delayed_accuracy_draws,0))',
+        'delayed_accuracy_draws=jnp.zeros_like(delayed_accuracy_draws))'),
+    'W08 queued KO dropped from the Perish gate': (
+        'jnp.any((work.hp>0) | _w08_pending_mon,axis=2)', 'jnp.any(work.hp>0,axis=2)'),
+    'wave-2 multihit replay dropped beside the W08 replay': (
+        'jnp.where(resuming[:,None,None],state.multihit_draws,multihit_draws)', 'multihit_draws'),
+}
+
+# Each Gen 3 batch's delta, named separately; the latest is undone first: wave 3's W12 then W08, wave 2's W05, then K's
+# chain unchanged (the integration amendment, then W15, W13, ...).
+GEN3_WAVE2_TRANSITION_DELTA = GEN3_W05_TRANSITION_DELTA + GEN3_K_TRANSITION_DELTA
+GEN3_TRANSITION_DELTA = GEN3_W3_TRANSITION_DELTA + GEN3_WAVE2_TRANSITION_DELTA
 
 # Mutants of the anchor amendment's declared statement (good text occurring once in the current transition.py, bad
 # replacement): the clause dropped, not lifecycle-gated, at the wrong position, or conditioned on more than the mode.
@@ -1474,11 +1617,19 @@ def _sha256(text):
 
 
 def undo(text, delta=None):
+    """`text` with each declared edit undone in order: pairs (current, previous) and regions (first, last, previous)."""
     steps = (GEN3_TRANSITION_DELTA + PART3_TRANSITION_DELTA + SPEED_DELTA) if delta is None else delta
-    for current, previous in steps:
+    for current, *last, previous in steps:
         if text.count(current) != 1:
             raise AssertionError(f'declared edit not found exactly once: {current[:60]!r}')
-        text = text.replace(current, previous)
+        if last:
+            start = text.index(current)
+            end = text.find(last[0], start + len(current))
+            if end < 0:
+                raise AssertionError(f'declared region has no end: {current[:60]!r}')
+            text = text[:start] + previous + text[end + len(last[0]):]
+        else:
+            text = text.replace(current, previous)
     return text
 
 
@@ -1490,6 +1641,8 @@ def _restoration(text, delta):
         return None
 
 
+# Every reversal from the wave-2 source down to the stored-speed anchor (undo's default chain without its wave-3 head).
+WAVE2_CHAIN = GEN3_WAVE2_TRANSITION_DELTA + PART3_TRANSITION_DELTA + SPEED_DELTA
 # Every reversal after the wave-1 merges' two, in order, down to the stored-speed anchor.
 _AFTER_W13 = (GEN3_W03B_TRANSITION_DELTA + GEN3_W04_TRANSITION_DELTA + GEN3_W03_TRANSITION_DELTA + GEN3_W02_TRANSITION_DELTA
               + GEN3_W01_TRANSITION_DELTA + PART3_TRANSITION_DELTA + SPEED_DELTA)
@@ -1504,7 +1657,11 @@ def _class_fields(text, name):
 
 class DeclaredSpeedDeltaTests(unittest.TestCase):
     def setUp(self):
-        self.current = (ROOT / 'gpu_engine/transition.py').read_text()
+        # `live` is the source on disk; `current` is the wave-2 source every wave-2 and earlier control runs on: `live` with
+        # wave 3 undone, its identity asserted.
+        self.live = (ROOT / 'gpu_engine/transition.py').read_text()
+        self.current = undo(self.live, GEN3_W3_TRANSITION_DELTA)
+        self.assertEqual(_sha256(self.current), AFTER_W05_TRANSITION_SHA256)
 
     def k_source(self):
         """K a99c37495e's exact transition.py: the live source with GEN3_W05_TRANSITION_DELTA undone (identity asserted)."""
@@ -1519,19 +1676,67 @@ class DeclaredSpeedDeltaTests(unittest.TestCase):
         self.assertIn(repr(pair[0][:60]), str(caught.exception))
 
     def test_transition_differs_from_its_previous_certification_only_by_the_declared_edits(self):
-        self.assertEqual(hashlib.sha256(undo(self.current).encode()).hexdigest(), PREVIOUS_TRANSITION_SHA256)
+        self.assertEqual(hashlib.sha256(undo(self.live).encode()).hexdigest(), PREVIOUS_TRANSITION_SHA256)
 
     def test_current_source_is_the_measured_amended_source(self):
-        # FAILS (never skips) until the measured identity of the amended transition.py is filled in.
-        # Wave 2 (W05): it holds the W05 identity proposed at the pin step (K's stays as BEFORE_W05_TRANSITION_SHA256).
+        # FAILS (never skips) until the measured identity of the wave-3 transition.py is filled in.
         self.assertIsNotNone(CURRENT_TRANSITION_SHA256,
-                             'CURRENT_TRANSITION_SHA256 is unfilled: fill it with the measured sha256 of the amended '
-                             'gpu_engine/transition.py (after GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA)')
-        self.assertEqual(_sha256(self.current), CURRENT_TRANSITION_SHA256)
-        # The amended source is not the W15 merge's: the amendment is a real, declared change.
-        self.assertNotEqual(CURRENT_TRANSITION_SHA256, AFTER_W15_TRANSITION_SHA256)
-        # Nor is the W05 source K's: W05 is a real, declared change (GEN3_W05_TRANSITION_DELTA).
-        self.assertNotEqual(CURRENT_TRANSITION_SHA256, BEFORE_W05_TRANSITION_SHA256)
+                             'CURRENT_TRANSITION_SHA256 is unfilled: fill it with the measured sha256 of the wave-3 '
+                             'gpu_engine/transition.py (W08 and W12 merged)')
+        self.assertEqual(_sha256(self.live), CURRENT_TRANSITION_SHA256)
+        # The live source is not any predecessor's: wave 3, W05 and the anchor amendment are real, declared changes.
+        self.assertNotIn(CURRENT_TRANSITION_SHA256, (AFTER_W05_TRANSITION_SHA256, AFTER_W15_TRANSITION_SHA256,
+                                                     BEFORE_W05_TRANSITION_SHA256))
+
+    def test_wave3_reversal_gives_the_exact_wave2_source_and_its_chain_continues_unchanged(self):
+        self.assertEqual(GEN3_W3_TRANSITION_DELTA, GEN3_W12_TRANSITION_DELTA + GEN3_W08_TRANSITION_DELTA)
+        self.assertEqual(GEN3_TRANSITION_DELTA, GEN3_W3_TRANSITION_DELTA + GEN3_WAVE2_TRANSITION_DELTA)
+        self.assertNotEqual(_sha256(self.live), AFTER_W05_TRANSITION_SHA256)
+        w08_only = undo(self.live, GEN3_W12_TRANSITION_DELTA)
+        # Complete per batch: after W12's reversal none of its names is left (W08's are); after W08's neither's is.
+        for name in ('gated_moves', '_w12_', 'active_move_actions', '_sleep_eligible'):
+            self.assertNotIn(name, w08_only)
+        self.assertIn('_w08_', w08_only)
+        self.assertEqual(_class_fields(w08_only, 'MoveTable')[41:], ['future_attack'])
+        self.assertEqual(undo(w08_only, GEN3_W08_TRANSITION_DELTA), self.current)
+        for name in ('_w08_', 'delayed_accuracy', 'future_attack', 'future_counter'):
+            self.assertNotIn(name, self.current)
+        self.assertEqual(undo(self.live), undo(self.current, WAVE2_CHAIN))
+
+    def test_wave3_declaration_refuses_missing_duplicate_and_out_of_order_edits(self):
+        for label, stage, delta in (('W12', self.live, GEN3_W12_TRANSITION_DELTA),
+                                    ('W08', undo(self.live, GEN3_W12_TRANSITION_DELTA), GEN3_W08_TRANSITION_DELTA)):
+            target = _sha256(undo(stage, delta))
+            for index, edit in enumerate(delta):
+                with self.subTest(delta=label, edit=index):
+                    self.assertEqual(stage.count(edit[0]), 1)
+                    self.assertRefusedAt(undo(stage, (edit,)), delta, edit)                         # missing
+                    self.assertNotEqual(_restoration(stage, delta[:index] + delta[index + 1:]), target)   # undeclared
+                    self.assertRefusedAt(stage + edit[0], delta, edit)                              # duplicated text
+                    self.assertRefusedAt(stage, delta + (edit,), edit)                              # declared twice
+        # W12 extended W08's tables_from_metadata line, so W08 cannot be undone first; nor can W05 (wave 2's chain).
+        self.assertRefusedAt(self.live, GEN3_W08_TRANSITION_DELTA, GEN3_W08_TRANSITION_DELTA[2])
+        with self.assertRaises(AssertionError):
+            undo(self.live, WAVE2_CHAIN)
+
+    def test_wave3_mutants_are_rejected_by_the_reversal(self):
+        for name, (good, bad) in GEN3_W3_MUTANTS.items():
+            with self.subTest(mutant=name):
+                self.assertEqual(self.live.count(good), 1)
+                self.assertNotEqual(good, bad)
+                changed = self.live.replace(good, bad)
+                self.assertNotEqual(_restoration(changed, GEN3_W3_TRANSITION_DELTA), AFTER_W05_TRANSITION_SHA256)
+                self.assertNotEqual(_restoration(changed, None), PREVIOUS_TRANSITION_SHA256)
+        # A region whose end is missing is refused by name.
+        first, last, _ = GEN3_W12_TRANSITION_DELTA[1]
+        with self.assertRaisesRegex(AssertionError, 'declared region has no end'):
+            undo(self.live.replace(last, ''), GEN3_W12_TRANSITION_DELTA)
+
+    def test_wave3_live_layout(self):
+        chance = _class_fields(self.live, 'ChanceInputs')
+        self.assertEqual((len(chance), chance[9:]), (12, ['residual_ties', 'multihit', 'delayed_accuracy']))
+        moves = _class_fields(self.live, 'MoveTable')
+        self.assertEqual((len(moves), moves[39:]), (43, ['multihit', 'held_extra', 'future_attack', 'gated_moves']))
 
     def test_each_reversal_gives_the_actual_intermediate_source(self):
         # Byte equality (sha256) with the actual git source after EACH reversal: wave 2's W05 first (K's source), then
@@ -1550,12 +1755,13 @@ class DeclaredSpeedDeltaTests(unittest.TestCase):
         self.assertEqual(_sha256(undone_w13), BEFORE_W13_TRANSITION_SHA256)
         restored = undo(undone_w13, _AFTER_W13)
         self.assertEqual(_sha256(restored), PREVIOUS_TRANSITION_SHA256)
-        self.assertEqual(restored, undo(current))
+        self.assertEqual(restored, undo(current, WAVE2_CHAIN))
+        self.assertEqual(restored, undo(self.live))
 
     def test_mutants_of_the_declared_statements_are_caught_by_the_declaration(self):
         current = self.current
         # The unmutated restoration through the very path each mutant takes (outside assertRaises).
-        self.assertEqual(_sha256(undo(current)), PREVIOUS_TRANSITION_SHA256)
+        self.assertEqual(_sha256(undo(current, WAVE2_CHAIN)), PREVIOUS_TRANSITION_SHA256)
         for name, (good, bad) in MUTANTS.items():
             with self.subTest(mutant=name):
                 self.assertEqual(current.count(good), 1)
@@ -1563,12 +1769,12 @@ class DeclaredSpeedDeltaTests(unittest.TestCase):
                 changed = current.replace(good, bad)
                 self.assertNotEqual(changed, current)
                 with self.assertRaises(AssertionError):
-                    self.assertEqual(hashlib.sha256(undo(changed).encode()).hexdigest(), PREVIOUS_TRANSITION_SHA256)
+                    self.assertEqual(_sha256(undo(changed, WAVE2_CHAIN)), PREVIOUS_TRANSITION_SHA256)
 
     def test_mutants_of_the_declared_gen3_statements_are_caught_by_the_declaration(self):
         current = self.current
         # The unmutated restoration through the very path each mutant takes (outside assertRaises).
-        self.assertEqual(_sha256(undo(current)), PREVIOUS_TRANSITION_SHA256)
+        self.assertEqual(_sha256(undo(current, WAVE2_CHAIN)), PREVIOUS_TRANSITION_SHA256)
         for name, (good, bad) in {**GEN3_W05_MUTANTS, **GEN3_INT1_ANCHOR_MUTANTS, **GEN3_W15_MUTANTS, **GEN3_W13_MUTANTS,
                                   **GEN3_MUTANTS}.items():
             with self.subTest(mutant=name):
@@ -1577,7 +1783,7 @@ class DeclaredSpeedDeltaTests(unittest.TestCase):
                 changed = current.replace(good, bad)
                 self.assertNotEqual(changed, current)
                 with self.assertRaises(AssertionError):
-                    self.assertEqual(hashlib.sha256(undo(changed).encode()).hexdigest(), PREVIOUS_TRANSITION_SHA256)
+                    self.assertEqual(_sha256(undo(changed, WAVE2_CHAIN)), PREVIOUS_TRANSITION_SHA256)
 
     def test_anchor_mutants_are_rejected_by_their_own_reversal(self):
         # Wave 2: on K's exact source (W05 undone first, its identity asserted), K's control unchanged.
@@ -1677,8 +1883,8 @@ class DeclaredSpeedDeltaTests(unittest.TestCase):
     def test_each_gen3_batch_delta_is_declared_separately_and_undone_latest_first(self):
         # W02's Sturdy block follows W01's last Soundproof line, so undoing W01 first would not find W02's context.
         current = self.current
-        # Wave 2: W05 is the head of the chain, and the rest is K's chain exactly as K declared it.
-        self.assertEqual(GEN3_TRANSITION_DELTA, GEN3_W05_TRANSITION_DELTA + GEN3_K_TRANSITION_DELTA)
+        # Wave 2: W05 is the head of its chain, and the rest is K's chain exactly as K declared it (wave 3 precedes both).
+        self.assertEqual(GEN3_WAVE2_TRANSITION_DELTA, GEN3_W05_TRANSITION_DELTA + GEN3_K_TRANSITION_DELTA)
         self.assertEqual(GEN3_K_TRANSITION_DELTA, GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA
                          + GEN3_W15_TRANSITION_DELTA + GEN3_W13_TRANSITION_DELTA
                          + GEN3_W03B_TRANSITION_DELTA + GEN3_W04_TRANSITION_DELTA
@@ -1692,7 +1898,7 @@ class DeclaredSpeedDeltaTests(unittest.TestCase):
         undone_w13 = undo(undone_w15, GEN3_W13_TRANSITION_DELTA)
         self.assertEqual(_sha256(undone_w13), BEFORE_W13_TRANSITION_SHA256)
         undone_w03b = undo(undone_w13, GEN3_W03B_TRANSITION_DELTA)
-        self.assertEqual(undo(current), undo(undo(undo(undo(undo(undone_w03b, GEN3_W04_TRANSITION_DELTA),
+        self.assertEqual(undo(self.live), undo(undo(undo(undo(undo(undone_w03b, GEN3_W04_TRANSITION_DELTA),
                                                             GEN3_W03_TRANSITION_DELTA), GEN3_W02_TRANSITION_DELTA),
                                                   GEN3_W01_TRANSITION_DELTA), PART3_TRANSITION_DELTA + SPEED_DELTA))
         # W05 rewrites W15's tables_from_metadata random_power line (its closing `)`), so K's chain cannot be undone
@@ -1725,15 +1931,15 @@ class DeclaredSpeedDeltaTests(unittest.TestCase):
     def test_w05_reversal_gives_ks_exact_source_and_ks_chain_continues_unchanged(self):
         current = self.current
         self.assertEqual(len(GEN3_W05_TRANSITION_DELTA), 20)
-        self.assertEqual(GEN3_TRANSITION_DELTA[:len(GEN3_W05_TRANSITION_DELTA)], GEN3_W05_TRANSITION_DELTA)
-        self.assertEqual(GEN3_TRANSITION_DELTA[len(GEN3_W05_TRANSITION_DELTA):], GEN3_K_TRANSITION_DELTA)
+        self.assertEqual(GEN3_WAVE2_TRANSITION_DELTA[:len(GEN3_W05_TRANSITION_DELTA)], GEN3_W05_TRANSITION_DELTA)
+        self.assertEqual(GEN3_WAVE2_TRANSITION_DELTA[len(GEN3_W05_TRANSITION_DELTA):], GEN3_K_TRANSITION_DELTA)
         self.assertNotEqual(_sha256(current), BEFORE_W05_TRANSITION_SHA256)
         k = undo(current, GEN3_W05_TRANSITION_DELTA)
         self.assertEqual(_sha256(k), BEFORE_W05_TRANSITION_SHA256)
         # K's whole chain then runs unchanged from K's bytes to the stored-speed anchor.
         rest = GEN3_K_TRANSITION_DELTA + PART3_TRANSITION_DELTA + SPEED_DELTA
         self.assertEqual(_sha256(undo(k, rest)), PREVIOUS_TRANSITION_SHA256)
-        self.assertEqual(undo(current), undo(k, rest))
+        self.assertEqual(undo(current, WAVE2_CHAIN), undo(k, rest))
 
     def test_w05_declaration_refuses_missing_duplicate_and_out_of_order_edits(self):
         current = self.current
@@ -1773,10 +1979,11 @@ class DeclaredSpeedDeltaTests(unittest.TestCase):
                 self.assertNotEqual(changed, current)
                 self.assertNotEqual(_restoration(changed, GEN3_W05_TRANSITION_DELTA), BEFORE_W05_TRANSITION_SHA256)
                 # Nor does the whole chain reach the stored-speed anchor.
-                self.assertNotEqual(_restoration(changed, None), PREVIOUS_TRANSITION_SHA256)
+                self.assertNotEqual(_restoration(changed, WAVE2_CHAIN), PREVIOUS_TRANSITION_SHA256)
 
     def test_w05_live_layout_and_zero_initialisation(self):
-        # The frozen layout (VERDICT-W05-DESIGN: ChanceInputs.multihit at position 10, MoveTable multihit 39 and
+        # On the wave-2 source (test_wave3_live_layout has the live one).
+        # The frozen layout (VERDICT-W05-DESIGN; ChanceInputs.multihit at position 10, MoveTable multihit 39 and
         # held_extra 40), read from the source text by ast (no import). K's layout is checked on K's restored text.
         current, k = self.current, self.k_source()
         chance = _class_fields(current, 'ChanceInputs')

@@ -1,0 +1,42 @@
+{
+  "schema": "pokezero.ported.fragment.v1",
+  "batch": "W12",
+  "moves": [
+    {"id": "dreameater", "family": "M11b", "source": "data/mods/gen4/moves.ts:375", "test": "tests/test_gpu_engine_gen3_w12.py",
+     "note": "W12 (M11b.R1): onTryImmunity fails unless the target sleeps with no Substitute (a natural immunity, data/mods/gen3/scripts.ts:333-340); drain [1, 2] (data/moves.ts:4265) through the step's drain path with the Liquid Ooze exemption (data/mods/gen4/abilities.ts:279)."},
+    {"id": "fakeout", "family": "M11b", "source": "data/moves.ts:5093", "test": "tests/test_gpu_engine_gen3_w12.py",
+     "note": "W12 (M11b.R2): onTry fails when activeMoveActions > 1 (data/moves.ts:5102-5107), the new active_move_actions leaf (+1 per runMove, sim/battle-actions.ts:274; 0 at switch-in, :158); 100% flinch secondary (:5108-5111) on the existing secondary coordinate."},
+    {"id": "revenge", "family": "M11b", "source": "data/moves.ts:15058", "test": "tests/test_gpu_engine_gen3_w12.py",
+     "note": "W12: basePowerCallback x2 when the target's move took HP from the user this turn (data/moves.ts:15062-15071), from the step-local last-hit record."},
+    {"id": "smellingsalts", "family": "M11b", "source": "data/moves.ts:17017", "test": "tests/test_gpu_engine_gen3_w12.py",
+     "note": "W12: basePowerCallback x2 on a paralysed target (data/moves.ts:17021-17027); onHit cures the paralysis of a target the hit reached (:17034-17036), never behind a Substitute."},
+    {"id": "snore", "family": "M11b", "source": "data/moves.ts:17156", "test": "tests/test_gpu_engine_gen3_w12.py",
+     "note": "W12 (M11b.R3): sleepUsable (data/moves.ts:17165) as a sleep eligibility separate from the Sleep Talk dispatch; onTry fails unless the user sleeps (:17166-17168); 30% flinch secondary (:17169-17172) on the existing secondary coordinate."},
+    {"id": "weatherball", "family": "M11b", "source": "data/mods/gen3/moves.ts:664", "test": "tests/test_gpu_engine_gen3_w12.py",
+     "note": "W12: Gen 3 onModifyMove (data/mods/gen3/moves.ts:664-686): Fire / Water / Rock / Ice by the effective weather (none under a living Cloud Nine / Air Lock), the Gen 3 type category, x2 base power, all before BasePower; the frz thaw stays catalog-typed (data/mods/gen3/conditions.ts:45-49)."}
+  ],
+  "abilities": [],
+  "items": [],
+  "noop": {"moves": [], "abilities": [], "items": []},
+  "conditional": [
+    {"id": "dreameater", "kind": "move", "source": "data/mods/gen3/items.ts:142",
+     "invalid_with": {"items": ["focusband", "kingsrock"]},
+     "reason": "W12: Focus Band's Damage handler (priority -40, data/items.ts:2271-2277) can meet a Dream Eater hit and is not wired before W21. dreameater is NOT on King's Rock's Gen 3 list (data/mods/gen3/items.ts:141-150); the King's Rock refusal is conservative and W21 retires both."},
+    {"id": "fakeout", "kind": "move", "source": "data/mods/gen3/items.ts:142",
+     "invalid_with": {"items": ["focusband", "kingsrock"]},
+     "reason": "W12: Focus Band's Damage handler (priority -40, data/items.ts:2271-2277) can meet a Fake Out hit and is not wired before W21. fakeout is NOT on King's Rock's Gen 3 list (data/mods/gen3/items.ts:141-150); the King's Rock refusal is conservative and W21 retires both."},
+    {"id": "revenge", "kind": "move", "source": "data/mods/gen3/items.ts:142",
+     "invalid_with": {"items": ["focusband", "kingsrock"]},
+     "reason": "W12: King's Rock's Gen 3 ModifyMove list names revenge (data/mods/gen3/items.ts:141-150: a separate 10% flinch secondary) and Focus Band's Damage handler (priority -40, data/items.ts:2271-2277) can meet a Revenge hit; neither is wired before W21, which retires this rule."},
+    {"id": "smellingsalts", "kind": "move", "source": "data/mods/gen3/items.ts:142",
+     "invalid_with": {"items": ["focusband", "kingsrock"]},
+     "reason": "W12: Focus Band's Damage handler (priority -40, data/items.ts:2271-2277) can meet a Smelling Salts hit and is not wired before W21. smellingsalts is NOT on King's Rock's Gen 3 list (data/mods/gen3/items.ts:141-150); the King's Rock refusal is conservative and W21 retires both."},
+    {"id": "snore", "kind": "move", "source": "data/mods/gen3/items.ts:142",
+     "invalid_with": {"items": ["focusband", "kingsrock"]},
+     "reason": "W12 (M11b.R4): King's Rock's Gen 3 ModifyMove list names snore (data/mods/gen3/items.ts:141-150): a separate 10% flinch secondary beside Snore's own 30%, rolled independently; Focus Band's Damage handler (priority -40, data/items.ts:2271-2277) can meet a Snore hit; neither is wired before W21, which retires this rule."},
+    {"id": "weatherball", "kind": "move", "source": "data/mods/gen3/items.ts:142",
+     "invalid_with": {"items": ["focusband", "kingsrock"]},
+     "reason": "W12: King's Rock's Gen 3 ModifyMove list names weatherball (data/mods/gen3/items.ts:141-150: a separate 10% flinch secondary) and Focus Band's Damage handler (priority -40, data/items.ts:2271-2277) can meet a Weather Ball hit; neither is wired before W21, which retires this rule."}
+  ],
+  "retires": []
+}

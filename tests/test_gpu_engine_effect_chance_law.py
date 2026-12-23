@@ -35,9 +35,10 @@ class EffectCoordinateTests(unittest.TestCase):
         self.assertEqual(EFFECT_BOUNDS, _assigned(ENGINE/'transition.py', 'EFFECT_BOUNDS'))   # transition's own constant
         # 33 original + ten effect + two shed_skin + (Gen 3 batch W03b, X10) two random_power axes = 47, then the wave-1
         # integration (W13 binding) appends the eight residual_ties columns (finite_law.RESIDUAL_TIES_COLUMNS): 47 + 8 = 55,
-        # then the wave-2 refit (W05) appends two seats x twenty multihit columns (finite_law.MULTIHIT_WIDTH): 55 + 40 = 95.
-        self.assertEqual(len(COORDINATES), 95)
-        self.assertEqual(len(dict(COORDINATES)), 95)
+        # then the wave-2 refit (W05) appends two seats x twenty multihit columns (finite_law.MULTIHIT_WIDTH): 55 + 40 = 95,
+        # then wave 3 (W08) appends the two landing-side delayed_accuracy axes: 95 + 2 = 97.
+        self.assertEqual(len(COORDINATES), 97)
+        self.assertEqual(len(dict(COORDINATES)), 97)
         # The 33 original coordinates keep their positions; the stream follows initial_tie.
         self.assertEqual(COORDINATES[32], ('initial_tie', 2))
         self.assertEqual(COORDINATES[:24], tuple((f'draws.{s}.{c}', b) for s in range(2) for c, b in enumerate(DRAW_BOUNDS)))
@@ -49,7 +50,9 @@ class EffectCoordinateTests(unittest.TestCase):
         self.assertEqual(COORDINATES[47:55], tuple((f'residual_ties.{c}', 2) for c in range(8)))
         # The exact later suffix (W05, wave-2 refit): seat-major, column-minor, each column's frozen MULTIHIT_BOUNDS bound.
         self.assertEqual(MULTIHIT_WIDTH, 20)
-        self.assertEqual(COORDINATES[55:], tuple((f'multihit.{s}.{c}', b) for s in range(2) for c, b in enumerate(MULTIHIT_BOUNDS)))
+        self.assertEqual(COORDINATES[55:95], tuple((f'multihit.{s}.{c}', b) for s in range(2) for c, b in enumerate(MULTIHIT_BOUNDS)))
+        # The exact wave-3 suffix (W08): one accuracy roll per landing side.
+        self.assertEqual(COORDINATES[95:], (('delayed_accuracy.0', 100), ('delayed_accuracy.1', 100)))
         self.assertEqual(EFFECT_COORDINATES, tuple(name for name, _ in COORDINATES[33:43]))
 
     def test_an_inactive_effect_axis_is_one_point_and_an_active_one_partitions_its_bound(self):
@@ -66,11 +69,12 @@ class EffectCoordinateTests(unittest.TestCase):
 class ChanceFieldsTests(unittest.TestCase):
     def test_every_field_comes_from_the_case_effect_included(self):
         fields = chance_fields(_case(**{'effect.0.1': 7, 'effect.1.3': 1, 'draws.1.5': 15, 'initial_tie': 1, 'multihit.1.19': 3}))
-        # The eleven ChanceInputs fields: the nine through W03b's random_power, plus residual_ties (W13 binding at the wave-1
+        # The twelve ChanceInputs fields: the nine through W03b's random_power, plus residual_ties (W13 binding at the wave-1
         # integration, finite_law.chance_fields), always passed as all eight columns, never left None, plus multihit (W05,
         # wave-2 refit), always passed as both seats' twenty columns, never left None.
         self.assertEqual(set(fields), {'draws', 'phazing', 'secondary', 'sleep_talk', 'entry_ties', 'initial_tie', 'effect', 'shed_skin',
-                                       'random_power', 'residual_ties', 'multihit'})
+                                       'random_power', 'residual_ties', 'multihit', 'delayed_accuracy'})
+        self.assertEqual(fields['delayed_accuracy'], [0, 0])          # W08, the twelfth: both landing sides, never None
         self.assertEqual(fields['random_power'], [0, 0])
         self.assertEqual(fields['residual_ties'], [0] * 8)
         self.assertEqual(fields['multihit'], [[0] * MULTIHIT_WIDTH, [0] * (MULTIHIT_WIDTH - 1) + [3]])
@@ -141,8 +145,8 @@ class TransformLawTests(unittest.TestCase):
                 self.assertNotIn(chance, names)
         self.assertIn('transform', conditional_law.KERNEL_MODULES)
         # 47 (both infatuation axes and W03b's random_power pair included) + 8 residual_ties columns (W13 binding) = 55,
-        # + 40 multihit columns (W05, wave-2 refit) = 95; no Transform axis.
-        self.assertEqual(len(COORDINATES), 95)
+        # + 40 multihit columns (W05, wave-2 refit) = 95, + 2 delayed_accuracy (W08, wave 3) = 97; no Transform axis.
+        self.assertEqual(len(COORDINATES), 97)
         self.assertFalse(any(name.startswith('transform') for name, _ in COORDINATES))
 
 

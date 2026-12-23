@@ -1,0 +1,22 @@
+{
+  "schema": "pokezero.ported.fragment.v1",
+  "batch": "W08",
+  "moves": [
+    {"id": "doomdesire", "family": "delayed", "source": "data/mods/gen3/moves.ts:218", "test": "tests/test_gpu_engine_gen3_w08.py",
+     "note": "W08 (M07): Gen 3 Doom Desire is Physical base power 120 typeless damage computed at use (roll 85 + the actor's ordinary damage-roll draw, no crit) and stored in the target side's slot; it fails without consuming that draw when the slot is busy. The impact is the duration-3 expiry at residual order 11 (data/mods/gen4/conditions.ts:134-137): stored accuracy 85 rolled from the delayed_accuracy stream of the target side, no hit into an empty or fainted slot, Substitute by the whole-number rule of X23, then its own Update point and the victory check (data/conditions.ts:400-426)."},
+    {"id": "futuresight", "family": "delayed", "source": "data/mods/gen4/moves.ts:553", "test": "tests/test_gpu_engine_gen3_w08.py",
+     "note": "W08 (M07): Gen 3 Future Sight is Special base power 80 typeless damage computed at use (roll 85 + the actor's ordinary damage-roll draw, no crit) and stored in the target side's slot; it fails without consuming that draw when the slot is busy. The impact is the duration-3 expiry at residual order 11 (data/mods/gen4/conditions.ts:134-137): stored accuracy 90 rolled from the delayed_accuracy stream of the target side, no hit into an empty or fainted slot, Substitute by the whole-number rule of X23, then its own Update point and the victory check (data/conditions.ts:400-426)."}
+  ],
+  "abilities": [],
+  "items": [],
+  "noop": {"moves": [], "abilities": [], "items": []},
+  "conditional": [
+    {"id": "doomdesire", "kind": "move", "source": "data/items.ts:2271",
+     "invalid_with": {"items": ["focusband", "kingsrock"]},
+     "reason": "W08: the impact's Focus Band roll (held_extra column 12, indexed by the landing target's side) is not allocated before I4 (W21), which retires this rule as W08:doomdesire; King's Rock is refused with it as in the W03 and W03b rows until W21 wires both items."},
+    {"id": "futuresight", "kind": "move", "source": "data/items.ts:2271",
+     "invalid_with": {"items": ["focusband", "kingsrock"]},
+     "reason": "W08: the impact's Focus Band roll (held_extra column 12, indexed by the landing target's side) is not allocated before I4 (W21), which retires this rule as W08:futuresight; King's Rock is refused with it as in the W03 and W03b rows until W21 wires both items."}
+  ],
+  "retires": []
+}

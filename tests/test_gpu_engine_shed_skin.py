@@ -132,7 +132,9 @@ class ExactLawTests(unittest.TestCase):
         self.assertEqual(COORDINATES[43:45],(('shed_skin.0',100),('shed_skin.1',100)))
         self.assertEqual(COORDINATES[45:47],(('random_power.0',30300),('random_power.1',30300)))
         self.assertEqual(COORDINATES[47:55],tuple((f'residual_ties.{c}',2) for c in range(8)))
-        self.assertEqual(COORDINATES[55:],tuple((f'multihit.{s}.{c}',b) for s in range(2) for c,b in enumerate(MULTIHIT_BOUNDS)))
+        self.assertEqual(COORDINATES[55:95],tuple((f'multihit.{s}.{c}',b) for s in range(2) for c,b in enumerate(MULTIHIT_BOUNDS)))
+        # Then exactly wave 3's (W08) landing-side accuracy pair at 95-96.
+        self.assertEqual(COORDINATES[95:],(('delayed_accuracy.0',100),('delayed_accuracy.1',100)))
         self.assertEqual(len(chance_fields(dict(cases[0].values))['shed_skin']),2)
 
 if __name__=='__main__':unittest.main()

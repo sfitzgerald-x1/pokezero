@@ -59,11 +59,13 @@ CELLS = tuple((seat, column) for seat in range(2) for column in range(20))
 DORMANT = (7, 8)
 MULTIHIT_NAMES = tuple(f'multihit.{seat}.{column}' for seat, column in CELLS)
 # Fixed row positions: NATIVE_BANK is 30 rows (2 x 12 residual_draws + 3 fields x 2), EFFECT_BANK 22 (10 effect, 2
-# shed_skin, 2 random_power, 8 residual_ties), so the forty multihit rows are BANK[52:92]. CAPSULE is the 13 native
-# capsule fields, then five JAX-only saved blocks, multihit_draws last (17).
+# shed_skin, 2 random_power, 8 residual_ties), so the forty multihit rows are BANK[52:92]; W08's two delayed_accuracy rows
+# follow (BANK[92:94]). CAPSULE is the 13 native capsule fields, then six JAX-only saved blocks, multihit_draws (17) and
+# delayed_accuracy_draws last (18).
 FIRST_MULTIHIT_ROW = 52
-BANK_ROWS = 92
-CAPSULE_LENGTH = 18
+LAST_MULTIHIT_ROW = 92
+BANK_ROWS = 94
+CAPSULE_LENGTH = 19
 # A nonzero bank whose two seats differ in every column: seat 0 holds bound - 2, seat 1 bound - 3 (dormant cells too).
 CHOSEN = (tuple(bound - 2 for bound in MULTIHIT_BOUNDS), tuple(bound - 3 for bound in MULTIHIT_BOUNDS))
 ZERO = ((0,) * 20, (0,) * 20)
@@ -212,13 +214,16 @@ class BankIdentityTests(unittest.TestCase):
         self.assertEqual(len(expected), 40)
         self.assertEqual((len(law.NATIVE_BANK), len(law.EFFECT_BANK), len(law.MULTIHIT_BANK)), (30, 22, 40))
         self.assertEqual(law.MULTIHIT_BANK, expected)
-        self.assertEqual(law.BANK, law.NATIVE_BANK + law.EFFECT_BANK + law.MULTIHIT_BANK)
+        self.assertEqual(law.BANK, law.NATIVE_BANK + law.EFFECT_BANK + law.MULTIHIT_BANK + law.DELAYED_ACCURACY_BANK)
         self.assertEqual(len(law.BANK), BANK_ROWS)
-        self.assertEqual(law.BANK[FIRST_MULTIHIT_ROW:], expected)
-        self.assertEqual(law.SPACE.bounds[FIRST_MULTIHIT_ROW:], tuple((name, bound) for name, _, bound in expected))
+        self.assertEqual(law.BANK[FIRST_MULTIHIT_ROW:LAST_MULTIHIT_ROW], expected)
+        self.assertEqual(law.BANK[LAST_MULTIHIT_ROW:], tuple((f'delayed_accuracy_draws.{s}', f'delayed_accuracy.{s}', 100)
+                                                             for s in range(2)))
+        self.assertEqual(law.SPACE.bounds[FIRST_MULTIHIT_ROW:LAST_MULTIHIT_ROW],
+                         tuple((name, bound) for name, _, bound in expected))
         self.assertEqual(len(law.SPACE.bounds), BANK_ROWS)
         # Each row copies the registered coordinate of the same seat and column, whose finite-law bound is the row's.
-        self.assertEqual(tuple(finite_law.COORDINATES[-40:]), tuple((coordinate, bound) for _, coordinate, bound in expected))
+        self.assertEqual(tuple(finite_law.COORDINATES[-42:-2]), tuple((coordinate, bound) for _, coordinate, bound in expected))
         self.assertEqual(tuple(coordinate for _, coordinate, _ in law.MULTIHIT_BANK), finite_law.MULTIHIT_COORDINATES)
         bounds = dict(finite_law.COORDINATES)
         for name, coordinate, bound in law.MULTIHIT_BANK:
@@ -236,14 +241,14 @@ class BankIdentityTests(unittest.TestCase):
         self.assertFalse(any('multihit' in name or 'multihit' in coordinate for name, coordinate, _ in law.NATIVE_BANK))
         self.assertFalse(any('multihit' in name or 'multihit' in coordinate for name, coordinate, _ in law.EFFECT_BANK))
         self.assertEqual(law.NATIVE_STEP_CHANCE, RUST_STEP_CHANCE)
-        self.assertEqual(law.JAX_ONLY_CHANCE[-1], 'multihit')
+        self.assertEqual(law.JAX_ONLY_CHANCE[-2:], ('multihit', 'delayed_accuracy'))
 
     def test_capsule_identity_carries_every_cell_by_seat_and_column_including_dormant(self):
         from gpu_engine import conditioned_future, ordinary_law as law
         from test_gpu_engine_gen3_w03b_ordinary import _capsule
         self.assertEqual(len(law.CAPSULE), CAPSULE_LENGTH)
         self.assertEqual(law.CAPSULE[:13], conditioned_future.CAPSULE_FIELDS)
-        self.assertEqual(law.CAPSULE[17:], ('multihit_draws',))
+        self.assertEqual(law.CAPSULE[17:], ('multihit_draws', 'delayed_accuracy_draws'))
         self.assertIn('multihit_draws', law.BANK_FIELDS)
         self.assertNotIn('multihit_draws', conditioned_future.CAPSULE_FIELDS)
         # One cell at a time set to 1 (every bound is at least 4): exactly the row of that seat and column reads it.
@@ -374,12 +379,12 @@ class OutputNegativeTests(_Root, unittest.TestCase):
         from gpu_engine import ordinary_law as law
         reference = self.jax_output(self.successor(True, CHOSEN))
         reference.term(self.plan, self.cell)                                # control
-        for dropped in ('multihit_draws.0.7', 'multihit_draws.1.19'):
+        for dropped in ('multihit_draws.0.7', 'multihit_draws.1.19', 'delayed_accuracy_draws.1'):
             short = tuple(row for row in reference.expressions if row[0] != dropped)
             self.assertEqual(len(short), len(reference.expressions) - 1)
             with self.subTest(dropped=dropped):
-                if dropped == 'multihit_draws.1.19':
-                    # The last row: every name before it matches, the ordered bank is one row longer.
+                if dropped == 'delayed_accuracy_draws.1':
+                    # The last row (W08's): every name before it matches, the ordered bank is one row longer.
                     with self.assertRaises(ValueError):
                         replace(reference, expressions=short).term(self.plan, self.cell)
                 else:

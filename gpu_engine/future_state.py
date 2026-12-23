@@ -47,6 +47,23 @@ RESIDUAL_TIES_FIELD = "residual_tie_draws"
 # int32, state.py). The same policy as RANDOM_POWER_FIELD: future-reused while suspended (where this ordinary mapper
 # refuses the root anyway), otherwise an inactive consumed draw. A historical state without the leaf maps.
 MULTIHIT_FIELD = "multihit_draws"
+# Gen 3 batch W08 (M07): the futuremove slot leaves ([B,2] int32, state.py; future_source -1 none) and the saved
+# suspended-turn copy of the delayed_accuracy stream. The native future_sight slot exists, but its correspondence (the
+# stored damage, the source identity and the duration) is not implemented, so a live slot is refused, never guessed.
+FUTURE_SLOT_FIELDS = ("future_counter", "future_move", "future_damage", "future_source")
+FUTURE_SLOT_REASON = ("Gen 3 Future Sight / Doom Desire slot conditions are not yet validated by the native "
+    "correspondence. Refuse any nonzero future_counter.")
+FUTURE_SLOT_DEFAULTS = {"future_counter": 0, "future_move": 0, "future_damage": 0, "future_source": -1}
+DELAYED_ACCURACY_FIELD = "delayed_accuracy_draws"
+# Gen 3 batch W12 (M11b.R2; g07_volatile_bits.md row 91): pokemon.activeMoveActions of each side's active ([B,2] int32,
+# state.py). Only Fake Out's onTry reads it (data/moves.ts:5102-5107). The native correspondence has no count: its Fake
+# Out legality is the side's last_used_move, which an immobilised turn (a runMove with no move recorded) leaves at the
+# switch. So a nonzero count beside a Fake Out its active can use refuses (W04 T2 pattern); with no reachable Fake Out the
+# count is inert (switch-in resets it, and Transform / callers are refused as DYNAMIC_INVENTORY). A historical state
+# without the leaf maps.
+ACTIVE_MOVE_ACTIONS_FIELD = "active_move_actions"
+ACTIVE_MOVE_ACTIONS_REASON = ("activeMoveActions has no native representation (native Fake Out legality is last_used_move, "
+    "which an immobilised runMove leaves at the switch); a nonzero count beside a usable Fake Out refuses")
 
 # Every field must have an explicit policy, including external chance addresses.
 FIELD_POLICY = {
@@ -123,6 +140,12 @@ FIELD_POLICY = {
     RANDOM_POWER_FIELD: "future-reused while suspended; otherwise inactive consumed random_power draw (Psywave, W03b)",
     RESIDUAL_TIES_FIELD: "future-reused while suspended; otherwise inactive consumed residual_ties draws (order-10 pair ties, W13)",
     MULTIHIT_FIELD: "future-reused while suspended; otherwise inactive consumed multihit draws (multi-hit moves, W05)",
+    "future_counter": "futuremove slot turns left (W08); " + FUTURE_SLOT_REASON,
+    "future_move": "stored Future Sight / Doom Desire id, 0 without a slot; refuses with future_counter",
+    "future_damage": "damage stored at use, 0 without a slot; refuses with future_counter",
+    "future_source": "user's opposing-side party index, -1 without a slot; refuses with future_counter",
+    DELAYED_ACCURACY_FIELD: "future-reused while suspended; otherwise inactive consumed delayed_accuracy draw (W08)",
+    ACTIVE_MOVE_ACTIONS_FIELD: "runMove count of the side's active since switch-in (Fake Out, W12); refused while nonzero beside its active's Fake Out",
 }
 NATIVE_PATHS = {
     "species": ("side[].pokemon[].id",), "level": ("side[].pokemon[].level",),
@@ -195,6 +218,10 @@ NATIVE_PATHS = {
     RANDOM_POWER_FIELD: ("EXTERNAL_CHANCE: random_power (Psywave) draw, saved while suspended",),
     RESIDUAL_TIES_FIELD: ("EXTERNAL_CHANCE: residual_ties (order-10 Ingrain/Nightmare/Curse pair ties) draws, saved while suspended",),
     MULTIHIT_FIELD: ("EXTERNAL_CHANCE: multihit (multi-hit moves) draws, saved while suspended",),
+    **{name: (f"UNRESOLVED: side[].future_sight {part} correspondence not validated (refused unless future_counter is 0)",)
+       for name, part in zip(FUTURE_SLOT_FIELDS, ("turns", "move", "damage", "source"))},
+    DELAYED_ACCURACY_FIELD: ("EXTERNAL_CHANCE: delayed_accuracy (Future Sight / Doom Desire impact) draw, saved while suspended",),
+    ACTIVE_MOVE_ACTIONS_FIELD: ("NO_NATIVE_FIELD: native Fake Out reads side[].last_used_move (refused while nonzero beside the active's Fake Out)",),
 }
 SIDE_NAMES = ("side_one", "side_two")
 BOOST_NAMES = ("attack", "defense", "special_attack", "special_defense", "speed", "accuracy", "evasion")
@@ -225,7 +252,8 @@ SHAPES.update({name: (2,) for name in ("active", "entry_pending", "active_turns"
     "last_action_kind", "last_action_index",
     "baton_pass", "queued_actions", "queued_stall", "phazing_draws", "secondary_draws", "sleep_talk_draws",
     "spikes", "wish_counter", "wish_amount", "keys", "transformed", "transform_species",
-    "queued_switch_target", "queued_run_switch", *SIDE_CONDITION_FIELDS, RANDOM_POWER_FIELD)})
+    "queued_switch_target", "queued_run_switch", *SIDE_CONDITION_FIELDS, RANDOM_POWER_FIELD,
+    *FUTURE_SLOT_FIELDS, DELAYED_ACCURACY_FIELD, ACTIVE_MOVE_ACTIONS_FIELD)})
 SHAPES.update({name: () for name in ("queued_actor", "pending_residual", "replacement_count", "weather",
     "weather_counter", "turn", "done", "winner")})
 SHAPES.update(types=(2, 6, 2), base_types=(2, 6, 2), stats=(2, 6, 6), moves=(2, 6, 4), pp=(2, 6, 4), disabled=(2, 6, 4),
@@ -413,7 +441,8 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
     expected = set(FIELD_POLICY) - {"truant_loaf", "gender", "item_knocked", "effect_draws", "shed_skin_draws", "recharge_counter",
         "perish_counter", "yawn_counter", "partial_trap_counter", "partial_trap_source",
         "queued_switch_target", "queued_run_switch", "attract_source",
-        *TRANSFORM_FIELDS, *SIDE_CONDITION_FIELDS, RANDOM_POWER_FIELD, RESIDUAL_TIES_FIELD, MULTIHIT_FIELD}  # legacy fields remain explicitly unknown
+        *TRANSFORM_FIELDS, *SIDE_CONDITION_FIELDS, RANDOM_POWER_FIELD, RESIDUAL_TIES_FIELD, MULTIHIT_FIELD,
+        *FUTURE_SLOT_FIELDS, DELAYED_ACCURACY_FIELD, ACTIVE_MOVE_ACTIONS_FIELD}  # legacy fields remain explicitly unknown
     if set(data) - set(FIELD_POLICY) or expected - set(data):
         add("schema", "UNCLASSIFIED_JAX_FIELD", repr(sorted(set(data) ^ expected)))
         return None, gaps, (), False, False
@@ -477,6 +506,29 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
                     f"Expected an int 0..{SIDE_CONDITION_MAX}, received {value!r}")
             elif value:
                 add(f"{SIDE_NAMES[side]}.{name}", "SIDE_CONDITION_UNREPRESENTED", SIDE_CONDITION_REASON)
+    # Gen 3 batch W08 (M07): a historical state carries none of the four slot leaves and a current one all four. A live slot
+    # (future_counter 1..3) refuses; an empty slot must carry the defaults (move 0, damage 0, source -1).
+    future_leaves = [name for name in FUTURE_SLOT_FIELDS if name in data]
+    if future_leaves and len(future_leaves) != len(FUTURE_SLOT_FIELDS):
+        add("future_slot", "PARTIAL_FUTURE_SLOT_LAYOUT",
+            f"Carries {future_leaves} of {list(FUTURE_SLOT_FIELDS)}; a state carries all four slot leaves or (historical) none")
+    elif future_leaves:
+        for side in range(2):
+            counter = data["future_counter"][side]
+            if type(counter) is not int or not 0 <= counter <= 3:
+                add(f"{SIDE_NAMES[side]}.future_counter", "INVALID_FUTURE_SLOT_COUNTER",
+                    f"Expected an int 0..3, received {counter!r}")
+            elif counter:
+                add(f"{SIDE_NAMES[side]}.future_counter", "FUTURE_SLOT_UNREPRESENTED", FUTURE_SLOT_REASON)
+            elif any(data[name][side] != default for name, default in FUTURE_SLOT_DEFAULTS.items()):
+                add(f"{SIDE_NAMES[side]}.future_slot", "STALE_FUTURE_SLOT",
+                    "An empty slot (future_counter 0) must carry move 0, damage 0 and source -1")
+    # Gen 3 Wave 3 (WIRE-RULINGS Waves item 5): W08 appends its four slot leaves WITH the saved stream copy, and W12 appends
+    # active_move_actions after them, so either half of W08 alone, or W12's leaf without W08's, is no layout this engine
+    # wrote. Refused, never defaulted.
+    if bool(future_leaves) != (DELAYED_ACCURACY_FIELD in data) or (ACTIVE_MOVE_ACTIONS_FIELD in data and not future_leaves):
+        add("schema", "PARTIAL_WAVE3_LAYOUT",
+            "Expected the complete W05, W08 (four slot leaves and delayed_accuracy_draws) or W12 (then active_move_actions) layout")
     if "attract_source" in data:
         for side in range(2):
             for p in range(6):
@@ -493,6 +545,16 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
     receives = replay_rules.engine_rules().knocked_off_item == "stripped_on_switch_in"
     use_last = bool(inventory & CONDITIONAL_LAST)
     use_damage = bool(inventory & CONDITIONAL_DAMAGE)
+    # Gen 3 batch W12 (condition 10): a nonzero activeMoveActions beside a Fake Out its active can use has no native form.
+    if ACTIVE_MOVE_ACTIONS_FIELD in data:
+        for side, count in enumerate(data[ACTIVE_MOVE_ACTIONS_FIELD]):
+            if type(count) is not int or count < 0:
+                add(f"{SIDE_NAMES[side]}.{ACTIVE_MOVE_ACTIONS_FIELD}", "INVALID_ACTIVE_MOVE_ACTIONS",
+                    f"Expected a nonnegative int, received {count!r}")
+            elif count and "fakeout" in {_move(metadata, data, side, data["active"][side], move)
+                                         for move in data["moves"][side][data["active"][side]]}:
+                add(f"{SIDE_NAMES[side]}.{ACTIVE_MOVE_ACTIONS_FIELD}", "ACTIVE_MOVE_ACTIONS_UNREPRESENTED",
+                    ACTIVE_MOVE_ACTIONS_REASON)
     if boundary == "suspended" and (use_last or use_damage):
         add("moves", "SUSPENDED_HISTORY_UNSUPPORTED", "Ordinary-boundary history inactivity is not a suspended-turn proof")
     if boundary == "suspended" and (data["queued_actor"] not in (-1, 0, 1)
@@ -763,7 +825,7 @@ def _native_input_from_data(data, metadata, *, module=None,
     # Optional inactive leaves, in this order. (A loop over leaf names: "queued_run_switch" is also a replay-rule
     # choice word, and this compares state leaf names, not rule values.)
     for name in ("effect_draws", "shed_skin_draws", "queued_switch_target", "queued_run_switch", *SIDE_CONDITION_FIELDS,
-                 RANDOM_POWER_FIELD, RESIDUAL_TIES_FIELD, MULTIHIT_FIELD):
+                 RANDOM_POWER_FIELD, RESIDUAL_TIES_FIELD, MULTIHIT_FIELD, *FUTURE_SLOT_FIELDS, DELAYED_ACCURACY_FIELD):
         if name in data:inactive += ((name, data[name]),)
     certificate = Certificate(tuple((k, FIELD_POLICY[k]) for k in sorted(data)),
         tuple((k, NATIVE_PATHS[k]) for k in sorted(data)), raw, static, _metadata_sha(metadata), last, damage, inactive)

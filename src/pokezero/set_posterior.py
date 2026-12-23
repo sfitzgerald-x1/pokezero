@@ -95,7 +95,7 @@ FIXED_DAMAGE_MOVES = frozenset(FIXED_EXACT_DAMAGE_MOVES) | frozenset(UNMODELED_D
 OHKO_MOVES = frozenset({'fissure', 'horndrill', 'guillotine', 'sheercold'})
 # Base power that public lines cannot condition (hidden or ordering state); Eruption / Water Spout below full HP and
 # Revenge after our hit this turn are refused by their own rules.
-CONDITIONAL_POWER_MOVES = frozenset({'weatherball', 'magnitude', 'lowkick', 'smellingsalt', 'spitup', 'present', 'beatup',
+CONDITIONAL_POWER_MOVES = frozenset({'weatherball', 'magnitude', 'lowkick', 'smellingsalts', 'spitup', 'present', 'beatup',
     'triplekick', 'rollout', 'iceball', 'furycutter', 'futuresight', 'doomdesire', 'frustration', 'stomp', 'rage',
     'falseswipe'})   # Gen 3 W03: a False Swipe cap (data/moves.ts:5156) prints no line; its loss is not a roll
 MULTI_HIT_MOVES = frozenset({'doublekick', 'bonemerang', 'twineedle', 'doubleslap', 'cometpunch', 'furyattack', 'furyswipes',

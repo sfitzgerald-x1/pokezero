@@ -47,7 +47,7 @@ CONSUMERS = {
     "draws.1.11": ("transition residual Encore ordering",),
     **{f"{name}.{s}": (use,) for s in range(2) for name, use in (
         ("phazing", "phazing.choose_bench modulo bench count OR secondary.apply_contact Static/Poison Point/Flame Body/Cute Charm<20, Effect Spore<6 then its status draw//2 (<2, <4); dispatched Gen3 moves are disjoint; a W05 per-hit contact row (Double Kick and the contact multi-hit members) reads it for hit 1 only, its hits 2-5 read the seat's multihit columns 12-15"),
-        ("secondary", "secondary.apply and secondary.apply_chance_effects: shared draw<chance*SereneGrace (Tri Attack's chance 20 through random_power.secondary_chance)"),
+        ("secondary", "secondary.apply and secondary.apply_chance_effects: shared draw<chance*SereneGrace (Tri Attack's chance 20 through random_power.secondary_chance); Gen 3 W12: Fake Out's 100 and Snore's 30 flinch rows (gated_moves.with_flinch_rows, gated_moves.flinch_chance), the executing side's column"),
         ("sleep_talk", "sleep_talk.choose: draw modulo callable count before PP test"))},
     "entry_ties.0": ("transition resumed switch installation ordering OR non-resuming second voluntary runSwitch callback ordering (transition.py:1125-1129, chance_hooks.cjs:528-529)",),
     "entry_ties.1": ("transition resumed runSwitch callback ordering (non-resuming drag_entry_tie in chance_hooks.cjs:519-520 is simulator-only; transition.py/phazing.py never reads it)",),
@@ -111,7 +111,7 @@ SOURCE_PINS = {
     'transition.py': 'a600a7c00cfef38b1b07f3e803a461c1b3bbaed84763acdd7b2207f983083b9d',
     'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',
 }
-DOMAIN_MODULES = tuple("absorption action_history baton combat critical damage_moves effects encore entry focus_punch forecast formula_moves held_extra infatuation items linked_traps markers mechanics multihit ohko phazing pressure pursuit random_power request_law residual_order residual_volatiles secondary self_destruct side_conditions sleep_talk solar_beam state sustain transform transition variable_moves weather".split())
+DOMAIN_MODULES = tuple("absorption action_history baton combat critical damage_moves effects encore entry focus_punch forecast formula_moves future_attack gated_moves held_extra infatuation items linked_traps markers mechanics multihit ohko phazing pressure pursuit random_power request_law residual_order residual_volatiles secondary self_destruct side_conditions sleep_talk solar_beam state sustain transform transition variable_moves weather".split())
 DOMAIN_PINS = {
     'absorption.py': '2d684602eb9aa69bc470b215c188533b0e1c4d8495dd5b71ca2508dc38f20623',
     'action_history.py': 'a47bdb2712f7eadaed12d91ede70be2ebe9f1c1ae3f70fe56495437997212407',
@@ -125,6 +125,8 @@ DOMAIN_PINS = {
     'focus_punch.py': '881bd17a84dc22576aa618256ada2b0f67bee29224dbb50508925b55e119585f',
     'forecast.py': '3c08324c4012ab60b8aa33f1a3d217c820783c4b85e0e0f5b0bdc2feade97bcf',
     'formula_moves.py': '6c2ba8c96e753ad6670cccaa0b3d38ff7d8ca2ec18433a417cf09b73aa778cd3',
+    'future_attack.py': None,
+    'gated_moves.py': None,
     'held_extra.py': '6f00e5a492cc9ee40437ba9a196be7b51aa77a8fec1ef0595493304b5ea6c68f',
     'infatuation.py': 'bef1bdf2adc7e2bdc3f1280871d31d25d8d6092e140ab708db11b1492437d5cd',
     'items.py': '711940424ede297d7a9ec86aaa8e82ac1146ed21630d76943294a39452294b95',
@@ -273,8 +275,9 @@ def _random_power_reachable(table, selected):
 # columns 0, 1 and 2 (transition.py's tie concatenation, residual_tie_draws[:,k] ^ side; RESIDUAL_TIE_COLUMN) and only
 # when BOTH actives hold that kind at equal end Speed: a lone holder's partner event is a no-op whatever the bit. So a
 # column is REACHABLE (and branches) only when each seat may hold the kind at this step's residual; Speed is not
-# checked (both Speed orders are covered by over-declaring). Columns 3-7 have no reader in transition.py (3 Uproar,
-# 4 Taunt, 5 Disable, 6 the delayed order-11 pair, 7 spare: later waves) and are inactive with that reason.
+# checked (both Speed orders are covered by over-declaring). Columns 3-5 and 7 have no reader in transition.py (3 Uproar,
+# 4 Taunt, 5 Disable, 7 spare: later waves) and are inactive with that reason. Column 6 orders W08's delayed order-11
+# pair; a root that can reach it is refused whole first (DELAYED_IMPACT_UNPLANNED), so it is inactive on every plan.
 # Same program as chance_consumers (the consumer program is copied unchanged between the two planners).
 RESIDUAL_TIES_KINDS = (("ingrain", 0), ("nightmare", 1), ("curse", 2))   # (kind, frozen column)
 RESIDUAL_TIES_BITS = {"ingrain": RESIDUAL_VOLATILE_BITS & (1 << 3), "nightmare": RESIDUAL_VOLATILE_BITS & (1 << 18),
@@ -364,7 +367,11 @@ def _multihit_seats(table, selected):
 # Substitute takes the hit; the contact columns whether or not the hit deals positive real damage.
 MULTIHIT_BOUNDS = (8,) + (16,) * 8 + (100,) * 3 + (60,) * 4 + (4,) * 4
 MULTIHIT_COORDINATES = tuple((f"multihit.{s}.{c}", bound) for s in range(2) for c, bound in enumerate(MULTIHIT_BOUNDS))
-# finite_law must register exactly MULTIHIT_COORDINATES, last, right after residual_ties.*: else a whole-root refusal.
+# Gen 3 batch W08, at the wave-3 integration: the two delayed_accuracy coordinates (bound 100, the landing target's side)
+# are finite_law's last. Declared inactive on every plan: DELAYED_IMPACT_UNPLANNED refuses each root that can read them.
+DELAYED_ACCURACY_COORDINATES = tuple((f"delayed_accuracy.{s}", 100) for s in range(2))
+# finite_law must register exactly MULTIHIT_COORDINATES, right after residual_ties.* and right before
+# DELAYED_ACCURACY_COORDINATES, which end the list: else a whole-root refusal.
 MULTIHIT_LAYOUT_REFUSAL = "MULTIHIT_COORDINATE_LAYOUT"
 MULTIHIT_RANGE_2_5 = -1                     # multihit.RANGE_2_5
 MULTIHIT_MAX_HITS = 5                       # multihit.MAX_HITS
@@ -390,12 +397,18 @@ MULTIHIT_EVASION_ITEMS = (0, 1, 2)
 
 
 def _multihit_layout_problem():
-    """Gen 3 wave 2: None when finite_law.COORDINATES ends with exactly MULTIHIT_COORDINATES (names and bounds), registers
-    no other multihit coordinate, and puts them right after the eight residual_ties coordinates; else the problem."""
-    width = len(MULTIHIT_COORDINATES)
-    names = [name for name, _ in COORDINATES]
-    if tuple(COORDINATES[-width:]) != MULTIHIT_COORDINATES:
-        return "finite_law.COORDINATES does not end with the forty multihit.{seat}.{column} coordinates and bounds"
+    """Gen 3 wave 2: None when finite_law.COORDINATES holds exactly MULTIHIT_COORDINATES (names and bounds), registers no
+    other multihit coordinate, puts them right after the eight residual_ties coordinates and (wave 3) ends with exactly
+    DELAYED_ACCURACY_COORDINATES right after them; else the problem."""
+    width, tail = len(MULTIHIT_COORDINATES), len(DELAYED_ACCURACY_COORDINATES)
+    if tuple(COORDINATES[-tail:]) != DELAYED_ACCURACY_COORDINATES:
+        return "finite_law.COORDINATES does not end with the two delayed_accuracy.{side} coordinates and bounds"
+    earlier = COORDINATES[:-tail]
+    names = [name for name, _ in earlier]
+    if any(name.startswith("delayed_accuracy.") for name in names):
+        return "finite_law.COORDINATES registers a delayed_accuracy coordinate outside the frozen tail"
+    if tuple(earlier[-width:]) != MULTIHIT_COORDINATES:
+        return "the forty multihit.{seat}.{column} coordinates and bounds do not precede the delayed_accuracy coordinates"
     if sum(name.startswith("multihit.") for name in names) != width:
         return "finite_law.COORDINATES registers a multihit coordinate outside the frozen tail"
     if names[-width-RESIDUAL_TIES_COLUMNS:-width] != [f"residual_ties.{c}" for c in range(RESIDUAL_TIES_COLUMNS)]:
@@ -421,6 +434,27 @@ def _formula_random_damage(table, move):
     static power. Endeavor and Super Fang never do (_formula_fixed)."""
     return ((table["power"][move] > 0 or bool(_opt(table, "formula_moves", "hp_scaled", move, False)))
             and not _formula_fixed(table, move))
+
+
+# Gen 3 batch W08 (M07): Future Sight / Doom Desire. The impact reads the delayed_accuracy stream (bound 100, the landing
+# target's side) and the order-11 pair's tie (residual_ties column 6). finite_law registers both coordinates, but no
+# observation of either is certified here, and the native correspondence refuses a live slot
+# (future_state.FUTURE_SLOT_REASON). So this planner refuses the WHOLE root wherever a delayed impact is reachable: the
+# named predicate below, checked before any other gate.
+DELAYED_IMPACT_MOVES = ("futuresight", "doomdesire")
+DELAYED_IMPACT_REFUSAL = "DELAYED_IMPACT_UNPLANNED"
+DELAYED_IMPACT_DETAIL = ("A Future Sight / Doom Desire impact is reachable (a party knows the move or a slot holds one); "
+    "the delayed_accuracy and residual_ties.6 observations are not certified, so the whole root is refused")
+
+
+def _delayed_impact_reachable(data, metadata):
+    """The named reachability predicate (W08 condition 6): either party knows futuresight or doomdesire (any member,
+    any slot: a bench member can switch in and use it), or either side's future_counter is positive."""
+    names = metadata["vocabulary"]["moves"]
+    ids = {i for i, name in enumerate(names) if name in DELAYED_IMPACT_MOVES}
+    known = any(int(move) in ids for side in data["moves"] for member in side for move in member)
+    live = any(int(counter) > 0 for counter in data.get("future_counter", (0, 0)))
+    return known or live
 
 
 @dataclass(frozen=True)
@@ -472,6 +506,8 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
             return refuse("INVALID_EXPLICIT_CASE_CAP", "A positive explicit per-slot cap is required")
         original = mapping._freeze(actions)
         raw = mapping._freeze(mapping._sample(state, index))
+        if _delayed_impact_reachable(mapping._sample(state, index), metadata):
+            return refuse(DELAYED_IMPACT_REFUSAL, DELAYED_IMPACT_DETAIL)
         actual = tuple((name, sha256((Path(__file__).parent/name).read_bytes()).hexdigest())
                        for name in SOURCE_PINS)
         if actual != tuple(SOURCE_PINS.items()):
@@ -759,6 +795,13 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
                                 if _at(t, "variable_moves", "hidden_power", move):
                                     types = {data["hidden_power_type"][s][p]
                                         or t["variable_moves"]["dark_type"] for p in participants[s]}
+                                # Gen 3 batch W12 amend: Weather Ball's Gen 3 onModifyMove type (gated_moves.weather_ball,
+                                # data/mods/gen3/moves.ts:664-686) is what the step's Hustle accuracy reads (transition.py
+                                # hustle_accuracy, after the gated block). Per reachable climate: weather_type[climate], the
+                                # static type under none (weather_type[0] is 0). `weather` always holds 0, so a Cloud Nine /
+                                # Air Lock suppression (effective weather none: Normal) is in the union too.
+                                if _opt(t, "gated_moves", "weather_ball", move, False):
+                                    types = {t["gated_moves"]["weather_type"][climate] or t["type"][move]}
                             # Union only reachable ability/type/climate handlers.
                             # Trace entrants and weather suppression are already
                             # conservatively closed above, without a rollout.
@@ -809,6 +852,15 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
                 if _tri_attack(t, move):
                     use(f"secondary.{s}", Observation("less_than", TRI_ATTACK_CHANCE),
                         Observation("less_than", 2*TRI_ATTACK_CHANCE))
+                # Gen 3 batch W12 (X20): Fake Out's and Snore's flinch (gated_moves.flinch_chance; the step rolls them through
+                # secondary.apply on this seat's secondary column) is declared from the gated row itself as well, so the
+                # declaration never depends on the secondary row having been merged. The flinch only removes the foe's later
+                # reads (an over-declared foe axis stays exact); Smelling Salts' cure only removes a paralysis read
+                # (draws.{s}.2 stays declared from the current status), and Weather Ball neither freezes nor thaws (gen3
+                # conditions.ts:45-49 keys the thaw on the catalog type): neither adds a coordinate.
+                flinch = _opt(t, "gated_moves", "flinch_chance", move, 0)
+                if flinch:
+                    use(f"secondary.{s}", Observation("less_than", flinch), Observation("less_than", 2*flinch))
             if any(_at(t, "sleep_talk", "move", move) for move in selected[s]):
                 for p in participants[s]:
                     count = sum(bool(_at(t, "sleep_talk", "callable", move)) for move in data["moves"][s][p])
@@ -1003,7 +1055,11 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
                 use(name, Observation("identity"))
         for column in range(len(RESIDUAL_TIES_KINDS), RESIDUAL_TIES_COLUMNS):
             inactive(f"residual_ties.{column}", "Frozen reserved residual_ties column (3 Uproar, 4 Taunt, 5 Disable, "
-                "6 the delayed order-11 pair, 7 spare): transition.py's tie concatenation reads only columns 0-2")
+                "6 the delayed order-11 pair, 7 spare): transition.py's tie concatenation reads only columns 0-2, and a root "
+                "that can reach the order-11 pair was refused (DELAYED_IMPACT_UNPLANNED)")
+        for name, _ in DELAYED_ACCURACY_COORDINATES:
+            inactive(name, "Only a Future Sight / Doom Desire impact reads the delayed_accuracy stream; a root that can reach "
+                "one was refused (DELAYED_IMPACT_UNPLANNED)")
         inactive("draws.1.0","Speed Boost/Shed Skin paired callbacks change only their own holder; neither can KO or alter the frozen residual ordering")
         inactive("draws.0.9", "Selected item callbacks heal or boost only their own live holder; neither can KO, resurrect, or alter the frozen residual ordering or the other's callback")
         inactive("draws.1.11", "Encore residual callbacks change only own counter/lock and cannot KO or alter the other's callback")

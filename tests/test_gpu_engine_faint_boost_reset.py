@@ -45,7 +45,8 @@ class FaintBoostResetTests(unittest.TestCase):
             # real values (multihit: each column's largest in-bound value, bound-1, from multihit.MULTIHIT_BOUNDS).
             random_power=j.broadcast_to(j.array([1234,29999],j.int32),(b,2)),
             residual_ties=j.broadcast_to(j.array([1,0,1,0,1,0,1,0],j.int32),(b,8)),
-            multihit=j.broadcast_to(j.array(multihit.MULTIHIT_BOUNDS,j.int32)-1,(b,2,multihit.MULTIHIT_WIDTH)))
+            multihit=j.broadcast_to(j.array(multihit.MULTIHIT_BOUNDS,j.int32)-1,(b,2,multihit.MULTIHIT_WIDTH)),
+            delayed_accuracy=j.broadcast_to(j.array([99,7],j.int32),(b,2)))   # W08, likewise nonzero
 
     def compare_original(self,before,table,actions):
         chance=self.chance(len(actions))
@@ -54,7 +55,8 @@ class FaintBoostResetTests(unittest.TestCase):
         # Preserve the existing effect exclusion; verify the cure bank save rule separately.
         old=self.old.step_with_chance(before,actions,table,self.old.ChanceInputs(*chance[:6]))
         for name in actual.state._fields:
-            if name not in ('boosts','effect_draws','shed_skin_draws','queued_switch_target','queued_run_switch','attract_source','random_power_draws','residual_tie_draws','multihit_draws'):
+            if name not in ('boosts','effect_draws','shed_skin_draws','queued_switch_target','queued_run_switch','attract_source','random_power_draws','residual_tie_draws','multihit_draws',
+                            'delayed_accuracy_draws','active_move_actions'):
                 np.testing.assert_array_equal(getattr(actual.state,name),getattr(old.state,name),err_msg=name)
         np.testing.assert_array_equal(actual.state.shed_skin_draws,
             j.where(actual.state.pending_residual[:,None],chance.shed_skin,0))
@@ -65,6 +67,12 @@ class FaintBoostResetTests(unittest.TestCase):
             j.where(actual.state.pending_residual[:,None],chance.residual_ties,0),err_msg='residual_tie_draws')
         np.testing.assert_array_equal(actual.state.multihit_draws,
             j.where(actual.state.pending_residual[:,None,None],chance.multihit,0),err_msg='multihit_draws')
+        # Wave 3: W08's saved bank likewise. The original never counts W12's executed actions: in one turn each side's count
+        # goes up by at most one, or an entrant resets it.
+        np.testing.assert_array_equal(actual.state.delayed_accuracy_draws,
+            j.where(actual.state.pending_residual[:,None],chance.delayed_accuracy,0),err_msg='delayed_accuracy_draws')
+        count,start=np.asarray(actual.state.active_move_actions),np.asarray(before.active_move_actions)
+        self.assertTrue(((count==0)|(count==start)|(count==start+1)).all(),count.tolist())
         np.testing.assert_array_equal(actual.state.queued_switch_target,j.full((len(actions),2),-1,j.int32))
         np.testing.assert_array_equal(actual.state.queued_run_switch,j.zeros((len(actions),2),j.bool_))
         np.testing.assert_array_equal(actual.state.attract_source,j.full((len(actions),2,6),-1,j.int32))

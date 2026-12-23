@@ -273,7 +273,9 @@ def _check_requests(state,phase,j):
 # The pending-residual tail's saved operands beyond the original six copies: (state leaf, ChanceInputs stream).
 # Gen 3 batch W05 (wave-2 refit, VERDICT-W05-DESIGN Q3-Q4 "Missing writer scope"): the multihit copy (BattleState 83
 # multihit_draws, per lane (2,20); ChanceInputs 10 multihit) appended after K's two, in the state's leaf order.
-SAVED_OPERANDS=(('random_power_draws','random_power'),('residual_tie_draws','residual_ties'),('multihit_draws','multihit'))
+# Gen 3 batch W08 (wave-3 integration): the delayed_accuracy copy (BattleState 88, per lane (2,); ChanceInputs 11) after it.
+SAVED_OPERANDS=(('random_power_draws','random_power'),('residual_tie_draws','residual_ties'),('multihit_draws','multihit'),
+    ('delayed_accuracy_draws','delayed_accuracy'))
 SAVED_OPERAND_UNAVAILABLE='PUBLIC_REPLACEMENT_SAVED_OPERAND_UNAVAILABLE'
 
 

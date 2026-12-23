@@ -680,6 +680,11 @@ FRAGMENT_DELTAS = {
     # Gen 3 batch W13 (M09b): Ingrain, Memento, Nightmare; Curse's B00 Ghost-form conditional is retired (curse stays
     # admitted by B00's own conditional, as brickbreak did; the fragment does not list curse).
     'm09b.json': ('W13', _ids('move', 'ingrain memento nightmare'), ('B00:curse',)),
+    # Gen 3 batch W08 (M07): the two delayed attacks, no retirement.
+    'm07.json': ('W08', _ids('move', 'doomdesire futuresight'), ()),
+    # Gen 3 batch W12 (M11b, X24 literal delta): the six gated moves, no retirement. The vocabulary / simulator id of
+    # Smelling Salts is 'smellingsalts' (data/moves.ts:17017; gated_moves.SMELLING_SALTS).
+    'm11b.json': ('W12', _ids('move', 'dreameater fakeout revenge smellingsalts snore weatherball'), ()),
     'm16.json': ('M16', _ids('move', 'helpinghand followme'), ()),
     'r1.json': ('R1', _ids('move', 'blazekick dragonbreath ember flamewheel heatwave lick poisonfang poisonsting '
                                    'poisontail powdersnow secretpower sludge smog spark thundershock zapcannon astonish '
@@ -1284,6 +1289,152 @@ class W05FragmentTests(unittest.TestCase):
         reproofs = [obligation for row in families.get('D04a', ()) for obligation in
                     row.get('spec', {}).get('conditional_reproofs', ())]
         self.assertIn('W05', [obligation.get('wire_batch') for obligation in reproofs])
+
+
+# Gen 3 batch W08 (M07): the two delayed-attack moves and the two held items refused with each.
+W08_MOVES = ('doomdesire', 'futuresight')
+
+
+class W08FragmentTests(unittest.TestCase):
+    """gpu_engine/ported/m07.json, batch W08: it admits exactly Future Sight and Doom Desire, retires nothing, refuses
+    Focus Band (the impact's roll, held_extra column 12, is not allocated before W21) and King's Rock against each MOVE
+    subject under W08:<move>:invalid_with:item:<x>, and W21 can retire W08:futuresight / W08:doomdesire."""
+
+    FILE = 'm07.json'
+
+    @classmethod
+    def setUpClass(cls):
+        folder = ROOT / 'gpu_engine' / 'ported'
+        cls.doc = ported.loads_fragment((folder / cls.FILE).read_text(encoding='utf-8'))
+        cls.plist = ported.load()
+        cls.without = _list_without(cls.FILE)
+        cls.vocabulary = vocabulary_for(cls.plist, *EXTRA)
+        cls.pool = Pool(cls.plist)
+        cls.pool.vocabulary = cls.vocabulary
+
+    def m(self, team, slot, **kw):
+        return self.pool.member(team, slot, **kw)
+
+    def test_the_fragment_admits_exactly_the_two_moves_and_retires_nothing(self):
+        d = self.doc
+        self.assertEqual((d['schema'], d['batch']), (ported.SCHEMA, 'W08'))
+        self.assertEqual(fragment_admissions(d), _ids('move', W08_MOVES))
+        self.assertEqual([row['id'] for row in d['moves']], list(W08_MOVES))
+        self.assertEqual((d['abilities'], d['items'], d.get('retires', [])), ([], [], []))
+        self.assertEqual({r['id']: (r['kind'], r['invalid_with']) for r in d['conditional']},
+                         {move: ('move', {'items': list(W03_REFUSED_ITEMS)}) for move in W08_MOVES})
+        self.assertEqual(self.plist.moves - self.without.moves, frozenset(W08_MOVES))
+        self.assertEqual((self.plist.abilities, self.plist.items), (self.without.abilities, self.without.items))
+        self.assertEqual(set(self.plist.retired), set(self.without.retired))
+        self.assertEqual({(r.batch, r.id) for r in self.plist.rules} - {(r.batch, r.id) for r in self.without.rules},
+                         {('W08', move) for move in W08_MOVES})
+
+    def test_each_move_is_admitted_and_refused_with_either_item(self):
+        for move in W08_MOVES:
+            with self.subTest(move=move):
+                self.assertEqual(ported.unported([self.m(0, 0, moves=(move, 'tackle'))], self.vocabulary,
+                                                 ported=self.plist), ())
+                for item in W03_REFUSED_ITEMS:
+                    for pool in ([self.m(0, 0, moves=(move,)), self.m(1, 0, moves=('tackle',), item=item)],
+                                 [self.m(0, 0, moves=(move,), item=item)]):
+                        found = ported.unported(pool, self.vocabulary, ported=self.plist)
+                        self.assertIn(ported.Finding(0, 0, 'move', move, f'W08:{move}:invalid_with:item:{item}'), found)
+                found = ported.unported([self.m(0, 0, moves=(move,)), self.m(1, 0, moves=('tackle',), item='leftovers')],
+                                        self.vocabulary, ported=self.plist)
+                self.assertEqual(found, ())
+                found = ported.unported([self.m(0, 0, moves=(move,))], self.vocabulary, ported=self.without)
+                self.assertEqual(found, (ported.Finding(0, 0, 'move', move, 'unported'),))
+
+    def test_w21_retires_the_w08_rules(self):
+        fragments = _fragments()
+        retired = ported.build(fragments + [('zz_w21.json', fragment('W21', retires=[f'W08:{m}' for m in W08_MOVES]))])
+        for move in W08_MOVES:
+            self.assertIn(('W08', move), retired.retired)
+            found = ported.unported([self.m(0, 0, moves=(move,), item='focusband')], self.vocabulary, ported=retired)
+            self.assertNotIn(move, {f.id for f in found})
+
+
+# Gen 3 batch W12 (M11b): the six gated moves; each refused beside Focus Band or King's Rock. King's Rock's Gen 3 list
+# (data/mods/gen3/items.ts:142) names snore, revenge and weatherball, and not dreameater, fakeout or smellingsalts.
+W12_MOVES = ('dreameater', 'fakeout', 'revenge', 'smellingsalts', 'snore', 'weatherball')
+W12_KINGS_ROCK_LISTED = frozenset({'snore', 'revenge', 'weatherball'})
+
+
+class W12FragmentTests(unittest.TestCase):
+    """gpu_engine/ported/m11b.json (WIRE-RULINGS M11b, X24), batch W12 in its own fragment: it admits exactly the six,
+    retires nothing, and refuses Focus Band and King's Rock against each MOVE subject under W12:<move>:invalid_with:item:<x>.
+    Mutation negative: the fragment omitting the King's Rock refusal on snore fails test_kings_rock_on_snore_is_refused."""
+
+    FILE = 'm11b.json'
+
+    @classmethod
+    def setUpClass(cls):
+        folder = ROOT / 'gpu_engine' / 'ported'
+        cls.doc = ported.loads_fragment((folder / cls.FILE).read_text(encoding='utf-8'))
+        cls.plist = ported.load()
+        cls.without = _list_without(cls.FILE)
+        cls.vocabulary = vocabulary_for(cls.plist, *EXTRA)
+        cls.pool = Pool(cls.plist)
+        cls.pool.vocabulary = cls.vocabulary
+
+    def m(self, team, slot, **kw):
+        return self.pool.member(team, slot, **kw)
+
+    def test_the_fragment_admits_exactly_the_six_and_retires_nothing(self):
+        d = self.doc
+        self.assertEqual((d['schema'], d['batch']), (ported.SCHEMA, 'W12'))
+        self.assertEqual(fragment_admissions(d), _ids('move', W12_MOVES))
+        self.assertEqual(sorted(row['id'] for row in d['moves']), sorted(W12_MOVES))
+        self.assertEqual((d['abilities'], d['items']), ([], []))
+        self.assertEqual(d['noop'], {'moves': [], 'abilities': [], 'items': []})
+        self.assertEqual(d.get('retires', []), [])
+        self.assertEqual({r['id']: (r['kind'], r['invalid_with']) for r in d['conditional']},
+                         {m: ('move', {'items': ['focusband', 'kingsrock']}) for m in W12_MOVES})
+        self.assertEqual(self.plist.moves - self.without.moves, frozenset(W12_MOVES))
+        self.assertEqual(self.without.moves - self.plist.moves, frozenset())
+        self.assertEqual(set(self.plist.retired), set(self.without.retired))
+        self.assertEqual({(r.batch, r.id) for r in self.plist.rules} - {(r.batch, r.id) for r in self.without.rules},
+                         {('W12', m) for m in W12_MOVES})
+
+    def test_the_ids_are_the_gated_module_ids(self):
+        from gpu_engine import gated_moves as g
+        self.assertEqual(set(W12_MOVES), {g.DREAM_EATER, g.FAKE_OUT, g.REVENGE, g.SMELLING_SALTS, g.SNORE, g.WEATHER_BALL})
+
+    def test_each_move_is_admitted_alone(self):
+        for move in W12_MOVES:
+            with self.subTest(move=move):
+                pool = [self.m(0, 0, moves=(move, 'tackle')), self.m(1, 0, moves=('tackle',), item='leftovers')]
+                self.assertEqual(ported.unported(pool, self.vocabulary, ported=self.plist), ())
+                found = ported.unported(pool, self.vocabulary, ported=self.without)
+                self.assertIn(ported.Finding(0, 0, 'move', move, 'unported'), found)
+
+    def test_each_item_refusal_names_the_move_and_the_item(self):
+        for move in W12_MOVES:
+            for item in ('focusband', 'kingsrock'):
+                with self.subTest(move=move, item=item):
+                    for pool in ([self.m(0, 0, moves=(move,)), self.m(1, 0, moves=('tackle',), item=item)],
+                                 [self.m(0, 0, moves=(move,), item=item)]):
+                        found = ported.unported(pool, self.vocabulary, ported=self.plist)
+                        self.assertIn(ported.Finding(0, 0, 'move', move, f'W12:{move}:invalid_with:item:{item}'), found)
+
+    def test_kings_rock_on_snore_is_refused(self):
+        """M11b.R4: King's Rock adds its own 10% flinch secondary to Snore (data/mods/gen3/items.ts:142); not wired before
+        W21, so the pool is refused."""
+        found = ported.unported([self.m(0, 0, moves=('snore',)), self.m(1, 0, moves=('tackle',), item='kingsrock')],
+                                self.vocabulary, ported=self.plist)
+        self.assertIn(ported.Finding(0, 0, 'move', 'snore', 'W12:snore:invalid_with:item:kingsrock'), found)
+        rule = next(r for r in self.doc['conditional'] if r['id'] == 'snore')
+        self.assertIn('kingsrock', rule['invalid_with']['items'])
+        for row in self.doc['conditional']:
+            with self.subTest(move=row['id']):
+                listed = row['id'] in W12_KINGS_ROCK_LISTED
+                self.assertEqual('NOT on King' not in row['reason'], listed)
+
+    def test_an_unrelated_existing_pool_is_unaffected(self):
+        pool = [self.m(0, 0, moves=('tackle', 'surf'), item='leftovers'),
+                self.m(1, 0, moves=('earthquake', 'fissure'), item='choiceband', ability='intimidate')]
+        self.assertEqual(ported.unported(pool, self.vocabulary, ported=self.plist), ())
+        self.assertEqual(ported.unported(pool, self.vocabulary, ported=self.without), ())
 
 
 # Gen 3 batch W04 (M05): the four admitted setters, the retired B00 rule, and every pool-level refusal, literal.

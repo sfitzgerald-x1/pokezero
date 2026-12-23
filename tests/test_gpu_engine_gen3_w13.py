@@ -141,7 +141,9 @@ W13_STATE_LEAVES = ('residual_tie_draws',)          # state.py:128-132
 # Gen 3 batch W05 (wave-2 refit, frozen layout): W05's saved multihit copy is the one later leaf declared after W13's
 # (BattleState position 83, after residual_tie_draws at 82). Before W05 this was () ("no later wave's leaf is declared in
 # state.py at this head").
-LATER_STATE_LEAVES = ('multihit_draws',)
+# Gen 3 wave 3 appends W08's five leaves (84-88) and W12's one (89).
+LATER_STATE_LEAVES = ('multihit_draws', 'future_counter', 'future_move', 'future_damage', 'future_source',
+                      'delayed_accuracy_draws', 'active_move_actions')
 # gpu_engine/transition.py:58-94: MoveTable through Gen 3 batch W04's side_conditions, in declaration order; W13's
 # residual_volatiles follows it (:95-96); W15's random_power is declared after it, "appended last" (:97-98).
 PRE_W13_MOVE_TABLE = (
@@ -152,8 +154,8 @@ PRE_W13_MOVE_TABLE = (
     'formula_moves', 'side_conditions')
 W13_TABLE_FIELDS = ('residual_volatiles',)          # transition.py:95-96
 # W15, declared after W13; then Gen 3 batch W05's multihit and held_extra (wave-2 refit, frozen layout: MoveTable
-# positions 39 and 40). Before W05 this was ('random_power',).
-LATER_TABLE_FIELDS = ('random_power', 'multihit', 'held_extra')
+# positions 39 and 40). Before W05 this was ('random_power',). Wave 3: W08's future_attack (41), W12's gated_moves (42).
+LATER_TABLE_FIELDS = ('random_power', 'multihit', 'held_extra', 'future_attack', 'gated_moves')
 
 
 def appended_layout_problems(names, prefix, own, later=()):
@@ -248,8 +250,9 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(names.index('residual_ties'), 9)
         self.assertEqual(names.count('residual_ties'), 1)
         self.assertIsNone(fields[9].value.value)
-        self.assertEqual(names[10:], ['multihit'])
+        self.assertEqual(names[10:], ['multihit', 'delayed_accuracy'])          # wave 3: W08's at 11
         self.assertIsNone(fields[10].value.value)
+        self.assertIsNone(fields[11].value.value)
 
     def test_the_state_leaf_is_last_and_the_table_field_appended(self):
         """Wave-1 integration: the name is historical. W13's leaf and table field need not be last (W15's random_power is

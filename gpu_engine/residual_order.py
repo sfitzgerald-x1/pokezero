@@ -107,3 +107,41 @@ def reachable_positions():
 # cross-side comparison and speed_gaps() stays (-1, 0, 1). Read-only (a mapping proxy of frozensets), so nothing can
 # change the gating sets at runtime.
 POSITIONS = types.MappingProxyType(reachable_positions())
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Order 11 (Gen 3 batch W08, M07; WIRE-RULINGS X12): the slot kind. Not an order-10 event: the tables above (KINDS,
+# EVENT_*, TIE_PAIR, POSITIONS) and both invariants are unchanged. transition.step_with_chance runs the pass after the
+# order-10 list's loop and before Perish Song (order 12), in this order:
+# - the only Gen 3 order-11 handler is the futuremove slot condition (data/mods/gen4/conditions.ts:134-137), at most one
+#   per side in singles (one active slot per side; a busy slot refuses a second, data/mods/gen4/moves.ts:559), so a tie
+#   group at order 11 holds at most two handlers and a single pairwise bit is the whole shuffle (sim/battle.ts:452-472);
+# - a slot condition's effectHolder is the slot's Pokemon, so the pair sorts by the occupants' Speed (the end_speed
+#   snapshot), faster first; both carry the same order, priority and subOrder (3, a slot condition), so an exact Speed
+#   tie is decided by the pair's own coordinate, residual_ties column FUTURE_TIE_COLUMN (frozen by W13: 0 Ingrain, 1
+#   Nightmare, 2 Curse, 3 Uproar, 4 Taunt, 5 Disable, 6 the delayed order-11 pair, 7 spare): tie & 1 is the side that
+#   runs first. Nothing inside the pass reorders.
+SLOT_ORDER = 11
+SLOT_KINDS = ('future',)
+SLOT_EVENT_SIDES = (0, 1)
+SLOT_SUBORDER = 3
+RESIDUAL_TIE_COLUMNS = ('ingrain', 'nightmare', 'curse', 'uproar', 'taunt', 'disable', 'future', 'spare')
+FUTURE_TIE_COLUMN = RESIDUAL_TIE_COLUMNS.index('future')
+if FUTURE_TIE_COLUMN != 6 or SLOT_ORDER - 1 != 10 or len(SLOT_EVENT_SIDES) != 2:
+    raise ValueError('residual_order: the order-11 slot tables disagree')
+
+
+def slot_first(speed0, speed1, tie):
+    """The side whose order-11 slot handler runs first (ints): the faster occupant, else tie & 1."""
+    if speed0 != speed1:
+        return int(speed1 > speed0)
+    return tie & 1
+
+
+def slot_orders():
+    """Every order-11 order the step can give: (gap sign, tie, (first, second)) over the three Speed relations and both
+    tie bits. Two handlers, so a pair order is complete."""
+    for speeds in ((1, 0), (0, 0), (0, 1)):
+        for tie in (0, 1):
+            first = slot_first(*speeds, tie)
+            yield (speeds[0] > speeds[1]) - (speeds[0] < speeds[1]), tie, (first, 1 - first)

@@ -93,16 +93,18 @@ class GridCell:
 
 
 # The appended ChanceInputs streams a step derives from its keys when absent (transition.step_with_chance: effect,
-# shed_skin, W03b random_power, W13 residual_ties, W05 multihit), so None is lawful for these five only; the six original
-# streams are required. A resumed suspended root replays its saved copies from its own state, not from this input block.
-KEY_DERIVED_CHANCE=('effect','shed_skin','random_power','residual_ties','multihit')
+# shed_skin, W03b random_power, W13 residual_ties, W05 multihit, W08 delayed_accuracy), so None is lawful for these six
+# only; the six original streams are required. A resumed suspended root replays its saved copies from its own state, not
+# from this input block.
+KEY_DERIVED_CHANCE=('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy')
 
 
 def grid_chance_shapes():
     """Name-keyed [1,...] shape of every ChanceInputs field; never zipped positionally against the fields."""
     return dict(draws=(1,2,12),phazing=(1,2),secondary=(1,2),sleep_talk=(1,2),entry_ties=(1,2),initial_tie=(1,),
         effect=(1,2,len(transition.EFFECT_BOUNDS)),shed_skin=(1,2),random_power=(1,2),
-        residual_ties=(1,transition.RESIDUAL_TIES_COLUMNS),multihit=(1,2,transition.multihit_rules.MULTIHIT_WIDTH))
+        residual_ties=(1,transition.RESIDUAL_TIES_COLUMNS),multihit=(1,2,transition.multihit_rules.MULTIHIT_WIDTH),
+        delayed_accuracy=(1,2))
 
 
 def check_grid_chance(chance):

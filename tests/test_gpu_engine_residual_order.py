@@ -562,5 +562,75 @@ class StepSourceTests(unittest.TestCase):
         self.assertFalse([n for n in retains if id(n) in inner])
 
 
+class OrderElevenTests(unittest.TestCase):
+    """Gen 3 batch W08 (M07): the order-11 slot pass (Future Sight / Doom Desire impacts) runs after the order-10 list and
+    before Perish Song (12), by the occupants' Speed with an exact tie from W13's resolved residual_ties column 6 only; the
+    order-10 tables and both invariants above are untouched. Pure Python: AST and constants, no JAX import."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.fn = step_source()
+        body = cls.fn.body
+        cls.loop = next(n for n in body if isinstance(n, ast.For) and same(ast.Expr(n.iter), 'range(residual_order.EVENTS)'))
+        passes = [n for n in body if isinstance(n, ast.If) and same(ast.Expr(n.test), 'table.future_attack is not None')
+                  and any(isinstance(x, ast.For) for x in n.body)]
+        assert len(passes) == 1, 'one top-level order-11 pass'
+        cls.block = passes[0]
+        cls.perish = next(n for n in body if isinstance(n, ast.Assign)
+                          and any(isinstance(t, ast.Name) and t.id == '_perish_continues' for t in n.targets))
+        cls.body = body
+
+    def test_constants(self):
+        self.assertEqual((ro.SLOT_ORDER, ro.SLOT_KINDS, ro.SLOT_EVENT_SIDES, ro.SLOT_SUBORDER), (11, ('future',), (0, 1), 3))
+        self.assertEqual(ro.RESIDUAL_TIE_COLUMNS,
+                         ('ingrain', 'nightmare', 'curse', 'uproar', 'taunt', 'disable', 'future', 'spare'))
+        self.assertEqual(ro.FUTURE_TIE_COLUMN, 6)
+        # The order-10 tables are unchanged by the slot kind (W13's twenty events).
+        self.assertNotIn('future', ro.KINDS);self.assertEqual(ro.EVENTS, 20)
+
+    def test_slot_order_is_speed_then_column_six_bit(self):
+        self.assertEqual(sorted(ro.slot_orders()), [(-1, 0, (1, 0)), (-1, 1, (1, 0)), (0, 0, (0, 1)), (0, 1, (1, 0)),
+                                                     (1, 0, (0, 1)), (1, 1, (0, 1))])
+        for tie in range(-3, 200):
+            self.assertEqual(ro.slot_first(5, 5, tie), tie & 1)
+            self.assertEqual(ro.slot_first(6, 5, tie), 0);self.assertEqual(ro.slot_first(5, 6, tie), 1)
+
+    def test_the_pass_sits_between_order_ten_and_perish(self):
+        self.assertLess(self.body.index(self.loop), self.body.index(self.block))
+        self.assertLess(self.body.index(self.block), self.body.index(self.perish))
+        # Directly after the order-10 loop: nothing else runs between them.
+        self.assertEqual(self.body.index(self.block), self.body.index(self.loop) + 1)
+
+    def test_the_tie_is_column_six_of_residual_ties_and_never_an_ordinary_draw(self):
+        """The tie is the step's RESOLVED residual_tie_draws (key-derived when the caller gives none, the saved copy on a
+        resumed turn), as the three order-10 columns read it: no second lookup of the input or the state."""
+        first = [n for n in ast.walk(self.block) if isinstance(n, ast.Assign)
+                 and any(isinstance(t, ast.Name) and t.id == '_w08_first' for t in n.targets)]
+        self.assertEqual(len(first), 1)
+        self.assertTrue(same(first[0], '_w08_first=jnp.where(end_speed[:,0]!=end_speed[:,1],'
+                                       '(end_speed[:,1]>end_speed[:,0]).astype(jnp.int32),'
+                                       'residual_tie_draws[:,residual_order.FUTURE_TIE_COLUMN] & 1)'))
+        self.assertEqual(loaded(first), {'jnp', 'end_speed', 'residual_tie_draws', 'residual_order'})
+        readers = [ast.unparse(n) for n in ast.walk(self.fn) if isinstance(n, ast.Attribute) and n.attr == 'FUTURE_TIE_COLUMN']
+        self.assertEqual(readers, ['residual_order.FUTURE_TIE_COLUMN'])
+        guarded = [ast.unparse(n) for n in ast.walk(self.fn) if isinstance(n, ast.Call) and ast.unparse(n.func) == 'getattr'
+                   and any(isinstance(a, ast.Constant) and a.value in ('residual_ties', 'residual_tie_draws') for a in n.args)]
+        self.assertEqual(guarded, [])
+
+    def test_nothing_in_the_pass_reorders_and_the_battle_gate_is_taken_once(self):
+        """Verdict W08 AMEND: a due visit's KO is queued, so checkWin cannot end the battle between two expiries and the
+        gate is taken once, before the loop."""
+        loop = next(n for n in self.block.body if isinstance(n, ast.For))
+        self.assertTrue(same(ast.Expr(loop.iter), 'range(2)'))
+        writes = stored(loop.body)
+        for name in ('_w08_first', 'end_speed', 'residual_tie_draws', 'order', '_w08_continues'):
+            self.assertNotIn(name, writes, name)
+        calls = [n.func.attr for n in ast.walk(loop) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)]
+        self.assertFalse({'argsort', 'sort', 'lexsort', 'sort_key_val'} & set(calls))
+        self.assertTrue(same(loop.body[0], 'side=jnp.where(order==0,_w08_first,1-_w08_first)'))
+        gate = '_w08_continues=residual_ready & jnp.all(jnp.any(work.hp>0,axis=2),axis=1)'
+        self.assertEqual(len([n for n in self.block.body if same(n, gate)]), 1)
+
+
 if __name__ == '__main__':
     unittest.main()

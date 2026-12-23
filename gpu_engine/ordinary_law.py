@@ -19,7 +19,7 @@ from pathlib import Path
 from . import carry_law as algebra, chance_consumers, conditioned_future, future_state as mapping
 from .fidelity_panel import JaxCaseExecutor, WholeSlotUnknown, chunks
 from .finite_law import (Axis, COORDINATES, DRAW_BOUNDS, EFFECT_BOUNDS, RANDOM_POWER_COORDINATES, CardinalityRefusal,
-    MULTIHIT_BOUNDS, MULTIHIT_COORDINATES, Observation, Plan, RESIDUAL_TIES_BOUND, RESIDUAL_TIES_COORDINATES,
+    DELAYED_ACCURACY_BOUND, DELAYED_ACCURACY_COORDINATES, MULTIHIT_BOUNDS, MULTIHIT_COORDINATES, Observation, Plan, RESIDUAL_TIES_BOUND, RESIDUAL_TIES_COORDINATES,
     chance_fields)
 
 
@@ -41,6 +41,8 @@ DOMAIN_PINS = {
     'focus_punch.py': '881bd17a84dc22576aa618256ada2b0f67bee29224dbb50508925b55e119585f',
     'forecast.py': '3c08324c4012ab60b8aa33f1a3d217c820783c4b85e0e0f5b0bdc2feade97bcf',
     'formula_moves.py': '6c2ba8c96e753ad6670cccaa0b3d38ff7d8ca2ec18433a417cf09b73aa778cd3',
+    'future_attack.py': None,
+    'gated_moves.py': None,
     'held_extra.py': '6f00e5a492cc9ee40437ba9a196be7b51aa77a8fec1ef0595493304b5ea6c68f',
     'infatuation.py': 'bef1bdf2adc7e2bdc3f1280871d31d25d8d6092e140ab708db11b1492437d5cd',
     'items.py': '711940424ede297d7a9ec86aaa8e82ac1146ed21630d76943294a39452294b95',
@@ -103,17 +105,23 @@ EFFECT_BANK = tuple((f'{conditioned_future.SAVED_BLOCK}.{s}.{c}', f'effect.{s}.{
 # (CAPSULE), dormant columns (7-8) included: nothing is keyed on reachability.
 MULTIHIT_BANK = tuple((f'{conditioned_future.SAVED_MULTIHIT}.{s}.{c}',f'multihit.{s}.{c}',bound)
     for s in range(2) for c,bound in enumerate(MULTIHIT_BOUNDS))
-BANK = NATIVE_BANK + EFFECT_BANK + MULTIHIT_BANK
+# Gen 3 batch W08 (wave-3 integration): the saved delayed_accuracy copy (transition.py's suspended save of
+# delayed_accuracy_draws, per lane (2,)), JAX-only exactly like multihit above: both RAW values, by landing side, after it.
+DELAYED_ACCURACY_BANK = tuple((f'{conditioned_future.SAVED_DELAYED_ACCURACY}.{s}',coordinate,DELAYED_ACCURACY_BOUND)
+    for s,coordinate in enumerate(DELAYED_ACCURACY_COORDINATES))
+BANK = NATIVE_BANK + EFFECT_BANK + MULTIHIT_BANK + DELAYED_ACCURACY_BANK
 SPACE = algebra.OutputSpace(tuple((name,bound) for name,_,bound in BANK))
 BANK_FIELDS = {'residual_draws','phazing_draws','secondary_draws','sleep_talk_draws',conditioned_future.SAVED_BLOCK,conditioned_future.SAVED_CURE,
-    conditioned_future.SAVED_RANDOM_POWER,conditioned_future.SAVED_RESIDUAL_TIES,conditioned_future.SAVED_MULTIHIT}
+    conditioned_future.SAVED_RANDOM_POWER,conditioned_future.SAVED_RESIDUAL_TIES,conditioned_future.SAVED_MULTIHIT,
+    conditioned_future.SAVED_DELAYED_ACCURACY}
 CAPSULE = (*conditioned_future.CAPSULE_FIELDS,conditioned_future.SAVED_BLOCK,conditioned_future.SAVED_CURE,
-    conditioned_future.SAVED_RANDOM_POWER,conditioned_future.SAVED_RESIDUAL_TIES,conditioned_future.SAVED_MULTIHIT)
+    conditioned_future.SAVED_RANDOM_POWER,conditioned_future.SAVED_RESIDUAL_TIES,conditioned_future.SAVED_MULTIHIT,
+    conditioned_future.SAVED_DELAYED_ACCURACY)
 # The native ordinary-step wire (rust/pokezero-search/src/conditioned_step.rs:21) accepts EXACTLY these six chance fields.
 # Every other ChanceInputs field is a JAX-only bank: the JAX executor receives it from the case, the native output takes its
 # saved carry by the engine's save rule (_native_output).
 NATIVE_STEP_CHANCE = ('draws','phazing','secondary','sleep_talk','entry_ties','initial_tie')
-JAX_ONLY_CHANCE = ('effect','shed_skin','random_power','residual_ties','multihit')
+JAX_ONLY_CHANCE = ('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy')
 # Gen 3 W03b F1: version 1 of the native ordinary step has no random_power operand. A plan whose JAX source domain declares
 # a random_power consumer (chance_consumers: a Psywave in a seat's closed selected set) refuses the whole slot by this
 # name rather than stripping an operand the native successor would need.
@@ -128,6 +136,10 @@ RESIDUAL_TIES_REFUSAL = 'ORDINARY_NATIVE_RESIDUAL_TIES_CONSUMER'
 # the plan is bound (plan_for_state) and when a native request is built (_native_request; compare_plan rechecks). No
 # native operand is ever silently stripped from a declared consumer.
 MULTIHIT_REFUSAL = 'ORDINARY_NATIVE_MULTIHIT_CONSUMER'
+# Gen 3 batch W08 (wave-3 integration), the same rule for delayed_accuracy. chance_consumers refuses every root that can
+# land a delayed attack (DELAYED_IMPACT_UNPLANNED), so no plan it returns declares one; the guard keeps a later planner
+# from silently stripping the operand.
+DELAYED_ACCURACY_REFUSAL = 'ORDINARY_NATIVE_DELAYED_ACCURACY_CONSUMER'
 
 
 def _source_certificate():
@@ -240,6 +252,7 @@ def _jax_output(state,index,metadata,certificate):
     # Gen 3 wave-1 integration: likewise the saved residual_ties copy (eight raw columns; Copy(residual_ties.c) / 0).
     # Gen 3 batch W05 (wave-2 refit): likewise the saved multihit copy (forty raw cells; Copy(multihit.s.c) / 0), by the
     # engine's save rule transition.py `multihit_draws=where(defer_residual, multihit_draws, 0)`.
+    # Gen 3 batch W08 (wave-3 integration): likewise the saved delayed_accuracy copy (Copy(delayed_accuracy.s) / 0).
     pending=data['pending_residual']
     expressions=tuple((name,algebra.Copy(coordinate) if pending else algebra.Constant(0)) for name,coordinate,_ in BANK)
     return Output(tuple(mapping._flat(expected)),capsule,expressions)
@@ -269,7 +282,8 @@ def _native_output(branch,certificate,values):
         conditioned_future.SAVED_RANDOM_POWER:[values[f'random_power.{side}'] if pending else 0 for side in range(2)],
         conditioned_future.SAVED_RESIDUAL_TIES:[values[name] if pending else 0 for name in RESIDUAL_TIES_COORDINATES],
         conditioned_future.SAVED_MULTIHIT:[[values[f'multihit.{side}.{c}'] if pending else 0
-            for c in range(len(MULTIHIT_BOUNDS))] for side in range(2)]})
+            for c in range(len(MULTIHIT_BOUNDS))] for side in range(2)],
+        conditioned_future.SAVED_DELAYED_ACCURACY:[values[name] if pending else 0 for name in DELAYED_ACCURACY_COORDINATES]})
     if type(branch['bank']) is not list or len(branch['bank'])!=len(NATIVE_BANK):
         raise ValueError('COMPLETE_NATIVE_BANK_OUTPUT_REQUIRED')
     expressions=[]
@@ -287,7 +301,7 @@ def _native_output(branch,certificate,values):
             expression=algebra.Constant(row['constant'])
         expressions.append((name,expression))
     expressions.extend((name,algebra.Copy(coordinate) if pending else algebra.Constant(0))
-        for name,coordinate,_ in EFFECT_BANK+MULTIHIT_BANK)
+        for name,coordinate,_ in EFFECT_BANK+MULTIHIT_BANK+DELAYED_ACCURACY_BANK)
     return Output(physical.key,capsule,tuple(expressions))
 
 
@@ -331,19 +345,27 @@ def _multihit_consumers(law):
         if axis.coordinate in MULTIHIT_COORDINATES and axis.observations)
 
 
+def _delayed_accuracy_consumers(law):
+    """Gen 3 batch W08 (wave-3 integration): the delayed_accuracy coordinates the bound law declares ACTIVE."""
+    return tuple(axis.coordinate for axis in law.axes
+        if axis.coordinate in DELAYED_ACCURACY_COORDINATES and axis.observations)
+
+
 def _native_request(plan,fields):
     """The version-1 native ordinary-step request for one case's chance_fields: exactly NATIVE_STEP_CHANCE.
 
-    The JAX-only banks are excluded as before; random_power, residual_ties and multihit only where the law proves they
-    have no consumer. An active random_power axis refuses (RANDOM_POWER_REFUSAL), an active residual_ties axis refuses
-    (RESIDUAL_TIES_REFUSAL), an active multihit axis refuses (MULTIHIT_REFUSAL), never a silent strip of a needed
-    operand."""
+    The JAX-only banks are excluded as before; random_power, residual_ties, multihit and delayed_accuracy only where the
+    law proves they have no consumer. An active random_power axis refuses (RANDOM_POWER_REFUSAL), an active residual_ties
+    axis refuses (RESIDUAL_TIES_REFUSAL), an active multihit axis refuses (MULTIHIT_REFUSAL), an active delayed_accuracy
+    axis refuses (DELAYED_ACCURACY_REFUSAL), never a silent strip of a needed operand."""
     consumers=_random_power_consumers(plan.law)
     if consumers:raise ValueError(RANDOM_POWER_REFUSAL+': '+','.join(consumers))
     consumers=_residual_ties_consumers(plan.law)
     if consumers:raise ValueError(RESIDUAL_TIES_REFUSAL+': '+','.join(consumers))
     consumers=_multihit_consumers(plan.law)
     if consumers:raise ValueError(MULTIHIT_REFUSAL+': '+','.join(consumers))
+    consumers=_delayed_accuracy_consumers(plan.law)
+    if consumers:raise ValueError(DELAYED_ACCURACY_REFUSAL+': '+','.join(consumers))
     if type(fields) is not dict or set(fields)!={*NATIVE_STEP_CHANCE,*JAX_ONLY_CHANCE}:
         raise ValueError('ORDINARY_CHANCE_FIELDS_DIFFER')
     chance={name:value for name,value in fields.items() if name not in JAX_ONLY_CHANCE}
@@ -420,6 +442,13 @@ def plan_for_state(state,actions,table,metadata,*,cap,native_input):
             'The JAX source domain declares '+','.join(consumers)+' (a multi-hit reader reachable for a seat); the '
             'version-1 native ordinary step (six chance fields) cannot receive the multihit operand'),),
             mapping._freeze(data),raw_actions=slots)
+    consumers=_delayed_accuracy_consumers(law)
+    if consumers:
+        # Gen 3 batch W08 (wave-3 integration): the same planning defence for a declared delayed_accuracy consumer.
+        return mapping.Refused((mapping.Gap('ordinary_plan',DELAYED_ACCURACY_REFUSAL,
+            'The source domains declare '+','.join(consumers)+' (a delayed impact); the version-1 native ordinary step '
+            '(six chance fields) cannot receive the delayed_accuracy operand'),),
+            mapping._freeze(data),raw_actions=slots)
     import jax
     # Bind advancement before any transition is executed. Never read it from
     # a JAX successor to label a native one.
@@ -462,6 +491,8 @@ def compare_plan(plan,state,actions,table,*,cap,batch_size,max_nodes,retain_evid
         if consumers:raise ValueError(RESIDUAL_TIES_REFUSAL+': '+','.join(consumers))
         consumers=_multihit_consumers(plan.law)
         if consumers:raise ValueError(MULTIHIT_REFUSAL+': '+','.join(consumers))
+        consumers=_delayed_accuracy_consumers(plan.law)
+        if consumers:raise ValueError(DELAYED_ACCURACY_REFUSAL+': '+','.join(consumers))
         # execution_cells checks the complete cardinality before returning.
         # Keep only the current batch instead of materializing the full grid.
         cells=algebra.execution_cells(plan.law,cap=cap)
@@ -475,9 +506,9 @@ def compare_plan(plan,state,actions,table,*,cap,batch_size,max_nodes,retain_evid
                 reference.append(output.term(plan.law,cell))
                 v=dict(cell.case.values)
                 # The native ordinary-step wire carries only the six original fields. The JAX executor
-                # receives every JAX-only bank (effect, shed_skin, random_power, residual_ties, multihit) explicitly;
-                # their native carry is supplied by _native_output. An active random_power, residual_ties or multihit
-                # consumer refuses inside _native_request.
+                # receives every JAX-only bank (effect, shed_skin, random_power, residual_ties, multihit,
+                # delayed_accuracy) explicitly; their native carry is supplied by _native_output. An active random_power,
+                # residual_ties, multihit or delayed_accuracy consumer refuses inside _native_request.
                 request=_native_request(plan,chance_fields(v))
                 report=json.loads(module.conditioned_step(plan.native_input.raw_native,json.dumps(request)))
                 if set(report)!={'version','schema','branches'} or report['version']!=1 or report['schema']!='pokezero.ordinary-step-result':

@@ -60,7 +60,7 @@ HAPPINESS = 255   # Gen 3 random sets carry no happiness; the Pokemon constructo
 # set_posterior's refused move classes (034e979c; the parity harness asserts equality when set_posterior is importable).
 FIXED_DAMAGE_MOVES = frozenset(FIXED_EXACT_DAMAGE_MOVES) | frozenset(UNMODELED_DAMAGE_MOVES) | {'bide'}
 OHKO_MOVES = frozenset({'fissure', 'horndrill', 'guillotine', 'sheercold'})
-CONDITIONAL_POWER_MOVES = frozenset({'weatherball', 'magnitude', 'lowkick', 'smellingsalt', 'spitup', 'present', 'beatup',
+CONDITIONAL_POWER_MOVES = frozenset({'weatherball', 'magnitude', 'lowkick', 'smellingsalts', 'spitup', 'present', 'beatup',
     'triplekick', 'rollout', 'iceball', 'furycutter', 'futuresight', 'doomdesire', 'frustration', 'stomp', 'rage',
     'falseswipe'})   # Gen 3 W03: a False Swipe cap (data/moves.ts:5156) prints no line; its loss is not a roll
 MULTI_HIT_MOVES = frozenset({'doublekick', 'bonemerang', 'twineedle', 'doubleslap', 'cometpunch', 'furyattack', 'furyswipes',

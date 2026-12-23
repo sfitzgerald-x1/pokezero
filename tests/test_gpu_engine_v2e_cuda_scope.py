@@ -9,6 +9,8 @@ Gen 3 wave 2 (W05 multi-hit refit on K, VERDICT-W05-DESIGN Q9): ChanceInputs.mul
 deferred stream, by name; the kernel is not widened. The previous four deferred streams, the compared six, the key
 advance and the sentinel are unchanged; the total width is eleven.
 
+Gen 3 wave 3 (W08): ChanceInputs.delayed_accuracy (position 11) is the SIXTH deferred stream; the total width is twelve.
+
 No CUDA, nvcc or GPU is needed: v2e_cuda.chance is never called; a JAX stand-in plays the kernel's seven outputs.
 No CUDA parity is claimed; the implementation belongs to CUDA option A / design 13 item 6.
 """
@@ -26,8 +28,8 @@ from gpu_engine.state import empty_state
 
 # The verdict enumerates these four by name; they are deferred, never compared as equal (K's scope, kept as history).
 PREVIOUS_DEFERRED = ('effect', 'shed_skin', 'random_power', 'residual_ties')
-# VERDICT-W05-DESIGN Q9: multihit is deferred by name, appended as the fifth.
-DEFERRED = PREVIOUS_DEFERRED + ('multihit',)
+# VERDICT-W05-DESIGN Q9: multihit is deferred by name, appended as the fifth; W08's delayed_accuracy as the sixth.
+DEFERRED = PREVIOUS_DEFERRED + ('multihit', 'delayed_accuracy')
 COMPARED = ('draws', 'phazing', 'secondary', 'sleep_talk', 'entry_ties', 'initial_tie')
 LANES = 8
 
@@ -59,9 +61,9 @@ class CudaChanceScopeInventoryTest(unittest.TestCase):
         self.assertIs(v2e_diff.chance_scope(transition.ChanceInputs(*[None] * 6)).__class__, transition.ChanceInputs)
 
     def test_the_deferred_streams_are_exactly_the_four_named(self):
-        # W05: K's four, in K's order, then exactly the fifth, multihit.
+        # K's four, in K's order, then exactly W05's multihit and W08's delayed_accuracy.
         self.assertEqual(v2e_diff.CUDA_CHANCE_DEFERRED[:4], PREVIOUS_DEFERRED)
-        self.assertEqual(v2e_diff.CUDA_CHANCE_DEFERRED[4:], ('multihit',))
+        self.assertEqual(v2e_diff.CUDA_CHANCE_DEFERRED[4:], ('multihit', 'delayed_accuracy'))
         self.assertEqual(v2e_diff.CUDA_CHANCE_DEFERRED, DEFERRED)
 
     def test_the_compared_six_are_the_positional_six_disjoint_from_the_deferred(self):
@@ -72,8 +74,8 @@ class CudaChanceScopeInventoryTest(unittest.TestCase):
         self.assertEqual(set(compared) & set(deferred), set())
         self.assertEqual(len(set(compared + deferred)), len(compared) + len(deferred))
         self.assertEqual(len(transition.ChanceInputs._fields), len(compared) + len(deferred))
-        self.assertEqual(len(transition.ChanceInputs._fields), 11)
-        self.assertEqual(transition.ChanceInputs._fields[10], 'multihit')
+        self.assertEqual(len(transition.ChanceInputs._fields), 12)
+        self.assertEqual(transition.ChanceInputs._fields[10:], ('multihit', 'delayed_accuracy'))
         self.assertEqual(v2e_diff.CUDA_CHANCE_KEY_ADVANCE, 'next_keys')
         self.assertEqual(v2e_diff.CUDA_CHANCE_OUTPUTS, len(compared) + 1)
         self.assertEqual(v2e_diff.CUDA_CHANCE_OUTPUTS, 7)                    # the kernel is not widened (Q9)
@@ -95,18 +97,22 @@ class CudaChanceScopeInventoryTest(unittest.TestCase):
                     v2e_diff.chance_scope(shrunk(*[None] * len(fewer)))
 
     def test_ks_ten_field_chance_inputs_is_out_of_the_current_scope(self):
-        """W05: K's ten-field ChanceInputs (no multihit) is no longer the declared scope: it fails by naming multihit."""
+        """K's ten-field ChanceInputs and W05's eleven-field one are no longer the declared scope: each fails by naming
+        what it lacks."""
         ten = transition.ChanceInputs._fields[:10]
         self.assertEqual(ten, COMPARED + PREVIOUS_DEFERRED)
-        self.assertEqual(v2e_diff.chance_scope_problems(ten), dict(unscoped=[], missing=['multihit']))
-        k_inputs = collections.namedtuple('ChanceInputs', ten)
-        with self.assertRaisesRegex(ValueError, 'multihit'):
-            v2e_diff.chance_scope(k_inputs(*[None] * len(ten)))
+        for width, missing in ((10, ['multihit', 'delayed_accuracy']), (11, ['delayed_accuracy'])):
+            with self.subTest(width=width):
+                fields = transition.ChanceInputs._fields[:width]
+                self.assertEqual(v2e_diff.chance_scope_problems(fields), dict(unscoped=[], missing=missing))
+                older = collections.namedtuple('ChanceInputs', fields)
+                with self.assertRaisesRegex(ValueError, missing[0]):
+                    v2e_diff.chance_scope(older(*[None] * width))
 
 
 class CudaChanceDeferredSentinelTest(unittest.TestCase):
     """The real v2e_diff chance reference against the real CUDA-side assembly, on CPU, with a bit-exact stand-in
-    for the kernel's seven outputs: only the five deferred leaves may differ, and on every lane."""
+    for the kernel's seven outputs: only the six deferred leaves may differ, and on every lane."""
 
     def test_the_sentinel_is_outside_every_deferred_stream(self):
         x = transition.sample_chance_inputs(_state())
@@ -116,7 +122,7 @@ class CudaChanceDeferredSentinelTest(unittest.TestCase):
                 self.assertGreaterEqual(int(j.min(getattr(x, name))), 0)
 
     def test_only_the_deferred_four_differ_and_on_every_lane(self):
-        # W05: the deferred five (K's four and multihit).
+        # The deferred six (K's four, W05's multihit, W08's delayed_accuracy).
         reference, _ = v2e_diff._chance()
         s = _state()
         want = reference(s, None, None, None)
@@ -127,6 +133,8 @@ class CudaChanceDeferredSentinelTest(unittest.TestCase):
         self.assertEqual({k: int(d.sum()) for k, d in diffs.items() if d.any()}, {_leaf(n): LANES for n in DEFERRED})
         self.assertEqual(np.asarray(got['multihit']).shape, (LANES, 2, 20))
         self.assertTrue((np.asarray(got['multihit']) == v2e_diff.CUDA_DEFERRED_SENTINEL).all())
+        self.assertEqual(np.asarray(got['delayed_accuracy']).shape, (LANES, 2))
+        self.assertTrue((np.asarray(got['delayed_accuracy']) == v2e_diff.CUDA_DEFERRED_SENTINEL).all())
 
     def test_a_compared_field_difference_is_still_seen(self):
         reference, _ = v2e_diff._chance()
@@ -164,7 +172,7 @@ class CudaChanceDeferredSentinelTest(unittest.TestCase):
         self.assertEqual(result['lane_steps_differing'], LANES)
         self.assertEqual(result['differing_by_leaf'], {_leaf(n): LANES for n in DEFERRED})
         self.assertEqual(result['output_leaves'], len(v2e_diff.CUDA_CHANCE_COMPARED) + 1 + len(DEFERRED))
-        self.assertEqual(result['output_leaves'], 12)                         # 6 compared + key advance + 5 deferred
+        self.assertEqual(result['output_leaves'], 13)                         # 6 compared + key advance + 6 deferred
 
 
 if __name__ == '__main__':

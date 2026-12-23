@@ -17,7 +17,7 @@ from .fidelity_panel import WholeSlotUnknown, table_snapshot
 from .finite_law import Axis, Case, COORDINATES, Observation, Plan
 
 
-KERNEL_MODULES = tuple("absorption action_history baton combat critical damage_moves effects encore entry focus_punch forecast formula_moves held_extra infatuation items linked_traps markers mechanics multihit ohko phazing pressure pursuit random_power request_law residual_order residual_volatiles secondary self_destruct side_conditions sleep_talk solar_beam state sustain transform transition variable_moves weather".split())
+KERNEL_MODULES = tuple("absorption action_history baton combat critical damage_moves effects encore entry focus_punch forecast formula_moves future_attack gated_moves held_extra infatuation items linked_traps markers mechanics multihit ohko phazing pressure pursuit random_power request_law residual_order residual_volatiles secondary self_destruct side_conditions sleep_talk solar_beam state sustain transform transition variable_moves weather".split())
 # One whole-file sha256 per kernel module, in KERNEL_MODULES order (it replaced a single KERNEL_SHA256 over them).
 KERNEL_PINS = {
     'absorption.py': '2d684602eb9aa69bc470b215c188533b0e1c4d8495dd5b71ca2508dc38f20623',
@@ -32,6 +32,8 @@ KERNEL_PINS = {
     'focus_punch.py': '881bd17a84dc22576aa618256ada2b0f67bee29224dbb50508925b55e119585f',
     'forecast.py': '3c08324c4012ab60b8aa33f1a3d217c820783c4b85e0e0f5b0bdc2feade97bcf',
     'formula_moves.py': '6c2ba8c96e753ad6670cccaa0b3d38ff7d8ca2ec18433a417cf09b73aa778cd3',
+    'future_attack.py': None,
+    'gated_moves.py': None,
     'held_extra.py': '6f00e5a492cc9ee40437ba9a196be7b51aa77a8fec1ef0595493304b5ea6c68f',
     'infatuation.py': 'bef1bdf2adc7e2bdc3f1280871d31d25d8d6092e140ab708db11b1492437d5cd',
     'items.py': '711940424ede297d7a9ec86aaa8e82ac1146ed21630d76943294a39452294b95',
@@ -118,6 +120,12 @@ def _law():
             # key (conditioned_future.SAVED_MULTIHIT, the required keyword-only `saved_multihit` of _complete_key).
             axes.append(Axis(name, (), inactive_reason="A legal live pending-residual request replays its saved "
                 "multihit copy (state.multihit_draws), overriding this fresh coordinate"))
+        elif name.startswith("delayed_accuracy."):
+            # Gen 3 wave 3 (W08): the resumed step reads state.delayed_accuracy_draws (transition.py, where(resuming,
+            # state.delayed_accuracy_draws, ..)); the copy joins every suspended key
+            # (conditioned_future.SAVED_DELAYED_ACCURACY).
+            axes.append(Axis(name, (), inactive_reason="A legal live pending-residual request replays its saved "
+                "delayed_accuracy copy (state.delayed_accuracy_draws), overriding this fresh coordinate"))
         else:
             reason = ("No unresolved initial entry; initial_tie is not consumed" if name == "initial_tie"
                 else "A legal live pending-residual request uses its saved capsule, overriding this fresh coordinate")
@@ -340,6 +348,29 @@ def _queued_multihit_reachable(table, data):
     return any(0 <= move < len(flags) and flags[move] for move in data["moves"][actor][active])
 
 
+# Gen 3 batch W08 (M07): the resumed step replays the saved delayed_accuracy_draws copy at the order-11 impact and reads
+# the order-11 pair's tie (residual_ties column 6, saved residual_tie_draws). conditioned_future binds both copies into
+# every suspended key (wave 3), but the version-1 native resume wire (CAPSULE_FIELDS, unchanged) carries neither, so the
+# native successor cannot be conditioned on them: such roots are refused by name. "UNBOUND" is the native wire's side.
+DELAYED_IMPACT_MOVES = ("futuresight", "doomdesire")
+SAVED_DELAYED_ACCURACY_REFUSAL = "SAVED_DELAYED_ACCURACY_UNBOUND"
+
+
+def _resumed_delayed_impact_reachable(data, metadata):
+    """W08's named predicate for a suspended root: either side's future_counter is positive (the resumed residual ticks
+    it, and an impact due there reads the saved delayed_accuracy_draws copy), or the queued actor's ACTIVE knows Future
+    Sight / Doom Desire (the resumed step can set a slot; as _queued_random_power_reachable, only that active can act)."""
+    if any(int(counter) > 0 for counter in data.get("future_counter", (0, 0))):
+        return True
+    actor = data["queued_actor"]
+    if actor not in (0, 1):
+        return False
+    names = metadata["vocabulary"]["moves"]
+    ids = {i for i, name in enumerate(names) if name in DELAYED_IMPACT_MOVES}
+    active = data["active"][actor]
+    return any(int(move) in ids for move in data["moves"][actor][active])
+
+
 def plan_for_suspension(state, index, actions, table, metadata, *, certificate,
                         cap, native_module=None, search_module=None):
     """Bind legality and all four fresh entry-tie cases before JAX executes.
@@ -364,6 +395,10 @@ def plan_for_suspension(state, index, actions, table, metadata, *, certificate,
             return refuse("INVALID_EXPLICIT_SAMPLE_INDEX", "Batched kernel state and explicit nonnegative sample index required")
         data = mapping._sample(state, index)
         raw, original = mapping._freeze(data), mapping._freeze(actions)
+        if _resumed_delayed_impact_reachable(data, metadata):
+            return refuse(SAVED_DELAYED_ACCURACY_REFUSAL, "A pending Future Sight / Doom Desire slot or a queued actor "
+                "that knows one (W08): the resumed step replays the saved delayed_accuracy_draws copy and the order-11 "
+                "tie (residual_ties column 6), which the version-1 native resume wire (CAPSULE_FIELDS) cannot carry")
         law = _law()
         if law.cardinality > cap:
             return refuse("CHANCE_CARDINALITY_CAP", dict(required=law.cardinality, cap=cap))

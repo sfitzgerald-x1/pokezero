@@ -6,7 +6,7 @@ Engine changes under test (the module gpu_engine/multihit.py is batch M01-mod's,
 tests/test_gpu_engine_gen3_multihit.py):
 - gpu_engine/transition.py: MoveTable.multihit / held_extra (positions 39 and 40, after random_power at 38, default None);
   ChanceInputs.multihit [B,2,20] (position 10, after residual_ties at 9; salt 2645751), resumed from and saved to
-  BattleState.multihit_draws (position 83, the last field, after residual_tie_draws at 82) like random_power_draws; the
+  BattleState.multihit_draws (position 83, W05's last field, after residual_tie_draws at 82) like random_power_draws; the
   W05 hit loop (hits 2-5) after the Bonemerang block, with per-hit secondary (Twineedle), DamagingHit (contact
   abilities, Color Change) and Update (`_w05_update`); the post-move secondaries.apply / apply_contact /
   apply_color_change exclude W05 lanes;
@@ -298,15 +298,17 @@ class W05Harness(w03.StepHarness):
 # ---------------------------------------------------------------------------------------------------------- layout
 class LayoutTests(unittest.TestCase):
     """The appended state leaf (no JAX)."""
-    def test_multihit_draws_is_the_last_battle_state_field(self):
-        """Frozen layout (wave-2 integration on K): BattleState has 84 fields; multihit_draws is position 83, the last,
-        right after residual_tie_draws (82, K's W13 leaf), which follows random_power_draws (81)."""
+    def test_multihit_draws_ends_the_w05_battle_state_prefix(self):
+        """Frozen layout (wave-2 integration on K): multihit_draws is position 83, the last of W05's 84 fields, right after
+        residual_tie_draws (82, K's W13 leaf), which follows random_power_draws (81). Wave 3 appends six more (90)."""
         tree = ast.parse((ROOT / 'gpu_engine' / 'state.py').read_text(encoding='utf-8'))
         state = next(n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.name == 'BattleState')
         fields = [s.target.id for s in state.body if isinstance(s, ast.AnnAssign)]
-        self.assertEqual(len(fields), 84)
+        self.assertEqual(len(fields), 90)
         self.assertEqual(fields.index('multihit_draws'), 83)
-        self.assertEqual(fields[81:], ['random_power_draws', 'residual_tie_draws', 'multihit_draws'])
+        self.assertEqual(fields[81:84], ['random_power_draws', 'residual_tie_draws', 'multihit_draws'])
+        self.assertEqual(fields[84:], ['future_counter', 'future_move', 'future_damage', 'future_source',
+                                       'delayed_accuracy_draws', 'active_move_actions'])
         self.assertEqual(fields.count('multihit_draws'), 1)
 
 
@@ -319,16 +321,18 @@ class TableRowTests(unittest.TestCase):
         cls.table = transition.tables_from_metadata(transition_metadata())
 
     def test_appended_fields(self):
-        """Frozen layout (wave-2 integration on K): MoveTable.multihit at 39 and held_extra at 40 (41 fields), after
-        residual_volatiles (37) and random_power (38); ChanceInputs.multihit at 10 (11 fields), after residual_ties (9)."""
-        self.assertEqual(len(self.t.MoveTable._fields), 41)
-        self.assertEqual(self.t.MoveTable._fields[37:], ('residual_volatiles', 'random_power', 'multihit', 'held_extra'))
+        """Frozen layout (wave-2 integration on K): MoveTable.multihit at 39 and held_extra at 40, after
+        residual_volatiles (37) and random_power (38); ChanceInputs.multihit at 10, after residual_ties (9). Wave 3 appends
+        future_attack 41 and gated_moves 42 (43 fields), and delayed_accuracy at 11 (12 fields)."""
+        self.assertEqual(len(self.t.MoveTable._fields), 43)
+        self.assertEqual(self.t.MoveTable._fields[37:], ('residual_volatiles', 'random_power', 'multihit', 'held_extra',
+                                                         'future_attack', 'gated_moves'))
         self.assertEqual((self.t.MoveTable._fields.index('multihit'), self.t.MoveTable._fields.index('held_extra')),
                          (39, 40))
         self.assertIsNone(self.t.MoveTable._field_defaults['multihit'])
         self.assertIsNone(self.t.MoveTable._field_defaults['held_extra'])
-        self.assertEqual(len(self.t.ChanceInputs._fields), 11)
-        self.assertEqual(self.t.ChanceInputs._fields[9:], ('residual_ties', 'multihit'))
+        self.assertEqual(len(self.t.ChanceInputs._fields), 12)
+        self.assertEqual(self.t.ChanceInputs._fields[9:], ('residual_ties', 'multihit', 'delayed_accuracy'))
         self.assertEqual(self.t.ChanceInputs._fields.index('multihit'), 10)
         self.assertIsNone(self.t.ChanceInputs._field_defaults['multihit'])
         self.assertIsNotNone(self.table.multihit)
@@ -1075,14 +1079,21 @@ class PlannerTests(unittest.TestCase):
                 self.assertEqual(self.codes(self.plan(planner, 'tackle', per_hit_contact=False)), ['CONTACT_MULTIHIT'])
                 self.assertEqual(self.codes(self.plan(planner, 'tackle', with_multihit=False)), ['CONTACT_MULTIHIT'])
                 real = tuple(planner.COORDINATES)
-                tail, head = real[-40:], real[:-40]
+                # Wave 3 (W08): the two delayed_accuracy coordinates end the list, right after the forty.
+                head, tail, last = real[:-42], real[-42:-2], real[-2:]
                 residual, before = head[-8:], head[:-8]
                 self.assertEqual(tail, MULTIHIT_LAYOUT)
+                self.assertEqual(last, (('delayed_accuracy.0', 100), ('delayed_accuracy.1', 100)))
                 self.assertEqual(tuple(name for name, _ in residual), RESIDUAL_TIES_NAMES)
-                mutants = {'tail missing': (head, 'does not end with the forty'),
-                           'wrong last bound': (head + tail[:-1] + ((tail[-1][0], 5),), 'does not end with the forty'),
-                           'residual_ties moved': (residual + before + tail, 'do not follow the eight residual_ties'),
-                           'extra multihit': ((('multihit.2.0', 8),) + real, 'outside the frozen tail')}
+                mutants = {'tail missing': (head + last, 'do not precede the delayed_accuracy'),
+                           'wrong last bound': (head + tail[:-1] + ((tail[-1][0], 5),) + last,
+                                                'do not precede the delayed_accuracy'),
+                           'residual_ties moved': (residual + before + tail + last,
+                                                   'do not follow the eight residual_ties'),
+                           'extra multihit': ((('multihit.2.0', 8),) + real, 'outside the frozen tail'),
+                           'delayed_accuracy missing': (head + tail, 'does not end with the two delayed_accuracy'),
+                           'delayed_accuracy first': (head + last + tail, 'does not end with the two delayed_accuracy'),
+                           'extra delayed_accuracy': ((('delayed_accuracy.2', 100),) + real, 'outside the frozen tail')}
                 for label, (coordinates, message) in mutants.items():
                     with self.subTest(layout=label), mock.patch.object(planner, 'COORDINATES', coordinates):
                         refused = self.plan(planner, 'tackle')
@@ -1110,8 +1121,9 @@ class PlannerPredicateTests(unittest.TestCase):
         t = {'multihit': {'hits': [0, 0, -1, 0, 0], 'contact_per_hit': [False, False, False, True, False]},
              'damage_moves': {'hits': [1, 1, -1, 2, 2]}}
         names = [name for name, _ in finite_law.COORDINATES]
-        self.assertEqual(tuple(finite_law.COORDINATES[-40:]), MULTIHIT_LAYOUT)
-        self.assertEqual(tuple(names[-48:-40]), RESIDUAL_TIES_NAMES)
+        self.assertEqual(tuple(finite_law.COORDINATES[-42:-2]), MULTIHIT_LAYOUT)
+        self.assertEqual(tuple(names[-50:-42]), RESIDUAL_TIES_NAMES)
+        self.assertEqual(names[-2:], ['delayed_accuracy.0', 'delayed_accuracy.1'])         # W08
         self.assertEqual(tuple(finite_law.MULTIHIT_COORDINATES), MULTIHIT_NAMES)
         for planner in (chance_consumers, phase_d_chance):
             with self.subTest(planner=planner.__name__):

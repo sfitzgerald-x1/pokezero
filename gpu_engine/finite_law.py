@@ -43,6 +43,11 @@ RESIDUAL_TIES_BOUND = 2
 # column and declares every other one inactive with a domain reason (a dormant column included).
 MULTIHIT_BOUNDS = (8,) + (16,) * 8 + (100,) * 3 + (60,) * 4 + (4,) * 4
 MULTIHIT_WIDTH = len(MULTIHIT_BOUNDS)   # 20 = multihit.MULTIHIT_WIDTH
+# Gen 3 batch W08 (Future Sight / Doom Desire), registered at the wave-3 integration: transition.DELAYED_ACCURACY_BOUND
+# (ChanceInputs.delayed_accuracy [B,2] int32, salt 3741657, ChanceInputs position 11), restated without importing JAX.
+# Indexed by the LANDING TARGET's side: the order-11 impact's accuracy roll. No planner branches on it yet: a root that
+# can land a delayed attack is refused whole (DELAYED_IMPACT_UNPLANNED), so every plan declares it inactive by domain.
+DELAYED_ACCURACY_BOUND = 100
 # Names follow ChanceInputs, without importing JAX or mutating a native flag. The effect stream is appended last
 # (§6), so every earlier coordinate keeps its position.
 COORDINATES = tuple(
@@ -67,11 +72,15 @@ COORDINATES = tuple(
     # every earlier coordinate keeps its position. Seat-major, column-minor: multihit.0.0 .. multihit.0.19, then
     # multihit.1.0 .. multihit.1.19, each with its frozen MULTIHIT_BOUNDS column bound.
     + [(f"multihit.{side}.{column}", bound) for side in range(2) for column, bound in enumerate(MULTIHIT_BOUNDS)]
+    # Gen 3 batch W08 (wave-3 integration): ChanceInputs.delayed_accuracy, appended after multihit.* so every earlier
+    # coordinate keeps its position.
+    + [(f"delayed_accuracy.{side}", DELAYED_ACCURACY_BOUND) for side in range(2)]
 )
 EFFECT_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("effect."))
 RANDOM_POWER_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("random_power."))
 RESIDUAL_TIES_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("residual_ties."))
 MULTIHIT_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("multihit."))
+DELAYED_ACCURACY_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("delayed_accuracy."))
 
 
 def chance_fields(values: Mapping[str, int]) -> dict:
@@ -84,6 +93,7 @@ def chance_fields(values: Mapping[str, int]) -> dict:
     integration): all eight columns are always passed, never left None (None samples the stream from the keys).
     And for `multihit` (W05, registered at the wave-2 refit): both seats' twenty columns are always passed, [2][20],
     never left None, dormant columns included.
+    And for `delayed_accuracy` (W08, registered at the wave-3 integration): both landing sides are always passed.
     """
     missing = [name for name, _ in COORDINATES if name not in values]
     if missing:
@@ -97,6 +107,7 @@ def chance_fields(values: Mapping[str, int]) -> dict:
         random_power=[values[f"random_power.{s}"] for s in range(2)],
         residual_ties=[values[name] for name in RESIDUAL_TIES_COORDINATES],
         multihit=[[values[f"multihit.{s}.{c}"] for c in range(MULTIHIT_WIDTH)] for s in range(2)],
+        delayed_accuracy=[values[name] for name in DELAYED_ACCURACY_COORDINATES],
         effect=[[values[f"effect.{s}.{c}"] for c in range(len(EFFECT_BOUNDS))] for s in range(2)])
 
 

@@ -134,6 +134,24 @@ class BattleState(NamedTuple):
     # multihit stream ([B,2,20], salt 2645751; column bounds multihit.MULTIHIT_BOUNDS). Saved like random_power_draws when
     # a turn is suspended, zero otherwise; a resumed step replays it. Not a volatile: no Baton copy, no faint reset.
     multihit_draws: jax.Array          # [B,2,20] int32, saved ChanceInputs.multihit while suspended; 0 otherwise
+    # Gen 3 batch W08 (M07 Future Sight / Doom Desire; WIRE-RULINGS M07, X12 order 11; g05_delayed_attack.md): the
+    # 'futuremove' slot condition of side s's active slot (data/conditions.ts:379-427). Set by the user on the TARGET's
+    # side (data/mods/gen4/moves.ts:559, data/mods/gen3/moves.ts:221: target.side.addSlotCondition); kept across switch
+    # and faint (a slot condition, not a volatile); cleared when the impact resolves; never Baton Passed.
+    future_counter: jax.Array          # [B,2] int32, turns left (3 at set, 0 = no pending impact)
+    future_move: jax.Array             # [B,2] int32, stored move id; 0 when future_counter is 0
+    future_damage: jax.Array           # [B,2] int32, damage computed at use; 0 when future_counter is 0
+    future_source: jax.Array           # [B,2] int32, user's party index on the OPPOSING side; -1 when none
+    # The one saved suspended-turn copy of ChanceInputs.delayed_accuracy ([B,2], bound 100, salt 3741657), indexed by the
+    # landing target's side; the random_power_draws pattern (saved when suspended, replayed on resume, zero otherwise).
+    delayed_accuracy_draws: jax.Array  # [B,2] int32, saved ChanceInputs.delayed_accuracy while suspended; 0 otherwise
+    # Gen 3 batch W12 (M11b.R2; g07_volatile_bits.md row 91): pokemon.activeMoveActions of the side's active. +1 at the
+    # start of every runMove (sim/battle-actions.ts:274), immobilised and recharge turns included; never for an inner
+    # useMove (a called move, Snatch, Magic Coat) or the Gen 3 switch-time Pursuit interception (a useMove,
+    # data/mods/gen3/moves.ts:513-519); nothing on a faint-cancelled turn (sim/battle.ts:2655-2664). 0 on every switch-in
+    # (sim/battle-actions.ts:158: entry.depart, every entrant), never Baton-copied, kept across a suspension. Not
+    # active_turns. No chance stream and no saved draw leaf.
+    active_move_actions: jax.Array     # [B,2] int32, runMove count of the side's active since its switch-in
 
 
 def empty_state(batch_size: int, *, seed: int = 0) -> BattleState:
@@ -189,7 +207,11 @@ def empty_state(batch_size: int, *, seed: int = 0) -> BattleState:
         reflect_counter=side(),light_screen_counter=side(),safeguard_counter=side(),mist_counter=side(),
         random_power_draws=side(),
         residual_tie_draws=jnp.zeros((b,8),jnp.int32),
-        multihit_draws=jnp.zeros((b,2,20),jnp.int32))
+        multihit_draws=jnp.zeros((b,2,20),jnp.int32),
+        future_counter=side(),future_move=side(),future_damage=side(),
+        future_source=jnp.full((b,2),-1,jnp.int32),
+        delayed_accuracy_draws=side(),
+        active_move_actions=side())
 
 
 def bench_indices(active: jax.Array) -> jax.Array:

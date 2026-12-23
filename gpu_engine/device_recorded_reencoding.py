@@ -162,12 +162,13 @@ def decode_chance(packet):
     # older packet without it stays loadable (the step then draws it from the state's keys, as sample_chance_inputs does).
     # Gen 3 batch W05 (wave 2): multihit ([1,2,20], column c bound multihit.MULTIHIT_BOUNDS[c], integral cells) is appended
     # and optional as well; K's ten-field packet without it stays loadable (the step then draws it from the state's keys).
-    required=set(ChanceInputs._fields)-{'effect','shed_skin','random_power','residual_ties','multihit'}
+    # Gen 3 batch W08 (wave 3): delayed_accuracy ([1,2], bound 100, integral cells) is appended and optional the same way.
+    required=set(ChanceInputs._fields)-{'effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy'}
     if type(packet)is not dict or not required<=set(packet)<=set(ChanceInputs._fields):raise ValueError('all saved ChanceInputs required')
     arrays={}
     for key in ChanceInputs._fields:
         if key not in packet:continue
-        if key=='multihit':
+        if key in ('multihit','delayed_accuracy'):
             from .finite_gameplay_comparison import integral_cells
             if not integral_cells(packet[key]):raise ValueError('saved chance shape/range differs: '+key)
         a=np.asarray(packet[key])
@@ -176,7 +177,7 @@ def decode_chance(packet):
             else(1,8)if key=='residual_ties'else(1,2,20)if key=='multihit'else(1,2))
         bound=(np.array([2,100,100,100,16,16,100,4,8,2,2,2]) if key=='draws' else np.array(EFFECT_BOUNDS[:effect_width]) if key=='effect'
             else np.array(MULTIHIT_BOUNDS) if key=='multihit'
-            else 100 if key in ('secondary','shed_skin') else 2 if key in ('entry_ties','initial_tie','residual_ties')
+            else 100 if key in ('secondary','shed_skin','delayed_accuracy') else 2 if key in ('entry_ties','initial_tie','residual_ties')
             else 30300 if key=='random_power' else 60)
         if a.shape!=shape or a.dtype.kind not in 'iu' or np.any(a<0) or np.any(a>=bound):
             raise ValueError('saved chance shape/range differs: '+key)

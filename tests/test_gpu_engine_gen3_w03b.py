@@ -760,36 +760,50 @@ class SavedCopyBindingTests(unittest.TestCase):
         # forty zero cells), so only the random_power copy differs.
         self.assertEqual(c._NO_RESIDUAL_TIES, NO_RESIDUAL_TIES)
         self.assertEqual(c._NO_MULTIHIT, NO_MULTIHIT)
+        # Gen 3 batch W08 (wave 3): the third required keyword-only bank, a closed root's two zero landing rolls. Every
+        # negative below that isolates another bank supplies it.
+        self.assertEqual(c._NO_DELAYED_ACCURACY, (0, 0))
         a = c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
-                            saved_multihit=NO_MULTIHIT)
+                            saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=(0, 0))
         b = c._complete_key(physical, (), block, cure, (0, 58), saved_residual_ties=NO_RESIDUAL_TIES,
-                            saved_multihit=NO_MULTIHIT)
+                            saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=(0, 0))
         self.assertNotEqual(a.key, b.key)
         self.assertIn(('saved.random_power_draws[1]', 57), a.key)
         with self.assertRaises(TypeError):     # a caller predating the copy fails loudly
             c._complete_key(physical, (), block, cure)
-        with self.assertRaises(TypeError):     # ... even when it supplies the residual and multihit banks
-            c._complete_key(physical, (), block, cure, saved_residual_ties=NO_RESIDUAL_TIES, saved_multihit=NO_MULTIHIT)
+        with self.assertRaises(TypeError):     # ... even when it supplies all three keyword banks
+            c._complete_key(physical, (), block, cure, saved_residual_ties=NO_RESIDUAL_TIES, saved_multihit=NO_MULTIHIT,
+                            saved_delayed_accuracy=(0, 0))
         # A caller predating the W13 binding (five positional arguments, no bank) also fails loudly: the bank is
         # keyword-only and has no default, so it is never silently zero.
         with self.assertRaises(TypeError):
             c._complete_key(physical, (), block, cure, (0, 57))
-        with self.assertRaises(TypeError):     # ... also when only the multihit bank is supplied
-            c._complete_key(physical, (), block, cure, (0, 57), saved_multihit=NO_MULTIHIT)
+        with self.assertRaises(TypeError):     # ... also when only the residual bank is missing
+            c._complete_key(physical, (), block, cure, (0, 57), saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=(0, 0))
         with self.assertRaises(TypeError):     # nor can the bank be passed positionally
-            c._complete_key(physical, (), block, cure, (0, 57), NO_RESIDUAL_TIES, saved_multihit=NO_MULTIHIT)
+            c._complete_key(physical, (), block, cure, (0, 57), NO_RESIDUAL_TIES, saved_multihit=NO_MULTIHIT,
+                            saved_delayed_accuracy=(0, 0))
         # Gen 3 batch W05 (design ruling Q3), the independent multihit-only negatives. A caller predating the W05 binding
         # (the K call shape: five positional arguments and the residual bank, no multihit bank) fails loudly: the bank
         # is keyword-only with no default, so it is never silently zero; nor can it be passed positionally.
         with self.assertRaises(TypeError):
-            c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES)
+            c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
+                            saved_delayed_accuracy=(0, 0))
         with self.assertRaises(TypeError):
-            c._complete_key(physical, (), block, cure, (0, 57), NO_RESIDUAL_TIES, NO_MULTIHIT)
+            c._complete_key(physical, (), block, cure, (0, 57), NO_RESIDUAL_TIES, NO_MULTIHIT, saved_delayed_accuracy=(0, 0))
+        # Gen 3 batch W08, the independent delayed_accuracy-only negatives: the W05 call shape fails loudly, and the bank
+        # cannot be passed positionally.
+        with self.assertRaises(TypeError):
+            c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
+                            saved_multihit=NO_MULTIHIT)
+        with self.assertRaises(TypeError):
+            c._complete_key(physical, (), block, cure, (0, 57), (0, 0), saved_residual_ties=NO_RESIDUAL_TIES,
+                            saved_multihit=NO_MULTIHIT)
         # Only the multihit bank differs (one cell, seat 1 column 11, bound 100): the key changes, and the cell is keyed
         # by its own path in both keys.
         cell = [list(row) for row in NO_MULTIHIT];cell[1][11] = 57
         d = c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
-                            saved_multihit=cell)
+                            saved_multihit=cell, saved_delayed_accuracy=(0, 0))
         self.assertNotEqual(a.key, d.key)
         self.assertIn(('saved.multihit_draws[1][11]', 0), a.key)
         self.assertIn(('saved.multihit_draws[1][11]', 57), d.key)
@@ -802,7 +816,17 @@ class SavedCopyBindingTests(unittest.TestCase):
                            ('bool cell', bool_cell), ('float cell', float_cell), ('column 0 at bound', at_bound)):
             with self.subTest(bad=label), self.assertRaisesRegex(ValueError, '^INVALID_SAVED_MULTIHIT_BLOCK$'):
                 c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
-                                saved_multihit=bad)
+                                saved_multihit=bad, saved_delayed_accuracy=(0, 0))
+        # Only one landing roll differs: the key changes at its own path. A malformed copy is refused by name.
+        e = c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
+                            saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=(0, 99))
+        self.assertNotEqual(a.key, e.key)
+        self.assertIn(('saved.delayed_accuracy_draws[1]', 0), a.key)
+        self.assertIn(('saved.delayed_accuracy_draws[1]', 99), e.key)
+        for bad in ((0,), (0, 100), (-1, 0), (0, 0, 0), (0, True)):
+            with self.subTest(delayed=bad), self.assertRaisesRegex(ValueError, '^INVALID_SAVED_DELAYED_ACCURACY_BLOCK$'):
+                c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
+                                saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=bad)
 
     def test_baton_suspension_fields_carry_the_copy(self):
         """W03b appended random_power_draws directly after the fixed pre-W03b seventeen-field Baton suspension capture;
