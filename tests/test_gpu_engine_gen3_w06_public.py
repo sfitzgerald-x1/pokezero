@@ -353,30 +353,33 @@ class HypotheticalWorldRefusalTests(unittest.TestCase):
     def test_locked_moves_set_and_source_refusals(self):
         from gpu_engine import v5_hypothetical_state as hyp
         self.assertEqual(hyp.LOCKED_MOVES, frozenset(w06.BATCH))
-        dpws = (ROOT / 'gpu_engine' / 'device_public_world_state.py').read_text(encoding='utf-8')
+        dpws = (Path(__file__).resolve().parents[1] / 'gpu_engine' / 'device_public_world_state.py').read_text(encoding='utf-8')
         self.assertIn('public locked-move state not materialized', dpws)
         for name in w06.BATCH:
             self.assertIn(f"'{name}'", dpws)
 
     @unittest.skipUnless(HAS_JAX, 'requires JAX')
     def test_map_spec_refuses_noninitial_and_admits_initial_roots(self):
-        from dataclasses import replace
-        from gpu_engine import v5_hypothetical_state as hyp
-        from gpu_engine.tables import load_tables
-        from gpu_engine.v5_public_world import battle_spec
-        tables = load_tables()
-        base = battle_spec(tables, seed=606)
+        from gpu_engine.v5_hypothetical_state import map_spec
+        from pokezero.engine_world import BattleSpec, MoveSpec, PokemonSpec, SideSpec
+
+        meta = w06.transition_metadata()
+
+        def mon(moves, *, species='a'):
+            return PokemonSpec(id=species, level=100, types=('normal',), hp=320, maxhp=320, attack=200, defense=200,
+                               special_attack=200, special_defense=200, speed=200,
+                               moves=tuple(MoveSpec(id=m, pp=10, disabled=False) for m in moves), status='none',
+                               ability='none', item='none', gender='M', base_types=('normal',))
+
         for name in w06.BATCH:
             with self.subTest(move=name):
-                p0 = base.sides[0].pokemon
-                bench = p0[1]
-                tagged = replace(bench, moves=(replace(bench.moves[0], id=name),) + bench.moves[1:])
-                side0 = replace(base.sides[0], pokemon=(p0[0], tagged) + p0[2:])
-                spec = replace(base, sides=(side0, base.sides[1]))
-                initial = hyp.map_spec(spec, tables, turn=1, active_turns=(0, 0))
-                self.assertNotIn('locked-move-state-unavailable', initial.reasons)
-                noninitial = hyp.map_spec(spec, tables, turn=2, active_turns=(1, 1))
-                self.assertIn('locked-move-state-unavailable', noninitial.reasons)
+                spec = BattleSpec(side_one=SideSpec(active_index=0, pokemon=(mon(('tackle',)), mon((name,), species='b'))),
+                                  side_two=SideSpec(active_index=0, pokemon=(mon(('splash',)),)))
+                hap = ((255, 255), (255,))
+                initial = map_spec(spec, metadata=meta, seed=1, turn=1, active_turns=(0, 0), happiness=hap)
+                self.assertNotIn('locked-move-state-unavailable', initial.refusals)
+                noninitial = map_spec(spec, metadata=meta, seed=1, turn=2, active_turns=(1, 1), happiness=hap)
+                self.assertIn('locked-move-state-unavailable', noninitial.refusals)
                 self.assertIsNone(noninitial.state)
 
 
