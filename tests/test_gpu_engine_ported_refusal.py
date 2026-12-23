@@ -658,6 +658,8 @@ def _ids(kind, names):
 # conditional) and its retirements. Literals, read from each fragment; a new fragment fails until it is added here.
 FRAGMENT_DELTAS = {
     'a3.json': ('A3', _ids('ability', 'trace'), ()),
+    # Gen 3 batch W20 (I3; X24 literal delta): Lansat Berry and Starf Berry, no retirement.
+    'i3.json': ('W20', _ids('item', 'lansatberry starfberry'), ()),
     'b00_baseline.json': (
         'B00',
         _ids('move', IMPL_MOVES | set(HIDDEN_POWER_ALIASES) | set(NOOP_MOVES) | {'brickbreak', 'sing', 'hypervoice', 'curse'})

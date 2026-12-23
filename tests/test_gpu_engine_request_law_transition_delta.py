@@ -26,7 +26,7 @@ from tests.test_gpu_engine_runswitch_speed_transition_delta import undo as undo_
 from tests.test_gpu_engine_runswitch_speed_transition_delta import (
     AFTER_W15_TRANSITION_SHA256, BEFORE_W05_TRANSITION_SHA256, GEN3_INT1_ANCHOR_MUTANTS,
     GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA, GEN3_K_TRANSITION_DELTA, GEN3_TRANSITION_DELTA, GEN3_W05_TRANSITION_DELTA,
-    PART3_TRANSITION_DELTA, SPEED_DELTA)
+    BEFORE_W20_TRANSITION_SHA256, GEN3_W20_TRANSITION_DELTA, PART3_TRANSITION_DELTA, SPEED_DELTA)
 
 ROOT = Path(__file__).resolve().parents[1]
 PREVIOUS_TRANSITION_SHA256 = '565b242dfba91176d539d908d7340e8dfc6f6d29fdfc46c6c59748413aa2cb8a'  # sha256 of transition.py source text before request law
@@ -537,17 +537,19 @@ class DeclaredDeltaTests(unittest.TestCase):
                     self.assertEqual(_sha256(undo(current.replace(good, bad), TRANSITION_DELTA)), PREVIOUS_TRANSITION_SHA256)
 
     def test_the_w05_delta_then_the_anchor_amendment_are_undone_first_on_the_way_to_the_request_law(self):
-        # Wave 2: W05's delta is the latest transition.py delta and the head of GEN3_TRANSITION_DELTA; the request-law
-        # chain undoes it first, giving K's exact transition.py (BEFORE_W05_TRANSITION_SHA256). The integration's
+        # W20's delta is the latest transition.py delta and the head of GEN3_TRANSITION_DELTA; undoing it gives W05's exact
+        # source (BEFORE_W20_TRANSITION_SHA256). W05's is next, giving K's (BEFORE_W05_TRANSITION_SHA256). The integration's
         # position-zero anchor amendment is then the head of K's chain: undoing it next gives the W15 merge's bytes (the
         # explicit intermediate), and the chain cannot reach its own previous certification without either.
         text = (ROOT / 'gpu_engine/transition.py').read_text()
         w05 = GEN3_W05_TRANSITION_DELTA
         anchor = GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA
-        self.assertEqual(GEN3_TRANSITION_DELTA[:len(w05)], w05)
-        self.assertEqual(GEN3_TRANSITION_DELTA[len(w05):], GEN3_K_TRANSITION_DELTA)
+        w20 = GEN3_W20_TRANSITION_DELTA
+        self.assertEqual(GEN3_TRANSITION_DELTA, w20 + w05 + GEN3_K_TRANSITION_DELTA)
         self.assertNotEqual(_sha256(text), BEFORE_W05_TRANSITION_SHA256)
-        k = undo(text, w05)
+        w05_text = undo(text, w20)
+        self.assertEqual(_sha256(w05_text), BEFORE_W20_TRANSITION_SHA256)
+        k = undo(w05_text, w05)
         self.assertEqual(_sha256(k), BEFORE_W05_TRANSITION_SHA256)
         self.assertEqual(GEN3_K_TRANSITION_DELTA[:len(anchor)], anchor)
         self.assertEqual(_sha256(undo(k, anchor)), AFTER_W15_TRANSITION_SHA256)
