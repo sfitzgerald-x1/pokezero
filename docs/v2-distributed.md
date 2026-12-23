@@ -27,6 +27,37 @@ rank, and unchanged cache and rank logs. An unavailable sample restarts the
 affected observation interval. The finite wall deadline and normal rank-exit
 handling still apply. An accepted idle timeout appears in `rank-exit.json`.
 
+## Checked warm restarts
+
+With `JAX_COMPILATION_CACHE_DIR` set, a restart reuses the collector's compiled
+programs only if nothing they depend on changed. `--restart-cache` (off by
+default) makes that checkable. `record` writes `restart-cache.json` in the
+output after each collector compile: the cache entries used, with their size and
+SHA-256, and the launch identity (library versions, compiler environment,
+source digest, collector arguments, world size). `require` does the same, and
+the coordinator refuses to start any rank if the receipt is missing, the
+identity differs (the message names the fields), or an entry is missing or
+damaged. After an intended source or flag change, launch once with `record`.
+
+The receipt covers XLA compilation of the collector. Tracing, lowering and other
+preparation run again on every restart. `RESTART_CACHE_COMPILED` in the rank log
+reports hits, writes and `cold` entries.
+
+## Declared opponent pool
+
+A compact declaration can name a slot rule in `opponent_pool`
+(`src/pokezero/opponent_pool.py`). `diverse_32_8r_16a_8f` has 8 recent slots, 16
+log-aged slots that change only at 50-round boundaries, and 8 frozen outsiders
+bound by archive, checkpoint and model digest. Without the key, a declaration
+keeps its original rule and bytes. Every launch of a run with a pool needs
+`--frozen-outsiders DIRECTORY`, holding `<archive_sha256>.npz` files. Missing or
+changed archives, fewer than 65 lanes per rank, and `--frozen-opponent` are
+refused.
+
+One compiled forward serves every actor. An outsider must therefore have the
+run's exact model configuration, set source, mechanics revision, law and
+calculator commitment. An actor of another shape or set source is refused.
+
 ## Games and batches
 
 A round's declared games divide into equal contiguous rank shards: each of N

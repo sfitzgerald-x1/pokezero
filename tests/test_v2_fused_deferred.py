@@ -144,7 +144,7 @@ def run_fixture(root, out, *, distribution=None, evaluation=None, limit=None, wr
         return real_link(source, destination, **options)
 
     def actor(plan, snapshot, directory):
-        if snapshot.iteration >= 0:
+        if snapshot.iteration is None or snapshot.iteration >= 0:   # None: a declared pool's frozen outsider
             assert v2_fused.sha(directory/snapshot.archive) == snapshot.archive_sha256
         return None
 

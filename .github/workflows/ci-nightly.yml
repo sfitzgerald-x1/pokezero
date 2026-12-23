@@ -210,6 +210,7 @@ jobs:
           tests.test_v5_training_diagnostics
           tests.test_v5_worker
           tests.test_v5_run_token_backward
+          tests.test_multimeta_pool_and_perf
           tests.test_build_v2_scratch_initializer
           tests.test_build_v2_scratch_initializer_declared
 

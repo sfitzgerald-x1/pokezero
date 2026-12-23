@@ -148,6 +148,8 @@ _EXPECTED_HARNESS_CLOSURE = frozenset(
         "src/pokezero/neural_policy.py",
         "src/pokezero/neural_selfplay.py",
         "src/pokezero/observation.py",
+        # v5_run.Plan reads its optional declared opponent pool (stdlib only); one new edge, no removals.
+        "src/pokezero/opponent_pool.py",
         "src/pokezero/opponents.py",
         # V2 self_moves: the Python encoder's own real moves and exact PP (local_showdown / showdown import it).
         "src/pokezero/own_moves.py",
