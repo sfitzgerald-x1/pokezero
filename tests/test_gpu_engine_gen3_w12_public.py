@@ -835,7 +835,7 @@ class HypotheticalRootFakeOutHistoryTests(unittest.TestCase):
             id=sp, level=100, types=('normal',), hp=320, maxhp=320,
             attack=200, defense=200, special_attack=200, special_defense=200, speed=200,
             moves=tuple(MoveSpec(id=m, pp=10, disabled=False) for m in moves),
-            status='none', ability=ab, item='none', gender='M',
+            status='none', ability=ab, item='none', gender='M', base_types=('normal',),
         )
         spec = BattleSpec(
             side_one=SideSpec(active_index=0, pokemon=(mon(('fakeout', 'tackle', 'splash', 'protect')),)),
