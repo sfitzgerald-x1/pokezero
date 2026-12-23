@@ -689,6 +689,51 @@ class CompoundEyesSourceTests(W08Harness, unittest.TestCase):
         self.assertEqual(self.at(out, 'hp', 1).tolist(), [251, 320, 251, 320, 251, 320])
         self.assertEqual(self.leaves(out, 1)[0], [0] * 6)
 
+    def test_actual_trace_lifecycle_departure_and_faint_trajectories(self):
+        """WIRE-RULINGS: real entry.py Trace -> schedule -> stay / switch-out / faint -> delayed impact.
+        0: Tracer switches in on Compound Eyes foe, copies it, schedules Future Sight, stays -> hit at roll 99;
+        1: same real Trace copy, then switches out (clearVolatile reverts ability -> Trace) -> miss at roll 99;
+        2: same real Trace copy, then faints at turn-4 order-10 poison (reverts ability -> Trace) -> miss at roll 99;
+        3: genuine base Compound Eyes control switches out -> hit at roll 99."""
+        meta = transition_metadata()
+        trace_abilities = [*ABILITIES, 'trace']
+        TRACE = trace_abilities.index('trace')
+        meta['vocabulary'] = dict(meta['vocabulary'], abilities=trace_abilities)
+        table = self.t.tables_from_metadata(meta)
+        # Side 0 party 0 starts active, party 1 is the Tracer (lanes 0-2) or genuine Compound Eyes (lane 3) carrying
+        # Future Sight in slot 0 and Splash in slot 1. Side 1 active holds Compound Eyes so Trace copies it on entry.
+        # Lane 2 starts at 121 HP poisoned: 3x40 ticks (steps 1,2,3) -> 1 HP, then step 4 order-10 poison KOs it right
+        # before step 4 order-11 delayed impact so all 4 lanes impact simultaneously!
+        base_lane = lambda a1, b1, psn=False: (SPLASH, {
+            'ability': [((0, 1), a1), ((1, 0), COMPOUNDEYES)],
+            'base_ability': [((0, 1), b1), ((1, 0), COMPOUNDEYES)],
+            'moves': [((0, 1, 0), FUTURESIGHT), ((0, 1, 1), SPLASH)],
+            **({'hp': [((0, 1), 121)], 'status': [((0, 1), self.m.PSN)]} if psn else {}),
+        })
+        state = self.build([base_lane(TRACE, TRACE), base_lane(TRACE, TRACE),
+                            base_lane(TRACE, TRACE, psn=True), base_lane(COMPOUNDEYES, COMPOUNDEYES)])
+        t1 = self.play(state, self.chance(4), actions=[[5, 0]] * 4, table=table)
+        self.assertEqual(np.asarray(t1.active)[:, 0].tolist(), [1, 1, 1, 1])
+        self.assertEqual(np.asarray(t1.ability)[:, 0, 1].tolist(), [COMPOUNDEYES] * 4)
+        self.assertEqual(np.asarray(t1.base_ability)[:, 0, 1].tolist(), [TRACE, TRACE, TRACE, COMPOUNDEYES])
+        t2 = self.play(t1, self.chance(4), actions=[[0, 0]] * 4, table=table)
+        self.assertEqual(self.leaves(t2, 1)[0], [2, 2, 2, 2])
+        self.assertEqual(self.leaves(t2, 1)[3], [1, 1, 1, 1])
+        t3 = self.play(t2, self.chance(4), actions=[[1, 0], [4, 0], [1, 0], [4, 0]], table=table)
+        self.assertEqual(np.asarray(t3.active)[:, 0].tolist(), [1, 0, 1, 0])
+        self.assertEqual(int(t3.hp[2, 0, 1]), 1)
+        self.assertEqual(int(t3.ability[1, 0, 1]), TRACE)
+        self.assertEqual(self.leaves(t3, 1)[0], [1, 1, 1, 1])
+        # Step 4: discriminating roll 99 (90 base misses; 90 * 1.3 = 117 Compound Eyes hits).
+        t4 = self.play(t3, self.chance(4, delayed=[99, 99, 99, 99]), actions=[[1, 0]] * 4, table=table)
+        self.assertEqual(int(t4.hp[2, 0, 1]), 0)
+        self.assertEqual(self.leaves(t4, 1)[0], [0, 0, 0, 0])
+        hp_after = self.at(t4, 'hp', 1).tolist()
+        self.assertLess(hp_after[0], 320)      # active Tracer kept copied Compound Eyes -> HIT
+        self.assertEqual(hp_after[1], 320)     # departed Tracer reverted to base Trace -> MISS
+        self.assertEqual(hp_after[2], 320)     # fainted Tracer reverted to base Trace -> MISS
+        self.assertLess(hp_after[3], 320)      # departed genuine base Compound Eyes -> HIT
+
 
 class ForecastOnDelayedKoTests(W08Harness, unittest.TestCase):
     """A Cloud Nine holder fainted by a delayed hit ends its suppression at its faint's resolution (its End fires

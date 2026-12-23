@@ -274,17 +274,54 @@ class SnoreSleepCounterPublicTests(DeviceHarness, unittest.TestCase):
         self.assertEqual(got['sleep_turns'], [1, 1, 1])
         self.assert_readouts_agree(out, views)
 
-    def test_open_gap_the_public_run_does_not_credit_an_interrupted_sleep_usable_turn(self):
-        """OPEN GAP, recorded as it stands (the W12 patch reported it as a finding and left the hooks alone; so does the
-        wave-3 integration, whose report lists it). Gen 3 increments skippedTime for the sleepUsable move BEFORE flinch
-        (priority 8) or confusion (priority 3) can stop it (data/mods/gen3/conditions.ts:35-37), and the public lines
-        prove it: an ordinary move would have stopped at the cant. The engine agrees (sleep_skipped 1 on lanes 0 and 1).
-        The device hooks credit the run only at the original move line and clear a pending cant at upkeep, as the host
-        belief reader does (src/pokezero/belief.py), so the public count is 0 there. Fixing it means changing both
-        readers together; that change must replace this test with equality to the engine."""
+    def test_interrupted_sleep_usable_turn_credits_public_skipped_time_and_refunds_on_switch(self):
+        """Gen 3 increments skippedTime for a sleepUsable move BEFORE flinch (priority 8) or confusion (priority 3)
+        can stop it (data/mods/gen3/conditions.ts:24-41), and the public lines prove it without revealing the move:
+        an ordinary sleeping move stops at |cant|...|slp. Both device and host public readers credit
+        sleep_skipped_turns == [1, 1, 0] matching the engine, keep observed_moves blank, and refund on a following
+        switch-out so public net sleep_turns == 3 - engine status_counter on all three lanes."""
+        from pokezero.belief import BeliefEngine
+        from pokezero.showdown import parse_protocol_line
         init, out, views = self.interrupted()
+        self.assertEqual(self.a(out.trackers.observed_moves)[:, 0, 0, 0].tolist(), [0, 0, 0])
         self.assertEqual(self.engine(out, 'sleep_skipped'), [1, 1, 0])
-        self.assertEqual(self.sleep_counters(out, views)['sleep_skipped_turns'], [0, 0, 0])
+        self.assertEqual(self.sleep_counters(out, views), dict(sleep_turns=[1, 1, 1], sleep_skipped_turns=[1, 1, 0]))
+        self.assert_readouts_agree(out, views)
+        # Follow with a switch-out on turn 2: lanes 0 (flinch-interrupted) and 1 (confusion-self-hit-interrupted)
+        # refund their skipped turn (status_counter 2 -> 3, public sleep_turns 1 -> 0); lane 2 (ordinary sleep)
+        # stays at status_counter 2, public sleep_turns 1.
+        o2, v2 = self.step_carry(out.step.state, out.trackers, self.chance(3), actions=[[4, 0]] * 3)
+        self.assertEqual(self.a(o2.step.state.active)[:, 0].tolist(), [1, 1, 1])
+        self.assertEqual(self.engine(o2, 'status_counter'), [3, 3, 2])
+        self.assertEqual(self.engine(o2, 'sleep_skipped'), [0, 0, 0])
+        got2 = self.sleep_counters(o2, v2)
+        self.assertEqual(got2, dict(sleep_turns=[0, 0, 1], sleep_skipped_turns=[0, 0, 0]))
+        self.assertEqual(got2['sleep_turns'], [3 - c for c in self.engine(o2, 'status_counter')])
+        self.assert_readouts_agree(o2, v2)
+        # Host BeliefEngine agrees on the exact public Showdown line sequences (including non-double-counting
+        # when confusion activates before an actual Snore |move| line, and switch-out refund on both interruptions).
+        rev = '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
+        for name, mid_lines, want_skip, want_after_switch in (
+            ('flinch', ['|cant|p1a: Snorlax|slp', '|cant|p1a: Snorlax|flinch'], 1, 0),
+            ('confusion_self_hit', ['|cant|p1a: Snorlax|slp', '|-activate|p1a: Snorlax|confusion',
+                                    '|-damage|p1a: Snorlax|85/100 slp|[from] confusion'], 1, 0),
+            ('confusion_then_snore_once', ['|cant|p1a: Snorlax|slp', '|-activate|p1a: Snorlax|confusion',
+                                           '|move|p1a: Snorlax|Snore|p2a: Blissey'], 1, 0),
+            ('ordinary_sleep', ['|cant|p1a: Snorlax|slp'], 0, 1),
+        ):
+            with self.subTest(host_case=name):
+                eng = BeliefEngine(simulator_revision=rev)
+                lines = ['|switch|p1a: Snorlax|Snorlax, L100|100/100', '|switch|p2a: Blissey|Blissey, L100|100/100',
+                         '|-status|p1a: Snorlax|slp', '|turn|1', *mid_lines, '|upkeep', '|turn|2']
+                for raw in lines:
+                    eng.observe_event(parse_protocol_line(raw))
+                lax = next(b for b in eng.snapshot().values() if b.species == 'Snorlax')
+                self.assertEqual((lax.sleep_turns, lax.sleep_skipped_turns), (1, want_skip))
+                if name in ('flinch', 'confusion_self_hit'):
+                    self.assertEqual(lax.move_uses, ())
+                eng.observe_event(parse_protocol_line('|switch|p1a: Skarmory|Skarmory, L100|100/100'))
+                lax2 = next(b for b in eng.snapshot().values() if b.species == 'Snorlax')
+                self.assertEqual((lax2.sleep_turns, lax2.sleep_skipped_turns), (want_after_switch, 0))
 
 
 class ReadersAgreeOnNewPathsTests(DeviceHarness, unittest.TestCase):
@@ -736,6 +773,87 @@ class StaticMoveClassTests(unittest.TestCase):
             with self.subTest(reader=name):
                 self.assertIn('smellingsalts', members)
                 self.assertNotIn('smellingsalt', members)
+
+
+class HypotheticalRootFakeOutHistoryTests(unittest.TestCase):
+    """Reconstructed hypothetical worlds must bind BattleState.active_move_actions from real current-stint runMove
+    history (never leaving it 0 or substituting active_turns), and map_spec must refuse non-initial roots that omit
+    active_move_actions when Fake Out is in the vocabulary."""
+
+    def test_active_move_actions_from_lines_covers_all_five_controls(self):
+        from gpu_engine.v5_hypothetical_state import active_move_actions_from_lines
+        lead = ['|switch|p1a: Persian|Persian, L100|100/100', '|switch|p2a: Snorlax|Snorlax, L100|100/100', '|turn|1']
+        # 1. Fresh lead: 0 actions on both sides.
+        self.assertEqual(active_move_actions_from_lines(lead), (0, 0))
+        # 2. Prior executed action on p1, prior immobilized action (|cant|) on p2: both count 1.
+        self.assertEqual(active_move_actions_from_lines([
+            *lead, '|move|p1a: Persian|Tackle|p2a: Snorlax', '|cant|p2a: Snorlax|par', '|upkeep', '|turn|2'
+        ]), (1, 1))
+        # 3. Cancelled action (p2 fainted before moving, no |move|/|cant|; switch-time [from] Pursuit ignored): stays 0.
+        self.assertEqual(active_move_actions_from_lines([
+            *lead, '|move|p1a: Persian|Pursuit|p2a: Snorlax|[from] Pursuit',
+            '|move|p1a: Persian|Tackle|p2a: Snorlax', '|faint|p2a: Snorlax',
+            '|switch|p2a: Skarmory|Skarmory, L100|100/100', '|upkeep', '|turn|2',
+            '|move|p1a: Persian|Explosion|p2a: Skarmory', '|faint|p1a: Persian', '|upkeep', '|turn|3'
+        ]), (2, 0))
+        # 4. Actual switch resets that side's counter to 0 while keeping the opponent's count.
+        self.assertEqual(active_move_actions_from_lines([
+            *lead, '|move|p1a: Persian|Tackle|p2a: Snorlax', '|move|p2a: Snorlax|Splash|p2a: Snorlax',
+            '|upkeep', '|turn|2', '|switch|p1a: Ambipom|Ambipom, L100|100/100',
+            '|move|p2a: Snorlax|Tackle|p1a: Ambipom', '|upkeep', '|turn|3'
+        ]), (0, 2))
+        # 5. Sleep Talk/Snore with confusion activation + move in the same turn counts ONCE, and [from] calls add 0.
+        self.assertEqual(active_move_actions_from_lines([
+            *lead, '|cant|p1a: Persian|slp', '|-activate|p1a: Persian|confusion',
+            '|move|p1a: Persian|Sleep Talk|p1a: Persian',
+            '|move|p1a: Persian|Tackle|p2a: Snorlax|[from] Sleep Talk',
+            '|-activate|p2a: Snorlax|confusion', '|-damage|p2a: Snorlax|85/100|[from] confusion',
+            '|upkeep', '|turn|2'
+        ]), (1, 1))
+
+    @unittest.skipUnless(HAS_JAX, 'requires JAX')
+    def test_map_spec_binds_or_refuses_active_move_actions_and_blocks_turn2_fake_out(self):
+        from gpu_engine import transition, v5_hypothetical_state as hyp
+        from pokezero.engine_world import BattleSpec, MoveSpec, PokemonSpec, SideSpec
+        meta = w12.transition_metadata()
+        sp = meta['vocabulary']['species'][1]
+        ab = meta['vocabulary']['abilities'][1]
+        mon = lambda moves: PokemonSpec(
+            id=sp, hp=320, maxhp=320, stats=(320, 200, 200, 200, 200, 200),
+            types=('normal',), ability=ab, item='none', status='none',
+            moves=tuple(MoveSpec(id=m, pp=10, disabled=False) for m in moves),
+            level=100, gender='none',
+        )
+        spec = BattleSpec(
+            side_one=SideSpec(active_index=0, pokemon=(mon(('fakeout', 'tackle', 'splash', 'protect')),)),
+            side_two=SideSpec(active_index=0, pokemon=(mon(('splash', 'tackle', 'protect', 'rest')),)),
+        )
+        # Non-initial root omitting active_move_actions MUST refuse by name when Fake Out is in vocabulary.
+        refused = hyp.map_spec(spec, metadata=meta, seed=1, turn=2, active_turns=(1, 1), happiness=((255,), (255,)))
+        self.assertIsNone(refused.state)
+        self.assertIn('active-move-actions-unavailable', refused.refusals)
+        # Fresh lead (turn=1, active_turns=(0, 0)) defaults cleanly to (0, 0) and Fake Out succeeds.
+        fresh = hyp.map_spec(spec, metadata=meta, seed=1, turn=1, active_turns=(0, 0), happiness=((255,), (255,)))
+        self.assertEqual(fresh.refusals, ())
+        self.assertEqual(np.asarray(fresh.state.active_move_actions)[0].tolist(), [0, 0])
+        # Non-initial root with active_move_actions=(1, 0) (prior executed/immobilized move) blocks Fake Out;
+        # active_move_actions=(0, 1) with active_turns=(1, 1) (cancelled action / switch reset) still allows Fake Out!
+        used = hyp.map_spec(spec, metadata=meta, seed=1, turn=2, active_turns=(1, 1),
+                            active_move_actions=(1, 0), happiness=((255,), (255,)))
+        cancelled = hyp.map_spec(spec, metadata=meta, seed=1, turn=2, active_turns=(1, 1),
+                                 active_move_actions=(0, 1), happiness=((255,), (255,)))
+        self.assertEqual((used.refusals, cancelled.refusals), ((), ()))
+        self.assertEqual(np.asarray(used.state.active_move_actions)[0].tolist(), [1, 0])
+        self.assertEqual(np.asarray(cancelled.state.active_move_actions)[0].tolist(), [0, 1])
+        import jax.numpy as jnp
+        table = transition.tables_from_metadata(meta)
+        ch = transition.zero_chance(1)
+        ch = ch._replace(draws=ch.draws.at[:, :, 4].set(99), secondary=jnp.full((1, 2), 99, jnp.int32))
+        act = jnp.asarray([[0, 0]], jnp.int32)
+        out_used = transition.step_with_chance(used.state, act, table, ch).state
+        out_canc = transition.step_with_chance(cancelled.state, act, table, ch).state
+        self.assertEqual(int(out_used.hp[0, 1, 0]), 320)       # Fake Out failed on active_move_actions == 1
+        self.assertLess(int(out_canc.hp[0, 1, 0]), 320)        # Fake Out succeeded on active_move_actions == 0
 
 
 if __name__ == '__main__':

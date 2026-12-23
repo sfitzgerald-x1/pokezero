@@ -421,5 +421,40 @@ class RevengeOperandTests(w05p.W05Device, unittest.TestCase):
                 self.assertEqual(hit_by.tolist(), [True, True, True, True, False, True, False])
 
 
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class DelayedImpactRageTests(w13.StepHarness, unittest.TestCase):
+    """Cross-wave W08 x Rage regression (Showdown 24c80eef verified): a Future Sight / Doom Desire delayed hit
+    reaching a living Rage holder raises Atk +1; a miss, Substitute interception, or KO does not raise Atk."""
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        meta = delayed_metadata()
+        rage_moves = [*DELAYED_MOVES, 'rage']
+        meta['moves'] = [*meta['moves'], dict(
+            id='rage', base_power=20, type=w13.NORMAL, source_type='Normal', category='Physical', pp=20,
+            accuracy=100, priority=0, flags={'contact': 1, 'protect': 1, 'mirror': 1, 'metronome': 1})]
+        meta['vocabulary'] = dict(meta['vocabulary'], moves=rage_moves)
+        cls.rage_table = cls.t.tables_from_metadata(meta)
+        cls.RAGE_BIT = 1 << 17
+
+    def test_delayed_hit_raises_rage_atk_only_on_living_non_sub_hit(self):
+        import jax.numpy as jnp
+        from gpu_engine import power_markers
+        # 4 lanes: 0 hit living Rage holder; 1 miss living Rage holder; 2 hit Rage holder's Substitute; 3 KO Rage holder.
+        rage_vol = {'volatile': [((1, 0), self.RAGE_BIT)]}
+        lanes = [
+            (SPLASH, merge(slot(1), rage_vol)),
+            (SPLASH, merge(slot(1), rage_vol)),
+            (SPLASH, merge(slot(1), rage_vol, {'substitute_hp': [((1, 0), 80)]})),
+            (SPLASH, merge(slot(1), rage_vol, HP(foe=50))),
+        ]
+        state = self.build(lanes)
+        ch = self.chance(4)._replace(delayed_accuracy=jnp.asarray([[0, 0], [0, 99], [0, 0], [0, 0]], jnp.int32))
+        out = self.step(state, jnp.zeros((4, 2), jnp.int32), self.rage_table, ch).state
+        self.assertEqual(np.asarray(out.hp)[:, 1, 0].tolist(), [320 - IMPACT, 320, 320, 0])
+        self.assertEqual(np.asarray(out.substitute_hp)[:, 1, 0].tolist(), [0, 0, 80 - IMPACT, 0])
+        self.assertEqual(np.asarray(out.boosts)[:, 1, 0, power_markers.ATK].tolist(), [1, 0, 0, 0])
+
+
 if __name__ == '__main__':
     unittest.main()
