@@ -52,6 +52,8 @@ from . import multihit as multihit_rules
 from . import held_extra as held_rules
 from . import power_markers   # Rage (volatile bit 17); Charge and the Sports stay unwired and unported (W14)
 from . import berries as berry_rules   # Leppa Berry; the status berries stay unwired and unported (W09)
+from . import future_attack as delayed
+from . import gated_moves as gated
 from .markers import FORESIGHT as _W05_FORESIGHT
 from . import request_law
 from .effects import MoveEffects, from_metadata as effects_from_metadata, stall_success, cure_team, weather_healing
@@ -110,6 +112,11 @@ class MoveTable(NamedTuple):
     # the vocabulary names the member. Appended with a None default; None keeps every old trajectory.
     power_markers: power_markers.PowerMarkerTable | None = None
     berries: berry_rules.BerryTable | None = None
+    # Gen 3 batch W08 (M07): Future Sight / Doom Desire rows (future_attack.from_metadata). Their impact also reads the
+    # held_extra rows above (future_attack.hit requires the item-aware accuracy table, no silent default).
+    future_attack: delayed.FutureTable | None = None
+    # Gen 3 batch W12 (M11b): Dream Eater, Snore, Fake Out, Smelling Salts, Revenge, Weather Ball (gpu_engine/gated_moves.py).
+    gated_moves: gated.GatedMoveTable | None = None
 
 
 def tables_from_metadata(metadata: dict) -> MoveTable:
@@ -128,6 +135,16 @@ def tables_from_metadata(metadata: dict) -> MoveTable:
     accuracy = field("accuracy", 100)
     if any(x is not True and (type(x) is not int or not 0 <= x <= 100) for x in accuracy):
         raise ValueError('ACCURACY_DOMAIN: integer accuracy0..100 or always-hit True required')
+    # Gen 3 batch W12: Fake Out's 100% and Snore's 30% flinch secondaries (data/moves.ts:5108-5111, :17169-17172) join the
+    # existing secondary table, so secondary.apply rolls them on the existing secondary coordinate and both planners read
+    # the same `secondary.chance` row (with_flinch_rows refuses a member that already has a row). A vocabulary naming none
+    # of the six builds no gated table and leaves the secondary table exactly as before (no branch runs: table is None).
+    gated_names = (gated.DREAM_EATER, gated.SNORE, gated.FAKE_OUT, gated.SMELLING_SALTS, gated.REVENGE, gated.WEATHER_BALL)
+    gated_table = (gated.from_metadata(metadata) if any(n in gated_names for n in metadata["vocabulary"]["moves"])
+                   else None)
+    _secondary_rows = secondaries.from_metadata(metadata)
+    if gated_table is not None:
+        _secondary_rows = gated.with_flinch_rows(_secondary_rows, gated_table)
     return MoveTable(
         jnp.asarray(field("base_power", 0), jnp.int32),
         jnp.asarray(field("type", 0), jnp.int32),
@@ -143,7 +160,7 @@ def tables_from_metadata(metadata: dict) -> MoveTable:
         pp_cost.from_metadata(metadata),recovery.from_metadata(metadata),special_hits.from_metadata(metadata),
         variable.from_metadata(metadata),intercepts.from_metadata(metadata),passing.from_metadata(metadata),
         dragging.from_metadata(metadata),linking.from_metadata(metadata),crits.from_metadata(metadata),
-        secondaries.from_metadata(metadata),talking.from_metadata(metadata),exploding.from_metadata(metadata),
+        _secondary_rows,talking.from_metadata(metadata),exploding.from_metadata(metadata),
         repeating.from_metadata(metadata),focusing.from_metadata(metadata),charging.from_metadata(metadata),public_port.compile_tables(metadata),
         infatuation=infatuation.from_metadata(metadata),transform=shift.from_metadata(metadata),
         forecast=forecasting.from_metadata(metadata),ohko=ohko_rules.from_metadata(metadata),
@@ -152,7 +169,8 @@ def tables_from_metadata(metadata: dict) -> MoveTable:
         random_power=random_power.from_metadata(metadata),
         multihit=multihit_rules.from_metadata(metadata),held_extra=held_rules.from_metadata(metadata),
         power_markers=power_markers.from_metadata(metadata) if "rage" in metadata["vocabulary"]["moves"] else None,
-        berries=berry_rules.from_metadata(metadata) if "leppaberry" in metadata["vocabulary"].get("items",()) else None)
+        berries=berry_rules.from_metadata(metadata) if "leppaberry" in metadata["vocabulary"].get("items",()) else None,
+        future_attack=delayed.from_metadata(metadata),gated_moves=gated_table)
 
 
 def state_from_pool(pool, team_indices, *, seed=0, table=None) -> BattleState:
@@ -358,6 +376,30 @@ def _clear_fainted_boosts(state,before_hp,*,eligible):
     fainted=jnp.asarray(eligible)[:,None,None] & (before_hp>0) & (state.hp<=0)
     state=state._replace(boosts=jnp.where(fainted[...,None],0,state.boosts))
     return infatuation.clear_fainted(state,eligible=eligible)
+
+
+def _resolve_queued_faints(state,table,pending,before_hp,queue_first,flush,*,_public_trace=None,_lifecycle=False,
+                           _device_public=None):
+    """Gen 3 batch W08 (verdict W08 AMEND): the actual faint resolution of delayed-attack KOs that are still queued.
+
+    A futuremove slot's expiry runs its end handler through fieldEvent's duration branch, which `continue`s past the
+    loop's resolveFaints (sim/battle.ts:530-537 against 578-583). The hit's own Update runs inside the hit loop
+    (sim/battle-actions.ts:1030), but Gen 3 resolves no faint there (:1039 is gen >= 5), and the end handler's checkWin
+    (data/conditions.ts:425) reads pokemonLeft, which only faintMessages lowers (sim/battle.ts:2617, 2676-2686). So the
+    KO stays queued: the zero-HP holder is still active, not `.fainted`, with its ability, boosts and any weather
+    suppression intact (faintMessages' clearVolatile, sim/battle.ts:2629, has not run). It resolves at the next Residual
+    handler that is not an expiry (its resolveFaints, sim/battle.ts:582), or at runAction's after |upkeep
+    (sim/battle.ts:2874, 2909). This is the same queue the Perish pass already models (its end path also continues).
+
+    pending [B,2]: the actives whose delayed KO is queued. before_hp [B,2,6]: HP before every faint in the queue.
+    queue_first [B]: the side whose faint is first in the queue. flush [B]: a handler reaches resolveFaints here. At the
+    flush, a fainting Cloud Nine / Air Lock holder's End fires WeatherChange (Forecast, _forecast's fainted_since) and
+    clearVolatile resets the boosts (_clear_fainted_boosts). Returns (state, pending, tape)."""
+    flush=jnp.asarray(flush,bool) & jnp.any(pending,axis=1)
+    state,_public_trace=_forecast(state,table,flush,fainted_since=before_hp,queue_first=queue_first,
+        _public_trace=_public_trace,_lifecycle=_lifecycle,_device_public=_device_public)
+    state=_clear_fainted_boosts(state,before_hp,eligible=flush)
+    return state,pending & ~flush[:,None],_public_trace
 
 
 def _speeds(state,table):
@@ -566,11 +608,15 @@ class ChanceInputs(NamedTuple):
     random_power: jax.Array | None = None  # [B,2]; None means the value sample_chance_inputs draws
     # Gen 3 batch W13 (g01_multi_hit.md 3.2 residual_ties; WIRE-RULINGS X12): the order-10 residual pair ties of the new
     # kinds, [B,8] bound 2, salt RESIDUAL_TIES_SALT. Columns 0 Ingrain, 1 Nightmare, 2 Curse (read by W13); 3 Uproar,
-    # 4 Taunt, 5 Disable, 6 the delayed order-11 pair, 7 spare (frozen by VERDICT-WAVE-PLAN-V3, unread until their waves).
+    # 4 Taunt, 5 Disable, 7 spare (frozen by VERDICT-WAVE-PLAN-V3, unread until their waves); 6 the delayed order-11 pair
+    # (read by W08: residual_order.FUTURE_TIE_COLUMN).
     residual_ties: jax.Array | None = None  # [B,8]; None means the value sample_chance_inputs draws
     # Gen 3 batch W05 (WIRE-RULINGS M01.R1/R5, X22; g01_multi_hit.md 3.3): the multihit stream, [B,2,20], salt 2645751,
     # column bounds 8 | 16 x8 | 100 x3 | 60 x4 | 4 x4 (multihit.MULTIHIT_BOUNDS). The ACTING side's row, 1-based by hit.
     multihit: jax.Array | None = None  # [B,2,20]; None means the value sample_chance_inputs draws
+    # Gen 3 batch W08 (M07; g05_delayed_attack.md): the delayed_accuracy stream, [B,2] uniform [0,100), salt 3741657
+    # (delayed_accuracy_chance), indexed by the LANDING TARGET's side: the order-11 impact's random(100) accuracy roll.
+    delayed_accuracy: jax.Array | None = None  # [B,2]; None means the value sample_chance_inputs draws
 
 
 # Fidelity patch R (design 2.1): ChanceInputs.effect is fold_in(step key, EFFECT_SALT), drawn from the same
@@ -590,7 +636,13 @@ SHED_SKIN_SALT = 2449489
 RESIDUAL_TIES_SALT = 3872983
 RESIDUAL_TIES_COLUMNS = 8
 RESIDUAL_TIES_BOUND = 2
-RESIDUAL_TIE_COLUMN = {"ingrain": 0, "nightmare": 1, "curse": 2}   # W13's readers; 3..7 belong to later waves
+RESIDUAL_TIE_COLUMN = {"ingrain": 0, "nightmare": 1, "curse": 2}   # W13's order-10 readers; W08 reads column 6
+# (residual_order.FUTURE_TIE_COLUMN, the order-11 slot pair); 3, 4, 5 and 7 belong to later waves
+# Gen 3 batch W08 (M07): the impact's accuracy roll (data/mods/gen4/scripts.ts:169 randomChance(accuracy, 100), reached
+# from data/conditions.ts:417-419). Its own fold_in salt on the step's split keys (distinct from every salt above and from
+# multihit's 2645751), so no existing expression or key advance reads it; one column per landing target side.
+DELAYED_ACCURACY_SALT = 3741657
+DELAYED_ACCURACY_BOUND = 100
 
 
 def shed_skin_chance(keys):
@@ -602,6 +654,12 @@ def residual_ties_chance(keys):
     """Gen 3 batch W13: ChanceInputs.residual_ties [B,8] in {0,1} from the step's split keys (split(state.keys,2)[:,1])."""
     return jax.vmap(lambda key:jax.random.randint(jax.random.fold_in(key,RESIDUAL_TIES_SALT),(RESIDUAL_TIES_COLUMNS,),0,
         RESIDUAL_TIES_BOUND))(keys)
+
+
+def delayed_accuracy_chance(keys):
+    """Gen 3 batch W08: ChanceInputs.delayed_accuracy [B,2] in [0,100) from the step's split keys (split(state.keys,2)[:,1])."""
+    return jax.vmap(lambda key:jax.random.randint(jax.random.fold_in(key,DELAYED_ACCURACY_SALT),(2,),0,
+        DELAYED_ACCURACY_BOUND))(keys)
 
 
 def effect_chance(keys):
@@ -631,7 +689,8 @@ def sample_chance_inputs(state: BattleState) -> ChanceInputs:
         jax.vmap(lambda key:jax.random.randint(jax.random.fold_in(key,314159),(),0,2))(state.keys),
         effect=effect_chance(keys),shed_skin=shed_skin_chance(keys),random_power=formula_rules.random_power_chance(keys),
         residual_ties=residual_ties_chance(keys),
-        multihit=multihit_rules.multihit_chance(keys))
+        multihit=multihit_rules.multihit_chance(keys),
+        delayed_accuracy=delayed_accuracy_chance(keys))
 
 
 def action_mask(state,table):
@@ -807,9 +866,10 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     batch = state.hp.shape[0]
     # Gen 3 batch W05: the ELEVENTH entry (index 10, after W13's residual_ties (batch,8) at index 9) is ChanceInputs.multihit
     # [B,2,20] (bounds multihit.MULTIHIT_BOUNDS), optional like effect/shed_skin/random_power/residual_ties; no bounds table
-    # exists here for any stream, so only its shape is checked.
+    # exists here for any stream, so only its shape is checked. Gen 3 batch W08: the TWELFTH (index 11) is
+    # ChanceInputs.delayed_accuracy [B,2] (bound DELAYED_ACCURACY_BOUND), optional the same way.
     shapes = ((batch,2,12),(batch,2),(batch,2),(batch,2),(batch,2),(batch,),(batch,2,5),(batch,2),(batch,2),(batch,8),
-              (batch,2,multihit_rules.MULTIHIT_WIDTH))
+              (batch,2,multihit_rules.MULTIHIT_WIDTH),(batch,2))
     for index,(value,shape) in enumerate(zip(chance_inputs,shapes,strict=True)):
         if value is None and index>=6:continue   # optional streams derive from keys
         compatible=(index==6 and value is not None and value.shape==(batch,2,4))
@@ -878,6 +938,12 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     multihit_draws=chance_inputs.multihit
     if multihit_draws is None:multihit_draws=multihit_rules.multihit_chance(splits[:,1])
     multihit_draws=jnp.where(resuming[:,None,None],state.multihit_draws,multihit_draws)
+    # Gen 3 batch W08 (M07): the delayed_accuracy stream, the same pattern: a caller without it gets what
+    # sample_chance_inputs draws from these keys; a resumed suspended turn replays its ORIGINAL saved copy. The order-11
+    # pair's exact-Speed tie is residual_tie_draws column 6 above (key-derived when absent, saved when resumed).
+    delayed_accuracy_draws=chance_inputs.delayed_accuracy
+    if delayed_accuracy_draws is None:delayed_accuracy_draws=delayed_accuracy_chance(splits[:,1])
+    delayed_accuracy_draws=jnp.where(resuming[:,None],state.delayed_accuracy_draws,delayed_accuracy_draws)
     # Replacement requests do not consume another ordinary-turn chance block.
     # A separate counted fold-in distinguishes repeated hazard-KO entry ties.
     entry_ties = chance_inputs.entry_ties
@@ -1237,6 +1303,10 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     # reply in one step (a suspension follows only a Baton Pass, which deals no damage).
     _taken_amount=jnp.zeros_like(state.active)
     _taken_kind=jnp.zeros_like(state.active)    # 0 none, 1 Counter-able, 2 Mirror Coat-able
+    # Gen 3 batch W12: [B,2] Revenge's attackedBy test (data/moves.ts:15062-15071): side s's active lost HP to the other
+    # side's move this turn, the LAST hit's value (data/mods/gen3/scripts.ts:470; a Substitute hit records 0). Step-local
+    # like the Counter record (thisTurn, sim/battle.ts:1737-1744): the same one-step argument as above.
+    _w12_damaged=jnp.zeros_like(state.active,dtype=jnp.bool_)
     # Narrowing A: [B,2] a side's active was hit by the other side's move earlier this turn (HP or Substitute), the
     # Revenge condition set_posterior refuses (built only with the producer, so flag-off programs are unchanged).
     _sp_hit_by=jnp.zeros_like(state.active,dtype=jnp.bool_) if _device_public is not None and device_public.set_posterior_enabled(_device_public) else None
@@ -1259,6 +1329,13 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         # This actor's move action runs (a recharge or immobilised turn included) and ends with an Update; a cancelled,
         # paused or displaced action runs none (the infatuation source test below).
         _move_action_ran = eligible
+        # Gen 3 batch W12 (M11b.R2, X7 position 1): runMove's `pokemon.activeMoveActions++` (sim/battle-actions.ts:274), once
+        # per move action that runs, before mustrecharge, sleep, freeze, flinch, paralysis, confusion or Truant can stop it.
+        # A cancelled (Gen 3 faint, sim/battle.ts:2655-2664), paused, switching, displaced or Pursuit-used actor runs no
+        # runMove; the switch-time Pursuit interception (pursuit_used) is a useMove (data/mods/gen3/moves.ts:513-519) and the
+        # called move below (Sleep Talk's dispatch) is never counted.
+        work=work._replace(active_move_actions=work.active_move_actions.at[rows,side].set(
+            gated.count_move_action(work.active_move_actions[rows,side],_move_action_ran)))
         # Destiny Bond ends at the holder's next move attempt: its onBeforeMove (priority -1), or
         # MoveAborted when sleep, freeze, flinch, paralysis, a confusion self-hit or Truant stops the
         # move (data/moves.ts destinybond condition). A Destiny Bond executed below sets it again
@@ -1285,6 +1362,15 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         if table.sleep_talk is not None:
             sleep_usable=table.sleep_talk.move[move]
             early_bird=table.sleep_talk.early_bird[_active(work.ability,work,side)]
+        # Gen 3 batch W12 (M11b.R3, X3): Snore's sleepUsable (data/moves.ts:17165) is its sleep ELIGIBILITY only: it reaches
+        # the slp onBeforeMove (cant slp, then the move continues and skippedTime counts the turn,
+        # data/mods/gen3/conditions.ts:24-41) through `_sleep_eligible`, never the Sleep Talk dispatch below, which stays
+        # keyed on `sleep_usable` (Sleep Talk only). The lifecycle observers model Sleep Talk only: a Snore lane fails closed.
+        _snore_usable=jnp.zeros_like(live)
+        if table.gated_moves is not None:
+            _snore_usable=gated.sleep_usable(table.gated_moves,move)
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,eligible & _snore_usable)
+        _sleep_eligible=sleep_usable | _snore_usable
         loafing=jnp.zeros_like(live)
         if table.entry is not None and table.entry.truant is not None:
             # Showdown 24c80eef data/mods/gen4/abilities.ts:570-575 (inherited by Gen 3): checks volatiles['truant'].
@@ -1315,12 +1401,12 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             _active(work.confusion_counter, work, side), thaw_roll=chance[:, 1],
             paralysis_roll=chance[:, 2], confusion_roll=chance[:, 3],
             flinched=(_active(work.volatile, work, side) & FLINCH) != 0,
-            sleep_usable=sleep_usable,early_bird=early_bird,loafing=loafing,defrost_move=_defrost,
+            sleep_usable=_sleep_eligible,early_bird=early_bird,loafing=loafing,defrost_move=_defrost,
             infatuated=((_active(work.volatile,work,side)&jnp.uint32(ATTRACT))!=0)
                 & (_active(work.hp,work,foe)>0),attract_roll=effect_draws[rows,side,4])
         if _lifecycle_trace and table.effects is not None:
             _public_trace=status_callbacks.unknown(_public_trace,eligible & _defrost & (_active(work.status,work,side)==m.FRZ))
-        if _device_public is not None:device_public.before_move(_device_public,work,side,before,eligible,loafing=loafing,sleep_usable=sleep_usable)
+        if _device_public is not None:device_public.before_move(_device_public,work,side,before,eligible,loafing=loafing,sleep_usable=_sleep_eligible)
         if _lifecycle_trace:
             from . import engine_outcome_diagnostics as _before_move_diagnostics
             _public_trace=_before_move_diagnostics.record_before_move_on_tape(_public_trace,before,side,
@@ -1336,7 +1422,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 before.status,jnp.where(old_status==m.SLP,status_callbacks.WAKE,status_callbacks.THAW),
                 eligible=eligible & (old_status!=m.NONE) & (before.status==m.NONE))
         _nightmare_before=work   # Gen 3 batch W13: the natural wake (slp's onBeforeMove cureStatus) ends Nightmare
-        work=talking.before_move(work,side,before.status,eligible=eligible,sleep_usable=sleep_usable)
+        work=talking.before_move(work,side,before.status,eligible=eligible,sleep_usable=_sleep_eligible)
         for name, value in (("status", before.status), ("status_counter", before.counter),
                             ("confusion_counter", before.confusion_counter)):
             current = getattr(work, name)
@@ -1453,6 +1539,16 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # move queued at the start of the turn, so a Sleep Talk or same-turn Encore call fails.
             _counter_kind=table.damage_moves.counter_kind[move]
             acts &= ~((_counter_kind>0) & ((_taken_kind[rows,side]!=_counter_kind) | (moves[rows,side]!=move)))
+        if table.gated_moves is not None:
+            # Gen 3 batch W12 (X7 position 5.2): the onTry gates of the EXECUTED move (after Sleep Talk's dispatch, X3), after
+            # PP and before the accuracy roll, Protect and immunity (data/mods/gen3/scripts.ts:302-304: a false Try ends the
+            # move silently). Snore fails unless its user is asleep now (data/moves.ts:17166-17168; after its own sleep
+            # check). Fake Out fails when activeMoveActions > 1 (data/moves.ts:5102-5107), the count after this runMove's
+            # increment above; a Fake Out called by Sleep Talk reads the caller's count (one runMove).
+            _w12_try_fails=acts & gated.try_fails(table.gated_moves,move,user_status=_active(work.status,work,side),
+                move_actions=work.active_move_actions[rows,side])
+            acts &= ~_w12_try_fails
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w12_try_fails)
         effective_weather=work.weather
         if table.weather is not None:
             effective_weather=climate.effective(table.weather,work.weather,
@@ -1540,6 +1636,25 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             power=_w15.power
             if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,
                 acts & (table.random_power.magnitude[move] | table.random_power.present[move]))
+        if table.gated_moves is not None:
+            # Gen 3 batch W12, before every type- or power-dependent factor below (items, STAB, effectiveness and immunity,
+            # weather damage, Flash Fire, combat.base_power's BasePower chain, Wonder Guard):
+            # - Weather Ball's Gen 3 onModifyMove (data/mods/gen3/moves.ts:664-686, useMoveInner's ModifyMove at
+            #   data/mods/gen3/scripts.ts:163-170): Fire / Water / Rock / Ice with the Gen 3 type category, x2 in any
+            #   EFFECTIVE weather (`effective_weather`: none under a living Cloud Nine / Air Lock). From here on `typ` and
+            #   `physical` are the move's effective type and category: every later reader in this action (the BasePower
+            #   chain included) reads them. The frz thaw stays catalog-typed (absorption.fire_thaws, gen3 conditions.ts:47).
+            # - Smelling Salts / Revenge basePowerCallback (data/moves.ts:17021-17027, :15062-15071; getDamage
+            #   sim/battle-actions.ts:1675-1677, before BasePower :1708): x2 on a paralysed target; x2 when the target's move
+            #   took HP from this user earlier this turn (the step-local last-hit record `_w12_damaged`).
+            _gated_power=power
+            power,typ,physical=gated.weather_ball(table.gated_moves,move,power,typ,physical,effective_weather)
+            power=gated.power(table.gated_moves,move,power,target_status=_active(work.status,work,foe),
+                damaged_by_target=_w12_damaged[rows,side])
+            if _lifecycle_trace:
+                _public_trace=status_callbacks.unknown(_public_trace,acts & ((power!=_gated_power)
+                    | table.gated_moves.weather_ball[move] | table.gated_moves.dream_eater[move]
+                    | table.gated_moves.smelling_salts[move] | table.gated_moves.fake_out[move]))
         # Struggle's ??? (gen4 struggle onModifyMove) is resolved before the stat events: no type item matches it.
         is_struggle = move == table.struggle
         typ = jnp.where(is_struggle, 0, typ)
@@ -1572,6 +1687,14 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         # that is not super-effective. Every effect gated on an immune hit (damage, fixed damage and Counter, the
         # secondaries, contact, Knock Off, drain, recoil, self effects, the second hit) then does nothing, as for a type
         # immunity; Protect's TryHit runs first and a missed move never reaches it (the reveal below).
+        if table.gated_moves is not None:
+            # Gen 3 batch W12 (M11b.R1): Dream Eater's onTryImmunity (data/mods/gen4/moves.ts:375-380) is false unless the
+            # target sleeps with no Substitute; a false TryImmunity is a natural immunity (data/mods/gen3/scripts.ts:333-340:
+            # naturalImmunity, which still rolls accuracy :386 and lets TryHit (Protect, Wonder Guard) act first, then prints
+            # -immune :398-404). Folded into `immune` exactly like a type immunity, so damage, drain, Counter's record,
+            # secondaries and contact skip it and the existing miss / Protect / Wonder Guard order is unchanged.
+            immune |= gated.dream_eater_immune(table.gated_moves,move,_active(work.status,work,foe),
+                _active(work.substitute_hp,work,foe))
         _wonder=jnp.zeros_like(immune)
         if table.combat is not None:
             _wonder=traits.wonder_guard_blocks(table.combat,_active(work.ability,work,foe),move,typ,num,den)
@@ -1642,6 +1765,55 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             burned=_active(work.status, work, side) == m.BRN,
             guts=guts,
             effectiveness_num=num, effectiveness_den=den, immune=immune, roll=85 + chance[:, 5], screen=_w04_screen)
+        if table.future_attack is not None:
+            # Gen 3 batch W08 (M07): Future Sight / Doom Desire's onTry (data/mods/gen4/moves.ts:558-587,
+            # data/mods/gen3/moves.ts:220-249) runs in tryMoveHit's Try event (data/mods/gen3/scripts.ts:302), BEFORE
+            # Invulnerability, type immunity, the accuracy roll and TryHit (Protect, Wonder Guard), and returns null: no
+            # hit this turn. It fails if the TARGET's slot already holds futuremove (gen4/moves.ts:559
+            # `target.side.addSlotCondition(target, 'futuremove')`), leaving that condition untouched; else it stores the
+            # getDamage(source, target, {basePower 80/120, Special/Physical, willCrit false, type '???'}) computed NOW
+            # with the user's ordinary damage-roll column (85 + draws[s][5]) and no crit. The setter writes the foe
+            # (target) side's slot leaves; the source is the user's party index.
+            _w08_table=table.future_attack
+            _w08_physical=_w08_table.physical[move]
+            _w08_future=acts & _w08_table.future[move]
+            _w08_typeless=jnp.zeros_like(typ)
+            _w08_attack_num,_w08_attack_den=(1,1)
+            _w08_defense_num,_w08_defense_den=(1,1)
+            if table.items is not None:
+                # The stored category and move type 0 ('???'): no type item applies, the stat items do.
+                _w08_attack_num,_w08_attack_den=held.attack_modifier(table.items,
+                    _active(work.item,work,side),_active(work.species,work,side),_w08_physical,move_type=_w08_typeless)
+                _w08_defense_num,_w08_defense_den=held.defense_modifier(table.items,
+                    _active(work.item,work,foe),_active(work.species,work,foe),_w08_physical)
+            if table.combat is not None:
+                _w08_attack_num,_w08_attack_den=traits.attack_modifier(table.combat,_active(work.ability,work,side),
+                    _active(work.status,work,side),_w08_physical,item_num=_w08_attack_num,item_den=_w08_attack_den,
+                    foe_ability=_active(work.ability,work,foe),foe_hp=_active(work.hp,work,foe))
+                _w08_defense_num,_w08_defense_den=traits.defense_modifier(table.combat,_active(work.ability,work,foe),
+                    _active(work.status,work,foe),_w08_physical,item_num=_w08_defense_num,item_den=_w08_defense_den)
+            _w08_screen=False
+            if table.side_conditions is not None:
+                # ModifyDamagePhase1 (data/mods/gen3/scripts.ts:64): Reflect / Light Screen by the STORED category.
+                _w08_screen=side_rules.damage_screen(table.side_conditions,side_rules.from_state(work),move,foe,_w08_physical)
+            _w08_damage=delayed.use_damage(_w08_table,move,level=_active(work.level,work,side),
+                attacker_stats=attack_stats,defender_stats=defense_stats,
+                attacker_boosts=attack_boosts,defender_boosts=defense_boosts,
+                burned=_active(work.status,work,side)==m.BRN,guts=guts,hustle=hustle,
+                attack_num=_w08_attack_num,attack_den=_w08_attack_den,
+                defense_num=_w08_defense_num,defense_den=_w08_defense_den,
+                screen=_w08_screen,roll=85+chance[:,5])
+            _w08_slot=delayed.start(_w08_table,move,_w08_damage,work.active[rows,side],
+                counter=work.future_counter[rows,foe],stored_move=work.future_move[rows,foe],
+                stored_damage=work.future_damage[rows,foe],stored_source=work.future_source[rows,foe],acts=acts)
+            work=work._replace(future_counter=work.future_counter.at[rows,foe].set(_w08_slot.counter),
+                future_move=work.future_move.at[rows,foe].set(_w08_slot.move),
+                future_damage=work.future_damage.at[rows,foe].set(_w08_slot.damage),
+                future_source=work.future_source.at[rows,foe].set(_w08_slot.source))
+            # Started or failed, the move deals no hit this turn: neither reaches accuracy, Protect or the damage write.
+            acts=acts & ~_w08_future
+            # No lifecycle receipt owns -start|SOURCE|Future Sight or the silent -fail: fail closed.
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w08_future)
         if table.damage_moves is not None:
             damage=special_hits.resolve_fixed(table.damage_moves,move,_active(work.level,work,side),
                 damage,immune=immune)
@@ -1977,8 +2149,16 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # Substitute; at full HP the heal is silent. Liquid Ooze (gen4 abilities.ts, the target's
             # onSourceTryHeal) instead damages the drainer by the same amount, even at full HP, and
             # an Ooze KO faints the drainer first (instafaint).
-            _drained=acts & hit & ~immune & (dealt>0) & (table.damage_moves.drain_den[move]>0)
-            _ooze=_drained & table.damage_moves.liquid_ooze[_active(work.ability,work,foe)]
+            _drain_den=table.damage_moves.drain_den[move]
+            _ooze_exempt=jnp.zeros_like(acts)
+            if table.gated_moves is not None:
+                # Gen 3 batch W12 (M11b.R1): Dream Eater drains [1, 2] (data/moves.ts:4265) through this same path, and the
+                # gen4 Liquid Ooze reverses a drain only when `this.activeMove?.id !== 'dreameater'`
+                # (data/mods/gen4/abilities.ts:274-283): Dream Eater heals normally; every other drain keeps the reversal.
+                _drain_den=gated.drain_den(table.gated_moves,move,_drain_den)
+                _ooze_exempt=gated.liquid_ooze_exempt(table.gated_moves,move)
+            _drained=acts & hit & ~immune & (dealt>0) & (_drain_den>0)
+            _ooze=_drained & table.damage_moves.liquid_ooze[_active(work.ability,work,foe)] & ~_ooze_exempt
             _drain=special_hits.drain_amount(dealt,hits_sub)
             _drain_old=_active(work.hp,work,side)
             _drain_new=jnp.where(_ooze,jnp.maximum(0,_drain_old-_drain),
@@ -2216,6 +2396,23 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                     work,_=_rage_hit(work,table,foe,_w05_run & ~_w05_hits_sub,_device_public=_device_public)
                 work=_w05_after_hit(work,_w05_h,_w05_run,_w05_dealt,_w05_hits_sub)
                 _w05_running=_w05_run
+        # Gen 3 batch W12: Revenge's record (gated.damaged_by_move / record_damage) from the LAST executed hit's `dealt` /
+        # `hits_sub` (rewritten above by Bonemerang's second hit and by each W05 loop hit that ran): attackedBy's damage is
+        # what the last hit returned (data/mods/gen3/scripts.ts:470, :478), 0 for a Substitute hit or Endure's 0 at 1 HP.
+        # Never the W05 total (_w05_total_damage) and never Counter's record (_taken_*), which keeps an earlier hit.
+        _w12_damaged=gated.record_damage(_w12_damaged,foe,gated.damaged_by_move(acts & hit & ~immune,hits_sub,dealt))
+        if table.gated_moves is not None:
+            # Gen 3 batch W12: Smelling Salts' onHit (data/moves.ts:17034-17036) cures a paralysed target the hit reached (a
+            # Substitute hit nulls the target first, sim/battle-actions.ts:1123-1125, :1255) and that still has HP
+            # (cureStatus, sim/pokemon.ts:1697-1705): after the damage, before the secondaries. -curestatus|T|par|[msg].
+            # Paralysis only, so no sleep starts or ends here and W13's Nightmare has nothing to synchronise.
+            _w12_status,_w12_counter,_w12_cured=gated.smelling_salts_cure(table.gated_moves,move,
+                _active(work.status,work,foe),_active(work.status_counter,work,foe),
+                landed=acts & hit & ~immune,hits_sub=hits_sub,target_hp=_active(work.hp,work,foe))
+            work=work._replace(status=_set_active(work.status,work,foe,_w12_status),
+                status_counter=_set_active(work.status_counter,work,foe,_w12_counter))
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w12_cured)
+            if _device_public is not None:device_public.observe(_device_public,work,_w12_cured)
         if table.focus_punch is not None:
             work=focusing.hit(work,side,move,table.focus_punch,eligible=acts & hit & ~immune & ~hits_sub & ~_w15_no_hit)
         # Gen 3 floors recoil from actual damage, including capped sub damage.
@@ -3818,34 +4015,170 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             work,_public_trace=_forecast(work,table,eligible,fainted_since=_faint_before_hp,_public_trace=_public_trace,
                 _lifecycle=_lifecycle_trace,_device_public=_device_public)
         work=_clear_fainted_boosts(work,_faint_before_hp,eligible=eligible)
+    if table.future_attack is not None:
+        # Gen 3 batch W08 (M07; WIRE-RULINGS X12 order 11, X14): the futuremove slot condition's Residual visit
+        # (data/mods/gen4/conditions.ts:134-137 onResidualOrder 11), after the order-10 list and before Perish (12). A
+        # slot condition's effectHolder is the slot's Pokemon, so the two sides sort by the occupants' Speed (the same
+        # end_speed snapshot as the order-10 and Perish passes); an exact tie is the order-11 pair's own coordinate,
+        # W13's residual_ties column 6 (residual_tie_draws, already key-derived when absent and the saved copy on a resumed
+        # turn). Each visit decrements the duration and at 0 runs onEnd
+        # (sim/battle.ts:530-537, data/conditions.ts:400-426): no hit into a fainted slot; else the hit through
+        # trySpreadMoveHit (Invulnerability, then the stored accuracy with held_extra.accuracy_hit), the Substitute by
+        # X23's whole-number rule, the HP write with no Endure / Protect / Wonder Guard / type immunity, then the hit
+        # loop's eachEvent('Update') (sim/battle-actions.ts:1030). Focus Band (held_extra column 12) is refused by
+        # ported/m07.json until W21, so no Focus Band step here.
+        # Verdict W08 AMEND (faint resolution): the expiry takes fieldEvent's duration branch, which `continue`s past
+        # the loop's resolveFaints (sim/battle.ts:530-537 against 578-583); Gen 3's hit loop resolves no faint
+        # (sim/battle-actions.ts:1039 is gen >= 5); the end handler's checkWin (data/conditions.ts:425) reads pokemonLeft,
+        # which only faintMessages lowers (sim/battle.ts:2617, 2676-2686). So a delayed KO is QUEUED (_w08_pending): the
+        # zero-HP mon stays active with its ability, boosts and weather suppression until the next handler that is not
+        # an expiry resolves it (_resolve_queued_faints): the other slot's non-expiring visit here, a Perish tick that does
+        # not end below, or the post-Perish point after White Herb. The battle cannot end between the two visits, so the
+        # pass's gate is taken once.
+        if table.held_extra is None:
+            raise ValueError('W08: the future_attack rows require the held_extra accuracy table')
+        _w08_table=table.future_attack
+        _w08_first=jnp.where(end_speed[:,0]!=end_speed[:,1],(end_speed[:,1]>end_speed[:,0]).astype(jnp.int32),
+            residual_tie_draws[:,residual_order.FUTURE_TIE_COLUMN] & 1)
+        # The Residual event reached order 11 in a battle not yet ended (an earlier handler's resolveFaints/checkWin).
+        _w08_continues=residual_ready & jnp.all(jnp.any(work.hp>0,axis=2),axis=1)
+        _w08_pass_hp=work.hp
+        _w08_pending=jnp.zeros(work.active.shape,bool)
+        _w08_queue_first=_w08_first
+        for order in range(2):
+            side=jnp.where(order==0,_w08_first,1-_w08_first)
+            _w08_source_side=1-side
+            _w08_live=_w08_continues & (work.future_counter[rows,side]>0)
+            _w08_source=work.future_source[rows,side]
+            _w08_source_slot=jnp.clip(_w08_source,0,5)
+            # Still in Showdown's active list (not `.fainted`): alive, or zero HP with its delayed KO still queued. HP > 0
+            # alone is not that test: a queued KO keeps its ability and boosts until the faint resolves.
+            _w08_present=(work.hp[rows[:,None],sides,work.active]>0) | _w08_pending
+            # The stored source's CURRENT accuracy stage: 0 once it has left the field or its faint has resolved
+            # (switch-out and faintMessages both run clearVolatile, which resets its boosts: sim/pokemon.ts:1530-1539).
+            _w08_source_on_field=((_w08_source>=0) & (work.active[rows,_w08_source_side]==_w08_source_slot)
+                & _w08_present[rows,_w08_source_side])
+            _w08_source_accuracy=jnp.where(_w08_source_on_field,work.boosts[rows,_w08_source_side,_w08_source_slot,5],0)
+            # The source's Compound Eyes is RETAINED off the field and after a faint (verdict W08: source handlers are
+            # collected explicitly, sim/battle.ts:1091-1092; Gen 3 ignoringAbility has no inactive test,
+            # sim/pokemon.ts:879-885). Its identity is the CURRENT one: an active's ability (a copy counts, a queued KO
+            # included), else the base ability, because clearVolatile at a switch-out or a resolved faint restores
+            # this.ability = this.baseAbility (sim/pokemon.ts:1545), so a previously copied ability no longer counts.
+            _w08_compound_eyes=jnp.zeros_like(_w08_live)
+            if table.combat is not None:
+                _w08_source_ability=jnp.where(_w08_source_on_field,work.ability[rows,_w08_source_side,_w08_source_slot],
+                    work.base_ability[rows,_w08_source_side,_w08_source_slot])
+                _w08_compound_eyes=(_w08_source>=0) & table.combat.compound_eyes[_w08_source_ability]
+            _w08_sand_veil=jnp.zeros_like(_w08_live)
+            if table.weather is not None:
+                # sim/field.ts suppressingWeather skips only a `.fainted` active: a queued KO still suppresses.
+                _w08_weather=climate.effective(table.weather,work.weather,
+                    work.ability[rows[:,None],sides,work.active],
+                    jnp.where(_w08_pending,1,work.hp[rows[:,None],sides,work.active]))
+                _w08_sand_veil=table.weather.sand_veil[_active(work.ability,work,side)] & (_w08_weather==climate.SAND)
+            # No semi-invulnerable state exists at this base (W07, wave 6) and no Lock-On bit (W11, wave 7): the real state
+            # for both is "off". Foresight is read from the occupant's volatile bit, as the W05 loop reads it (no admitted
+            # move sets it at this base either).
+            _w08_r=delayed.residual(_w08_table,delayed_accuracy_draws[rows,side],
+                counter=work.future_counter[rows,side],stored_move=work.future_move[rows,side],
+                stored_damage=work.future_damage[rows,side],stored_source=_w08_source,
+                target_hp=_active(work.hp,work,side),target_substitute_hp=_active(work.substitute_hp,work,side),
+                eligible=_w08_continues,invulnerable=jnp.zeros_like(_w08_live),
+                target_foresight=(_active(work.volatile,work,side) & jnp.uint32(_W05_FORESIGHT))!=0,
+                held_table=table.held_extra,target_item=_active(work.item,work,side),
+                source_accuracy_stage=_w08_source_accuracy,target_evasion_stage=_active(work.boosts,work,side)[:,6],
+                compound_eyes=_w08_compound_eyes,sand_veil=_w08_sand_veil)
+            _w08_hp=_active(work.hp,work,side)
+            _w08_dealt=jnp.where(_w08_r.hits_mon,jnp.minimum(_w08_hp,_w08_r.mon_damage),0)
+            work=work._replace(future_counter=work.future_counter.at[rows,side].set(_w08_r.counter),
+                future_move=work.future_move.at[rows,side].set(_w08_r.move),
+                future_damage=work.future_damage.at[rows,side].set(_w08_r.damage),
+                future_source=work.future_source.at[rows,side].set(_w08_r.source),
+                substitute_hp=_set_active(work.substitute_hp,work,side,jnp.where(_w08_r.hits_sub,_w08_r.substitute_hp,
+                    _active(work.substitute_hp,work,side))),
+                hp=_set_active(work.hp,work,side,_w08_hp-_w08_dealt))
+            if table.power_markers is not None:   # Rage: delayed Future Sight / Doom Desire Hit event
+                work,_=_rage_hit(work,table,side,_w08_r.hits_mon,_device_public=_device_public)
+            # A delayed KO joins the faint queue (spreadDamage's faint() only queues it).
+            _w08_ko=_w08_r.hits_mon & (_w08_hp>0) & (_w08_dealt>=_w08_hp)
+            _w08_queue_first=jnp.where(_w08_ko & ~jnp.any(_w08_pending,axis=1),side,_w08_queue_first)
+            _w08_pending=_w08_pending | (_w08_ko[:,None] & (sides==side[:,None]))
+            # No lifecycle receipt owns -end|TARGET|move: Future Sight, the -miss or the delayed -damage: fail closed.
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w08_live)
+            if _device_public is not None:
+                # The delayed -damage is an UNTAGGED residual-phase line after the holder's order-10 item slot: the host
+                # reader classifies it as an unrecognized residual source and discards the pre-item snapshot
+                # (src/pokezero/belief.py:2677-2688); the device's HP_UNKNOWN does the same
+                # (engine_device_negative_items.hp_line, discard). HP_ACTION would overwrite the snapshot with post-item
+                # damage and rule out a true Leftovers holder that was at full HP at its slot.
+                device_public.hp_line(_device_public,work,side,_w08_r.hits_mon & (_w08_dealt>0),
+                    source_class=device_public.HP_UNKNOWN)
+                device_public.observe(_device_public,work,_w08_r.due)
+            # The hit loop's own Update point after a successful delayed hit (Substitute included: HIT_SUBSTITUTE is not
+            # false), running the existing Update handlers (Lum Berry, infatuation's Update), before the next handler.
+            if _lifecycle_trace:work,_public_trace=_lum_update(work,table,_w08_r.lands,_public_trace,_device_public=_device_public)
+            else:work=_lum_update(work,table,_w08_r.lands,_device_public=_device_public)
+            # Only a visit that does not expire reaches fieldEvent's resolveFaints (sim/battle.ts:582): there an earlier
+            # queued delayed KO resolves (Forecast at its suppressor's End, boosts reset). An expiry continues past it.
+            work,_w08_pending,_public_trace=_resolve_queued_faints(work,table,_w08_pending,_w08_pass_hp,_w08_queue_first,
+                _w08_live & ~_w08_r.due,_public_trace=_public_trace,_lifecycle=_lifecycle_trace,_device_public=_device_public)
+    else:
+        _w08_pass_hp=work.hp
+        _w08_pending=jnp.zeros(work.active.shape,bool)
+        _w08_queue_first=jnp.zeros(work.active.shape[:1],jnp.int32)
     # Fidelity M2 (design 2.3): Perish Song's residual (data/mods/gen4/moves.ts:993-999, order 12), after the order-10
     # list. Faster first; an equal-Speed pair takes effect[1][3] & 1 (that side first). The duration falls; at 0 its onEnd
     # prints perish0 and faints the holder (faint() queues it), else -start|X|perishN. A fainted holder is skipped. The end
     # path runs no faintMessages before the next handler (sim/battle.ts:515-523), so both holders resolve even when the
     # first faint empties a side (Gen 3 checkWin with both sides empty is a tie): the pass is gated once, at its start.
+    # W08 composition (verdict W08 AMEND): a delayed KO still queued from order 11 (_w08_pending) has not ended the
+    # battle (pokemonLeft is unchanged) and its holder is not `.fainted`, so its Perish handler still runs
+    # (sim/battle.ts:527-529). A tick that does not end (count >= 2) reaches resolveFaints (sim/battle.ts:582): the
+    # queued delayed KOs resolve there, and if that empties a side the battle ends before the other holder's tick.
+    _w08_pending_mon=_w08_pending[:,:,None] & (jnp.arange(work.hp.shape[2])[None,None,:]==work.active[:,:,None])
     if _device_public is not None:
-        # BUG F1 (snapshot): each active alive at the Perish pass's start and its perish counter (_perish_upkeep_line).
-        _upkeep_alive=work.hp[rows[:,None],sides,work.active]>0
+        # BUG F1 (snapshot): each active whose Perish handler runs (alive, or a queued delayed KO) and its perish
+        # counter (_perish_upkeep_line).
+        _upkeep_alive=(work.hp[rows[:,None],sides,work.active]>0) | _w08_pending
         _upkeep_count=work.perish_counter[rows[:,None],sides,work.active]
-    _perish_continues=residual_ready & jnp.all(jnp.any(work.hp>0,axis=2),axis=1)
+    _perish_continues=residual_ready & jnp.all(jnp.any((work.hp>0) | _w08_pending_mon,axis=2),axis=1)
     _perish_first=jnp.where(end_speed[:,0]!=end_speed[:,1],(end_speed[:,1]>end_speed[:,0]).astype(jnp.int32),effect_draws[:,1,3] & 1)
-    _forecast_perish_hp=work.hp
+    # The faint queue's snapshot and first side: queued order-11 KOs precede this pass's own faints.
+    _forecast_perish_hp=jnp.where(_w08_pending_mon,_w08_pass_hp,work.hp)
+    _perish_queue_first=jnp.where(jnp.any(_w08_pending,axis=1),_w08_queue_first,_perish_first)
+    _perish_gate=_perish_continues
+    _perish_flush_end=jnp.zeros_like(_perish_continues)
     for order in range(2):
         side=jnp.where(order==0,_perish_first,1-_perish_first)
         _faint_before_hp=work.hp
         _perish_counter=_active(work.perish_counter,work,side)
-        _perish_holder=_perish_continues & (_active(work.hp,work,side)>0) & (_perish_counter>0)
+        _perish_holder=_perish_gate & ((_active(work.hp,work,side)>0) | _w08_pending[rows,side]) & (_perish_counter>0)
         _perish_faint=_perish_holder & (_perish_counter==1)
         work=work._replace(perish_counter=_set_active(work.perish_counter,work,side,jnp.where(_perish_holder,_perish_counter-1,_perish_counter)),
             hp=_set_active(work.hp,work,side,jnp.where(_perish_faint,0,_active(work.hp,work,side))))
         if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_perish_holder)
         # perish0 then faint: a faint line, no -damage (as Destiny Bond's and Self-Destruct's faints).
         if _device_public is not None:device_public.observe(_device_public,work,_perish_faint,record_damage=False)
-        work=_clear_fainted_boosts(work,_faint_before_hp,eligible=_perish_continues)
+        work=_clear_fainted_boosts(work,_faint_before_hp,eligible=_perish_gate)
+        if table.future_attack is not None:
+            # A non-ending tick's resolveFaints resolves the queued delayed KOs (with any earlier queued Perish faint);
+            # checkWin there can end the battle before the next holder's tick.
+            _perish_flush=_perish_holder & (_perish_counter>1)
+            work,_w08_pending,_public_trace=_resolve_queued_faints(work,table,_w08_pending,_forecast_perish_hp,
+                _perish_queue_first,_perish_flush,_public_trace=_public_trace,_lifecycle=_lifecycle_trace,
+                _device_public=_device_public)
+            _perish_ended=_perish_flush & ~jnp.all(jnp.any(work.hp>0,axis=2),axis=1)
+            _perish_flush_end=_perish_flush_end | _perish_ended
+            _perish_gate=_perish_gate & ~_perish_ended
     if _device_public is not None:
         # BUG F1: a battle ended by the Perish pass's queued faints still prints |upkeep (unless a later handler's
         # faintMessages ends it first), so the device's upkeep is "the residual printed |upkeep", not residual_ready & ~done.
-        _upkeep_perish_end,_upkeep_living=_perish_upkeep_line(work,table,_perish_continues,_perish_first,_upkeep_alive,_upkeep_count)
+        # A queued delayed KO that empties a side is the same case.
+        _upkeep_perish_end,_upkeep_living=_perish_upkeep_line(work,table,_perish_continues,_perish_first,_upkeep_alive,
+            _upkeep_count,flush_end=_perish_flush_end)
+        # Unlike a Perish faint, a delayed KO already printed its -damage ... 0 fnt line, so B2's sweep at |upkeep does
+        # not see it at a positive HP: never swept as living.
+        _upkeep_living=_upkeep_living & ~(_w08_pending_mon.any(axis=2))
     # Fidelity WH: White Herb's onResidual (order 29, after every Gen 3 handler above; data/items.ts:7697-7700). fieldEvent
     # skips a fainted holder and stops once the battle has ended (sim/battle.ts:510-514, 565-566). An equal-Speed pair is
     # inert (each restore touches only its own holder). Reached in Gen 3 when an Intimidate switch-in's drop met no later
@@ -3855,8 +4188,13 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,jnp.any(_herb,axis=1))
     # Perish's duration-end callbacks both queue before faintMessages; the later queued recipient remains active at
     # the earlier suppressor's End, even if its HP is already zero. The next ordinary callback flushes the queue.
-    work,_public_trace=_forecast(work,table,_perish_continues,fainted_since=_forecast_perish_hp,queue_first=_perish_first,
+    # Delayed KOs still queued from order 11 resolve with them (verdict W08 AMEND); an already resolved one re-runs
+    # Forecast idempotently (no weather change since).
+    work,_public_trace=_forecast(work,table,_perish_continues,fainted_since=_forecast_perish_hp,queue_first=_perish_queue_first,
         _public_trace=_public_trace,_lifecycle=_lifecycle_trace,_device_public=_device_public)
+    if table.future_attack is not None:
+        # ... and their clearVolatile resets the boosts here, not at the delayed hit.
+        work=_clear_fainted_boosts(work,_forecast_perish_hp,eligible=jnp.any(_w08_pending,axis=1))
     # Fidelity M1 (design 2.3): mustrecharge has a duration and no residual handler, so the Residual event
     # still decrements it, last (order false sorts after every numbered handler, sim/battle.ts). At 0 it ends
     # silently: a recharge action cancelled by a Gen 3 faint expires here. Fainted holders are cleared below;
@@ -3924,6 +4262,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     work = work._replace(residual_tie_draws=jnp.where(defer_residual[:,None],residual_tie_draws,0))
     # Gen 3 batch W05 (M01.R5): the saved suspended-turn copy of the multihit stream, zero otherwise (as random_power_draws).
     work = work._replace(multihit_draws=jnp.where(defer_residual[:,None,None],multihit_draws,0))
+    # Gen 3 batch W08 (M07): the one saved suspended-turn copy of the delayed_accuracy stream, zero otherwise. A resumed
+    # step that suspends again saves the replayed (original) value, so repeated suspension keeps the first draw.
+    work = work._replace(delayed_accuracy_draws=jnp.where(defer_residual[:,None],delayed_accuracy_draws,0))
     if _lifecycle_trace:
         from . import engine_baton_pass_callbacks as baton_callbacks
         _public_trace=baton_callbacks.finalize_request(_public_trace,work)
@@ -3998,7 +4339,7 @@ def step_with_public(state,actions,table,trackers,*,belief_tables=None,chance_in
     return step_with_chance(state,actions,table,chance,_device_public=context)
 
 
-def _perish_upkeep_line(state,table,perish_continues,perish_first,alive,count):
+def _perish_upkeep_line(state,table,perish_continues,perish_first,alive,count,flush_end=None):
     """BUG F1: (ended [B], living [B,2]). ended: the lanes on which a battle ended by Perish Song's end path still prints
     |upkeep. living: each side's Perish faint whose |faint| line follows |upkeep (runAction's faintMessages, sim/battle.ts:2856):
     B2's non-proc sweep at |upkeep still sees that mon alive (engine_device_negative_items.upkeep's `living`).
@@ -4025,10 +4366,13 @@ def _perish_upkeep_line(state,table,perish_continues,perish_first,alive,count):
 
     state: the step's state right after the Perish pass (items, abilities and counters before White Herb, the recharge tick
     and Solar Beam's residual). alive [B,2]: each active alive when the pass started (not fainted earlier, so its handlers
-    run); count [B,2]: their perish counters then."""
+    run; a W08 delayed KO still queued counts); count [B,2]: their perish counters then. flush_end [B] (None: none): the
+    pass's own non-ending tick resolved queued W08 delayed KOs and that ended the battle (no |upkeep). A battle emptied
+    only by queued delayed KOs, with no later handler, prints |upkeep before their |faint| lines like Perish's."""
     rows=jnp.arange(state.hp.shape[0]);first=jnp.asarray(perish_first,jnp.int32)
     holder=perish_continues[:,None] & alive & (count>0)
     later=(holder & (count==1))[rows,first] & (holder & (count>1))[rows,1-first]
+    if flush_end is not None:later |= jnp.asarray(flush_end,bool)
     pick=lambda value:value[rows[:,None],jnp.arange(2)[None,:],state.active]
     handlers=(pick(state.protect_counter)>0) | (pick(state.recharge_counter)==2) | (pick(state.charge_counter)==2)
     if table.entry is not None and table.entry.truant is not None:handlers |= table.entry.truant[pick(state.ability)]

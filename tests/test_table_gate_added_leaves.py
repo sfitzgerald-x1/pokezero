@@ -34,6 +34,7 @@ _REGISTRY_ATTRS = (
     'LEGACY_SNAPSHOT_SCHEMA',
     'V2_SNAPSHOT_SCHEMA',
     'V3_SNAPSHOT_SCHEMA',
+    'V4_SNAPSHOT_SCHEMA',
     'CURRENT_SNAPSHOT_SCHEMA',
 )
 _ORIGINAL_REGISTRY_OBJECTS = {attr: getattr(G, attr) for attr in _REGISTRY_ATTRS}
@@ -75,6 +76,7 @@ V1 = 'pokezero.table_gate.snapshot.v1'
 V2 = 'pokezero.table_gate.snapshot.v2'
 V3 = 'pokezero.table_gate.snapshot.v3'
 V4 = 'pokezero.table_gate.snapshot.v4'
+V5 = 'pokezero.table_gate.snapshot.v5'
 PR_LEAVES = ('state.queued_switch_target', 'state.queued_run_switch', 'state.attract_source')
 # Gen 3 wave-1 state leaves (gpu_engine/state.py, after attract_source), in BattleState field order: (path, suffix).
 # Every one is int32 with neutral fill 0.
@@ -94,13 +96,30 @@ WAVE2_LEAVES = (
 )
 WAVE2_PATHS = tuple(path for path, _ in WAVE2_LEAVES)
 WAVE2_FIELDS = tuple(path.split('.', 1)[1] for path in WAVE2_PATHS)
-# Omission sets of the historical generations on this head (each also omits the wave-2 leaf).
-V1_OMITTED = tuple(sorted(PR_LEAVES + WAVE1_PATHS + WAVE2_PATHS))
-V2_OMITTED = tuple(sorted(WAVE1_PATHS + WAVE2_PATHS))
-V3_OMITTED = tuple(sorted(WAVE2_PATHS))
+# Gen 3 wave-3 state leaves (gpu_engine/state.py, after multihit_draws; W08's five, then W12's one), in BattleState field
+# order: (path, neutral fill). Every one is int32 with suffix (2,); only future_source has a non-zero neutral fill.
+WAVE3_LEAVES = (
+    ('state.future_counter', 0),
+    ('state.future_move', 0),
+    ('state.future_damage', 0),
+    ('state.future_source', -1),
+    ('state.delayed_accuracy_draws', 0),
+    ('state.active_move_actions', 0),
+)
+WAVE3_PATHS = tuple(path for path, _ in WAVE3_LEAVES)
+WAVE3_FIELDS = tuple(path.split('.', 1)[1] for path in WAVE3_PATHS)
+# Omission sets of the historical generations on this head (each also omits every leaf added after it).
+V1_OMITTED = tuple(sorted(PR_LEAVES + WAVE1_PATHS + WAVE2_PATHS + WAVE3_PATHS))
+V2_OMITTED = tuple(sorted(WAVE1_PATHS + WAVE2_PATHS + WAVE3_PATHS))
+V3_OMITTED = tuple(sorted(WAVE2_PATHS + WAVE3_PATHS))
+V4_OMITTED = tuple(sorted(WAVE3_PATHS))
 # Historical literals: the v1 and v2 omission sets as the wave-1 head declared them (before the wave-2 leaf existed).
 WAVE1_HEAD_V1_OMITTED = tuple(sorted(PR_LEAVES + WAVE1_PATHS))
 WAVE1_HEAD_V2_OMITTED = tuple(sorted(WAVE1_PATHS))
+# Historical literals: the v1, v2 and v3 omission sets as the wave-2 head declared them (before the wave-3 leaves).
+WAVE2_HEAD_V1_OMITTED = tuple(sorted(PR_LEAVES + WAVE1_PATHS + WAVE2_PATHS))
+WAVE2_HEAD_V2_OMITTED = tuple(sorted(WAVE1_PATHS + WAVE2_PATHS))
+WAVE2_HEAD_V3_OMITTED = tuple(sorted(WAVE2_PATHS))
 
 
 def _wave1_arrays(batch=2):
@@ -123,6 +142,16 @@ def _wave2_stored(step=0, batch=2):
     return {f'{step}/{path}': np.zeros((batch,) + suffix, np.int32) for path, suffix in WAVE2_LEAVES}
 
 
+def _wave3_arrays(batch=2):
+    """Neutral wave-3 leaves (future_source -1, the others 0) for a ``batch``-row state, in field order."""
+    return tuple(_frozen(np.full((batch, 2), fill, np.int32)) for _, fill in WAVE3_LEAVES)
+
+
+def _wave3_stored(step=0, batch=2):
+    """Neutral wave-3 leaves as stored npz entries of one snapshot step."""
+    return {f'{step}/{path}': np.full((batch, 2), fill, np.int32) for path, fill in WAVE3_LEAVES}
+
+
 class SnapshotAddedLeavesTests(unittest.TestCase):
     """Snapshot schema identity (``SNAPSHOT_SCHEMAS``), trusted historical admission (``TRUSTED_HISTORICAL_FIXTURES``),
     full-path domain-separated extension digests (``_digest``, ``snapshot_digest``, ``discrete_snapshot_digest``),
@@ -130,11 +159,11 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
     ``SnapshotSchema``/``SNAPSHOT_SCHEMAS``, and ``TrustedHistoricalFixture``/``TRUSTED_HISTORICAL_FIXTURES``."""
 
     def _templates(self):
-        # attract_source (PR 3), the Gen 3 wave-1 leaves and the wave-2 leaf default to their neutral values so the PR 2
-        # cases below keep their three-leaf spelling.
+        # attract_source (PR 3) and the Gen 3 wave-1, wave-2 and wave-3 leaves default to their neutral values so the
+        # PR 2 cases below keep their three-leaf spelling.
         S = namedtuple('S', ('hp', 'queued_switch_target', 'queued_run_switch', 'attract_source') + WAVE1_FIELDS
-                       + WAVE2_FIELDS,
-                       defaults=(NEUTRAL_SOURCE,) + _wave1_arrays(2) + _wave2_arrays(2))
+                       + WAVE2_FIELDS + WAVE3_FIELDS,
+                       defaults=(NEUTRAL_SOURCE,) + _wave1_arrays(2) + _wave2_arrays(2) + _wave3_arrays(2))
         P = namedtuple('P', 'turn')
         state = S(np.ones((2, 2), np.int32), np.full((2, 2), -1, np.int32), np.zeros((2, 2), np.bool_))
         public = P(np.ones((2,), np.int32))
@@ -213,36 +242,41 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
             G.save_snapshot(cur_path, snap, schema=G.SCHEMA, games=2)
             with np.load(cur_path, allow_pickle=False) as data:
                 full = {k: data[k] for k in data.files}
-            ext_keys = tuple(f'0/{p}' for p in PR_LEAVES + WAVE1_PATHS + WAVE2_PATHS)
+            ext_keys = tuple(f'0/{p}' for p in PR_LEAVES + WAVE1_PATHS + WAVE2_PATHS + WAVE3_PATHS)
             for key in ext_keys:
                 self.assertIn(key, full)
             stripped_arrays = {k: v for k, v in full.items() if k not in ext_keys}
-            wave1_keys = tuple(f'0/{p}' for p in WAVE1_PATHS + WAVE2_PATHS)
+            wave1_keys = tuple(f'0/{p}' for p in WAVE1_PATHS + WAVE2_PATHS + WAVE3_PATHS)
             v2_layout = {k: v for k, v in full.items() if k not in wave1_keys}
-            wave2_keys = tuple(f'0/{p}' for p in WAVE2_PATHS)
+            wave2_keys = tuple(f'0/{p}' for p in WAVE2_PATHS + WAVE3_PATHS)
             v3_layout = {k: v for k, v in full.items() if k not in wave2_keys}
+            wave3_keys = tuple(f'0/{p}' for p in WAVE3_PATHS)
+            v4_layout = {k: v for k, v in full.items() if k not in wave3_keys}
 
-            # (d) Relabel a current snapshot as the preserved v2 generation (wave-1 leaves stripped, or retained)
-            #     -> refused by default and by explicit expected_schema=v3 (historical case) or v4 (current).
+            # (d) Relabel a current snapshot as the preserved v2 generation (later leaves stripped, or retained)
+            #     -> refused by default and by explicit expected_schema=v3 or v4 (historical) or v5 (current).
             for label, base_map in (('explicit_v2_stripped', v2_layout), ('explicit_v2_with_leaves', full)):
                 tampered = dict(base_map, identity=_encode_identity({
                     'schema': G.SCHEMA, 'games': 2, 'snapshot_schema': V2}))
                 p_sub = Path(d) / f'{label}.npz'
                 np.savez(p_sub, **tampered)
-                for kw in ({}, {'expected_schema': V3}, {'expected_schema': V4}):
+                for kw in ({}, {'expected_schema': V3}, {'expected_schema': V4}, {'expected_schema': V5}):
                     with self.subTest(attack=label, kw=kw):
                         with self.assertRaises(G.Refused) as caught:
                             G.load_snapshot(p_sub, state_tpl, public_tpl, **kw)
                         self.assertIn('historical downgrade refused', str(caught.exception))
 
-            # (e) Relabel a current v4 snapshot as the preserved wave-1 v3 generation (wave-2 leaf stripped, or
-            #     retained) -> refused by default and by explicit expected_schema=v4.
-            for label, base_map in (('explicit_v3_stripped', v3_layout), ('explicit_v3_with_leaf', full)):
+            # (e) Relabel a current v5 snapshot as the preserved wave-1 v3 or wave-2 v4 generation (later leaves
+            #     stripped, or retained) -> refused by default and by explicit expected_schema=v5.
+            for label, base_map, claimed in (
+                ('explicit_v3_stripped', v3_layout, V3), ('explicit_v3_with_leaf', full, V3),
+                ('explicit_v4_stripped', v4_layout, V4), ('explicit_v4_with_leaves', full, V4),
+            ):
                 tampered = dict(base_map, identity=_encode_identity({
-                    'schema': G.SCHEMA, 'games': 2, 'snapshot_schema': V3}))
+                    'schema': G.SCHEMA, 'games': 2, 'snapshot_schema': claimed}))
                 p_sub = Path(d) / f'{label}.npz'
                 np.savez(p_sub, **tampered)
-                for kw in ({}, {'expected_schema': V4}):
+                for kw in ({}, {'expected_schema': V5}):
                     with self.subTest(attack=label, kw=kw):
                         with self.assertRaises(G.Refused) as caught:
                             G.load_snapshot(p_sub, state_tpl, public_tpl, **kw)
@@ -299,10 +333,10 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
             G.save_snapshot(path, snap, schema=G.SCHEMA, games=2)
             with np.load(path, allow_pickle=False) as raw_data:
                 raw_ident = json.loads(raw_data['identity'].tobytes())
-            self.assertEqual(raw_ident.get('snapshot_schema'), V4)
-            self.assertNotEqual(raw_ident.get('snapshot_schema'), V3)
+            self.assertEqual(raw_ident.get('snapshot_schema'), V5)
+            self.assertNotEqual(raw_ident.get('snapshot_schema'), V4)
             loaded, ident = G.load_snapshot(path, state_tpl, public_tpl)
-            self.assertEqual(ident['snapshot_schema'], V4)
+            self.assertEqual(ident['snapshot_schema'], V5)
             self.assertEqual(ident['schema'], G.SCHEMA)
             self.assertEqual(loaded.states[0].hp.tolist(), [[9, 9], [9, 9]])
             self.assertEqual(loaded.states[0].queued_switch_target.tolist(), [[2, -1], [-1, 4]])
@@ -313,7 +347,10 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
             for field in WAVE1_FIELDS + WAVE2_FIELDS:
                 self.assertEqual(getattr(loaded.states[0], field).dtype, np.dtype('int32'))
                 self.assertFalse(getattr(loaded.states[0], field).any())
-            for bad in (V1, V2, V3, 'pokezero.table_gate.snapshot.unknown', UserString(V3), UserString(V4), 2, None):
+            for (_, fill), field in zip(WAVE3_LEAVES, WAVE3_FIELDS):
+                self.assertEqual(getattr(loaded.states[0], field).dtype, np.dtype('int32'))
+                self.assertEqual(getattr(loaded.states[0], field).tolist(), [[fill, fill], [fill, fill]])
+            for bad in (V1, V2, V3, V4, 'pokezero.table_gate.snapshot.unknown', UserString(V4), UserString(V5), 2, None):
                 with self.subTest(bad_schema=bad):
                     with self.assertRaises(G.Refused) as caught:
                         G.save_snapshot(Path(d) / 'bad.npz', snap, snapshot_schema=bad)
@@ -359,7 +396,8 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
                 *((f'0/{p}',) for p in WAVE1_PATHS),
                 tuple(f'0/{p}' for p in WAVE1_PATHS),
                 *((f'0/{p}',) for p in WAVE2_PATHS),
-                tuple(f'0/{p}' for p in WAVE1_PATHS + WAVE2_PATHS),
+                *((f'0/{p}',) for p in WAVE3_PATHS),
+                tuple(f'0/{p}' for p in WAVE1_PATHS + WAVE2_PATHS + WAVE3_PATHS),
             ):
                 with self.subTest(deleted=deleted):
                     tampered = {k: v for k, v in full.items() if k not in deleted}
@@ -368,7 +406,7 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
                     with self.assertRaises(G.Refused) as caught:
                         G.load_snapshot(out, state_tpl, public_tpl)
                     self.assertIn('missing required leaf', str(caught.exception))
-                    self.assertIn(V4, str(caught.exception))
+                    self.assertIn(V5, str(caught.exception))
             # Core leaf deletion under explicit historical v1 also refuses.
             for missing_key in ('0/state.hp', '0/public.turn'):
                 with self.subTest(v1_missing=missing_key):
@@ -392,6 +430,9 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
         w1_but_ties = {k: v for k, v in w1.items() if k != '0/state.residual_tie_draws'}
         one_reflect = {'0/state.reflect_counter': np.zeros((2, 2), np.int32)}
         w2 = _wave2_stored()
+        w3 = _wave3_stored()
+        w3_but_actions = {k: v for k, v in w3.items() if k != '0/state.active_move_actions'}
+        one_future_source = {'0/state.future_source': np.full((2, 2), -1, np.int32)}
         cases = [
             # The wave-1 generation v3 is historical on this head: its cases load only under explicit expected_schema.
             ('v3_only_qst', {'schema': G.SCHEMA, 'snapshot_schema': V3},
@@ -406,19 +447,44 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
              dict(both, **src, **w1), {}, 'historical downgrade refused'),
             ('v3_with_multihit', {'schema': G.SCHEMA, 'snapshot_schema': V3},
              dict(both, **src, **w1, **w2), {'expected_schema': V3}, 'partial or mismatched layout'),
-            # The current generation v4.
+            # The wave-2 generation v4 is historical on this head too.
             ('v4_only_qst', {'schema': G.SCHEMA, 'snapshot_schema': V4},
-             dict(one_qst, **src, **w1, **w2), {}, 'missing required leaf 0/state.queued_run_switch'),
+             dict(one_qst, **src, **w1, **w2), {'expected_schema': V4}, 'missing required leaf 0/state.queued_run_switch'),
             ('v4_only_qrs', {'schema': G.SCHEMA, 'snapshot_schema': V4},
-             dict(one_qrs, **src, **w1, **w2), {}, 'missing required leaf 0/state.queued_switch_target'),
+             dict(one_qrs, **src, **w1, **w2), {'expected_schema': V4}, 'missing required leaf 0/state.queued_switch_target'),
             ('v4_without_wave1', {'schema': G.SCHEMA, 'snapshot_schema': V4},
-             dict(both, **src, **w2), {}, 'missing required leaf 0/state.light_screen_counter'),
+             dict(both, **src, **w2), {'expected_schema': V4}, 'missing required leaf 0/state.light_screen_counter'),
             ('v4_without_residual_ties', {'schema': G.SCHEMA, 'snapshot_schema': V4},
-             dict(both, **src, **w1_but_ties, **w2), {}, 'missing required leaf 0/state.residual_tie_draws'),
+             dict(both, **src, **w1_but_ties, **w2), {'expected_schema': V4},
+             'missing required leaf 0/state.residual_tie_draws'),
             ('v4_without_multihit', {'schema': G.SCHEMA, 'snapshot_schema': V4},
-             dict(both, **src, **w1), {}, 'missing required leaf 0/state.multihit_draws'),
-            ('v4_without_multihit_explicit', {'schema': G.SCHEMA, 'snapshot_schema': V4},
              dict(both, **src, **w1), {'expected_schema': V4}, 'missing required leaf 0/state.multihit_draws'),
+            ('v4_by_default', {'schema': G.SCHEMA, 'snapshot_schema': V4},
+             dict(both, **src, **w1, **w2), {}, 'historical downgrade refused'),
+            ('v4_with_one_wave3_leaf', {'schema': G.SCHEMA, 'snapshot_schema': V4},
+             dict(both, **src, **w1, **w2, **one_future_source), {'expected_schema': V4}, 'partial or mismatched layout'),
+            ('v4_with_all_wave3_leaves', {'schema': G.SCHEMA, 'snapshot_schema': V4},
+             dict(both, **src, **w1, **w2, **w3), {'expected_schema': V4}, 'partial or mismatched layout'),
+            # The current generation v5.
+            ('v5_only_qst', {'schema': G.SCHEMA, 'snapshot_schema': V5},
+             dict(one_qst, **src, **w1, **w2, **w3), {}, 'missing required leaf 0/state.queued_run_switch'),
+            ('v5_only_qrs', {'schema': G.SCHEMA, 'snapshot_schema': V5},
+             dict(one_qrs, **src, **w1, **w2, **w3), {}, 'missing required leaf 0/state.queued_switch_target'),
+            ('v5_without_wave1', {'schema': G.SCHEMA, 'snapshot_schema': V5},
+             dict(both, **src, **w2, **w3), {}, 'missing required leaf 0/state.light_screen_counter'),
+            ('v5_without_residual_ties', {'schema': G.SCHEMA, 'snapshot_schema': V5},
+             dict(both, **src, **w1_but_ties, **w2, **w3), {}, 'missing required leaf 0/state.residual_tie_draws'),
+            ('v5_without_multihit', {'schema': G.SCHEMA, 'snapshot_schema': V5},
+             dict(both, **src, **w1, **w3), {}, 'missing required leaf 0/state.multihit_draws'),
+            ('v5_without_actions', {'schema': G.SCHEMA, 'snapshot_schema': V5},
+             dict(both, **src, **w1, **w2, **w3_but_actions), {}, 'missing required leaf 0/state.active_move_actions'),
+            ('v5_without_actions_explicit', {'schema': G.SCHEMA, 'snapshot_schema': V5},
+             dict(both, **src, **w1, **w2, **w3_but_actions), {'expected_schema': V5},
+             'missing required leaf 0/state.active_move_actions'),
+            ('v3_with_one_wave3_leaf', {'schema': G.SCHEMA, 'snapshot_schema': V3},
+             dict(both, **src, **w1, **one_future_source), {'expected_schema': V3}, 'partial or mismatched layout'),
+            ('v1_legacy_only_future_source', {'schema': G.SCHEMA}, one_future_source,
+             {'expected_schema': G.LEGACY_SNAPSHOT_SCHEMA}, 'partial or mismatched layout'),
             ('v2_with_multihit', {'schema': G.SCHEMA, 'snapshot_schema': V2},
              dict(both, **src, **w2), {'expected_schema': V2}, 'partial or mismatched layout'),
             ('v1_legacy_only_multihit', {'schema': G.SCHEMA}, w2,
@@ -451,7 +517,10 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
              dict(both, **src, **w1, **{'0/state.extra': np.zeros((2, 2), np.int32)}), {'expected_schema': V3},
              'leaves the template lacks'),
             ('extra_leaf_v4', {'snapshot_schema': V4},
-             dict(both, **src, **w1, **w2, **{'0/state.extra': np.zeros((2, 2), np.int32)}), {},
+             dict(both, **src, **w1, **w2, **{'0/state.extra': np.zeros((2, 2), np.int32)}), {'expected_schema': V4},
+             'leaves the template lacks'),
+            ('extra_leaf_v5', {'snapshot_schema': V5},
+             dict(both, **src, **w1, **w2, **w3, **{'0/state.extra': np.zeros((2, 2), np.int32)}), {},
              'leaves the template lacks'),
         ]
         for label, header, extra, kw, msg in cases:
@@ -541,6 +610,8 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
                 ('intact_v3_none_reflect_tpl', state_tpl._replace(reflect_counter=None), 'state.reflect_counter'),
                 ('intact_v3_none_ties_tpl', state_tpl._replace(residual_tie_draws=None), 'state.residual_tie_draws'),
                 ('intact_v4_none_multihit_tpl', state_tpl._replace(multihit_draws=None), 'state.multihit_draws'),
+                ('intact_v5_none_future_source_tpl', state_tpl._replace(future_source=None), 'state.future_source'),
+                ('intact_v5_none_actions_tpl', state_tpl._replace(active_move_actions=None), 'state.active_move_actions'),
             ):
                 with self.subTest(case=label):
                     with self.assertRaises(G.Refused) as caught:
@@ -624,7 +695,7 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
             ('empty_batch_everywhere', G.Snapshot(
                 steps, np.zeros((1, 0, 2), np.bool_),
                 [S(np.empty((0, 2), np.int32), np.empty((0, 2), np.int32), np.empty((0, 2), np.bool_), np.empty((0, 2, 6), np.int32),
-                   *_wave1_arrays(0), *_wave2_arrays(0))],
+                   *_wave1_arrays(0), *_wave2_arrays(0), *_wave3_arrays(0))],
                 [P(np.empty((0,), np.int32))]),
              'batch dimension must be positive'),
             ('none_multihit', G.Snapshot(steps, req, [good_state._replace(multihit_draws=None)], [good_pub]),
@@ -643,6 +714,17 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
              'expected shape'),
             ('multihit_inconsistent_batch', G.Snapshot(
                 steps, req, [good_state._replace(multihit_draws=np.zeros((3, 2, 20), np.int32))], [good_pub]),
+             'disagrees with surrounding batch'),
+            *((f'none_{field}', G.Snapshot(steps, req, [good_state._replace(**{field: None})], [good_pub]),
+               'missing required extension leaf') for field in WAVE3_FIELDS),
+            ('future_source_int64', G.Snapshot(
+                steps, req, [good_state._replace(future_source=np.full((2, 2), -1, np.int64))], [good_pub]),
+             'expected registered dtype'),
+            ('future_damage_wrong_suffix_6', G.Snapshot(
+                steps, req, [good_state._replace(future_damage=np.zeros((2, 6), np.int32))], [good_pub]),
+             'expected shape'),
+            ('actions_inconsistent_batch', G.Snapshot(
+                steps, req, [good_state._replace(active_move_actions=np.zeros((3, 2), np.int32))], [good_pub]),
              'disagrees with surrounding batch'),
             ('none_reflect', G.Snapshot(steps, req, [good_state._replace(reflect_counter=None)], [good_pub]),
              'missing required extension leaf'),
@@ -683,16 +765,26 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
         caller-supplied template AGREE (wrong dtype, wrong shape suffix, inconsistent batch, or empty batch) MUST still
         refuse against the ``ADDED_LEAVES`` declaration."""
         S, P, state_tpl, public_tpl = self._templates()
-        base_current = self._historical_arrays({'schema': G.SCHEMA, 'snapshot_schema': V4})
+        base_current = self._historical_arrays({'schema': G.SCHEMA, 'snapshot_schema': V5})
         base_current['0/state.queued_switch_target'] = np.full((2, 2), -1, np.int32)
         base_current['0/state.queued_run_switch'] = np.zeros((2, 2), np.bool_)
         base_current['0/state.attract_source'] = np.full((2, 2, 6), -1, np.int32)
         base_current.update(_wave1_stored())
         base_current.update(_wave2_stored())
-        # The preserved wave-1 generation v3 (no wave-2 leaf), loaded only under explicit expected_schema=v3.
-        base_v3 = {k: v for k, v in base_current.items() if k not in tuple(f'0/{p}' for p in WAVE2_PATHS)}
+        base_current.update(_wave3_stored())
+        # The preserved wave-1 generation v3 (no later leaf), loaded only under explicit expected_schema=v3.
+        base_v3 = {k: v for k, v in base_current.items()
+                   if k not in tuple(f'0/{p}' for p in WAVE2_PATHS + WAVE3_PATHS)}
         base_v3['identity'] = _encode_identity({'schema': G.SCHEMA, 'snapshot_schema': V3})
         agreeing_cases = (
+            ('future_source_int64', '0/state.future_source', 'future_source',
+             np.full((2, 2), -1, np.int64), 'expected registered dtype'),
+            ('future_damage_wrong_suffix', '0/state.future_damage', 'future_damage',
+             np.zeros((2, 6), np.int32), 'expected shape'),
+            ('delayed_accuracy_inconsistent_batch', '0/state.delayed_accuracy_draws', 'delayed_accuracy_draws',
+             np.zeros((3, 2), np.int32), 'disagrees with surrounding batch'),
+            ('actions_empty_batch', '0/state.active_move_actions', 'active_move_actions',
+             np.empty((0, 2), np.int32), 'batch dimension must be positive'),
             ('multihit_int64', '0/state.multihit_draws', 'multihit_draws',
              np.zeros((2, 2, 20), np.int64), 'expected registered dtype'),
             ('multihit_wrong_suffix', '0/state.multihit_draws', 'multihit_draws',
@@ -761,7 +853,7 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
                 empty_arrays = dict(
                     steps=np.zeros(1, np.int32),
                     requested=np.zeros((1, 0, 2), np.bool_),
-                    identity=_encode_identity({'schema': G.SCHEMA, 'snapshot_schema': V4}),
+                    identity=_encode_identity({'schema': G.SCHEMA, 'snapshot_schema': V5}),
                     **{
                         '0/state.hp': np.empty((0, 2), np.int32),
                         '0/state.queued_switch_target': np.empty((0, 2), np.int32),
@@ -771,9 +863,10 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
                     },
                     **_wave1_stored(batch=0),
                     **_wave2_stored(batch=0),
+                    **_wave3_stored(batch=0),
                 )
                 empty_st_tpl = S(np.empty((0, 2), np.int32), np.empty((0, 2), np.int32), np.empty((0, 2), np.bool_), np.empty((0, 2, 6), np.int32),
-                                 *_wave1_arrays(0), *_wave2_arrays(0))
+                                 *_wave1_arrays(0), *_wave2_arrays(0), *_wave3_arrays(0))
                 empty_pub_tpl = P(np.empty((0,), np.int32))
                 p_empty = Path(d) / 'all_empty.npz'
                 np.savez(p_empty, **empty_arrays)
@@ -800,13 +893,16 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
 
     def test_present_added_leaf_with_wrong_dtype_or_shape_refuses(self):
         _, _, state_tpl, public_tpl = self._templates()
-        base_current = self._historical_arrays({'schema': G.SCHEMA, 'snapshot_schema': V4})
+        base_current = self._historical_arrays({'schema': G.SCHEMA, 'snapshot_schema': V5})
         base_current['0/state.queued_switch_target'] = np.full((2, 2), -1, np.int32)
         base_current['0/state.queued_run_switch'] = np.zeros((2, 2), np.bool_)
         base_current['0/state.attract_source'] = np.full((2, 2, 6), -1, np.int32)
         base_current.update(_wave1_stored())
         base_current.update(_wave2_stored())
+        base_current.update(_wave3_stored())
         cases = (
+            *((f'0/{path}', np.full((2, 2), fill, np.int64), 'expected registered dtype') for path, fill in WAVE3_LEAVES),
+            *((f'0/{path}', np.full((2, 6), fill, np.int32), 'expected shape') for path, fill in WAVE3_LEAVES),
             ('0/state.multihit_draws', np.zeros((2, 2, 20), np.int64), 'expected registered dtype'),
             ('0/state.multihit_draws', np.zeros((2, 2, 20), np.uint32), 'expected registered dtype'),
             ('0/state.multihit_draws', np.zeros((2, 2, 20), np.float32), 'expected registered dtype'),
@@ -913,7 +1009,7 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
                 self.assertIn(msg, str(c3.exception))
         # Empty batch on EVERY leaf (including requested=(1, 0, 2)) also refuses.
         empty_st = S_new(np.empty((0, 2), np.int32), np.empty((0, 2), np.int32), np.empty((0, 2), np.bool_), np.empty((0, 2, 6), np.int32),
-                         *_wave1_arrays(0), *_wave2_arrays(0))
+                         *_wave1_arrays(0), *_wave2_arrays(0), *_wave3_arrays(0))
         empty_snap = G.Snapshot(steps, np.zeros((1, 0, 2), np.bool_), [empty_st], [P(np.empty((0,), np.int32))])
         for fn, arg in ((G._digest, empty_st), (G.snapshot_digest, empty_snap), (discrete_snapshot_digest, empty_snap)):
             with self.assertRaises(G.Refused) as caught:
@@ -982,9 +1078,9 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
     # ------------------------------------------------------------------ Gen 3 wave-1 enrolment (table-gate ruling)
 
     def test_wave1_registry_and_schema_generations_are_exact(self):
-        """The six Gen 3 wave-1 state leaves are registered by exact full path with suffix, int32 and neutral 0; the W08
-        leaves not on this head are NOT registered; v1 omits the historical three plus the six, the preserved v2
-        omits exactly the six, v3 is complete and current, and the trusted historical fixture stays bound to v1."""
+        """The six Gen 3 wave-1 state leaves are registered by exact full path with suffix, int32 and neutral 0;
+        near-miss names are NOT registered; v1 omits every registered leaf, the preserved v2, v3 and v4 omit exactly the
+        leaves added after them, v5 is complete and current, and the trusted historical fixture stays bound to v1."""
         canon_sha = 'c754f58c164c8eaa0b76ee853e49f2b52886b78021ffc52f05698a607398ced9'
         for path, suffix in WAVE1_LEAVES:
             with self.subTest(leaf=path):
@@ -992,12 +1088,12 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
                 self.assertEqual(tuple(rec), (path, suffix, 'int32', 0))
                 self.assertIs(type(rec.fill), int)
                 self.assertEqual(G.get_added_leaf(path), G.make_added_leaf(path, suffix, 'int32', 0))
-        # The wave-1 head registered exactly the three PR leaves and the six wave-1 leaves; this head adds only the
-        # wave-2 leaf on top of them.
-        self.assertEqual(set(G.ADDED_LEAVES) - set(WAVE2_PATHS), set(PR_LEAVES) | set(WAVE1_PATHS))
-        self.assertEqual(set(G.ADDED_LEAVES), set(PR_LEAVES) | set(WAVE1_PATHS) | set(WAVE2_PATHS))
-        for absent in ('state.future_counter', 'state.future_move', 'state.future_damage', 'state.future_source',
-                       'state.delayed_accuracy_draws', 'public.reflect_counter', 'reflect_counter'):
+        # The wave-1 head registered exactly the three PR leaves and the six wave-1 leaves; later heads add only the
+        # wave-2 leaf and the six wave-3 leaves on top of them.
+        self.assertEqual(set(G.ADDED_LEAVES) - set(WAVE2_PATHS + WAVE3_PATHS), set(PR_LEAVES) | set(WAVE1_PATHS))
+        self.assertEqual(set(G.ADDED_LEAVES),
+                         set(PR_LEAVES) | set(WAVE1_PATHS) | set(WAVE2_PATHS) | set(WAVE3_PATHS))
+        for absent in ('state.reflect', 'state.residual_ties', 'public.reflect_counter', 'reflect_counter'):
             with self.subTest(absent=absent):
                 self.assertNotIn(absent, G.ADDED_LEAVES)
                 with self.assertRaises(G.Refused):
@@ -1006,26 +1102,29 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
         self.assertEqual(G.V2_SNAPSHOT_SCHEMA, V2)
         # v3 was the current generation on the wave-1 head; it is the preserved wave-1 generation here.
         self.assertEqual(G.V3_SNAPSHOT_SCHEMA, V3)
-        self.assertEqual(G.CURRENT_SNAPSHOT_SCHEMA, V4)
+        self.assertEqual(G.V4_SNAPSHOT_SCHEMA, V4)
+        self.assertEqual(G.CURRENT_SNAPSHOT_SCHEMA, V5)
         self.assertEqual(G.SNAPSHOT_SCHEMAS[V1].omitted_leaves, V1_OMITTED)
         self.assertEqual(G.SNAPSHOT_SCHEMAS[V2].omitted_leaves, V2_OMITTED)
         self.assertEqual(G.SNAPSHOT_SCHEMAS[V3].omitted_leaves, V3_OMITTED)
-        self.assertEqual(G.SNAPSHOT_SCHEMAS[V4].omitted_leaves, ())
+        self.assertEqual(G.SNAPSHOT_SCHEMAS[V4].omitted_leaves, V4_OMITTED)
+        self.assertEqual(G.SNAPSHOT_SCHEMAS[V5].omitted_leaves, ())
         self.assertEqual(set(V1_OMITTED) - set(V2_OMITTED), set(PR_LEAVES))
-        # The wave-1 head's v1/v2 omission sets differ from this head's by exactly the wave-2 leaf.
-        self.assertEqual(set(V1_OMITTED) - set(WAVE1_HEAD_V1_OMITTED), set(WAVE2_PATHS))
-        self.assertEqual(set(V2_OMITTED) - set(WAVE1_HEAD_V2_OMITTED), set(WAVE2_PATHS))
+        # The wave-1 head's v1/v2 omission sets differ from this head's by exactly the wave-2 and wave-3 leaves.
+        self.assertEqual(set(V1_OMITTED) - set(WAVE1_HEAD_V1_OMITTED), set(WAVE2_PATHS + WAVE3_PATHS))
+        self.assertEqual(set(V2_OMITTED) - set(WAVE1_HEAD_V2_OMITTED), set(WAVE2_PATHS + WAVE3_PATHS))
         self.assertEqual(G.get_trusted_historical_fixture(canon_sha).schema_name, V1)
 
     def test_wave1_engine_state_projection_reproduces_pre_w04_digest(self):
         """On a real ``BattleState`` (``empty_state``): the six wave-1 fields follow ``attract_source`` in field order,
-        and the wave-2 field follows them; all are int32 with the registered suffix and all zero, and the unmodified
+        and the wave-2 field then the wave-3 fields follow them (the wave-3 values have their own test); the wave-1 and
+        wave-2 fields are int32 with the registered suffix and all zero, and the unmodified
         ``_digest`` equals the digest of the projection onto the pre-W04 field set. A single non-neutral element on any
         wave-1 or wave-2 field moves the digest."""
         from gpu_engine.state import BattleState, empty_state
         fields = BattleState._fields
         self.assertIn('attract_source', fields)
-        self.assertEqual(fields[fields.index('attract_source') + 1:], WAVE1_FIELDS + WAVE2_FIELDS,
+        self.assertEqual(fields[fields.index('attract_source') + 1:], WAVE1_FIELDS + WAVE2_FIELDS + WAVE3_FIELDS,
                          'every BattleState field after attract_source must be enrolled in ADDED_LEAVES')
         state = BattleState(*(np.asarray(leaf) for leaf in empty_state(2, seed=3)))
         for (path, suffix), field in zip(WAVE1_LEAVES + WAVE2_LEAVES, WAVE1_FIELDS + WAVE2_FIELDS):
@@ -1203,8 +1302,8 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
                         G.load_snapshot(partial_path, state_tpl, public_tpl, expected_schema=V2)
                     self.assertIn('partial or mismatched layout', str(caught.exception))
 
-            # Current-generation round trip with distinct non-neutral values on every wave-1 leaf (the wave-2 leaf stays
-            # neutral here; it has its own round trip). This head stamps v4, the wave-1 head stamped v3.
+            # Current-generation round trip with distinct non-neutral values on every wave-1 leaf (the later leaves stay
+            # neutral here; they have their own round trips). This head stamps v5, the wave-1 head stamped v3.
             live_values = tuple(
                 (np.arange(2 * suffix[0], dtype=np.int32).reshape((2,) + suffix) + 1 + 10 * k)
                 for k, (_, suffix) in enumerate(WAVE1_LEAVES))
@@ -1214,10 +1313,10 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
             G.save_snapshot(cur, snap_live, schema=G.SCHEMA, games=2)
             with np.load(cur, allow_pickle=False) as data:
                 stored = {k: data[k] for k in data.files}
-            for path in WAVE1_PATHS + WAVE2_PATHS:
+            for path in WAVE1_PATHS + WAVE2_PATHS + WAVE3_PATHS:
                 self.assertIn(f'0/{path}', stored)
             loaded, ident = G.load_snapshot(cur, state_tpl, public_tpl)
-            self.assertEqual(ident['snapshot_schema'], V4)
+            self.assertEqual(ident['snapshot_schema'], V5)
             for field, want in zip(WAVE1_FIELDS, live_values):
                 got = getattr(loaded.states[0], field)
                 self.assertEqual(got.dtype, np.dtype('int32'))
@@ -1240,9 +1339,9 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
 
     def test_wave2_registry_and_schema_generations_are_exact(self):
         """The Gen 3 wave-2 leaf is registered by exact full path ``state.multihit_draws`` with suffix (2, 20), int32
-        and neutral 0, and no other path names it; v1 and v2 additionally omit it, the preserved wave-1 generation v3
-        omits exactly it, v4 is complete and current, v3 resolves only when explicitly expected, and the trusted
-        historical fixture stays bound to v1."""
+        and neutral 0, and no other path names it; v1, v2 and the preserved wave-1 generation v3 omit it, the preserved
+        wave-2 generation v4 has it, v3 and v4 resolve only when explicitly expected, and the trusted historical fixture
+        stays bound to v1."""
         canon_sha = 'c754f58c164c8eaa0b76ee853e49f2b52886b78021ffc52f05698a607398ced9'
         for path, suffix in WAVE2_LEAVES:
             with self.subTest(leaf=path):
@@ -1258,18 +1357,19 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
                 with self.assertRaises(G.Refused):
                     G.get_added_leaf(absent)
         self.assertEqual(G.V3_SNAPSHOT_SCHEMA, V3)
-        self.assertEqual(G.CURRENT_SNAPSHOT_SCHEMA, V4)
-        self.assertEqual(set(G.SNAPSHOT_SCHEMAS), {V1, V2, V3, V4})
-        self.assertEqual(G.SNAPSHOT_SCHEMAS[V3].omitted_leaves, ('state.multihit_draws',))
-        self.assertEqual(G.SNAPSHOT_SCHEMAS[V4].omitted_leaves, ())
+        self.assertEqual(set(G.SNAPSHOT_SCHEMAS), {V1, V2, V3, V4, V5})
+        # The wave-2 head's v3 omission set was the one wave-2 leaf; here v3 also omits the wave-3 leaves.
+        self.assertEqual(WAVE2_HEAD_V3_OMITTED, ('state.multihit_draws',))
+        self.assertEqual(set(G.SNAPSHOT_SCHEMAS[V3].omitted_leaves) - set(WAVE3_PATHS), set(WAVE2_HEAD_V3_OMITTED))
         for name in (V1, V2, V3):
             with self.subTest(historical=name):
                 self.assertIn('state.multihit_draws', G.SNAPSHOT_SCHEMAS[name].omitted_leaves)
         self.assertNotIn('state.multihit_draws', G.SNAPSHOT_SCHEMAS[V4].omitted_leaves)
-        self.assertEqual(G.get_snapshot_schema(V3), G.make_snapshot_schema(V3, ('state.multihit_draws',)))
-        self.assertEqual(G.resolve_snapshot_schema({'snapshot_schema': V4}), G.make_snapshot_schema(V4, ()))
+        self.assertEqual(G.get_snapshot_schema(V3), G.make_snapshot_schema(V3, V3_OMITTED))
+        self.assertEqual(G.resolve_snapshot_schema({'snapshot_schema': V4}, expected_schema=V4),
+                         G.make_snapshot_schema(V4, V4_OMITTED))
         self.assertEqual(G.resolve_snapshot_schema({'snapshot_schema': V3}, expected_schema=V3),
-                         G.make_snapshot_schema(V3, ('state.multihit_draws',)))
+                         G.make_snapshot_schema(V3, V3_OMITTED))
         for kw in ({}, {'expected_schema': V4}, {'expected_schema': V2}):
             with self.subTest(v3_resolve_refused=kw):
                 with self.assertRaises(G.Refused) as caught:
@@ -1282,14 +1382,14 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
 
     def test_wave2_engine_state_projection_reproduces_wave1_digest(self):
         """On a real ``BattleState`` (``empty_state``): ``multihit_draws`` directly follows ``residual_tie_draws`` and
-        is the last field, int32 (B, 2, 20) and all zero; the unmodified ``_digest`` equals the digest of the projection
+        only the wave-3 fields follow it; it is int32 (B, 2, 20) and all zero; the unmodified ``_digest`` equals the digest of the projection
         onto the wave-1 field set (every field up to ``residual_tie_draws``), the layout the wave-1 head digested. Every
         single non-neutral mutation of the wave-2 leaf (positive, negative, last column, whole leaf) moves the digest,
         each to a distinct value, and restoring zero restores it."""
         from gpu_engine.state import BattleState, empty_state
         fields = BattleState._fields
         self.assertIn('residual_tie_draws', fields)
-        self.assertEqual(fields[fields.index('residual_tie_draws') + 1:], WAVE2_FIELDS,
+        self.assertEqual(fields[fields.index('residual_tie_draws') + 1:], WAVE2_FIELDS + WAVE3_FIELDS,
                          'every BattleState field after residual_tie_draws must be enrolled in ADDED_LEAVES')
         state = BattleState(*(np.asarray(leaf) for leaf in empty_state(2, seed=3)))
         for (path, suffix), field in zip(WAVE2_LEAVES, WAVE2_FIELDS):
@@ -1437,13 +1537,13 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
                         fn(arg)
                     self.assertIn(msg, str(caught.exception))
 
-    def test_wave2_historical_v3_restoration_and_current_v4_round_trip(self):
+    def test_wave2_historical_v3_restoration_and_current_round_trip(self):
         """Exact predecessor reconstruction: a snapshot written at the wave-1 layout (v3 stamp, the six wave-1 leaves
-        live, no wave-2 leaf) loads under an explicit ``expected_schema`` v3 with the wave-2 leaf neutral-filled and
-        digests exactly as the wave-1 layout. Omission negatives: v3 never loads by default, as v4, unstamped, or with the
-        wave-2 leaf present (neutral or live); a file claiming v4 that omits the wave-2 leaf refuses. A v4 snapshot with a
-        non-neutral bank round-trips byte- and digest-exactly, is refused as v3, and a one-cell change in its stored
-        bank moves both digests."""
+        live, no later leaf) loads under an explicit ``expected_schema`` v3 with the wave-2 leaf neutral-filled and
+        digests exactly as the wave-1 layout. Omission negatives: v3 never loads by default, as v4 or v5, unstamped, or
+        with the wave-2 leaf present (neutral or live); a file claiming v4 that omits the wave-2 leaf refuses. A current
+        snapshot with a non-neutral bank round-trips byte- and digest-exactly, is refused as any historical generation,
+        and a one-cell change in its stored bank moves both digests."""
         S, P, state_tpl, public_tpl = self._templates()
         S_w1 = namedtuple('S_w1', ('hp', 'queued_switch_target', 'queued_run_switch', 'attract_source') + WAVE1_FIELDS)
         hp = np.full((2, 2), 7, np.int32)
@@ -1486,7 +1586,8 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
             self.assertEqual(G._digest(st), G._digest(wave1_layout.states[0]))
 
             # Omission negatives on the historical side.
-            for kw in ({}, {'expected_schema': V4}, {'expected_schema': V2}, {'expected_schema': V1}):
+            for kw in ({}, {'expected_schema': V5}, {'expected_schema': V4}, {'expected_schema': V2},
+                       {'expected_schema': V1}):
                 with self.subTest(v3_refused=kw):
                     with self.assertRaises(G.Refused) as caught:
                         G.load_snapshot(v3_path, state_tpl, public_tpl, **kw)
@@ -1506,31 +1607,32 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
                     with self.assertRaises(G.Refused) as caught:
                         G.load_snapshot(partial_path, state_tpl, public_tpl, expected_schema=V3)
                     self.assertIn('partial or mismatched layout', str(caught.exception))
-            # Omission negative on the current side: a file claiming v4 that omits the wave-2 leaf.
+            # Omission negative on the wave-2 side: a file claiming v4 that omits the wave-2 leaf.
             claims_v4 = dict(v3_arrays, identity=_encode_identity({'schema': G.SCHEMA, 'games': 2,
                                                                     'snapshot_schema': V4}))
             claims_v4_path = Path(d) / 'claims_v4_without_multihit.npz'
             np.savez(claims_v4_path, **claims_v4)
-            for kw in ({}, {'expected_schema': V4}):
-                with self.subTest(v4_without_multihit=kw):
-                    with self.assertRaises(G.Refused) as caught:
-                        G.load_snapshot(claims_v4_path, state_tpl, public_tpl, **kw)
-                    self.assertIn('missing required leaf 0/state.multihit_draws', str(caught.exception))
-                    self.assertIn(V4, str(caught.exception))
+            with self.assertRaises(G.Refused) as caught:
+                G.load_snapshot(claims_v4_path, state_tpl, public_tpl, expected_schema=V4)
+            self.assertIn('missing required leaf 0/state.multihit_draws', str(caught.exception))
+            self.assertIn(V4, str(caught.exception))
+            with self.assertRaises(G.Refused) as caught:
+                G.load_snapshot(claims_v4_path, state_tpl, public_tpl)
+            self.assertIn('historical downgrade refused', str(caught.exception))
 
-            # Current v4 round trip with a non-neutral bank on the wave-2 leaf.
+            # Current v5 round trip with a non-neutral bank on the wave-2 leaf (the wave-3 leaves stay neutral).
             bank = (np.arange(2 * 2 * 20, dtype=np.int32).reshape((2, 2, 20)) % 7) + 1
             live = S(hp, qst, qrs, src, *w1_live, bank)
             snap_live = G.Snapshot(steps, req, [live], [P(turn)])
-            cur = Path(d) / 'v4.npz'
+            cur = Path(d) / 'v5.npz'
             G.save_snapshot(cur, snap_live, schema=G.SCHEMA, games=2)
             with np.load(cur, allow_pickle=False) as data:
                 stored = {k: data[k] for k in data.files}
-            self.assertEqual(json.loads(stored['identity'].tobytes()).get('snapshot_schema'), V4)
+            self.assertEqual(json.loads(stored['identity'].tobytes()).get('snapshot_schema'), V5)
             self.assertIn('0/state.multihit_draws', stored)
             self.assertTrue(np.array_equal(stored['0/state.multihit_draws'], bank))
             loaded, ident = G.load_snapshot(cur, state_tpl, public_tpl)
-            self.assertEqual(ident['snapshot_schema'], V4)
+            self.assertEqual(ident['snapshot_schema'], V5)
             got = loaded.states[0].multihit_draws
             self.assertEqual(got.dtype, np.dtype('int32'))
             self.assertTrue(np.array_equal(got, bank))
@@ -1538,8 +1640,9 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
             self.assertEqual(discrete_snapshot_digest(loaded), discrete_snapshot_digest(snap_live))
             self.assertNotEqual(G.snapshot_digest(loaded), G.snapshot_digest(wave1_layout))
             self.assertNotEqual(discrete_snapshot_digest(loaded), discrete_snapshot_digest(wave1_layout))
-            for kw in ({'expected_schema': V3}, {'expected_schema': V2}, {'expected_schema': V1}):
-                with self.subTest(v4_refused=kw):
+            for kw in ({'expected_schema': V4}, {'expected_schema': V3}, {'expected_schema': V2},
+                       {'expected_schema': V1}):
+                with self.subTest(v5_refused=kw):
                     with self.assertRaises(G.Refused) as caught:
                         G.load_snapshot(cur, state_tpl, public_tpl, **kw)
                     self.assertIn('historical downgrade refused', str(caught.exception))
@@ -1547,18 +1650,144 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
             tampered = dict(stored)
             changed = stored['0/state.multihit_draws'].copy(); changed[1, 1, 19] += 1
             tampered['0/state.multihit_draws'] = changed
-            tampered_path = Path(d) / 'v4_one_cell.npz'
+            tampered_path = Path(d) / 'v5_one_cell.npz'
             np.savez(tampered_path, **tampered)
             tampered_loaded, _ = G.load_snapshot(tampered_path, state_tpl, public_tpl)
             self.assertNotEqual(G.snapshot_digest(tampered_loaded), G.snapshot_digest(loaded))
             self.assertNotEqual(discrete_snapshot_digest(tampered_loaded), discrete_snapshot_digest(loaded))
-            # Stripping the bank from the v4 file refuses.
+            # Stripping the bank from the v5 file refuses.
             stripped = {k: v for k, v in stored.items() if k != '0/state.multihit_draws'}
-            stripped_path = Path(d) / 'v4_stripped.npz'
+            stripped_path = Path(d) / 'v5_stripped.npz'
             np.savez(stripped_path, **stripped)
             with self.assertRaises(G.Refused) as caught:
                 G.load_snapshot(stripped_path, state_tpl, public_tpl)
             self.assertIn('missing required leaf 0/state.multihit_draws', str(caught.exception))
+
+    # ------------------------------------------------------------------ Gen 3 wave-3 enrolment (W08's five, W12's one)
+
+    def test_wave3_registry_and_schema_generations_are_exact(self):
+        """The six Gen 3 wave-3 leaves are registered by exact full path with suffix (2,), int32 and neutral 0, except
+        ``state.future_source`` whose neutral is -1 (no slot); the preserved wave-2 generation v4 omits exactly them, v5
+        is complete and current, and v4 resolves only when explicitly expected."""
+        for path, fill in WAVE3_LEAVES:
+            with self.subTest(leaf=path):
+                rec = G.ADDED_LEAVES[path]
+                self.assertEqual(tuple(rec), (path, (2,), 'int32', fill))
+                self.assertIs(type(rec.fill), int)
+        for absent in ('public.future_counter', 'state.future_slot', 'state.delayed_accuracy', 'active_move_actions'):
+            with self.subTest(absent=absent):
+                self.assertNotIn(absent, G.ADDED_LEAVES)
+                with self.assertRaises(G.Refused):
+                    G.get_added_leaf(absent)
+        self.assertEqual(G.V4_SNAPSHOT_SCHEMA, V4)
+        self.assertEqual(G.CURRENT_SNAPSHOT_SCHEMA, V5)
+        self.assertEqual(G.SNAPSHOT_SCHEMAS[V4].omitted_leaves, (
+            'state.active_move_actions', 'state.delayed_accuracy_draws', 'state.future_counter', 'state.future_damage',
+            'state.future_move', 'state.future_source'))
+        self.assertEqual(G.resolve_snapshot_schema({'snapshot_schema': V5}), G.make_snapshot_schema(V5, ()))
+        for name, wave2_head in ((V1, WAVE2_HEAD_V1_OMITTED), (V2, WAVE2_HEAD_V2_OMITTED), (V3, WAVE2_HEAD_V3_OMITTED),
+                                 (V4, ())):
+            with self.subTest(historical=name):
+                omitted = G.SNAPSHOT_SCHEMAS[name].omitted_leaves
+                self.assertEqual(set(omitted) - set(wave2_head), set(WAVE3_PATHS))
+                self.assertEqual(set(wave2_head) - set(omitted), set())
+        for kw in ({}, {'expected_schema': V5}, {'expected_schema': V3}):
+            with self.subTest(v4_resolve_refused=kw):
+                with self.assertRaises(G.Refused) as caught:
+                    G.resolve_snapshot_schema({'snapshot_schema': V4}, **kw)
+                self.assertIn('historical downgrade refused', str(caught.exception))
+
+    def test_wave3_engine_state_projection_reproduces_wave2_digest(self):
+        """On a real ``BattleState`` (``empty_state``): the six wave-3 fields are the last fields, in registered order,
+        each int32 (B, 2) at its registered fill, and ``_digest`` equals the digest of the projection onto the wave-2
+        field set. One changed cell on any wave-3 field moves the digest to a distinct value; for ``future_source`` the
+        value 0 (party slot 0) is live, not neutral."""
+        from gpu_engine.state import BattleState, empty_state
+        fields = BattleState._fields
+        self.assertEqual(fields[fields.index('multihit_draws') + 1:], WAVE3_FIELDS)
+        state = BattleState(*(np.asarray(leaf) for leaf in empty_state(2, seed=3)))
+        Wave2 = namedtuple('Wave2', fields[:fields.index('multihit_draws') + 1])
+        base = G._digest(state)
+        self.assertEqual(base, G._digest(Wave2(*(getattr(state, f) for f in Wave2._fields))))
+        seen = [base]
+        for (path, fill), field in zip(WAVE3_LEAVES, WAVE3_FIELDS):
+            with self.subTest(leaf=path):
+                a = np.asarray(getattr(state, field))
+                self.assertEqual((a.shape, a.dtype), ((2, 2), np.dtype('int32')))
+                self.assertEqual(a.tolist(), [[fill, fill], [fill, fill]])
+                arr = np.full((2, 2), fill, np.int32); arr[1, 0] = fill + 1
+                got = G._digest(state._replace(**{field: arr}))
+                self.assertNotIn(got, seen)
+                seen.append(got)
+
+    def test_wave3_values_are_digested_and_a_v4_file_restores_neutral(self):
+        """Neutral wave-3 leaves preserve all three digests of the wave-2 layout and one live cell on each leaf moves all
+        three, pairwise distinct. A file at the wave-2 layout (v4 stamp, live bank) loads only under an explicit
+        ``expected_schema`` v4, with every wave-3 leaf at its registered fill, and digests as the wave-2 layout. A current
+        file with live wave-3 values round-trips exactly, and swapping two stored wave-3 leaves is caught."""
+        S, P, state_tpl, public_tpl = self._templates()
+        S_w2 = namedtuple('S_w2', S._fields[:S._fields.index('multihit_draws') + 1])
+        hp = np.full((2, 2), 7, np.int32)
+        qst, qrs = np.full((2, 2), -1, np.int32), np.zeros((2, 2), np.bool_)
+        steps, req, pub = np.zeros(1, np.int32), np.zeros((1, 2, 2), np.bool_), P(np.full((2,), 3, np.int32))
+        bank = np.zeros((2, 2, 20), np.int32); bank[1, 0, 2] = 3
+
+        def snap(st):
+            return G.Snapshot(steps, req, [st], [pub])
+
+        def digests(st):
+            return G._digest(st), G.snapshot_digest(snap(st)), discrete_snapshot_digest(snap(st))
+
+        wave2_layout = S_w2(hp, qst, qrs, NEUTRAL_SOURCE, *_wave1_arrays(2), bank)
+        neutral = S(hp, qst, qrs, NEUTRAL_SOURCE, *_wave1_arrays(2), bank)
+        base = digests(wave2_layout)
+        self.assertEqual(digests(neutral), base)
+        seen = [base]
+        for (path, fill), field in zip(WAVE3_LEAVES, WAVE3_FIELDS):
+            arr = np.full((2, 2), fill, np.int32); arr[0, 1] = 4
+            got = digests(neutral._replace(**{field: arr}))
+            with self.subTest(live=path):
+                for earlier in seen:
+                    for x, y in zip(got, earlier):
+                        self.assertNotEqual(x, y)
+            seen.append(got)
+        with tempfile.TemporaryDirectory() as d:
+            v4_arrays = self._historical_arrays({'schema': G.SCHEMA, 'games': 2, 'snapshot_schema': V4})
+            v4_arrays.update({'0/state.queued_switch_target': qst, '0/state.queued_run_switch': qrs,
+                              '0/state.attract_source': np.array(NEUTRAL_SOURCE), '0/state.multihit_draws': bank})
+            v4_arrays.update(_wave1_stored())
+            v4_path = Path(d) / 'v4.npz'
+            np.savez(v4_path, **v4_arrays)
+            restored, _ = G.load_snapshot(v4_path, state_tpl, public_tpl, expected_schema=V4)
+            for (path, fill), field in zip(WAVE3_LEAVES, WAVE3_FIELDS):
+                a = getattr(restored.states[0], field)
+                self.assertEqual((a.dtype, a.tolist()), (np.dtype('int32'), [[fill, fill], [fill, fill]]), field)
+            self.assertTrue(np.array_equal(restored.states[0].multihit_draws, bank))
+            self.assertEqual(digests(restored.states[0]), base)
+            for kw in ({}, {'expected_schema': V5}, {'expected_schema': V3}):
+                with self.subTest(v4_refused=kw):
+                    with self.assertRaises(G.Refused) as caught:
+                        G.load_snapshot(v4_path, state_tpl, public_tpl, **kw)
+                    self.assertIn('historical downgrade refused', str(caught.exception))
+            live_values = tuple(np.arange(4, dtype=np.int32).reshape((2, 2)) + 1 + 10 * k for k in range(len(WAVE3_LEAVES)))
+            live = snap(neutral._replace(**dict(zip(WAVE3_FIELDS, live_values))))
+            cur = Path(d) / 'v5.npz'
+            G.save_snapshot(cur, live, schema=G.SCHEMA, games=2)
+            loaded, ident = G.load_snapshot(cur, state_tpl, public_tpl)
+            self.assertEqual(ident['snapshot_schema'], V5)
+            for field, want in zip(WAVE3_FIELDS, live_values):
+                self.assertTrue(np.array_equal(getattr(loaded.states[0], field), want), field)
+            self.assertEqual(G.snapshot_digest(loaded), G.snapshot_digest(live))
+            with np.load(cur, allow_pickle=False) as data:
+                stored = {k: data[k] for k in data.files}
+            swapped = dict(stored)
+            swapped['0/state.future_move'] = stored['0/state.future_damage']
+            swapped['0/state.future_damage'] = stored['0/state.future_move']
+            swapped_path = Path(d) / 'v5_swapped.npz'
+            np.savez(swapped_path, **swapped)
+            swapped_loaded, _ = G.load_snapshot(swapped_path, state_tpl, public_tpl)
+            self.assertNotEqual(G.snapshot_digest(swapped_loaded), G.snapshot_digest(loaded))
+            self.assertNotEqual(discrete_snapshot_digest(swapped_loaded), discrete_snapshot_digest(loaded))
 
     def test_swapped_same_shape_extension_leaves_produce_distinct_digests(self):
         """Negative control: two registered extension leaves of identical shape and dtype (e.g. reflect_turns and
@@ -1705,9 +1934,9 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
                 'state.queued_run_switch': qst,
             })),
         ]
-        # Single-change negatives against the complete registry (nine leaves on the wave-1 head, ten here; every other
-        # entry exact), so each case isolates one wave-1 or wave-2 declaration: a dropped leaf, a changed fill / dtype /
-        # suffix, or a path swap.
+        # Single-change negatives against the complete registry (nine leaves on the wave-1 head, ten on the wave-2 head,
+        # sixteen here; every other entry exact), so each case isolates one wave-1, wave-2 or wave-3 declaration: a
+        # dropped leaf, a changed fill / dtype / suffix, or a path swap.
         full_leaves = dict(G.ADDED_LEAVES)
         self.assertIs(type(G.validate_added_leaves(MappingProxyType(dict(full_leaves)))), MappingProxyType)
 
@@ -1737,8 +1966,21 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
             ('public_prefix_impostor', MappingProxyType(dict(
                 {k: v for k, v in full_leaves.items() if k != 'state.safeguard_counter'},
                 **{'public.safeguard_counter': G.make_added_leaf('public.safeguard_counter', (2,), 'int32', 0)}))),
-            ('extra_future_source', _with(
-                state__future_source=G.make_added_leaf('state.future_source', (2,), 'int32', -1))),
+        ]
+        for path, fill in WAVE3_LEAVES:
+            key = path.replace('.', '__')
+            leaf_negatives += [
+                (f'missing_{path}', _with(**{key: None})),
+                (f'wrong_fill_{path}', _with(**{key: G.make_added_leaf(path, (2,), 'int32', -1 - fill)})),
+                (f'wrong_dtype_{path}', _with(**{key: G.make_added_leaf(path, (2,), 'int64', fill)})),
+                (f'wrong_suffix_{path}', _with(**{key: G.make_added_leaf(path, (2, 6), 'int32', fill)})),
+            ]
+        leaf_negatives += [
+            ('future_move_damage_records_swapped', _with(
+                state__future_move=full_leaves['state.future_damage'],
+                state__future_damage=full_leaves['state.future_move'])),
+            ('extra_future_slot', _with(
+                state__future_slot=G.make_added_leaf('state.future_slot', (2,), 'int32', 0))),
         ]
         for path in WAVE2_PATHS:
             leaf_negatives.append((f'missing_{path}', _with(**{path.replace('.', '__'): None})))
@@ -1774,69 +2016,67 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
         v1 = G.make_snapshot_schema(V1, V1_OMITTED)
         v2 = G.make_snapshot_schema(V2, V2_OMITTED)
         v3 = G.make_snapshot_schema(V3, V3_OMITTED)
-        v4 = G.make_snapshot_schema(V4, ())
-        self.assertIs(type(G.validate_snapshot_schemas(MappingProxyType({
-            v1.name: v1, v2.name: v2, v3.name: v3, v4.name: v4}))), MappingProxyType)
+        v4 = G.make_snapshot_schema(V4, V4_OMITTED)
+        v5 = G.make_snapshot_schema(V5, ())
+        exact = {v1.name: v1, v2.name: v2, v3.name: v3, v4.name: v4, v5.name: v5}
+        self.assertIs(type(G.validate_snapshot_schemas(MappingProxyType(dict(exact)))), MappingProxyType)
+
+        def _without(name):
+            return MappingProxyType({k: v for k, v in exact.items() if k != name})
+
+        def _omitting(name, omitted):
+            return MappingProxyType({**exact, name: G.make_snapshot_schema(name, omitted)})
+
         v1_without_ties = tuple(p for p in V1_OMITTED if p != 'state.residual_tie_draws')
         v2_without_mist = tuple(p for p in V2_OMITTED if p != 'state.mist_counter')
         v2_with_source = tuple(sorted(V2_OMITTED + ('state.attract_source',)))
         v3_with_reflect = tuple(sorted(V3_OMITTED + ('state.reflect_counter',)))
         schema_negatives = [
-            ('missing_v1', MappingProxyType({v2.name: v2, v3.name: v3, v4.name: v4})),
-            ('missing_preserved_v2', MappingProxyType({v1.name: v1, v3.name: v3, v4.name: v4})),
-            # v3 was the current generation on the wave-1 head; here it is the preserved wave-1 generation.
-            ('missing_current_v3', MappingProxyType({v1.name: v1, v2.name: v2, v4.name: v4})),
-            ('missing_current_v4', MappingProxyType({v1.name: v1, v2.name: v2, v3.name: v3})),
+            # Every single-change negative keeps the other generations exact (``exact`` above), so it isolates one cause.
+            ('missing_v1', _without(V1)),
+            ('missing_preserved_v2', _without(V2)),
+            # v3 / v4 were the current generations on the wave-1 / wave-2 heads; here both are preserved generations.
+            ('missing_preserved_v3', _without(V3)),
+            ('missing_preserved_v4', _without(V4)),
+            ('missing_current_v5', _without(V5)),
+            ('wave2_head_registry_without_v5', MappingProxyType({
+                v1.name: G.make_snapshot_schema(V1, WAVE2_HEAD_V1_OMITTED),
+                v2.name: G.make_snapshot_schema(V2, WAVE2_HEAD_V2_OMITTED),
+                v3.name: G.make_snapshot_schema(V3, WAVE2_HEAD_V3_OMITTED),
+                v4.name: G.make_snapshot_schema(V4, ()),
+            })),
             ('wave1_head_registry_without_v4', MappingProxyType({
                 v1.name: G.make_snapshot_schema(V1, WAVE1_HEAD_V1_OMITTED),
                 v2.name: G.make_snapshot_schema(V2, WAVE1_HEAD_V2_OMITTED),
                 v3.name: G.make_snapshot_schema(V3, ()),
             })),
             ('extra_v99', MappingProxyType({
-                v1.name: v1, v2.name: v2, v3.name: v3, v4.name: v4,
+                **exact,
                 'pokezero.table_gate.snapshot.v99': G.make_snapshot_schema('pokezero.table_gate.snapshot.v99', ()),
             })),
-            ('pre_wave1_v1_omission_set', MappingProxyType({
-                v1.name: G.make_snapshot_schema(
-                    v1.name, ('state.attract_source', 'state.queued_run_switch', 'state.queued_switch_target')),
-                v2.name: v2, v3.name: v3, v4.name: v4,
-            })),
-            ('wave1_head_v1_omission_set', MappingProxyType({
-                v1.name: G.make_snapshot_schema(v1.name, WAVE1_HEAD_V1_OMITTED), v2.name: v2, v3.name: v3, v4.name: v4,
-            })),
-            ('v1_missing_one_wave1_leaf', MappingProxyType({
-                v1.name: G.make_snapshot_schema(v1.name, v1_without_ties), v2.name: v2, v3.name: v3, v4.name: v4,
-            })),
-            ('changed_v1_omission_set', MappingProxyType({
-                v1.name: G.make_snapshot_schema(v1.name, ('state.queued_switch_target',)), v2.name: v2, v3.name: v3,
-                v4.name: v4,
-            })),
-            ('v2_as_complete', MappingProxyType({
-                v1.name: v1, v2.name: G.make_snapshot_schema(v2.name, ()), v3.name: v3, v4.name: v4})),
-            ('wave1_head_v2_omission_set', MappingProxyType({
-                v1.name: v1, v2.name: G.make_snapshot_schema(v2.name, WAVE1_HEAD_V2_OMITTED), v3.name: v3, v4.name: v4,
-            })),
-            ('v2_missing_one_wave1_leaf', MappingProxyType({
-                v1.name: v1, v2.name: G.make_snapshot_schema(v2.name, v2_without_mist), v3.name: v3, v4.name: v4,
-            })),
-            ('v2_also_omits_attract_source', MappingProxyType({
-                v1.name: v1, v2.name: G.make_snapshot_schema(v2.name, v2_with_source), v3.name: v3, v4.name: v4,
-            })),
-            ('v3_partial', MappingProxyType({
-                v1.name: v1, v2.name: v2, v3.name: G.make_snapshot_schema(v3.name, ('state.reflect_counter',)),
-                v4.name: v4,
-            })),
-            ('v3_as_complete', MappingProxyType({
-                v1.name: v1, v2.name: v2, v3.name: G.make_snapshot_schema(v3.name, ()), v4.name: v4})),
-            ('v3_also_omits_reflect', MappingProxyType({
-                v1.name: v1, v2.name: v2, v3.name: G.make_snapshot_schema(v3.name, v3_with_reflect), v4.name: v4,
-            })),
-            ('v4_omits_multihit', MappingProxyType({
-                v1.name: v1, v2.name: v2, v3.name: v3, v4.name: G.make_snapshot_schema(v4.name, V3_OMITTED),
-            })),
-            ('key_name_disagreement', MappingProxyType({v1.name: v2, v2.name: v1, v3.name: v3, v4.name: v4})),
-            ('v2_v3_key_name_disagreement', MappingProxyType({v1.name: v1, v2.name: v3, v3.name: v2, v4.name: v4})),
-            ('v3_v4_key_name_disagreement', MappingProxyType({v1.name: v1, v2.name: v2, v3.name: v4, v4.name: v3})),
+            ('pre_wave1_v1_omission_set', _omitting(
+                V1, ('state.attract_source', 'state.queued_run_switch', 'state.queued_switch_target'))),
+            ('wave1_head_v1_omission_set', _omitting(V1, WAVE1_HEAD_V1_OMITTED)),
+            ('wave2_head_v1_omission_set', _omitting(V1, WAVE2_HEAD_V1_OMITTED)),
+            ('v1_missing_one_wave1_leaf', _omitting(V1, v1_without_ties)),
+            ('changed_v1_omission_set', _omitting(V1, ('state.queued_switch_target',))),
+            ('v2_as_complete', _omitting(V2, ())),
+            ('wave1_head_v2_omission_set', _omitting(V2, WAVE1_HEAD_V2_OMITTED)),
+            ('wave2_head_v2_omission_set', _omitting(V2, WAVE2_HEAD_V2_OMITTED)),
+            ('v2_missing_one_wave1_leaf', _omitting(V2, v2_without_mist)),
+            ('v2_also_omits_attract_source', _omitting(V2, v2_with_source)),
+            ('v3_partial', _omitting(V3, ('state.reflect_counter',))),
+            ('v3_as_complete', _omitting(V3, ())),
+            ('wave2_head_v3_omission_set', _omitting(V3, WAVE2_HEAD_V3_OMITTED)),
+            ('v3_also_omits_reflect', _omitting(V3, v3_with_reflect)),
+            ('v4_as_complete', _omitting(V4, ())),
+            ('v4_omits_multihit', _omitting(V4, V3_OMITTED)),
+            *((f'v4_missing_{path}', _omitting(V4, tuple(p for p in V4_OMITTED if p != path))) for path in WAVE3_PATHS),
+            ('v5_omits_wave3', _omitting(V5, V4_OMITTED)),
+            ('key_name_disagreement', MappingProxyType({**exact, V1: v2, V2: v1})),
+            ('v2_v3_key_name_disagreement', MappingProxyType({**exact, V2: v3, V3: v2})),
+            ('v3_v4_key_name_disagreement', MappingProxyType({**exact, V3: v4, V4: v3})),
+            ('v4_v5_key_name_disagreement', MappingProxyType({**exact, V4: v5, V5: v4})),
         ]
         for label, bad_schemas in schema_negatives:
             with self.subTest(schema_registry=label):
@@ -1861,8 +2101,12 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
             ('non_historical_schema_v3', MappingProxyType({
                 canon_sha: G.make_trusted_historical_fixture(canon_sha, v3.name),
             })),
-            ('non_historical_schema_v4', MappingProxyType({
+            # v4 was the current schema on the wave-2 head; the same holds for it.
+            ('preserved_schema_v4', MappingProxyType({
                 canon_sha: G.make_trusted_historical_fixture(canon_sha, v4.name),
+            })),
+            ('non_historical_schema_v5', MappingProxyType({
+                canon_sha: G.make_trusted_historical_fixture(canon_sha, v5.name),
             })),
             ('key_sha_disagreement', MappingProxyType({
                 other_sha: G.make_trusted_historical_fixture(canon_sha, v1.name),
@@ -1901,13 +2145,21 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
 
         canon_sha = 'c754f58c164c8eaa0b76ee853e49f2b52886b78021ffc52f05698a607398ced9'
         v1_omitted = (
-            'state.attract_source', 'state.light_screen_counter', 'state.mist_counter', 'state.multihit_draws',
-            'state.queued_run_switch', 'state.queued_switch_target', 'state.random_power_draws', 'state.reflect_counter',
-            'state.residual_tie_draws', 'state.safeguard_counter')
+            'state.active_move_actions', 'state.attract_source', 'state.delayed_accuracy_draws', 'state.future_counter',
+            'state.future_damage', 'state.future_move', 'state.future_source', 'state.light_screen_counter',
+            'state.mist_counter', 'state.multihit_draws', 'state.queued_run_switch', 'state.queued_switch_target',
+            'state.random_power_draws', 'state.reflect_counter', 'state.residual_tie_draws', 'state.safeguard_counter')
         v2_omitted = (
-            'state.light_screen_counter', 'state.mist_counter', 'state.multihit_draws', 'state.random_power_draws',
-            'state.reflect_counter', 'state.residual_tie_draws', 'state.safeguard_counter')
-        v3_omitted = ('state.multihit_draws',)
+            'state.active_move_actions', 'state.delayed_accuracy_draws', 'state.future_counter', 'state.future_damage',
+            'state.future_move', 'state.future_source', 'state.light_screen_counter', 'state.mist_counter',
+            'state.multihit_draws', 'state.random_power_draws', 'state.reflect_counter', 'state.residual_tie_draws',
+            'state.safeguard_counter')
+        v3_omitted = (
+            'state.active_move_actions', 'state.delayed_accuracy_draws', 'state.future_counter', 'state.future_damage',
+            'state.future_move', 'state.future_source', 'state.multihit_draws')
+        v4_omitted = (
+            'state.active_move_actions', 'state.delayed_accuracy_draws', 'state.future_counter', 'state.future_damage',
+            'state.future_move', 'state.future_source')
         # The wave-1 head's spelled literals, kept as history.
         wave1_head_v1_omitted = (
             'state.attract_source', 'state.light_screen_counter', 'state.mist_counter', 'state.queued_run_switch',
@@ -1919,6 +2171,7 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
         self.assertEqual(v1_omitted, V1_OMITTED)
         self.assertEqual(v2_omitted, V2_OMITTED)
         self.assertEqual(v3_omitted, V3_OMITTED)
+        self.assertEqual(v4_omitted, V4_OMITTED)
         self.assertEqual(wave1_head_v1_omitted, WAVE1_HEAD_V1_OMITTED)
         self.assertEqual(wave1_head_v2_omitted, WAVE1_HEAD_V2_OMITTED)
 
@@ -1934,12 +2187,18 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
             ('state.random_power_draws', (2,), 'int32', 0),
             ('state.residual_tie_draws', (8,), 'int32', 0),
             ('state.multihit_draws', (2, 20), 'int32', 0),
+            ('state.future_counter', (2,), 'int32', 0),
+            ('state.future_move', (2,), 'int32', 0),
+            ('state.future_damage', (2,), 'int32', 0),
+            ('state.future_source', (2,), 'int32', -1),
+            ('state.delayed_accuracy_draws', (2,), 'int32', 0),
+            ('state.active_move_actions', (2,), 'int32', 0),
         )
         self.assertIs(type(G.ADDED_LEAVES), MappingProxyType)
         self.assertEqual(set(G.ADDED_LEAVES), {path for path, _, _, _ in expected_leaves})
-        # Nine on the wave-1 head, plus the one wave-2 leaf.
-        self.assertEqual(len(G.ADDED_LEAVES) - len(WAVE2_LEAVES), 9)
-        self.assertEqual(len(G.ADDED_LEAVES), 10)
+        # Nine on the wave-1 head, plus the one wave-2 leaf, plus the six wave-3 leaves.
+        self.assertEqual(len(G.ADDED_LEAVES) - len(WAVE2_LEAVES) - len(WAVE3_LEAVES), 9)
+        self.assertEqual(len(G.ADDED_LEAVES), 16)
         for path, suffix, dtype, fill in expected_leaves:
             rec = G.ADDED_LEAVES[path]
             self.assertIs(type(rec), G.AddedLeaf)
@@ -1984,18 +2243,22 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
         self.assertEqual(G.V2_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v2')
         # v3 was the current generation on the wave-1 head; it is preserved as the wave-1 generation here.
         self.assertEqual(G.V3_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v3')
-        self.assertEqual(G.CURRENT_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v4')
+        # v4 was the current generation on the wave-2 head; it is preserved as the wave-2 generation here.
+        self.assertEqual(G.V4_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v4')
+        self.assertEqual(G.CURRENT_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v5')
         self.assertEqual(set(G.SNAPSHOT_SCHEMAS), {
             'pokezero.table_gate.snapshot.v1',
             'pokezero.table_gate.snapshot.v2',
             'pokezero.table_gate.snapshot.v3',
             'pokezero.table_gate.snapshot.v4',
+            'pokezero.table_gate.snapshot.v5',
         })
         for name, omitted in (
             ('pokezero.table_gate.snapshot.v1', v1_omitted),
             ('pokezero.table_gate.snapshot.v2', v2_omitted),
             ('pokezero.table_gate.snapshot.v3', v3_omitted),
-            ('pokezero.table_gate.snapshot.v4', ()),
+            ('pokezero.table_gate.snapshot.v4', v4_omitted),
+            ('pokezero.table_gate.snapshot.v5', ()),
         ):
             srec = G.SNAPSHOT_SCHEMAS[name]
             self.assertIs(type(srec), G.SnapshotSchema)
@@ -2055,9 +2318,16 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             G.make_trusted_historical_fixture(canon_sha)
 
-        # Positive resolve_snapshot_schema lookups. v3 (current on the wave-1 head) now resolves only when expected.
-        self.assertEqual(G.resolve_snapshot_schema({'snapshot_schema': 'pokezero.table_gate.snapshot.v4'}),
-                         G.make_snapshot_schema('pokezero.table_gate.snapshot.v4', ()))
+        # Positive resolve_snapshot_schema lookups. v3 and v4 (current on the wave-1 and wave-2 heads) now resolve only when
+        # expected.
+        self.assertEqual(G.resolve_snapshot_schema({'snapshot_schema': 'pokezero.table_gate.snapshot.v5'}),
+                         G.make_snapshot_schema('pokezero.table_gate.snapshot.v5', ()))
+        self.assertEqual(
+            G.resolve_snapshot_schema({'snapshot_schema': 'pokezero.table_gate.snapshot.v4'},
+                                      expected_schema='pokezero.table_gate.snapshot.v4'),
+            G.make_snapshot_schema('pokezero.table_gate.snapshot.v4', v4_omitted))
+        with self.assertRaises(G.Refused):
+            G.resolve_snapshot_schema({'snapshot_schema': 'pokezero.table_gate.snapshot.v4'})
         self.assertEqual(
             G.resolve_snapshot_schema({'snapshot_schema': 'pokezero.table_gate.snapshot.v3'},
                                       expected_schema='pokezero.table_gate.snapshot.v3'),
@@ -2165,7 +2435,7 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
         valid_leaf = G.make_added_leaf('state.queued_switch_target', (2,), 'int32', -1)
         valid_leaf2 = G.make_added_leaf('state.queued_run_switch', (2,), 'bool', False)
         valid_v1 = G.make_snapshot_schema('pokezero.table_gate.snapshot.v1', v1_omitted)
-        valid_v2 = G.make_snapshot_schema('pokezero.table_gate.snapshot.v4', ())  # the complete current generation
+        valid_v2 = G.make_snapshot_schema('pokezero.table_gate.snapshot.v5', ())  # the complete current generation
         valid_fix = G.make_trusted_historical_fixture(canon_sha, 'pokezero.table_gate.snapshot.v1')
 
         malformed_leaf_registries = [
@@ -2215,6 +2485,8 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
             ('key_sha_mismatch', MappingProxyType({'a' * 64: valid_fix})),
             ('malformed_entry', MappingProxyType({canon_sha: over_long_fix})),
             ('current_schema_bound', MappingProxyType({
+                canon_sha: G.make_trusted_historical_fixture(canon_sha, 'pokezero.table_gate.snapshot.v5')})),
+            ('preserved_v4_bound', MappingProxyType({
                 canon_sha: G.make_trusted_historical_fixture(canon_sha, 'pokezero.table_gate.snapshot.v4')})),
             ('preserved_v3_bound', MappingProxyType({
                 canon_sha: G.make_trusted_historical_fixture(canon_sha, 'pokezero.table_gate.snapshot.v3')})),
@@ -2236,8 +2508,8 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
             ('non_str', 1),
             ('userstring', UserString('pokezero.table_gate.snapshot.v3')),
             ('strsub', _StrSub('pokezero.table_gate.snapshot.v3')),
-            ('userstring_current', UserString('pokezero.table_gate.snapshot.v4')),
-            ('strsub_current', _StrSub('pokezero.table_gate.snapshot.v4')),
+            ('userstring_current', UserString('pokezero.table_gate.snapshot.v5')),
+            ('strsub_current', _StrSub('pokezero.table_gate.snapshot.v5')),
             ('unregistered', 'pokezero.table_gate.snapshot.v99'),
         ]
 
@@ -2253,7 +2525,8 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
         malformed_identities = [
             ('non_dict', []),
             ('dictsub', _DictSub({'snapshot_schema': 'pokezero.table_gate.snapshot.v3'})),
-            ('dictsub_current', _DictSub({'snapshot_schema': 'pokezero.table_gate.snapshot.v4'})),
+            ('dictsub_current', _DictSub({'snapshot_schema': 'pokezero.table_gate.snapshot.v5'})),
+            ('historical_v4_downgrade_by_default', {'snapshot_schema': 'pokezero.table_gate.snapshot.v4'}),
             ('empty', {}),
             ('unstamped_legacy_header_by_default', {'schema': G.SCHEMA}),
             ('explicit_null_stamp', {'schema': G.SCHEMA, 'snapshot_schema': None}),
@@ -2262,8 +2535,8 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
             ('historical_v3_downgrade_by_default', {'snapshot_schema': 'pokezero.table_gate.snapshot.v3'}),
             ('userstring_snapshot_schema', {'snapshot_schema': UserString('pokezero.table_gate.snapshot.v3')}),
             ('strsub_snapshot_schema', {'snapshot_schema': _StrSub('pokezero.table_gate.snapshot.v3')}),
-            ('userstring_current_snapshot_schema', {'snapshot_schema': UserString('pokezero.table_gate.snapshot.v4')}),
-            ('strsub_current_snapshot_schema', {'snapshot_schema': _StrSub('pokezero.table_gate.snapshot.v4')}),
+            ('userstring_current_snapshot_schema', {'snapshot_schema': UserString('pokezero.table_gate.snapshot.v5')}),
+            ('strsub_current_snapshot_schema', {'snapshot_schema': _StrSub('pokezero.table_gate.snapshot.v5')}),
             ('unknown_snapshot_schema', {'snapshot_schema': 'pokezero.table_gate.snapshot.v99'}),
             ('unknown_legacy_schema', {'schema': 'pokezero.table_gate.v99'}),
         ]
@@ -2703,7 +2976,7 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
                             with self.assertRaises(G.Refused):
                                 fn({'snapshot_schema': 'pokezero.table_gate.snapshot.v3'}, expected_schema=bad)
                             with self.assertRaises(G.Refused):
-                                fn({'snapshot_schema': 'pokezero.table_gate.snapshot.v4'}, expected_schema=bad)
+                                fn({'snapshot_schema': 'pokezero.table_gate.snapshot.v5'}, expected_schema=bad)
                 elif role == 'constructor':
                     if name in ('AddedLeaf', 'make_added_leaf'):
                         for label, bad in malformed_leaves:

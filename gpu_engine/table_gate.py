@@ -759,7 +759,10 @@ V2_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v2'
 # The Gen 3 wave-1 generation (the six wave-1 state leaves present), preserved as a historical layout that omits exactly
 # the Gen 3 wave-2 state leaf added after it.
 V3_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v3'
-CURRENT_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v4'
+# The Gen 3 wave-2 generation (W05's multihit leaf present), preserved as a historical layout that omits exactly the six
+# Gen 3 wave-3 state leaves (W08's five, W12's one) added after it.
+V4_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v4'
+CURRENT_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v5'
 
 # Independently prescribed immutable primitive declarations that every registry validation checks exact key sets and
 # field-by-field values/types against (no mutable backing dictionary or alias exists anywhere in this module).
@@ -776,16 +779,31 @@ _PRESCRIBED_ADDED_LEAVES = (
     ('state.residual_tie_draws', (8,), 'int32', 0),
     # Gen 3 wave 2 (W05 multihit): see ADDED_LEAVES below.
     ('state.multihit_draws', (2, 20), 'int32', 0),
+    # Gen 3 wave 3 (W08 delayed attacks, W12 action count): see ADDED_LEAVES below.
+    ('state.future_counter', (2,), 'int32', 0),
+    ('state.future_move', (2,), 'int32', 0),
+    ('state.future_damage', (2,), 'int32', 0),
+    ('state.future_source', (2,), 'int32', -1),
+    ('state.delayed_accuracy_draws', (2,), 'int32', 0),
+    ('state.active_move_actions', (2,), 'int32', 0),
 )
 _PRESCRIBED_SNAPSHOT_SCHEMAS = (
     (LEGACY_SNAPSHOT_SCHEMA, (
-        'state.attract_source', 'state.light_screen_counter', 'state.mist_counter', 'state.multihit_draws',
-        'state.queued_run_switch', 'state.queued_switch_target', 'state.random_power_draws', 'state.reflect_counter',
-        'state.residual_tie_draws', 'state.safeguard_counter')),
+        'state.active_move_actions', 'state.attract_source', 'state.delayed_accuracy_draws', 'state.future_counter',
+        'state.future_damage', 'state.future_move', 'state.future_source', 'state.light_screen_counter',
+        'state.mist_counter', 'state.multihit_draws', 'state.queued_run_switch', 'state.queued_switch_target',
+        'state.random_power_draws', 'state.reflect_counter', 'state.residual_tie_draws', 'state.safeguard_counter')),
     (V2_SNAPSHOT_SCHEMA, (
-        'state.light_screen_counter', 'state.mist_counter', 'state.multihit_draws', 'state.random_power_draws',
-        'state.reflect_counter', 'state.residual_tie_draws', 'state.safeguard_counter')),
-    (V3_SNAPSHOT_SCHEMA, ('state.multihit_draws',)),
+        'state.active_move_actions', 'state.delayed_accuracy_draws', 'state.future_counter', 'state.future_damage',
+        'state.future_move', 'state.future_source', 'state.light_screen_counter', 'state.mist_counter',
+        'state.multihit_draws', 'state.random_power_draws', 'state.reflect_counter', 'state.residual_tie_draws',
+        'state.safeguard_counter')),
+    (V3_SNAPSHOT_SCHEMA, (
+        'state.active_move_actions', 'state.delayed_accuracy_draws', 'state.future_counter', 'state.future_damage',
+        'state.future_move', 'state.future_source', 'state.multihit_draws')),
+    (V4_SNAPSHOT_SCHEMA, (
+        'state.active_move_actions', 'state.delayed_accuracy_draws', 'state.future_counter', 'state.future_damage',
+        'state.future_move', 'state.future_source')),
     (CURRENT_SNAPSHOT_SCHEMA, ()),
 )
 _PRESCRIBED_TRUSTED_HISTORICAL_FIXTURES = (
@@ -1383,17 +1401,34 @@ ADDED_LEAVES = validate_added_leaves(MappingProxyType({
     # Gen 3 wave 2. W05: saved suspended-turn copy of the multihit stream (per lane [2,20]); 0 whenever no turn is
     # suspended.
     'state.multihit_draws': make_added_leaf('state.multihit_draws', (2, 20), 'int32', 0),
+    # Gen 3 wave 3. W08: each side's futuremove slot (turns left, move, stored damage, the user's party index; -1 without
+    # a slot) and the saved suspended-turn copy of the delayed_accuracy stream; 0 whenever no turn is suspended.
+    'state.future_counter': make_added_leaf('state.future_counter', (2,), 'int32', 0),
+    'state.future_move': make_added_leaf('state.future_move', (2,), 'int32', 0),
+    'state.future_damage': make_added_leaf('state.future_damage', (2,), 'int32', 0),
+    'state.future_source': make_added_leaf('state.future_source', (2,), 'int32', -1),
+    'state.delayed_accuracy_draws': make_added_leaf('state.delayed_accuracy_draws', (2,), 'int32', 0),
+    # W12: the active's runMove count since its switch-in. A historical snapshot predates it: 0 is a fill, not the count.
+    'state.active_move_actions': make_added_leaf('state.active_move_actions', (2,), 'int32', 0),
 }))
 
 SNAPSHOT_SCHEMAS = validate_snapshot_schemas(MappingProxyType({
     LEGACY_SNAPSHOT_SCHEMA: make_snapshot_schema(LEGACY_SNAPSHOT_SCHEMA, (
-        'state.attract_source', 'state.light_screen_counter', 'state.mist_counter', 'state.multihit_draws',
-        'state.queued_run_switch', 'state.queued_switch_target', 'state.random_power_draws', 'state.reflect_counter',
-        'state.residual_tie_draws', 'state.safeguard_counter')),
+        'state.active_move_actions', 'state.attract_source', 'state.delayed_accuracy_draws', 'state.future_counter',
+        'state.future_damage', 'state.future_move', 'state.future_source', 'state.light_screen_counter',
+        'state.mist_counter', 'state.multihit_draws', 'state.queued_run_switch', 'state.queued_switch_target',
+        'state.random_power_draws', 'state.reflect_counter', 'state.residual_tie_draws', 'state.safeguard_counter')),
     V2_SNAPSHOT_SCHEMA: make_snapshot_schema(V2_SNAPSHOT_SCHEMA, (
-        'state.light_screen_counter', 'state.mist_counter', 'state.multihit_draws', 'state.random_power_draws',
-        'state.reflect_counter', 'state.residual_tie_draws', 'state.safeguard_counter')),
-    V3_SNAPSHOT_SCHEMA: make_snapshot_schema(V3_SNAPSHOT_SCHEMA, ('state.multihit_draws',)),
+        'state.active_move_actions', 'state.delayed_accuracy_draws', 'state.future_counter', 'state.future_damage',
+        'state.future_move', 'state.future_source', 'state.light_screen_counter', 'state.mist_counter',
+        'state.multihit_draws', 'state.random_power_draws', 'state.reflect_counter', 'state.residual_tie_draws',
+        'state.safeguard_counter')),
+    V3_SNAPSHOT_SCHEMA: make_snapshot_schema(V3_SNAPSHOT_SCHEMA, (
+        'state.active_move_actions', 'state.delayed_accuracy_draws', 'state.future_counter', 'state.future_damage',
+        'state.future_move', 'state.future_source', 'state.multihit_draws')),
+    V4_SNAPSHOT_SCHEMA: make_snapshot_schema(V4_SNAPSHOT_SCHEMA, (
+        'state.active_move_actions', 'state.delayed_accuracy_draws', 'state.future_counter', 'state.future_damage',
+        'state.future_move', 'state.future_source')),
     CURRENT_SNAPSHOT_SCHEMA: make_snapshot_schema(CURRENT_SNAPSHOT_SCHEMA, ()),
 }), ADDED_LEAVES)
 

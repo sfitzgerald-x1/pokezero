@@ -203,12 +203,35 @@ def _batched(raw):
     # exactly [2,20], integral cells, each column within multihit.MULTIHIT_BOUNDS), so a malformed current root refuses and
     # is never decoded as an older one. A root without it is the complete W13 layout or older, and gains the neutral zero
     # bank (no earlier engine ran a multi-hit member's hit loop, the copy's only reader).
-    from .finite_gameplay_comparison import (MULTIHIT_FIELDS, MULTIHIT_SHAPE, PRE_SIDE_CONDITION_FIELDS,
-                                             PRE_SUSPENSION_FIELDS, RANDOM_POWER_FIELDS, RESIDUAL_TIES_FIELDS,
-                                             SIDE_CONDITION_FIELDS, SUSPENSION_QUEUE_FIELDS, multihit_bank)
+    # Gen 3 batch W08: the four delayed-attack slot leaves and the saved delayed_accuracy copy (finite_gameplay_comparison.
+    # FUTURE_ATTACK_FIELDS, [2] each per root) come all together, on a root that carries W05's multihit copy, or not at all
+    # (then both slots are empty: no earlier engine admitted Future Sight or Doom Desire). Gen 3 batch W12: the action count
+    # (ACTIVE_MOVE_ACTIONS_FIELDS) exists only on a root that carries W08's five leaves; a root without it gains zero (no
+    # earlier engine admitted Fake Out, its only reader). Every present leaf is validated on its own.
+    from .finite_gameplay_comparison import (ACTIVE_MOVE_ACTIONS_FIELDS, FUTURE_ATTACK_FIELDS, MULTIHIT_FIELDS,
+                                             MULTIHIT_SHAPE, PRE_SIDE_CONDITION_FIELDS, PRE_SUSPENSION_FIELDS,
+                                             RANDOM_POWER_FIELDS, RESIDUAL_TIES_FIELDS, SIDE_CONDITION_FIELDS,
+                                             SUSPENSION_QUEUE_FIELDS, check_future_slots, multihit_bank,
+                                             no_active_move_actions, no_future_attack, wave3_leaf)
     present = [name for name in SIDE_CONDITION_FIELDS if name in raw]
     if present and len(present) != len(SIDE_CONDITION_FIELDS):
         raise ValueError('partial side-condition layout: refused')
+    delayed = [name for name in FUTURE_ATTACK_FIELDS if name in raw]
+    if delayed and len(delayed) != len(FUTURE_ATTACK_FIELDS):
+        raise ValueError('partial delayed-attack layout: refused')
+    if any(name in raw for name in ACTIVE_MOVE_ACTIONS_FIELDS):
+        if not delayed:
+            raise ValueError('active_move_actions on a layout from before W08: refused')
+        raw = {**raw, **{name: wave3_leaf(name, [raw[name]])[0].tolist() for name in ACTIVE_MOVE_ACTIONS_FIELDS}}
+    else:
+        raw = {**raw, **{name: value[0].tolist() for name, value in no_active_move_actions().items()}}
+    if delayed:
+        if not all(name in raw for name in MULTIHIT_FIELDS):
+            raise ValueError('delayed-attack leaves on a layout from before W05: refused')
+        raw = {**raw, **{name: wave3_leaf(name, [raw[name]])[0].tolist() for name in FUTURE_ATTACK_FIELDS}}
+        check_future_slots(raw)
+    else:
+        raw = {**raw, **{name: value[0].tolist() for name, value in no_future_attack().items()}}
     if any(name in raw for name in MULTIHIT_FIELDS):
         if not all(name in raw for name in RESIDUAL_TIES_FIELDS):
             raise ValueError('multihit copy on a layout from before W13: refused')
@@ -234,7 +257,8 @@ def _batched(raw):
         missing = sorted(PRE_SUSPENSION_FIELDS - set(raw))
         if missing:
             raise KeyError(missing[0])   # a required leaf, as indexing it below always raised
-        if set(raw) - set(RANDOM_POWER_FIELDS) - set(RESIDUAL_TIES_FIELDS) - set(MULTIHIT_FIELDS) not in (
+        if set(raw) - set((*RANDOM_POWER_FIELDS, *RESIDUAL_TIES_FIELDS, *MULTIHIT_FIELDS, *FUTURE_ATTACK_FIELDS,
+                           *ACTIVE_MOVE_ACTIONS_FIELDS)) not in (
                 PRE_SIDE_CONDITION_FIELDS, PRE_SUSPENSION_FIELDS, PRE_SUSPENSION_FIELDS | frozenset(SUSPENSION_QUEUE_FIELDS)):
             raise ValueError('saved root is not a recognised historical layout: refused')
         raw = {**raw, **{name: [0, 0] for name in SIDE_CONDITION_FIELDS}}
@@ -249,7 +273,8 @@ def _batched(raw):
     raw = {**{'queued_switch_target': [-1, -1], 'queued_run_switch': [False, False]}, **raw}
     return BattleState(**{name: np.asarray([raw[name]], dtype=np.uint32 if name in ('keys', 'volatile')
         else np.int32 if name in ('queued_switch_target', 'attract_source', *SIDE_CONDITION_FIELDS, *RANDOM_POWER_FIELDS,
-                                  *RESIDUAL_TIES_FIELDS, *MULTIHIT_FIELDS)
+                                  *RESIDUAL_TIES_FIELDS, *MULTIHIT_FIELDS, *FUTURE_ATTACK_FIELDS,
+                                  *ACTIVE_MOVE_ACTIONS_FIELDS)
         else np.bool_ if name == 'queued_run_switch'
         else None)
         for name in BattleState._fields})

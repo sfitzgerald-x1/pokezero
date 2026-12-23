@@ -24,8 +24,64 @@ class Mapping:
     refusals: tuple[str, ...]
 
 
+def active_move_actions_from_lines(lines):
+    """Exact per-side current-stint ``runMove`` count (``BattleState.active_move_actions``) from public Showdown lines.
+
+    Matches ``gpu_engine/transition.py`` (M11b.R2, ``sim/battle-actions.ts:274``):
+    - resets to 0 on every ``|switch|``, ``|drag|``, or ``|replace|`` for that side;
+    - increments at most once per turn per side when an untagged ``|move|`` (excluding ``[from]`` calls such as
+      ``[from] Sleep Talk`` or ``[from] Pursuit``), any ``|cant|`` (recharge, sleep, freeze, flinch, paralysis,
+      Attract, Truant, Focus Punch, etc.), or an untagged BeforeMove confusion ``-activate``/``-end`` runs for
+      that side's active;
+    - a cancelled action (Gen 3 faint before acting), a switch-time ``[from] Pursuit`` interception, or a fresh
+      lead adds 0.
+    """
+    counts = [None, None]
+    acted = [False, False]
+    for raw in lines:
+        p = raw.split('|')
+        if len(p) < 2:
+            continue
+        kind = p[1]
+        if kind in ('turn', 'upkeep'):
+            acted = [False, False]
+            continue
+        if kind in ('switch', 'drag', 'replace'):
+            if len(p) < 3 or p[2][:2] not in ('p1', 'p2'):
+                raise ValueError('public-active-owner-unavailable')
+            seat = int(p[2][1]) - 1
+            counts[seat] = 0
+            acted[seat] = False
+            continue
+        if kind == 'move' and len(p) >= 4 and p[2][:2] in ('p1', 'p2'):
+            if any(token.startswith('[from]') for token in p[4:]):
+                continue
+            seat = int(p[2][1]) - 1
+            if counts[seat] is None:
+                raise ValueError('public-active-move-actions-before-arrival')
+            if not acted[seat]:
+                counts[seat] += 1
+                acted[seat] = True
+        elif kind == 'cant' and len(p) >= 3 and p[2][:2] in ('p1', 'p2'):
+            seat = int(p[2][1]) - 1
+            if counts[seat] is None:
+                raise ValueError('public-active-move-actions-before-arrival')
+            if not acted[seat]:
+                counts[seat] += 1
+                acted[seat] = True
+        elif kind == '-activate' and len(p) >= 4 and p[2][:2] in ('p1', 'p2'):
+            if normalize_id(p[3]) == 'confusion' and not any(token.startswith('[from]') for token in p[4:]):
+                seat = int(p[2][1]) - 1
+                if counts[seat] is not None and not acted[seat]:
+                    counts[seat] += 1
+                    acted[seat] = True
+    if any(value is None for value in counts):
+        raise ValueError('public-active-arrival-unavailable')
+    return tuple(counts)
+
+
 def map_spec(spec, *, metadata, seed, turn, active_turns, happiness, dex=None, held_volatiles=False, arrays=None, transform_last_moves=None,
-             live_types=False):
+             live_types=False, active_move_actions=None):
     """Trusted lower mapping; the public-root factory supplies source inputs.
 
     ``live_types`` admits an untransformed mon whose types differ from its original static species types (a public Color
@@ -60,6 +116,19 @@ def map_spec(spec, *, metadata, seed, turn, active_turns, happiness, dex=None, h
     if type(turn) is not int or turn<1:raise ValueError('literal positive public turn required')
     if len(active_turns)!=2 or any(type(v) is not int or v<0 for v in active_turns):
         raise ValueError('two exact public active-turn counters required')
+    if active_move_actions is not None:
+        if len(active_move_actions)!=2 or any(type(v) is not int or v<0 for v in active_move_actions):
+            raise ValueError('two exact public active-move-action counters required')
+        resolved_move_actions=tuple(active_move_actions)
+    else:
+        noninitial=(turn>1 or any(v>0 for v in active_turns)
+                    or any(bool(s.last_used_move) and str(s.last_used_move).startswith('move:') for s in sides)
+                    or (transform_last_moves is not None and any(bool(m) for m in transform_last_moves)))
+        vocab_moves={normalize_id(name) for name in metadata['vocabulary']['moves']}
+        if noninitial and ('fakeout' in vocab_moves or any(
+                normalize_id(m.id)=='fakeout' for s in sides for mon in s.pokemon for m in mon.moves)):
+            reasons.append('active-move-actions-unavailable')
+        resolved_move_actions=(0,0)
     if len(happiness)!=2 or any(len(values)!=len(side.pokemon) for values,side in zip(happiness,sides)):
         raise ValueError('one packed-set happiness per physical member required')
     for seat,side in enumerate(sides):
@@ -133,6 +202,7 @@ def map_spec(spec, *, metadata, seed, turn, active_turns, happiness, dex=None, h
             if side.pokemon[active].hp<=0:raise ValueError('ordinary-root-active-fainted')
             arrays['active'][0,seat]=active
             arrays['active_turns'][0,seat]=active_turns[seat]
+            arrays['active_move_actions'][0,seat]=resolved_move_actions[seat]
             if set(side.boosts)-set(boosts):raise ValueError('boost-key')
             for index,key in enumerate(boosts):
                 value=side.boosts.get(key,0)

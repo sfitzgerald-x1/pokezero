@@ -128,6 +128,8 @@ W2_ORDER = ('W05',)
 W2_DELTAS = {'W05': W05_DELTA}
 W05_LAYOUT = manifest.apply_delta(K_LAYOUT, 'W05', W05_DELTA)
 W2_STEP_COMMITS = {'K': K_COMMIT, 'W05': W05_STRUCTURAL_COMMIT}
+# The live finite-law coordinates through W05 (wave 3 appends after them).
+W05_COORDINATES = tuple(finite_law.COORDINATES[:len(W05_LAYOUT['coordinates'])])
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Readers (source text of the live tree, or `git show <rev>:<path>`; nothing imported, no JAX).
@@ -172,19 +174,32 @@ def extract2(read, structures=W2_STRUCTURES, *, tolerant=False):
                 if not tolerant:
                     raise
                 out[name] = None
-    # The Rage / Leppa batch appended exactly these two MoveTable fields after wave 2. The wave-2 layout is the live one
-    # without that exact tail (any other tail stays, and is reported), so its frozen digests are untouched.
-    tail = len(POST_W2_MOVE_TABLE)
-    if out.get('move_table') and tuple(out['move_table'][-tail:]) == POST_W2_MOVE_TABLE:
-        out['move_table'] = tuple(out['move_table'][:-tail])
     return out
 
 
-POST_W2_MOVE_TABLE = ('power_markers', 'berries')     # MT 41, 42 (gpu_engine/ported/rage_leppa.json)
+# The Rage / Leppa batch appended exactly these two MoveTable fields after W05 and before wave 3 (MT 41, 42;
+# gpu_engine/ported/rage_leppa.json). W20 (Lansat, Starf) appended no field. The wave-3 manifest's base layout declares them.
+POST_W2_MOVE_TABLE = ('power_markers', 'berries')
+
+
+# After W05 (the Rage / Leppa batch, then Gen 3 wave 3: W08, W12) the live-tree checks of this file verify the UNCHANGED
+# PREFIX through W05, as the wave-1 manifest's prefix_layout does through K. What follows it is
+# tests/test_gpu_engine_gen3_int_wave3_manifest.py's. Neither function enters a digest body.
+def prefix_layout2(layout):
+    """The part of a later layout that W05 declared: each appendable structure must BEGIN with exactly W05_LAYOUT's and is
+    cut to that length; an invariant must be equal whole. An edit inside the prefix raises LayoutError."""
+    out = {}
+    for key in W2_STRUCTURES:
+        present, want = tuple(layout[key]), tuple(W05_LAYOUT[key])
+        if (present != want) if key in manifest.INVARIANT else (present[:len(want)] != want):
+            raise LayoutError(f'{key}: the tree does not keep the W05 layout {want!r} as its prefix')
+        out[key] = present[:len(want)]
+    return out
 
 
 def current_layout2():
-    return extract2(manifest.read_tree)
+    """The live tree's unchanged prefix through W05."""
+    return prefix_layout2(extract2(manifest.read_tree))
 
 
 def _jsonable(value):
@@ -251,9 +266,9 @@ def w2_tree_problems(read, expected=None):
     expected = W05_LAYOUT if expected is None else expected
     read = _reads(read)
     try:
-        layout = extract2(read)
+        layout = prefix_layout2(extract2(read))
     except _READ_ERRORS as error:
-        return [f'unreadable structure: {error!r}']
+        return [f'unreadable structure or changed W05 prefix: {error!r}']
     problems = []
     if layout != expected:
         problems.append(f'layout differs from the declared one in {manifest.layout_diff(layout, expected)}')
@@ -286,19 +301,21 @@ TEXT_MUTATIONS = (
     ('a finite-law bound changed', manifest.FINITE_LAW,
      'MULTIHIT_BOUNDS = (8,) + (16,) * 8 + (100,) * 3 + (60,) * 4 + (4,) * 4',
      'MULTIHIT_BOUNDS = (8,) + (16,) * 8 + (100,) * 3 + (60,) * 3 + (61,) + (4,) * 4'),
-    ('Baton suspension tail swapped', manifest.BATON, "'residual_tie_draws','multihit_draws')",
-     "'multihit_draws','residual_tie_draws')"),
-    ('storage generation merged', manifest.STORAGE, 'STATE_SCHEMAS = (STATE_FIELDS, PRE_MULTIHIT_FIELDS,',
-     'STATE_SCHEMAS = (STATE_FIELDS,'),
-    ('_complete_key keywords swapped', manifest.CONDITIONED, '*, saved_residual_ties, saved_multihit)',
-     '*, saved_multihit, saved_residual_ties)'),
-    ('_complete_key keyword defaulted', manifest.CONDITIONED, '*, saved_residual_ties, saved_multihit)',
-     '*, saved_residual_ties, saved_multihit=None)'),
-    ('saved mapping keys a bank twice', manifest.CONDITIONED, 'SAVED_MULTIHIT: saved_multihit}}',
-     'SAVED_RESIDUAL_TIES: saved_multihit}}'),
+    ('Baton suspension tail swapped', manifest.BATON, "'residual_tie_draws','multihit_draws','delayed_accuracy_draws')",
+     "'multihit_draws','residual_tie_draws','delayed_accuracy_draws')"),
+    ('storage generation merged', manifest.STORAGE, 'PRE_FUTURE_ATTACK_FIELDS, PRE_MULTIHIT_FIELDS,\n',
+     'PRE_FUTURE_ATTACK_FIELDS,\n'),
+    ('_complete_key keywords swapped', manifest.CONDITIONED,
+     '*, saved_residual_ties, saved_multihit,\n                  saved_delayed_accuracy)',
+     '*, saved_multihit, saved_residual_ties,\n                  saved_delayed_accuracy)'),
+    ('_complete_key keyword defaulted', manifest.CONDITIONED,
+     '*, saved_residual_ties, saved_multihit,\n                  saved_delayed_accuracy)',
+     '*, saved_residual_ties, saved_multihit=None,\n                  saved_delayed_accuracy)'),
+    ('saved mapping keys a bank twice', manifest.CONDITIONED, 'SAVED_MULTIHIT: saved_multihit,\n',
+     'SAVED_RESIDUAL_TIES: saved_multihit,\n'),
     ('JAX-only multihit dropped', manifest.ORDINARY,
-     "JAX_ONLY_CHANCE = ('effect','shed_skin','random_power','residual_ties','multihit')",
-     "JAX_ONLY_CHANCE = ('effect','shed_skin','random_power','residual_ties')"),
+     "JAX_ONLY_CHANCE = ('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy')",
+     "JAX_ONLY_CHANCE = ('effect','shed_skin','random_power','residual_ties','delayed_accuracy')"),
     ('native step chance widened', manifest.ORDINARY,
      "NATIVE_STEP_CHANCE = ('draws','phazing','secondary','sleep_talk','entry_ties','initial_tie')",
      "NATIVE_STEP_CHANCE = ('draws','phazing','secondary','sleep_talk','entry_ties','initial_tie','multihit')"),
@@ -404,13 +421,15 @@ def planner_problems(text_cc, text_pd, finite_coordinates, hit_sample):
 
 
 def storage_problems(text, k_fields, w05_fields):
-    """Live STATE_SCHEMAS: the newest generation is exactly W05's 84 fields, identifier `multihit_draws`; the one before
-    it is exactly K's 83; every older generation is unchanged (K's are its prefix); the leaf is never accepted on an
-    older generation; dropping one current name is accepted only when it yields K's generation."""
+    """Live STATE_SCHEMAS through W05 (later generations are the wave-3 manifest's): the last of these is exactly W05's
+    84 fields, identifier `multihit_draws`; the one before it is exactly K's 83; every older generation is unchanged (K's
+    are its prefix); the leaf is never accepted on an older generation; dropping one W05 name is accepted only when it
+    yields K's generation."""
     problems = []
+    through = len(W05_LAYOUT['storage_generations'])
     try:
-        oldest, generations = manifest.storage_layout(text)
-        accepted = manifest.accepted_storage_sets(text)
+        generations = manifest.storage_layout(text)[1][:through]
+        accepted = manifest.accepted_storage_sets(text)[:through + 1]
     except _READ_ERRORS as error:
         return [f'unreadable STATE_SCHEMAS: {error!r}']
     if generations[-1:] != ('multihit_draws',):
@@ -512,9 +531,10 @@ K_DOMAIN_MODULES = tuple(
     'infatuation items linked_traps mechanics ohko phazing pressure pursuit random_power request_law residual_order '
     'residual_volatiles secondary self_destruct side_conditions sleep_talk solar_beam state sustain transform transition '
     'variable_moves weather'.split())
-POST_W2_MODULES = ('berries', 'power_markers')      # enrolled after wave 2 by the Rage / Leppa batch
-K_DOMAIN_COUNT, ENROLLED_DOMAIN_COUNT = 35, 40      # ruling Q10: 35 -> 38; then POST_W2_MODULES: 40
-K_WITNESS_COUNT, ENROLLED_WITNESS_COUNT = 98, 103   # ruling Q10: 98 -> 101; then POST_W2_MODULES: 103
+# Every module enrolled after wave 2: the Rage / Leppa batch's two, then wave 3's (W08 future_attack, W12 gated_moves).
+POST_W2_MODULES = ('berries', 'power_markers', 'future_attack', 'gated_moves')
+K_DOMAIN_COUNT, ENROLLED_DOMAIN_COUNT = 35, 42      # ruling Q10: 35 -> 38; then POST_W2_MODULES: 40 (Rage / Leppa), 42 (wave 3)
+K_WITNESS_COUNT, ENROLLED_WITNESS_COUNT = 98, 105   # ruling Q10: 98 -> 101; then POST_W2_MODULES: 103, 105
 MODULE_LISTS = (('chance_consumers.py', 'DOMAIN_MODULES'), ('phase_d_chance.py', 'DOMAIN_MODULES'),
                 ('conditional_law.py', 'KERNEL_MODULES'))
 DOMAIN_TABLES = tuple(pins.DOMAIN_TABLES)          # the four per-module pin tables and the list each binds
@@ -791,14 +811,15 @@ class StorageGenerationTests(unittest.TestCase):
         constants = manifest.module_constants(text)
         self.assertEqual(tuple(constants['MULTIHIT_FIELDS']), ('multihit_draws',))
         self.assertEqual(constants['PRE_MULTIHIT_FIELDS'], frozenset(K_LAYOUT['battle_state']))
-        self.assertEqual(constants['STATE_FIELDS'], frozenset(W05_LAYOUT['battle_state']))
-        self.assertEqual((len(constants['PRE_MULTIHIT_FIELDS']), len(constants['STATE_FIELDS'])), (83, 84))
+        # Wave 3: W05's complete layout is now the generation before W08's leaves.
+        self.assertEqual(constants['PRE_FUTURE_ATTACK_FIELDS'], frozenset(W05_LAYOUT['battle_state']))
+        self.assertEqual((len(constants['PRE_MULTIHIT_FIELDS']), len(constants['PRE_FUTURE_ATTACK_FIELDS'])), (83, 84))
         self.assertEqual(len(constants['STATE_SCHEMAS']), len(set(constants['STATE_SCHEMAS'])))
 
     def test_planted_storage_mutations_are_rejected(self):
         text = manifest.read_tree(manifest.STORAGE)
         k_fields, w05_fields = K_LAYOUT['battle_state'], W05_LAYOUT['battle_state']
-        for old, new in (('STATE_SCHEMAS = (STATE_FIELDS, PRE_MULTIHIT_FIELDS,', 'STATE_SCHEMAS = (STATE_FIELDS,'),
+        for old, new in (('PRE_FUTURE_ATTACK_FIELDS, PRE_MULTIHIT_FIELDS,\n', 'PRE_FUTURE_ATTACK_FIELDS,\n'),
                          ("MULTIHIT_FIELDS = ('multihit_draws',)", "MULTIHIT_FIELDS = ('multihit_draws', 'extra_leaf')"),
                          ('PRE_MULTIHIT_FIELDS = PRE_RESIDUAL_TIES_FIELDS | frozenset(RESIDUAL_TIES_FIELDS)',
                           'PRE_MULTIHIT_FIELDS = PRE_RESIDUAL_TIES_FIELDS')):
@@ -809,8 +830,9 @@ class StorageGenerationTests(unittest.TestCase):
 
 @unittest.skipUnless(manifest.HAS_JAX, 'requires JAX (finite_gameplay_comparison.decode_state)')
 class StorageDecodeTests(unittest.TestCase):
-    """The [83,84] decode: the current packet, K's complete 83-field generation, and a malformed current packet that is
-    refused and never decoded as historical. (The wave-1 manifest keeps its own [82,83] case.)"""
+    """The [83,84] decode: W05's complete 84-field packet, K's complete 83-field generation, and a malformed W05 packet
+    that is refused and never decoded as the older generation. (The wave-1 manifest keeps its own [82,83] case; since wave
+    3 the 84-field packet is itself historical, and the wave-3 manifest holds the [84,89,90] case.)"""
 
     def arrays(self):
         import numpy as np
@@ -834,16 +856,16 @@ class StorageDecodeTests(unittest.TestCase):
         from gpu_engine.state import BattleState
         arrays = self.arrays()
         current, k_fields = frozenset(W05_LAYOUT['battle_state']), frozenset(K_LAYOUT['battle_state'])
-        self.assertEqual(frozenset(BattleState._fields), current)
+        self.assertEqual(tuple(BattleState._fields[:84]), W05_LAYOUT['battle_state'])
         self.assertEqual([len(k_fields), len(current)], [83, 84])
         for fields in (k_fields, current):
             with self.subTest(fields=len(fields)):
                 self.assertIn(fields, g.STATE_SCHEMAS)
                 state = g.decode_state(*self.packet(arrays, fields))
                 for name in BattleState._fields:
-                    want = arrays[name] if name in fields else np.zeros_like(arrays[name])
-                    if name not in fields:
-                        self.assertEqual(name, 'multihit_draws')           # K's generation: the neutral zero bank
+                    # K's generation: the neutral zero bank. Wave-3 leaves: empty_state's values, which `arrays` holds.
+                    zero = name == 'multihit_draws' and name not in fields
+                    want = np.zeros_like(arrays[name]) if zero else arrays[name]
                     np.testing.assert_array_equal(np.asarray(getattr(state, name)), want)
                 again = {name: np.asarray(getattr(state, name)) for name in BattleState._fields}
                 restored = g.decode_state(*self.packet(again, BattleState._fields))
@@ -880,7 +902,7 @@ class StorageDecodeTests(unittest.TestCase):
         current = frozenset(W05_LAYOUT['battle_state'])
         accepted = manifest.accepted_storage_sets(manifest.read_tree(manifest.STORAGE))
         bad = [current - {'residual_tie_draws'}, current - {'random_power_draws'}]
-        bad += [older | {'multihit_draws'} for older in accepted[:-2]]
+        bad += [older | {'multihit_draws'} for older in accepted[:len(K_LAYOUT['storage_generations'])]]   # before K's
         for fields in bad:
             with self.subTest(fields=sorted(current ^ fields)), self.assertRaises(ValueError):
                 g.decode_state(*self.packet(arrays, fields))
@@ -897,7 +919,7 @@ class PlannerMirrorPartitionTests(unittest.TestCase):
 
     def test_both_planners_declare_the_ruling(self):
         cc, pd = self.texts()
-        self.assertEqual(planner_problems(cc, pd, finite_law.COORDINATES, self.hit_sample()), [])
+        self.assertEqual(planner_problems(cc, pd, W05_COORDINATES, self.hit_sample()), [])
         self.assertEqual(planner_multihit_coordinates(cc), RULING_MULTIHIT_COORDINATES)
         self.assertEqual(len(planner_multihit_coordinates(pd)), 40)
 
@@ -935,8 +957,8 @@ class PlannerMirrorPartitionTests(unittest.TestCase):
             b = pd.replace(old, new) if where in (PLANNER_D, 'both') else pd
             with self.subTest(mutation=name):
                 self.assertNotEqual((a, b), (cc, pd))
-                self.assertNotEqual(planner_problems(a, b, finite_law.COORDINATES, sample), [])
-        shifted = tuple(finite_law.COORDINATES[:-48]) + tuple(finite_law.COORDINATES[-40:]) + tuple(finite_law.COORDINATES[-48:-40])
+                self.assertNotEqual(planner_problems(a, b, W05_COORDINATES, sample), [])
+        shifted = W05_COORDINATES[:-48] + W05_COORDINATES[-40:] + W05_COORDINATES[-48:-40]
         self.assertNotEqual(planner_problems(cc, pd, shifted, sample), [])
         self.assertNotEqual(count_partition_problems((finite_law.Observation('less_than', 3),), sample, 8), [])
         self.assertNotEqual(count_partition_problems((), (2, 2, 3, 3, 3, 3, 4, 5), 8), [])     # wrong masses
@@ -947,11 +969,12 @@ class PlannerMirrorPartitionTests(unittest.TestCase):
 
 
 class PositionalConsumerTests(unittest.TestCase):
-    """Every consumer the wave-1 supplement tabulates, now at width 11; K's width 10 as a historical case."""
+    """Every consumer the wave-1 supplement tabulates, at the live width (11 at W05, 12 since W08); K's width 10 as a
+    historical case."""
 
-    def test_every_tabulated_consumer_at_width_11(self):
+    def test_every_tabulated_consumer_at_the_live_width(self):
         fields = manifest.class_fields(manifest.read_tree(manifest.TRANSITION), 'ChanceInputs')
-        self.assertEqual(len(fields), W05_CHANCE_WIDTH)
+        self.assertEqual(fields[:W05_CHANCE_WIDTH], W05_LAYOUT['chance_inputs'])
         self.assertEqual(fields[:K_CHANCE_WIDTH], K_LAYOUT['chance_inputs'])
         sites = supplement.scan_tree()
         self.assertEqual(supplement.audit_problems(sites, supplement.POSITIONAL_CONSUMERS, fields), [])
@@ -959,7 +982,7 @@ class PositionalConsumerTests(unittest.TestCase):
             for site in (s for s in sites if (s['file'], s['scope'], s['kind']) == key):
                 for name in row['full_width']:
                     with self.subTest(consumer=key, table=name):
-                        self.assertEqual(site['widths'].get(name), W05_CHANCE_WIDTH)
+                        self.assertEqual(site['widths'].get(name), len(fields))
 
     def test_k_width_10_historical_case(self):
         k_fields = K_LAYOUT['chance_inputs']
@@ -1213,6 +1236,16 @@ def layout_at(rev):
     return extract2(lambda path: show(rev, path), tolerant=True)
 
 
+@functools.lru_cache(maxsize=None)
+def w05_prefix_at(rev):
+    """layout_at(rev) cut to W05's prefix when it keeps that prefix (a later wave only appended), else the whole layout."""
+    layout = layout_at(rev)
+    try:
+        return prefix_layout2(layout)
+    except (LayoutError, TypeError):
+        return layout
+
+
 def mirror_problems_at(rev):
     return mirror_problems(show(rev, PLANNER), show(rev, PLANNER_D))
 
@@ -1284,7 +1317,8 @@ class W2GitHistoryTests(unittest.TestCase):
         live = manifest.module_constants(manifest.read_tree(manifest.STORAGE))
         self.assertEqual(k_constants['STATE_FIELDS'], frozenset(K_LAYOUT['battle_state']))
         self.assertEqual(live['PRE_MULTIHIT_FIELDS'], k_constants['STATE_FIELDS'])      # K's generation preserved
-        self.assertEqual(tuple(live['STATE_SCHEMAS'][1:]), tuple(k_constants['STATE_SCHEMAS']))   # and every older one
+        k_schemas = tuple(k_constants['STATE_SCHEMAS'])
+        self.assertEqual(tuple(live['STATE_SCHEMAS'][-len(k_schemas):]), k_schemas)               # and every older one
 
     def test_exact_first_parent_boundary(self):
         structural = self.structural()
@@ -1293,8 +1327,8 @@ class W2GitHistoryTests(unittest.TestCase):
         self.assertEqual(listed[0], structural)                                   # the first-parent child of K
         self.assertEqual(_git('rev-parse', structural + '^1').strip(), K_COMMIT)
         self.assertTrue(_git('rev-parse', structural + '^2').strip().startswith(W05_PROVISIONAL_PREFIX))
-        changed = [rev for previous, rev in zip((K_COMMIT, *listed), listed) if layout_at(previous) != layout_at(rev)]
-        self.assertEqual(changed, [structural])                                   # the ONLY commit that moves one
+        changed = [rev for previous, rev in zip((K_COMMIT, *listed), listed) if w05_prefix_at(previous) != w05_prefix_at(rev)]
+        self.assertEqual(changed, [structural])               # the ONLY commit that moves anything through W05's prefix
 
     def test_structural_commit_carries_the_whole_layout(self):
         structural = self.structural()
@@ -1306,7 +1340,7 @@ class W2GitHistoryTests(unittest.TestCase):
         later = first_parent_after(structural, self.candidate)
         for rev in later:
             with self.subTest(later_commit=rev):
-                self.assertEqual(layout_at(rev), W05_LAYOUT)
+                self.assertEqual(w05_prefix_at(rev), W05_LAYOUT)
                 self.assertEqual(mirror_problems_at(rev), [])
         self.assertEqual(current_layout2(), W05_LAYOUT)
 

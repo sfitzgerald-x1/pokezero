@@ -80,12 +80,15 @@ def _chance(value):
     # Gen 3 batch W05 (wave 2): the eleventh field, multihit [B,2,20], column c in [0, MULTIHIT_BOUNDS[c]) compared per
     # column (transition.multihit_rules, i.e. multihit.MULTIHIT_WIDTH / MULTIHIT_BOUNDS). A ten-field block (multihit None)
     # is K's historical block: the step derives the stream from the keys.
+    # Gen 3 batch W08 (wave 3): the twelfth field, delayed_accuracy [B,2] in [0, 100) (transition.DELAYED_ACCURACY_BOUND),
+    # with the same None rule.
     shapes=((1,2,12),(1,2),(1,2),(1,2),(1,2),(1,),(1,2,len(transition.EFFECT_BOUNDS)),(1,2),(1,2),
-            (1,transition.RESIDUAL_TIES_COLUMNS),(1,2,transition.multihit_rules.MULTIHIT_WIDTH))
+            (1,transition.RESIDUAL_TIES_COLUMNS),(1,2,transition.multihit_rules.MULTIHIT_WIDTH),(1,2))
     limits=(np.array([2,100,100,100,16,16,100,4,8,2,2,2]),60,100,60,2,2,np.array(transition.EFFECT_BOUNDS),100,30300,
-            transition.RESIDUAL_TIES_BOUND,np.array(transition.multihit_rules.MULTIHIT_BOUNDS))
+            transition.RESIDUAL_TIES_BOUND,np.array(transition.multihit_rules.MULTIHIT_BOUNDS),
+            transition.DELAYED_ACCURACY_BOUND)
     for name,x,shape,limit in zip(transition.ChanceInputs._fields,value,shapes,limits,strict=True):
-        if x is None and name in ('effect','shed_skin','random_power','residual_ties','multihit'):continue   # appended streams may be key-derived
+        if x is None and name in ('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy'):continue   # appended streams may be key-derived
         if x.shape!=shape or x.dtype!=j.int32 or np.any(np.asarray(x)<0) or np.any(np.asarray(x)>=limit):
             raise ValueError('original lawful B1 finite chance block required')
 

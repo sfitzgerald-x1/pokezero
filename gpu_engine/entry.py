@@ -127,6 +127,13 @@ def depart(state,side,table,*,eligible):
     if hasattr(state,'recharge_counter'):
         state=state._replace(recharge_counter=state.recharge_counter.at[rows,side,active].set(
             jnp.where(eligible,0,state.recharge_counter[rows,side,active])))
+    # Gen 3 batch W12 (M11b.R2): switchIn sets the entrant's activeMoveActions to 0 (sim/battle-actions.ts:158) in the same
+    # call as this outgoing cleanup, for EVERY entrant (voluntary, Baton, faint replacement, drag): the count is kept by
+    # active position, so zeroing it with the departure is the switch-in reset. A Baton Pass never copies it (baton.py
+    # copies before this call and does not name it). States without the leaf (fixtures) skip it.
+    if hasattr(state,'active_move_actions'):
+        state=state._replace(active_move_actions=state.active_move_actions.at[rows,side].set(
+            jnp.where(eligible,0,state.active_move_actions[rows,side])))
     # Fidelity M2: and perishsong, yawn and the departing mon's own partiallytrapped (a Baton target got its copies
     # first). A departing trapper leaves its target's trap to that target's next residual tick, which releases it
     # silently (data/mods/gen5/conditions.ts:14-20). States without the leaves (fixtures) skip it.

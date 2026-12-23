@@ -170,7 +170,7 @@ class AdmissionTests(unittest.TestCase):
 class TableTests(unittest.TestCase):
     def test_rows(self):
         table = compiled()[0]
-        self.assertEqual(table._fields[41:], ('power_markers', 'berries'))
+        self.assertEqual(table._fields[41:43], ('power_markers', 'berries'))   # wave 3 appends after them (43, 44)
         self.assertEqual(np.flatnonzero(np.asarray(table.power_markers.rage)).tolist(), [RAGE])
         self.assertEqual(np.flatnonzero(np.asarray(table.berries.leppa)).tolist(), [LEPPA])
         self.assertEqual(np.asarray(table.berries.max_pp)[[TACKLE, FIREBLAST]].tolist(), [16, 8])

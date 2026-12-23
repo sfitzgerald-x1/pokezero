@@ -883,7 +883,8 @@ def saved_cure_block(state, post):
 # The appended saved chance copies a deferring step keeps. K (Gen 3 wave 1): W03b random_power and W13 residual_ties.
 # Gen 3 wave 2 appends the W05 multihit copy ([B,2,20]), saved by the same rule.
 K_SAVED_OPERANDS = ('random_power_draws', 'residual_tie_draws')
-SAVED_OPERANDS = K_SAVED_OPERANDS + ('multihit_draws',)
+# Gen 3 wave 3 appends the W08 delayed_accuracy copy ([B,2]), saved by the same rule.
+SAVED_OPERANDS = K_SAVED_OPERANDS + ('multihit_draws', 'delayed_accuracy_draws')
 
 
 def saved_operand_copies(state, post, operands=None):
@@ -898,7 +899,7 @@ def saved_operand_copies(state, post, operands=None):
     from gpu_engine.random_power import random_power_chance
     keys=jax.vmap(lambda k:jax.random.split(k,2))(state.keys)[:,1]
     law={'random_power_draws':random_power_chance,'residual_tie_draws':transition.residual_ties_chance,
-         'multihit_draws':multihit_chance}
+         'multihit_draws':multihit_chance,'delayed_accuracy_draws':transition.delayed_accuracy_chance}
     copies={}
     for name in (SAVED_OPERANDS if operands is None else operands):
         fresh=law[name](keys)

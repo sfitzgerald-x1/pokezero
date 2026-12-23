@@ -721,6 +721,22 @@ class PublicBattleBeliefEngine:
                 )
             return
 
+        if event_type in {"-activate", "-end"} and raw_line:
+            # ``slp.onBeforeMove`` runs at priority 10; confusion and Attract checks run at lower priority
+            # and announce themselves publicly via ``-activate`` / ``-end`` before deciding whether the
+            # Pokemon acts. Seeing either after an unresolved ``|cant|...|slp`` on the same turn proves a
+            # ``sleepUsable`` move crossed sleep and incremented ``skippedTime``, even if it is interrupted
+            # before emitting ``|move|`` (data/mods/gen3/conditions.ts:24-41).
+            parts = raw_line.split("|")
+            if len(parts) >= 4 and _normalize_identifier(parts[3]) in {"confusion", "moveattract"}:
+                act_slot = _slot_from_ident(parts[2])
+                if act_slot:
+                    species = self._active_species(act_slot) or _species_from_ident(parts[2])
+                    if species:
+                        self._credit_pending_sleep_usable(
+                            self._upsert(showdown_slot=act_slot, species=species)
+                        )
+
         if (
             event_type in {"-start", "-end"}
             and actor_slot
@@ -785,10 +801,7 @@ class PublicBattleBeliefEngine:
                     and move_id in _SLEEP_USABLE_MOVES
                     and belief.key in self._sleep_cant_pending
                 ):
-                    self._sleep_cant_pending.discard(belief.key)
-                    belief = self._replace_belief(
-                        belief, sleep_skipped_turns=belief.sleep_skipped_turns + 1
-                    )
+                    belief = self._credit_pending_sleep_usable(belief)
                 if move_id in {"healbell", "aromatherapy"}:
                     self._cure_all_count[actor_slot] = self._cure_all_count.get(actor_slot, 0) + 1
                 if move_id == "mudshot":
@@ -987,9 +1000,11 @@ class PublicBattleBeliefEngine:
                 self._replace_belief(member, **changes)
             return
 
-        if event_type == "cant" and raw_line and "|slp" in raw_line:
-            # ``|cant|p2a: Snorlax|slp`` — the parser does not decompose cant lines, so read the
-            # ident from the raw line. Each observed sleeping turn ticks the counter.
+        if event_type == "cant" and raw_line:
+            # ``|cant|p2a: Snorlax|slp`` ticks the observed sleep counter and marks a pending attempt.
+            # Any later non-``slp`` ``|cant|`` for the same active on the same turn (flinch, Truant,
+            # Attract, etc.) proves a ``sleepUsable`` move crossed ``slp.onBeforeMove`` (priority 10)
+            # and incremented ``skippedTime``, even without a following ``|move|`` line.
             parts = raw_line.split("|")
             cant_ident = parts[2] if len(parts) > 2 else None
             cant_slot = _slot_from_ident(cant_ident)
@@ -997,11 +1012,14 @@ class PublicBattleBeliefEngine:
                 species = self._active_species(cant_slot) or _species_from_ident(cant_ident)
                 if species:
                     belief = self._upsert(showdown_slot=cant_slot, species=species)
-                    self._replace_belief(belief, sleep_turns=belief.sleep_turns + 1)
-                    # Mark the cant unresolved: a following Sleep-Talk/Snore ``|move|`` this turn
-                    # reclassifies it as a ``skippedTime`` turn; otherwise ``|upkeep`` clears it as
-                    # a plain (skip-resetting) sleep turn.
-                    self._sleep_cant_pending.add(belief.key)
+                    if "|slp" in raw_line:
+                        self._replace_belief(belief, sleep_turns=belief.sleep_turns + 1)
+                        # Mark the cant unresolved: a following Sleep-Talk/Snore ``|move|`` or
+                        # lower-priority BeforeMove interruption this turn reclassifies it as a
+                        # ``skippedTime`` turn; otherwise ``|upkeep`` clears it as plain sleep.
+                        self._sleep_cant_pending.add(belief.key)
+                    elif len(parts) >= 4:
+                        self._credit_pending_sleep_usable(belief)
             return
 
         if event_type == "faint" and target_slot:
@@ -1793,6 +1811,18 @@ class PublicBattleBeliefEngine:
             status_on_exit=outgoing.status,
             cure_all_count_on_exit=self._cure_all_count.get(showdown_slot, 0),
             **changes,
+        )
+
+    def _credit_pending_sleep_usable(
+        self, belief: RevealedPokemonBelief
+    ) -> RevealedPokemonBelief:
+        """Consume a pending ``|cant|...|slp`` once as a ``skippedTime`` credit."""
+
+        if belief.key not in self._sleep_cant_pending:
+            return belief
+        self._sleep_cant_pending.discard(belief.key)
+        return self._replace_belief(
+            belief, sleep_skipped_turns=belief.sleep_skipped_turns + 1
         )
 
     def _refund_skipped_on_departure(self, outgoing: RevealedPokemonBelief) -> dict[str, Any]:

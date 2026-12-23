@@ -57,15 +57,17 @@ class FiniteLawTests(unittest.TestCase):
         self.assertEqual(len(dict(WAVE1_COORDINATES)), 55)
         self.assertEqual(len(W05_COLUMN_BOUNDS), 20)
         self.assertEqual(len(W05_COORDINATES), 40)
-        self.assertEqual(len(COORDINATES), 95)
-        self.assertEqual(len(dict(COORDINATES)), 95)
+        # Wave 3 (W08) then appends the two landing-side delayed_accuracy coordinates (95-96): 95 + 2 = 97.
+        self.assertEqual(len(COORDINATES), 97)
+        self.assertEqual(len(dict(COORDINATES)), 97)
         self.assertEqual(COORDINATES[:55], WAVE1_COORDINATES)
         self.assertEqual(COORDINATES[43:45], (('shed_skin.0', 100), ('shed_skin.1', 100)))
         # W03b's pair at its fixed position, then the exact later slice the W13 binding added.
         self.assertEqual(COORDINATES[45:47], (('random_power.0', 30300), ('random_power.1', 30300)))
         self.assertEqual(COORDINATES[47:55], tuple((f'residual_ties.{c}', 2) for c in range(8)))
-        # The exact W05 suffix, and nothing after it.
-        self.assertEqual(COORDINATES[55:], W05_COORDINATES)
+        # The exact W05 slice, then the exact W08 suffix, and nothing after it.
+        self.assertEqual(COORDINATES[55:95], W05_COORDINATES)
+        self.assertEqual(COORDINATES[95:], (('delayed_accuracy.0', 100), ('delayed_accuracy.1', 100)))
         self.assertEqual(COORDINATES[55], ('multihit.0.0', 8))
         self.assertEqual(COORDINATES[74], ('multihit.0.19', 4))
         self.assertEqual(COORDINATES[75], ('multihit.1.0', 8))

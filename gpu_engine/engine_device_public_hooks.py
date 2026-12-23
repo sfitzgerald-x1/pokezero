@@ -1327,9 +1327,16 @@ def before_move(c,state,side,result,use,*,loafing=False,sleep_usable=False):
     truant_cant=use&j.asarray(loafing)&((result.status!=5)|j.asarray(sleep_usable))&(result.status!=6)
     c=c._replace(trackers=port.anchor(c.trackers,side,truant_cant,loaf=True))
     asleep=use&(_get(state,'status',side)==5)&(result.status==5)
+    # Gen 3 slp.onBeforeMove (priority 10) increments skippedTime for a sleepUsable move BEFORE flinch,
+    # Truant, confusion, or Attract can interrupt it; every such interruption prints a public post-sleep
+    # BeforeMove line (|cant|...|flinch, |-activate|...|confusion, etc.) without revealing the move.
+    # Credit skippedTime once here and clear pending flags so upkeep does not zero it and a following
+    # switch-out refunds it cleanly without double-counting.
+    interrupted=asleep&j.asarray(sleep_usable)&~result.can_act
     c=feature(c,side,p,'sleep_turns',j.ones_like(p),asleep,add=True)
-    c=feature(c,side,p,'sleep_cant_pending',j.ones_like(p),asleep)
-    c=feature(c,side,p,'sleep_usable_pending',j.asarray(sleep_usable,j.int32),asleep)
+    c=feature(c,side,p,'sleep_skipped_turns',j.ones_like(p),interrupted,add=True)
+    c=feature(c,side,p,'sleep_cant_pending',j.where(interrupted,0,1),asleep)
+    c=feature(c,side,p,'sleep_usable_pending',j.where(interrupted,0,j.asarray(sleep_usable,j.int32)),asleep)
     # A printed |cant| line. A confusion self-hit alone prints none, but a sleeping user of a sleep-usable move prints
     # |cant|X|slp first and then reaches confusion (gen3 slp onBeforeMove, priority 10, adds the cant line and returns
     # for move.sleepUsable: data/mods/gen3/conditions.ts:24-41; confusion's onBeforeMove, priority 3, then self-hits:

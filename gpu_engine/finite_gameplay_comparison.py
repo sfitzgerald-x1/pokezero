@@ -19,6 +19,8 @@ import numpy as np
 
 from . import engine_gameplay_trace as trace
 from . import finite_stream_comparison as original, owning_python_reference, fidelity, public_wire, v4_encoder
+from .finite_law import DELAYED_ACCURACY_BOUND
+from .future_attack import DURATION as FUTURE_DURATION
 from .future_state import SHAPES, TRANSFORM_FIELDS
 from .multihit import MULTIHIT_BOUNDS
 from .state import BattleState, TRUANT
@@ -77,11 +79,30 @@ PRE_MULTIHIT_FIELDS = PRE_RESIDUAL_TIES_FIELDS | frozenset(RESIDUAL_TIES_FIELDS)
 # [0, multihit.MULTIHIT_BOUNDS[c]), zero when the turn is not suspended; state.multihit_draws): the current layout (84
 # fields; generation identifier `multihit_draws`). Every layout above predates it and decodes with the whole bank zero,
 # which is exact: no engine before W05 ran a multi-hit member's hit loop (the copy's only reader), so no saved turn's
-# later hits depended on it. A layout carrying the leaf must be exactly the current one; the leaf on any older layout
-# is not accepted and refuses, and a malformed current packet refuses (it is never decoded as an older generation).
+# later hits depended on it. A layout carrying the leaf must be exactly a complete layout from W05 on; the leaf on any
+# older layout is not accepted and refuses, and a malformed packet refuses (it is never decoded as an older generation).
 MULTIHIT_FIELDS = ('multihit_draws',)
-STATE_FIELDS = PRE_MULTIHIT_FIELDS | frozenset(MULTIHIT_FIELDS)
-STATE_SCHEMAS = (STATE_FIELDS, PRE_MULTIHIT_FIELDS,
+# The complete W05 layout (84 fields): the current layout before Gen 3 batch W08's delayed-attack leaves.
+PRE_FUTURE_ATTACK_FIELDS = PRE_MULTIHIT_FIELDS | frozenset(MULTIHIT_FIELDS)
+# + Gen 3 batch W08's four futuremove slot leaves and its one saved suspended-turn copy of ChanceInputs.delayed_accuracy
+# (each [B,2] int32), all five or none (WIRE-RULINGS M07.R9). Every layout above predates them and decodes with both slots
+# empty (counter / move / damage 0, source -1) and the copy zero, which is exact: no engine before W08 admitted Future
+# Sight or Doom Desire, the slot's only writers, so no saved turn had a slot or an impact to roll. A layout carrying only
+# some of the five is not an accepted schema and refuses.
+FUTURE_SLOT_FIELDS = ('future_counter', 'future_move', 'future_damage', 'future_source')
+DELAYED_ACCURACY_FIELDS = ('delayed_accuracy_draws',)
+FUTURE_ATTACK_FIELDS = FUTURE_SLOT_FIELDS + DELAYED_ACCURACY_FIELDS
+# The complete W08 layout (89 fields): the current layout before Gen 3 batch W12's active_move_actions.
+PRE_ACTIVE_MOVE_ACTIONS_FIELDS = PRE_FUTURE_ATTACK_FIELDS | frozenset(FUTURE_ATTACK_FIELDS)
+# + Gen 3 batch W12's active_move_actions ([B,2] int32, the active's runMove count this stint; WIRE-RULINGS M11b.R4): the
+# current layout (90 fields). Every layout above predates it and decodes with it zero. LIMIT of that default: the true
+# count of an older mid-stint active is not in its packet, and zero is what a first move action reads. It changed nothing
+# in the saved engine, because Fake Out is the count's only reader and no engine before W12 admitted it; a restored packet
+# whose active nevertheless knows Fake Out has no provenance for the count, so restore_state's caller must not present one
+# (an older table refuses the move before a state exists).
+ACTIVE_MOVE_ACTIONS_FIELDS = ('active_move_actions',)
+STATE_FIELDS = PRE_ACTIVE_MOVE_ACTIONS_FIELDS | frozenset(ACTIVE_MOVE_ACTIONS_FIELDS)
+STATE_SCHEMAS = (STATE_FIELDS, PRE_ACTIVE_MOVE_ACTIONS_FIELDS, PRE_FUTURE_ATTACK_FIELDS, PRE_MULTIHIT_FIELDS,
                  PRE_RESIDUAL_TIES_FIELDS, PRE_RANDOM_POWER_FIELDS,
                  PRE_SIDE_CONDITION_FIELDS, PRE_SUSPENSION_FIELDS,
                  PRE_CURE_FIELDS, PRE_TRANSFORM_FIELDS)
@@ -123,6 +144,33 @@ def multihit_bank(value, batch=1):
     return bank.astype(np.int32)
 
 
+def wave3_leaf(name, value, batch=1):
+    """One saved Gen 3 wave-3 leaf (W08's five or W12's count), validated on its own (never against a supplied layout):
+    exactly (batch, 2), integral cells (no bool, no float), inside the leaf's own range. Returns it as int32."""
+    if not integral_cells(value):
+        raise ValueError('actual state shape/type changed: '+name)
+    try:
+        leaf = np.asarray(value)
+    except ValueError:
+        raise ValueError('actual state shape/type changed: '+name) from None
+    if leaf.shape != (batch, 2) or leaf.dtype.kind not in 'iu':
+        raise ValueError('actual state shape/type changed: '+name)
+    low, high = {'future_counter': (0, FUTURE_DURATION), 'future_source': (-1, 5),
+                 'delayed_accuracy_draws': (0, DELAYED_ACCURACY_BOUND - 1)}.get(name, (0, np.iinfo(np.int32).max))
+    if np.any(leaf < low) or np.any(leaf > high):
+        raise ValueError('state integer outside its saved bounds: '+name)
+    return leaf.astype(np.int32)
+
+
+def check_future_slots(values):
+    """W08's slot leaves agree with each other: an empty slot (counter 0) is exactly its defaults, a pending one names
+    its move and its source party slot. A contradiction refuses; it is never repaired."""
+    counter, move, damage, source = (np.asarray(values[name]) for name in FUTURE_SLOT_FIELDS)
+    empty = counter == 0
+    if np.any(empty & ((move != 0) | (damage != 0) | (source != -1))) or np.any(~empty & ((move == 0) | (source < 0))):
+        raise ValueError('contradictory saved delayed-attack slot')
+
+
 class ChanceControl:
     """Existing reviewed fidelity bridge/hooks, no new mechanics interception."""
     def __init__(self, folder, config):
@@ -152,8 +200,8 @@ class ChanceControl:
         legacy={'draws','phazing','secondary','sleep_talk','entry_ties','initial_tie'}
         # Gen 3 batch W03b amendment: a capture made after W03b may also carry the appended random_power stream; a capture
         # made after W13 may also carry the appended residual_ties stream; a capture made after W05 may also carry the
-        # appended multihit stream (each optional and independent here).
-        optional=set(raw)-{'random_power','residual_ties','multihit'}
+        # appended multihit stream; one made after W08 the delayed_accuracy stream (each optional and independent here).
+        optional=set(raw)-{'random_power','residual_ties','multihit','delayed_accuracy'}
         if optional not in (legacy,legacy|{'effect'},legacy|{'shed_skin'},legacy|{'effect','shed_skin'}):
             raise ValueError('complete original ChanceInputs required')
         # These are the original kernel's saved-array selectors on a suspended
@@ -164,13 +212,16 @@ class ChanceControl:
         # in bound, per column for multihit) even on a suspended turn that replays the saved copy instead: a malformed
         # captured stream is refused, never sliced.
         for name, shape, limit in (('random_power', (1, 2), 30300), ('residual_ties', (1, 8), 2),
-                                   ('multihit', (1, *MULTIHIT_SHAPE), np.asarray(MULTIHIT_BOUNDS))):
+                                   ('multihit', (1, *MULTIHIT_SHAPE), np.asarray(MULTIHIT_BOUNDS)),
+                                   ('delayed_accuracy', (1, 2), DELAYED_ACCURACY_BOUND)):
             if name in arrays and (arrays[name].shape != shape or arrays[name].dtype.kind not in 'iu'
                                    or np.any(arrays[name] < 0) or np.any(arrays[name] >= limit)):
                 raise ValueError('actual original finite chance operands required: '+name)
         # W05: each multihit cell must itself be an integer (a JSON true / false or 1.0 cell refuses, never coerced).
         if 'multihit' in raw and not integral_cells(raw['multihit']):
             raise ValueError('actual original finite chance operands required: multihit')
+        if 'delayed_accuracy' in raw and not integral_cells(raw['delayed_accuracy']):
+            raise ValueError('actual original finite chance operands required: delayed_accuracy')
         draws=state.residual_draws[0] if pending else arrays['draws'][0]
         secondary=state.secondary_draws[0] if pending else arrays['secondary'][0]
         sleep=state.sleep_talk_draws[0] if pending else arrays['sleep_talk'][0]
@@ -239,6 +290,18 @@ class ChanceControl:
                     or np.any(bank>=np.asarray(MULTIHIT_BOUNDS))):
                 raise ValueError('actual original finite chance operands required')
             value['multihit']=bank.tolist()
+        if 'delayed_accuracy' in raw:
+            # Gen 3 batch W08: the saved copy on a suspended turn (state.delayed_accuracy_draws), else the step's input. As
+            # for multihit, the actual saved packet itself must carry the copy: a decode neutral is not that turn's roll.
+            # chance_hooks.cjs couples no delayed impact, so a turn that lands one stays UNKNOWN in the simulator audit.
+            if pending and ('delayed_accuracy_draws' not in captured['before']['state']
+                            or 'delayed_accuracy_draws' not in layout):
+                raise ValueError('actual original finite chance operands required: delayed_accuracy')
+            impact=state.delayed_accuracy_draws[0] if pending else arrays['delayed_accuracy'][0]
+            if (impact.shape!=(2,) or impact.dtype.kind not in 'iu' or np.any(impact<0)
+                    or np.any(impact>=DELAYED_ACCURACY_BOUND)):
+                raise ValueError('actual original finite chance operands required')
+            value['delayed_accuracy']=impact.tolist()
         self.control.write_text(json.dumps(value));return value
 
     def end(self):
@@ -261,7 +324,8 @@ def _state_values(packet, layout):
                                      *((name, 'int32', (2,)) for name in SIDE_CONDITION_FIELDS),
                                      *((name, 'int32', (2,)) for name in RANDOM_POWER_FIELDS),
                                      *((name, 'int32', (8,)) for name in RESIDUAL_TIES_FIELDS),
-                                     *((name, 'int32', MULTIHIT_SHAPE) for name in MULTIHIT_FIELDS)):
+                                     *((name, 'int32', MULTIHIT_SHAPE) for name in MULTIHIT_FIELDS),
+                                     *((name, 'int32', (2,)) for name in FUTURE_ATTACK_FIELDS + ACTIVE_MOVE_ACTIONS_FIELDS)):
         if extra in layout:
             spec = layout[extra]
             if tuple(spec['shape']) != extra_shape or np.dtype(spec['dtype']) != np.dtype(kind):
@@ -285,7 +349,12 @@ def _state_values(packet, layout):
             # W05: the current packet's saved multihit copy is also validated on its own, independently of the supplied
             # layout (frozen (1,2,20), integral cells, each column within MULTIHIT_BOUNDS).
             multihit_bank(packet[name])
+        if name in FUTURE_ATTACK_FIELDS + ACTIVE_MOVE_ACTIONS_FIELDS:
+            # W08 / W12: each saved leaf on its own, the same way.
+            wave3_leaf(name, packet[name])
         values[name] = value.astype(dtype)
+    if set(FUTURE_SLOT_FIELDS) <= fields:
+        check_future_slots(values)
     return values, fields != STATE_FIELDS
 
 
@@ -377,32 +446,55 @@ def no_multihit():
     return {name: np.zeros((1, *MULTIHIT_SHAPE), np.int32) for name in MULTIHIT_FIELDS}
 
 
+def no_future_attack():
+    """W08's five leaves for a recognised layout from before W08: both slots empty (source -1) and the saved
+    delayed_accuracy copy zero ([1,2] int32 each). Exact for those layouts: no earlier engine admitted Future Sight or
+    Doom Desire, the slot's only writers. Used only on restore_state's path."""
+    return {name: np.full((1, 2), -1 if name == 'future_source' else 0, np.int32) for name in FUTURE_ATTACK_FIELDS}
+
+
+def no_active_move_actions():
+    """W12's active_move_actions for a recognised layout from before W12: zero ([1,2] int32). No earlier engine admitted
+    Fake Out, the count's only reader (the limit is stated at ACTIVE_MOVE_ACTIONS_FIELDS). Used only on restore_state's
+    path."""
+    return {name: np.zeros((1, 2), np.int32) for name in ACTIVE_MOVE_ACTIONS_FIELDS}
+
+
 def _no_suspension_queue(values):
     """A layout from before PR 2's switch-queue suspension leaves: neutral defaults (-1, False), not a missing
     chance operand, so closed and suspended turns both decode. It also predates the infatuation source, bound once
     (or refused) by historical_attract_source, the TRUANT volatile bit, bound once (or refused) by
     historical_truant_volatile, W04's side-condition counters (zero), W03b's saved random_power copy (zero), W13's
-    saved residual_ties copy (zero) and W05's saved multihit copy (zero)."""
+    saved residual_ties copy (zero), W05's saved multihit copy (zero), W08's delayed-attack leaves (empty) and W12's
+    action count (zero)."""
     return {**values, 'volatile': historical_truant_volatile(values),
             'queued_switch_target': np.full((1, 2), -1, np.int32),
             'queued_run_switch': np.zeros((1, 2), np.bool_), 'attract_source': historical_attract_source(values),
-            **no_side_conditions(), **no_random_power(), **no_residual_ties(), **no_multihit()}
+            **no_side_conditions(), **no_random_power(), **no_residual_ties(), **no_multihit(), **no_future_attack(),
+            **no_active_move_actions()}
 
 
 def restore_state(values):
-    """Decode a validated older layout. The complete W13 layout gains W05's saved multihit copy as zero; the complete
+    """Decode a validated older layout. The complete W08 layout gains W12's action count as zero; the complete W05 layout
+    also gains W08's five leaves as empty; the complete W13 layout also gains W05's saved multihit copy as zero; the complete
     W03b layout also gains W13's saved residual_ties copy as zero; the complete W04 layout also gains W03b's saved
     random_power copy as zero; the complete layout before W04 also gains its four side-condition counters as zero;
     missing switch-queue suspension leaves are filled as inactive (-1, False); missing saved chance operands (layouts
     before the Shed Skin bank) decode only on a closed turn. Any other field set refuses."""
+    if values.keys() == PRE_ACTIVE_MOVE_ACTIONS_FIELDS:
+        return BattleState(**values, **no_active_move_actions())
+    wave3 = {**no_future_attack(), **no_active_move_actions()}
+    if values.keys() == PRE_FUTURE_ATTACK_FIELDS:
+        return BattleState(**values, **wave3)
     if values.keys() == PRE_MULTIHIT_FIELDS:
-        return BattleState(**values, **no_multihit())
+        return BattleState(**values, **no_multihit(), **wave3)
     if values.keys() == PRE_RESIDUAL_TIES_FIELDS:
-        return BattleState(**values, **no_residual_ties(), **no_multihit())
+        return BattleState(**values, **no_residual_ties(), **no_multihit(), **wave3)
     if values.keys() == PRE_RANDOM_POWER_FIELDS:
-        return BattleState(**values, **no_random_power(), **no_residual_ties(), **no_multihit())
+        return BattleState(**values, **no_random_power(), **no_residual_ties(), **no_multihit(), **wave3)
     if values.keys() == PRE_SIDE_CONDITION_FIELDS:
-        return BattleState(**values, **no_side_conditions(), **no_random_power(), **no_residual_ties(), **no_multihit())
+        return BattleState(**values, **no_side_conditions(), **no_random_power(), **no_residual_ties(), **no_multihit(),
+                           **wave3)
     if missing_saved_cure(values.keys()):
         return _restore_closed_state(values)
     if values.keys() != PRE_SUSPENSION_FIELDS:

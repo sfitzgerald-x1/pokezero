@@ -55,10 +55,12 @@ class DeviceSelfplayProfileTests(unittest.TestCase):
         for chance in (ChanceInputs(*snapshot.chance[:6]),snapshot.chance._replace(effect=None),
                 snapshot.chance._replace(shed_skin=None),
                 ChanceInputs(*snapshot.chance[:10]),                 # K's ten-field block: before W05, no multihit
-                snapshot.chance._replace(multihit=None)):
+                snapshot.chance._replace(multihit=None),
+                ChanceInputs(*snapshot.chance[:11]),                 # W05's eleven-field block: no delayed_accuracy
+                snapshot.chance._replace(delayed_accuracy=None)):
             original=p.FixedInputs(snapshot.state,snapshot.trackers,snapshot.actions,chance,snapshot.active_rows)
             tail,meta=p.gather_tail(original,capacity=3)
-            for name in ('effect','shed_skin','multihit'):
+            for name in ('effect','shed_skin','multihit','delayed_accuracy'):
                 value=getattr(chance,name)
                 if value is None:self.assertIsNone(getattr(tail.chance,name))
                 else:np.testing.assert_array_equal(getattr(tail.chance,name),np.asarray(value)[meta['source_rows']])
@@ -77,21 +79,25 @@ class DeviceSelfplayProfileTests(unittest.TestCase):
         snapshot=fixture()
         def check(chance):
             return p._validate(p.FixedInputs(snapshot.state,snapshot.trackers,snapshot.actions,chance,snapshot.active_rows))
-        self.assertEqual(check(sample_chance_inputs(snapshot.state)),4)   # a real sampled eleven-field block (W05 multihit)
+        self.assertEqual(check(sample_chance_inputs(snapshot.state)),4)   # a real sampled twelve-field block (W08)
         self.assertEqual(check(snapshot.chance),4)
         for historical in (ChanceInputs(*snapshot.chance[:8]),                       # before W03b: no random_power
                            ChanceInputs(*snapshot.chance[:9]),                       # before W13: no residual_ties
                            ChanceInputs(*snapshot.chance[:10]),                      # before W05: no multihit (K)
                            snapshot.chance._replace(random_power=None),
                            snapshot.chance._replace(residual_ties=None),
-                           snapshot.chance._replace(multihit=None)):
+                           snapshot.chance._replace(multihit=None),
+                           ChanceInputs(*snapshot.chance[:11]),                      # before W08: no delayed_accuracy
+                           snapshot.chance._replace(delayed_accuracy=None)):
             self.assertEqual(check(historical),4)
         for name,value in (('residual_ties',j.zeros((4,2),j.int32)),('residual_ties',j.zeros((4,8),j.float32)),
                            ('residual_ties',j.zeros((4,9),j.int32)),('random_power',j.zeros((4,8),j.int32)),
                            ('random_power',j.zeros((4,2),j.float32)),
                            ('multihit',j.zeros((4,2),j.int32)),('multihit',j.zeros((4,2,20),j.float32)),
                            ('multihit',j.zeros((4,2,20),j.bool_)),('multihit',j.zeros((4,2,19),j.int32)),
-                           ('multihit',j.zeros((4,20),j.int32))):
+                           ('multihit',j.zeros((4,20),j.int32)),
+                           ('delayed_accuracy',j.zeros((4,1),j.int32)),('delayed_accuracy',j.zeros((4,8),j.int32)),
+                           ('delayed_accuracy',j.zeros((4,2),j.float32)),('delayed_accuracy',j.zeros((4,2),j.bool_))):
             with self.subTest(name=name,shape=value.shape,dtype=str(value.dtype)),self.assertRaisesRegex(ValueError,name):
                 check(snapshot.chance._replace(**{name:value}))
         for name in ('draws','phazing','secondary','sleep_talk','entry_ties','initial_tie'):

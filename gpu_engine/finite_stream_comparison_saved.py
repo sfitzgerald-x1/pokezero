@@ -121,8 +121,9 @@ def reprocess_saved(measurement_bytes, native_result_bytes, catalog, *, expected
 
 def compare_saved(measured, pool, catalog, *, showdown_root, node, native_seed_start, env_config=None,
                   original_ivs=None):
-    from .finite_gameplay_comparison import (MULTIHIT_FIELDS, STATE_FIELDS, STATE_SCHEMAS, missing_saved_cure,
-                                             multihit_bank, restore_state)
+    from .finite_gameplay_comparison import (ACTIVE_MOVE_ACTIONS_FIELDS, FUTURE_ATTACK_FIELDS, FUTURE_SLOT_FIELDS,
+                                             MULTIHIT_FIELDS, STATE_FIELDS, STATE_SCHEMAS, check_future_slots,
+                                             missing_saved_cure, multihit_bank, restore_state, wave3_leaf)
 
     if original_ivs is not None and original_ivs.pool_sha256 != measured.get('pool_receipt', {}).get('pool_sha256'):
         raise ValueError('saved measurement original pool binding differs')
@@ -145,20 +146,29 @@ def compare_saved(measured, pool, catalog, *, showdown_root, node, native_seed_s
     capture = tuple(np.asarray(witness[name]) for name in required)
     if any(value.shape[0] != len(ids) for value in (*arrays.values(), *capture)):
         raise ValueError('original saved constructor batch shape required')
-    # Gen 3 batch W05: a packet carrying the saved multihit copy is the current layout (STATE_SCHEMAS admits the leaf in
-    # no other), and the copy is validated on its own for the whole batch: exactly [B,2,20], integral cells, each column
-    # within multihit.MULTIHIT_BOUNDS (finite_gameplay_comparison.multihit_bank). A malformed current packet refuses
-    # here; it is never decoded as K's complete W13 layout (PRE_MULTIHIT_FIELDS).
+    # Gen 3 batch W05: a packet carrying the saved multihit copy is a complete layout from W05 on (STATE_SCHEMAS admits the
+    # leaf in no other), and the copy is validated on its own for the whole batch: exactly [B,2,20], integral cells, each
+    # column within multihit.MULTIHIT_BOUNDS (finite_gameplay_comparison.multihit_bank). A malformed packet refuses here;
+    # it is never decoded as an older layout.
     for name in MULTIHIT_FIELDS:
         if name in state_packet:
             multihit_bank(state_packet[name], batch=len(ids))
-    # Every accepted layout other than the current one, including the complete W13 layout before Gen 3 W05's saved
+    # Gen 3 batches W08 and W12: the same whole-batch validation of the delayed-attack leaves and the action count, and
+    # the slot leaves' agreement with each other.
+    for name in FUTURE_ATTACK_FIELDS + ACTIVE_MOVE_ACTIONS_FIELDS:
+        if name in state_packet:
+            wave3_leaf(name, state_packet[name], batch=len(ids))
+    if set(FUTURE_SLOT_FIELDS) <= set(state_packet):
+        check_future_slots(state_packet)
+    # Every accepted layout other than the current one, including the complete W08 layout before W12's action count
+    # (PRE_ACTIVE_MOVE_ACTIONS_FIELDS), the complete W05 layout before W08's delayed-attack leaves
+    # (PRE_FUTURE_ATTACK_FIELDS), the complete W13 layout before Gen 3 W05's saved
     # multihit copy (PRE_MULTIHIT_FIELDS), the complete W03b layout before Gen 3 W13's saved residual_ties copy
     # (PRE_RESIDUAL_TIES_FIELDS), the complete W04 layout before W03b's saved random_power copy (PRE_RANDOM_POWER_FIELDS)
     # and the complete layout before W04's side-condition counters (PRE_SIDE_CONDITION_FIELDS), is restored by
     # restore_state, which alone zero-fills those leaves; a partial layout, the current layout with a field missing, or an
-    # older layout carrying random_power_draws, residual_tie_draws or multihit_draws is not in STATE_SCHEMAS and was
-    # refused above.
+    # older layout carrying random_power_draws, residual_tie_draws, multihit_draws or any wave-3 leaf is not in
+    # STATE_SCHEMAS and was refused above.
     legacy = set(state_packet) != STATE_FIELDS
     # Only layouts before the saved Shed Skin bank lack chance operands; a layout from before PR 2's
     # switch-queue suspension leaves lacks only those neutral fields (-1, False) and decodes on closed and suspended turns.

@@ -31,7 +31,9 @@ Private=NamedTuple('Private',[(n,object)for n in PRIVATE_FIELDS])
 # Baton history binds it with the other saved chance blocks (a resumed queued Psywave replays it).
 # Gen 3 wave-1 integration (W13 binding): residual_tie_draws (W13's one saved suspended-turn copy of residual_ties, [B,8]
 # int32) is appended after it, so the history binds it too (a resumed turn's Ingrain / Nightmare / Curse ties replay it).
-SUSPENSION_FIELDS=('turn','pending_residual','baton_pass','forced_switch','queued_actor','queued_actions','queued_stall','residual_draws','phazing_draws','secondary_draws','sleep_talk_draws','replacement_count','keys','effect_draws','shed_skin_draws','queued_switch_target','queued_run_switch','random_power_draws','residual_tie_draws','multihit_draws')
+# Gen 3 batch W08 (wave-3 integration): delayed_accuracy_draws (its one saved suspended-turn copy, [B,2] int32) is appended
+# after multihit_draws, so the history binds the roll a resumed turn's order-11 impact replays.
+SUSPENSION_FIELDS=('turn','pending_residual','baton_pass','forced_switch','queued_actor','queued_actions','queued_stall','residual_draws','phazing_draws','secondary_draws','sleep_talk_draws','replacement_count','keys','effect_draws','shed_skin_draws','queued_switch_target','queued_run_switch','random_power_draws','residual_tie_draws','multihit_draws','delayed_accuracy_draws')
 Suspension=NamedTuple('Suspension',[(n,object)for n in SUSPENSION_FIELDS])
 class Data(NamedTuple):
     binding:object
@@ -163,7 +165,7 @@ def history_shape(h,b):
 def suspension_shape(s,b):
     if type(s)is not Suspension:raise ValueError('typed same-source Baton suspension required')
     for name,v in zip(SUSPENSION_FIELDS,s,strict=True):
-        tail=(2,12)if name=='residual_draws'else(2,5)if name=='effect_draws'else(8,)if name=='residual_tie_draws'else(2,20)if name=='multihit_draws'else(2,)if name in ('baton_pass','forced_switch','queued_actions','queued_stall','phazing_draws','secondary_draws','sleep_talk_draws','shed_skin_draws','queued_switch_target','queued_run_switch','keys','random_power_draws')else()
+        tail=(2,12)if name=='residual_draws'else(2,5)if name=='effect_draws'else(8,)if name=='residual_tie_draws'else(2,20)if name=='multihit_draws'else(2,)if name in ('baton_pass','forced_switch','queued_actions','queued_stall','phazing_draws','secondary_draws','sleep_talk_draws','shed_skin_draws','queued_switch_target','queued_run_switch','keys','random_power_draws','delayed_accuracy_draws')else()
         dtype=j.bool_ if name in ('pending_residual','baton_pass','forced_switch','queued_run_switch')else j.uint32 if name=='keys'else j.int32
         life._typed(v,(b,)+tail,dtype)
 

@@ -2,6 +2,7 @@
 import ast
 from contextlib import ExitStack
 import hashlib
+import itertools
 from pathlib import Path
 import subprocess
 from types import SimpleNamespace as NS
@@ -96,8 +97,16 @@ def _multihit_chance():
 
 MULTIHIT_CHANCE=_multihit_chance()
 
-# The declared _chance deltas over SHED_SKIN_CHANCE, in their one accepted order (W05 appended last; the first two are K's).
-CHANCE_DELTAS=(('W03b',RANDOM_POWER_EDITS),('W13',RESIDUAL_TIES_EDITS),('W05',MULTIHIT_EDITS))
+# Gen 3 batch W08 constructor drift (wave 3), the FIFTH declared drift, applied over W05's: transition.ChanceInputs gained
+# delayed_accuracy as its TWELFTH field (position 11, after multihit), a [B,2] integral stream in
+# [0, transition.DELAYED_ACCURACY_BOUND) = [0, 100), key-derived when None. Each edit must match exactly once.
+DELAYED_ACCURACY_EDITS=(
+    (",(1,2,transition.multihit_rules.MULTIHIT_WIDTH))",",(1,2,transition.multihit_rules.MULTIHIT_WIDTH),(1,2))"),
+    (",np.array(transition.multihit_rules.MULTIHIT_BOUNDS))",",np.array(transition.multihit_rules.MULTIHIT_BOUNDS),transition.DELAYED_ACCURACY_BOUND)"),
+    ("name in ('effect','shed_skin','random_power','residual_ties','multihit')","name in ('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy')"))
+
+# The declared _chance deltas over SHED_SKIN_CHANCE, in their one accepted order (W08 appended last).
+CHANCE_DELTAS=(('W03b',RANDOM_POWER_EDITS),('W13',RESIDUAL_TIES_EDITS),('W05',MULTIHIT_EDITS),('W08',DELAYED_ACCURACY_EDITS))
 
 
 def _apply_chance_deltas(deltas,text=SHED_SKIN_CHANCE):
@@ -107,6 +116,9 @@ def _apply_chance_deltas(deltas,text=SHED_SKIN_CHANCE):
             if text.count(before)!=1:raise AssertionError(f'{label} delta site not unique: {before}')
             text=text.replace(before,after)
     return text
+
+
+DELAYED_ACCURACY_CHANCE=_apply_chance_deltas(CHANCE_DELTAS)
 
 
 def _with_declared_chance(text,declaration=SHED_SKIN_CHANCE):
@@ -144,10 +156,11 @@ class CompositionTests(unittest.TestCase):
         # Part 2 (217e75def) added request_law.py to SOURCE_PINS (89 -> 92 on main -> 93 with Part 2; Part 3 adds none).
         # Gen 3: the OHKO enrolment added ohko.py (94); the W03 formula enrolment (section 0.3) adds formula_moves.py (95);
         # the W04 side-condition enrolment adds side_conditions.py (96); the W03b random-power enrolment adds random_power.py;
-        # the wave-1 integration (W13) enrols residual_volatiles.py; wave 2 (W05) enrols held_extra.py, markers.py and multihit.py.
+        # the wave-1 integration (W13) enrols residual_volatiles.py; wave 2 (W05) enrols held_extra.py, markers.py and multihit.py;
+        # wave 3 enrols future_attack.py (W08) and gated_moves.py (W12).
         self.assertEqual(set(witness.SOURCE_PINS)-set(inherited),{'infatuation.py','transform.py','forecast.py','request_law.py',
             'ohko.py','formula_moves.py','side_conditions.py','random_power.py','residual_volatiles.py',
-            'held_extra.py','markers.py','multihit.py'})
+            'held_extra.py','markers.py','multihit.py','future_attack.py','gated_moves.py'})
         self.assertEqual(set(inherited)-set(witness.SOURCE_PINS),set())
         from test_gpu_engine_direct_hit_span_diagnostics import _apply_inherited
         for file,expected,historical_count in [('engine_full_v4_event_device.py',62,34),('engine_lifecycle_event_device.py',53,41),('engine_kernel_frame_risk.py',107,28)]:
@@ -310,60 +323,73 @@ class CompositionTests(unittest.TestCase):
         self.assertEqual(_apply_chance_deltas(CHANCE_DELTAS[:2]),RESIDUAL_TIES_CHANCE)
         k_declared=_with_declared_chance(expected,RESIDUAL_TIES_CHANCE)
         self.assertNotEqual(random_power,k_declared)
-        # The W05 constructor drift (MULTIHIT_CHANCE), declared separately after K's W13 one: multihit is the eleventh and
-        # last ChanceInputs field (position 10), shape (1,2,MULTIHIT_WIDTH) = (1,2,20), column c integral in
+        # The W05 constructor drift (MULTIHIT_CHANCE), declared separately after K's W13 one: multihit is the eleventh
+        # ChanceInputs field (position 10), shape (1,2,MULTIHIT_WIDTH) = (1,2,20), column c integral in
         # [0,MULTIHIT_BOUNDS[c]) per column, optional key-derived. It is a real change to K's ten-field declaration (which
-        # no longer reaches the current source), and the current source is exactly the four declared drifts over the
-        # extended anchor.
+        # no longer reaches the current source).
         self.assertEqual(transition.ChanceInputs._fields.index('multihit'),10)
-        self.assertEqual(len(transition.ChanceInputs._fields),11)
         self.assertEqual(transition.multihit_rules.MULTIHIT_WIDTH,20)
         self.assertEqual(tuple(transition.multihit_rules.MULTIHIT_BOUNDS),(8,)+(16,)*8+(100,)*3+(60,)*4+(4,)*4)   # Q2
         for before,after in MULTIHIT_EDITS:self.assertEqual(MULTIHIT_CHANCE.count(after),1)
-        self.assertEqual(_apply_chance_deltas(CHANCE_DELTAS),MULTIHIT_CHANCE)
-        declared=_with_declared_chance(expected,MULTIHIT_CHANCE)
-        self.assertNotEqual(k_declared,declared)
+        self.assertEqual(_apply_chance_deltas(CHANCE_DELTAS[:3]),MULTIHIT_CHANCE)
+        w05_declared=_with_declared_chance(expected,MULTIHIT_CHANCE)
+        self.assertNotEqual(k_declared,w05_declared)
         self.assertNotEqual(k_declared,shape(current))
+        # The W08 constructor drift (DELAYED_ACCURACY_CHANCE): delayed_accuracy is the twelfth and last field (position 11),
+        # shape (1,2), integral [0,100), optional key-derived. The current source is exactly the five declared drifts over
+        # the extended anchor; W05's eleven-field declaration no longer reaches it.
+        self.assertEqual(transition.ChanceInputs._fields.index('delayed_accuracy'),11)
+        self.assertEqual(len(transition.ChanceInputs._fields),12)
+        self.assertEqual(transition.DELAYED_ACCURACY_BOUND,100)
+        for before,after in DELAYED_ACCURACY_EDITS:self.assertEqual(DELAYED_ACCURACY_CHANCE.count(after),1)
+        declared=_with_declared_chance(expected,DELAYED_ACCURACY_CHANCE)
+        self.assertNotEqual(w05_declared,declared)
+        self.assertNotEqual(w05_declared,shape(current))
         self.assertEqual(declared,shape(current))
         # Reconstruction is order- and membership-exact: dropping any declared delta, or applying them out of order,
         # either fails at a non-unique site or does not reach the current source.
-        for deltas in ((),CHANCE_DELTAS[:1],CHANCE_DELTAS[:2],CHANCE_DELTAS[1:],CHANCE_DELTAS[2:],
-                       CHANCE_DELTAS[:1]+CHANCE_DELTAS[2:],CHANCE_DELTAS[::-1],
-                       (CHANCE_DELTAS[0],CHANCE_DELTAS[2],CHANCE_DELTAS[1]),(CHANCE_DELTAS[1],CHANCE_DELTAS[0],CHANCE_DELTAS[2])):
+        for deltas in (order for size in range(len(CHANCE_DELTAS)+1) for order in itertools.permutations(CHANCE_DELTAS,size)
+                       if order!=CHANCE_DELTAS):
             with self.subTest(deltas=[label for label,_ in deltas]):
                 try:text=_apply_chance_deltas(deltas)
                 except AssertionError:continue
                 self.assertNotEqual(_with_declared_chance(expected,text),shape(current))
+        names="name in ('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy')"
         for before,after,count in (
                 ('(1,2,len(transition.EFFECT_BOUNDS))','(1,2,4)',1),
                 ('np.array(transition.EFFECT_BOUNDS)','np.array(transition.EFFECT_BOUNDS[:-1])',1),
                 ('np.asarray(x)>=limit','np.asarray(x)>limit',1),
                 ("direct_hit_context=r['direct_hit_context']",'direct_hit_context=None',1),
-                # Shed Skin: the None pass, its shape and its limit (same mutations, on the current eleven-field text).
-                ("name in ('effect','shed_skin','random_power','residual_ties','multihit')","name in ('effect','random_power','residual_ties','multihit')",1),
+                # Shed Skin: the None pass, its shape and its limit (same mutations, on the current twelve-field text).
+                (names,names.replace("'shed_skin',",''),1),
                 (',(1,2,len(transition.EFFECT_BOUNDS)),(1,2),(1,2),',',(1,2,len(transition.EFFECT_BOUNDS)),(1,),(1,2),',1),
                 ('np.array(transition.EFFECT_BOUNDS),100,30300,','np.array(transition.EFFECT_BOUNDS),101,30300,',1),
                 # W03b random_power: the None pass, a wrong shape, an out-of-bound limit and a non-integral admission.
-                ("name in ('effect','shed_skin','random_power','residual_ties','multihit')","name in ('effect','shed_skin','residual_ties','multihit')",1),
+                (names,names.replace("'random_power',",''),1),
                 (',(1,2,len(transition.EFFECT_BOUNDS)),(1,2),(1,2),',',(1,2,len(transition.EFFECT_BOUNDS)),(1,2),(1,),',1),
                 (',(1,2,len(transition.EFFECT_BOUNDS)),(1,2),(1,2),',',(1,2,len(transition.EFFECT_BOUNDS)),(1,2),(1,2,1),',1),
                 ('np.array(transition.EFFECT_BOUNDS),100,30300,','np.array(transition.EFFECT_BOUNDS),100,30301,',1),
                 ('np.array(transition.EFFECT_BOUNDS),100,30300,','np.array(transition.EFFECT_BOUNDS),100,30300.5,',1),
                 ('x.dtype!=j.int32',"(x.dtype!=j.int32 and name!='random_power')",1),
                 # W13 residual_ties: the None pass, two wrong shapes, an out-of-bound limit and a non-integral admission.
-                ("name in ('effect','shed_skin','random_power','residual_ties','multihit')","name in ('effect','shed_skin','random_power','multihit')",1),
+                (names,names.replace("'residual_ties',",''),1),
                 ('(1,transition.RESIDUAL_TIES_COLUMNS),','(1,2),',1),
                 ('(1,transition.RESIDUAL_TIES_COLUMNS),','(1,transition.RESIDUAL_TIES_COLUMNS,1),',1),
                 ('transition.RESIDUAL_TIES_BOUND,np.array(','transition.RESIDUAL_TIES_BOUND+1,np.array(',1),
                 ('x.dtype!=j.int32',"(x.dtype!=j.int32 and name!='residual_ties')",1),
                 # W05 multihit: the None pass, two wrong shapes, an out-of-bound and a scalar (not per-column) limit, and a
                 # non-integral admission.
-                ("name in ('effect','shed_skin','random_power','residual_ties','multihit')","name in ('effect','shed_skin','random_power','residual_ties')",1),
-                ('(1,2,transition.multihit_rules.MULTIHIT_WIDTH))','(1,2,transition.multihit_rules.MULTIHIT_WIDTH-1))',1),
-                ('(1,2,transition.multihit_rules.MULTIHIT_WIDTH))','(1,transition.multihit_rules.MULTIHIT_WIDTH))',1),
-                ('np.array(transition.multihit_rules.MULTIHIT_BOUNDS))','np.array(transition.multihit_rules.MULTIHIT_BOUNDS)+1)',1),
-                ('np.array(transition.multihit_rules.MULTIHIT_BOUNDS))','max(transition.multihit_rules.MULTIHIT_BOUNDS))',1),
-                ('x.dtype!=j.int32',"(x.dtype!=j.int32 and name!='multihit')",1)):
+                (names,names.replace("'multihit',",''),1),
+                ('(1,2,transition.multihit_rules.MULTIHIT_WIDTH),','(1,2,transition.multihit_rules.MULTIHIT_WIDTH-1),',1),
+                ('(1,2,transition.multihit_rules.MULTIHIT_WIDTH),','(1,transition.multihit_rules.MULTIHIT_WIDTH),',1),
+                ('np.array(transition.multihit_rules.MULTIHIT_BOUNDS),','np.array(transition.multihit_rules.MULTIHIT_BOUNDS)+1,',1),
+                ('np.array(transition.multihit_rules.MULTIHIT_BOUNDS),','max(transition.multihit_rules.MULTIHIT_BOUNDS),',1),
+                ('x.dtype!=j.int32',"(x.dtype!=j.int32 and name!='multihit')",1),
+                # W08 delayed_accuracy: the None pass, a wrong shape, an out-of-bound limit and a non-integral admission.
+                (names,names.replace(",'delayed_accuracy'",''),1),
+                ('MULTIHIT_WIDTH),(1,2))','MULTIHIT_WIDTH),(1,))',1),
+                ('transition.DELAYED_ACCURACY_BOUND)\n','transition.DELAYED_ACCURACY_BOUND+1)\n',1),
+                ('x.dtype!=j.int32',"(x.dtype!=j.int32 and name!='delayed_accuracy')",1)):
             self.assertEqual(current.count(before),count)
             changed=current.replace(before,after)
             self.assertNotEqual(declared,shape(changed))
@@ -375,13 +401,12 @@ class CompositionTests(unittest.TestCase):
             old=subprocess.check_output(['git','show','766833fc8e6f40d2ffa80aa95a19fd940a519f33:gpu_engine/'+file],text=True)
             if file=='v5_hypothetical_batch.py':
                 # The inherited Shed Skin _chance drift and, after it, the W03b random_power drift, the W13 residual_ties
-                # drift and then the W05 multihit drift, each declared separately (SHED_SKIN_CHANCE, RANDOM_POWER_CHANCE,
-                # RESIDUAL_TIES_CHANCE, MULTIHIT_CHANCE); all else stays bound. Neither the W03b declaration nor K's
-                # ten-field W13 declaration reaches the source any longer.
+                # drift, the W05 multihit drift and then the W08 delayed_accuracy drift, each declared separately; all else
+                # stays bound. No earlier declaration reaches the source any longer.
                 current=normalize(Path('gpu_engine',file).read_text())
-                self.assertNotEqual(_with_declared_chance(old,RANDOM_POWER_CHANCE),current)
-                self.assertNotEqual(_with_declared_chance(old,RESIDUAL_TIES_CHANCE),current)
-                self.assertEqual(_with_declared_chance(old,MULTIHIT_CHANCE),current)
+                for earlier in (RANDOM_POWER_CHANCE,RESIDUAL_TIES_CHANCE,MULTIHIT_CHANCE):
+                    self.assertNotEqual(_with_declared_chance(old,earlier),current)
+                self.assertEqual(_with_declared_chance(old,DELAYED_ACCURACY_CHANCE),current)
                 continue
             self.assertEqual(normalize(old),normalize(Path('gpu_engine',file).read_text()))
 

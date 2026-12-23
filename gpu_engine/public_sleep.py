@@ -340,6 +340,9 @@ def lexical_facts(line):
     if not isinstance(line,str):raise ValueError('sleep source line must be text')
     p=line.split('|');kind=p[1] if len(p)>1 else '';facts=[]
     if kind=='cant' and '|slp' in line:facts.append((CANT_SLEEP,0,0))
+    elif kind=='cant' and len(p)>=4:facts.append((USABLE_MOVE,0,0))
+    elif kind in ('-activate','-end') and len(p)>=4 and reference._normalize_identifier(p[3]) in ('confusion','moveattract'):
+        facts.append((USABLE_MOVE,0,0))
     elif kind=='move' and len(p)>=4 and _called_move_source(line) is None and reference._normalize_identifier(p[3]) in ('sleeptalk','snore'):
         facts.append((USABLE_MOVE,0,0))
     return tuple(facts)

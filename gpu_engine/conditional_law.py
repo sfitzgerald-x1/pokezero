@@ -17,7 +17,7 @@ from .fidelity_panel import WholeSlotUnknown, table_snapshot
 from .finite_law import Axis, Case, COORDINATES, Observation, Plan
 
 
-KERNEL_MODULES = tuple("absorption action_history baton berries combat critical damage_moves effects encore entry focus_punch forecast formula_moves held_extra infatuation items linked_traps markers mechanics multihit ohko phazing power_markers pressure pursuit random_power request_law residual_order residual_volatiles secondary self_destruct side_conditions sleep_talk solar_beam state sustain transform transition variable_moves weather".split())
+KERNEL_MODULES = tuple("absorption action_history baton berries combat critical damage_moves effects encore entry focus_punch forecast formula_moves future_attack gated_moves held_extra infatuation items linked_traps markers mechanics multihit ohko phazing power_markers pressure pursuit random_power request_law residual_order residual_volatiles secondary self_destruct side_conditions sleep_talk solar_beam state sustain transform transition variable_moves weather".split())
 # One whole-file sha256 per kernel module, in KERNEL_MODULES order (it replaced a single KERNEL_SHA256 over them).
 KERNEL_PINS = {
     'absorption.py': '2d684602eb9aa69bc470b215c188533b0e1c4d8495dd5b71ca2508dc38f20623',
@@ -29,10 +29,12 @@ KERNEL_PINS = {
     'damage_moves.py': '1c86c187a8fc5b5c2749e5b1e01c1676415889c6d1cb9c7f50c644b54e299101',
     'effects.py': 'e1f6e4ec1498e45d1561c4ff1fbe7853007a74ad83de6f17068daaf2ddba3d44',
     'encore.py': '3d5364dc1536a7a87ada62b9607ec184a61e6f97675df767fdd714f46af71af5',
-    'entry.py': 'eb6bd5b215bcef5ff3ceea81424675f72b37ae24813b8ccf04a1622bf5fc0098',
+    'entry.py': 'b26cd53b8985e204dba5afc6e764c06aab8b6edfc8c4a025a557dccb76047125',
     'focus_punch.py': '881bd17a84dc22576aa618256ada2b0f67bee29224dbb50508925b55e119585f',
     'forecast.py': '3c08324c4012ab60b8aa33f1a3d217c820783c4b85e0e0f5b0bdc2feade97bcf',
     'formula_moves.py': '6c2ba8c96e753ad6670cccaa0b3d38ff7d8ca2ec18433a417cf09b73aa778cd3',
+    'future_attack.py': '5ccebec4282e0ecaec0b9430ad68e80332dc2feb6650784a2d36ae9b6727b6e6',
+    'gated_moves.py': 'c9bf50387857a5b39901243ce85de0dbe0423462b36565e17dc9e6a8301d5c4b',
     'held_extra.py': '4a33360daf90f40a6f36436686c05e061a257535f5c2a500f9fac359ac3a45b7',
     'infatuation.py': 'bef1bdf2adc7e2bdc3f1280871d31d25d8d6092e140ab708db11b1492437d5cd',
     'items.py': '711940424ede297d7a9ec86aaa8e82ac1146ed21630d76943294a39452294b95',
@@ -47,25 +49,25 @@ KERNEL_PINS = {
     'pursuit.py': '34bad2e78caea95bb3b3681f35595a22ebb268ed0cc2bda6d9a79cafce06c394',
     'random_power.py': '19de7a7ae880a2e0a937a415aa166d96fb672d2f26af4d78e4ad292c4db46a6f',
     'request_law.py': '9174bc93843dbd0b928d11b676f5039c17951192602b06a5343bd36d1d02ba67',
-    'residual_order.py': '32405462b4e4701cf84c45dbd360975c46826453d8260b086cbb38e29b4e3502',
+    'residual_order.py': '7c26f747af4beab4fcdb76a0301c816d5daae39ac70c6cceced3370303f64908',
     'residual_volatiles.py': '84b6e38592e08a7ffa9fd6f07433ec8d735555f1be2a26cc3f37ad4274dea46b',
     'secondary.py': '7c7b31960e3d7cda93e4bc3665f2973c49c12257278540737c83f66bc9ad9df9',
     'self_destruct.py': 'b3c9df0ea093eca7c0960b4c4ffd4277e289a0ded6f32f914466c0752fa9b739',
     'side_conditions.py': '607a10bdb10c1d92e7354d4df9239b7dbfc103adb741e0a18f248742a65aebfc',
     'sleep_talk.py': '968a78ddde87158b13f68dfcacc2158f07336d82c1be472d2283421e8583c154',
     'solar_beam.py': '5463e103392e24df7cc560003740b7e425aba766a0d1bba90ff4428606849155',
-    'state.py': 'f5c95f7f8ec6912913c0cb66c220e33f3396a2705fcda211752bee980ddc880e',
+    'state.py': '215e21e30b57d6fe52e00f8aeda5480799aa5832919564cfb9e49584d86fb724',
     'sustain.py': '0b575a55f091312679058e0ab990116b1f2348f163654ae777e293c1e7b51b24',
     'transform.py': '5ff5f4613ec84b6ca7a72efec3ffd6b64dcf28d1f1672c633428a8e5dc45e20b',
-    'transition.py': '166c249af67ef35dd702f48dfc50ac7b44085f1b1a5d3a0e757047c4c0a26506',
+    'transition.py': '80348e1343ef22ebfdc197bf274027686626818e524529506b527dc925591d9b',
     'variable_moves.py': '0d3655aac5b547782457be46ebfee0b8b66ece3a360d05d4ec34cebbf801ea6d',
     'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',
 }
 MAPPING_PINS = {
-    'conditioned_future.py': 'bbecb651522804c45f27b0ab1b423654fba2b4489412e2281eefa7cf1459bb42',
+    'conditioned_future.py': '0a3877073796d64f82470a6bf1df1c8b094a1e5771e4ad535741372722fc3765',
     'fidelity_panel.py': '728c1d14c3cc5e95de63d6d3770d143263d58c0d5d7dec8a444b64c5b829099f',
-    'finite_law.py': 'a228b29a0d43bfce4d3f0df96da9df893f91b0ec572db3b0b966bade284075c4',
-    'future_state.py': '1e573f2121e9fc5888fd0fdfa6899b2284d6b255670c80b03fa49b7bc022f02b',
+    'finite_law.py': '513f02fc8ea93173013cc5be888415fce2489616d7aa9f0aae95a90b5470ef8c',
+    'future_state.py': 'd7b9e91520dbd71b4ea7e48595b6636c808b00f7770c2b1f26b1ebfec9c43d28',
 }
 
 
@@ -120,6 +122,12 @@ def _law():
             # key (conditioned_future.SAVED_MULTIHIT, the required keyword-only `saved_multihit` of _complete_key).
             axes.append(Axis(name, (), inactive_reason="A legal live pending-residual request replays its saved "
                 "multihit copy (state.multihit_draws), overriding this fresh coordinate"))
+        elif name.startswith("delayed_accuracy."):
+            # Gen 3 wave 3 (W08): the resumed step reads state.delayed_accuracy_draws (transition.py, where(resuming,
+            # state.delayed_accuracy_draws, ..)); the copy joins every suspended key
+            # (conditioned_future.SAVED_DELAYED_ACCURACY).
+            axes.append(Axis(name, (), inactive_reason="A legal live pending-residual request replays its saved "
+                "delayed_accuracy copy (state.delayed_accuracy_draws), overriding this fresh coordinate"))
         else:
             reason = ("No unresolved initial entry; initial_tie is not consumed" if name == "initial_tie"
                 else "A legal live pending-residual request uses its saved capsule, overriding this fresh coordinate")
@@ -342,6 +350,29 @@ def _queued_multihit_reachable(table, data):
     return any(0 <= move < len(flags) and flags[move] for move in data["moves"][actor][active])
 
 
+# Gen 3 batch W08 (M07): the resumed step replays the saved delayed_accuracy_draws copy at the order-11 impact and reads
+# the order-11 pair's tie (residual_ties column 6, saved residual_tie_draws). conditioned_future binds both copies into
+# every suspended key (wave 3), but the version-1 native resume wire (CAPSULE_FIELDS, unchanged) carries neither, so the
+# native successor cannot be conditioned on them: such roots are refused by name. "UNBOUND" is the native wire's side.
+DELAYED_IMPACT_MOVES = ("futuresight", "doomdesire")
+SAVED_DELAYED_ACCURACY_REFUSAL = "SAVED_DELAYED_ACCURACY_UNBOUND"
+
+
+def _resumed_delayed_impact_reachable(data, metadata):
+    """W08's named predicate for a suspended root: either side's future_counter is positive (the resumed residual ticks
+    it, and an impact due there reads the saved delayed_accuracy_draws copy), or the queued actor's ACTIVE knows Future
+    Sight / Doom Desire (the resumed step can set a slot; as _queued_random_power_reachable, only that active can act)."""
+    if any(int(counter) > 0 for counter in data.get("future_counter", (0, 0))):
+        return True
+    actor = data["queued_actor"]
+    if actor not in (0, 1):
+        return False
+    names = metadata["vocabulary"]["moves"]
+    ids = {i for i, name in enumerate(names) if name in DELAYED_IMPACT_MOVES}
+    active = data["active"][actor]
+    return any(int(move) in ids for move in data["moves"][actor][active])
+
+
 def plan_for_suspension(state, index, actions, table, metadata, *, certificate,
                         cap, native_module=None, search_module=None):
     """Bind legality and all four fresh entry-tie cases before JAX executes.
@@ -366,6 +397,10 @@ def plan_for_suspension(state, index, actions, table, metadata, *, certificate,
             return refuse("INVALID_EXPLICIT_SAMPLE_INDEX", "Batched kernel state and explicit nonnegative sample index required")
         data = mapping._sample(state, index)
         raw, original = mapping._freeze(data), mapping._freeze(actions)
+        if _resumed_delayed_impact_reachable(data, metadata):
+            return refuse(SAVED_DELAYED_ACCURACY_REFUSAL, "A pending Future Sight / Doom Desire slot or a queued actor "
+                "that knows one (W08): the resumed step replays the saved delayed_accuracy_draws copy and the order-11 "
+                "tie (residual_ties column 6), which the version-1 native resume wire (CAPSULE_FIELDS) cannot carry")
         law = _law()
         if law.cardinality > cap:
             return refuse("CHANCE_CARDINALITY_CAP", dict(required=law.cardinality, cap=cap))

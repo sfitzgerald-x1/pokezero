@@ -100,11 +100,16 @@ class SavedConstructorComparisonTests(unittest.TestCase):
     # Gen 3 W05 current layout: the saved multihit copy is [B,2,20] int32 with each column inside its bound (column 0
     # below 8, column 19 below 4). One in-bound nonzero cell per root so the direct decode is seen to keep the copy.
     MULTIHIT_DRAWS=[[[5]+[0]*19,[0]*20],[[0]*20,[0]*19+[3]]]
+    # Gen 3 wave 3: W08's four slot leaves and saved landing rolls, then W12's action count, each [B,2]. Root 0 has one
+    # pending delayed attack on seat 1; every empty slot is exactly 0 / 0 / 0 / -1.
+    WAVE3=dict(future_counter=[[0,2],[0,0]],future_move=[[0,7],[0,0]],future_damage=[[0,91],[0,0]],
+        future_source=[[-1,3],[-1,-1]],delayed_accuracy_draws=[[0,99],[0,0]],active_move_actions=[[1,0],[0,4]])
 
     def packet(self):
         actual={name:[[0],[0]] for name in saved.BattleState._fields}
         actual['hp']=[[[341]*6,[287]*6],[[193]*6,[211]*6]]
         actual['multihit_draws']=copy.deepcopy(self.MULTIHIT_DRAWS)
+        actual.update(copy.deepcopy(self.WAVE3))
         observations=[]
         for side in (0,1):
             value={name:np.zeros((2,*shape),np.float32 if name=='numeric_features' else
@@ -137,6 +142,8 @@ class SavedConstructorComparisonTests(unittest.TestCase):
             self.assertEqual(teams,[packet['cohort'][index]['team_indices']])
             np.testing.assert_array_equal(state.hp,np.asarray(packet['initial_engine_state']['hp'])[index:index+1])
             np.testing.assert_array_equal(state.multihit_draws,np.asarray(self.MULTIHIT_DRAWS)[index:index+1])
+            for name,value in self.WAVE3.items():
+                np.testing.assert_array_equal(getattr(state,name),np.asarray(value)[index:index+1],err_msg=name)
             owners=kwargs['engine_observations']
             self.assertIsNone(owners[1-index])
             self.assertEqual(owners[index]['numeric_features'].dtype,np.float32)
@@ -152,7 +159,8 @@ class SavedConstructorComparisonTests(unittest.TestCase):
 
     def test_k_layout_without_multihit_copy_decodes_with_zero_bank_and_malformed_current_copy_refuses(self):
         # K's complete 83-field layout (before Gen 3 W05's saved multihit copy) with K's literal [B] bool pending flags.
-        packet=self.packet();packet['initial_engine_state'].pop('multihit_draws')
+        packet=self.packet()
+        for name in ('multihit_draws',*self.WAVE3):packet['initial_engine_state'].pop(name)
         packet['initial_engine_state']['pending_residual']=[False,False]
         self.assertEqual(len(packet['initial_engine_state']),83)
         self.assertIn('residual_tie_draws',packet['initial_engine_state'])
@@ -176,6 +184,45 @@ class SavedConstructorComparisonTests(unittest.TestCase):
             packet=self.packet();packet['initial_engine_state']['multihit_draws']=bad
             with self.subTest(bad=np.asarray(bad).shape),patch.object(saved.comparison,'collect_constructors') as collect:
                 with self.assertRaisesRegex(ValueError,'multihit_draws'):
+                    saved.compare_saved(packet,None,None,showdown_root='/not-read',node='not-run',native_seed_start=700)
+                collect.assert_not_called()
+
+    def test_wave3_intermediate_layouts_decode_neutral_and_partial_or_malformed_ones_refuse(self):
+        neutral={name:-1 if name=='future_source' else 0 for name in self.WAVE3}
+        w08=tuple(self.WAVE3)[:5]
+        for dropped,count in ((tuple(self.WAVE3),84),(('active_move_actions',),89)):
+            packet=self.packet();state_packet=packet['initial_engine_state']
+            for name in dropped:state_packet.pop(name)
+            state_packet['pending_residual']=[False,False]
+            self.assertEqual(len(state_packet),count)
+            calls=[]
+            def collect(pool,teams,state,captured,catalog,**kwargs):
+                index=len(calls);calls.append(index)
+                np.testing.assert_array_equal(state.multihit_draws,np.asarray(self.MULTIHIT_DRAWS)[index:index+1])
+                for name,value in self.WAVE3.items():
+                    expected=np.full((1,2),neutral[name]) if name in dropped else np.asarray(value)[index:index+1]
+                    np.testing.assert_array_equal(getattr(state,name),expected,err_msg=name)
+                return dict(rows=[dict(root_id=101+index,state_status='UNKNOWN',owners=[])])
+            with self.subTest(fields=count),patch.object(saved.comparison,'collect_constructors',side_effect=collect):
+                saved.compare_saved(packet,None,None,showdown_root='/not-read',node='not-run',native_seed_start=700)
+                self.assertEqual(calls,[0,1])
+        # Any partial wave-3 layout is not an accepted schema: every root stays UNKNOWN and nothing is decoded.
+        for dropped in (*((name,) for name in w08),*((name,'active_move_actions') for name in w08),w08):
+            packet=self.packet()
+            for name in dropped:packet['initial_engine_state'].pop(name)
+            with self.subTest(partial=dropped),patch.object(saved.comparison,'collect_constructors') as collect:
+                result=saved.compare_saved(packet,None,None,showdown_root='/not-read',node='not-run',native_seed_start=700)
+                self.assertEqual(result['summary']['state_counts'],{'UNKNOWN':2});collect.assert_not_called()
+        # A malformed leaf, or slot leaves that contradict each other, refuse before any native work.
+        for name,bad,message in ((
+                'delayed_accuracy_draws',[[100,0],[0,0]],'delayed_accuracy_draws'),
+                ('future_counter',[[0,True],[0,0]],'future_counter'),('future_source',[[-1,6],[-1,-1]],'future_source'),
+                ('active_move_actions',[[0],[0]],'active_move_actions'),
+                ('future_source',[[0,3],[-1,-1]],'contradictory saved delayed-attack slot'),
+                ('future_move',[[0,0],[0,0]],'contradictory saved delayed-attack slot')):
+            packet=self.packet();packet['initial_engine_state'][name]=bad
+            with self.subTest(name=name,bad=bad),patch.object(saved.comparison,'collect_constructors') as collect:
+                with self.assertRaisesRegex(ValueError,message):
                     saved.compare_saved(packet,None,None,showdown_root='/not-read',node='not-run',native_seed_start=700)
                 collect.assert_not_called()
 
