@@ -39,7 +39,7 @@ DIGEST_COMMAND = 'python -B -m tests.test_gpu_engine_gen3_int_wave4_manifest --p
 
 # =====================================================================================================================
 # PLACEHOLDERS, installed at the reviewer-gated pin step.
-WAVE4_STRUCTURAL_COMMIT = None     # the ONE first-parent commit after WAVE4_BASE_COMMIT that carries wave 4
+WAVE4_STRUCTURAL_COMMIT = 'b061ee188a11f9874e150e4d26b59afeec5ea016'     # the ONE first-parent commit after WAVE4_BASE_COMMIT that carries wave 4
 FROZEN_W4_STEP_DIGESTS = {'W12': None, 'W16': None}     # DIGEST_COMMAND output
 # =====================================================================================================================
 
