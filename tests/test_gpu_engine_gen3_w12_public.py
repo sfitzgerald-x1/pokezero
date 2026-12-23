@@ -839,7 +839,7 @@ class HypotheticalRootFakeOutHistoryTests(unittest.TestCase):
         )
         spec = BattleSpec(
             side_one=SideSpec(active_index=0, pokemon=(mon(('fakeout', 'tackle', 'splash', 'protect')),)),
-            side_two=SideSpec(active_index=0, pokemon=(mon(('splash', 'tackle', 'protect', 'rest')),)),
+            side_two=SideSpec(active_index=0, pokemon=(mon(('splash', 'tackle', 'protect', 'snore')),)),
         )
         # Non-initial root omitting active_move_actions MUST refuse by name when Fake Out is in vocabulary.
         refused = hyp.map_spec(spec, metadata=meta, seed=1, turn=2, active_turns=(1, 1), happiness=((255,), (255,)))
