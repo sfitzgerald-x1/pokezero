@@ -74,7 +74,7 @@ _MODEL_KEYS=('category_vocab_size','category_vocabulary_sha256','arm','replicate
     'expert_width','value_hidden','value_bins','value_sigma_ratio','norm_epsilon','dropout','label_vocabulary')
 
 
-def _plan(document,profile,arm,category_vocabulary,set_source=None,mechanics_revision=None):
+def _plan(document,profile,arm,category_vocabulary,set_source=None,mechanics_revision=None,set_source_mixture=None):
     from . import v5_run as run,v5_training as training,v5_phasec as phase
     from .v5_model import V5ModelConfig
     from .v5_loss import V5LossConfig
@@ -107,6 +107,9 @@ def _plan(document,profile,arm,category_vocabulary,set_source=None,mechanics_rev
     extras={}
     if 'historical_anchor_slots' in document:
         extras['historical_anchor_slots']=document['historical_anchor_slots']
+    if 'opponent_pool' in document:   # a present null is refused, as any other malformed pool
+        from .opponent_pool import OpponentPool
+        extras['opponent_pool']=OpponentPool.from_metadata(document['opponent_pool'])
     if 'train_both_seats' in document:
         extras['train_both_seats']=document['train_both_seats']
     if 'evaluation' in document:
@@ -120,17 +123,20 @@ def _plan(document,profile,arm,category_vocabulary,set_source=None,mechanics_rev
         document['max_requests'],run.Watchdog(**document['watchdog']),
         checkpoint_updates=document['checkpoint_updates'],discount=document['discount'],**extras)
     if run._json(result.manifest())!=run._json(document):raise ValueError('full original plan differs; no default or discarded fields')
+    if set_source_mixture is not None and not result.compact:raise ValueError('a set-source mixture requires a compact plan')
     bind = phase.bind_campaign_plan if result.compact else phase.bind_plan
     expected=bind(profile,model.label_vocabulary,category_vocabulary=category_vocabulary,run_id=result.run_id,arm=model.arm,
         replicate=model.replicate,iterations=result.iterations,pool_sha256=result.pool_sha256,selection_seed=result.selection_seed,
         **({} if set_source is None else dict(set_source=set_source)),
-        **({} if mechanics_revision is None else dict(mechanics_revision=mechanics_revision)))
+        **({} if mechanics_revision is None else dict(mechanics_revision=mechanics_revision)),
+        **({} if set_source_mixture is None else dict(set_source_mixture=set_source_mixture)))
     if result.compact:
         expected=replace(expected,model=replace(expected.model,layers=model.layers,expert_width=model.expert_width))
     if extras:expected=replace(expected,**extras)
     # The Phase C builders carry the set source and mechanics revision they were given; the document compared here has
     # them removed (its caller, _declared_plan, restores every declared key and compares the whole manifest).
-    declared={k:v for k,v in (('set_source',set_source),('mechanics_revision',mechanics_revision)) if v is not None}
+    declared={k:v for k,v in (('set_source',set_source),('mechanics_revision',mechanics_revision),
+        ('set_source_mixture',set_source_mixture)) if v is not None}
     if expected!=(replace(result,**declared) if declared else result):
         raise ValueError('declared controls differ from Phase C direct9375 recipe')
     return result
@@ -194,6 +200,12 @@ def _runtime_metadata(runtime_document,*,expected_pool_sha256, verify_pool_file=
         from .v5_phasec import category_binding
         if category_binding(resolved)!=declared_source.lineage(set_source).category_vocabulary_binding:
             raise ValueError(f"set source '{set_source}': the category vocabulary's rows, spare rows or aliases differ from its lineage")
+    _runtime_policies(runtime_document)
+    return profile,vocabulary,gender,resolved
+
+
+def _runtime_policies(runtime_document):
+    """The version, memory and precision policies every runtime document states (single-source and mixture)."""
     _keys(runtime_document['versions'],('python','jax','numpy','torch','torch_cuda'))
     if any(type(v) is not str or not v for v in runtime_document['versions'].values()):raise ValueError('explicit runtime versions required')
     _memory(runtime_document['memory_policy'],apply=False)
@@ -202,7 +214,6 @@ def _runtime_metadata(runtime_document,*,expected_pool_sha256, verify_pool_file=
             or precision['jax_x64'] is not False or precision['jax_matmul']!='highest'
             or precision['torch_matmul'] not in ('highest','high','medium')):
         raise ValueError('explicit common bf16 precision/runtime arithmetic policy required')
-    return profile,vocabulary,gender,resolved
 
 
 def _declared_plan(document,profile,arm,category_vocabulary):
@@ -210,14 +221,21 @@ def _declared_plan(document,profile,arm,category_vocabulary):
     key only when on). The rest of the document is the reviewed Phase C recipe _plan checks; the declared plan's manifest
     must reproduce the whole document, so a present false or non-bool value is refused (no default or discarded field)."""
     from . import v5_run as run
-    optional=('self_moves','set_posterior_law','set_source','mechanics_revision','v5_calc_sha256','learner_token_backward')   # set_posterior_law: workstream P's law (2 or 3), recorded only when on
-    derived=('set_posterior_law_sha256','set_source_sha256')    # derived by the manifest, so a stale one is refused below
+    optional=('self_moves','set_posterior_law','set_source','mechanics_revision','v5_calc_sha256','learner_token_backward',   # set_posterior_law: workstream P's law (2 or 3), recorded only when on
+        'lr_trunk','fork_tail_end_lr','learner_matmul_precision','set_source_mixture')
+    derived=('set_posterior_law_sha256','set_source_sha256','set_source_mixture_sha256')    # derived by the manifest, so a stale one is refused below
     if not any(k in document for k in optional+derived):
         return _plan(document,profile,arm,category_vocabulary,mechanics_revision=None)
     rest={k:v for k,v in document.items() if k not in optional+derived}
+    values={k:document[k] for k in optional if k in document}
+    mechanics=document.get('mechanics_revision')
+    if 'set_source_mixture' in values:
+        from .set_source_mixture import read_declaration as read_mixture
+        values['set_source_mixture']=read_mixture(document,context='declaration')
+    # The recipe is rebuilt with the mixture, whose shared vocabularies are not the champion's.
+    mixture={k:values[k] for k in ('set_source_mixture',) if k in values}
     plan=replace(_plan(rest,profile,arm,category_vocabulary,set_source=document.get('set_source'),
-        mechanics_revision=document.get('mechanics_revision')),
-        **{k:document[k] for k in optional if k in document})
+        mechanics_revision=mechanics,**mixture),**values)
     if run._json(plan.manifest())!=run._json(document):raise ValueError('full original plan differs; no default or discarded fields')
     return plan
 
@@ -229,6 +247,9 @@ def load_inputs(*,declaration,expected_declaration_sha256,runtime,expected_runti
     if enable_v5 is not True:raise ValueError('explicit v5 worker enablement required before artifact access')
     declaration_document=_record(dict(path=str(declaration),sha256=expected_declaration_sha256))
     runtime_document=_record(dict(path=str(runtime),sha256=expected_runtime_sha256))
+    from . import set_source_mixture as mixtures
+    if mixtures._declares(declaration_document):
+        return _load_mixture_inputs(declaration_document,runtime_document,arm,expected_declaration_sha256,material=material)
     pool_sha = declaration_document['pool_sha256']
     if material is not None:
         plan_sha, base, segment = material
@@ -247,6 +268,8 @@ def load_inputs(*,declaration,expected_declaration_sha256,runtime,expected_runti
             raise ValueError('segment changes the original gender assignment policy')
         gender = segment_gender
     plan=_declared_plan(declaration_document,profile,arm,resolved)
+    from .v2_fused_state import check_runtime_matmul
+    check_runtime_matmul(plan,runtime_document)
     from . import set_source as declared_source, mechanics_revision as declared_mechanics
     declared_source.require_equal(declared_source.runtime_declaration(runtime_document)[0],plan.set_source,context='runtime')
     declared_mechanics.require_equal(declared_mechanics.read_declaration(runtime_document,context='runtime'),
@@ -257,6 +280,26 @@ def load_inputs(*,declaration,expected_declaration_sha256,runtime,expected_runti
     if uses_gender!=(gender is not None):raise ValueError('explicit gender policy must match declared gender recipe')
     return Inputs(plan,profile,json.dumps(runtime_document,sort_keys=True,allow_nan=False),
         json.dumps(vocabulary,sort_keys=True,allow_nan=False),json.dumps(gender,sort_keys=True,allow_nan=False),expected_declaration_sha256)
+
+
+def _load_mixture_inputs(declaration_document,runtime_document,arm,expected_declaration_sha256,*,material,verify_pool_files=True):
+    """load_inputs for a declaration with a set-source mixture (pokezero.mixture_runtime): one runtime record per format.
+    verify_pool_files=False is for a reader that plays no training game (gpu_engine.mixture_evaluation)."""
+    from . import mixture_runtime, mechanics_revision as declared_mechanics
+    if material is not None:raise ValueError('a set-source mixture cannot use segment material: it binds one constructor pool; '
+        'its runtime document names a pool_segments manifest per format instead')
+    profile,vocabulary,genders,resolved=mixture_runtime.metadata(runtime_document,declaration_document,
+        verify_pool_files=verify_pool_files)
+    plan=_declared_plan(declaration_document,profile,arm,resolved)
+    mixture_runtime.check_plan(plan,context='v5_worker.load_inputs')
+    from .v2_fused_state import check_runtime_matmul
+    check_runtime_matmul(plan,runtime_document)
+    declared_mechanics.require_equal(declared_mechanics.read_declaration(runtime_document,context='runtime'),
+        plan.mechanics_revision,context='runtime')
+    uses_gender=any(b.gender_seed is not None for iteration in plan.iterations for b in iteration)
+    if uses_gender!=(genders is not None):raise ValueError('explicit gender policy must match declared gender recipe')
+    return Inputs(plan,profile,json.dumps(runtime_document,sort_keys=True,allow_nan=False),
+        json.dumps(vocabulary,sort_keys=True,allow_nan=False),json.dumps(genders,sort_keys=True,allow_nan=False),expected_declaration_sha256)
 
 
 def _memory(policy,*,apply):
@@ -402,6 +445,8 @@ def prepare_device_runtime(inputs, *, material_pool=None, checkout=None):
     require_engine_mechanics_revision(show.get('commit'), context='v5_worker.prepare_device_runtime showdown')
     declared_source.require_equal(declared_source.runtime_declaration(runtime)[0],set_source,context='runtime')
     declared_mechanics.require_equal(declared_mechanics.read_declaration(runtime,context='runtime'),mechanics,context='runtime')
+    from .set_source_mixture import refuse_device_collection
+    refuse_device_collection(inputs.plan,context='v5_worker.prepare_device_runtime')
     contract=replace(ActorContract.for_set_source(set_source,mechanics),self_moves=bool(getattr(inputs.plan,'self_moves',False)),
         set_posterior_law=getattr(inputs.plan,'set_posterior_law',None))
     require_contract_engine_mechanics(contract, context='v5_worker.prepare_device_runtime contract')

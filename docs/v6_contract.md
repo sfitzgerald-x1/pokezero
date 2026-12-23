@@ -1,6 +1,6 @@
 # The v6 input contract (skeleton)
 
-`src/pokezero/v6_contract.py` defines the v6 input contract: its schema strings, the descriptors of the blocks a run may declare, the declaration and its digest, and the v6 observation type. It declares; it admits nothing. No existing module imports it. Encoding, model layers, checkpoints, collection, search and play under v6 belong to later pull requests.
+`src/pokezero/v6_contract.py` defines the v6 input contract: its schema strings, the descriptors of the blocks a run may declare, the declaration and its digest, and the v6 observation type. It declares; it admits nothing. Only the v6 modules import it. The live catalogue, the block writers, the admission gate and the v6 entry points are in "The live switch-on" below. Search and play under v6 belong to later pull requests.
 
 ## What v6 is
 
@@ -69,17 +69,16 @@ Filling an open field records a decision; it implements nothing. The layer, tabl
 
 A block with any open field can be named in a declaration, but it cannot carry observation data: `V6Observation` refuses it. A carrier's layout is refused while one of its blocks has an open shape.
 
-Open in this version:
+Open in `V0_CATALOGUE`, and filled in the live catalogue (`pokezero.v6_catalogue`):
 
-| Block | Open field | Recorded by |
+| Block | Open field | Live value |
 |---|---|---|
-| `labels.appended.v1` | columns: the class list | the model pull request, which also builds the head |
-| `property.v1` | columns: the property columns | the property-table pull request; the layer is the model pull request's |
-| `slot.v1` | rank of the slot layer; rules: the bucket fill order | a later decision (the layer is the model pull request's); the slot-weights pull request |
-| `state.delayed.v1`, `state.restrict.v1`, `state.locked.v1` | divisors | the state pull request, read from the pinned simulator |
-| `rows.charge.v1` | columns: the move list | the vocabulary pull request with the engine group |
+| `labels.appended.v1` | columns: the class list | every canonical `move:` id of extension group 1, in committed order (its three typed Hidden Power ids included) |
+| `property.v1` | columns: the property columns | `v6_property.COLUMNS`: three name-kind flags, 16 move numbers, 17 type flags |
+| `slot.v1` | rank of the slot layer; rules: the bucket fill order | rank 64; v5's 24 belief name columns in their own order |
+| `rows.charge.v1` | columns: the move list | Bounce, Dig, Dive, Fly, Razor Wind, Skull Bash, Sky Attack (extension group 3) |
 
-**The opponent's disabled move is not part of `state.restrict.v1`.** That block is three float state columns: Taunt turns and Disable turns on the active Pokémon tokens, and "this move is disabled" on the own move tokens. The opponent's disabled move is its own appended block, `bag.disabled_move.v1`: a BAG name column `opponent_disabled_move` on the opponent Pokémon tokens 7–12, shape (29, 1), holding the move's row id in the move family (so name dropout's unknown row for that family applies, and no vocabulary rows are added), 0 for none. Its rule, read against the Disable handlers and the switch-out and faint paths at Showdown 24c80eef: record the move named by a successful public Disable start on the opposing Pokémon; clear it to 0 on Disable end, when that Pokémon leaves the field (including forced switching and Baton Pass), or when it faints, whether or not a Disable end line is emitted (a switch-out or a faint discards the volatile without its end line, and Baton Pass does not pass Disable on); it is not inherited by a replacement and does not revive on re-entry; an unannounced name is never inferred. Appending it moved the catalogue digest from `b23596ff…` to `1b10a5f0…`; no earlier block changed, and `v6_bag` gains one column, at index 6 (the range [6, 7)). No component writes it yet (see "Declared but not projectable yet" below): its writer comes with its fact source and its no-leak test, which must cover a Disable announced, a Disable ending by its end line, the Pokémon switching out (forced or by Baton Pass) and fainting with no end line, a replacement entering, the Pokémon re-entering, a failed repeat application, and a move disabled that was never otherwise revealed.
+**The opponent's disabled move is not part of `state.restrict.v1`.** That block is three float state columns: Taunt turns and Disable turns on the active Pokémon tokens, and "this move is disabled" on the own move tokens. The opponent's disabled move is its own appended block, `bag.disabled_move.v1`: a BAG name column `opponent_disabled_move` on the opponent Pokémon tokens 7–12, shape (29, 1), holding the move's row id in the move family (so name dropout's unknown row for that family applies, and no vocabulary rows are added), 0 for none. Its rule, read against the Disable handlers and the switch-out and faint paths at Showdown 24c80eef: record the move named by a successful public Disable start on the opposing Pokémon; clear it to 0 on Disable end, when that Pokémon leaves the field (including forced switching and Baton Pass), or when it faints, whether or not a Disable end line is emitted (a switch-out or a faint discards the volatile without its end line, and Baton Pass does not pass Disable on); it is not inherited by a replacement and does not revive on re-entry; an unannounced name is never inferred. Appending it moved the catalogue digest from `b23596ff…` to `1b10a5f0…`; no earlier block changed, and `v6_bag` gains one column, at index 6 (the range [6, 7)). Its writer is `pokezero.v6_bags` (`fold` over public protocol lines, then `disabled_rows`). The device engine emits no Disable events, so the admission gate still refuses the block. Its no-leak tests (`tests/test_v6_live_switch_on.py`) cover a Disable announced, a Disable ending by its end line, the Pokémon switching out (forced or by Baton Pass) and fainting with no end line, a replacement entering, the Pokémon re-entering, a failed repeat application, and a move disabled that was never otherwise revealed.
 
 **Filled since V0.** `rows.universe.v1` and `rows.unknown.v1` record their rules: the extension is ordered, frozen groups (group 1, the latched extension at the pinned simulator, committed as strings; group 2, one unknown row per name family), with the row counts and extension offsets on the v4 configuration. See `pokezero.vocab_extension_groups`. Filling them changed the catalogue digest, as filling an open field does; no observation carrier's layout moved, because rows blocks have no observation carrier.
 
@@ -96,7 +95,7 @@ The catalogue (`V0_CATALOGUE`) lists the declarable blocks. It is not a declarat
 
 ## The STATE projector
 
-`pokezero.v6_state_projector` (reference, NumPy) and `gpu_engine.v6_state_projector` (device, JAX) project named engine facts into the STATE blocks. Nothing reads them, and every block stays DECLARED_ONLY.
+`pokezero.v6_state_projector` (reference, NumPy) and `gpu_engine.v6_state_projector` (device, JAX) project named engine facts into the STATE blocks. Only v6 modules read them, and every block stays DECLARED_ONLY.
 
 - **Entry points.** There are two:
   - `project(facts, active, batch=...)` projects into the canonical catalogue's blocks;
@@ -123,8 +122,8 @@ The catalogue (`V0_CATALOGUE`) lists the declarable blocks. It is not a declarat
   - Both projectors read the same bytes, so they are bitwise equal, eager or under `jax.jit`, with no division at run time.
 - **Boundary.** Revalidation happens when a projector is called from Python, or traced under `jax.jit`. It does not happen on each call of a compiled executable. As in the contract itself, surgery on private module state is outside the guarantee: `object.__setattr__`, or rebinding module attributes such as `FACTS`, `SCOPES`, `WRITTEN_ELSEWHERE`, `PENDING_FACTS`, the byte constant or the private cache.
 - **Bounds.** Each divisor is the most the pinned simulator allows: side timers 5, Stockpile 3, the hail flag 1, the delayed-attack countdown 3, Taunt 2, Disable 6, locked-move turns 5, chain count 5, own move disabled 1. A legitimate state therefore never exceeds it.
-- **All six catalogue STATE blocks are projectable.** A declaration whose STATE block is still open refuses that block's facts; the tests keep that mechanism by reopening a block in a test-local declaration.
-- **Declared but not projectable yet.** `not_projectable_yet(declaration)` is every block of a declaration that no component writes: its blocks, minus `projectable(declaration)`, minus the blocks named in `WRITTEN_ELSEWHERE` (an explicit table of which component writes which block, never inferred). Today no other component writes any v6 block, so that table is empty and, for the catalogue, `not_projectable_yet()` is every block that is not a STATE block: `rows.universe.v1`, `rows.unknown.v1`, `labels.appended.v1`, `property.v1`, `slot.v1`, `rows.charge.v1`, `bag.overflow.v1` and `bag.disabled_move.v1`. A test checks that projectable, written elsewhere and not projectable yet partition the catalogue exactly. A fact a future writer will read (`PENDING_FACTS`, today `opponent_disabled_move`) is refused by both projectors with "declared but not projectable yet" while its block is not projectable, so it is never dropped silently.
+- **All six catalogue STATE blocks are projectable**, and so is the live catalogue's `state.substitute_evidence.v1`. A declaration whose STATE block is still open refuses that block's facts; the tests keep that mechanism by reopening a block in a test-local declaration.
+- **Declared but not projectable yet.** `not_projectable_yet(declaration)` is every block of a declaration that no component writes: its blocks, minus `projectable(declaration)`, minus the blocks named in `WRITTEN_ELSEWHERE` (an explicit table of which component writes which block, never inferred). The table names the writer of each of the eight blocks that are not STATE blocks, and an entry counts only for a closed block. So `not_projectable_yet()` is empty for the live catalogue, and for `V0_CATALOGUE` it is the four blocks with an open field: `labels.appended.v1`, `property.v1`, `slot.v1` and `rows.charge.v1`. A test checks that projectable, written elsewhere and not projectable yet partition each catalogue exactly. A fact another writer reads (`PENDING_FACTS`, today `opponent_disabled_move`) is refused by both projectors and by the assembler whenever its block is declared, so it is never dropped silently.
 - **Extending.** A new STATE block is a new contract descriptor plus one `FACTS` entry naming the fact each of its columns reads. A new scope is a new `SCOPES` entry with all three parts. A component that writes a non-STATE block adds itself to `WRITTEN_ELSEWHERE`, with its fact source and its no-leak test.
 
 ### Filling a duration divisor
@@ -152,7 +151,37 @@ These must be done first, each in its own pull request:
 1. **Immutable records.** Done: `V6BlockDescriptor` and `V6Declaration` are opaque, immutable records (see "Exact values" and "Where revalidation happens"), with the worker rules' mutation regressions as tests. No descriptor's canonical bytes and no digest moved.
 2. **Executable no-leak tests** on both duration producers (device and reference), once they exist. Identical public histories with different hidden rolls must give identical block values, including called moves (Sleep Talk and the like) and mid-turn requests. Silent expiry of an ordinary lock must not leak: Own Tempo can suppress the confusion that marks the end, so the absence of a public end event does not reveal that the lock ended. The producer either fails closed or defines an observable surrogate; it never reads concealed state.
 3. **Distinguishable locks.** A test that Uproar, Bide and an ordinary lock are told apart at the same token position (volatile name rows for Uproar and Bide, the last-move column for the ordinary lock).
-4. **Nothing declared is silently unwritten.** No v6 declaration may be admitted for training or serving while `v6_state_projector.not_projectable_yet(declaration)` is non-empty (`v6_state_projector.ADMISSION_CONDITION`, pinned by a test). The admission gate does not exist in code yet; that function is its input, and the mandatory W5 admission gate is where it is enforced.
+4. **Nothing declared is silently unwritten.** No v6 declaration may be admitted for training or serving while `v6_state_projector.not_projectable_yet(declaration)` is non-empty (`v6_state_projector.ADMISSION_CONDITION`, pinned by a test). Done: `pokezero.v6_admission` enforces it (see "The live switch-on").
+
+Items 2 and 3 are still open for the duration blocks. The gate refuses those blocks today, because nothing produces their facts.
+
+### The live switch-on
+
+**The live catalogue.** `V0_CATALOGUE` and its digest `1b10a5f0…` are unchanged. `pokezero.v6_catalogue.LIVE_CATALOGUE` is V0 with every open field filled and one block appended last, `state.substitute_evidence.v1`: public upper and lower bounds on the HP left in a Substitute, in 64ths of its starting HP. The live digest is computed (`catalogue_sha256()`), never stored; a caller states the one it expects.
+
+**The admission gate.** `pokezero.v6_admission.admit` is the only way to get an `Admission`, and every v6 entry point requires one: the model configuration and builder, the training step, evaluation, the checkpoint writer and loader, the JAX actor's loader and forward, and the collector. Each runs the whole gate again. It refuses:
+
+1. a wrong type or purpose;
+2. a declaration or a live catalogue whose digest is not the one the caller states;
+3. a block that is not the live catalogue's own, or that lacks a block it depends on;
+4. a declaration for which `not_projectable_yet` is non-empty;
+5. a block that needs an engine fact nothing produces (`PRODUCERS` names the producer of each fact, or why there is none).
+
+| Admitted today | Refused today, for want of an engine fact |
+|---|---|
+| `rows.universe`, `rows.unknown`, `labels.appended`, `property`, `slot`, `state.side_timers` | `state.hail`, `state.delayed`, `state.restrict`, `state.locked`, `state.stockpile`, `rows.charge`, `bag.overflow`, `bag.disabled_move`, `state.substitute_evidence` |
+
+So the full live catalogue has a writer for every block and is still refused. `bag.overflow` has its writer and its public flags, and stays projectable. It is not admitted because the device feature encoder reports more than six volatiles as an error it does not tell apart from other feature errors, so no admitted observation can hold what the block is for. It needs a v6-aware encoder first.
+
+**The vocabulary boundary.** `pokezero.v6_rows.bind_vocabulary` returns an immutable `V6Vocabulary` holding its own copy of a vocabulary. It accepts the registered v4 base (ordered tokens, aliases and spare rows, by declared identity), either plain or with exactly extension groups 1 to 3 in order. `V6ModelConfig` holds it and refuses one whose category identity is not the v5 configuration's. The property table, the belief rows of the slot lanes and the volatile rows are derived from it; no entry point takes such a table from a caller.
+
+**Entry points.** `pokezero.v6_model` (Torch) wraps the unchanged v5 model and adds one zero-start term per block; it runs the gate at every forward and refuses a second forward that starts before the first has ended. `gpu_engine.v6_model` (JAX) is the same actor for evaluation, serving and collection, without v5's damage-calculator layers. `pokezero.v6_training` holds one training step, one evaluation pass and the checkpoint. `gpu_engine.v6_collection` holds the boundary of one collection step. There is no v6 rollout loop, trainer loop or actor archive. Both weight loaders check the whole state (names, shapes, float32, finite values) before they load or drop any tensor.
+
+**Appended labels.** With `labels.appended.v1`, a batch is trained or evaluated only with a `v6_training.OpponentLabels` record: every decision of the batch once, by address, with its class or "not known", bound to the declaration and the complete ordered class list. It must agree with the batch's plain v5 labels; an appended action has no plain label.
+
+**What a collection step states.** `V6Collector.decide` refuses a step whose schemas, category or label vocabulary, view or set source are not the actor's, and a selected row the public encoder did not admit. `v6_collection.observed_step` reads these from a real public observation.
+
+**Open: no encoder writes extension rows.** An extended vocabulary refuses every device encoder, so every real observation today is stated under the plain vocabulary, and the collector refuses it for a model that declares `rows.universe`. A real observation can be collected only under a declaration without the rows blocks (`property`, `slot` and `state.side_timers` need none).
 
 ### The duration fills at Showdown 24c80eef
 
@@ -188,6 +217,8 @@ A v6 observation whose blocks are all absent or all zero projects to exactly its
 The tests show this on the five recorded v4 states of `tests/data/golden_corpus_sample` (one game), lifted to v5 through `append_belief_tokens` with no-source posteriors. Those states carry no real belief content; `recorded_v5_states` in the test is the place to add stored recorded v5 states when they exist.
 
 ## What this contract does not do
+
+These are limits of `v6_contract.py` itself, not of the modules built on it.
 
 - It does not encode, train, collect, search or play, and admits no block.
 - It does not define model, checkpoint or archive schemas for v6, or a set-of-versions identity.

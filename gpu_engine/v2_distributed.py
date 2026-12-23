@@ -23,7 +23,7 @@ import sys
 import tempfile
 import threading
 import time
-from uuid import UUID
+from uuid import UUID, uuid4
 
 
 CHECKPOINT_WRITE_EXIT = 75
@@ -85,6 +85,11 @@ class Distribution:
             context='v2_distributed.Distribution.bind')
         if isinstance(context, dict) and 'prepared' in context and context['prepared'] is not None:
             require_admitted_prepared(context['prepared'], context='v2_distributed.Distribution.bind')
+        if isinstance(context, dict) and context.get('formats') is not None:   # a mixture: one Prepared per format
+            _, router = context['formats']
+            for item in router.mixture.formats:
+                require_admitted_prepared(router.for_format(item.format_id).prepared,
+                    context=f'v2_distributed.Distribution.bind format {item.format_id!r}')
         if args.row_order not in (None, 'file') or args.order != 'ordered' or args.mode == 'reference':
             raise ValueError('distributed V2 requires file row order and static ordered learner')
         if plan.train.batch_size % self.world_size:
@@ -135,6 +140,9 @@ class Distribution:
             # Next-run loop telemetry (2026-12-02): per-rank class counts, maxima and longest-game tails.
             from gpu_engine.v2_collector import combine_loops
             combined['loops'] = combine_loops([r['loops'] for r in reports])
+        if 'formats' in report:   # a set-source mixture: per-format counts
+            combined['formats'] = {name: {key: sum(r['formats'][name][key] for r in reports) for key in row}
+                                   for name, row in report['formats'].items()}
         if 'capped_eligible_rows' in report:
             combined['capped_eligible_rows'] = sum(r['capped_eligible_rows'] for r in reports)
         for key in ('iteration_seconds', 'steady_seconds'):
@@ -551,6 +559,11 @@ def main(argv=None):
                 print('output lock refused: a fresh launch with rank-state digests found committed state under the '
                       'output lock; resubmit as a resume', file=sys.stderr, flush=True)
                 return OUTPUT_LOCK_EXIT
+        if getattr(fused, 'restart_cache', None):
+            # Before any rank or GPU context exists: a restart that would compile cold is refused here, not an hour later.
+            from gpu_engine.restart_compilation_cache import RestartCache
+            admitted = RestartCache(fused, world_size=args.ranks).admit(verify_entries=True)
+            print('RESTART_CACHE', json.dumps(admitted, sort_keys=True), flush=True)
         return _coordinate(args, fused_args, out, digests, lock_fd, budget_start)
     finally:
         if lock_owned:
@@ -581,11 +594,13 @@ def _coordinate(args, fused_args, out, digests, lock_fd, budget_start):
         rendezvous = str(Path(temporary) / 'store')
         processes = []; logs = []; completed = queue.Queue(); codes = {}; gate = None
         started = time.monotonic(); deadline = budget_start + args.timeout_seconds
+        launch_token = uuid4().hex    # shared by this attempt's ranks only (the compile stagger's marker directory)
         retire = threading.Event() if args.s0_idle_guard else None
         try:
             for rank, identifier in enumerate(identifiers):
                 env = dict(os.environ, CUDA_VISIBLE_DEVICES=identifier, JAX_PLATFORMS='cuda',
-                    OMP_NUM_THREADS='1', MKL_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1')
+                    OMP_NUM_THREADS='1', MKL_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1',
+                    POKEZERO_LAUNCH_TOKEN=launch_token)
                 command = [sys.executable, '-m', __name__ if __name__ != '__main__' else 'gpu_engine.v2_distributed',
                     '--ranks', str(args.ranks), '--rank', str(rank), '--rendezvous', rendezvous,
                     '--timeout-seconds', str(args.timeout_seconds), '--collective-timeout', str(args.collective_timeout), *fused_args]

@@ -1951,11 +1951,11 @@ class BatchMutationTests(unittest.TestCase):
 
 
 class InvisibilityTests(unittest.TestCase):
-    def test_nothing_imports_the_carrier(self):
+    def test_only_the_v6_training_entry_imports_the_carrier(self):
         hits = []
         for top in ('src', 'gpu_engine', 'scripts'):
             for path in sorted((REPO / top).rglob('*.py')):
-                if path.name == 'v6_data.py':
+                if path.name in ('v6_data.py', 'v6_training.py'):
                     continue
                 for number, line in enumerate(path.read_text(errors='replace').splitlines(), 1):
                     if 'v6_data' in line:

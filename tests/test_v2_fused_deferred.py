@@ -29,7 +29,7 @@ except ImportError:
 
 def run_fixture(root, out, *, distribution=None, evaluation=None, limit=None, writer_failure=False,
                 publication_failure=False, stop=False, invalid_resume_rank=None, fused_options=(), campaign=False, advance=None,
-                parent_window=False, cooldown_from=None):
+                parent_window=False, cooldown_from=None, compile_programs=lambda: None):
     from gpu_engine import v2_bench_trainer, v2_collector, v5_device_backend, v5_model
 
     torch.set_num_threads(1)
@@ -106,6 +106,7 @@ def run_fixture(root, out, *, distribution=None, evaluation=None, limit=None, wr
             return self
 
         def compile(self, tree, **kwargs):
+            compile_programs()
             return {'fixture_compile': 1}
 
         def run(self, tree):
@@ -144,7 +145,7 @@ def run_fixture(root, out, *, distribution=None, evaluation=None, limit=None, wr
         return real_link(source, destination, **options)
 
     def actor(plan, snapshot, directory):
-        if snapshot.iteration >= 0:
+        if snapshot.iteration is None or snapshot.iteration >= 0:   # None: a declared pool's frozen outsider
             assert v2_fused.sha(directory/snapshot.archive) == snapshot.archive_sha256
         return None
 

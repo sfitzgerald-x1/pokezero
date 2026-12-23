@@ -96,7 +96,9 @@ class IntimidateDeferredTriggerReachabilityTest(unittest.TestCase):
         self.assertEqual(tuple(REVISION_ROOT_ENV), REGISTERED_SIMULATOR_REVISIONS,
                          'a simulator revision was registered or removed: name its checkout here and rerun the proof')
         for name, pin in SEARCH_TABLE_PINS.items():
-            self.assertEqual(REVISION_ROOT_ENV.get(pin.showdown_commit), PIN_ROOT_ENV[name])
+            # A monthly pin selects sets only: its commit need not be a registered simulator revision.
+            if pin.showdown_commit in REVISION_ROOT_ENV:
+                self.assertEqual(REVISION_ROOT_ENV[pin.showdown_commit], PIN_ROOT_ENV[name])
 
     def test_no_admitted_source_or_catalog_has_intimidate_plus_another_possible_ability(self):
         from pokezero.randbat import GEN3_RULES, Gen3RandbatSource

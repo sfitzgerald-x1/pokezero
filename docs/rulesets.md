@@ -77,7 +77,7 @@ if type(record) is not RuleSet or tuple.__len__(record) != len(FIELDS) or hashli
 The run's declared pair must also equal the record's. Opponent records are frozen the same way, with their own fields
 and schema `pokezero.ruleset_opponent.v2`.
 
-Only evaluation code reads this module. No training, engine, or ladder route imports it. On the undeclared evaluation
+Only evaluation code and the offline tools in `tools/` read this module. No training, engine, or ladder route imports it. On the undeclared evaluation
 route, the sole deliberate exception is `v5_evaluation._require_undeclared_checkout`, which reads the April rule set's
 compiled-tree pin to authenticate the measured Showdown checkout; ordinary April archive interpretation is unchanged.
 A test scans the tree for importers and keeps an explicit list of allowed readers.
@@ -117,6 +117,10 @@ For a hypothetical next rule set, on a pair no record has yet:
    revision by the pinned procedure, and pin its canonical bytes' sha256 beside it. Add opponent records (revision 1)
    if an opponent needs them.
 4. Pin the same canonical bytes independently in `tests/test_rulesets.py`.
+
+A month that changes only the sets keeps the mechanics revision, so step 2 does not apply. Several rule sets may share
+one revision; they must then name the same compiled simulator tree. `tools/register_set_source_snapshot.py`
+(`docs/set_source.md`) prepares the records of steps 1 and 3 and the `MONTHLY` entry of step 4.
 
 A run that declares the new pair is then attached to the new rule set by its existing declaration. No evaluator code
 changes. Older runs keep their own rule set.

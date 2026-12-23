@@ -148,6 +148,8 @@ _EXPECTED_HARNESS_CLOSURE = frozenset(
         "src/pokezero/neural_policy.py",
         "src/pokezero/neural_selfplay.py",
         "src/pokezero/observation.py",
+        # v5_run.Plan reads its optional declared opponent pool (stdlib only); one new edge, no removals.
+        "src/pokezero/opponent_pool.py",
         "src/pokezero/opponents.py",
         # V2 self_moves: the Python encoder's own real moves and exact PP (local_showdown / showdown import it).
         "src/pokezero/own_moves.py",
@@ -287,6 +289,31 @@ _EXPECTED_HARNESS_CLOSURE = frozenset(
         "src/pokezero/v5_python_collection.py",
         "src/pokezero/v5_run.py",
         "src/pokezero/v5_worker.py",
+        # Declared set sources, mechanics revisions, replay rules, the v5 calculator and the search client: 22 entries,
+        # no removals. None is reached through opponent_pool.py, which imports only the standard library. Each comment
+        # names the import edge from a member pinned above (or earlier in this block); imports inside functions count.
+        "src/pokezero/damage_calc.py",  # v5_calc
+        "src/pokezero/declared_binding.py",  # local_showdown, v5_worker
+        "src/pokezero/declared_refusal.py",  # v5_deferred_evaluation
+        "src/pokezero/depthn_deadline.py",  # depthn_live_actor
+        "src/pokezero/depthn_effect_guard.py",  # depthn_live_actor
+        "src/pokezero/depthn_live_actor.py",  # v5_foulplay
+        "src/pokezero/foulplay_oracle.py",  # foulplay_bridge, v5_foulplay
+        "src/pokezero/gen3_universe.py",  # randbat_vocab
+        "src/pokezero/mechanics_revision.py",  # v5_run, v5_worker, live_protocol_actor
+        "src/pokezero/node_json.py",  # dex, randbat
+        "src/pokezero/phase_d_ladder_panel.py",  # depthn_live_actor
+        "src/pokezero/phase_d_owning_capture.py",  # phase_d_ladder_panel
+        "src/pokezero/phase_d_search_server.py",  # depthn_live_actor
+        "src/pokezero/replay_rules.py",  # belief, engine_search, engine_world, showdown
+        "src/pokezero/rulesets.py",  # v5_evaluation
+        "src/pokezero/search_tables.py",  # local_showdown, set_source
+        "src/pokezero/search_world.py",  # engine_search, foulplay_bridge
+        "src/pokezero/set_source.py",  # local_showdown, v5_run, v5_worker
+        "src/pokezero/v5_calc.py",  # declared_binding, v5_calc_model
+        "src/pokezero/v5_calc_classes.py",  # declared_binding, v5_calc_model
+        "src/pokezero/v5_calc_model.py",  # declared_binding, v5_evaluation
+        "src/pokezero/vocab_extension_groups.py",  # randbat_vocab
     }
 )
 

@@ -148,6 +148,11 @@ A checklist for moving the search tables to a later Showdown commit. Times are e
 refresh: about 1.5–2 days end to end when the generator's set enumeration did not change, 3–4 days when it did (the
 Python port and its review dominate), and about 4 hours of compute either way.
 
+`tools/register_set_source_snapshot.py` (`docs/set_source.md`, "Registering a monthly snapshot") does steps 3, 5 and 6 and
+prepares the text of step 7. It admits the commit to the generator script in its own process, so `PINS` needs no edit, and
+it also reports the other direction of step 5's check: the port variants the generator never makes. Steps 1, 2 and 4
+stay manual. Steps 8 and 9 are for serving a pin's search worlds, not for training on it.
+
 1. **Choose the commit and diff it.** Diff `data/random-battles/gen3/{sets.json,teams.ts}` (and every generator file the
    Gen 3 generator inherits) against the current pin, and list every generator rule change. About half an hour.
 2. **Build a clean checkout of that commit** (`npm ci && node build`) in a CPU job and record its file digests and its

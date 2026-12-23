@@ -17,10 +17,12 @@ What is enforced:
   only REPRESENTATIVE members are representatives, DEFINITION_IDENTITY / REVIEWED_EQUIVALENCE need citations, and
   every ability and item member carries its four separately checkable obligations (control, numerical, reveal,
   downstream);
-- the merged equivalence review (EQ1..EQ5, amended by the split decisions EQS1..EQS5): the non-representative basis
-  counts are 36 DEFINITION_IDENTITY, 163 REVIEWED_EQUIVALENCE and 1 UNRESOLVED; the UNRESOLVED members are exactly the
-  literal list UNRESOLVED_MEMBERS (only A-singlesinert's Pickup); every cited member carries an equivalence statement
+- the merged equivalence review (EQ1..EQ5, amended by the split decisions EQS1..EQS5 and the Pickup basis ruling): the
+  non-representative basis counts are 36 DEFINITION_IDENTITY, 164 REVIEWED_EQUIVALENCE and 0 UNRESOLVED; the UNRESOLVED
+  members are exactly the literal list UNRESOLVED_MEMBERS (empty); every cited member carries an equivalence statement
   and path:line engine and sim citations, and no representative or UNRESOLVED member carries a citation;
+- the Pickup basis ruling: A-singlesinert's Pickup is REVIEWED_EQUIVALENCE (never DEFINITION_IDENTITY or UNRESOLVED) under
+  the sole representative Stench, with each ruled citation and the Endless Battle Clause scope qualification;
 - the branch codes: base S F M P U I O H (no R), the extension codes D Y T E W X Z K L, S and O always; every
   unreachable (branch, order) pair names a required branch and a reason, and no branch is unreachable in both orders;
 - the named splits: Fly, Dig, Dive, Bounce, Sky Attack, Razor Wind, Skull Bash, Splash and Teleport are each alone in
@@ -136,13 +138,24 @@ MEMBER_KEY_COUNT = 506                       # 368 family move keys + 76 abiliti
 # (REVIEWED_EQUIVALENCE +, new representatives, UNRESOLVED -): EQS1 +4/6/-10, EQS2 +6/4/-10, EQS3 +8/3/-11,
 # EQS4 +15/5/-20, EQS5 +3/5/-8. DEFINITION_IDENTITY 36, REVIEWED_EQUIVALENCE 127 + 36 = 163, UNRESOLVED 60 - 59 = 1;
 # 200 non-representative members (223 - 23) and 306 representatives (283 + 23), 506 in all.
-MERGED_BASIS_COUNTS = {'DEFINITION_IDENTITY': 36, 'REVIEWED_EQUIVALENCE': 163, 'UNRESOLVED': 1}
+# Amended by the Pickup basis ruling (GEN3-PICKUP-BASIS-RULING, 2026-12-23) on the one STILL_UNRESOLVED member of EQS5:
+# Pickup is REVIEWED_EQUIVALENCE with Stench for ordinary Gen 3 singles mechanics, terminal Endless Battle Clause
+# adjudication excepted. REVIEWED_EQUIVALENCE 163 + 1 = 164, UNRESOLVED 1 - 1 = 0; DEFINITION_IDENTITY 36, the 200
+# non-representative members, the 306 representatives and the 506 total are unchanged.
+MERGED_BASIS_COUNTS = {'DEFINITION_IDENTITY': 36, 'REVIEWED_EQUIVALENCE': 164, 'UNRESOLVED': 0}
+REPRESENTATIVE_COUNT = 306
 # Every member the review did not show equivalent to its family's representatives, with its family. Each keeps
 # the full case set until a reviewed amendment adds a representative or a split; none carries a citation.
-# Pickup stays UNRESOLVED (split decision EQS5: STILL_UNRESOLVED, pending the owner's ruling).
-UNRESOLVED_MEMBERS = (
-    ('A-singlesinert', 'pickup'),
-)
+# Empty since the Pickup basis ruling: Pickup was the last one (split decision EQS5: STILL_UNRESOLVED until then).
+UNRESOLVED_MEMBERS = ()
+# What the Pickup basis ruling requires of the record: the removed residual, its removal, and the Endless Battle Clause
+# code that still reads the ability; the engine's no-op admission; and the scope the equivalence statement must state.
+PICKUP_FAMILY, PICKUP_REPRESENTATIVE = 'A-singlesinert', 'stench'
+PICKUP_SIM = ('data/abilities.ts:3262-3271', 'data/mods/gen4/abilities.ts:347-352', 'sim/battle.ts:1888-1936')
+PICKUP_ENGINE = ('gpu_engine/ported/b00_baseline.json:289',)
+PICKUP_SCOPE = ('Representative stench', 'ordinary Gen 3 singles mechanics equivalence only',
+                'not equivalence across terminal Endless Battle Clause adjudication', 'sim/battle.ts:1888-1936',
+                'real pickup identifier is therefore preserved')
 CITATION_FIELDS = ('equivalence', 'engine', 'sim')
 # The verifier's path:line citation form for 'engine' and 'sim' (mechanic_proof_verify._CITATION, searched).
 CITATION_RE = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_./\-]*\.[A-Za-z0-9]+:[0-9]+')
@@ -415,6 +428,27 @@ def check_merged_records(doc):
     if sorted(unresolved) != sorted(UNRESOLVED_MEMBERS):
         problems.append(f'UNRESOLVED members differ: extra {sorted(set(unresolved) - set(UNRESOLVED_MEMBERS))}, '
                         f'missing {sorted(set(UNRESOLVED_MEMBERS) - set(unresolved))}')
+    return problems
+
+
+def check_pickup_ruling(doc):
+    """The Pickup basis ruling: Pickup keeps its own key as a cited REVIEWED_EQUIVALENCE member under the sole
+    representative Stench, with every ruled citation and the Endless Battle Clause scope qualification."""
+    family = doc['families'][PICKUP_FAMILY]
+    spec = family['spec']['members'].get('pickup')
+    if ('ability', 'pickup') not in refs(family) or spec is None:
+        return [f'{PICKUP_FAMILY}: pickup is not a member under its own identifier']
+    problems = []
+    reps = refs(family, 'representatives')
+    if reps != [('ability', PICKUP_REPRESENTATIVE)]:
+        problems.append(f'{PICKUP_FAMILY}: representatives {reps}, expected only {PICKUP_REPRESENTATIVE!r}')
+    if spec.get('basis') != 'REVIEWED_EQUIVALENCE':
+        problems.append(f"pickup: basis {spec.get('basis')!r}, the ruling is REVIEWED_EQUIVALENCE")
+    for field, required in (('sim', PICKUP_SIM), ('engine', PICKUP_ENGINE)):
+        cited = (spec.get(field) or '').split('; ')
+        problems += [f'pickup: {field} lacks the ruled citation {c}' for c in required if c not in cited]
+    statement = spec.get('equivalence') or ''
+    problems += [f'pickup: equivalence statement lacks {text!r}' for text in PICKUP_SCOPE if text not in statement]
     return problems
 
 
@@ -1068,11 +1102,13 @@ class FamilyTableTests(unittest.TestCase):
         fam(doc, 'A-singlesinert')['spec']['members']['pickup']['basis'] = 'REPRESENTATIVE'
         self.assertFlags(check_member_specs(doc), "A-singlesinert: 'pickup' basis REPRESENTATIVE disagrees")
         doc = self.mutated()
-        fam(doc, 'A-singlesinert')['spec']['members']['pickup']['basis'] = 'DEFINITION_IDENTITY'
-        self.assertFlags(check_member_specs(doc), "A-singlesinert: 'pickup' basis DEFINITION_IDENTITY lacks")
-        fam(doc, 'A-singlesinert')['spec']['members']['pickup'].update(equivalence='no singles effect', engine='a.py:1',
-                                                                      sim='b.ts:2')
-        self.assertClean(check_member_specs(doc))  # positive control: a cited basis is accepted
+        pickup = fam(doc, 'A-singlesinert')['spec']['members']['pickup']
+        for field in CITATION_FIELDS:
+            del pickup[field]
+        self.assertFlags(check_member_specs(doc), "A-singlesinert: 'pickup' basis REVIEWED_EQUIVALENCE lacks")
+        pickup.update(equivalence='no singles effect', engine='a.py:1', sim='b.ts:2')
+        self.assertClean(check_member_specs(doc))  # positive control: a cited basis is accepted by this generic check
+        self.assertFlags(check_pickup_ruling(doc), 'pickup: sim lacks the ruled citation')   # but not by the ruling's
         doc = self.mutated()
         fam(doc, 'D14')['spec']['members']['bite']['basis'] = 'REVIEWED_EQUIVALENCE'  # bite is a representative (EQS4)
         self.assertFlags(check_member_specs(doc), "D14: 'bite' basis REVIEWED_EQUIVALENCE disagrees")
@@ -1093,44 +1129,108 @@ class FamilyTableTests(unittest.TestCase):
         self.assertClean(check_merged_records(self.doc))
         self.assertEqual(len(UNRESOLVED_MEMBERS), MERGED_BASIS_COUNTS['UNRESOLVED'])
         self.assertEqual(len(set(UNRESOLVED_MEMBERS)), len(UNRESOLVED_MEMBERS))
-        self.assertEqual(sum(MERGED_BASIS_COUNTS.values()) + sum(len(f['representatives'])
-                                                                for f in self.doc['families'].values()),
-                         MEMBER_KEY_COUNT)
+        self.assertEqual(sum(len(f['representatives']) for f in self.doc['families'].values()), REPRESENTATIVE_COUNT)
+        self.assertEqual(sum(MERGED_BASIS_COUNTS.values()) + REPRESENTATIVE_COUNT, MEMBER_KEY_COUNT)
+        self.assertIn(f'{MEMBER_KEY_COUNT} member keys, of which {REPRESENTATIVE_COUNT} are representatives and '
+                      f'{sum(MERGED_BASIS_COUNTS.values())} are not ('
+                      + ', '.join(f'{basis} {count}' for basis, count in MERGED_BASIS_COUNTS.items()) + ')',
+                      self.doc['spec']['authoring'])            # the census the table states about itself
         d01a = fam(self.doc, 'D01a')['spec']['members']
         self.assertEqual(d01a['cut']['basis'], 'REVIEWED_EQUIVALENCE')
         self.assertTrue(d01a['cut']['equivalence'].startswith('Representative'))
         s14 = fam(self.doc, 'S14')['spec']['members']['hiddenpowerfire']
         self.assertEqual(s14['basis'], 'DEFINITION_IDENTITY')
         self.assertEqual(s14['type'], 'Fire')                   # the merge kept the Hidden Power type and IVs
-        self.assertNotIn('equivalence', fam(self.doc, 'A-singlesinert')['spec']['members']['pickup'])
+        self.assertEqual(fam(self.doc, 'A-singlesinert')['spec']['members']['pickup']['basis'], 'REVIEWED_EQUIVALENCE')
         self.assertNotIn('equivalence', fam(self.doc, 'D14')['spec']['members']['bite'])   # a representative (EQS4)
 
-    def test_only_listed_members_are_unresolved(self):
-        """After the EQS1..EQS5 merge no member has basis UNRESOLVED except the listed one (Pickup)."""
+    def test_no_member_is_unresolved(self):
+        """After the EQS1..EQS5 merge and the Pickup basis ruling no member has basis UNRESOLVED."""
         unresolved = sorted((fid, key) for fid, f in self.doc['families'].items()
                             for key, spec in f['spec'].get('members', {}).items() if spec.get('basis') == 'UNRESOLVED')
-        self.assertEqual(unresolved, [('A-singlesinert', 'pickup')])
-        self.assertEqual(UNRESOLVED_MEMBERS, (('A-singlesinert', 'pickup'),))
+        self.assertEqual(unresolved, [])
+        self.assertEqual(UNRESOLVED_MEMBERS, ())
         # Negative control: a member set back to UNRESOLVED is caught by the merged-record check.
         doc = self.mutated()
         doc['families']['S02']['spec']['members']['flash'] = {'basis': 'UNRESOLVED', 'lane': LANE}
         problems = check_merged_records(doc)
         self.assertFlags(problems, "UNRESOLVED members differ: extra [('S02', 'flash')], missing []")
         self.assertFlags(problems, "non-representative basis counts {'DEFINITION_IDENTITY': 36, "
-                                   "'REVIEWED_EQUIVALENCE': 162, 'UNRESOLVED': 2}")
+                                   "'REVIEWED_EQUIVALENCE': 163, 'UNRESOLVED': 1}")
 
-    def test_merged_equivalence_records_negative(self):
-        doc = self.mutated()
-        pickup = fam(doc, 'A-singlesinert')['spec']['members']['pickup']
-        pickup.update(basis='REVIEWED_EQUIVALENCE', equivalence='no singles effect', engine='a.py:1', sim='b.ts:2')
+    def test_pickup_ruling(self):
+        self.assertClean(check_pickup_ruling(self.doc))
+        table = mpv.parse_family_table(self.doc)
+        coverage = mpv.expected_coverage(table, PICKUP_FAMILY)
+        self.assertEqual(set(coverage.full_set), {('ability', PICKUP_REPRESENTATIVE)})
+        self.assertIn(('ability', 'pickup'), coverage.cited)       # the verifier reads it as a cited member
+
+    def test_pickup_ruling_negative(self):
+        """Before the ruling a cited REVIEWED_EQUIVALENCE Pickup was itself an unauthorized census change. The ruling
+        reverses that: now regression to UNRESOLVED, a missing citation or scope note, and a wrong classification or
+        representative are refused."""
+        def changed():
+            doc = self.mutated()
+            return doc, fam(doc, PICKUP_FAMILY), fam(doc, PICKUP_FAMILY)['spec']['members']['pickup']
+        # Regression to UNRESOLVED: first with its citations left in place, then the whole earlier record.
+        doc, _, pickup = changed()
+        pickup['basis'] = 'UNRESOLVED'
+        self.assertFlags(check_merged_records(doc), "A-singlesinert: 'pickup' basis UNRESOLVED carries citations "
+                                                    "['equivalence', 'engine', 'sim']")
+        for field in CITATION_FIELDS:
+            del pickup[field]
         problems = check_merged_records(doc)
         self.assertFlags(problems, "non-representative basis counts {'DEFINITION_IDENTITY': 36, "
-                                   "'REVIEWED_EQUIVALENCE': 164, 'UNRESOLVED': 0}")
-        self.assertFlags(problems, "UNRESOLVED members differ: extra [], missing [('A-singlesinert', 'pickup')]")
-        doc = self.mutated()
-        fam(doc, 'A-singlesinert')['spec']['members']['pickup']['equivalence'] = 'not shown equivalent'
-        self.assertFlags(check_merged_records(doc),
-                         "A-singlesinert: 'pickup' basis UNRESOLVED carries citations ['equivalence']")
+                                   "'REVIEWED_EQUIVALENCE': 163, 'UNRESOLVED': 1}")
+        self.assertFlags(problems, "UNRESOLVED members differ: extra [('A-singlesinert', 'pickup')], missing []")
+        self.assertFlags(check_pickup_ruling(doc), "pickup: basis 'UNRESOLVED', the ruling is REVIEWED_EQUIVALENCE")
+        # Each citation field missing, then each ruled citation missing on its own.
+        for field, flagged in (('equivalence', 'equivalence statement'), ('engine', 'engine'), ('sim', 'sim')):
+            doc, _, pickup = changed()
+            del pickup[field]
+            self.assertFlags(check_member_specs(doc), "A-singlesinert: 'pickup' basis REVIEWED_EQUIVALENCE lacks")
+            self.assertFlags(check_pickup_ruling(doc), f'pickup: {flagged} lacks')
+        for field, required in (('sim', PICKUP_SIM), ('engine', PICKUP_ENGINE)):
+            for citation in required:
+                doc, _, pickup = changed()
+                pickup[field] = '; '.join(c for c in pickup[field].split('; ') if c != citation)
+                self.assertClean(check_merged_records(doc))        # the generic check cannot see this loss
+                self.assertEqual(check_pickup_ruling(doc), [f'pickup: {field} lacks the ruled citation {citation}'])
+        # The Endless Battle Clause scope qualification dropped or weakened in the statement.
+        for text in PICKUP_SCOPE:
+            doc, _, pickup = changed()
+            pickup['equivalence'] = pickup['equivalence'].replace(text, '')
+            self.assertFlags(check_pickup_ruling(doc), f'pickup: equivalence statement lacks {text!r}')
+        # Wrong classification: a definition identity, or a representative in name only.
+        doc, _, pickup = changed()
+        pickup['basis'] = 'DEFINITION_IDENTITY'
+        self.assertFlags(check_merged_records(doc), "non-representative basis counts {'DEFINITION_IDENTITY': 37, "
+                                                    "'REVIEWED_EQUIVALENCE': 163, 'UNRESOLVED': 0}")
+        self.assertFlags(check_pickup_ruling(doc), "pickup: basis 'DEFINITION_IDENTITY', the ruling is")
+        doc, _, pickup = changed()
+        pickup['basis'] = 'REPRESENTATIVE'
+        self.assertFlags(check_member_specs(doc), "A-singlesinert: 'pickup' basis REPRESENTATIVE disagrees")
+        self.assertFlags(check_pickup_ruling(doc), "pickup: basis 'REPRESENTATIVE', the ruling is")
+        # Wrong representatives: Pickup promoted beside Stench (a consistent record otherwise), or in its place.
+        doc, family, pickup = changed()
+        family['representatives'].append({'kind': 'ability', 'key': 'pickup'})
+        pickup['basis'] = 'REPRESENTATIVE'
+        for field in CITATION_FIELDS:
+            del pickup[field]
+        self.assertClean(check_member_specs(doc))
+        self.assertFlags(check_merged_records(doc), '199 non-representative members, expected 200')
+        self.assertFlags(check_pickup_ruling(doc), "expected only 'stench'")
+        doc, family, _ = changed()
+        family['representatives'] = [{'kind': 'ability', 'key': 'pickup'}]
+        self.assertFlags(check_member_specs(doc), "A-singlesinert: 'pickup' basis REVIEWED_EQUIVALENCE disagrees")
+        self.assertFlags(check_pickup_ruling(doc), "expected only 'stench'")
+        # The real identifier is preserved: folding Pickup into Stench is refused.
+        doc, family, _ = changed()
+        family['members'].remove({'kind': 'ability', 'key': 'pickup'})
+        del family['spec']['members']['pickup']
+        self.assertFlags(check_pickup_ruling(doc), 'pickup is not a member under its own identifier')
+
+    def test_merged_equivalence_records_negative(self):
         doc = self.mutated()
         fam(doc, 'D14')['spec']['members']['headbutt']['sim'] = 'data/moves.ts:8182'
         self.assertFlags(check_merged_records(doc), "D14: 'headbutt' basis REPRESENTATIVE carries citations ['sim']")

@@ -246,6 +246,12 @@ def _snapshot() -> tuple:
     if len(set(names)) != len(names) or len(set(pairs)) != len(pairs) or pairs.count((None, None)) != 1:
         raise _refuse('rule set: the registry does not hold one record per name and per (set_source, mechanics_revision) '
                       'pair, and exactly one undeclared record')
+    # Several monthly set sources may share one mechanics revision (a format version selects sets only). One revision is
+    # one compiled simulator, so records that share it must name the same tree.
+    trees: dict[Any, str] = {}
+    for values in records:
+        if trees.setdefault(values[3], values[4]) != values[4]:
+            raise _refuse(f"rule set '{values[0]}': its mechanics revision is registered with another compiled simulator tree")
     return records
 
 

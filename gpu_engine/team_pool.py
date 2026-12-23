@@ -109,8 +109,12 @@ def pack_stream(stream, *, count, seed_start):
                   tensor_move_slots=count * 24, empty_move_id=0,
                   frequency_basis="Actual generated move slots, not assumed catalog weights",
                   implemented_move_coverage=0.0, transition_implemented=False)
-    arrays["metadata_utf8"] = np.frombuffer(json.dumps(header, sort_keys=True).encode(), dtype=np.uint8)
+    arrays["metadata_utf8"] = encode_header(header)
     return arrays, header
+
+
+def encode_header(header):
+    return np.frombuffer(json.dumps(header, sort_keys=True).encode(), dtype=np.uint8)
 
 
 def main():
@@ -129,13 +133,78 @@ def main():
 
 def generate(out, *, teams, seed_start, node, showdown_root, source_commit_label):
     """Generate and exclusively publish the original deterministic shard format."""
+    check_request(out, teams=teams, seed_start=seed_start)
+    return write_stream([node, str(Path(__file__).with_name("generate_teams.cjs")),
+        str(showdown_root), str(teams), str(seed_start), source_commit_label],
+        out, teams=teams, seed_start=seed_start)
+
+
+def generate_snapshot(out, *, set_source, snapshot_root, showdown, teams, seed_start):
+    """``generate`` for a registered monthly snapshot: its own generator draws the teams, and the engine's mechanics
+    checkout encodes them (``generate_snapshot_teams.cjs``).
+
+    ``showdown`` is a runtime document's record of the mechanics checkout: root, commit, compiled tree and Node. Both
+    checkouts are verified first: the mechanics checkout against that record, the snapshot against its registered pin,
+    with every table rebuilt and every name it can deal admitted onto the shared Gen 3 vocabulary. The header then states
+    the mechanics checkout's commit and build, and the snapshot's ``set_generator``, which the collector requires.
+    """
+    from pokezero import declared_binding, search_tables, set_source as sources, shared_gen3_vocab as shared_vocab
+    from pokezero.live_protocol_actor import ActorContract
+    context = f"snapshot pool '{set_source}'"
+    check_request(out, teams=teams, seed_start=seed_start)
+    generator = sources.set_generator(set_source)   # refuses a month that is not registered
+    contract = ActorContract.for_set_source(set_source, showdown["commit"])
+    checkout = declared_binding.verify_mechanics_checkout(dict(showdown=showdown), contract, context=context)
+    node = declared_binding.checked_node(checkout, context=context)
+    root = Path(snapshot_root).resolve(strict=True)
+    sources.load(set_source, set_source_root=root, mechanics_root=checkout.root, node=node,
+                 dex=declared_binding.checked_dex(checkout, context=context),
+                 shared_vocabulary=shared_vocab.load_shared_gen3_vocabulary(checkout.root, format_ids=()))
+
+    def finish(arrays, header):
+        # The generator ran after the checks above, so the snapshot is checked again before anything is published.
+        search_tables.verify_root(set_source, root)
+        if search_tables.executed_digest(root, node=node) != generator["executed_sha256"]:
+            raise ValueError(f"{context}: the snapshot's generator build changed while it drew the teams")
+        return bind_snapshot(arrays, header, set_source=set_source,
+                             compiled_tree_sha256=checkout.compiled_tree_sha256, context=context)
+    script = Path(__file__).with_name("generate_snapshot_teams.cjs")
+    return write_stream([node, str(script), str(root), checkout.root, str(teams), str(seed_start), checkout.revision],
+                        out, teams=teams, seed_start=seed_start, finish=finish)
+
+
+def bind_snapshot(arrays, header, *, set_source, compiled_tree_sha256, context):
+    """The packed arrays and header with the snapshot's registered ``set_generator``, once the header is the mechanics
+    checkout's and every team can be played: no excluded item, and nothing outside the ported list."""
+    from pokezero import set_source as sources, shared_gen3_vocab as shared_vocab
+    from .mechanics_guard import require_ported_pool, require_pool_engine_mechanics
+    generator = sources.set_generator(set_source)
+    if (header.get("compiled_tree") or {}).get("sha256") != compiled_tree_sha256:
+        raise ValueError(f"{context}: the teams were not encoded by the verified mechanics build")
+    require_pool_engine_mechanics(header, context=context)
+    if header.get("seed_domain") != generator["seed_domain"] or header.get("format") != generator["format"]:
+        raise ValueError(f"{context}: the stream has another seed domain or format than the registered generator")
+    if sources.BANK_KEY in header or sources.BANK_SHA_KEY in header:
+        raise ValueError(f"{context}: the stream already names a generator")
+    for item in np.unique(arrays["item"]):
+        if item:
+            shared_vocab.check_item(header["vocabulary"]["items"][int(item)])
+    header = dict(header, **{sources.BANK_KEY: generator, sources.BANK_SHA_KEY: sources.set_generator_sha256(generator)})
+    sources.check_bank_generator(header, set_source, context=context)
+    require_ported_pool({key: value for key, value in arrays.items() if key != "metadata_utf8"}, header, context=context)
+    return dict(arrays, metadata_utf8=encode_header(header)), header
+
+
+def check_request(out, *, teams, seed_start):
     if out.exists():
         raise FileExistsError("refusing to overwrite an existing team pool")
     if teams <= 0 or not 0 <= seed_start < seed_start + teams <= 2**32:
         raise ValueError("positive count and unsigned 32-bit seed range required")
-    process = subprocess.Popen([node, str(Path(__file__).with_name("generate_teams.cjs")),
-        str(showdown_root), str(teams), str(seed_start), source_commit_label],
-        stdout=subprocess.PIPE, text=True)
+
+
+def write_stream(command, out, *, teams, seed_start, finish=None):
+    """Pack the team stream ``command`` writes and publish it. ``finish`` may check and replace (arrays, header) first."""
+    process = subprocess.Popen(command, stdout=subprocess.PIPE, text=True)
     try:
         arrays, header = pack_stream(process.stdout, count=teams, seed_start=seed_start)
         code = process.wait(timeout=30)
@@ -149,6 +218,8 @@ def generate(out, *, teams, seed_start, node, showdown_root, source_commit_label
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait(timeout=10)
+    if finish is not None:
+        arrays, header = finish(arrays, header)
     out.parent.mkdir(parents=True, exist_ok=True)
     # Atomic and exclusive publication: never replace an existing dataset.
     with tempfile.NamedTemporaryFile(dir=out.parent, suffix=".partial", delete=False) as output:
