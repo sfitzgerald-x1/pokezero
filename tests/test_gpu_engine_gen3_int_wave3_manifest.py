@@ -46,7 +46,10 @@ DIGEST_COMMAND = 'python -B -m tests.test_gpu_engine_gen3_int_wave3_manifest --p
 # =====================================================================================================================
 # PLACEHOLDERS, installed by hand after review: never computed or guessed here.
 W3_STEP_COMMITS: dict[str, str | None] = {'W08': 'e3729e34b5442ed5540486b3976800c3c8b089ea', 'W12': 'e3729e34b5442ed5540486b3976800c3c8b089ea'}
-FROZEN_W3_STEP_DIGESTS: dict[str, str | None] = {'W08': None, 'W12': None}    # DIGEST_COMMAND output, accepted by name
+FROZEN_W3_STEP_DIGESTS: dict[str, str | None] = {
+    'W08': '2870d7122e7244233f6f8aab1005ce266316f25a832cbb724e3f4733f5a3c91c',
+    'W12': 'c66e187a23cccdad3a094db95cecef753c6a6197bf7f4bd4d58fd4e0f69259c2',
+}
 # =====================================================================================================================
 
 BASE_COMMIT = '80391ef01'      # origin/main with waves 1 and 2, the Rage / Leppa batch and W20: what this wave is stacked on

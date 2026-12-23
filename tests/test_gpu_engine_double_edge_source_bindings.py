@@ -202,7 +202,7 @@ class DoubleEdgeSourceBindingTests(unittest.TestCase):
   # random_power (W03b), residual_volatiles (wave-1 integration, W13: after residual_order), held_extra, markers and
   # multihit (wave-2 integration, W05: 35 -> 38), berries and power_markers (Rage / Leppa batch: 38 -> 40),
   # future_attack (W08) and gated_moves (W12, wave 3: 40 -> 42).
-  modules='absorption action_history baton berries combat critical damage_moves effects encore entry focus_punch forecast formula_moves future_attack gated_moves held_extra infatuation items linked_traps markers mechanics multihit ohko phazing power_markers pressure pursuitrandom_power request_law residual_order residual_volatiles secondary self_destruct side_conditions sleep_talk solar_beam state sustain transform transition variable_moves weather'.split()
+  modules='absorption action_history baton berries combat critical damage_moves effects encore entry focus_punch forecast formula_moves future_attack gated_moves held_extra infatuation items linked_traps markers mechanics multihit ohko phazing power_markers pressure pursuit random_power request_law residual_order residual_volatiles secondary self_destruct side_conditions sleep_talk solar_beam state sustain transform transition variable_moves weather'.split()
   self.assertEqual(modules,sorted(modules))
   self.assertEqual(len(modules),len(set(modules)))
   self.assertEqual(len(modules),42)
