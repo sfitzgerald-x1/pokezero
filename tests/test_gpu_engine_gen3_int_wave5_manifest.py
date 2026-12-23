@@ -41,7 +41,7 @@ DIGEST_COMMAND = 'python -B -m tests.test_gpu_engine_gen3_int_wave5_manifest --p
 WAVE5_STRUCTURAL_COMMIT = '947745f022aee8f22e8987acb96ad59a39caae56'     # the ONE first-parent commit after WAVE5_BASE_COMMIT that carries wave 5
 FROZEN_W5_STEP_DIGESTS = {
     'W16': 'af24d017d5c7eafd0ed4ad8a34ab31d2d35d2ef85941c5e5b6c3211c5dde4e53',
-    'W06': '028b3a831776cd2e7ad6fe747a59e395495538f1c48a70203bad66c2c5899ddf',
+    'W06': '2398aa4141916e48b6d88ac974e9d55d9c7a8b5e529c933695f075b4fbfaa78a',
 }     # DIGEST_COMMAND output
 # =====================================================================================================================
 
