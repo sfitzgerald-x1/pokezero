@@ -222,6 +222,25 @@ def undo_entry(text,delta=GEN3_W04B_ENTRY_DELTA):
  return text
 
 
+# Gen 3 batch W16's declared entry delta (wave 4): a departing mon's Stockpile layers end with its volatiles. Same
+# (current, previous) form. It is newer than W04b's, so it is undone FIRST; the trailing anchor line fixes its position.
+GEN3_W16_ENTRY_DELTA=(
+ ("    # Gen 3 batch W16 (M09d.R3): and stockpile (onEnd layers 0, data/mods/gen3/moves.ts:605-608). Baton Pass never copies\n"
+  "    # it (noCopy, :595; baton.copy_to_recipient copies named leaves only), so a Baton recipient arrives with its own 0.\n"
+  "    # No draw. States without the leaf (fixtures, pre-W16 layouts) skip it.\n"
+  "    if hasattr(state,'stockpile_layers'):\n"
+  "        state=state._replace(stockpile_layers=state.stockpile_layers.at[rows,side,active].set(\n"
+  "            jnp.where(eligible,0,state.stockpile_layers[rows,side,active])))\n"
+  "    # Remove both ends of linked move traps. A direct Baton remaps/copies its\n",
+  "    # Remove both ends of linked move traps. A direct Baton remaps/copies its\n"),
+)
+
+
+def undo_w16_entry(text):
+ """The entry module as it stood after wave 2 (W04b's delta still in it): `text` with W16's declared edit undone."""
+ return undo_entry(text,GEN3_W16_ENTRY_DELTA)
+
+
 def _sha256(text):
  return hashlib.sha256(text.encode()).hexdigest()
 
@@ -346,23 +365,44 @@ class OrdinaryIntimidateEntryTests(unittest.TestCase):
   # ... and neither unknown bit the guard rows above require appears without a guard (bit 1, UNINSTRUMENTED, is the tape's baseline).
   self.assertFalse(bool((clean.refusal[:7]&512).any()));self.assertFalse(bool((clean.refusal[:7]&256).any()))
  def test_original_default_ast_constructor_api_and_source_callback(self):
-  # The entry module is the pinned transition PLUS exactly GEN3_W04B_ENTRY_DELTA (see the W04b test below).
-  path=Path('gpu_engine/entry.py');old=pinned_entry_text()
+  # The entry module is the pinned transition PLUS exactly GEN3_W04B_ENTRY_DELTA, then GEN3_W16_ENTRY_DELTA (tests below).
+  source=undo_w16_entry(Path('gpu_engine/entry.py').read_text());old=pinned_entry_text()
   expected=default_entry_program(old,require_infatuation=True)
-  assert_entry_is_pinned_plus_declared(self,path.read_text(),old)
-  self.assertEqual(expected,default_entry_program(undo_entry(path.read_text()),require_infatuation=True))
+  assert_entry_is_pinned_plus_declared(self,source,old)
+  self.assertEqual(expected,default_entry_program(undo_entry(source),require_infatuation=True))
   for old_numeric,new_numeric in [('jnp.maximum(-6,old-1)','jnp.maximum(-5,old-1)'),
       ('jnp.maximum(-6,old-1)','jnp.maximum(-6,old-2)')]:
-   self.assertEqual(path.read_text().count(old_numeric),1)
+   self.assertEqual(source.count(old_numeric),1)
    self.assertNotEqual(expected,
-    default_entry_program(undo_entry(path.read_text().replace(old_numeric,new_numeric)),require_infatuation=True))
+    default_entry_program(undo_entry(source.replace(old_numeric,new_numeric)),require_infatuation=True))
   original=ast.parse(subprocess.check_output(['git','show','f3c9dbea:gpu_engine/engine_intimidate_callbacks.py'],text=True))
   current=ast.parse(Path('gpu_engine/engine_intimidate_callbacks.py').read_text())
   for name in('_constructor','record_device'):
    self.assertEqual(ast.dump(next(n for n in original.body if isinstance(n,ast.FunctionDef)and n.name==name)),ast.dump(next(n for n in current.body if isinstance(n,ast.FunctionDef)and n.name==name)))
   initial_fixture.InitialIntimidateOwningTests.test_default_entry_ast_unchanged_and_original_gen3_callback_pair(self)
+ def test_w16_entry_delta_is_exact_and_non_vacuous(self):
+  live=Path('gpu_engine/entry.py').read_text();old=pinned_entry_text()
+  # Positive control: W16 undone, then W04b undone, is the pinned blob.
+  assert_entry_is_pinned_plus_declared(self,undo_w16_entry(live),old)
+  self.assertNotEqual(undo_w16_entry(live),live)
+  # Without undoing W16 first, W04b's delta alone does not reach the pinned blob.
+  with self.assertRaises(AssertionError):assert_entry_is_pinned_plus_declared(self,live,old)
+  (current,previous),=GEN3_W16_ENTRY_DELTA
+  self.assertEqual(live.count(current),1)
+  for name,changed in (('missing',live.replace(current,previous)),('repeated',live.replace(current,current+current)),
+    ('ungated',live.replace(current,current.replace('jnp.where(eligible,0,','jnp.where(~eligible,0,'))),
+    ('wrong_side',live.replace(current,current.replace('.at[rows,side,active]','.at[rows,1-side,active]'))),
+    ('moved',live.replace(current,previous).replace("    if hasattr(state,'perish_counter'):\n",
+     current[:-len(previous)]+"    if hasattr(state,'perish_counter'):\n",1))):
+   with self.subTest(module_edit=name):
+    self.assertNotEqual(changed,live)
+    with self.assertRaises(AssertionError):undo_w16_entry(changed)
+  with self.subTest(module_edit='undeclared line beside it'):
+   changed=live.replace(current,'    counter=counter+0\n'+current);self.assertNotEqual(changed,live)
+   with self.assertRaises(AssertionError):assert_entry_is_pinned_plus_declared(self,undo_w16_entry(changed),old)
  def test_w04b_entry_delta_is_exact_and_non_vacuous(self):
-  source=Path('gpu_engine/entry.py').read_text();old=pinned_entry_text()
+  # W16's later edit is undone first, so this text is the entry module W04b left.
+  source=undo_w16_entry(Path('gpu_engine/entry.py').read_text());old=pinned_entry_text()
   # (c) The delta undone from the head text reproduces the pinned blob: sha256 of the restored text equals sha256 of
   # `git show CURRENT_TRANSITION:gpu_engine/entry.py`, and the head itself is not that blob (the delta is not empty).
   self.assertNotEqual(_sha256(source),_sha256(old))

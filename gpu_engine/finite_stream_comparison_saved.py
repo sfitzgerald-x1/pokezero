@@ -160,7 +160,8 @@ def compare_saved(measured, pool, catalog, *, showdown_root, node, native_seed_s
             wave3_leaf(name, state_packet[name], batch=len(ids))
     if set(FUTURE_SLOT_FIELDS) <= set(state_packet):
         check_future_slots(state_packet)
-    # Every accepted layout other than the current one, including the complete W08 layout before W12's action count
+    # Every accepted layout other than the current one, including the complete W12 layout before W16's Stockpile layers
+    # (PRE_STOCKPILE_FIELDS), the complete W08 layout before W12's action count
     # (PRE_ACTIVE_MOVE_ACTIONS_FIELDS), the complete W05 layout before W08's delayed-attack leaves
     # (PRE_FUTURE_ATTACK_FIELDS), the complete W13 layout before Gen 3 W05's saved
     # multihit copy (PRE_MULTIHIT_FIELDS), the complete W03b layout before Gen 3 W13's saved residual_ties copy

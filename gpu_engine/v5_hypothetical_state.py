@@ -31,7 +31,7 @@ def active_move_actions_from_lines(lines):
     - resets to 0 on every ``|switch|``, ``|drag|``, or ``|replace|`` for that side;
     - increments at most once per turn per side when an untagged ``|move|`` (excluding ``[from]`` calls such as
       ``[from] Sleep Talk`` or ``[from] Pursuit``), any ``|cant|`` (recharge, sleep, freeze, flinch, paralysis,
-      Attract, Truant, Focus Punch, etc.), or an untagged BeforeMove confusion ``-activate``/``-end`` runs for
+      Attract, Truant, Focus Punch, etc.), or an untagged BeforeMove confusion ``-activate`` runs for
       that side's active;
     - a cancelled action (Gen 3 faint before acting), a switch-time ``[from] Pursuit`` interception, or a fresh
       lead adds 0.

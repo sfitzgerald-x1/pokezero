@@ -235,6 +235,9 @@ def strike(trackers, tables, state, side, move, caller_move, critical, hits_sub,
               | j.where(retyped, dsp.bit('type-change'), 0) | j.where(changed, dsp.bit('item-changed'), 0)
               | j.where(traced, dsp.bit('ability-overridden'), 0) | j.where(screened, dsp.bit('unvalidated:screen'), 0)
               | j.where(~hits_sub & (dealt <= 0), dsp.bit('no-hp-drop'), 0))
+    # Gen 3 batch W14 (M09c; existing codes): the attacker's Charge and either active's Mud Sport / Water Sport refuse
+    # D7 and D8 alike, any move type, read from the actual volatile masks (device_set_posterior.power_marker_refusals).
+    common = common | dsp.power_marker_refusals(state, r, side, foe)
     if hit_by is not None:
         revenge = law.posterior.revenge[j.clip(move, 0, law.posterior.revenge.shape[0] - 1)] & hit_by
         common = common | j.where(revenge, dsp.bit('conditional-power'), 0)

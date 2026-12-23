@@ -300,15 +300,16 @@ class LayoutTests(unittest.TestCase):
     """The appended state leaf (no JAX)."""
     def test_multihit_draws_ends_the_w05_battle_state_prefix(self):
         """Frozen layout (wave-2 integration on K): multihit_draws is position 83, the last of W05's 84 fields, right after
-        residual_tie_draws (82, K's W13 leaf), which follows random_power_draws (81). Wave 3 appends six more (90)."""
+        residual_tie_draws (82, K's W13 leaf), which follows random_power_draws (81). Wave 3 appends six more (90), and
+        wave 4 appends stockpile_layers (91)."""
         tree = ast.parse((ROOT / 'gpu_engine' / 'state.py').read_text(encoding='utf-8'))
         state = next(n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.name == 'BattleState')
         fields = [s.target.id for s in state.body if isinstance(s, ast.AnnAssign)]
-        self.assertEqual(len(fields), 90)
+        self.assertEqual(len(fields), 91)
         self.assertEqual(fields.index('multihit_draws'), 83)
         self.assertEqual(fields[81:84], ['random_power_draws', 'residual_tie_draws', 'multihit_draws'])
         self.assertEqual(fields[84:], ['future_counter', 'future_move', 'future_damage', 'future_source',
-                                       'delayed_accuracy_draws', 'active_move_actions'])
+                                       'delayed_accuracy_draws', 'active_move_actions', 'stockpile_layers'])
         self.assertEqual(fields.count('multihit_draws'), 1)
 
 
@@ -324,10 +325,11 @@ class TableRowTests(unittest.TestCase):
         """Frozen layout (wave-2 integration on K): MoveTable.multihit at 39 and held_extra at 40 (41 fields), after
         residual_volatiles (37) and random_power (38); ChanceInputs.multihit at 10 (11 fields), after residual_ties (9).
         The Rage / Leppa batch appends power_markers 41 and berries 42; wave 3 appends future_attack 43 and gated_moves 44
-        (45 fields), and delayed_accuracy at 11 (12 fields)."""
-        self.assertEqual(len(self.t.MoveTable._fields), 45)
+        and delayed_accuracy at 11 (12 fields); wave 4 appends stockpile 45 (46 fields)."""
+        self.assertEqual(len(self.t.MoveTable._fields), 46)
         self.assertEqual(self.t.MoveTable._fields[37:], ('residual_volatiles', 'random_power', 'multihit', 'held_extra',
-                                                         'power_markers', 'berries', 'future_attack', 'gated_moves'))
+                                                         'power_markers', 'berries', 'future_attack', 'gated_moves',
+                                                         'stockpile'))
         self.assertEqual((self.t.MoveTable._fields.index('multihit'), self.t.MoveTable._fields.index('held_extra')),
                          (39, 40))
         self.assertIsNone(self.t.MoveTable._field_defaults['multihit'])

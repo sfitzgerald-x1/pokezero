@@ -12,7 +12,8 @@ block (captured before W03b's random_power and / or W13's residual_ties) and a M
   layout; ChanceControl.begin checks a present appended input stream whole.
 
 Gen 3 wave 2 (W05 multi-hit refit on K, VERDICT-W05-DESIGN Q7 and section 3): the CURRENT block now has eleven
-ChanceInputs fields (multihit [B,2,20] at position 10) and the current state 84 leaves (multihit_draws at 83). K's
+ChanceInputs fields (multihit [B,2,20] at position 10) and the current state 85 leaves (multihit_draws at 83, wave 4's
+stockpile_layers at 84). K's
 ten-field block (multihit absent / None) and K's complete 83-field layout are kept as actual HISTORICAL cases beside the
 earlier admitted widths, and malformed multihit banks refuse. The optional raw `multihit` input stream never becomes an
 optional saved-state operand: a suspended root's saved copy is its own state leaf.

@@ -666,6 +666,8 @@ FRAGMENT_DELTAS = {
         | _ids('ability', IMPL_ABILITIES | set(NOOP_ABILITIES) | {'soundproof', 'sturdy'})
         | _ids('item', IMPL_ITEMS | NOOP_ITEMS | {'stick'}),
         ()),
+    # Gen 3 batch W09 (I1): the five single-status cure berries, Persim Berry and Leppa Berry, no retirement.
+    'i1.json': ('W09', _ids('item', 'cheriberry chestoberry pechaberry rawstberry aspearberry persimberry leppaberry'), ()),
     'm02.json': ('W02', _ids('move', 'fissure guillotine horndrill sheercold') | _ids('ability', 'sturdy'),
                  ('B00:sturdy',)),
     # Gen 3 batch W03: five of M11a's six moves (WIRE-RULINGS "W03 (five moves; Psywave deferred)"); its scope is
@@ -684,6 +686,10 @@ FRAGMENT_DELTAS = {
     'm09b.json': ('W13', _ids('move', 'ingrain memento nightmare'), ('B00:curse',)),
     # Gen 3 batch W08 (M07): the two delayed attacks, no retirement.
     'm07.json': ('W08', _ids('move', 'doomdesire futuresight'), ()),
+    # Gen 3 batch W14 (M09c): Charge, Mud Sport and Water Sport (Rage is admitted by rage_leppa.json), no retirement.
+    'm09c.json': ('W14', _ids('move', 'charge mudsport watersport'), ()),
+    # Gen 3 batch W16 (M09d): Stockpile, Spit Up and Swallow, no retirement.
+    'm09d.json': ('W16', _ids('move', 'stockpile spitup swallow'), ()),
     # Gen 3 batch W12 (M11b, X24 literal delta): the six gated moves, no retirement. The vocabulary / simulator id of
     # Smelling Salts is 'smellingsalts' (data/moves.ts:17017; gated_moves.SMELLING_SALTS).
     'm11b.json': ('W12', _ids('move', 'dreameater fakeout revenge smellingsalts snore weatherball'), ()),
@@ -712,6 +718,7 @@ SHARED_ADMISSIONS = {
     ('move', 'sing'): {'b00_baseline.json', 'w01.json'},
     ('ability', 'soundproof'): {'b00_baseline.json', 'w01.json'},
     ('ability', 'sturdy'): {'b00_baseline.json', 'm02.json'},
+    ('item', 'leppaberry'): {'i1.json', 'rage_leppa.json'},
 }
 
 

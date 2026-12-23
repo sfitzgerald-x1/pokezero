@@ -531,10 +531,10 @@ K_DOMAIN_MODULES = tuple(
     'infatuation items linked_traps mechanics ohko phazing pressure pursuit random_power request_law residual_order '
     'residual_volatiles secondary self_destruct side_conditions sleep_talk solar_beam state sustain transform transition '
     'variable_moves weather'.split())
-# Every module enrolled after wave 2: the Rage / Leppa batch's two, then wave 3's (W08 future_attack, W12 gated_moves).
-POST_W2_MODULES = ('berries', 'power_markers', 'future_attack', 'gated_moves')
-K_DOMAIN_COUNT, ENROLLED_DOMAIN_COUNT = 35, 42      # ruling Q10: 35 -> 38; then POST_W2_MODULES: 40 (Rage / Leppa), 42 (wave 3)
-K_WITNESS_COUNT, ENROLLED_WITNESS_COUNT = 98, 105   # ruling Q10: 98 -> 101; then POST_W2_MODULES: 103, 105
+# Every module enrolled after wave 2: the Rage / Leppa batch's two, wave 3's (W08 future_attack, W12 gated_moves), and wave 4's (W16 stockpile).
+POST_W2_MODULES = ('berries', 'power_markers', 'future_attack', 'gated_moves', 'stockpile')
+K_DOMAIN_COUNT, ENROLLED_DOMAIN_COUNT = 35, 43      # ruling Q10: 35 -> 38; then POST_W2_MODULES: 40 (Rage / Leppa), 42 (wave 3), 43 (wave 4)
+K_WITNESS_COUNT, ENROLLED_WITNESS_COUNT = 98, 106   # ruling Q10: 98 -> 101; then POST_W2_MODULES: 103, 105, 106
 MODULE_LISTS = (('chance_consumers.py', 'DOMAIN_MODULES'), ('phase_d_chance.py', 'DOMAIN_MODULES'),
                 ('conditional_law.py', 'KERNEL_MODULES'))
 DOMAIN_TABLES = tuple(pins.DOMAIN_TABLES)          # the four per-module pin tables and the list each binds

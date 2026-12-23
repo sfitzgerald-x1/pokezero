@@ -64,6 +64,13 @@ DELAYED_ACCURACY_FIELD = "delayed_accuracy_draws"
 ACTIVE_MOVE_ACTIONS_FIELD = "active_move_actions"
 ACTIVE_MOVE_ACTIONS_REASON = ("activeMoveActions has no native representation (native Fake Out legality is last_used_move, "
     "which an immobilised runMove leaves at the switch); a nonzero count beside a usable Fake Out refuses")
+# Gen 3 batch W16 (M09d): per-mon Stockpile layers ([B,2,6] int32, 0..3, state.py). The native wire has no Stockpile layer
+# count (the volatile "stockpile" and its layers are not in VOLATILES), so a nonzero layer is refused by name
+# (STOCKPILE_UNREPRESENTED), never dropped: dropping it would give a state with layers the same canonical future key as
+# one without. All-zero maps (inactive). A historical state without the leaf maps.
+STOCKPILE_FIELD = "stockpile_layers"
+STOCKPILE_MAX = 3   # stockpile.MAX_LAYERS
+STOCKPILE_REASON = ("Gen 3 Stockpile layers have no native correspondence. Refuse any nonzero layer.")
 
 # Every field must have an explicit policy, including external chance addresses.
 FIELD_POLICY = {
@@ -146,6 +153,7 @@ FIELD_POLICY = {
     "future_source": "user's opposing-side party index, -1 without a slot; refuses with future_counter",
     DELAYED_ACCURACY_FIELD: "future-reused while suspended; otherwise inactive consumed delayed_accuracy draw (W08)",
     ACTIVE_MOVE_ACTIONS_FIELD: "runMove count of the side's active since switch-in (Fake Out, W12); refused while nonzero beside its active's Fake Out",
+    STOCKPILE_FIELD: STOCKPILE_REASON,
 }
 NATIVE_PATHS = {
     "species": ("side[].pokemon[].id",), "level": ("side[].pokemon[].level",),
@@ -222,6 +230,7 @@ NATIVE_PATHS = {
        for name, part in zip(FUTURE_SLOT_FIELDS, ("turns", "move", "damage", "source"))},
     DELAYED_ACCURACY_FIELD: ("EXTERNAL_CHANCE: delayed_accuracy (Future Sight / Doom Desire impact) draw, saved while suspended",),
     ACTIVE_MOVE_ACTIONS_FIELD: ("NO_NATIVE_FIELD: native Fake Out reads side[].last_used_move (refused while nonzero beside the active's Fake Out)",),
+    STOCKPILE_FIELD: ("UNRESOLVED: side[].volatile_statuses.STOCKPILE layers (refused unless 0)",),
 }
 SIDE_NAMES = ("side_one", "side_two")
 BOOST_NAMES = ("attack", "defense", "special_attack", "special_defense", "speed", "accuracy", "evasion")
@@ -247,7 +256,8 @@ SHAPES = {name: (2, 6) for name in ("species", "level", "hidden_power_type", "hi
     "happiness", "gender", "hp", "max_hp", "status", "status_counter", "sleep_skipped", "rest_origin", "choice_move", "last_move",
     "encore_move", "encore_counter", "charge_move", "charge_counter", "item", "ability", "base_ability", "volatile",
     "confusion_counter", "protect_counter", "substitute_hp", "trap_source", "truant_loaf", "item_knocked",
-    "recharge_counter", "perish_counter", "yawn_counter", "partial_trap_counter", "partial_trap_source", "attract_source")}
+    "recharge_counter", "perish_counter", "yawn_counter", "partial_trap_counter", "partial_trap_source", "attract_source",
+    STOCKPILE_FIELD)}
 SHAPES.update({name: (2,) for name in ("active", "entry_pending", "active_turns", "trapped", "forced_switch",
     "last_action_kind", "last_action_index",
     "baton_pass", "queued_actions", "queued_stall", "phazing_draws", "secondary_draws", "sleep_talk_draws",
@@ -442,7 +452,7 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
         "perish_counter", "yawn_counter", "partial_trap_counter", "partial_trap_source",
         "queued_switch_target", "queued_run_switch", "attract_source",
         *TRANSFORM_FIELDS, *SIDE_CONDITION_FIELDS, RANDOM_POWER_FIELD, RESIDUAL_TIES_FIELD, MULTIHIT_FIELD,
-        *FUTURE_SLOT_FIELDS, DELAYED_ACCURACY_FIELD, ACTIVE_MOVE_ACTIONS_FIELD}  # legacy fields remain explicitly unknown
+        *FUTURE_SLOT_FIELDS, DELAYED_ACCURACY_FIELD, ACTIVE_MOVE_ACTIONS_FIELD, STOCKPILE_FIELD}  # legacy fields remain explicitly unknown
     if set(data) - set(FIELD_POLICY) or expected - set(data):
         add("schema", "UNCLASSIFIED_JAX_FIELD", repr(sorted(set(data) ^ expected)))
         return None, gaps, (), False, False
@@ -529,6 +539,16 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
     if bool(future_leaves) != (DELAYED_ACCURACY_FIELD in data) or (ACTIVE_MOVE_ACTIONS_FIELD in data and not future_leaves):
         add("schema", "PARTIAL_WAVE3_LAYOUT",
             "Expected the complete W05, W08 (four slot leaves and delayed_accuracy_draws) or W12 (then active_move_actions) layout")
+    # Gen 3 batch W16 (M09d): each present layer must be an int 0..3; a nonzero one refuses (no native layer count).
+    if STOCKPILE_FIELD in data:
+        for side in range(2):
+            for p in range(6):
+                value = data[STOCKPILE_FIELD][side][p]
+                if type(value) is not int or not 0 <= value <= STOCKPILE_MAX:
+                    add(f"{SIDE_NAMES[side]}.pokemon[{p}].{STOCKPILE_FIELD}", "INVALID_STOCKPILE_LAYERS",
+                        f"Expected an int 0..{STOCKPILE_MAX}, received {value!r}")
+                elif value:
+                    add(f"{SIDE_NAMES[side]}.pokemon[{p}].{STOCKPILE_FIELD}", "STOCKPILE_UNREPRESENTED", STOCKPILE_REASON)
     if "attract_source" in data:
         for side in range(2):
             for p in range(6):
@@ -825,7 +845,8 @@ def _native_input_from_data(data, metadata, *, module=None,
     # Optional inactive leaves, in this order. (A loop over leaf names: "queued_run_switch" is also a replay-rule
     # choice word, and this compares state leaf names, not rule values.)
     for name in ("effect_draws", "shed_skin_draws", "queued_switch_target", "queued_run_switch", *SIDE_CONDITION_FIELDS,
-                 RANDOM_POWER_FIELD, RESIDUAL_TIES_FIELD, MULTIHIT_FIELD, *FUTURE_SLOT_FIELDS, DELAYED_ACCURACY_FIELD):
+                 RANDOM_POWER_FIELD, RESIDUAL_TIES_FIELD, MULTIHIT_FIELD, *FUTURE_SLOT_FIELDS, DELAYED_ACCURACY_FIELD,
+                 STOCKPILE_FIELD):
         if name in data:inactive += ((name, data[name]),)
     certificate = Certificate(tuple((k, FIELD_POLICY[k]) for k in sorted(data)),
         tuple((k, NATIVE_PATHS[k]) for k in sorted(data)), raw, static, _metadata_sha(metadata), last, damage, inactive)

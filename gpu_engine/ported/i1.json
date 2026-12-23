@@ -1,0 +1,28 @@
+{
+  "schema": "pokezero.ported.fragment.v1",
+  "batch": "W09",
+  "moves": [],
+  "abilities": [],
+  "items": [
+    {"id": "cheriberry", "family": "I-cureberry", "source": "data/items.ts:848", "test": "tests/test_gpu_engine_gen3_w09.py",
+     "note": "W09 (I1, PROVISIONAL): onUpdate status par -> eatItem, onEat cureStatus, at each wired Update (gpu_engine/berries.py consume_status_berry via transition._w09_update)."},
+    {"id": "chestoberry", "family": "I-cureberry", "source": "data/items.ts:889", "test": "tests/test_gpu_engine_gen3_w09.py",
+     "note": "W09 (I1, PROVISIONAL): onUpdate status slp -> eatItem, onEat cureStatus (a sleep cure also ends Nightmare), at each wired Update."},
+    {"id": "pechaberry", "family": "I-cureberry", "source": "data/items.ts:4523", "test": "tests/test_gpu_engine_gen3_w09.py",
+     "note": "W09 (I1, PROVISIONAL): onUpdate status psn or tox -> eatItem, onEat cureStatus (the toxic counter is gone), at each wired Update."},
+    {"id": "rawstberry", "family": "I-cureberry", "source": "data/items.ts:5094", "test": "tests/test_gpu_engine_gen3_w09.py",
+     "note": "W09 (I1, PROVISIONAL): onUpdate status brn -> eatItem, onEat cureStatus, at each wired Update."},
+    {"id": "aspearberry", "family": "I-cureberry", "source": "data/items.ts:292", "test": "tests/test_gpu_engine_gen3_w09.py",
+     "note": "W09 (I1, PROVISIONAL): onUpdate status frz -> eatItem, onEat cureStatus, at each wired Update."},
+    {"id": "persimberry", "family": "I-persimberry", "source": "data/items.ts:4544", "test": "tests/test_gpu_engine_gen3_w09.py",
+     "note": "W09 (I1, PROVISIONAL): onUpdate volatiles confusion -> eatItem, onEat removeVolatile confusion (a major status is kept), at each wired Update."}
+  ],
+  "noop": {"moves": [], "abilities": [], "items": []},
+  "conditional": [
+    {"id": "leppaberry", "kind": "item", "source": "data/items.ts:3372",
+     "test": "tests/test_gpu_engine_gen3_w09_admission.py",
+     "invalid_with": {"moves": ["transform"]},
+     "reason": "The Captain's P6 decision option (ii): W09 admits Leppa Berry but refuses it in any pool that also holds Transform. A Transform-copied slot's true maxpp is calculatePP(copied move, the transformed mon's own ppUps[i]) (sim/pokemon.ts:1330-1346), which needs the immutable pp_ups leaf (WIRE-RULINGS M13.R8); W09 does not allocate that leaf, so the step derives every slot's maxpp by the untransformed rule. The refusal is pool level, not holder level, because Trick can hand the berry to a Transform user (invalid_with is pool-level: teams drawn from one pool can meet). W26 allocates pp_ups and retires this rule (retires W09:leppaberry)."}
+  ],
+  "retires": []
+}

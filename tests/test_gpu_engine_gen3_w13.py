@@ -141,9 +141,9 @@ W13_STATE_LEAVES = ('residual_tie_draws',)          # state.py:128-132
 # Gen 3 batch W05 (wave-2 refit, frozen layout): W05's saved multihit copy is the one later leaf declared after W13's
 # (BattleState position 83, after residual_tie_draws at 82). Before W05 this was () ("no later wave's leaf is declared in
 # state.py at this head").
-# Gen 3 wave 3 appends W08's five leaves (84-88) and W12's one (89).
+# Gen 3 wave 3 appends W08's five leaves (84-88) and W12's one (89); wave 4's W16 appends stockpile_layers (90).
 LATER_STATE_LEAVES = ('multihit_draws', 'future_counter', 'future_move', 'future_damage', 'future_source',
-                      'delayed_accuracy_draws', 'active_move_actions')
+                      'delayed_accuracy_draws', 'active_move_actions', 'stockpile_layers')
 # gpu_engine/transition.py:58-94: MoveTable through Gen 3 batch W04's side_conditions, in declaration order; W13's
 # residual_volatiles follows it (:95-96); W15's random_power is declared after it, "appended last" (:97-98).
 PRE_W13_MOVE_TABLE = (
@@ -155,8 +155,9 @@ PRE_W13_MOVE_TABLE = (
 W13_TABLE_FIELDS = ('residual_volatiles',)          # transition.py:95-96
 # W15, declared after W13; then Gen 3 batch W05's multihit and held_extra (wave-2 refit, frozen layout: MoveTable
 # positions 39 and 40). Before W05 this was ('random_power',). Rage / Leppa batch: power_markers (41), berries (42).
-# Wave 3: W08's future_attack (43), W12's gated_moves (44).
-LATER_TABLE_FIELDS = ('random_power', 'multihit', 'held_extra', 'power_markers', 'berries', 'future_attack', 'gated_moves')
+# Wave 3: W08's future_attack (43), W12's gated_moves (44). Wave 4: W16's stockpile (45).
+LATER_TABLE_FIELDS = ('random_power', 'multihit', 'held_extra', 'power_markers', 'berries', 'future_attack',
+                      'gated_moves', 'stockpile')
 
 
 def appended_layout_problems(names, prefix, own, later=()):
@@ -377,9 +378,10 @@ class ModuleLiteralTests(unittest.TestCase):
             self.assertEqual(ro.EVENT_SUBORDER[first], rv.RESIDUAL_SUBORDER[kind], kind)
 
     def test_baton_mask(self):
-        from gpu_engine import baton
+        from gpu_engine import baton, power_markers
         from gpu_engine.state import LEECH_SEED, TRUANT
-        self.assertEqual(baton.BATON_VOLATILE_COPY, LEECH_SEED | TRUANT | ROOTED | CURSED)
+        # Gen 3 batch W14 (M09c) adds its own copied markers; W13's part of the mask is unchanged.
+        self.assertEqual(baton.BATON_VOLATILE_COPY, LEECH_SEED | TRUANT | ROOTED | CURSED | power_markers.ALL_BITS)
         self.assertFalse(baton.BATON_VOLATILE_COPY & NIGHTMARE)   # mutation negative "Baton copying NIGHTMARE"
 
 

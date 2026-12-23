@@ -103,7 +103,7 @@ def defense_modifier(table,ability,status,physical,*,item_num=1,item_den=1):
     return item_num*jnp.where(scaled,3,1),item_den*jnp.where(scaled,2,1)
 
 
-def base_power(table,ability,move_type,power,*,attacker_ability=None,hp=None,max_hp=None):
+def base_power(table,ability,move_type,power,*,attacker_ability=None,hp=None,max_hp=None,marker_q=None):
     """The Gen 3 BasePower event's ability handlers: one Q12 chain, applied once (sim/battle.ts runEvent).
 
     Thick Fat (gen4 onSourceBasePower, priority 1) halves Fire and Ice: it modifies BasePower, not Atk/SpA or
@@ -112,12 +112,20 @@ def base_power(table,ability,move_type,power,*,attacker_ability=None,hp=None,max
     chainModify(1.5) when the move's (resolved: Hidden Power's own) type matches and attacker.hp <= attacker.maxhp/3,
     i.e. 3*hp <= maxhp. Both handlers chain (chainModify: (prev*next+2048)>>12) before runEvent's single modify:
     1.5 then 0.5 is 3072/4096, which rounds differently from two separate modifies (a 69 power HP Fire: 52, not
-    51). Without the attacker's operands only Thick Fat applies (the pre-tier-D call)."""
+    51). Without the attacker's operands only Thick Fat applies (the pre-tier-D call).
+
+    Gen 3 batch W14 (WIRE-RULINGS M09c.R3): marker_q is the Q12 factor of the higher-priority handlers of the same event,
+    Charge (onBasePowerPriority 9) and Mud Sport / Water Sport (onAnyBasePowerPriority 3), already chained by
+    power_markers.base_power_q. It heads the chain (priority order: markers, pinch 2, Thick Fat 1), and the event is still
+    applied ONCE. marker_q None (or 4096) gives exactly the previous result: (4096*q + 2048) >> 12 == q for every q here.
+    Every factor here is 8192, 6144, 4096 or 2048, so each partial product is exact and the order does not change it."""
     halved = table.thick_fat[ability] & ((move_type == table.fire_type) | (move_type == table.ice_type))
-    if attacker_ability is None:
+    if attacker_ability is None and marker_q is None:
         return m.modify(power,1,jnp.where(halved,2,1))
-    pinch = pinch_boost(table,attacker_ability,move_type,hp,max_hp)
-    chained = (jnp.where(pinch,6144,4096)*jnp.where(halved,2048,4096)+2048)>>12
+    lead = 4096 if marker_q is None else jnp.asarray(marker_q,jnp.int32)
+    pinch = jnp.zeros_like(halved) if attacker_ability is None else pinch_boost(table,attacker_ability,move_type,hp,max_hp)
+    chained = (lead*jnp.where(pinch,6144,4096)+2048)>>12
+    chained = (chained*jnp.where(halved,2048,4096)+2048)>>12
     return m.modify(power,chained,4096)
 
 

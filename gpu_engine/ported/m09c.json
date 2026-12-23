@@ -1,0 +1,24 @@
+{
+  "schema": "pokezero.ported.fragment.v1",
+  "batch": "W14",
+  "moves": [
+    {"id": "charge", "family": "SG-charge", "source": "data/moves.ts:2267", "test": "tests/test_gpu_engine_gen3_w14.py",
+     "note": "W14 wires M09c's Charge: CHARGE (bit 14) on the user, re-use restarts it; x2 on an Electric move inside the one BasePower chain (WIRE-RULINGS M09c.R3); removed at AfterMove / MoveAborted for any move other than Charge (data/mods/gen8/moves.ts:59-73), by the executed move (X3), lost focus included (M09c.R1), never by the switch-time Pursuit interception (X21); the posterior refuses with the existing code unmodelled:charge."},
+    {"id": "mudsport", "family": "S25", "source": "data/mods/gen5/moves.ts:579", "test": "tests/test_gpu_engine_gen3_w14.py",
+     "note": "W14 wires M09c's Mud Sport: MUD_SPORT (bit 15) on the user, a second use fails; every living holder halves Electric BasePower in the one chain (data/mods/gen4/moves.ts:966-979); cleared on faint and departure, Baton-copied; the posterior refuses with the existing code unmodelled:mud/water-sport."},
+    {"id": "watersport", "family": "S25", "source": "data/mods/gen5/moves.ts:967", "test": "tests/test_gpu_engine_gen3_w14.py",
+     "note": "W14 wires M09c's Water Sport: WATER_SPORT (bit 16), as Mud Sport for Fire (data/mods/gen4/moves.ts:1495-1508)."}
+  ],
+  "abilities": [],
+  "items": [],
+  "noop": {"moves": [], "abilities": [], "items": []},
+  "conditional": [
+    {"id": "mudsport", "kind": "move", "source": "sim/pokemon.ts:1267",
+     "invalid_with": {"moves": ["batonpass"]},
+     "reason": "W14: Baton Pass copies the Sport to the recipient in the engine (gpu_engine/baton.py, M09c.R4) and in B2's host carry (src/pokezero/showdown.py _BATON_PASS_TRANSFERRED_VOLATILES), but the device public copy's name set (engine_device_public_hooks.baton_copy) does not carry 'mudsport' yet, which is outside W14's files. Refused until that set gains it; the retiring batch names W14:mudsport."},
+    {"id": "watersport", "kind": "move", "source": "sim/pokemon.ts:1267",
+     "invalid_with": {"moves": ["batonpass"]},
+     "reason": "As mudsport, for 'watersport' (retired as W14:watersport)."}
+  ],
+  "retires": []
+}

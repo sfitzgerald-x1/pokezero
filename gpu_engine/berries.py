@@ -2,9 +2,10 @@
 
 Members: Cheri, Chesto, Pecha, Rawst, Aspear (one major status each), Persim (confusion) and Leppa (PP).
 
-A table builder and pure lane functions. Only Leppa is wired (gpu_engine/transition.py _leppa_update: consume_leppa and
-slot_max_pp; gpu_engine/ported/rage_leppa.json). The status berries and Persim are not: their wire batch (W09) calls
-consume_status_berry at the Update sites listed below and adds those members to the refusal list.
+A table builder and pure lane functions. The step calls them through transition._w09_update (Gen 3 batch W09,
+PROVISIONAL), whose table is MoveTable.berries (built by transition.tables_from_metadata when the item vocabulary names
+a member); gpu_engine/ported/rage_leppa.json and gpu_engine/ported/i1.json admit the six status/confusion berries and
+Leppa Berry (with pool-level conditionals for Recycle, Sketch, Mimic and Transform; W26 retires W09:leppaberry).
 
 Simulator (Showdown 24c80eef). No gen3 or gen4 mod entry names any member; data/mods/gen5/items.ts only changes each
 member's naturalGift (Cheri :55-61, Chesto :62-68, Pecha :337-343, Rawst :394-400, Aspear :16-22, Persim :344-350,
@@ -20,8 +21,12 @@ Leppa :242-248), which Gen 3 never reads (Natural Gift is Gen 4). So every handl
 
 Unlike Lum (data/items.ts:3557-3580), none of the members has onAfterSetStatus: each eats only at an Update event
 (battle.eachEvent('Update'): data/mods/gen3/scripts.ts:472 after each multi-hit hit, :492 after the hit loop;
-sim/battle.ts:2989 after each non-switch action for gen < 5; sim/battle-actions.ts:67, :1030, :1066). The wire calls
-these functions where transition._lum_update runs Lum's onUpdate, never at the in-move AfterSetStatus Lum site.
+sim/battle.ts:2989 after each non-switch action for gen < 5; sim/battle-actions.ts:67, :1030, :1066). The wired sites
+(transition._w09_update callers): the runSwitch Update of initialize; the beforeTurn Update; the Pursuit intercept's
+post-hit Update; the ordinary switch's and the switch phase's runSwitch Updates; the per-hit Update of a multi-hit move
+(scripts.ts:472, through W05's _w05_update); the post-hit Update after recoil (scripts.ts:492); a dragging move's closing
+Update; each move action's closing Update; the delayed-impact Update (battle-actions.ts:1030; W08); the residual
+action's closing Update. Never the in-move AfterSetStatus Lum site (the pre-recoil _lum_update).
 
 Eating (sim/pokemon.ts:1791-1832 eatItem): refused when the holder has 0 HP or is not active; then lastItem = item,
 item = ''. cureStatus (sim/pokemon.ts:1697-1705): refused at 0 HP or no status; a sleep cure also removes Nightmare;
@@ -45,7 +50,7 @@ Item vocabulary (the FROZEN engine mapping): 0 = no item; 1 = the shared no-effe
 own id; each of the effect items has its own id. The item columns are keyed by NAME, so id 1 and Mail get no berry
 action (cure_mask 0, confusion False, leppa False): they are never eaten here.
 
-WIRE CONTRACTS (reviewer verdict, I1 items 1 and 2; not implemented here, the wire batch W09 must honour them):
+WIRE CONTRACTS (reviewer verdict, I1 items 1 and 2; honoured in transition.py: 1 and 3 by W09, 2 by W09 on W05's hit loop):
 1. Update AFTER recoil. Gen 3's ordinary post-hit Update (data/mods/gen3/scripts.ts:492) follows recoil
    (applyRecoilDamage, :482-484), so these berries are offered after the recoil damage, not at the existing pre-recoil _lum_update site:
    a recoil KO leaves an Update-only berry uneaten. Lum's immediate AfterSetStatus path stays separate and unchanged.

@@ -126,6 +126,28 @@ def defender_screened(state, r, foe):
     return (li.take(state.reflect_counter, r, foe) > 0) | (li.take(state.light_screen_counter, r, foe) > 0)
 
 
+def power_marker_refusals(state, r, side, foe):
+    """Gen 3 batch W14 (M09c; existing codes only): [B] int32 caller bits from the ACTUAL volatile masks of both actives.
+
+    The host refuses a strike whenever the attacker holds Charge ('unmodelled:charge', any move type) and whenever either
+    side's active holds Mud Sport or Water Sport ('unmodelled:mud/water-sport', any type) (pokezero.set_posterior._refusal,
+    effects[foe] / effects['p1'] | effects['p2']). The device reads the same facts from state.volatile (power_markers
+    bits 14-16) at the damage reveal, which the step calls before Charge's AfterMove removal, so a charged attacker's own
+    strike is refused. Bits are restated here (no JAX module import at definition time): CHARGE 1<<14, MUD_SPORT 1<<15,
+    WATER_SPORT 1<<16."""
+    from . import lane_index as li
+    own, target = li.take(state.active, r, side), li.take(state.active, r, foe)
+    get = lambda seat, physical: li.take(state.volatile, r, seat, j.clip(physical, 0, 5))
+    attacker, defender = get(side, own), get(foe, target)
+    charged = (attacker & j.uint32(POWER_MARKER_CHARGE)) != 0
+    sport = ((attacker | defender) & j.uint32(POWER_MARKER_SPORTS)) != 0
+    return j.where(charged, bit('unmodelled:charge'), 0) | j.where(sport, bit('unmodelled:mud/water-sport'), 0)
+
+
+POWER_MARKER_CHARGE = 1 << 14
+POWER_MARKER_SPORTS = (1 << 15) | (1 << 16)
+
+
 class PosteriorTables(NamedTuple):
     # Per source species (public_belief.compile_source order; row 0 is the unknown species).
     count: object            # [S] int32 variants
@@ -644,6 +666,7 @@ def in_tree(trackers, belief_tables, state, side, move, caller_move, critical, h
            | j.where(endured, bit('endure-or-focusband'), 0) | j.where(transformed, bit('transform'), 0)
            | j.where(retyped, bit('type-change'), 0)
            | j.where(changed, bit('item-changed'), 0) | j.where(traced, bit('ability-overridden'), 0)
+           | power_marker_refusals(state, r, side, foe)   # Gen 3 batch W14: Charge / Mud Sport / Water Sport
            | j.where(screened, bit('unvalidated:screen'), 0)
            | j.where(~hits_sub & (dealt <= 0), bit('no-hp-drop'), 0))
     if hit_by is not None:

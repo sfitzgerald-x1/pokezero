@@ -6,11 +6,15 @@ import jax.numpy as jnp
 
 from .state import LEECH_SEED, TRUANT
 from .residual_volatiles import BATON_COPY as RESIDUAL_BATON_COPY
+from .power_markers import BATON_COPY as POWER_MARKER_BATON_COPY
 
 # The volatile bits copyVolatileFrom carries (sim/pokemon.ts:1267-1274 skips only noCopy conditions). Gen 3 batch W13
 # (WIRE-RULINGS X8, M09b.R1): ingrain (ROOTED, bit 3) and curse (CURSED, bit 19) pass; nightmare (bit 18) is noCopy
 # (data/moves.ts:12718) and does not. Departure (entry.depart) then zeroes the passer's whole mask.
-BATON_VOLATILE_COPY = LEECH_SEED | TRUANT | RESIDUAL_BATON_COPY
+# Gen 3 batch W14 (X8, M09c.R4): charge, mudsport, watersport and rage (bits 14-17) pass; none is noCopy in Gen 3 (the
+# Sports: data/mods/gen4/moves.ts noCopy false). Charge and Rage are normally gone first (Baton Pass's own BeforeMove
+# removes Rage, its AfterMove Charge, before the queued switch), so only the Sports are observed to pass.
+BATON_VOLATILE_COPY = LEECH_SEED | TRUANT | RESIDUAL_BATON_COPY | POWER_MARKER_BATON_COPY
 
 
 class BatonTable(NamedTuple):

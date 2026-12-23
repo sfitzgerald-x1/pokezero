@@ -137,10 +137,10 @@ class AdmissionTests(unittest.TestCase):
         plist = ported.load()
         self.assertIn('rage', plist.admitted('move'))
         self.assertIn('leppaberry', plist.admitted('item'))
-        # The siblings in the two modules stay refused.
-        self.assertFalse({'charge', 'mudsport', 'watersport'} & set(plist.admitted('move')))
-        self.assertFalse({'cheriberry', 'chestoberry', 'pechaberry', 'rawstberry', 'aspearberry', 'persimberry'}
-                         & set(plist.admitted('item')))
+        # Wave 4 (m09c.json, i1.json) admits the siblings in its own fragments, while rage_leppa.json lists only rage/leppa.
+        self.assertTrue({'charge', 'mudsport', 'watersport'} <= set(plist.admitted('move')))
+        self.assertTrue({'cheriberry', 'chestoberry', 'pechaberry', 'rawstberry', 'aspearberry', 'persimberry'}
+                        <= set(plist.admitted('item')))
 
     def test_the_conditional_refusals(self):
         """Leppa beside a move that reads lastItem or changes a slot's maxpp, and Rage beside the unwired hit items."""

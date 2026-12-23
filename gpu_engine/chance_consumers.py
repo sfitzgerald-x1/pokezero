@@ -88,7 +88,7 @@ CONSUMERS = {
 
 # Changing any source that supplies the consumer/domain proof requires review: SOURCE_PINS and DOMAIN_PINS (one
 # whole-file sha256 per domain module, in DOMAIN_MODULES order) live in chance_consumers_pins.py.
-DOMAIN_MODULES = tuple("absorption action_history baton berries combat critical damage_moves effects encore entry focus_punch forecast formula_moves future_attack gated_moves held_extra infatuation items linked_traps markers mechanics multihit ohko phazing power_markers pressure pursuit random_power request_law residual_order residual_volatiles secondary self_destruct side_conditions sleep_talk solar_beam state sustain transform transition variable_moves weather".split())
+DOMAIN_MODULES = tuple("absorption action_history baton berries combat critical damage_moves effects encore entry focus_punch forecast formula_moves future_attack gated_moves held_extra infatuation items linked_traps markers mechanics multihit ohko phazing power_markers pressure pursuit random_power request_law residual_order residual_volatiles secondary self_destruct side_conditions sleep_talk solar_beam state stockpile sustain transform transition variable_moves weather".split())
 
 
 def _domain_certificate(root):
@@ -262,6 +262,14 @@ def _random_power_damage(table, move):
     (random_power.resolve_power), so getDamage reaches the crit roll and the damage roll although the static power is 0.
     Present's heal branch reads neither; declaring both on that branch only splits a cell (over-declared)."""
     return bool(_opt(table, "random_power", "magnitude", move, False) or _opt(table, "random_power", "present", move, False))
+
+
+def _stockpile_damage(table, move):
+    """Gen 3 batch W16 (M09d): Spit Up's static power is 0, but its basePowerCallback gives 100 per Stockpile layer
+    (stockpile.spit_up_power), so getDamage reaches the crit roll and the damage roll whenever it has layers. At zero
+    layers its Try fails before either roll; declaring both there only splits a cell (over-declared). A host table without
+    MoveTable.stockpile has no such row."""
+    return bool(_opt(table, "stockpile", "spit_up", move, False))
 
 
 def _tri_attack(table, move):
@@ -678,9 +686,11 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
                 use(prefix+"3", Observation("less_than", 50))
             # Gen 3 batch W03: _formula_random_damage replaces `t["power"][move] > 0` (it equals it on every other row).
             # Gen 3 batch W15: _random_power_damage adds Magnitude and Present (static power 0, drawn power at ModifyMove).
+            # Gen 3 batch W16: _stockpile_damage adds Spit Up (static power 0, 100 per layer at basePowerCallback).
             random_damage = any(_formula_random_damage(t, move) or _at(t, "variable_moves", "hidden_power", move)
                 or _at(t, "variable_moves", "returns", move) or _at(t, "variable_moves", "frustration", move)
                 or _at(t, "variable_moves", "hp_dependent", move) or _random_power_damage(t, move)
+                or _stockpile_damage(t, move)
                 for move in selected[s])
             random_damage |= bool(observations[prefix+"3"])
             if random_damage:

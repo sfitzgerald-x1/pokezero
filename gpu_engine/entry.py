@@ -141,6 +141,12 @@ def depart(state,side,table,*,eligible):
         state=state._replace(**{name:getattr(state,name).at[rows,side,active].set(jnp.where(eligible,
             -1 if name=='partial_trap_source' else 0,getattr(state,name)[rows,side,active]))
             for name in ('perish_counter','yawn_counter','partial_trap_counter','partial_trap_source')})
+    # Gen 3 batch W16 (M09d.R3): and stockpile (onEnd layers 0, data/mods/gen3/moves.ts:605-608). Baton Pass never copies
+    # it (noCopy, :595; baton.copy_to_recipient copies named leaves only), so a Baton recipient arrives with its own 0.
+    # No draw. States without the leaf (fixtures, pre-W16 layouts) skip it.
+    if hasattr(state,'stockpile_layers'):
+        state=state._replace(stockpile_layers=state.stockpile_layers.at[rows,side,active].set(
+            jnp.where(eligible,0,state.stockpile_layers[rows,side,active])))
     # Remove both ends of linked move traps. A direct Baton remaps/copies its
     # links to the recipient BEFORE departure, so those transferred links stay.
     own=state.trap_source[rows,side,active]

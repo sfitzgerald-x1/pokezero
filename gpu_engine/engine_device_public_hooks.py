@@ -1435,3 +1435,18 @@ def forecast(c,state,changed):
         c=reveal_ability(c,state,side,use)
         c=c._replace(trackers=_write(c.trackers,'shown_types',side,_li.take(state.active,_r(state),side),_get(state,'types',side),use))
     return c
+
+
+def w09_unprojected(c,use):
+    """Gen 3 batch W09 (WIRE-RULINGS I1; PROVISIONAL): the named refusal for I1 public lines this carry cannot project.
+
+    Two uses, each marking BAD_PUBLIC_VALUE on the lanes in `use` [B] (the observation refuses them), never a silent drop:
+    1. Leppa Berry's -activate|X|item: Leppa Berry|<move>|[consumed] (after its -enditem|X|Leppa Berry|[eat], which
+       item_changes writes). No hook writes a PP restore, and the Python observer marks the holder's own PP unavailable
+       after it (src/pokezero/own_moves.py OWN_PP_NONMOVE_CHANGE_UNAVAILABLE) while the device reads engine PP.
+    2. The residual action's closing Update (transition.step, post-residual): its -enditem / -curestatus / -end lines
+       follow |upkeep, but turn_end observes the state before its upkeep sweep, so the order cannot be projected.
+    W26 (pp_ups) and a later public port retire these uses; until then this is the only W09 device write besides
+    item_changes and the Nightmare volatile end."""
+    t=c.trackers;use=_mask(use,len(t.error))
+    return c._replace(trackers=t._replace(error=t.error|j.where(use,tr.BAD_PUBLIC_VALUE,0)))

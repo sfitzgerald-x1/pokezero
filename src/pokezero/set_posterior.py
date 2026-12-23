@@ -103,6 +103,10 @@ MULTI_HIT_MOVES = frozenset({'doublekick', 'bonemerang', 'twineedle', 'doublesla
     'bonerush'})   # Gen 3 W05: Bone Rush (data/moves.ts:1677-1692, multihit [2,5]), as the device reader's list
 SEMI_INVULNERABLE = frozenset({'dig', 'fly', 'dive', 'bounce'})
 SPORTS = frozenset({'mudsport', 'watersport'})
+# Gen 3 batch W14 (WIRE-RULINGS M09c.R4): Baton Pass's copyVolatileFrom carries Charge and both Sports (none is noCopy in
+# Gen 3; sim/pokemon.ts:1267-1284) to the recipient with no new -start line, so the refusal facts survive the passer's
+# |switch| (the engine copies bits 14-16, gpu_engine/baton.py). Every other effect is still cleared on that switch.
+BATON_KEPT_EFFECTS = SPORTS | {'charge'}
 # A strike's window (the lines its move printed) ends at the next action, turn or residual boundary, or at a delayed hit.
 _WINDOW_END = frozenset({'', 'move', 'switch', 'drag', 'cant', 'turn', 'upkeep', 'replace', 'win', 'tie'})
 _PINCH_BAND = tier2.Tier2Config().pinch_ambiguity_band
@@ -369,6 +373,7 @@ def _parse_strikes(lines: Sequence[str], owner: str, *, public_target: bool = Fa
     active: dict[str, str] = {}
     weather = ''
     effects: dict[str, set[str]] = {'p1': set(), 'p2': set()}   # -start volatiles and -prepare states, cleared on switch
+    baton = {'p1': False, 'p2': False}                          # Gen 3 W14: the side's latest move line was Baton Pass
     item_changed: set[tuple[str, str]] = set()                  # (side, species key) after a Thief / Covet / Trick / Knock Off
     hit_by = {'p1': False, 'p2': False}                         # side was hit by the other side's move this turn (Revenge)
     strikes = []
@@ -392,7 +397,9 @@ def _parse_strikes(lines: Sequence[str], owner: str, *, public_target: bool = Fa
         side = _seat(p[2])
         if kind in ('switch', 'drag', 'replace') and side and len(p) > 4:
             active[side] = p[3].split(',')[0]
-            effects[side] = set()
+            # Gen 3 W14: a Baton Pass switch keeps the passed Charge / Sport facts (BATON_KEPT_EFFECTS); any other clears all.
+            effects[side] = effects[side] & BATON_KEPT_EFFECTS if kind == 'switch' and baton[side] else set()
+            baton[side] = False
             if side == me:
                 fresh_sub = None
                 pending_sub = False
@@ -435,6 +442,7 @@ def _parse_strikes(lines: Sequence[str], owner: str, *, public_target: bool = Fa
             continue
         mover = side
         move = tier2.canonical_move_id(p[3])
+        baton[mover] = move == 'batonpass'
         flags = [x for x in p[5:] if x]
         pending_sub = mover == me and move == 'substitute' and not public_target
         if not any(f == '[still]' for f in flags):   # the move releases its user's charged semi-invulnerable state

@@ -114,7 +114,10 @@ class EntrySpikesComponentTests(unittest.TestCase):
   _,good=ex.join_consumed_owners(*closed,tables=self.account.device);self.assertTrue(bool(good.all()))
  def test_static_default_physics_prefix_and_original_callback(self):
   from gpu_engine_transition_certification import CURRENT_TRANSITION
-  old=ast.parse(subprocess.check_output(['git','show','ad7ecc8987d849921aea7db9c10c46d363507674:gpu_engine/entry.py'],text=True));new=ast.parse(Path('gpu_engine/entry.py').read_text())
+  old=ast.parse(subprocess.check_output(['git','show','ad7ecc8987d849921aea7db9c10c46d363507674:gpu_engine/entry.py'],text=True))
+  # W16's declared departure edit (Stockpile layers) is undone first; that test proves the declaration exact.
+  from test_gpu_engine_ordinary_intimidate_entry import undo_w16_entry
+  new=ast.parse(undo_w16_entry(Path('gpu_engine/entry.py').read_text()))
   certified=ast.parse(subprocess.check_output(['git','show',CURRENT_TRANSITION+':gpu_engine/entry.py'],text=True))
   for name in('enter','depart','speed_modifier','switch_in_status'):
    a=next(n for n in certified.body if isinstance(n,ast.FunctionDef)and n.name==name);b=next(n for n in new.body if isinstance(n,ast.FunctionDef)and n.name==name)

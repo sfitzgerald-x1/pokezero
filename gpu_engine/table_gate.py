@@ -759,10 +759,13 @@ V2_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v2'
 # The Gen 3 wave-1 generation (the six wave-1 state leaves present), preserved as a historical layout that omits exactly
 # the Gen 3 wave-2 state leaf added after it.
 V3_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v3'
-# The Gen 3 wave-2 generation (W05's multihit leaf present), preserved as a historical layout that omits exactly the six
-# Gen 3 wave-3 state leaves (W08's five, W12's one) added after it.
+# The Gen 3 wave-2 generation (W05's multihit leaf present), preserved as a historical layout that omits the Gen 3
+# wave-3 and wave-4 state leaves added after it.
 V4_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v4'
-CURRENT_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v5'
+# The Gen 3 wave-3 generation (W08's five leaves and W12's action count present), preserved as a historical layout
+# that omits exactly the Gen 3 wave-4 state leaf (W16's Stockpile layers) added after it.
+V5_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v5'
+CURRENT_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v6'
 
 # Independently prescribed immutable primitive declarations that every registry validation checks exact key sets and
 # field-by-field values/types against (no mutable backing dictionary or alias exists anywhere in this module).
@@ -786,24 +789,28 @@ _PRESCRIBED_ADDED_LEAVES = (
     ('state.future_source', (2,), 'int32', -1),
     ('state.delayed_accuracy_draws', (2,), 'int32', 0),
     ('state.active_move_actions', (2,), 'int32', 0),
+    # Gen 3 wave 4 (W16 Stockpile): see ADDED_LEAVES below.
+    ('state.stockpile_layers', (2, 6), 'int32', 0),
 )
 _PRESCRIBED_SNAPSHOT_SCHEMAS = (
     (LEGACY_SNAPSHOT_SCHEMA, (
         'state.active_move_actions', 'state.attract_source', 'state.delayed_accuracy_draws', 'state.future_counter',
         'state.future_damage', 'state.future_move', 'state.future_source', 'state.light_screen_counter',
         'state.mist_counter', 'state.multihit_draws', 'state.queued_run_switch', 'state.queued_switch_target',
-        'state.random_power_draws', 'state.reflect_counter', 'state.residual_tie_draws', 'state.safeguard_counter')),
+        'state.random_power_draws', 'state.reflect_counter', 'state.residual_tie_draws', 'state.safeguard_counter',
+        'state.stockpile_layers')),
     (V2_SNAPSHOT_SCHEMA, (
         'state.active_move_actions', 'state.delayed_accuracy_draws', 'state.future_counter', 'state.future_damage',
         'state.future_move', 'state.future_source', 'state.light_screen_counter', 'state.mist_counter',
         'state.multihit_draws', 'state.random_power_draws', 'state.reflect_counter', 'state.residual_tie_draws',
-        'state.safeguard_counter')),
+        'state.safeguard_counter', 'state.stockpile_layers')),
     (V3_SNAPSHOT_SCHEMA, (
         'state.active_move_actions', 'state.delayed_accuracy_draws', 'state.future_counter', 'state.future_damage',
-        'state.future_move', 'state.future_source', 'state.multihit_draws')),
+        'state.future_move', 'state.future_source', 'state.multihit_draws', 'state.stockpile_layers')),
     (V4_SNAPSHOT_SCHEMA, (
         'state.active_move_actions', 'state.delayed_accuracy_draws', 'state.future_counter', 'state.future_damage',
-        'state.future_move', 'state.future_source')),
+        'state.future_move', 'state.future_source', 'state.stockpile_layers')),
+    (V5_SNAPSHOT_SCHEMA, ('state.stockpile_layers',)),
     (CURRENT_SNAPSHOT_SCHEMA, ()),
 )
 _PRESCRIBED_TRUSTED_HISTORICAL_FIXTURES = (
@@ -1410,6 +1417,9 @@ ADDED_LEAVES = validate_added_leaves(MappingProxyType({
     'state.delayed_accuracy_draws': make_added_leaf('state.delayed_accuracy_draws', (2,), 'int32', 0),
     # W12: the active's runMove count since its switch-in. A historical snapshot predates it: 0 is a fill, not the count.
     'state.active_move_actions': make_added_leaf('state.active_move_actions', (2,), 'int32', 0),
+    # Gen 3 wave 4. W16 (M09d): per-mon Stockpile layers [2,6]; 0 for every mon of a game that never used Stockpile, so
+    # every snapshot recorded before W16 fills it exactly.
+    'state.stockpile_layers': make_added_leaf('state.stockpile_layers', (2, 6), 'int32', 0),
 }))
 
 SNAPSHOT_SCHEMAS = validate_snapshot_schemas(MappingProxyType({
@@ -1417,18 +1427,20 @@ SNAPSHOT_SCHEMAS = validate_snapshot_schemas(MappingProxyType({
         'state.active_move_actions', 'state.attract_source', 'state.delayed_accuracy_draws', 'state.future_counter',
         'state.future_damage', 'state.future_move', 'state.future_source', 'state.light_screen_counter',
         'state.mist_counter', 'state.multihit_draws', 'state.queued_run_switch', 'state.queued_switch_target',
-        'state.random_power_draws', 'state.reflect_counter', 'state.residual_tie_draws', 'state.safeguard_counter')),
+        'state.random_power_draws', 'state.reflect_counter', 'state.residual_tie_draws', 'state.safeguard_counter',
+        'state.stockpile_layers')),
     V2_SNAPSHOT_SCHEMA: make_snapshot_schema(V2_SNAPSHOT_SCHEMA, (
         'state.active_move_actions', 'state.delayed_accuracy_draws', 'state.future_counter', 'state.future_damage',
         'state.future_move', 'state.future_source', 'state.light_screen_counter', 'state.mist_counter',
         'state.multihit_draws', 'state.random_power_draws', 'state.reflect_counter', 'state.residual_tie_draws',
-        'state.safeguard_counter')),
+        'state.safeguard_counter', 'state.stockpile_layers')),
     V3_SNAPSHOT_SCHEMA: make_snapshot_schema(V3_SNAPSHOT_SCHEMA, (
         'state.active_move_actions', 'state.delayed_accuracy_draws', 'state.future_counter', 'state.future_damage',
-        'state.future_move', 'state.future_source', 'state.multihit_draws')),
+        'state.future_move', 'state.future_source', 'state.multihit_draws', 'state.stockpile_layers')),
     V4_SNAPSHOT_SCHEMA: make_snapshot_schema(V4_SNAPSHOT_SCHEMA, (
         'state.active_move_actions', 'state.delayed_accuracy_draws', 'state.future_counter', 'state.future_damage',
-        'state.future_move', 'state.future_source')),
+        'state.future_move', 'state.future_source', 'state.stockpile_layers')),
+    V5_SNAPSHOT_SCHEMA: make_snapshot_schema(V5_SNAPSHOT_SCHEMA, ('state.stockpile_layers',)),
     CURRENT_SNAPSHOT_SCHEMA: make_snapshot_schema(CURRENT_SNAPSHOT_SCHEMA, ()),
 }), ADDED_LEAVES)
 

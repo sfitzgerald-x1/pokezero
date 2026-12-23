@@ -56,7 +56,7 @@ class FaintBoostResetTests(unittest.TestCase):
         old=self.old.step_with_chance(before,actions,table,self.old.ChanceInputs(*chance[:6]))
         for name in actual.state._fields:
             if name not in ('boosts','effect_draws','shed_skin_draws','queued_switch_target','queued_run_switch','attract_source','random_power_draws','residual_tie_draws','multihit_draws',
-                            'delayed_accuracy_draws','active_move_actions'):
+                            'delayed_accuracy_draws','active_move_actions','stockpile_layers'):
                 np.testing.assert_array_equal(getattr(actual.state,name),getattr(old.state,name),err_msg=name)
         np.testing.assert_array_equal(actual.state.shed_skin_draws,
             j.where(actual.state.pending_residual[:,None],chance.shed_skin,0))
@@ -73,6 +73,8 @@ class FaintBoostResetTests(unittest.TestCase):
             j.where(actual.state.pending_residual[:,None],chance.delayed_accuracy,0),err_msg='delayed_accuracy_draws')
         count,start=np.asarray(actual.state.active_move_actions),np.asarray(before.active_move_actions)
         self.assertTrue(((count==0)|(count==start)|(count==start+1)).all(),count.tolist())
+        # The original also predates W16's Stockpile layers: no mon here ever uses Stockpile, so every layer count stays 0.
+        np.testing.assert_array_equal(actual.state.stockpile_layers,j.zeros((len(actions),2,6),j.int32),err_msg='stockpile_layers')
         np.testing.assert_array_equal(actual.state.queued_switch_target,j.full((len(actions),2),-1,j.int32))
         np.testing.assert_array_equal(actual.state.queued_run_switch,j.zeros((len(actions),2),j.bool_))
         np.testing.assert_array_equal(actual.state.attract_source,j.full((len(actions),2,6),-1,j.int32))
