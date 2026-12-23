@@ -103,15 +103,29 @@ PRE_ACTIVE_MOVE_ACTIONS_FIELDS = PRE_FUTURE_ATTACK_FIELDS | frozenset(FUTURE_ATT
 ACTIVE_MOVE_ACTIONS_FIELDS = ('active_move_actions',)
 # The complete W12 / Wave 3 layout (90 fields): the current layout before Gen 3 batch W16's Stockpile layers.
 PRE_STOCKPILE_FIELDS = PRE_ACTIVE_MOVE_ACTIONS_FIELDS | frozenset(ACTIVE_MOVE_ACTIONS_FIELDS)
-# + Gen 3 batch W16's per-mon Stockpile layers (M09d; [B,2,6] int32, each in [0, 3]; state.stockpile_layers): the current
-# layout (91 fields; generation identifier `stockpile_layers`). Every layout above predates it and decodes with every
-# layer zero, which is exact: no engine before W16 dispatched Stockpile (the only writer), so no saved mon had a layer. A
-# layout carrying the leaf must be exactly the current one; the leaf on any older layout (a partial layout) is not
-# accepted and refuses, and so does a malformed current packet (it is never decoded as an older generation).
+# + Gen 3 batch W16's per-mon Stockpile layers (M09d; [B,2,6] int32, each in [0, 3]; state.stockpile_layers): the
+# complete Wave 4 layout (91 fields; generation identifier `stockpile_layers`). Every layout above predates it and decodes
+# with every layer zero, which is exact: no engine before W16 dispatched Stockpile (the only writer), so no saved mon had
+# a layer.
 STOCKPILE_FIELDS = ('stockpile_layers',)
 STOCKPILE_MAX_LAYERS = 3   # stockpile.MAX_LAYERS, restated without importing JAX
-STATE_FIELDS = PRE_STOCKPILE_FIELDS | frozenset(STOCKPILE_FIELDS)
-STATE_SCHEMAS = (STATE_FIELDS, PRE_STOCKPILE_FIELDS, PRE_ACTIVE_MOVE_ACTIONS_FIELDS,
+# The complete Wave 4 layout (91 fields): the current layout before Gen 3 batch W06's ten M03 lock leaves.
+PRE_LOCK_FIELDS = PRE_STOCKPILE_FIELDS | frozenset(STOCKPILE_FIELDS)
+# + Gen 3 batch W06's (WIRE-RULINGS M03) ten lock leaves, all ten or none, in state.py's order: the current layout (101
+# fields). Every layout above predates them and decodes neutral (every leaf 0 except bide_source -1): exact, because no
+# engine before W06 had a lock volatile, a Bide or an insertion stamp. The one place the zero stamps are NOT exact is a mon
+# with BOTH a live charge_move and a live recharge_counter (two getLockedMove answerers whose insertion order was never
+# recorded): historical_lock_order refuses that state by name. A layout carrying only some of the leaves, or the leaves on
+# an older layout (without Wave 3-4 leaves included), is not an accepted schema and refuses.
+LOCK_FIELDS = ('locked_move', 'locked_counter', 'locked_aux', 'bide_damage', 'bide_source', 'locked_stamp', 'lock_clock',
+               'charge_stamp', 'recharge_stamp', 'lock_fatigue_draws')
+LOCK_SHAPES = {**{name: (2, 6, 5) for name in ('locked_move', 'locked_counter', 'locked_aux', 'locked_stamp')},
+               **{name: (2, 6) for name in ('bide_damage', 'bide_source', 'lock_clock', 'charge_stamp', 'recharge_stamp')},
+               'lock_fatigue_draws': (2,)}
+LOCK_NEUTRAL = {'bide_source': -1}   # every other lock leaf is neutral at 0
+LOCK_FATIGUE_BOUND = 4               # transition.LOCK_FATIGUE_BOUND, restated
+STATE_FIELDS = PRE_LOCK_FIELDS | frozenset(LOCK_FIELDS)
+STATE_SCHEMAS = (STATE_FIELDS, PRE_LOCK_FIELDS, PRE_STOCKPILE_FIELDS, PRE_ACTIVE_MOVE_ACTIONS_FIELDS,
                  PRE_FUTURE_ATTACK_FIELDS, PRE_MULTIHIT_FIELDS,
                  PRE_RESIDUAL_TIES_FIELDS, PRE_RANDOM_POWER_FIELDS,
                  PRE_SIDE_CONDITION_FIELDS, PRE_SUSPENSION_FIELDS,
@@ -119,6 +133,7 @@ STATE_SCHEMAS = (STATE_FIELDS, PRE_STOCKPILE_FIELDS, PRE_ACTIVE_MOVE_ACTIONS_FIE
 MULTIHIT_SHAPE = (2, 20)   # per lane: [seat, column], the frozen W05 layout of multihit_draws
 assert set(TRANSFORM_FIELDS) == PRE_CURE_FIELDS - PRE_TRANSFORM_FIELDS
 assert len(MULTIHIT_BOUNDS) == MULTIHIT_SHAPE[1]
+assert set(LOCK_FIELDS) == set(LOCK_SHAPES) and len(LOCK_FIELDS) == 10
 
 
 def missing_saved_cure(fields):
@@ -210,20 +225,22 @@ class ChanceControl:
         legacy={'draws','phazing','secondary','sleep_talk','entry_ties','initial_tie'}
         # Gen 3 batch W03b amendment: a capture made after W03b may also carry the appended random_power stream; a capture
         # made after W13 may also carry the appended residual_ties stream; a capture made after W05 may also carry the
-        # appended multihit stream; one made after W08 the delayed_accuracy stream (each optional and independent here).
-        optional=set(raw)-{'random_power','residual_ties','multihit','delayed_accuracy'}
+        # appended multihit stream; one made after W08 the delayed_accuracy stream; one made after W06 the lock_fatigue
+        # stream (each optional and independent here).
+        optional=set(raw)-{'random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue'}
         if optional not in (legacy,legacy|{'effect'},legacy|{'shed_skin'},legacy|{'effect','shed_skin'}):
             raise ValueError('complete original ChanceInputs required')
         # These are the original kernel's saved-array selectors on a suspended
         # action turn; not another RNG sample or reconstructed outcome.
         pending=bool(state.pending_residual[0])
         arrays={name:np.asarray(raw[name]) for name in raw}
-        # The appended W03b / W13 / W05 input streams, when present, are checked whole ([1,2] / [1,8] / [1,2,20], integral,
-        # in bound, per column for multihit) even on a suspended turn that replays the saved copy instead: a malformed
+        # The appended W03b / W13 / W05 / W06 input streams, when present, are checked whole ([1,2] / [1,8] / [1,2,20] /
+        # [1,2], integral, in bound, per column for multihit) even on a suspended turn that replays the saved copy instead: a malformed
         # captured stream is refused, never sliced.
         for name, shape, limit in (('random_power', (1, 2), 30300), ('residual_ties', (1, 8), 2),
                                    ('multihit', (1, *MULTIHIT_SHAPE), np.asarray(MULTIHIT_BOUNDS)),
-                                   ('delayed_accuracy', (1, 2), DELAYED_ACCURACY_BOUND)):
+                                   ('delayed_accuracy', (1, 2), DELAYED_ACCURACY_BOUND),
+                                   ('lock_fatigue', (1, 2), LOCK_FATIGUE_BOUND)):
             if name in arrays and (arrays[name].shape != shape or arrays[name].dtype.kind not in 'iu'
                                    or np.any(arrays[name] < 0) or np.any(arrays[name] >= limit)):
                 raise ValueError('actual original finite chance operands required: '+name)
@@ -312,6 +329,20 @@ class ChanceControl:
                     or np.any(impact>=DELAYED_ACCURACY_BOUND)):
                 raise ValueError('actual original finite chance operands required')
             value['delayed_accuracy']=impact.tolist()
+        if 'lock_fatigue' in raw:
+            # Gen 3 batch W06: the saved copy on a suspended turn (state.lock_fatigue_draws, the ORIGINAL draw as
+            # transition.py's resume restores it), else the step's input; chance_hooks.cjs answers the lockedmove fatigue
+            # confusion's random(2, 6) with 2 + v from it. A packet from before W06 has no saved copy (restore_state's zero
+            # is a decode neutral), so a suspended turn whose capture carries the stream refuses unless the actual saved
+            # packet itself carries lock_fatigue_draws (as for multihit above).
+            if pending and ('lock_fatigue_draws' not in captured['before']['state']
+                            or 'lock_fatigue_draws' not in layout):
+                raise ValueError('actual original finite chance operands required: lock_fatigue')
+            fatigue=state.lock_fatigue_draws[0] if pending else arrays['lock_fatigue'][0]
+            if (fatigue.shape!=(2,) or fatigue.dtype.kind not in 'iu' or np.any(fatigue<0)
+                    or np.any(fatigue>=LOCK_FATIGUE_BOUND)):
+                raise ValueError('actual original finite chance operands required')
+            value['lock_fatigue']=fatigue.tolist()
         self.control.write_text(json.dumps(value));return value
 
     def end(self):
@@ -336,7 +367,8 @@ def _state_values(packet, layout):
                                      *((name, 'int32', (8,)) for name in RESIDUAL_TIES_FIELDS),
                                      *((name, 'int32', MULTIHIT_SHAPE) for name in MULTIHIT_FIELDS),
                                      *((name, 'int32', (2,)) for name in FUTURE_ATTACK_FIELDS + ACTIVE_MOVE_ACTIONS_FIELDS),
-                                     *((name, 'int32', (2, 6)) for name in STOCKPILE_FIELDS)):
+                                     *((name, 'int32', (2, 6)) for name in STOCKPILE_FIELDS),
+                                     *((name, 'int32', LOCK_SHAPES[name]) for name in LOCK_FIELDS)):
         if extra in layout:
             spec = layout[extra]
             if tuple(spec['shape']) != extra_shape or np.dtype(spec['dtype']) != np.dtype(kind):
@@ -476,10 +508,28 @@ def no_active_move_actions():
 
 
 def no_stockpile():
-    """W16's Stockpile layers for a recognised layout from before W16 (STATE_SCHEMAS[1:]): zero ([1,2,6] int32). Exact for
-    those layouts: no earlier engine dispatched Stockpile, the leaf's only writer, so no saved mon held a layer. Used only on
+    """W16's Stockpile layers for a recognised layout from before W16: zero ([1,2,6] int32). Exact for those layouts: no
+    earlier engine dispatched Stockpile, the leaf's only writer, so no saved mon held a layer. Used only on
     restore_state's path."""
     return {name: np.zeros((1, 2, 6), np.int32) for name in STOCKPILE_FIELDS}
+
+
+def historical_lock_order(values):
+    """Gen 3 batch W06: a layout from before W06 has no insertion stamps. Zero stamps are exact while each mon has at most
+    one getLockedMove answerer; a mon holding BOTH a live charge_move (twoturnmove) and a live recharge_counter
+    (mustrecharge) has two answerers whose order was never recorded (state.get_locked_move would pick one by index):
+    refused by name, never guessed. Returns nothing."""
+    charge = np.asarray(values['charge_move']); recharge = np.asarray(values['recharge_counter'])
+    if np.any((charge > 0) & (recharge > 0)):
+        raise ValueError('ambiguous historical lock order: refused')
+
+
+def no_locks(values):
+    """W06's ten lock leaves for a recognised layout from before W06 (STATE_SCHEMAS[1:]): neutral (every leaf 0 except
+    bide_source -1, [1,...] int32), after historical_lock_order. Exact for those layouts: no earlier engine had a lock
+    volatile, a Bide or an insertion stamp. Used only on restore_state's path."""
+    historical_lock_order(values)
+    return {name: np.full((1, *LOCK_SHAPES[name]), LOCK_NEUTRAL.get(name, 0), np.int32) for name in LOCK_FIELDS}
 
 
 def _no_suspension_queue(values):
@@ -488,38 +538,42 @@ def _no_suspension_queue(values):
     (or refused) by historical_attract_source, the TRUANT volatile bit, bound once (or refused) by
     historical_truant_volatile, W04's side-condition counters (zero), W03b's saved random_power copy (zero), W13's
     saved residual_ties copy (zero), W05's saved multihit copy (zero), W08's delayed-attack leaves (empty), W12's
-    action count (zero) and W16's Stockpile layers (zero)."""
+    action count (zero), W16's Stockpile layers (zero) and W06's lock leaves (neutral, or refused by
+    historical_lock_order)."""
     return {**values, 'volatile': historical_truant_volatile(values),
             'queued_switch_target': np.full((1, 2), -1, np.int32),
             'queued_run_switch': np.zeros((1, 2), np.bool_), 'attract_source': historical_attract_source(values),
             **no_side_conditions(), **no_random_power(), **no_residual_ties(), **no_multihit(), **no_future_attack(),
-            **no_active_move_actions(), **no_stockpile()}
+            **no_active_move_actions(), **no_stockpile(), **no_locks(values)}
 
 
 def restore_state(values):
-    """Decode a validated older layout. The complete W12 layout gains W16's Stockpile layers as zero; the complete W08
-    layout also gains W12's action count as zero; the complete W05 layout also gains W08's five leaves as empty; the
-    complete W13 layout also gains W05's saved multihit copy as zero; the complete W03b layout also gains W13's saved
-    residual_ties copy as zero; the complete W04 layout also gains W03b's saved random_power copy as zero; the complete
-    layout before W04 also gains its four side-condition counters as zero; missing switch-queue suspension leaves are
-    filled as inactive (-1, False); missing saved chance operands (layouts before the Shed Skin bank) decode only on a
-    closed turn. Any other field set refuses."""
+    """Decode a validated older layout. The complete Wave 4 layout gains W06's ten lock leaves as neutral (refused by
+    name where two answerers' order is unknown), and so does every layout below; the complete W12 layout also gains
+    W16's Stockpile layers as zero; the complete W08 layout also gains W12's action count as zero; the complete W05
+    layout also gains W08's five leaves as empty; the complete W13 layout also gains W05's saved multihit copy as zero;
+    the complete W03b layout also gains W13's saved residual_ties copy as zero; the complete W04 layout also gains
+    W03b's saved random_power copy as zero; the complete layout before W04 also gains its four side-condition counters
+    as zero; missing switch-queue suspension leaves are filled as inactive (-1, False); missing saved chance operands
+    (layouts before the Shed Skin bank) decode only on a closed turn. Any other field set refuses."""
+    if values.keys() == PRE_LOCK_FIELDS:
+        return BattleState(**values, **no_locks(values))
     if values.keys() == PRE_STOCKPILE_FIELDS:
-        return BattleState(**values, **no_stockpile())
+        return BattleState(**values, **no_stockpile(), **no_locks(values))
     if values.keys() == PRE_ACTIVE_MOVE_ACTIONS_FIELDS:
-        return BattleState(**values, **no_active_move_actions(), **no_stockpile())
-    wave34 = {**no_future_attack(), **no_active_move_actions(), **no_stockpile()}
+        return BattleState(**values, **no_active_move_actions(), **no_stockpile(), **no_locks(values))
+    wave345 = {**no_future_attack(), **no_active_move_actions(), **no_stockpile(), **no_locks(values)}
     if values.keys() == PRE_FUTURE_ATTACK_FIELDS:
-        return BattleState(**values, **wave34)
+        return BattleState(**values, **wave345)
     if values.keys() == PRE_MULTIHIT_FIELDS:
-        return BattleState(**values, **no_multihit(), **wave34)
+        return BattleState(**values, **no_multihit(), **wave345)
     if values.keys() == PRE_RESIDUAL_TIES_FIELDS:
-        return BattleState(**values, **no_residual_ties(), **no_multihit(), **wave34)
+        return BattleState(**values, **no_residual_ties(), **no_multihit(), **wave345)
     if values.keys() == PRE_RANDOM_POWER_FIELDS:
-        return BattleState(**values, **no_random_power(), **no_residual_ties(), **no_multihit(), **wave34)
+        return BattleState(**values, **no_random_power(), **no_residual_ties(), **no_multihit(), **wave345)
     if values.keys() == PRE_SIDE_CONDITION_FIELDS:
         return BattleState(**values, **no_side_conditions(), **no_random_power(), **no_residual_ties(), **no_multihit(),
-                           **wave34)
+                           **wave345)
     if missing_saved_cure(values.keys()):
         return _restore_closed_state(values)
     if values.keys() != PRE_SUSPENSION_FIELDS:

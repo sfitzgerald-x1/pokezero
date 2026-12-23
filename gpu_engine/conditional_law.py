@@ -17,19 +17,19 @@ from .fidelity_panel import WholeSlotUnknown, table_snapshot
 from .finite_law import Axis, Case, COORDINATES, Observation, Plan
 
 
-KERNEL_MODULES = tuple("absorption action_history baton berries combat critical damage_moves effects encore entry focus_punch forecast formula_moves future_attack gated_moves held_extra infatuation items linked_traps markers mechanics multihit ohko phazing power_markers pressure pursuit random_power request_law residual_order residual_volatiles secondary self_destruct side_conditions sleep_talk solar_beam state stockpile sustain transform transition variable_moves weather".split())
+KERNEL_MODULES = tuple("absorption action_history baton berries combat critical damage_moves effects encore entry focus_punch forecast formula_moves future_attack gated_moves held_extra infatuation items linked_traps locked_moves markers mechanics multihit ohko phazing power_markers pressure pursuit random_power request_law residual_order residual_volatiles secondary self_destruct side_conditions sleep_talk solar_beam state stockpile sustain transform transition variable_moves weather".split())
 # One whole-file sha256 per kernel module, in KERNEL_MODULES order (it replaced a single KERNEL_SHA256 over them).
 KERNEL_PINS = {
     'absorption.py': '2d684602eb9aa69bc470b215c188533b0e1c4d8495dd5b71ca2508dc38f20623',
     'action_history.py': 'a47bdb2712f7eadaed12d91ede70be2ebe9f1c1ae3f70fe56495437997212407',
-    'baton.py': 'afa6d4b4032b9f7bb3c0e0235df183f14524ef0dee6f839e44b1d1aee24891f8',
+    'baton.py': '5810f8d4aa81cc4b7e7a4147ba5771735cc8114d3077c08638b7f89effe46e43',
     'berries.py': 'b0caacf0bbbec088494fcdd65c17678614015214ede040cf011e5d604e42ecd2',
     'combat.py': 'f687af3b5699e160542eaf7b32bb6fc61d67ff877e77891db150da1e224365b0',
     'critical.py': '7f8be9394e5a5473df5e6e9e9dcd242947ac0970cf5f46d50e27b27658e58f72',
     'damage_moves.py': '1c86c187a8fc5b5c2749e5b1e01c1676415889c6d1cb9c7f50c644b54e299101',
     'effects.py': 'e1f6e4ec1498e45d1561c4ff1fbe7853007a74ad83de6f17068daaf2ddba3d44',
     'encore.py': '3d5364dc1536a7a87ada62b9607ec184a61e6f97675df767fdd714f46af71af5',
-    'entry.py': '5c1c8027513b58a7f2f3598b40c8c92963c715942415e3228e5eba6ed8bebade',
+    'entry.py': 'b9ab5d982e0e4ca8009d414ddf3c65f9f4d9ee45d97653099dc46a721904b1ac',
     'focus_punch.py': '881bd17a84dc22576aa618256ada2b0f67bee29224dbb50508925b55e119585f',
     'forecast.py': '3c08324c4012ab60b8aa33f1a3d217c820783c4b85e0e0f5b0bdc2feade97bcf',
     'formula_moves.py': '6c2ba8c96e753ad6670cccaa0b3d38ff7d8ca2ec18433a417cf09b73aa778cd3',
@@ -39,6 +39,7 @@ KERNEL_PINS = {
     'infatuation.py': 'bef1bdf2adc7e2bdc3f1280871d31d25d8d6092e140ab708db11b1492437d5cd',
     'items.py': '711940424ede297d7a9ec86aaa8e82ac1146ed21630d76943294a39452294b95',
     'linked_traps.py': '743c01ee69509162e7829ae555b85f069f1c20ec9bd19cec0779d066894bade4',
+    'locked_moves.py': '2a89dc8fb4949d19fc8de7dfb00c5a9c14783da6731d405061b25f4fd5d79285',
     'markers.py': '9d41fbeb6fd78b2291773370fbe466cf77acd3634741e2478ad71216d62e5b3d',
     'mechanics.py': 'fa63643594e8e01cae573c324fbd442fd82ddf63e4514bc23c2e3a4c337e3444',
     'multihit.py': '9667eb093cc72830532c94a82ef60ccc8ed37f8afb728c202d93df9b07b15578',
@@ -49,26 +50,26 @@ KERNEL_PINS = {
     'pursuit.py': '34bad2e78caea95bb3b3681f35595a22ebb268ed0cc2bda6d9a79cafce06c394',
     'random_power.py': '19de7a7ae880a2e0a937a415aa166d96fb672d2f26af4d78e4ad292c4db46a6f',
     'request_law.py': '9174bc93843dbd0b928d11b676f5039c17951192602b06a5343bd36d1d02ba67',
-    'residual_order.py': '7c26f747af4beab4fcdb76a0301c816d5daae39ac70c6cceced3370303f64908',
+    'residual_order.py': '08737177ad1c7189650ffbf362a6e12bbcd0417e13791388492ed48893dd53c0',
     'residual_volatiles.py': '84b6e38592e08a7ffa9fd6f07433ec8d735555f1be2a26cc3f37ad4274dea46b',
-    'secondary.py': '7c7b31960e3d7cda93e4bc3665f2973c49c12257278540737c83f66bc9ad9df9',
+    'secondary.py': 'f1a5a39b3d3721b2f4bc35075feaa4c6b44ba8d7fa508ceaa97c278cfbf818ba',
     'self_destruct.py': 'b3c9df0ea093eca7c0960b4c4ffd4277e289a0ded6f32f914466c0752fa9b739',
     'side_conditions.py': '607a10bdb10c1d92e7354d4df9239b7dbfc103adb741e0a18f248742a65aebfc',
     'sleep_talk.py': '968a78ddde87158b13f68dfcacc2158f07336d82c1be472d2283421e8583c154',
     'solar_beam.py': '5463e103392e24df7cc560003740b7e425aba766a0d1bba90ff4428606849155',
-    'state.py': '9c9a4a331ac6b92cf17e92cbd1a8350b21975d613c899977ae48bdca4b1b7a36',
+    'state.py': '6d534fdcdefa2507d2f8ca8b324f43ce172c2c997b10e5541a284649114fa9d3',
     'stockpile.py': '19a1a0c6b28df3591b19272ca9e82b907a93028d586d8fb5aff8efa7c20e713c',
     'sustain.py': '0b575a55f091312679058e0ab990116b1f2348f163654ae777e293c1e7b51b24',
     'transform.py': '5ff5f4613ec84b6ca7a72efec3ffd6b64dcf28d1f1672c633428a8e5dc45e20b',
-    'transition.py': '62cea4ae5167fb105a5a23d69b913def3ce53627f9fe4a0723cb654fcde6addc',
+    'transition.py': '0147e7d9bf133ef535957b9d879be49aa7dab6fa31b0f818758532fd2a13552c',
     'variable_moves.py': '0d3655aac5b547782457be46ebfee0b8b66ece3a360d05d4ec34cebbf801ea6d',
     'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',
 }
 MAPPING_PINS = {
-    'conditioned_future.py': '0a3877073796d64f82470a6bf1df1c8b094a1e5771e4ad535741372722fc3765',
+    'conditioned_future.py': '0d41b2b5e1d10a432a32c65642ab3a93c6d30d9af27acd609d75fedcc94b1e98',
     'fidelity_panel.py': '728c1d14c3cc5e95de63d6d3770d143263d58c0d5d7dec8a444b64c5b829099f',
-    'finite_law.py': '513f02fc8ea93173013cc5be888415fce2489616d7aa9f0aae95a90b5470ef8c',
-    'future_state.py': '3986b4bc3fd0975897d000e2749686b958eab87b5bbe4bd4496ca5b8ece14d9d',
+    'finite_law.py': '4cbd90856be5adb5073c8f8d32ad9b0065c6da848ea751cbb5243598ed120bce',
+    'future_state.py': 'd2ba51eb7c142783101401d6582f0b55c12cf9975e1f0d8ae1d4b7013b1dae4f',
 }
 
 
@@ -129,6 +130,12 @@ def _law():
             # (conditioned_future.SAVED_DELAYED_ACCURACY).
             axes.append(Axis(name, (), inactive_reason="A legal live pending-residual request replays its saved "
                 "delayed_accuracy copy (state.delayed_accuracy_draws), overriding this fresh coordinate"))
+        elif name.startswith("lock_fatigue."):
+            # Gen 3 batch W06 (M03.R8 P4): the resumed step reads state.lock_fatigue_draws (transition.py, where(resuming,
+            # state.lock_fatigue_draws, ..)), the ORIGINAL draw kept through repeated suspension; the copy joins every
+            # suspended key (conditioned_future.SAVED_LOCK_FATIGUE).
+            axes.append(Axis(name, (), inactive_reason="A legal live pending-residual request replays its saved "
+                "lock_fatigue copy (state.lock_fatigue_draws), overriding this fresh coordinate"))
         else:
             reason = ("No unresolved initial entry; initial_tie is not consumed" if name == "initial_tie"
                 else "A legal live pending-residual request uses its saved capsule, overriding this fresh coordinate")
@@ -374,6 +381,31 @@ def _resumed_delayed_impact_reachable(data, metadata):
     return any(int(move) in ids for move in data["moves"][actor][active])
 
 
+# Gen 3 batch W06 (M03.R8 P4; the SAVED_MULTIHIT_QUEUED_MEMBER pattern): the saved lock_fatigue copy. A resumed step
+# replays state.lock_fatigue_draws (the original draw, kept through every repeated suspension), and the residual tail reads
+# it where a holder's lockedmove ends with trueDuration <= 1 and starts confusion for 2 + v. conditioned_future binds the
+# copy into every suspended key (SAVED_LOCK_FATIGUE, the required keyword-only `saved_lock_fatigue` of _complete_key), but
+# the version-1 native resume wire (CAPSULE_FIELDS, unchanged) cannot carry it. So a resumed root where some party member
+# already holds a lockedmove that can end at the resumed residual with trueDuration <= 1 refuses the whole root by this
+# name. A lock the queued actor starts in the resumed step lasts past that residual (duration 2), so it needs none.
+# Restated without importing JAX: locked_moves.SLOT_LOCKEDMOVE 0.
+SAVED_LOCK_FATIGUE_QUEUED_MEMBER = "SAVED_LOCK_FATIGUE_QUEUED_MEMBER"
+SAVED_LOCK_FATIGUE_SLOT = 0
+
+
+def _saved_lock_fatigue_reachable(data):
+    """Gen 3 batch W06: the sides whose saved lock_fatigue column the resumed residual can read: a party member (an active,
+    a Baton recipient's source included; a benched holder only over-refuses) whose lockedmove slot is held with counter <=
+    1 and trueDuration (locked_aux) <= 1. Read by name; a historical state without the leaves has no lock and reads
+    nothing."""
+    if "locked_move" not in data:
+        return ()
+    slot = SAVED_LOCK_FATIGUE_SLOT
+    return tuple(s for s in range(2) if any(
+        data["locked_move"][s][p][slot] and data["locked_counter"][s][p][slot] <= 1
+        and data["locked_aux"][s][p][slot] <= 1 for p in range(6)))
+
+
 def plan_for_suspension(state, index, actions, table, metadata, *, certificate,
                         cap, native_module=None, search_module=None):
     """Bind legality and all four fresh entry-tie cases before JAX executes.
@@ -438,6 +470,12 @@ def plan_for_suspension(state, index, actions, table, metadata, *, certificate,
                 "(W05): the resumed step replays the saved multihit_draws copy (M01.R5). The suspended key binds that copy, "
                 "but the version-1 native resume wire (CAPSULE_FIELDS) cannot supply it, so the native successor cannot be "
                 "conditioned on the same draws")
+        # Gen 3 batch W06: a resumed residual that can read the saved lock_fatigue copy refuses by name, last.
+        fatigue_sides = _saved_lock_fatigue_reachable(data)
+        if fatigue_sides:
+            return refuse(SAVED_LOCK_FATIGUE_QUEUED_MEMBER, "A party member of side(s) " + repr(list(fatigue_sides))
+                + " holds a lockedmove that can end at the resumed residual with trueDuration <= 1, which reads the saved "
+                "lock_fatigue_draws copy (confusion 2 + v); the version-1 native resume wire (CAPSULE_FIELDS) cannot carry it")
         from .transition import action_mask
         # The actual supplied table participates in legality. No native-value
         # equality test is used to hide deterministic table divergences.

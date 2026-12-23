@@ -284,6 +284,7 @@ Nothing was run to write this note.
 |---|---|---|---|
 | existing | 2 `LEECH_SEED`, 8 `TRUANT` | existing leaves (`baton.py:37-53`) | 0, 1, 4-7 |
 | M09b (W13) | 3 `ROOTED`, 19 `CURSED` | - | 18 `NIGHTMARE` |
+| M03 (W06) | none (`baton.M03_BATON_COPY = 0`) | the five lock slots (`locked_move`, `locked_counter`, `locked_aux`, `locked_stamp`), `lock_clock`, `bide_damage`, `bide_source`, both stamps (`charge_stamp`, `recharge_stamp`) and the recharge payload `recharge_counter` | 11 `DEFENSE_CURL` |
 | M08 (W10) | 22 `GRUDGE` | `taunt_counter` | 20 `TORMENT`, 21 `IMPRISON`, `disable_counter`, the `disabled` slots |
 | M09a (W11) | 13 `LOCK_ON` | `lock_on_counter`, `lock_on_target` (no remap) | 10 `MINIMIZE`, 12 `FORESIGHT` |
 | M09c (W14) | 14 `CHARGE`, 15 `MUD_SPORT`, 16 `WATER_SPORT`, 17 `RAGE` | - | - |

@@ -48,6 +48,10 @@ MULTIHIT_WIDTH = len(MULTIHIT_BOUNDS)   # 20 = multihit.MULTIHIT_WIDTH
 # Indexed by the LANDING TARGET's side: the order-11 impact's accuracy roll. No planner branches on it yet: a root that
 # can land a delayed attack is refused whole (DELAYED_IMPACT_UNPLANNED), so every plan declares it inactive by domain.
 DELAYED_ACCURACY_BOUND = 100
+# Gen 3 batch W06 (WIRE-RULINGS M03.R8 P4; wave 5): transition.LOCK_FATIGUE_BOUND (ChanceInputs.lock_fatigue [B,2] int32,
+# salt 4358898, ChanceInputs position 12), restated without importing JAX: one draw per holder side, its lockedmove fatigue
+# confusion lasting 2 + v.
+LOCK_FATIGUE_BOUND = 4
 # Names follow ChanceInputs, without importing JAX or mutating a native flag. The effect stream is appended last
 # (§6), so every earlier coordinate keeps its position.
 COORDINATES = tuple(
@@ -75,12 +79,16 @@ COORDINATES = tuple(
     # Gen 3 batch W08 (wave-3 integration): ChanceInputs.delayed_accuracy, appended after multihit.* so every earlier
     # coordinate keeps its position.
     + [(f"delayed_accuracy.{side}", DELAYED_ACCURACY_BOUND) for side in range(2)]
+    # Gen 3 batch W06 (wave 5): ChanceInputs.lock_fatigue, appended after delayed_accuracy.* so every earlier coordinate
+    # keeps its position. One coordinate per holder side.
+    + [(f"lock_fatigue.{side}", LOCK_FATIGUE_BOUND) for side in range(2)]
 )
 EFFECT_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("effect."))
 RANDOM_POWER_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("random_power."))
 RESIDUAL_TIES_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("residual_ties."))
 MULTIHIT_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("multihit."))
 DELAYED_ACCURACY_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("delayed_accuracy."))
+LOCK_FATIGUE_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("lock_fatigue."))
 
 
 def chance_fields(values: Mapping[str, int]) -> dict:
@@ -94,6 +102,7 @@ def chance_fields(values: Mapping[str, int]) -> dict:
     And for `multihit` (W05, registered at the wave-2 refit): both seats' twenty columns are always passed, [2][20],
     never left None, dormant columns included.
     And for `delayed_accuracy` (W08, registered at the wave-3 integration): both landing sides are always passed.
+    And for `lock_fatigue` (W06, registered at wave 5): both holder sides are always passed.
     """
     missing = [name for name, _ in COORDINATES if name not in values]
     if missing:
@@ -108,6 +117,7 @@ def chance_fields(values: Mapping[str, int]) -> dict:
         residual_ties=[values[name] for name in RESIDUAL_TIES_COORDINATES],
         multihit=[[values[f"multihit.{s}.{c}"] for c in range(MULTIHIT_WIDTH)] for s in range(2)],
         delayed_accuracy=[values[name] for name in DELAYED_ACCURACY_COORDINATES],
+        lock_fatigue=[values[name] for name in LOCK_FATIGUE_COORDINATES],
         effect=[[values[f"effect.{s}.{c}"] for c in range(len(EFFECT_BOUNDS))] for s in range(2)])
 
 

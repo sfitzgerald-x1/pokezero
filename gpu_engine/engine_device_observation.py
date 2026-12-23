@@ -6,6 +6,7 @@ Missing feature hooks write literal zero, listed by ``column_manifest``. Errors
 are data: they never remove a row or turn a partial view into a capture abort.
 This first cut is not an all-column parity or throughput qualification.
 """
+from types import SimpleNamespace
 from typing import NamedTuple
 
 import jax
@@ -361,7 +362,7 @@ def encode(state, public, tables, *, observer_sides, legal_action_mask, self_mov
     # Actual owning move slots; static mechanics share the original v4 algebra.
     actor = j.clip(own['active'], 0, 5)
     move = own['moves'][rows, actor]; pp = own['pp'][rows, actor]
-    from .state import usable_moves
+    from .state import LOCK_MON_LEAVES, LOCK_SLOT_LEAVES, LOCK_SOURCE_RECHARGE, get_locked_move, usable_moves
     # Run the unchanged request algebra on ONLY the selected owning side.
     request = _OwnRequest(*(getattr(state, name)[rows, owner][:, None] for name in _OwnRequest._fields
         if name != 'recharge_counter'))
@@ -369,9 +370,18 @@ def encode(state, public, tables, *, observer_sides, legal_action_mask, self_mov
     # trapped). Structs without the leaf (request fixtures) have no recharge.
     if getattr(state, 'recharge_counter', None) is not None:
         request = request._replace(recharge_counter=state.recharge_counter[rows, owner][:, None])
+    # Gen 3 W06: getLockedMove() is the OLDEST answerer among the M03 locks, the charge and the recharge
+    # (state.get_locked_move, the one shared decision). The lock leaves join the request BEFORE usable_moves, so a locked
+    # move with no PP is never replaced by Struggle. Structs without the leaves (fixtures) have only charge / recharge.
+    locked = None
+    if getattr(state, 'locked_move', None) is not None:
+        request = SimpleNamespace(**request._asdict(), **{name: getattr(state, name)[rows, owner][:, None]
+            for name in LOCK_SLOT_LEAVES + LOCK_MON_LEAVES})
+        locked = get_locked_move(request)
     usable = usable_moves(request)[:, 0]
     struggle = ~j.any(usable, axis=-1)
-    charge_move = request.charge_move[:, 0][rows, actor]
+    # The forced move id of this request (0: none, or the Recharge pseudo-move, which has no dex move).
+    charge_move = request.charge_move[:, 0][rows, actor] if locked is None else locked.move[:, 0]
     charged = charge_move > 0
     charge_slot = j.argmax(move == charge_move[:, None], axis=-1)
     move_targets = j.broadcast_to(j.arange(4, dtype=j.int32), (b, 4)).at[:, 0].set(j.where(charged, charge_slot, 0))
@@ -390,7 +400,8 @@ def encode(state, public, tables, *, observer_sides, legal_action_mask, self_mov
     # fields); lanes 1-3 absent; the engine mask already makes lane 0 the only legal action (trapped).
     recharging = j.zeros(b, bool)
     if getattr(state, 'recharge_counter', None) is not None and tables.recharge_primary is not None:
-        recharging = state.recharge_counter[rows, owner][rows, actor] > 0
+        recharging = (state.recharge_counter[rows, owner][rows, actor] > 0 if locked is None
+            else locked.held[:, 0] & (locked.source[:, 0] == LOCK_SOURCE_RECHARGE))
     recharge_row = recharging[:, None] & (j.arange(4) == 0) & acting[:, None]
     move = j.where(recharging[:, None], 0, move)
     moves_present = ((move > 0) & acting[:, None]) | recharge_row

@@ -757,15 +757,18 @@ LEGACY_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v1'
 # layout that omits exactly the Gen 3 wave-1 state leaves added after it.
 V2_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v2'
 # The Gen 3 wave-1 generation (the six wave-1 state leaves present), preserved as a historical layout that omits exactly
-# the Gen 3 wave-2 state leaf added after it.
+# the Gen 3 wave-2 state leaf and W06's ten lock leaves added after it.
 V3_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v3'
 # The Gen 3 wave-2 generation (W05's multihit leaf present), preserved as a historical layout that omits the Gen 3
-# wave-3 and wave-4 state leaves added after it.
+# wave-3, wave-4 and wave-5 state leaves added after it.
 V4_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v4'
 # The Gen 3 wave-3 generation (W08's five leaves and W12's action count present), preserved as a historical layout
-# that omits exactly the Gen 3 wave-4 state leaf (W16's Stockpile layers) added after it.
+# that omits the Gen 3 wave-4 and wave-5 state leaves added after it.
 V5_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v5'
-CURRENT_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v6'
+# The Gen 3 wave-4 generation (W16's Stockpile layers present), preserved as a historical layout that omits exactly
+# Gen 3 batch W06's ten M03 lock leaves.
+V6_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v6'
+CURRENT_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v7'
 
 # Independently prescribed immutable primitive declarations that every registry validation checks exact key sets and
 # field-by-field values/types against (no mutable backing dictionary or alias exists anywhere in this module).
@@ -791,26 +794,55 @@ _PRESCRIBED_ADDED_LEAVES = (
     ('state.active_move_actions', (2,), 'int32', 0),
     # Gen 3 wave 4 (W16 Stockpile): see ADDED_LEAVES below.
     ('state.stockpile_layers', (2, 6), 'int32', 0),
+    # Gen 3 wave 5 (W06 M03 locks): see ADDED_LEAVES below.
+    ('state.locked_move', (2, 6, 5), 'int32', 0),
+    ('state.locked_counter', (2, 6, 5), 'int32', 0),
+    ('state.locked_aux', (2, 6, 5), 'int32', 0),
+    ('state.bide_damage', (2, 6), 'int32', 0),
+    ('state.bide_source', (2, 6), 'int32', -1),
+    ('state.locked_stamp', (2, 6, 5), 'int32', 0),
+    ('state.lock_clock', (2, 6), 'int32', 0),
+    ('state.charge_stamp', (2, 6), 'int32', 0),
+    ('state.recharge_stamp', (2, 6), 'int32', 0),
+    ('state.lock_fatigue_draws', (2,), 'int32', 0),
 )
+# Gen 3 batch W06's ten leaf paths, sorted (each older generation's omission set is extended by exactly these).
+_W06_LOCK_LEAVES = (
+    'state.bide_damage', 'state.bide_source', 'state.charge_stamp', 'state.lock_clock', 'state.lock_fatigue_draws',
+    'state.locked_aux', 'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.recharge_stamp')
 _PRESCRIBED_SNAPSHOT_SCHEMAS = (
     (LEGACY_SNAPSHOT_SCHEMA, (
-        'state.active_move_actions', 'state.attract_source', 'state.delayed_accuracy_draws', 'state.future_counter',
-        'state.future_damage', 'state.future_move', 'state.future_source', 'state.light_screen_counter',
-        'state.mist_counter', 'state.multihit_draws', 'state.queued_run_switch', 'state.queued_switch_target',
-        'state.random_power_draws', 'state.reflect_counter', 'state.residual_tie_draws', 'state.safeguard_counter',
-        'state.stockpile_layers')),
+        'state.active_move_actions', 'state.attract_source', 'state.bide_damage', 'state.bide_source',
+        'state.charge_stamp', 'state.delayed_accuracy_draws', 'state.future_counter', 'state.future_damage',
+        'state.future_move', 'state.future_source', 'state.light_screen_counter', 'state.lock_clock',
+        'state.lock_fatigue_draws', 'state.locked_aux', 'state.locked_counter', 'state.locked_move',
+        'state.locked_stamp', 'state.mist_counter', 'state.multihit_draws', 'state.queued_run_switch',
+        'state.queued_switch_target', 'state.random_power_draws', 'state.recharge_stamp', 'state.reflect_counter',
+        'state.residual_tie_draws', 'state.safeguard_counter', 'state.stockpile_layers')),
     (V2_SNAPSHOT_SCHEMA, (
-        'state.active_move_actions', 'state.delayed_accuracy_draws', 'state.future_counter', 'state.future_damage',
-        'state.future_move', 'state.future_source', 'state.light_screen_counter', 'state.mist_counter',
-        'state.multihit_draws', 'state.random_power_draws', 'state.reflect_counter', 'state.residual_tie_draws',
-        'state.safeguard_counter', 'state.stockpile_layers')),
+        'state.active_move_actions', 'state.bide_damage', 'state.bide_source', 'state.charge_stamp',
+        'state.delayed_accuracy_draws', 'state.future_counter', 'state.future_damage', 'state.future_move',
+        'state.future_source', 'state.light_screen_counter', 'state.lock_clock', 'state.lock_fatigue_draws',
+        'state.locked_aux', 'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.mist_counter',
+        'state.multihit_draws', 'state.random_power_draws', 'state.recharge_stamp', 'state.reflect_counter',
+        'state.residual_tie_draws', 'state.safeguard_counter', 'state.stockpile_layers')),
     (V3_SNAPSHOT_SCHEMA, (
-        'state.active_move_actions', 'state.delayed_accuracy_draws', 'state.future_counter', 'state.future_damage',
-        'state.future_move', 'state.future_source', 'state.multihit_draws', 'state.stockpile_layers')),
+        'state.active_move_actions', 'state.bide_damage', 'state.bide_source', 'state.charge_stamp',
+        'state.delayed_accuracy_draws', 'state.future_counter', 'state.future_damage', 'state.future_move',
+        'state.future_source', 'state.lock_clock', 'state.lock_fatigue_draws', 'state.locked_aux',
+        'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.multihit_draws',
+        'state.recharge_stamp', 'state.stockpile_layers')),
     (V4_SNAPSHOT_SCHEMA, (
-        'state.active_move_actions', 'state.delayed_accuracy_draws', 'state.future_counter', 'state.future_damage',
-        'state.future_move', 'state.future_source', 'state.stockpile_layers')),
-    (V5_SNAPSHOT_SCHEMA, ('state.stockpile_layers',)),
+        'state.active_move_actions', 'state.bide_damage', 'state.bide_source', 'state.charge_stamp',
+        'state.delayed_accuracy_draws', 'state.future_counter', 'state.future_damage', 'state.future_move',
+        'state.future_source', 'state.lock_clock', 'state.lock_fatigue_draws', 'state.locked_aux',
+        'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.recharge_stamp',
+        'state.stockpile_layers')),
+    (V5_SNAPSHOT_SCHEMA, (
+        'state.bide_damage', 'state.bide_source', 'state.charge_stamp', 'state.lock_clock', 'state.lock_fatigue_draws',
+        'state.locked_aux', 'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.recharge_stamp',
+        'state.stockpile_layers')),
+    (V6_SNAPSHOT_SCHEMA, _W06_LOCK_LEAVES),
     (CURRENT_SNAPSHOT_SCHEMA, ()),
 )
 _PRESCRIBED_TRUSTED_HISTORICAL_FIXTURES = (
@@ -1420,27 +1452,57 @@ ADDED_LEAVES = validate_added_leaves(MappingProxyType({
     # Gen 3 wave 4. W16 (M09d): per-mon Stockpile layers [2,6]; 0 for every mon of a game that never used Stockpile, so
     # every snapshot recorded before W16 fills it exactly.
     'state.stockpile_layers': make_added_leaf('state.stockpile_layers', (2, 6), 'int32', 0),
+    # Gen 3 wave 5. W06 (M03): the ten lock leaves, neutral = no lock (bide_source -1, every other leaf 0). Exact for
+    # every older generation: no engine before W06 admitted an M03 move, so no slot was live; a lone charge or recharge
+    # answerer with stamp 0 stays the oldest. A historical state whose zero stamps cannot order its answerers (live
+    # charge_move AND recharge_counter on one mon) is refused by load_snapshot.
+    'state.locked_move': make_added_leaf('state.locked_move', (2, 6, 5), 'int32', 0),
+    'state.locked_counter': make_added_leaf('state.locked_counter', (2, 6, 5), 'int32', 0),
+    'state.locked_aux': make_added_leaf('state.locked_aux', (2, 6, 5), 'int32', 0),
+    'state.bide_damage': make_added_leaf('state.bide_damage', (2, 6), 'int32', 0),
+    'state.bide_source': make_added_leaf('state.bide_source', (2, 6), 'int32', -1),
+    'state.locked_stamp': make_added_leaf('state.locked_stamp', (2, 6, 5), 'int32', 0),
+    'state.lock_clock': make_added_leaf('state.lock_clock', (2, 6), 'int32', 0),
+    'state.charge_stamp': make_added_leaf('state.charge_stamp', (2, 6), 'int32', 0),
+    'state.recharge_stamp': make_added_leaf('state.recharge_stamp', (2, 6), 'int32', 0),
+    # The saved suspended-turn copy of ChanceInputs.lock_fatigue; 0 whenever no turn is suspended.
+    'state.lock_fatigue_draws': make_added_leaf('state.lock_fatigue_draws', (2,), 'int32', 0),
 }))
 
 SNAPSHOT_SCHEMAS = validate_snapshot_schemas(MappingProxyType({
     LEGACY_SNAPSHOT_SCHEMA: make_snapshot_schema(LEGACY_SNAPSHOT_SCHEMA, (
-        'state.active_move_actions', 'state.attract_source', 'state.delayed_accuracy_draws', 'state.future_counter',
-        'state.future_damage', 'state.future_move', 'state.future_source', 'state.light_screen_counter',
-        'state.mist_counter', 'state.multihit_draws', 'state.queued_run_switch', 'state.queued_switch_target',
-        'state.random_power_draws', 'state.reflect_counter', 'state.residual_tie_draws', 'state.safeguard_counter',
-        'state.stockpile_layers')),
+        'state.active_move_actions', 'state.attract_source', 'state.bide_damage', 'state.bide_source',
+        'state.charge_stamp', 'state.delayed_accuracy_draws', 'state.future_counter', 'state.future_damage',
+        'state.future_move', 'state.future_source', 'state.light_screen_counter', 'state.lock_clock',
+        'state.lock_fatigue_draws', 'state.locked_aux', 'state.locked_counter', 'state.locked_move',
+        'state.locked_stamp', 'state.mist_counter', 'state.multihit_draws', 'state.queued_run_switch',
+        'state.queued_switch_target', 'state.random_power_draws', 'state.recharge_stamp', 'state.reflect_counter',
+        'state.residual_tie_draws', 'state.safeguard_counter', 'state.stockpile_layers')),
     V2_SNAPSHOT_SCHEMA: make_snapshot_schema(V2_SNAPSHOT_SCHEMA, (
-        'state.active_move_actions', 'state.delayed_accuracy_draws', 'state.future_counter', 'state.future_damage',
-        'state.future_move', 'state.future_source', 'state.light_screen_counter', 'state.mist_counter',
-        'state.multihit_draws', 'state.random_power_draws', 'state.reflect_counter', 'state.residual_tie_draws',
-        'state.safeguard_counter', 'state.stockpile_layers')),
+        'state.active_move_actions', 'state.bide_damage', 'state.bide_source', 'state.charge_stamp',
+        'state.delayed_accuracy_draws', 'state.future_counter', 'state.future_damage', 'state.future_move',
+        'state.future_source', 'state.light_screen_counter', 'state.lock_clock', 'state.lock_fatigue_draws',
+        'state.locked_aux', 'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.mist_counter',
+        'state.multihit_draws', 'state.random_power_draws', 'state.recharge_stamp', 'state.reflect_counter',
+        'state.residual_tie_draws', 'state.safeguard_counter', 'state.stockpile_layers')),
     V3_SNAPSHOT_SCHEMA: make_snapshot_schema(V3_SNAPSHOT_SCHEMA, (
-        'state.active_move_actions', 'state.delayed_accuracy_draws', 'state.future_counter', 'state.future_damage',
-        'state.future_move', 'state.future_source', 'state.multihit_draws', 'state.stockpile_layers')),
+        'state.active_move_actions', 'state.bide_damage', 'state.bide_source', 'state.charge_stamp',
+        'state.delayed_accuracy_draws', 'state.future_counter', 'state.future_damage', 'state.future_move',
+        'state.future_source', 'state.lock_clock', 'state.lock_fatigue_draws', 'state.locked_aux',
+        'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.multihit_draws',
+        'state.recharge_stamp', 'state.stockpile_layers')),
     V4_SNAPSHOT_SCHEMA: make_snapshot_schema(V4_SNAPSHOT_SCHEMA, (
-        'state.active_move_actions', 'state.delayed_accuracy_draws', 'state.future_counter', 'state.future_damage',
-        'state.future_move', 'state.future_source', 'state.stockpile_layers')),
-    V5_SNAPSHOT_SCHEMA: make_snapshot_schema(V5_SNAPSHOT_SCHEMA, ('state.stockpile_layers',)),
+        'state.active_move_actions', 'state.bide_damage', 'state.bide_source', 'state.charge_stamp',
+        'state.delayed_accuracy_draws', 'state.future_counter', 'state.future_damage', 'state.future_move',
+        'state.future_source', 'state.lock_clock', 'state.lock_fatigue_draws', 'state.locked_aux',
+        'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.recharge_stamp',
+        'state.stockpile_layers')),
+    V5_SNAPSHOT_SCHEMA: make_snapshot_schema(V5_SNAPSHOT_SCHEMA, (
+        'state.bide_damage', 'state.bide_source', 'state.charge_stamp', 'state.lock_clock', 'state.lock_fatigue_draws',
+        'state.locked_aux', 'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.recharge_stamp',
+        'state.stockpile_layers')),
+    # Gen 3 wave 5 (W06): the complete wave-4 layout (formerly current) is kept as a historical generation.
+    V6_SNAPSHOT_SCHEMA: make_snapshot_schema(V6_SNAPSHOT_SCHEMA, _W06_LOCK_LEAVES),
     CURRENT_SNAPSHOT_SCHEMA: make_snapshot_schema(CURRENT_SNAPSHOT_SCHEMA, ()),
 }), ADDED_LEAVES)
 
@@ -1614,6 +1676,7 @@ def load_snapshot(path, state_template, public_template, *, expected_schema=None
                 f'(expected extension set {sorted(expected_present_ext)})')
 
         trees = []
+        by_path = {}   # Gen 3 batch W06: this step's state leaves by full path, for the lock-order check below
         for prefix, entries, tree_def in template_parts:
             step_values = []
             for rel, leaf_path, ext_path, leaf_shape, leaf_dtype in entries:
@@ -1638,7 +1701,15 @@ def load_snapshot(path, state_template, public_template, *, expected_schema=None
                 if value.shape != leaf_shape or value.dtype != leaf_dtype:
                     raise Refused(f'stored {prefix} leaf {rel} differs from the template')
                 leaves.append(value)
+            by_path.update({f'{prefix}{rel}': value for rel, _, _, _, value in step_values})
             trees.append(jax.tree.unflatten(tree_def, leaves))
+        if 'state.charge_stamp' in omitted and 'state.charge_move' in by_path and 'state.recharge_counter' in by_path:
+            # Gen 3 batch W06: zero-filled stamps are exact only where each mon has at most one answerer; a live
+            # charge_move AND recharge_counter on one mon has no recorded insertion order, so it refuses. (A tree
+            # without either leaf has no such pair of answerers to order.)
+            if np.any((np.asarray(by_path['state.charge_move']) > 0) & (np.asarray(by_path['state.recharge_counter']) > 0)):
+                raise Refused(f'stored snapshot under schema {schema_rec.name!r}: ambiguous historical lock order at '
+                              f'step {k} (live charge and recharge on one mon; no insertion stamps)')
         states.append(trees[0]); publics.append(trees[1])
     if stored:
         raise Refused('stored snapshot has leaves the template lacks: ' + ', '.join(sorted(stored)[:3]))

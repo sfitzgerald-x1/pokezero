@@ -308,11 +308,12 @@ class RawExecutor:
         return [None if c is None else rows[64*i:64*(i+1)]for i,c in enumerate(children)]
 
 
-# The appended input streams (fidelity R effect, shed_skin, Gen 3 W03b random_power, W13 residual_ties, W05 multihit, W08
-# delayed_accuracy) may each be absent from a capsule saved before it; the transition then derives it from the keys exactly as
-# sample_chance_inputs does (as device_recorded_reencoding.decode_chance admits them). These are optional HISTORICAL input
-# streams only: a suspended root's saved operands are leaves of its own state, which the step replays; they never come from here.
-OPTIONAL_CAPSULE_FIELDS=('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy')
+# The appended input streams (fidelity R effect, shed_skin, Gen 3 W03b random_power, W13 residual_ties, W05 multihit,
+# W08 delayed_accuracy, W06 lock_fatigue) may each be absent from a capsule saved before it; the transition then derives
+# it from the keys exactly as sample_chance_inputs does (as device_recorded_reencoding.decode_chance admits them). These
+# are optional HISTORICAL input streams only: a suspended root's saved operands are leaves of its own state, which the
+# step replays; they never come from here.
+OPTIONAL_CAPSULE_FIELDS=('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue')
 
 
 def chance_capsule(capsule):
@@ -327,7 +328,8 @@ def chance_capsule(capsule):
     # multihit: [1,2,20], column c bounded by multihit.MULTIHIT_BOUNDS[c] (read only when the loaded tree has the field).
     shapes=dict(draws=((1,2,12),),phazing=((1,2),),secondary=((1,2),),sleep_talk=((1,2),),entry_ties=((1,2),),
         initial_tie=((1,),),effect=((1,2,len(transition.EFFECT_BOUNDS)),(1,2,4)),shed_skin=((1,2),),
-        random_power=((1,2),),residual_ties=((1,8),),multihit=((1,2,20),),delayed_accuracy=((1,2),))
+        random_power=((1,2),),residual_ties=((1,8),),multihit=((1,2,20),),delayed_accuracy=((1,2),),
+        lock_fatigue=((1,2),))
     undeclared=sorted(set(fields)-set(shapes))
     if undeclared:raise ValueError('complete original chance capsule required: undeclared '+','.join(undeclared))
     missing=sorted(set(fields)-set(OPTIONAL_CAPSULE_FIELDS)-set(capsule));unknown=sorted(set(capsule)-set(fields))
@@ -344,7 +346,7 @@ def chance_capsule(capsule):
             else np.array(transition.EFFECT_BOUNDS[:a.shape[-1]]) if key=='effect' and a.ndim==3
             else np.array(transition.multihit_rules.MULTIHIT_BOUNDS) if key=='multihit'
             else 100 if key in ('secondary','shed_skin','delayed_accuracy') else 2 if key in ('entry_ties','initial_tie','residual_ties')
-            else 30300 if key=='random_power' else 60)
+            else 30300 if key=='random_power' else transition.LOCK_FATIGUE_BOUND if key=='lock_fatigue' else 60)
         if a.shape not in shapes[key] or a.dtype.kind not in 'iu' or np.any(a<0) or np.any(a>=bound):
             raise ValueError('saved chance shape/range differs: '+key)
         arrays[key]=a.astype(np.int32)

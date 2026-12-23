@@ -179,6 +179,9 @@ WAVE4_MEMBERS = {
     'W16': frozenset(('stockpile', 'spitup', 'swallow')),
 }
 WAVE4_STILL_WAITING = {'W09': (), 'W14': (), 'W16': ()}
+# Gen 3 batch W06 (gpu_engine/ported/m03.json) admits Thrash, Outrage, Petal Dance (D10), Rollout, Ice Ball (S21), Defense
+# Curl, Uproar and Bide: their families are TODAY.
+W06_ADMITTED_FAMILIES = ('D10', 'S21', 'SG-bide', 'SG-defensecurl', 'SG-uproar')
 # The waiting-family fixture of the wire-batch tests (D03a's role until W05 landed): still WAIT, at W27, no admitted
 # member, no owner-decision metadata.
 WAITING_FIXTURE, WAITING_FIXTURE_BATCH = 'SG-magiccoat', 'W27'
@@ -1503,6 +1506,32 @@ class FamilyTableTests(unittest.TestCase):
                     self.assertFlags(check_status_vs_ported(doc, self.admitted),
                                      f'{fid}: waiting family has admitted members')
         self.assertIn('rage', self.admitted['move'])
+
+    def test_w06_families_are_today(self):
+        """Gen 3 batch W06: M03 (gpu_engine/ported/m03.json) admits exactly these five families' members; each is TODAY
+        with no wire batch, every member is admitted, and every member is a move classified move_row."""
+        fragment = json.loads((ROOT / 'gpu_engine' / 'ported' / 'm03.json').read_text(encoding='ascii'))
+        self.assertEqual(fragment['batch'], 'W06')
+        self.assertEqual({row['family'] for row in fragment['moves']}, set(W06_ADMITTED_FAMILIES))
+        for fid in W06_ADMITTED_FAMILIES:
+            family = fam(self.doc, fid)
+            self.assertEqual((family['status'], family['wire_batch']), ('TODAY', None), fid)
+            self.assertTrue(all(k in self.admitted[kind] for kind, k in refs(family)), fid)
+            checks = self.doc['spec']['member_checks'][fid]
+            self.assertEqual(set(checks), {k for _, k in refs(family)}, fid)
+            for kind, key in refs(family):
+                self.assertEqual((kind, checks[key]['numerical']), ('move', {'class': 'move_row'}), (fid, key))
+        self.assertEqual({row['id'] for row in fragment['moves']},
+                         {k for fid in W06_ADMITTED_FAMILIES for _, k in refs(fam(self.doc, fid))})
+        self.assertNotIn('W06', {f['wire_batch'] for f in self.doc['families'].values()})
+
+    def test_w06_families_are_today_negative(self):
+        """A W06 family left WAIT (or naming W06) while M03 admits its members is refused by the status guard."""
+        for fid in W06_ADMITTED_FAMILIES:
+            with self.subTest(family=fid):
+                doc = self.mutated()
+                fam(doc, fid).update(status='WAIT', wire_batch='W06')
+                self.assertFlags(check_status_vs_ported(doc, self.admitted), f'{fid}: waiting family has admitted members')
 
     def test_status_matches_ported_negative(self):
         # Gen 3 batch W05: the unadmitted-member fixture is Beat Up (Double Kick's role until W05 admitted it).

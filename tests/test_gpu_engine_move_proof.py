@@ -18,6 +18,7 @@ import json
 import os
 from pathlib import Path
 import random
+import re
 import shutil
 import tempfile
 from types import MappingProxyType, SimpleNamespace
@@ -2943,9 +2944,10 @@ class DriverTapeToEngineChanceTests(unittest.TestCase):
         self.assertEqual(tuple(name for name, _, _ in appended), mp.APPENDED_TAPE_STREAMS)
         self.assertEqual(appended, (('random_power', (2,), self.random_power.RANDOM_POWER_BOUND),
                                     ('residual_ties', (self.transition.RESIDUAL_TIES_COLUMNS,),
-                                     self.transition.RESIDUAL_TIES_BOUND)))
-        # verdict round 2 section 5 names the lawful draws: [2] / 30300 and [8] / 2
-        self.assertEqual([(shape, bound) for _, shape, bound in appended], [((2,), 30300), ((8,), 2)])
+                                     self.transition.RESIDUAL_TIES_BOUND),
+                                    ('lock_fatigue', (2,), self.transition.LOCK_FATIGUE_BOUND)))
+        # verdict round 2 section 5 names the lawful draws: [2] / 30300 and [8] / 2; W06's lock_fatigue is [2] / 4
+        self.assertEqual([(shape, bound) for _, shape, bound in appended], [((2,), 30300), ((8,), 2), ((2,), 4)])
         self.assertEqual(fields, tuple(self.transition.ChanceInputs._fields))
         self.assertTrue(set(mp.APPENDED_TAPE_STREAMS) <= set(fields))
         # a stand-in with no loaded transition declares no ChanceInputs: the historical body
@@ -2968,17 +2970,44 @@ class DriverTapeToEngineChanceTests(unittest.TestCase):
                                      [r.randrange(self.random_power.RANDOM_POWER_BOUND) for _ in range(2)])
                     self.assertEqual(body['residual_ties'], [r.randrange(self.transition.RESIDUAL_TIES_BOUND)
                                                              for _ in range(self.transition.RESIDUAL_TIES_COLUMNS)])
+                    self.assertEqual(body['lock_fatigue'],
+                                     [r.randrange(self.transition.LOCK_FATIGUE_BOUND) for _ in range(2)])
+
+    def test_lock_fatigue_is_drawn_after_the_multihit_bank(self):
+        """W06 on W05: with the optional multihit bank drawn, lock_fatigue (POST_BANK_TAPE_STREAMS) continues the step
+        generator after it, so the W05 rows (and every earlier stream) keep the values they had before W06."""
+        ep, streams, sc = self.ep, self.streams(), standin_scenario()
+        banks = mp._engine_tape_banks(_StandinEngine(3))
+        self.assertEqual([name for name, _, _ in banks], ['multihit'])
+        self.assertEqual(mp.POST_BANK_TAPE_STREAMS, ('lock_fatigue',))
+        before_w06 = (tuple(s for s in streams[0] if s[0] != 'lock_fatigue'),
+                      tuple(f for f in streams[1] if f != 'lock_fatigue'))
+        for lane in range(3):
+            with self.subTest(lane=lane):
+                body, aux = mp._random_tape(ep, sc, lane, 0, streams, banks)
+                old_body, old_aux = mp._random_tape(ep, sc, lane, 0, before_w06, banks)
+                self.assertEqual(aux, old_aux)
+                self.assertEqual({k: v for k, v in body.items() if k != 'lock_fatigue'}, old_body)
+                _, _, r = historical_tape(ep, sc, lane, 0)
+                for _ in range(2):r.randrange(self.random_power.RANDOM_POWER_BOUND)
+                for _ in range(self.transition.RESIDUAL_TIES_COLUMNS):r.randrange(self.transition.RESIDUAL_TIES_BOUND)
+                (_, shape, bounds), = banks
+                self.assertEqual(body['multihit'], [[r.randrange(b) for b in bounds] for _ in range(shape[0])])
+                self.assertEqual(body['lock_fatigue'],
+                                 [r.randrange(self.transition.LOCK_FATIGUE_BOUND) for _ in range(2)])
 
     def test_lane_force_reaches_the_appended_streams(self):
         ep, streams = self.ep, self.streams()
-        force = {'random_power.1': 123, 'residual_ties.0': 1, 'draws.0.6': 0, 'entry_ties.0': 1}
+        force = {'random_power.1': 123, 'residual_ties.0': 1, 'lock_fatigue.1': 3, 'draws.0.6': 0, 'entry_ties.0': 1}
         body, aux = mp._random_tape(ep, standin_scenario(force=force), 0, 0, streams)
         plain_body, plain_aux = mp._random_tape(ep, standin_scenario(), 0, 0, streams)
         self.assertEqual(body['random_power'], [plain_body['random_power'][0], 123])
         self.assertEqual(body['residual_ties'], [1] + plain_body['residual_ties'][1:])
+        self.assertEqual(body['lock_fatigue'], [plain_body['lock_fatigue'][0], 3])
         self.assertEqual(body['draws'][0][6], 0)
         self.assertEqual(aux, dict(plain_aux, entry_ties=[1, plain_aux['entry_ties'][1]]))
-        rest = lambda b: {k: v for k, v in b.items() if k not in ('random_power', 'residual_ties', 'draws')}
+        rest = lambda b: {k: v for k, v in b.items()
+                          if k not in ('random_power', 'residual_ties', 'lock_fatigue', 'draws')}
         self.assertEqual(rest(body), rest(plain_body))
 
     def test_run_scenario_sends_one_tape_to_the_simulator_and_engine_chance(self):
@@ -2992,14 +3021,17 @@ class DriverTapeToEngineChanceTests(unittest.TestCase):
                 self.assertIsInstance(chance, transition.ChanceInputs)
                 self.assertEqual(command['tapes'], tapes[:2])          # same-tape coupling: the simulator's are the engine's
                 self.assertEqual(tapes[2], tapes[0])                   # the padding lane repeats lane 0
-                for name in ('draws', 'secondary', 'sleep_talk', 'phazing', 'shed_skin', 'random_power', 'residual_ties'):
+                for name in ('draws', 'secondary', 'sleep_talk', 'phazing', 'shed_skin', 'random_power', 'residual_ties',
+                             'lock_fatigue'):
                     self.assertEqual(np.asarray(getattr(chance, name)).tolist(), [t[name] for t in tapes], name)
                 self.assertEqual(np.asarray(chance.random_power).shape, (3, 2))
+                self.assertEqual(np.asarray(chance.lock_fatigue).shape, (3, 2))
                 self.assertEqual(np.asarray(chance.residual_ties).shape, (3, transition.RESIDUAL_TIES_COLUMNS))
                 self.assertEqual(np.asarray(chance.entry_ties).tolist(), [a['entry_ties'] for a in auxes])
                 for t in tapes:
                     self.assertTrue(all(0 <= v < self.random_power.RANDOM_POWER_BOUND for v in t['random_power']))
                     self.assertTrue(all(0 <= v < transition.RESIDUAL_TIES_BOUND for v in t['residual_ties']))
+                    self.assertTrue(all(0 <= v < transition.LOCK_FATIGUE_BOUND for v in t['lock_fatigue']))
         # resume: lane 0 at step 1 replays its step-0 body (every stream, the appended ones included), fresh entry coins
         streams = mp._engine_tape_streams(engine)
         t0, t1 = engine.seen[0][0][0], engine.seen[1][0][0]
@@ -3009,8 +3041,10 @@ class DriverTapeToEngineChanceTests(unittest.TestCase):
         self.assertEqual(t1['entry_ties'], mp._random_tape(ep, sc, 0, 1, streams)[1]['entry_ties'])
         self.assertEqual(np.asarray(engine.seen[1][2].random_power)[0].tolist(), t0['random_power'])
         self.assertEqual(np.asarray(engine.seen[1][2].residual_ties)[0].tolist(), t0['residual_ties'])
-        # lane 1 is not suspended: its step-1 body is fresh
-        self.assertEqual({k: engine.seen[1][0][1][k] for k in ep.DEFAULT_TAPE}, mp._random_tape(ep, sc, 1, 1, streams)[0])
+        self.assertEqual(np.asarray(engine.seen[1][2].lock_fatigue)[0].tolist(), t0['lock_fatigue'])
+        # lane 1 is not suspended: its step-1 body is fresh (drawn with the banks: lock_fatigue follows multihit)
+        fresh = mp._random_tape(ep, sc, 1, 1, streams, mp._engine_tape_banks(engine))[0]
+        self.assertEqual({k: engine.seen[1][0][1][k] for k in ep.DEFAULT_TAPE}, {k: fresh[k] for k in ep.DEFAULT_TAPE})
         self.assertEqual(result['status_counts'], {'EXACT': 2})
 
     def test_omitted_stream_mutation_fails_by_name(self):
@@ -3050,7 +3084,9 @@ class DriverTapeToEngineChanceTests(unittest.TestCase):
         base = dict(DRAW_BOUNDS=ep.DRAW_BOUNDS, EFFECT_BOUNDS=ep.EFFECT_BOUNDS, DEFAULT_TAPE=ep.DEFAULT_TAPE,
                     BOUNDS=ep.BOUNDS, _set=ep._set, _parse_field=ep._parse_field)
         for name, change in (('residual_ties', dict(BOUNDS=dict(ep.BOUNDS, residual_ties=3))),
-                             ('random_power', dict(DEFAULT_TAPE=dict(ep.DEFAULT_TAPE, random_power=[0, 0, 0])))):
+                             ('random_power', dict(DEFAULT_TAPE=dict(ep.DEFAULT_TAPE, random_power=[0, 0, 0]))),
+                             ('lock_fatigue', dict(BOUNDS=dict(ep.BOUNDS, lock_fatigue=5))),
+                             ('lock_fatigue', dict(DEFAULT_TAPE=dict(ep.DEFAULT_TAPE, lock_fatigue=[0, 0, 0])))):
             with self.subTest(stream=name):
                 with self.assertRaisesRegex(ValueError, f'^TAPE_STREAM_DECLARATION_MISMATCH: {name} '):
                     mp._random_tape(SimpleNamespace(**dict(base, **change)), sc, 0, 0, streams)
@@ -3073,7 +3109,8 @@ def effect_probe_tape_streams(engine):
     own declarations agree with these; DriverTapeToEngineChanceTests checks that where JAX is present)."""
     from gpu_engine import effect_probe as ep
     return ((('random_power', (2,), ep.RANDOM_POWER_BOUND),
-             ('residual_ties', (ep.RESIDUAL_TIES_COLUMNS,), ep.BOUNDS['residual_ties'])),
+             ('residual_ties', (ep.RESIDUAL_TIES_COLUMNS,), ep.BOUNDS['residual_ties']),
+             ('lock_fatigue', (2,), ep.LOCK_FATIGUE_BOUND)),
             tuple(ep.DEFAULT_TAPE) + tuple(ep.DEFAULT_AUX))
 
 
@@ -3103,7 +3140,8 @@ class DriverForcedAppendedStreamTests(unittest.TestCase):
 
     def test_forced_appended_stream_runs_through_run_scenario(self):
         for field, name, values in (('random_power.0', 'random_power', (0, 100)),
-                                    ('residual_ties.0', 'residual_ties', (0, 1))):
+                                    ('residual_ties.0', 'residual_ties', (0, 1)),
+                                    ('lock_fatigue.0', 'lock_fatigue', (0, 3))):
             with self.subTest(field=field):
                 sc = self.forced_scenario(field, values)
                 result, engine, world = self.run_forced(sc)       # KeyError at the reviewed head (move_proof.py:1377)
@@ -3115,6 +3153,7 @@ class DriverForcedAppendedStreamTests(unittest.TestCase):
                     for t in tapes:
                         self.assertEqual(len(t['random_power']), 2)
                         self.assertEqual(len(t['residual_ties']), self.ep.RESIDUAL_TIES_COLUMNS)
+                        self.assertEqual(len(t['lock_fatigue']), 2)
                 # the initial coins and the entry coins are the historical ones (the force touches neither)
                 start = next(c for c in world.commands if c['cmd'] == 'start')
                 self.assertEqual(start['initial_ties'],
@@ -3134,9 +3173,12 @@ class DriverForcedAppendedStreamTests(unittest.TestCase):
         self.assertEqual(engine.seen[1][0][1]['random_power'][1], 30299)
 
     def test_force_on_an_uncarried_stream_is_refused_by_name(self):
-        sc = self.forced_scenario('residual_ties.0', (1,))
-        with self.assertRaisesRegex(ValueError, rf'^{mp.TAPE_FORCE_UNCARRIED}: lane 0 forces residual_ties\.0 '):
-            mp._random_tape(self.ep, sc, 0, 0)          # a tape built without the engine's streams
+        for field in ('residual_ties.0', 'lock_fatigue.0'):
+            with self.subTest(field=field):
+                sc = self.forced_scenario(field, (1,))
+                with self.assertRaisesRegex(ValueError,
+                                            rf'^{mp.TAPE_FORCE_UNCARRIED}: lane 0 forces {re.escape(field)} '):
+                    mp._random_tape(self.ep, sc, 0, 0)          # a tape built without the engine's streams
 
 
 @requires_showdown('the move-proof driver smoke needs a built pokemon-showdown checkout')
@@ -3187,6 +3229,8 @@ class DriverRealAdapterSmokeTests(unittest.TestCase):
                 self.assertTrue(all(0 <= v < self.random_power.RANDOM_POWER_BOUND for v in tape['random_power']), where)
                 self.assertEqual(len(tape['residual_ties']), self.transition.RESIDUAL_TIES_COLUMNS, where)
                 self.assertTrue(all(0 <= v < self.transition.RESIDUAL_TIES_BOUND for v in tape['residual_ties']), where)
+                self.assertEqual(len(tape['lock_fatigue']), 2, where)
+                self.assertTrue(all(0 <= v < self.transition.LOCK_FATIGUE_BOUND for v in tape['lock_fatigue']), where)
         absent = [x for x in result['not_exact'] if 'STREAM_ABSENT' in json.dumps(x.get('detail'), default=str)]
         self.assertEqual(absent, [])
         bad = {k for k in result['status_counts'] if k != 'EXACT' and not k.startswith('DEFERRED:')}

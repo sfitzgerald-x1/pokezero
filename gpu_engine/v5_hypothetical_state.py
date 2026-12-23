@@ -81,6 +81,10 @@ def active_move_actions_from_lines(lines):
 
 
 STOCKPILE_MOVES = frozenset(('stockpile', 'spitup', 'swallow'))
+# Gen 3 batch W06 (M03): every locked/chained move plus Defense Curl. None of their hidden state leaves (locked_move,
+# locked_counter, locked_aux, bide_damage, bide_source, locked_stamp, lock_clock, DEFENSE_CURL bit 11) is reconstructed
+# from public lines; a non-initial root carrying any of them on either team refuses by name rather than defaulting to 0.
+LOCKED_MOVES = frozenset(('thrash', 'outrage', 'petaldance', 'rollout', 'iceball', 'uproar', 'bide', 'defensecurl'))
 
 
 def stockpile_layers_from_lines(lines):
@@ -186,6 +190,13 @@ def map_spec(spec, *, metadata, seed, turn, active_turns, happiness, dex=None, h
         forms=[form for s in sides for mon in s.pokemon for form in (mon,mon.pre_transform) if form is not None]
         if any(normalize_id(m.id) in STOCKPILE_MOVES for form in forms for m in form.moves):
             reasons.append('stockpile-layers-unavailable')
+    noninitial_lock=(turn>1 or any(v>0 for v in active_turns) or any(v>0 for v in resolved_move_actions)
+        or any(bool(s.last_used_move) and str(s.last_used_move).startswith('move:') for s in sides)
+        or (transform_last_moves is not None and any(bool(m) for m in transform_last_moves)))
+    if noninitial_lock:
+        forms=[form for s in sides for mon in s.pokemon for form in (mon,mon.pre_transform) if form is not None]
+        if any(normalize_id(m.id) in LOCKED_MOVES for form in forms for m in form.moves):
+            reasons.append('locked-move-state-unavailable')
     if len(happiness)!=2 or any(len(values)!=len(side.pokemon) for values,side in zip(happiness,sides)):
         raise ValueError('one packed-set happiness per physical member required')
     for seat,side in enumerate(sides):

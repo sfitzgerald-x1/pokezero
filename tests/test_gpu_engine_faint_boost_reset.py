@@ -46,7 +46,9 @@ class FaintBoostResetTests(unittest.TestCase):
             random_power=j.broadcast_to(j.array([1234,29999],j.int32),(b,2)),
             residual_ties=j.broadcast_to(j.array([1,0,1,0,1,0,1,0],j.int32),(b,8)),
             multihit=j.broadcast_to(j.array(multihit.MULTIHIT_BOUNDS,j.int32)-1,(b,2,multihit.MULTIHIT_WIDTH)),
-            delayed_accuracy=j.broadcast_to(j.array([99,7],j.int32),(b,2)))   # W08, likewise nonzero
+            delayed_accuracy=j.broadcast_to(j.array([99,7],j.int32),(b,2)),   # W08, likewise nonzero
+            # W06 lock_fatigue: nonzero in-bound draws ([0,4)), for the same reason.
+            lock_fatigue=j.broadcast_to(j.array([1,3],j.int32),(b,2)))
 
     def compare_original(self,before,table,actions):
         chance=self.chance(len(actions))
@@ -54,13 +56,20 @@ class FaintBoostResetTests(unittest.TestCase):
         # The original uses six-field ChanceInputs and predates the saved effect/cure banks.
         # Preserve the existing effect exclusion; verify the cure bank save rule separately.
         old=self.old.step_with_chance(before,actions,table,self.old.ChanceInputs(*chance[:6]))
+        locks=(*state.LOCK_SLOT_LEAVES,*state.LOCK_MON_LEAVES)
         for name in actual.state._fields:
             if name not in ('boosts','effect_draws','shed_skin_draws','queued_switch_target','queued_run_switch','attract_source','random_power_draws','residual_tie_draws','multihit_draws',
-                            'delayed_accuracy_draws','active_move_actions','stockpile_layers'):
+                            'delayed_accuracy_draws','active_move_actions','stockpile_layers','lock_fatigue_draws',*locks):
                 np.testing.assert_array_equal(getattr(actual.state,name),getattr(old.state,name),err_msg=name)
         np.testing.assert_array_equal(actual.state.shed_skin_draws,
             j.where(actual.state.pending_residual[:,None],chance.shed_skin,0))
-        # The original also predates the W03b, W13 and W05 saved banks; each is checked on its own against the suspension mask.
+        # The original also predates the W03b, W13, W05 and W06 saved banks; each is checked on its own against the
+        # suspension mask. W06's nine lock leaves stay neutral: no move here is a lock, a charge or a recharge.
+        np.testing.assert_array_equal(actual.state.lock_fatigue_draws,
+            j.where(actual.state.pending_residual[:,None],chance.lock_fatigue,0),err_msg='lock_fatigue_draws')
+        for name in locks:
+            value=getattr(actual.state,name)
+            np.testing.assert_array_equal(value,j.full_like(value,-1 if name=='bide_source' else 0),err_msg=name)
         np.testing.assert_array_equal(actual.state.random_power_draws,
             j.where(actual.state.pending_residual[:,None],chance.random_power,0),err_msg='random_power_draws')
         np.testing.assert_array_equal(actual.state.residual_tie_draws,
@@ -97,7 +106,8 @@ class FaintBoostResetTests(unittest.TestCase):
         s=s._replace(moves=s.moves.at[0,0,0,0].set(6),hp=s.hp.at[0,1,0].set(1),
             boosts=s.boosts.at[0,1,0,2:4].set(1).at[1,0,0,0].set(2).at[:,:,2,:].set(3))
         result,old=self.compare_original(s,f.table,j.zeros((2,2),j.int32))
-        # Not vacuous: this suspended turn saves the explicit nonzero draws in all three new banks.
+        # Not vacuous: this suspended turn saves the explicit nonzero draws in all four new banks.
+        self.assertTrue(bool(result.lock_fatigue_draws.any()))
         self.assertTrue(bool(result.random_power_draws.any()));self.assertTrue(bool(result.residual_tie_draws.any()))
         self.assertTrue(bool(result.multihit_draws.any()))
         self.assertEqual(int(result.hp[0,1,0]),0);self.assertEqual(int(result.hp[1,0,0]),0)

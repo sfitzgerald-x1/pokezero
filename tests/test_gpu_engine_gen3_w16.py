@@ -161,17 +161,20 @@ class LayoutTests(unittest.TestCase):
         from gpu_engine.state import BattleState
         fields = BattleState._fields
         self.assertEqual(fields.count('stockpile_layers'), 1)
-        self.assertEqual((len(fields), fields[82:]), (91, ('residual_tie_draws', 'multihit_draws', 'future_counter',
-                                                           'future_move', 'future_damage', 'future_source',
-                                                           'delayed_accuracy_draws', 'active_move_actions',
-                                                           'stockpile_layers')))
+        self.assertEqual((len(fields), fields[82:91]), (101, ('residual_tie_draws', 'multihit_draws', 'future_counter',
+                                                             'future_move', 'future_damage', 'future_source',
+                                                             'delayed_accuracy_draws', 'active_move_actions',
+                                                             'stockpile_layers')))
+        self.assertEqual(fields[91:], ('locked_move', 'locked_counter', 'locked_aux', 'bide_damage', 'bide_source',
+                                       'locked_stamp', 'lock_clock', 'charge_stamp', 'recharge_stamp',
+                                       'lock_fatigue_draws'))
 
     def test_empty_state_and_table(self):
         from gpu_engine import transition
         from gpu_engine.state import empty_state
         layers = np.asarray(empty_state(3).stockpile_layers)
         self.assertEqual((layers.shape, layers.dtype, int(layers.sum())), ((3, 2, 6), np.dtype('int32'), 0))
-        self.assertEqual((len(transition.MoveTable._fields), transition.MoveTable._fields[-1]), (46, 'stockpile'))
+        self.assertEqual((len(transition.MoveTable._fields), transition.MoveTable._fields[45:]), (47, ('stockpile', 'locked_moves')))
         self.assertIsNone(transition.MoveTable._field_defaults['stockpile'])
         table = transition.tables_from_metadata(metadata())
         self.assertEqual(np.flatnonzero(np.asarray(table.stockpile.stockpile)).tolist(), [STOCKPILE])

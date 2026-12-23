@@ -166,13 +166,21 @@ def begin(tape,state,side,move,caller,slot,roll,context,table,*,eligible,hit,imm
 
 def _departed(p,incoming):
  s=p.before;b=len(p.side);r=j.arange(b);side=1-j.clip(p.side,0,1);old=s.active[r,side]
- for n in('boosts','volatile','confusion_counter','protect_counter','substitute_hp','choice_move','last_move','encore_move','encore_counter','charge_move','charge_counter'):
-  x=getattr(s,n);s=s._replace(**{n:x.at[r,side,old].set(0)})
+ for n in('boosts','volatile','confusion_counter','protect_counter','substitute_hp','choice_move','last_move','encore_move','encore_counter','charge_move','charge_counter','recharge_counter','perish_counter','yawn_counter','partial_trap_counter'):
+  if hasattr(s,n):x=getattr(s,n);s=s._replace(**{n:x.at[r,side,old].set(0)})
+ # entry.depart's two source leaves clear to -1 (gpu_engine/entry.py:123-144).
+ for n in('attract_source','partial_trap_source'):
+  if hasattr(s,n):x=getattr(s,n);s=s._replace(**{n:x.at[r,side,old].set(-1)})
  # Gen 3 batch W12 amend: entry.depart (phazing.drag) zeroes the entrant's activeMoveActions
  # (sim/battle-actions.ts:158); the reconstruction compares every leaf, so it must too.
  if hasattr(s,'active_move_actions'):s=s._replace(active_move_actions=s.active_move_actions.at[r,side].set(0))
  # Gen 3 batch W16: entry.depart zeroes the departing member's Stockpile layers (gpu_engine/entry.py:144-149) and no other's.
  if hasattr(s,'stockpile_layers'):s=s._replace(stockpile_layers=s.stockpile_layers.at[r,side,old].set(0))
+ # Gen 3 batch W06: entry.depart clears the departing member's lock slot/mon leaves (bide_source -> -1, others -> 0) and no other's.
+ if hasattr(s,'locked_move'):
+  from .state import LOCK_SLOT_LEAVES, LOCK_MON_LEAVES
+  for n in LOCK_SLOT_LEAVES+LOCK_MON_LEAVES:
+   x=getattr(s,n);s=s._replace(**{n:x.at[r,side,old].set(-1 if n=='bide_source' else 0)})
  return s._replace(active=s.active.at[r,side].set(incoming),active_turns=s.active_turns.at[r,side].set(0),trapped=s.trapped.at[r,side].set(False),baton_pass=s.baton_pass.at[r,side].set(False),last_action_kind=s.last_action_kind.at[r,side].set(1),last_action_index=s.last_action_index.at[r,side].set(incoming))
 
 def install(tape,p,state,changed):

@@ -443,17 +443,26 @@ def apply_contact(state, side, move, roll, table, *, eligible, item_table=None, 
     # a move nor Synchronize, data/moves.ts:15604): no write, no -status [from] ability line (so no holder reveal), no
     # Synchronize reflection and no Lum event below. The rolls were already drawn (randomChance / sample first).
     _safeguarded = safeguard_blocks(state, side, side_rules.EFFECT_ABILITY)
-    proc = (jnp.asarray(eligible) & table.contact[move] & rolled
+    # Gen 3 batch W06 (M03.R4, contract C5): Uproar's onAnySetStatus fails every sleep while either active holds uproar
+    # (data/moves.ts:20260-20269), so an Effect Spore sleep is never written here: no status, no sleep counter, and no
+    # after-status event (so no Chesto / Lum Berry is consumed by a blocked sleep). The roll was already drawn either way.
+    # Every caller is gated: the single-hit contact site, each W05 multi-hit contact event and Pursuit's intercept.
+    from . import locked_moves as locks
+    from .state import active_lock
+    _uproar = (status == m.SLP) & locks.sleep_blocked(locks.holds_uproar(active_lock(state)))
+    proc =(jnp.asarray(eligible) & table.contact[move] & rolled
         & (state.hp[rows, side, own] > 0) & (state.status[rows, side, own] == m.NONE)
         & status_allowed(table, status, state.types[rows, side, own], ability)
         & ~((status == m.SLP) & sleep_clause_blocked(state, side))
-        & ~_safeguarded)
+        & ~_safeguarded & ~_uproar)
     slept = proc & (status == m.SLP)
     if _status_trace is not None:
         from . import engine_status_callbacks as callbacks
         _status_trace=callbacks.unknown(_status_trace,proc)
         # W04b: the blocked attempt has no owned event; fail closed on it.
         _status_trace=callbacks.unknown(_status_trace,jnp.asarray(eligible) & table.contact[move] & rolled & _safeguarded)
+        # W06: the Uproar -fail line has no owned event either; fail closed on it.
+        _status_trace=callbacks.unknown(_status_trace,jnp.asarray(eligible) & table.contact[move] & rolled & _uproar)
     state=state._replace(
         status=state.status.at[rows, side, own].set(jnp.where(proc, status, state.status[rows, side, own])),
         status_counter=state.status_counter.at[rows, side, own].set(

@@ -68,9 +68,9 @@ def _identity():
 def _chance():
     """The six compared ChanceInputs fields plus the key advance, and the six deferred streams, all by name. The
     hand-written CUDA chance kernel draws only CUDA_CHANCE_COMPARED and the key advance; CUDA_CHANCE_DEFERRED
-    (effect, shed_skin, random_power, residual_ties, multihit, delayed_accuracy) is unsupported until CUDA option A /
-    design 13 item 6 draws it. Its side reports each deferred stream as CUDA_DEFERRED_SENTINEL, so this module fails on
-    those six leaves."""
+    (effect, shed_skin, random_power, residual_ties, multihit, delayed_accuracy, lock_fatigue) is unsupported until CUDA
+    option A / design 13 item 6 draws it. Its side reports each deferred stream as CUDA_DEFERRED_SENTINEL, so this module
+    fails on those seven leaves."""
     import jax
     from gpu_engine import transition, v2e_cuda
     def reference(s, a, t, c):
@@ -89,9 +89,10 @@ def _chance():
 # always reported as differing on every lane. No CUDA parity is claimed until the owner, CUDA option A / design 13
 # item 6, implements and qualifies them. A ChanceInputs field in neither tuple is refused by name (chance_scope).
 # Gen 3 wave 2 (W05 integration, VERDICT-W05-DESIGN Q9): ChanceInputs.multihit (position 10) is deferred by name; the
-# kernel is not widened. Gen 3 wave 3: ChanceInputs.delayed_accuracy (W08, position 11) likewise.
+# kernel is not widened. Gen 3 wave 3: ChanceInputs.delayed_accuracy (W08, position 11) likewise. Gen 3 wave 5:
+# ChanceInputs.lock_fatigue (W06, position 12, [B,2], bound 4) likewise.
 CUDA_CHANCE_COMPARED = ('draws', 'phazing', 'secondary', 'sleep_talk', 'entry_ties', 'initial_tie')
-CUDA_CHANCE_DEFERRED = ('effect', 'shed_skin', 'random_power', 'residual_ties', 'multihit', 'delayed_accuracy')
+CUDA_CHANCE_DEFERRED = ('effect', 'shed_skin', 'random_power', 'residual_ties', 'multihit', 'delayed_accuracy', 'lock_fatigue')
 CUDA_CHANCE_KEY_ADVANCE = 'next_keys'
 CUDA_CHANCE_OUTPUTS = len(CUDA_CHANCE_COMPARED) + 1     # v2e_cuda.chance: the six streams, then the next keys
 # Every deferred stream is drawn in [0, bound) with bound > 0, so -1 differs from the reference on every lane.

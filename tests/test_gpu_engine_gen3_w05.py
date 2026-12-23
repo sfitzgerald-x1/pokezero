@@ -300,16 +300,19 @@ class LayoutTests(unittest.TestCase):
     """The appended state leaf (no JAX)."""
     def test_multihit_draws_ends_the_w05_battle_state_prefix(self):
         """Frozen layout (wave-2 integration on K): multihit_draws is position 83, the last of W05's 84 fields, right after
-        residual_tie_draws (82, K's W13 leaf), which follows random_power_draws (81). Wave 3 appends six more (90), and
-        wave 4 appends stockpile_layers (91)."""
+        residual_tie_draws (82, K's W13 leaf), which follows random_power_draws (81). Wave 3 appends six more (90),
+        wave 4 appends stockpile_layers (91), and wave 5 appends W06's ten lock leaves (101)."""
         tree = ast.parse((ROOT / 'gpu_engine' / 'state.py').read_text(encoding='utf-8'))
         state = next(n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.name == 'BattleState')
         fields = [s.target.id for s in state.body if isinstance(s, ast.AnnAssign)]
-        self.assertEqual(len(fields), 91)
+        self.assertEqual(len(fields), 101)
         self.assertEqual(fields.index('multihit_draws'), 83)
         self.assertEqual(fields[81:84], ['random_power_draws', 'residual_tie_draws', 'multihit_draws'])
         self.assertEqual(fields[84:], ['future_counter', 'future_move', 'future_damage', 'future_source',
-                                       'delayed_accuracy_draws', 'active_move_actions', 'stockpile_layers'])
+                                       'delayed_accuracy_draws', 'active_move_actions', 'stockpile_layers',
+                                       'locked_move', 'locked_counter', 'locked_aux', 'bide_damage', 'bide_source',
+                                       'locked_stamp', 'lock_clock', 'charge_stamp', 'recharge_stamp',
+                                       'lock_fatigue_draws'])
         self.assertEqual(fields.count('multihit_draws'), 1)
 
 
@@ -325,17 +328,18 @@ class TableRowTests(unittest.TestCase):
         """Frozen layout (wave-2 integration on K): MoveTable.multihit at 39 and held_extra at 40 (41 fields), after
         residual_volatiles (37) and random_power (38); ChanceInputs.multihit at 10 (11 fields), after residual_ties (9).
         The Rage / Leppa batch appends power_markers 41 and berries 42; wave 3 appends future_attack 43 and gated_moves 44
-        and delayed_accuracy at 11 (12 fields); wave 4 appends stockpile 45 (46 fields)."""
-        self.assertEqual(len(self.t.MoveTable._fields), 46)
+        and delayed_accuracy at 11 (12 fields); wave 4 appends stockpile 45 (46 fields); wave 5 appends locked_moves 46
+        (47 fields) and lock_fatigue at 12 (13 fields)."""
+        self.assertEqual(len(self.t.MoveTable._fields), 47)
         self.assertEqual(self.t.MoveTable._fields[37:], ('residual_volatiles', 'random_power', 'multihit', 'held_extra',
                                                          'power_markers', 'berries', 'future_attack', 'gated_moves',
-                                                         'stockpile'))
+                                                         'stockpile', 'locked_moves'))
         self.assertEqual((self.t.MoveTable._fields.index('multihit'), self.t.MoveTable._fields.index('held_extra')),
                          (39, 40))
         self.assertIsNone(self.t.MoveTable._field_defaults['multihit'])
         self.assertIsNone(self.t.MoveTable._field_defaults['held_extra'])
-        self.assertEqual(len(self.t.ChanceInputs._fields), 12)
-        self.assertEqual(self.t.ChanceInputs._fields[9:], ('residual_ties', 'multihit', 'delayed_accuracy'))
+        self.assertEqual(len(self.t.ChanceInputs._fields), 13)
+        self.assertEqual(self.t.ChanceInputs._fields[9:], ('residual_ties', 'multihit', 'delayed_accuracy', 'lock_fatigue'))
         self.assertEqual(self.t.ChanceInputs._fields.index('multihit'), 10)
         self.assertIsNone(self.t.ChanceInputs._field_defaults['multihit'])
         self.assertIsNotNone(self.table.multihit)
@@ -1074,29 +1078,34 @@ class PlannerTests(unittest.TestCase):
         """The old CONTACT_MULTIHIT refusal is amended, not deleted: a contact row with a multi-hit count that the W05 loop
         does NOT run per hit (contact_per_hit cleared) still refuses the table, even on a Tackle root. Layout negatives:
         finite_law's COORDINATES as each planner reads it, mis-registered (the multihit tail missing, a wrong last
-        bound, the residual_ties block not right before the tail, an extra multihit coordinate elsewhere), refuses every
-        root as MULTIHIT_COORDINATE_LAYOUT. Malformed-table negatives: a multihit group whose rows are shorter than the
-        vocabulary refuses as INVALID_CONSUMER_DOMAIN."""
+        bound, the residual_ties block not right before the tail, an extra multihit coordinate elsewhere, W06's
+        lock_fatigue pair missing or before the multihit block), refuses every root as MULTIHIT_COORDINATE_LAYOUT.
+        Malformed-table negatives: a multihit group whose rows are shorter than the vocabulary refuses as INVALID_CONSUMER_DOMAIN."""
         for planner in self.planners:
             with self.subTest(planner=planner.__name__):
                 self.assertEqual(self.codes(self.plan(planner, 'tackle', per_hit_contact=False)), ['CONTACT_MULTIHIT'])
                 self.assertEqual(self.codes(self.plan(planner, 'tackle', with_multihit=False)), ['CONTACT_MULTIHIT'])
                 real = tuple(planner.COORDINATES)
-                # Wave 3 (W08): the two delayed_accuracy coordinates end the list, right after the forty.
-                head, tail, last = real[:-42], real[-42:-2], real[-2:]
+                # Wave 3 (W08) appends delayed_accuracy after the forty, and Wave 5 (W06) appends lock_fatigue last.
+                head, tail, last, fatigue = real[:-44], real[-44:-4], real[-4:-2], real[-2:]
                 residual, before = head[-8:], head[:-8]
+                self.assertEqual(fatigue, (('lock_fatigue.0', 4), ('lock_fatigue.1', 4)))
                 self.assertEqual(tail, MULTIHIT_LAYOUT)
                 self.assertEqual(last, (('delayed_accuracy.0', 100), ('delayed_accuracy.1', 100)))
                 self.assertEqual(tuple(name for name, _ in residual), RESIDUAL_TIES_NAMES)
-                mutants = {'tail missing': (head + last, 'do not precede the delayed_accuracy'),
-                           'wrong last bound': (head + tail[:-1] + ((tail[-1][0], 5),) + last,
+                mutants = {'tail missing': (head + last + fatigue, 'do not precede the delayed_accuracy'),
+                           'wrong last bound': (head + tail[:-1] + ((tail[-1][0], 5),) + last + fatigue,
                                                 'do not precede the delayed_accuracy'),
-                           'residual_ties moved': (residual + before + tail + last,
+                           'residual_ties moved': (residual + before + tail + last + fatigue,
                                                    'do not follow the eight residual_ties'),
                            'extra multihit': ((('multihit.2.0', 8),) + real, 'outside the frozen tail'),
-                           'delayed_accuracy missing': (head + tail, 'does not end with the two delayed_accuracy'),
-                           'delayed_accuracy first': (head + last + tail, 'does not end with the two delayed_accuracy'),
-                           'extra delayed_accuracy': ((('delayed_accuracy.2', 100),) + real, 'outside the frozen tail')}
+                           'delayed_accuracy missing': (head + tail + fatigue, 'does not hold the two delayed_accuracy'),
+                           'delayed_accuracy first': (head + last + tail + fatigue, 'does not hold the two delayed_accuracy'),
+                           'extra delayed_accuracy': ((('delayed_accuracy.2', 100),) + real, 'outside the frozen tail'),
+                           'lock_fatigue missing': (head + tail + last, 'does not end with the two lock_fatigue'),
+                           'lock_fatigue before multihit': (head + fatigue + tail + last,
+                                                            'does not end with the two lock_fatigue'),
+                           'extra lock_fatigue': ((('lock_fatigue.2', 4),) + real, 'outside the frozen tail')}
                 for label, (coordinates, message) in mutants.items():
                     with self.subTest(layout=label), mock.patch.object(planner, 'COORDINATES', coordinates):
                         refused = self.plan(planner, 'tackle')
@@ -1124,9 +1133,10 @@ class PlannerPredicateTests(unittest.TestCase):
         t = {'multihit': {'hits': [0, 0, -1, 0, 0], 'contact_per_hit': [False, False, False, True, False]},
              'damage_moves': {'hits': [1, 1, -1, 2, 2]}}
         names = [name for name, _ in finite_law.COORDINATES]
-        self.assertEqual(tuple(finite_law.COORDINATES[-42:-2]), MULTIHIT_LAYOUT)
-        self.assertEqual(tuple(names[-50:-42]), RESIDUAL_TIES_NAMES)
-        self.assertEqual(names[-2:], ['delayed_accuracy.0', 'delayed_accuracy.1'])         # W08
+        self.assertEqual(tuple(finite_law.COORDINATES[-44:-4]), MULTIHIT_LAYOUT)
+        self.assertEqual(tuple(names[-52:-44]), RESIDUAL_TIES_NAMES)
+        self.assertEqual(names[-4:-2], ['delayed_accuracy.0', 'delayed_accuracy.1'])       # W08
+        self.assertEqual(tuple(names[-2:]), ('lock_fatigue.0', 'lock_fatigue.1'))          # W06
         self.assertEqual(tuple(finite_law.MULTIHIT_COORDINATES), MULTIHIT_NAMES)
         for planner in (chance_consumers, phase_d_chance):
             with self.subTest(planner=planner.__name__):

@@ -39,11 +39,11 @@ DIGEST_COMMAND = 'python -B -m tests.test_gpu_engine_gen3_int_wave4_manifest --p
 
 # =====================================================================================================================
 # PLACEHOLDERS, installed at the reviewer-gated pin step.
-WAVE4_STRUCTURAL_COMMIT = 'b061ee188a11f9874e150e4d26b59afeec5ea016'     # the ONE first-parent commit after WAVE4_BASE_COMMIT that carries wave 4
+WAVE4_STRUCTURAL_COMMIT = '3de31269dcbae925543a671f4c3bbbae9c00ced6'     # the ONE first-parent commit after WAVE4_BASE_COMMIT that carries wave 4
 FROZEN_W4_STEP_DIGESTS = {
     'W12': '8644c972079e1ffc52cafb169947e9a0944565e4bbf4bdde412dbdd75e6aab2d',
-    'W16': '01e6ab559a67f336d257279bb6adb98db3ef95ccef492b89f5e023d7ff134319',
-}     # DIGEST_COMMAND output
+    'W16': '4d59fa052932ea2833f0f864d404a9e35b79f382fa98f74d089b4edf87f0a92d',
+}     # DIGEST_COMMAND output (re-pinned after PR #2155 squash merge onto main as 3de31269dc)
 # =====================================================================================================================
 
 WAVE4_BASE_COMMIT = '08140498e9'   # the wave-3 head on origin/main that wave 4 is merged onto
@@ -60,10 +60,31 @@ ALL_WAVE4_MODULES = ('berries', 'power_markers', 'stockpile')
 MODULE_IMPORTS = {'berries': {'mechanics'}, 'power_markers': {'mechanics'}, 'stockpile': set()}
 DOMAIN_COUNTS = {'W12': 42, 'W16': 43}
 WITNESS_COUNTS = {'W12': 105, 'W16': 106}
+POST_W4_MODULES = ('locked_moves',)      # enrolled after wave 4 (wave 5: W06)
+ENROLLED_DOMAIN_COUNT, ENROLLED_WITNESS_COUNT = 44, 107
 STEPS = ('W12', *ORDER)
 BASE = wave3.W3_LAYOUT
 LAYOUTS = dict(zip(STEPS, manifest.forward(BASE, ORDER, DELTAS)))
+W16_LAYOUT = LAYOUTS['W16']
 ADDED_CODES = {'INVALID_STOCKPILE_LAYERS': ('future_state.py',), 'STOCKPILE_UNREPRESENTED': ('future_state.py',)}
+
+
+def prefix_layout4(layout, target=None):
+    """The part of a later layout that W16 declared: each appendable structure must BEGIN with target's and is cut
+    to that length; an invariant must be equal whole. An edit inside the prefix raises LayoutError."""
+    target = W16_LAYOUT if target is None else target
+    out = {}
+    for key in wave3.W3_STRUCTURES:
+        present, want = tuple(layout[key]), tuple(target[key])
+        if (present != want) if key in manifest.INVARIANT else (present[:len(want)] != want):
+            raise manifest.LayoutError(f'{key}: the tree does not keep the W16 layout {want!r} as its prefix')
+        out[key] = present[:len(want)]
+    return out
+
+
+def w16_prefix_at(rev):
+    layout = wave3.extract3(lambda path: wave2.show(rev, path))
+    return {key: tuple(layout[key])[:len(W16_LAYOUT[key])] for key in wave3.W3_STRUCTURES}
 
 
 def candidate_rev(environ=None):
@@ -72,14 +93,14 @@ def candidate_rev(environ=None):
 
 
 def live_layout():
-    return wave3.extract3(manifest.read_tree)
+    return prefix_layout4(wave3.extract3(manifest.read_tree))
 
 
 def tree_problems(read, step='W16'):
-    """One tree against the declared layout of `step`: forward, latest first, and the planners' mirror."""
+    """One tree against the declared layout of `step`: forward, latest first on the W16 prefix, and the planners' mirror."""
     steps = ORDER[:STEPS.index(step)]
     try:
-        layout = wave3.extract3(read)
+        layout = prefix_layout4(wave3.extract3(read), LAYOUTS[step])
     except wave2._READ_ERRORS as error:
         return [f'unreadable structure: {error!r}']
     problems = manifest.chain_problems(BASE, layout, steps, DELTAS)
@@ -89,26 +110,29 @@ def tree_problems(read, step='W16'):
 
 
 def storage_problems(text):
-    """STATE_SCHEMAS: W16's 91 fields, then exactly W12's generations; the new leaf on no older generation."""
+    """STATE_SCHEMAS through W16 (later generations are Wave 5+'s): W16's 91 fields right after W12's 90; stockpile_layers on no older generation."""
     problems = []
     try:
         generations = manifest.storage_layout(text)[1]
         accepted = manifest.accepted_storage_sets(text)
     except wave2._READ_ERRORS as error:
         return [f'unreadable STATE_SCHEMAS: {error!r}']
-    if generations != LAYOUTS['W16']['storage_generations']:
-        problems.append(f'generations {generations!r} are not the declared ones')
-    if accepted[-1] != frozenset(LAYOUTS['W16']['battle_state']):
-        problems.append("the newest accepted field set is not W16's 91 fields")
-    if len(accepted) < 2 or accepted[-2] != frozenset(BASE['battle_state']):
+    w16_gens = LAYOUTS['W16']['storage_generations']
+    if generations[:len(w16_gens)] != w16_gens:
+        problems.append(f'generations {generations[:len(w16_gens)]!r} are not the declared ones')
+    through = len(w16_gens) + 1
+    w16_accepted = accepted[:through]
+    if len(w16_accepted) < 2 or w16_accepted[-1] != frozenset(LAYOUTS['W16']['battle_state']):
+        problems.append("the W16 accepted field set is not W16's 91 fields")
+    if len(w16_accepted) < 2 or w16_accepted[-2] != frozenset(BASE['battle_state']):
         problems.append("the one before it is not W12's 90 fields")
-    for older in accepted[:-1]:
+    for older in w16_accepted[:-1]:
         if 'stockpile_layers' in older:
             problems.append(f'stockpile_layers is on an older generation ({len(older)} fields)')
-    for name in sorted(accepted[-1]):
-        partial = accepted[-1] - {name}
+    for name in sorted(w16_accepted[-1]):
+        partial = w16_accepted[-1] - {name}
         if (partial in accepted) != (name == 'stockpile_layers'):
-            problems.append(f'the current set without {name} is wrongly (not) accepted')
+            problems.append(f'the W16 set without {name} is wrongly (not) accepted')
     return problems
 
 
@@ -135,7 +159,7 @@ def function_code(text, name):
 
 class LayoutTests(unittest.TestCase):
     def test_the_declared_deltas_match_post_w3_enrolment(self):
-        self.assertEqual(tuple(MODULES[s] for s in ORDER), wave3.POST_W3_MODULES)
+        self.assertEqual(tuple(MODULES[s] for s in ORDER) + POST_W4_MODULES, wave3.POST_W3_MODULES)
         self.assertEqual(wave3.prefix_layout3(live_layout()), wave3.W3_LAYOUT)
 
     def test_every_step_has_its_declared_widths_and_positions(self):
@@ -229,7 +253,7 @@ class StorageTests(unittest.TestCase):
 
     def test_planted_edits_are_rejected(self):
         text = manifest.read_tree(manifest.STORAGE)
-        for old, new in (('STATE_SCHEMAS = (STATE_FIELDS, PRE_STOCKPILE_FIELDS,', 'STATE_SCHEMAS = (STATE_FIELDS,'),
+        for old, new in (('STATE_SCHEMAS = (STATE_FIELDS, PRE_LOCK_FIELDS, PRE_STOCKPILE_FIELDS,', 'STATE_SCHEMAS = (STATE_FIELDS, PRE_LOCK_FIELDS,'),
                          ("STOCKPILE_FIELDS = ('stockpile_layers',)", "STOCKPILE_FIELDS = ('stockpile_layers', 'extra')"),
                          ('PRE_STOCKPILE_FIELDS = PRE_ACTIVE_MOVE_ACTIONS_FIELDS | frozenset(ACTIVE_MOVE_ACTIONS_FIELDS)',
                           "PRE_STOCKPILE_FIELDS = PRE_ACTIVE_MOVE_ACTIONS_FIELDS | frozenset(('stockpile_layers',))")):
@@ -261,15 +285,16 @@ class EnrolmentTests(unittest.TestCase):
         for step in ORDER:
             steps.append(tuple(sorted((*steps[-1], MODULES[step]))))
         self.assertEqual({s: len(m) for s, m in zip(STEPS, steps)}, DOMAIN_COUNTS)
+        enrolled = tuple(sorted((*steps[-1], *POST_W4_MODULES)))
         for site in wave2.MODULE_LISTS:
             with self.subTest(site=site):
-                self.assertEqual(tuple(pins.modules(*site)), steps[-1])
+                self.assertEqual(tuple(pins.modules(*site)), enrolled)
         for site in pins.DOMAIN_TABLES:
             with self.subTest(site=site):
-                self.assertEqual(tuple(pins.table(*site)), tuple(n + '.py' for n in steps[-1]))
-                self.assertEqual(pins.PIN_COUNTS[site], DOMAIN_COUNTS['W16'])
+                self.assertEqual(tuple(pins.table(*site)), tuple(n + '.py' for n in enrolled))
+                self.assertEqual(pins.PIN_COUNTS[site], ENROLLED_DOMAIN_COUNT)
         witness = pins.table(*wave2.WITNESS_TABLE)
-        self.assertEqual((len(witness), pins.PIN_COUNTS[wave2.WITNESS_TABLE]), (WITNESS_COUNTS['W16'],) * 2)
+        self.assertEqual((len(witness), pins.PIN_COUNTS[wave2.WITNESS_TABLE]), (ENROLLED_WITNESS_COUNT,) * 2)
         self.assertLessEqual({m + '.py' for m in ALL_WAVE4_MODULES}, set(witness))
         for site in wave2.PLANNER_SOURCE_TABLES.values():
             with self.subTest(planner_table=site):
@@ -325,7 +350,7 @@ class GitHistoryTests(unittest.TestCase):
         base = manifest._git('rev-parse', WAVE4_BASE_COMMIT + '^{commit}').strip()
         listed = wave2.first_parent_after(base, self.candidate)
         changed = [rev for previous, rev in zip((base, *listed), listed)
-                   if wave2.layout_at(previous) != wave2.layout_at(rev)]
+                   if w16_prefix_at(previous) != w16_prefix_at(rev)]
         self.assertEqual(changed, [structural])
         self.assertEqual(tree_problems(lambda path: wave2.show(structural, path)), [])
 

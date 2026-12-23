@@ -301,21 +301,21 @@ TEXT_MUTATIONS = (
     ('a finite-law bound changed', manifest.FINITE_LAW,
      'MULTIHIT_BOUNDS = (8,) + (16,) * 8 + (100,) * 3 + (60,) * 4 + (4,) * 4',
      'MULTIHIT_BOUNDS = (8,) + (16,) * 8 + (100,) * 3 + (60,) * 3 + (61,) + (4,) * 4'),
-    ('Baton suspension tail swapped', manifest.BATON, "'residual_tie_draws','multihit_draws','delayed_accuracy_draws')",
-     "'multihit_draws','residual_tie_draws','delayed_accuracy_draws')"),
+    ('Baton suspension tail swapped', manifest.BATON, "'residual_tie_draws','multihit_draws','delayed_accuracy_draws','lock_fatigue_draws')",
+     "'multihit_draws','residual_tie_draws','delayed_accuracy_draws','lock_fatigue_draws')"),
     ('storage generation merged', manifest.STORAGE, 'PRE_FUTURE_ATTACK_FIELDS, PRE_MULTIHIT_FIELDS,\n',
      'PRE_FUTURE_ATTACK_FIELDS,\n'),
     ('_complete_key keywords swapped', manifest.CONDITIONED,
-     '*, saved_residual_ties, saved_multihit,\n                  saved_delayed_accuracy)',
-     '*, saved_multihit, saved_residual_ties,\n                  saved_delayed_accuracy)'),
+     '*, saved_residual_ties, saved_multihit,\n                  saved_delayed_accuracy, saved_lock_fatigue)',
+     '*, saved_multihit, saved_residual_ties,\n                  saved_delayed_accuracy, saved_lock_fatigue)'),
     ('_complete_key keyword defaulted', manifest.CONDITIONED,
-     '*, saved_residual_ties, saved_multihit,\n                  saved_delayed_accuracy)',
-     '*, saved_residual_ties, saved_multihit=None,\n                  saved_delayed_accuracy)'),
+     '*, saved_residual_ties, saved_multihit,\n                  saved_delayed_accuracy, saved_lock_fatigue)',
+     '*, saved_residual_ties, saved_multihit=None,\n                  saved_delayed_accuracy, saved_lock_fatigue)'),
     ('saved mapping keys a bank twice', manifest.CONDITIONED, 'SAVED_MULTIHIT: saved_multihit,\n',
      'SAVED_RESIDUAL_TIES: saved_multihit,\n'),
     ('JAX-only multihit dropped', manifest.ORDINARY,
-     "JAX_ONLY_CHANCE = ('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy')",
-     "JAX_ONLY_CHANCE = ('effect','shed_skin','random_power','residual_ties','delayed_accuracy')"),
+     "JAX_ONLY_CHANCE = ('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue')",
+     "JAX_ONLY_CHANCE = ('effect','shed_skin','random_power','residual_ties','delayed_accuracy','lock_fatigue')"),
     ('native step chance widened', manifest.ORDINARY,
      "NATIVE_STEP_CHANCE = ('draws','phazing','secondary','sleep_talk','entry_ties','initial_tie')",
      "NATIVE_STEP_CHANCE = ('draws','phazing','secondary','sleep_talk','entry_ties','initial_tie','multihit')"),
@@ -531,10 +531,10 @@ K_DOMAIN_MODULES = tuple(
     'infatuation items linked_traps mechanics ohko phazing pressure pursuit random_power request_law residual_order '
     'residual_volatiles secondary self_destruct side_conditions sleep_talk solar_beam state sustain transform transition '
     'variable_moves weather'.split())
-# Every module enrolled after wave 2: the Rage / Leppa batch's two, wave 3's (W08 future_attack, W12 gated_moves), and wave 4's (W16 stockpile).
-POST_W2_MODULES = ('berries', 'power_markers', 'future_attack', 'gated_moves', 'stockpile')
-K_DOMAIN_COUNT, ENROLLED_DOMAIN_COUNT = 35, 43      # ruling Q10: 35 -> 38; then POST_W2_MODULES: 40 (Rage / Leppa), 42 (wave 3), 43 (wave 4)
-K_WITNESS_COUNT, ENROLLED_WITNESS_COUNT = 98, 106   # ruling Q10: 98 -> 101; then POST_W2_MODULES: 103, 105, 106
+# Every module enrolled after wave 2: Rage / Leppa (2), wave 3 (W08, W12), wave 4 (W16 stockpile), wave 5 (W06 locked_moves).
+POST_W2_MODULES = ('berries', 'power_markers', 'future_attack', 'gated_moves', 'stockpile', 'locked_moves')
+K_DOMAIN_COUNT, ENROLLED_DOMAIN_COUNT = 35, 44      # ruling Q10: 35 -> 38; then POST_W2_MODULES: 40, 42, 43, 44 (wave 5)
+K_WITNESS_COUNT, ENROLLED_WITNESS_COUNT = 98, 107   # ruling Q10: 98 -> 101; then POST_W2_MODULES: 103, 105, 106, 107
 MODULE_LISTS = (('chance_consumers.py', 'DOMAIN_MODULES'), ('phase_d_chance.py', 'DOMAIN_MODULES'),
                 ('conditional_law.py', 'KERNEL_MODULES'))
 DOMAIN_TABLES = tuple(pins.DOMAIN_TABLES)          # the four per-module pin tables and the list each binds

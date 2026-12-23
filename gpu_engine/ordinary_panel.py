@@ -208,14 +208,31 @@ def _batched(raw):
     # (then both slots are empty: no earlier engine admitted Future Sight or Doom Desire). Gen 3 batch W12: the action count
     # (ACTIVE_MOVE_ACTIONS_FIELDS) exists only on a root that carries W08's five leaves; a root without it gains zero (no
     # earlier engine admitted Fake Out, its only reader). Gen 3 batch W16: W16's Stockpile layers (STOCKPILE_FIELDS, [2][6]
-    # per root, each in [0, 3]) exist only in the current layout, on a root carrying W12's action count; a root without them
-    # gains zero. Every present leaf is validated on its own.
+    # per root, each in [0, 3]) exist only on a root carrying W12's action count; a root without them gains zero. Gen 3
+    # batch W06 (M03): the ten lock leaves (state.LOCK_SLOT_LEAVES, LOCK_MON_LEAVES and lock_fatigue_draws) come all
+    # together or not at all, and only on a root carrying W16's Stockpile layers; a root without them gains them neutral
+    # (refusing live charge_move AND recharge_counter on one mon). Every present leaf is validated on its own.
     from .finite_gameplay_comparison import (ACTIVE_MOVE_ACTIONS_FIELDS, FUTURE_ATTACK_FIELDS, MULTIHIT_FIELDS,
                                              MULTIHIT_SHAPE, PRE_SIDE_CONDITION_FIELDS, PRE_SUSPENSION_FIELDS,
                                              RANDOM_POWER_FIELDS, RESIDUAL_TIES_FIELDS, SIDE_CONDITION_FIELDS,
                                              STOCKPILE_FIELDS, STOCKPILE_MAX_LAYERS, SUSPENSION_QUEUE_FIELDS,
                                              check_future_slots, multihit_bank, no_active_move_actions,
                                              no_future_attack, wave3_leaf)
+    from .state import LOCK_MON_LEAVES, LOCK_SLOT_LEAVES
+    lock_leaves = (*LOCK_SLOT_LEAVES, *LOCK_MON_LEAVES, 'lock_fatigue_draws')
+    lock_present = [name for name in lock_leaves if name in raw]
+    if lock_present:
+        if len(lock_present) != len(lock_leaves):
+            raise ValueError('partial M03 lock layout: refused')
+        if not all(name in raw for name in STOCKPILE_FIELDS):
+            raise ValueError('M03 lock leaves on a layout from before W16: refused')
+    else:
+        if 'charge_move' in raw and 'recharge_counter' in raw and np.any(
+                (np.asarray(raw['charge_move']) > 0) & (np.asarray(raw['recharge_counter']) > 0)):
+            raise ValueError('ambiguous historical lock order: live charge and recharge on one mon refused')
+        slot = np.zeros((2, 6, 5), np.int32).tolist(); mon = np.zeros((2, 6), np.int32).tolist()
+        raw = {**raw, **{name: slot for name in LOCK_SLOT_LEAVES}, **{name: mon for name in LOCK_MON_LEAVES},
+               'bide_source': np.full((2, 6), -1, np.int32).tolist(), 'lock_fatigue_draws': [0, 0]}
     present = [name for name in SIDE_CONDITION_FIELDS if name in raw]
     if present and len(present) != len(SIDE_CONDITION_FIELDS):
         raise ValueError('partial side-condition layout: refused')
@@ -271,7 +288,7 @@ def _batched(raw):
         if missing:
             raise KeyError(missing[0])   # a required leaf, as indexing it below always raised
         if set(raw) - set((*RANDOM_POWER_FIELDS, *RESIDUAL_TIES_FIELDS, *MULTIHIT_FIELDS, *FUTURE_ATTACK_FIELDS,
-                           *ACTIVE_MOVE_ACTIONS_FIELDS, *STOCKPILE_FIELDS)) not in (
+                           *ACTIVE_MOVE_ACTIONS_FIELDS, *STOCKPILE_FIELDS, *lock_leaves)) not in (
                 PRE_SIDE_CONDITION_FIELDS, PRE_SUSPENSION_FIELDS, PRE_SUSPENSION_FIELDS | frozenset(SUSPENSION_QUEUE_FIELDS)):
             raise ValueError('saved root is not a recognised historical layout: refused')
         raw = {**raw, **{name: [0, 0] for name in SIDE_CONDITION_FIELDS}}
@@ -287,7 +304,7 @@ def _batched(raw):
     return BattleState(**{name: np.asarray([raw[name]], dtype=np.uint32 if name in ('keys', 'volatile')
         else np.int32 if name in ('queued_switch_target', 'attract_source', *SIDE_CONDITION_FIELDS, *RANDOM_POWER_FIELDS,
                                   *RESIDUAL_TIES_FIELDS, *MULTIHIT_FIELDS, *FUTURE_ATTACK_FIELDS,
-                                  *ACTIVE_MOVE_ACTIONS_FIELDS, *STOCKPILE_FIELDS)
+                                  *ACTIVE_MOVE_ACTIONS_FIELDS, *STOCKPILE_FIELDS, *lock_leaves)
         else np.bool_ if name == 'queued_run_switch'
         else None)
         for name in BattleState._fields})

@@ -50,11 +50,15 @@ positions (residual_ties at ChanceInputs position 9, no longer last); the W13 ex
 those positions, followed by an exact W05 suffix. W05's per-hit loop adds two status-writing sites with their own
 Nightmare snapshot and sync (design ruling Q5, sites a and b), so the snapshot / sync census is (14, 14): the twelve W13
 anchors are all kept and the two new ones are checked where they sit.
+
+Gen 3 batch W06 (M03) appends lock_fatigue (ChanceInputs position 11), the ten lock leaves, MoveTable.locked_moves and the
+coordinates lock_fatigue.{seat}, and one more snapshot / sync pair (Uproar's wake): the census is (15, 15).
 """
 import ast
 import importlib.util
 import json
 from pathlib import Path
+import re
 import unittest
 
 import numpy as np
@@ -141,9 +145,12 @@ W13_STATE_LEAVES = ('residual_tie_draws',)          # state.py:128-132
 # Gen 3 batch W05 (wave-2 refit, frozen layout): W05's saved multihit copy is the one later leaf declared after W13's
 # (BattleState position 83, after residual_tie_draws at 82). Before W05 this was () ("no later wave's leaf is declared in
 # state.py at this head").
-# Gen 3 wave 3 appends W08's five leaves (84-88) and W12's one (89); wave 4's W16 appends stockpile_layers (90).
+# Gen 3 wave 3 appends W08's five leaves (84-88) and W12's one (89); wave 4's W16 appends stockpile_layers (90);
+# wave 5's W06 appends its ten M03 lock leaves (91-100).
 LATER_STATE_LEAVES = ('multihit_draws', 'future_counter', 'future_move', 'future_damage', 'future_source',
-                      'delayed_accuracy_draws', 'active_move_actions', 'stockpile_layers')
+                      'delayed_accuracy_draws', 'active_move_actions', 'stockpile_layers',
+                      'locked_move', 'locked_counter', 'locked_aux', 'bide_damage', 'bide_source',
+                      'locked_stamp', 'lock_clock', 'charge_stamp', 'recharge_stamp', 'lock_fatigue_draws')
 # gpu_engine/transition.py:58-94: MoveTable through Gen 3 batch W04's side_conditions, in declaration order; W13's
 # residual_volatiles follows it (:95-96); W15's random_power is declared after it, "appended last" (:97-98).
 PRE_W13_MOVE_TABLE = (
@@ -155,9 +162,9 @@ PRE_W13_MOVE_TABLE = (
 W13_TABLE_FIELDS = ('residual_volatiles',)          # transition.py:95-96
 # W15, declared after W13; then Gen 3 batch W05's multihit and held_extra (wave-2 refit, frozen layout: MoveTable
 # positions 39 and 40). Before W05 this was ('random_power',). Rage / Leppa batch: power_markers (41), berries (42).
-# Wave 3: W08's future_attack (43), W12's gated_moves (44). Wave 4: W16's stockpile (45).
+# Wave 3: W08's future_attack (43), W12's gated_moves (44). Wave 4: W16's stockpile (45). Wave 5: W06's locked_moves (46).
 LATER_TABLE_FIELDS = ('random_power', 'multihit', 'held_extra', 'power_markers', 'berries', 'future_attack',
-                      'gated_moves', 'stockpile')
+                      'gated_moves', 'stockpile', 'locked_moves')
 
 
 def appended_layout_problems(names, prefix, own, later=()):
@@ -252,9 +259,10 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(names.index('residual_ties'), 9)
         self.assertEqual(names.count('residual_ties'), 1)
         self.assertIsNone(fields[9].value.value)
-        self.assertEqual(names[10:], ['multihit', 'delayed_accuracy'])          # wave 3: W08's at 11
+        self.assertEqual(names[10:], ['multihit', 'delayed_accuracy', 'lock_fatigue'])          # W08 at 11, W06 at 12
         self.assertIsNone(fields[10].value.value)
         self.assertIsNone(fields[11].value.value)
+        self.assertIsNone(fields[12].value.value)
 
     def test_the_state_leaf_is_last_and_the_table_field_appended(self):
         """Wave-1 integration: the name is historical. W13's leaf and table field need not be last (W15's random_power is
@@ -327,7 +335,20 @@ class SourceTests(unittest.TestCase):
         snapshots = self.source.count('_nightmare_before=work')
         syncs = self.source.count(sync)
         self.assertEqual(snapshots, syncs)
-        self.assertEqual((snapshots, syncs), (14, 14))
+        # The fourteen above plus exactly one added by Gen 3 batch W06: Uproar's onTryHit wake clears SLP on every sleeping
+        # active and syncs Nightmare after it. Pinned at its place, third in source order (after the natural wake, before
+        # W05's per-hit sites and Rest's sleep), with its snapshot before the cure loop and its sync after it.
+        self.assertEqual((snapshots, syncs), (14 + 1, 14 + 1))
+        snaps = [x.start() for x in re.finditer(re.escape('_nightmare_before=work'), self.source)]
+        sync_starts = [x.start() for x in re.finditer(re.escape(sync), self.source)]
+        w06 = self.source.index('_w06_wakes=locks.uproar_wakes(')
+        w06_snap = self.source.index('_nightmare_before=work', w06)
+        w06_cure = self.source.index("for name in ('status','status_counter','sleep_skipped','rest_origin')", w06_snap)
+        w06_sync = self.source.index(sync, w06_cure)
+        self.assertEqual((snaps.index(w06_snap), sync_starts.index(w06_sync)), (2, 2))
+        self.assertLess(self.source.index('# Gen 3 batch W13: the natural wake'), w06)
+        self.assertLess(w06_sync, self.source.index('def _w05_after_hit('))
+        self.assertLess(w06_sync, self.source.index("# Gen 3 batch W13: Rest's new sleep"))
         for anchor in ("# Gen 3 batch W13: Rest's new sleep", '# Gen 3 batch W13: the natural wake',
                        "# Gen 3 batch W13: Heal Bell's cureStatus", "# Gen 3 batch W13: and Aromatherapy's",
                        '# Gen 3 batch W13: a primary sleep', '# Gen 3 batch W13: Synchronize',
@@ -416,8 +437,10 @@ class AmendSourceTests(unittest.TestCase):
 
     def test_the_pp_charging_move_hooks_get_the_pressure_table(self):
         """Item 3: the selected move's line and the called child's line both pass table.pressure (Curse by current type)."""
-        self.assertIn('pp_use=~charge_locked & ~struggle[rows,side],original=not False,pressure_table=table.pressure)',
-                      self.source)
+        # Gen 3 batch W06 (M03.R3, locked_moves contract C2): runMove deducts no PP while getLockedMove() is set, so the
+        # selected move's public line also says no PP under a lock: one named term inserted in the W13 line.
+        self.assertIn('pp_use=~charge_locked & ~_w06_exempt & ~struggle[rows,side],original=not False,'
+                      'pressure_table=table.pressure)', self.source)
         self.assertIn('caller_move=caller_move,\n                pressure_table=table.pressure)', self.source)
         fn = next(n for n in ast.walk(self.hooks) if isinstance(n, ast.FunctionDef) and n.name == 'move')
         self.assertIn('pressure_table', [a.arg for a in fn.args.kwonlyargs])
@@ -1012,6 +1035,8 @@ class PlannerPredicateTests(unittest.TestCase):
         bounds = (8,) + (16,) * 8 + (100,) * 3 + (60,) * 4 + (4,) * 4
         w05 = [(f'multihit.{s}.{c}', bound) for s in range(2) for c, bound in enumerate(bounds)]
         self.assertEqual(list(finite_law.COORDINATES[at + 8:at + 48]), w05)
+        # Gen 3 batch W06's declared suffix, after W05's.
+        self.assertEqual(list(finite_law.COORDINATES[at + 48:]), [('lock_fatigue.0', 4), ('lock_fatigue.1', 4)])
 
     def test_future_state_policy(self):
         source = (ROOT / 'gpu_engine' / 'future_state.py').read_text(encoding='utf-8')

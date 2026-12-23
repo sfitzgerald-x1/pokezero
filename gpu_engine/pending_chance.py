@@ -9,8 +9,9 @@ _Inputs = namedtuple("_Inputs", "keys replacement_count")
 # Gen 3 batch W05 (wave-2 refit, VERDICT-W05-DESIGN Q3-Q4 "Missing writer scope"): `multihit` appended after K's
 # `residual_ties`, so the optimized program carries the third saved operand (phase_d_tail.SAVED_OPERANDS) from the SAME
 # sample as the other eight streams. Gen 3 batch W08 (wave-3 integration): `delayed_accuracy` appended the same way.
+# Gen 3 batch W06 (wave 5): `lock_fatigue`, the fifth saved operand, appended after it.
 _Residual = namedtuple("_Residual", "draws phazing secondary sleep_talk effect shed_skin random_power residual_ties multihit "
-                                    "delayed_accuracy")
+                                    "delayed_accuracy lock_fatigue")
 
 
 class _Queue(local):
@@ -100,11 +101,11 @@ def _warm_cpu(mode, state):
 
     # Gen 3 batch W05: the startup check also requires the multihit_draws leaf (BattleState 83); an engine without it, or a
     # ChanceInputs without `multihit`, leaves the optimization off and the original sampler serves every request. Gen 3
-    # batch W08: likewise delayed_accuracy_draws and `delayed_accuracy`.
+    # batch W08: likewise delayed_accuracy_draws and `delayed_accuracy`. Gen 3 batch W06: likewise lock_fatigue_draws and `lock_fatigue`.
     if (not getattr(world, "HOST_WORLDS", False) or not callable(getattr(world, "_host_arrays", None))
             or not callable(getattr(jax, "block_until_ready", None))
             or not {"effect_draws", "shed_skin_draws", "random_power_draws", "residual_tie_draws",
-                    "multihit_draws", "delayed_accuracy_draws"}.issubset(engine.BattleState._fields)
+                    "multihit_draws", "delayed_accuracy_draws", "lock_fatigue_draws"}.issubset(engine.BattleState._fields)
             or not set(_Residual._fields).issubset(getattr(getattr(transition, "ChanceInputs", None), "_fields", ()))
             or getattr(jax.config, "jax_enable_x64", True) or getattr(jax.config, "jax_disable_jit", True)
             or getattr(jax.config, "jax_default_prng_impl", None) != "threefry2x32"):

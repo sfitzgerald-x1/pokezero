@@ -53,7 +53,10 @@ def _capsule(pending, random_power=(0, 0), **overrides):
              # (conditioned_future.SAVED_MULTIHIT, shape (2, 20), per-column MULTIHIT_BOUNDS); all forty cells zero here.
              'multihit_draws': [list(row) for row in NO_MULTIHIT],
              # Gen 3 batch W08 appended the saved delayed_accuracy copy after it (shape (2,), bound 100).
-             'delayed_accuracy_draws': [0, 0]}
+             'delayed_accuracy_draws': [0, 0],
+             # Gen 3 batch W06 appended the saved lock_fatigue copy last (conditioned_future.SAVED_LOCK_FATIGUE, shape (2,),
+             # bound 4); both seats zero here.
+             'lock_fatigue_draws': [0, 0]}
     value.update(overrides)
     return value
 
@@ -122,6 +125,9 @@ class CarryBankTests(unittest.TestCase):
         # and the W05 suffix is declared separately and exactly: BANK and SPACE gain the forty multihit_draws rows (52-91,
         # seat-major, column-minor, finite_law multihit.{seat}.{column} order, per-column bound), CAPSULE gains the fifth
         # JAX-only saved block multihit_draws (17). EFFECT_BANK itself is unchanged.
+        # Gen 3 batch W06 (amended expectation): the W05 suffix is bounded the same way ([52:92] / [17:18]) and the W06 suffix
+        # is declared exactly: the two lock_fatigue_draws rows (92-93, bound 4), and the sixth JAX-only saved block (18).
+        w06 = tuple((f'lock_fatigue_draws.{seat}', f'lock_fatigue.{seat}', 4) for seat in range(2))
         later = tuple((f'residual_tie_draws.{col}', f'residual_ties.{col}', 2) for col in range(8))
         w05 = tuple((f'multihit_draws.{seat}.{col}', f'multihit.{seat}.{col}', bound)
                     for seat in range(2) for col, bound in enumerate(MULTIHIT_BOUNDS))
@@ -129,20 +135,28 @@ class CarryBankTests(unittest.TestCase):
         self.assertEqual(law.BANK[42:44], rows)
         self.assertEqual(law.BANK[44:52], later)
         self.assertEqual(law.BANK[52:92], w05)
-        # Gen 3 batch W08 then appends its two rows (92-93) and the sixth JAX-only saved block (18).
+        # Gen 3 batch W08 then appends its two rows (92-93) and the sixth JAX-only saved block (18),
+        # and Gen 3 batch W06 appends its two rows (94-95) and the seventh JAX-only saved block (19).
         w08 = tuple((f'delayed_accuracy_draws.{seat}', f'delayed_accuracy.{seat}', 100) for seat in range(2))
-        self.assertEqual(law.BANK[92:], w08)
+        self.assertEqual(law.BANK[92:94], w08)
+        self.assertEqual(law.BANK[94:], w06)
         self.assertEqual(law.EFFECT_BANK[10:12], (('shed_skin_draws.0', 'shed_skin.0', 100), ('shed_skin_draws.1', 'shed_skin.1', 100)))
         self.assertEqual(law.EFFECT_BANK[14:], later)
         self.assertEqual(law.SPACE.bounds[42:44], tuple((name, bound) for name, _, bound in rows))
         self.assertEqual(law.SPACE.bounds[44:52], tuple((name, bound) for name, _, bound in later))
         self.assertEqual(law.SPACE.bounds[52:92], tuple((name, bound) for name, _, bound in w05))
-        self.assertEqual(law.SPACE.bounds[92:], tuple((name, bound) for name, _, bound in w08))
+        self.assertEqual(law.SPACE.bounds[92:94], tuple((name, bound) for name, _, bound in w08))
+        self.assertEqual(law.SPACE.bounds[94:], tuple((name, bound) for name, _, bound in w06))
         self.assertEqual(law.CAPSULE[:13], c.CAPSULE_FIELDS)
         self.assertEqual(law.CAPSULE[13:16], (c.SAVED_BLOCK, c.SAVED_CURE, c.SAVED_RANDOM_POWER))
         self.assertEqual(law.CAPSULE[16:17], (c.SAVED_RESIDUAL_TIES,))
-        self.assertEqual(law.CAPSULE[17:], (c.SAVED_MULTIHIT, c.SAVED_DELAYED_ACCURACY))
+        self.assertEqual(law.CAPSULE[17:19], (c.SAVED_MULTIHIT, c.SAVED_DELAYED_ACCURACY))
+        self.assertEqual(law.CAPSULE[19:], (c.SAVED_LOCK_FATIGUE,))
         self.assertEqual(c.SAVED_MULTIHIT, 'multihit_draws')
+        self.assertEqual(c.SAVED_LOCK_FATIGUE, 'lock_fatigue_draws')
+        self.assertIn(c.SAVED_LOCK_FATIGUE, law.BANK_FIELDS)
+        self.assertFalse(any('lock_fatigue' in name for name, _, _ in law.NATIVE_BANK))
+        self.assertNotIn(c.SAVED_LOCK_FATIGUE, c.CAPSULE_FIELDS)
         self.assertIn(c.SAVED_RANDOM_POWER, law.BANK_FIELDS)
         self.assertIn(c.SAVED_MULTIHIT, law.BANK_FIELDS)
         # The native ordinary-step bank (the Rust wire) is unchanged: the saved copy is JAX-only, like shed_skin.
@@ -203,6 +217,15 @@ class CarryBankTests(unittest.TestCase):
                           ([-1, 0], 'ORDINARY_CAPSULE_BANK: delayed_accuracy_draws.0')):
             with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, '^' + re.escape(code) + '$'):
                 law._capsule(_capsule(True, delayed_accuracy_draws=bad))
+        # Gen 3 batch W06: the saved lock_fatigue copy, the same way (shape (2,), bound 4).
+        self.assertEqual(dict(law._capsule(_capsule(True, lock_fatigue_draws=[3, 1])))['lock_fatigue_draws'], (3, 1))
+        for bad, code in (([3], 'ORDINARY_CAPSULE_TYPE_OR_SHAPE: lock_fatigue_draws'),
+                          ([0, 0, 0], 'ORDINARY_CAPSULE_TYPE_OR_SHAPE: lock_fatigue_draws'),
+                          ([True, 0], 'ORDINARY_CAPSULE_TYPE_OR_SHAPE: lock_fatigue_draws'),
+                          ([4, 0], 'ORDINARY_CAPSULE_BANK: lock_fatigue_draws.0'),
+                          ([0, -1], 'ORDINARY_CAPSULE_BANK: lock_fatigue_draws.1')):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, '^' + re.escape(code) + '$'):
+                law._capsule(_capsule(True, lock_fatigue_draws=bad))
 
 
 class OutputLawTests(unittest.TestCase):
@@ -322,47 +345,67 @@ class LegacyEvidenceSchemaTests(unittest.TestCase):
         # random_power_draws nor the wave-1 integration's (W13 binding) residual_tie_draws, and their space has neither the
         # two random_power_draws rows nor the eight residual_tie_draws rows. Neither is silently completed: the capsule
         # refuses, and audit_evidence's space binding differs. (Gen 3 batch W05: they carry W05's multihit_draws copy and
-        # its forty rows even less; that third omission is removed too, so the packet is the genuine pre-F1 shape.)
+        # its forty rows even less, nor W06's lock_fatigue_draws and its two; those omissions are removed too, so the packet
+        # is the genuine pre-F1 shape.)
         from gpu_engine import ordinary_law as law
         legacy = _capsule(True)
         del legacy['random_power_draws']
         del legacy['residual_tie_draws']
         del legacy['multihit_draws']
         del legacy['delayed_accuracy_draws']                               # W08's, later still
+        del legacy['lock_fatigue_draws']                                   # W06's, wave 5
         with self.assertRaisesRegex(ValueError, '^ORDINARY_CAPSULE_FIELDS$'):
             law._capsule(legacy)
         legacy_space = tuple(row for row in law.SPACE.bounds
                              if not row[0].startswith(('random_power_draws.', 'residual_tie_draws.', 'multihit_draws.',
-                                                       'delayed_accuracy_draws.')))
-        self.assertEqual(len(legacy_space), len(law.SPACE.bounds) - 2 - 8 - 40 - 2)
+                                                       'delayed_accuracy_draws.', 'lock_fatigue_draws.')))
+        self.assertEqual(len(legacy_space), len(law.SPACE.bounds) - 2 - 8 - 40 - 2 - 2)
         self.assertNotEqual(json.dumps(legacy_space), json.dumps(law.SPACE.bounds))
 
     def test_pre_w05_ordinary_evidence_is_refused_not_zero_filled(self):
         # Gen 3 batch W05 (wave-2 refit): genuine pre-W05 emissions (the wave-1 closure K) carry W03b's random_power_draws
         # and W13's residual_tie_draws but not W05's multihit_draws copy, and their space lacks its forty rows. The capsule
         # refuses rather than zero-filling the copy, and the space binding differs; with the copy restored it is accepted.
+        # (Gen 3 batch W06: they lack W06's lock_fatigue_draws and its two rows as well, removed too.)
         from gpu_engine import ordinary_law as law
         legacy = _capsule(True)
         del legacy['multihit_draws']
         del legacy['delayed_accuracy_draws']
+        del legacy['lock_fatigue_draws']
         with self.assertRaisesRegex(ValueError, '^ORDINARY_CAPSULE_FIELDS$'):
             law._capsule(legacy)
         self.assertEqual(dict(law._capsule(_capsule(True)))['multihit_draws'], tuple(tuple(row) for row in NO_MULTIHIT))
         legacy_space = tuple(row for row in law.SPACE.bounds
-                             if not row[0].startswith(('multihit_draws.', 'delayed_accuracy_draws.')))
-        self.assertEqual(len(legacy_space), len(law.SPACE.bounds) - 40 - 2)
+                             if not row[0].startswith(('multihit_draws.', 'delayed_accuracy_draws.', 'lock_fatigue_draws.')))
+        self.assertEqual(len(legacy_space), len(law.SPACE.bounds) - 40 - 2 - 2)
         self.assertEqual(legacy_space[-8:], tuple((f'residual_tie_draws.{col}', 2) for col in range(8)))
         self.assertNotEqual(json.dumps(legacy_space), json.dumps(law.SPACE.bounds))
 
     def test_pre_w08_ordinary_evidence_is_refused_not_zero_filled(self):
-        # Gen 3 batch W08: genuine wave-2 emissions carry W05's multihit copy but no delayed_accuracy_draws copy or rows.
+        # Gen 3 batch W08: genuine wave-2 emissions carry W05's multihit copy but no delayed_accuracy_draws or lock_fatigue_draws.
         from gpu_engine import ordinary_law as law
         legacy = _capsule(True)
         del legacy['delayed_accuracy_draws']
+        del legacy['lock_fatigue_draws']
         with self.assertRaisesRegex(ValueError, '^ORDINARY_CAPSULE_FIELDS$'):
             law._capsule(legacy)
-        legacy_space = tuple(row for row in law.SPACE.bounds if not row[0].startswith('delayed_accuracy_draws.'))
+        legacy_space = tuple(row for row in law.SPACE.bounds
+                             if not row[0].startswith(('delayed_accuracy_draws.', 'lock_fatigue_draws.')))
         self.assertEqual(legacy_space, law.SPACE.bounds[:92])
+        self.assertNotEqual(json.dumps(legacy_space), json.dumps(law.SPACE.bounds))
+
+    def test_pre_w06_ordinary_evidence_is_refused_not_zero_filled(self):
+        # Gen 3 batch W06: genuine Wave 4 emissions carry every earlier copy but not lock_fatigue_draws, and their space lacks
+        # its two rows. The capsule refuses rather than zero-filling the copy, and the space binding differs.
+        from gpu_engine import ordinary_law as law
+        legacy = _capsule(True)
+        del legacy['lock_fatigue_draws']
+        with self.assertRaisesRegex(ValueError, '^ORDINARY_CAPSULE_FIELDS$'):
+            law._capsule(legacy)
+        self.assertEqual(dict(law._capsule(_capsule(True)))['lock_fatigue_draws'], (0, 0))
+        legacy_space = tuple(row for row in law.SPACE.bounds if not row[0].startswith('lock_fatigue_draws.'))
+        self.assertEqual(len(legacy_space), len(law.SPACE.bounds) - 2)
+        self.assertEqual(legacy_space[-1], ('delayed_accuracy_draws.1', 100))
         self.assertNotEqual(json.dumps(legacy_space), json.dumps(law.SPACE.bounds))
 
 

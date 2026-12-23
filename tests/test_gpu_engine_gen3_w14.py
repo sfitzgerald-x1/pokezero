@@ -185,8 +185,10 @@ class SourceTests(unittest.TestCase):
                          list(w13.PRE_W13_BATTLE_STATE) + list(w13.W13_STATE_LEAVES) + list(w13.LATER_STATE_LEAVES))
         self.assertEqual(w13.LATER_STATE_LEAVES, ('multihit_draws', 'future_counter', 'future_move', 'future_damage',
                                                   'future_source', 'delayed_accuracy_draws', 'active_move_actions',
-                                                  'stockpile_layers'))
-        self.assertEqual(self.fields(self.transition, 'ChanceInputs')[-3:], ['residual_ties', 'multihit', 'delayed_accuracy'])
+                                                  'stockpile_layers', 'locked_move', 'locked_counter', 'locked_aux',
+                                                  'bide_damage', 'bide_source', 'locked_stamp', 'lock_clock',
+                                                  'charge_stamp', 'recharge_stamp', 'lock_fatigue_draws'))
+        self.assertEqual(self.fields(self.transition, 'ChanceInputs')[-4:], ['residual_ties', 'multihit', 'delayed_accuracy', 'lock_fatigue'])
 
     def test_one_rounding_and_the_stand_alone_branch(self):
         """M09c.R3. Mutation negative 'apply_base_power beside the combat chain' fails here and in

@@ -152,7 +152,7 @@ def decode_state(packet):
 
 
 def decode_chance(packet):
-    from .transition import ChanceInputs, EFFECT_BOUNDS
+    from .transition import ChanceInputs, EFFECT_BOUNDS, LOCK_FATIGUE_BOUND
     from .multihit import MULTIHIT_BOUNDS
     # The appended effect stream (fidelity R) is optional: a packet saved before it omits it, and the
     # transition then derives it from the state's keys exactly as sample_chance_inputs does.
@@ -163,7 +163,9 @@ def decode_chance(packet):
     # Gen 3 batch W05 (wave 2): multihit ([1,2,20], column c bound multihit.MULTIHIT_BOUNDS[c], integral cells) is appended
     # and optional as well; K's ten-field packet without it stays loadable (the step then draws it from the state's keys).
     # Gen 3 batch W08 (wave 3): delayed_accuracy ([1,2], bound 100, integral cells) is appended and optional the same way.
-    required=set(ChanceInputs._fields)-{'effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy'}
+    # Gen 3 batch W06 (wave 5): lock_fatigue ([1,2], bound LOCK_FATIGUE_BOUND) is appended after delayed_accuracy and
+    # optional as well; an older packet without it stays loadable (the step then draws it from the state's keys).
+    required=set(ChanceInputs._fields)-{'effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue'}
     if type(packet)is not dict or not required<=set(packet)<=set(ChanceInputs._fields):raise ValueError('all saved ChanceInputs required')
     arrays={}
     for key in ChanceInputs._fields:
@@ -178,7 +180,7 @@ def decode_chance(packet):
         bound=(np.array([2,100,100,100,16,16,100,4,8,2,2,2]) if key=='draws' else np.array(EFFECT_BOUNDS[:effect_width]) if key=='effect'
             else np.array(MULTIHIT_BOUNDS) if key=='multihit'
             else 100 if key in ('secondary','shed_skin','delayed_accuracy') else 2 if key in ('entry_ties','initial_tie','residual_ties')
-            else 30300 if key=='random_power' else 60)
+            else 30300 if key=='random_power' else LOCK_FATIGUE_BOUND if key=='lock_fatigue' else 60)
         if a.shape!=shape or a.dtype.kind not in 'iu' or np.any(a<0) or np.any(a>=bound):
             raise ValueError('saved chance shape/range differs: '+key)
         arrays[key]=a.astype(np.int32)

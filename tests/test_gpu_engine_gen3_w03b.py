@@ -272,15 +272,24 @@ class SleepTalkControlTests(unittest.TestCase):
 
     def test_the_called_move_is_the_executing_move_when_psywave_is_read(self):
         moves = self.assigns('move')
-        self.assertEqual([self.segment(n) for n in moves], ['move=moves[rows,side]', 'move=jnp.where(sleep_usable,called,move)'])
-        dispatch = moves[-1]
+        # Gen 3 batch W06 (M03.R4) adds exactly one third assignment, named separately: an opposing-source Bide release
+        # enters tryMoveHit from inside BeforeMove as the Bide move. It is a pure select on _w06_release, whose lanes already
+        # had acts cleared by Bide's BeforeMove stop, so no lane where the Sleep Talk dispatch executes is changed by it.
+        w06_release = 'move=jnp.where(_w06_release,_w06_bide_move,move)'
+        self.assertEqual([self.segment(n) for n in moves],
+                         ['move=moves[rows,side]', 'move=jnp.where(sleep_usable,called,move)', w06_release])
+        dispatch, release = moves[1], moves[2]
         row, = self.assigns('_w03b_psywave')
         hit, = self.assigns('_w03b_psywave_hit')
         self.assertEqual(self.segment(row), '_w03b_psywave=table.formula_moves.psywave[move]')
-        # Order: the Sleep Talk dispatch, then Psywave's row, then its damage; no later reassignment of `move`.
-        self.assertLess(dispatch.lineno, row.lineno)
+        # Order: the Sleep Talk dispatch, then (W06) the release select, then Psywave's row, then its damage; no other
+        # reassignment of `move` after the dispatch.
+        self.assertLess(dispatch.lineno, release.lineno)
+        self.assertLess(release.lineno, row.lineno)
         self.assertLess(row.lineno, hit.lineno)
-        self.assertFalse(any(dispatch.lineno < n.lineno <= hit.lineno for n in moves[:-1]))
+        self.assertFalse(any(dispatch.lineno < n.lineno <= hit.lineno for n in moves if n is not release and n is not dispatch))
+        self.assertTrue(any(self.segment(n) == 'acts&=~_w06_bide_stop' for n in ast.walk(self.tree)
+                            if isinstance(n, ast.AugAssign) and n.lineno < dispatch.lineno))
         # The called move comes from the executing user's own active moves and its own Sleep Talk draw.
         called, = [n for n in ast.walk(self.tree) if isinstance(n, ast.Assign)
                    and any(isinstance(t, ast.Tuple) and [getattr(e, 'id', None) for e in t.elts] == ['called', 'usable']
@@ -321,11 +330,22 @@ class SleepTalkControlTests(unittest.TestCase):
         extra, = self.assigns('called_extra')
         self.assertEqual(self.segment(extra), 'called_extra=pp_cost.cost(table.pressure,move,_active(work.types,work,side),'
                                               '_active(work.ability,work,foe),_active(work.hp,work,foe))-1')
-        self.assertGreater(extra.lineno, self.assigns('move')[-1].lineno)
+        # After the Sleep Talk dispatch (the CALLED move). Gen 3 batch W06 adds one later assignment, the Bide release select
+        # (moves[2], named separately): it comes after this charge, and its lanes are not charged here (acts was cleared by
+        # Bide's BeforeMove stop, so acts & sleep_usable is false on them; a release pays no PP).
+        moves = self.assigns('move')
+        dispatch, release = moves[1], moves[2]
+        self.assertEqual(self.segment(dispatch), 'move=jnp.where(sleep_usable,called,move)')
+        self.assertEqual(self.segment(release), 'move=jnp.where(_w06_release,_w06_bide_move,move)')
+        self.assertGreater(extra.lineno, dispatch.lineno)
+        self.assertGreater(release.lineno, extra.lineno)
         caller, = self.assigns('caller_pp')
         self.assertEqual(self.segment(caller), 'caller_pp=work.pp[rows,side,active,chosen_slot]')
-        self.assertIn('jnp.where(acts&sleep_usable&~charge_locked&~struggle[rows,side],jnp.maximum(0,caller_pp-called_extra),caller_pp)',
-                      self.source.replace(' ', '').replace('\n', ''))
+        # The W03b charge, unchanged except for one named W06 term (M03.R3: no PP while getLockedMove() is set), inserted
+        # between ~charge_locked and ~struggle exactly as at the selected move's own PP write.
+        w06_term = '~_w06_exempt&'
+        self.assertIn('jnp.where(acts&sleep_usable&~charge_locked&' + w06_term + '~struggle[rows,side],'
+                      'jnp.maximum(0,caller_pp-called_extra),caller_pp)', self.source.replace(' ', '').replace('\n', ''))
 
     def test_psywave_is_callable_by_sleep_talk(self):
         """Table level: Psywave's row carries neither nosleeptalk nor charge (the Gen 3 Sleep Talk exclusions, which
@@ -757,53 +777,60 @@ class SavedCopyBindingTests(unittest.TestCase):
         # The positive reconstructions supply the original bound saved residual bank (W13's required keyword-only
         # saved_residual_ties; here a closed root's eight zero columns) and, since Gen 3 batch W05 (wave-2 refit, design
         # ruling Q3), the original bound saved multihit bank (W05's required keyword-only saved_multihit; a closed root's
-        # forty zero cells), so only the random_power copy differs.
+        # forty zero cells) and, since Gen 3 batch W06 (CHANGED EXPECTATION), W06's required keyword-only
+        # saved_lock_fatigue bank (a closed root's (0, 0)), so only the random_power copy differs. Each negative below also
+        # supplies the W06 bank, so it fails for the omission it names.
+        fatigue = (0, 0)
         self.assertEqual(c._NO_RESIDUAL_TIES, NO_RESIDUAL_TIES)
         self.assertEqual(c._NO_MULTIHIT, NO_MULTIHIT)
-        # Gen 3 batch W08 (wave 3): the third required keyword-only bank, a closed root's two zero landing rolls. Every
-        # negative below that isolates another bank supplies it.
+        # Gen 3 batch W08 (wave 3) and W06 (wave 5): the third and fourth required keyword-only banks.
         self.assertEqual(c._NO_DELAYED_ACCURACY, (0, 0))
+        self.assertEqual(c._NO_LOCK_FATIGUE, fatigue)
         a = c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
-                            saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=(0, 0))
+                            saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=(0, 0), saved_lock_fatigue=fatigue)
         b = c._complete_key(physical, (), block, cure, (0, 58), saved_residual_ties=NO_RESIDUAL_TIES,
-                            saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=(0, 0))
+                            saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=(0, 0), saved_lock_fatigue=fatigue)
         self.assertNotEqual(a.key, b.key)
         self.assertIn(('saved.random_power_draws[1]', 57), a.key)
         with self.assertRaises(TypeError):     # a caller predating the copy fails loudly
             c._complete_key(physical, (), block, cure)
-        with self.assertRaises(TypeError):     # ... even when it supplies all three keyword banks
+        with self.assertRaises(TypeError):     # ... even when it supplies all four keyword banks
             c._complete_key(physical, (), block, cure, saved_residual_ties=NO_RESIDUAL_TIES, saved_multihit=NO_MULTIHIT,
-                            saved_delayed_accuracy=(0, 0))
+                            saved_delayed_accuracy=(0, 0), saved_lock_fatigue=fatigue)
         # A caller predating the W13 binding (five positional arguments, no bank) also fails loudly: the bank is
         # keyword-only and has no default, so it is never silently zero.
         with self.assertRaises(TypeError):
             c._complete_key(physical, (), block, cure, (0, 57))
         with self.assertRaises(TypeError):     # ... also when only the residual bank is missing
-            c._complete_key(physical, (), block, cure, (0, 57), saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=(0, 0))
+            c._complete_key(physical, (), block, cure, (0, 57), saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=(0, 0),
+                            saved_lock_fatigue=fatigue)
         with self.assertRaises(TypeError):     # nor can the bank be passed positionally
             c._complete_key(physical, (), block, cure, (0, 57), NO_RESIDUAL_TIES, saved_multihit=NO_MULTIHIT,
-                            saved_delayed_accuracy=(0, 0))
+                            saved_delayed_accuracy=(0, 0), saved_lock_fatigue=fatigue)
         # Gen 3 batch W05 (design ruling Q3), the independent multihit-only negatives. A caller predating the W05 binding
         # (the K call shape: five positional arguments and the residual bank, no multihit bank) fails loudly: the bank
         # is keyword-only with no default, so it is never silently zero; nor can it be passed positionally.
         with self.assertRaises(TypeError):
             c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
-                            saved_delayed_accuracy=(0, 0))
+                            saved_delayed_accuracy=(0, 0), saved_lock_fatigue=fatigue)
         with self.assertRaises(TypeError):
-            c._complete_key(physical, (), block, cure, (0, 57), NO_RESIDUAL_TIES, NO_MULTIHIT, saved_delayed_accuracy=(0, 0))
-        # Gen 3 batch W08, the independent delayed_accuracy-only negatives: the W05 call shape fails loudly, and the bank
-        # cannot be passed positionally.
+            c._complete_key(physical, (), block, cure, (0, 57), NO_RESIDUAL_TIES, NO_MULTIHIT,
+                            saved_delayed_accuracy=(0, 0), saved_lock_fatigue=fatigue)
+        # Gen 3 batch W08 and W06: omitting either delayed_accuracy or lock_fatigue fails loudly, and neither is positional.
         with self.assertRaises(TypeError):
             c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
-                            saved_multihit=NO_MULTIHIT)
+                            saved_multihit=NO_MULTIHIT, saved_lock_fatigue=fatigue)
+        with self.assertRaises(TypeError):
+            c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
+                            saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=(0, 0))
         with self.assertRaises(TypeError):
             c._complete_key(physical, (), block, cure, (0, 57), (0, 0), saved_residual_ties=NO_RESIDUAL_TIES,
-                            saved_multihit=NO_MULTIHIT)
+                            saved_multihit=NO_MULTIHIT, saved_lock_fatigue=fatigue)
         # Only the multihit bank differs (one cell, seat 1 column 11, bound 100): the key changes, and the cell is keyed
         # by its own path in both keys.
         cell = [list(row) for row in NO_MULTIHIT];cell[1][11] = 57
         d = c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
-                            saved_multihit=cell, saved_delayed_accuracy=(0, 0))
+                            saved_multihit=cell, saved_delayed_accuracy=(0, 0), saved_lock_fatigue=fatigue)
         self.assertNotEqual(a.key, d.key)
         self.assertIn(('saved.multihit_draws[1][11]', 0), a.key)
         self.assertIn(('saved.multihit_draws[1][11]', 57), d.key)
@@ -816,17 +843,17 @@ class SavedCopyBindingTests(unittest.TestCase):
                            ('bool cell', bool_cell), ('float cell', float_cell), ('column 0 at bound', at_bound)):
             with self.subTest(bad=label), self.assertRaisesRegex(ValueError, '^INVALID_SAVED_MULTIHIT_BLOCK$'):
                 c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
-                                saved_multihit=bad, saved_delayed_accuracy=(0, 0))
+                                saved_multihit=bad, saved_delayed_accuracy=(0, 0), saved_lock_fatigue=fatigue)
         # Only one landing roll differs: the key changes at its own path. A malformed copy is refused by name.
         e = c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
-                            saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=(0, 99))
+                            saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=(0, 99), saved_lock_fatigue=fatigue)
         self.assertNotEqual(a.key, e.key)
         self.assertIn(('saved.delayed_accuracy_draws[1]', 0), a.key)
         self.assertIn(('saved.delayed_accuracy_draws[1]', 99), e.key)
         for bad in ((0,), (0, 100), (-1, 0), (0, 0, 0), (0, True)):
             with self.subTest(delayed=bad), self.assertRaisesRegex(ValueError, '^INVALID_SAVED_DELAYED_ACCURACY_BLOCK$'):
                 c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
-                                saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=bad)
+                                saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=bad, saved_lock_fatigue=fatigue)
 
     def test_baton_suspension_fields_carry_the_copy(self):
         """W03b appended random_power_draws directly after the fixed pre-W03b seventeen-field Baton suspension capture;

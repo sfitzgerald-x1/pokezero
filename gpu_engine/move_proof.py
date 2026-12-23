@@ -765,9 +765,12 @@ def lane_teams(scenario, lane):
 # Wave-1 production finding A: the step tape's APPENDED body streams, in draw order, drawn from the same step generator
 # AFTER entry_ties (so every historical draw and both entry coins keep their value for every seed; initial_tie keeps its
 # own generator). Names and order are those of the gen3-wave1 branch's proof_driver.TAPE_STREAM_SPEC (random_power is
-# its row after entry_ties; residual_ties is appended after it). Shapes and bounds are the loaded engine's own
-# declarations (_engine_tape_streams), never literals here.
-APPENDED_TAPE_STREAMS = ('random_power', 'residual_ties')
+# its row after entry_ties; residual_ties is appended after it; Gen 3 batch W06's lock_fatigue is appended after that).
+# Shapes and bounds are the loaded engine's own declarations (_engine_tape_streams), never literals here.
+APPENDED_TAPE_STREAMS = ('random_power', 'residual_ties', 'lock_fatigue')
+# The appended streams that landed after the optional W05 bank below: drawn after the banks, so the multihit rows (and every
+# other earlier draw) keep their value for every seed.
+POST_BANK_TAPE_STREAMS = ('lock_fatigue',)
 # Gen 3 batch W05: the OPTIONAL per-hit bank (chance_hooks.cjs validMultihit; effect_probe.OPTIONAL_TAPE), drawn after
 # the appended streams, and only when the loaded engine's ChanceInputs declares it (_engine_tape_banks): every
 # historical draw keeps its value for every seed, and a tape for an engine without the bank is the K tape exactly.
@@ -781,7 +784,7 @@ def _engine_tape_streams(engine):
     """(appended, chance_fields) for the engine a run drives: appended = ((name, shape, bound), ...) of
     APPENDED_TAPE_STREAMS from the engine's declarations (random_power [2], one per side as random_power.random_power_chance
     draws it, in [0, random_power.RANDOM_POWER_BOUND); residual_ties [transition.RESIDUAL_TIES_COLUMNS] in
-    [0, transition.RESIDUAL_TIES_BOUND)), and chance_fields = the loaded transition.ChanceInputs._fields. The transition
+    [0, transition.RESIDUAL_TIES_BOUND); lock_fatigue [2], one per side, in [0, transition.LOCK_FATIGUE_BOUND)), and chance_fields = the loaded transition.ChanceInputs._fields. The transition
     is the one effect_probe.Engine loaded (engine.inner.transition); an engine object with no loaded transition (a
     simulator-free, JAX-free stand-in) declares no ChanceInputs and gets NO_ENGINE_TAPE_STREAMS: the historical body.
     The optional W05 bank is not an appended stream: _engine_tape_banks declares it."""
@@ -789,7 +792,8 @@ def _engine_tape_streams(engine):
     if transition is None:return NO_ENGINE_TAPE_STREAMS
     from gpu_engine import random_power as power_stream
     return ((('random_power', (2,), power_stream.RANDOM_POWER_BOUND),
-             ('residual_ties', (transition.RESIDUAL_TIES_COLUMNS,), transition.RESIDUAL_TIES_BOUND)),
+             ('residual_ties', (transition.RESIDUAL_TIES_COLUMNS,), transition.RESIDUAL_TIES_BOUND),
+             ('lock_fatigue', (2,), transition.LOCK_FATIGUE_BOUND)),
             tuple(transition.ChanceInputs._fields))
 
 
@@ -809,7 +813,8 @@ def _random_tape(ep, scenario, lane, step, streams=NO_ENGINE_TAPE_STREAMS, banks
     entry_ties, and every ChanceInputs field that is a tape body stream (effect_probe.DEFAULT_TAPE) must then be in the
     body (TAPE_STREAM_MISSING by name). The default draws the historical body only; a lane force on a stream the tape
     does not carry is refused by name (TAPE_FORCE_UNCARRIED). ``banks`` is _engine_tape_banks(engine): each optional
-    bank is drawn after the appended streams, one row per side, column by column within its own bound. _run_scenario
+    bank is drawn after the appended streams, one row per side, column by column within its own bound; the
+    POST_BANK_TAPE_STREAMS among the appended streams (W06 lock_fatigue) are drawn after the banks. _run_scenario
     passes the engine's streams and banks at every call."""
     appended, chance_fields = streams
     r = random.Random(f'{SEED}|{scenario["move"]}|{scenario["name"]}|{lane}|{step}')
@@ -822,11 +827,13 @@ def _random_tape(ep, scenario, lane, step, streams=NO_ENGINE_TAPE_STREAMS, banks
     # Appended after entry_ties (finding A): lawful deterministic draws for every engine/simulator stream the historical
     # body lacked. The simulator's adapter (chance_hooks.cjs validTape) and effect_probe (DEFAULT_TAPE / BOUNDS) must
     # declare the same shape and bound, else a named refusal rather than a tape one side would reject.
-    for name, shape, bound in appended:
+    def draw_stream(name, shape, bound):
         if np.shape(ep.DEFAULT_TAPE.get(name)) != shape or ep.BOUNDS.get(name) != bound:
             raise ValueError(f'TAPE_STREAM_DECLARATION_MISMATCH: {name} is {shape} in [0,{bound}) for the engine, '
                              f'{np.shape(ep.DEFAULT_TAPE.get(name))} in [0,{ep.BOUNDS.get(name)}) for effect_probe')
         body[name] = [r.randrange(bound) for _ in range(shape[0])]
+    for name, shape, bound in appended:
+        if name not in POST_BANK_TAPE_STREAMS:draw_stream(name, shape, bound)
     # The optional banks (W05 multihit), after the appended streams: effect_probe.OPTIONAL_TAPE / BOUNDS and the
     # adapter (chance_hooks.cjs MULTIHIT_BOUNDS) must declare the engine's shape and every column bound.
     for name, shape, bounds in banks:
@@ -835,6 +842,8 @@ def _random_tape(ep, scenario, lane, step, streams=NO_ENGINE_TAPE_STREAMS, banks
             raise ValueError(f'TAPE_STREAM_DECLARATION_MISMATCH: {name} is {shape} in {tuple(bounds)} for the engine, '
                              f'{np.shape(declared)} in {ep.BOUNDS.get(name)} for effect_probe')
         body[name] = [[r.randrange(b) for b in bounds] for _ in range(shape[0])]
+    for name, shape, bound in appended:      # W06 lock_fatigue, after the banks (POST_BANK_TAPE_STREAMS)
+        if name in POST_BANK_TAPE_STREAMS:draw_stream(name, shape, bound)
     missing = [n for n in chance_fields if n in ep.DEFAULT_TAPE and n not in body]
     if missing:
         raise ValueError(f'{TAPE_STREAM_MISSING}: the move-proof tape body lacks {", ".join(missing)} '

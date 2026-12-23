@@ -128,13 +128,14 @@ class ExactLawTests(unittest.TestCase):
         # Fixed positions (finite_law.COORDINATES): the shed_skin pair at 43-44, Gen 3 batch W03b's (X10) random_power pair
         # immediately after it at 45-46, then exactly the eight residual_ties columns the wave-1 integration (W13 binding)
         # appended at 47-54, then exactly the forty multihit columns the wave-2 refit (W05) appended at 55-94, seat-major,
-        # each with its frozen finite_law.MULTIHIT_BOUNDS bound.
+        # each with its frozen finite_law.MULTIHIT_BOUNDS bound, then W06's two lock_fatigue axes at 95-96.
         self.assertEqual(COORDINATES[43:45],(('shed_skin.0',100),('shed_skin.1',100)))
         self.assertEqual(COORDINATES[45:47],(('random_power.0',30300),('random_power.1',30300)))
         self.assertEqual(COORDINATES[47:55],tuple((f'residual_ties.{c}',2) for c in range(8)))
         self.assertEqual(COORDINATES[55:95],tuple((f'multihit.{s}.{c}',b) for s in range(2) for c,b in enumerate(MULTIHIT_BOUNDS)))
-        # Then exactly wave 3's (W08) landing-side accuracy pair at 95-96.
-        self.assertEqual(COORDINATES[95:],(('delayed_accuracy.0',100),('delayed_accuracy.1',100)))
+        # Then exactly wave 3's (W08) landing-side accuracy pair at 95-96 and wave 5's (W06) lock_fatigue pair at 97-98.
+        self.assertEqual(COORDINATES[95:97],(('delayed_accuracy.0',100),('delayed_accuracy.1',100)))
+        self.assertEqual(COORDINATES[97:],(('lock_fatigue.0',4),('lock_fatigue.1',4)))
         self.assertEqual(len(chance_fields(dict(cases[0].values))['shed_skin']),2)
 
 if __name__=='__main__':unittest.main()
