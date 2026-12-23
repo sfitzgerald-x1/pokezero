@@ -281,8 +281,12 @@ class SinglesInertPairTests(unittest.TestCase):
                                source_commit_label=DECEMBER_SHOWDOWN_REVISION)
             cls.metadata, _ = ep.load_pool(pool, None)
         cls.vocab = cls.metadata['vocabulary']
+        import jax
         cls.engine = ep.Engine(cls.metadata, lanes=len(LANES))
-        cls.engine.enable_device(None, ep.LOW_OPTIMIZATION)
+        if jax.default_backend() == 'cpu':
+            cls.engine.enable_device(None, eager=True)
+        else:
+            cls.engine.enable_device(None, ep.LOW_OPTIMIZATION)
         cls.sim, cls.runs, cls.rows = {}, {}, {}
         showdown = ep.Showdown(NODE, str(root))
         try:
