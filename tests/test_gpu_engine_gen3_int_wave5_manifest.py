@@ -38,7 +38,7 @@ DIGEST_COMMAND = 'python -B -m tests.test_gpu_engine_gen3_int_wave5_manifest --p
 
 # =====================================================================================================================
 # PLACEHOLDERS, installed at the reviewer-gated pin step right after the single structural commit on origin/main.
-WAVE5_STRUCTURAL_COMMIT = None     # the ONE first-parent commit after WAVE5_BASE_COMMIT that carries wave 5
+WAVE5_STRUCTURAL_COMMIT = '947745f022aee8f22e8987acb96ad59a39caae56'     # the ONE first-parent commit after WAVE5_BASE_COMMIT that carries wave 5
 FROZEN_W5_STEP_DIGESTS = {
     'W16': None,
     'W06': None,
