@@ -77,7 +77,7 @@ DOMAIN_PINS = {
 # Filled only after reviewed implementation stabilizes; drift must refuse.
 MAPPING_PINS = {
     'carry_law.py': '19bb86991bc09212a46d849bdd3d7629044512c1d8b78f0e79487ddeae45237e',
-    'chance_consumers.py': 'd5ca32bbdc4bc1babd25b4fd8106a77859290d0128ad436af58a232420ecd5a1',
+    'chance_consumers.py': 'e0c0279b38db203e2add3bfb577e6f529a11b11cd7789a5cfc3652be077c9ebd',
     'conditioned_future.py': '0d41b2b5e1d10a432a32c65642ab3a93c6d30d9af27acd609d75fedcc94b1e98',
     'fidelity_panel.py': '728c1d14c3cc5e95de63d6d3770d143263d58c0d5d7dec8a444b64c5b829099f',
     'finite_law.py': '4cbd90856be5adb5073c8f8d32ad9b0065c6da848ea751cbb5243598ed120bce',

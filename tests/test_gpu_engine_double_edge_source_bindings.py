@@ -152,11 +152,11 @@ WAVE4_REPLACED=frozenset({('chance_consumers.py','body'),('chance_consumers_pins
 # Wave-5 integration (W06 locked moves on main 3de31269dc, and its enrolment of locked_moves.py).
 WAVE5_REPLACED=WAVE2_REPLACED
 WAVE5_CERTIFIED={
- 'chance_consumers.py':('d5ca32bbdc4bc1babd25b4fd8106a77859290d0128ad436af58a232420ecd5a1',
+ 'chance_consumers.py':('e0c0279b38db203e2add3bfb577e6f529a11b11cd7789a5cfc3652be077c9ebd',
                         WAVE4_CERTIFIED['chance_consumers.py'][1]),
  'chance_consumers_pins.py':(WAVE4_CERTIFIED['chance_consumers_pins.py'][0],
                              'c3b63dcd5cd39ddc97007748700148fad4413803a95469a8af319f315fb6c886'),
- 'phase_d_chance.py':('13f0fba6545efb88237f2c137e9525641bf2f22eae0b8208e51e5caaac4e7fdb',
+ 'phase_d_chance.py':('a3032eb903295d2d94c20dec3384eaa6c58f1bf2979d16277ed369d58622a37c',
                       'c3b63dcd5cd39ddc97007748700148fad4413803a95469a8af319f315fb6c886'),
  'conditional_law.py':('805557463829e6f19d97ce7eb194534dfac3c810b710eb022dd288140e2f8cea',
                        'd87a2a3401826c6dafd6aa290397a5fcdd24bb3c4eff73d3fe28ac357fa04013'),
