@@ -321,8 +321,9 @@ class TableRowTests(unittest.TestCase):
     def test_appended_fields(self):
         """Frozen layout (wave-2 integration on K): MoveTable.multihit at 39 and held_extra at 40 (41 fields), after
         residual_volatiles (37) and random_power (38); ChanceInputs.multihit at 10 (11 fields), after residual_ties (9)."""
-        self.assertEqual(len(self.t.MoveTable._fields), 41)
-        self.assertEqual(self.t.MoveTable._fields[37:], ('residual_volatiles', 'random_power', 'multihit', 'held_extra'))
+        self.assertEqual(len(self.t.MoveTable._fields), 43)   # W05's 41, then the Rage / Leppa batch's two
+        self.assertEqual(self.t.MoveTable._fields[37:], ('residual_volatiles', 'random_power', 'multihit', 'held_extra',
+                                                         'power_markers', 'berries'))
         self.assertEqual((self.t.MoveTable._fields.index('multihit'), self.t.MoveTable._fields.index('held_extra')),
                          (39, 40))
         self.assertIsNone(self.t.MoveTable._field_defaults['multihit'])

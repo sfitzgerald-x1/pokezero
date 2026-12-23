@@ -1,8 +1,9 @@
 """Gen 3 power-marker volatiles: Charge, Mud Sport, Water Sport and Rage.
 
-Module only (Gen 3 batch M09c-mod): a pure table builder and lane functions over explicit [B] arrays (the acting or
-defending active's volatile mask, Atk stage and HP). Nothing here is called by the step yet; the wire batch (W14)
-calls these functions at the move's effect site, the BasePower chain, the holder's BeforeMove, the end of runMove
+A pure table builder and lane functions (Gen 3 batch M09c-mod) over explicit [B] arrays (the acting or defending active's
+volatile mask, Atk stage and HP). Only Rage is wired (gpu_engine/transition.py: set_rage, clear_before_move, rage_hit and
+clear_all; gpu_engine/ported/rage_leppa.json). Charge, Mud Sport and Water Sport are not: their wire batch (W14) calls the
+other functions at the move's effect site, the BasePower chain, the holder's BeforeMove, the end of runMove
 (AfterMove / MoveAborted) and the defender's Hit event, and adds the bits to the Baton Pass copy mask and the
 comparator. Design note: docs/gen3/g07_volatile_bits.md (bits 14-17, section 1.1; behaviour, section 2 "M09c").
 

@@ -160,7 +160,8 @@ class TableRowTests(unittest.TestCase):
         # (W05) appended multihit 39 and held_extra 40.
         fields = self.transition.MoveTable._fields
         self.assertEqual(fields[34:37], ('ohko', 'formula_moves', 'side_conditions'))
-        self.assertEqual(fields[37:], ('residual_volatiles', 'random_power', 'multihit', 'held_extra'))
+        self.assertEqual(fields[37:], ('residual_volatiles', 'random_power', 'multihit', 'held_extra',
+                                       'power_markers', 'berries'))   # the Rage / Leppa batch's 41, 42
         self.assertIsNone(self.transition.MoveTable._field_defaults['ohko'])
         rows = np.asarray(self.table.ohko.ohko)
         for i, move in enumerate(TRANSITION_MOVES):

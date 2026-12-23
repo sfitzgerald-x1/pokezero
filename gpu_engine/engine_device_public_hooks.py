@@ -953,6 +953,17 @@ def destiny_bond(c,state,side,use):
     return volatile(c,state,side,'destinybond',held,_mask(use,len(c.trackers.error)))
 
 
+def rage_start(c,state,side,use):
+    """The active's public 'rage' bag bit at -singlemove|X|Rage (src/pokezero/showdown.py _update_volatiles).
+
+    B2 adds the entry but does not expire it: 'rage' is not in showdown._SINGLEMOVE_VOLATILES (its comment: not in the
+    random-battle pool), and the simulator removes the volatile without a line. So B2 keeps the entry until the mon leaves
+    or faints, and passes it on by Baton Pass (baton_copy). This tracker copies B2, stale entry included; the engine's own
+    bit (power_markers.RAGE) is exact. Adding 'rage' to that set needs the clear here at the holder's next attempt."""
+    use=_mask(use,len(c.trackers.error))
+    return volatile(c,state,side,'rage',j.ones_like(use),use)
+
+
 def party_cure(c,before,after,side,use,table=None):
     # Heal Bell's actual living non-Soundproof write; known slots only. Never
     # reveal unseen bench identity or private status from a scan.
@@ -1374,7 +1385,8 @@ def baton_copy(c,state,side,outgoing,use):
     # Fidelity M2: perishN and partiallytrapped are Baton-transferred in B2 (src/pokezero/showdown.py
     # _BATON_PASS_TRANSFERRED_VOLATILES); yawn is noCopy and is not. Gen 3 W13: ingrain and curse are transferred there
     # too (showdown.py:5170-5172; baton.py copies ROOTED and CURSED); nightmare is noCopy (data/moves.ts:12718) and is not.
-    names={'confusion','leechseed','substitute','solarbeam','partiallytrapped','ingrain','curse',*PERISH_BAG}
+    # 'rage' is there as well: B2 never expires it (rage_start), so it passes even though the volatile itself has ended.
+    names={'confusion','leechseed','substitute','solarbeam','partiallytrapped','ingrain','curse','rage',*PERISH_BAG}
     allowed=j.asarray([name in names for name in VOLATILE_NAMES])
     bag=_li.take(c.trackers.public_volatiles,r,side,src)&allowed[None,:]
     c=c._replace(trackers=_write(c.trackers,'public_volatiles',side,p,bag,use))
