@@ -1,0 +1,332 @@
+"""Evaluate a checkpoint of a cross-meta run, or of its specialize fork, under one declared rule set.
+
+    python -m gpu_engine.mixture_evaluation REGISTRATION.json --sha256 DIGEST --out RECEIPT.json --batch-size 512
+
+The single-source evaluators refuse a mixture archive: its declaration names no one world to play in. Here the registration
+names that world, a registered rule set, and what each policy is shown as its format:
+
+- the games, belief source, encoder tables, team bank and simulator are all the target rule set's;
+- a policy trained with format ids needs an explicit ``conditioning_id`` that its own run trained: the target's own id, or
+  ``live/latest`` or ``unknown``. A month the run never trained can be shown only as one of those two. A policy trained
+  without ids takes null;
+- each archive is read against its own run's declaration, and the shared vocabularies of both sides must be the same.
+
+The registration has exactly ``KEYS``; a policy has exactly ``SIDE_KEYS``, and the opponent is one or ``"max_damage"``.
+``constructor_metadata`` is the header of any pool written by the engine's mechanics build. ``plan_bank`` and the bank's own
+header are checked by the declared evaluator's reader; the bank's ``root_identity.dist_tree`` is the simulator's build, also
+for a historical month, whose own generator build is ``executed_sha256``. The receipt holds digests and outcomes, no paths.
+"""
+from __future__ import annotations
+
+import argparse
+from dataclasses import dataclass, replace
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+from types import FunctionType
+from typing import Any
+
+SCHEMA = 'pokezero.mixture_evaluation.v1'
+RECEIPT_SCHEMA = 'pokezero.mixture_evaluation_receipt.v1'
+KEYS = ('schema', 'ruleset', 'set_source_root', 'constructor_metadata', 'bank', 'plan_bank', 'panel', 'max_requests',
+        'candidate', 'opponent')
+SIDE_KEYS = ('declaration', 'runtime', 'plan_arm', 'archive', 'checkpoint_sha256', 'conditioning_id')
+MAX_DAMAGE = 'max_damage'
+
+
+class MixtureEvaluationError(ValueError):
+    """Every refusal of this module's own checks."""
+
+
+def _exact(value: Any, keys: tuple, what: str) -> None:
+    if type(value) is not dict or set(value) != set(keys):
+        found = set(value) if type(value) is dict else set()
+        raise MixtureEvaluationError(f'{what} has exactly its own keys (missing {sorted(set(keys) - found)}, unexpected '
+                                     f'{sorted(found - set(keys))})')
+
+
+def check_registration(document: Any) -> dict:
+    _exact(document, KEYS, 'the registration')
+    if document['schema'] != SCHEMA:
+        raise MixtureEvaluationError(f'the registration schema is {SCHEMA!r}')
+    _exact(document['candidate'], SIDE_KEYS, 'the candidate')
+    if document['opponent'] != MAX_DAMAGE:
+        _exact(document['opponent'], SIDE_KEYS, 'the opponent')
+    panel = document['panel']
+    if type(panel) is not list or len(panel) != 2 or any(type(value) is not int for value in panel):
+        raise MixtureEvaluationError('panel is the first and last-plus-one cluster of the bank to play')
+    if type(document['max_requests']) is not int or document['max_requests'] <= 0:
+        raise MixtureEvaluationError('max_requests is a positive int')
+    return document
+
+
+def conditioning_row(mixture: Any, shared: Any, target: Any, conditioning_id: Any) -> int | None:
+    """The vocabulary row a policy of ``mixture`` is shown when it plays ``target``, or None when it sees no format."""
+    from pokezero import set_source_mixture as mixtures
+    if not mixture.condition:
+        if conditioning_id is not None:
+            raise MixtureEvaluationError('this run trained without format ids; its conditioning_id is null')
+        return None
+    if type(conditioning_id) is not str:
+        raise MixtureEvaluationError(f'this run trained with format ids; state one of {mixture.conditioning_ids}')
+    if conditioning_id not in mixture.conditioning_ids:
+        raise MixtureEvaluationError(f'the run never trained format id {conditioning_id!r}; it trained {mixture.conditioning_ids}')
+    if conditioning_id not in mixtures.RESERVED_FORMATS:
+        source = {item.format_id: item.set_source for item in mixture.formats}[conditioning_id]
+        if source != target.set_source:
+            raise MixtureEvaluationError(f"format id {conditioning_id!r} is set source '{source}', but rule set "
+                                         f"'{target.name}' plays '{target.set_source}'")
+    return shared.format_row(conditioning_id)
+
+
+@dataclass(frozen=True, eq=False)
+class Side:
+    """One policy: its admitted plan, its weights and the row it is shown."""
+    spec: dict
+    runtime: dict
+    plan: Any
+    shared: Any
+    params: Any
+    format_row: int | None
+
+    def identity(self) -> dict:
+        """What the receipt says about it: digests and names, no path."""
+        mixture = self.plan.set_source_mixture
+        return dict(run_id=self.plan.run_id, plan_arm=self.spec['plan_arm'], conditioning_id=self.spec['conditioning_id'],
+                    declaration_sha256=self.spec['declaration']['sha256'], runtime_sha256=self.spec['runtime']['sha256'],
+                    archive_sha256=self.spec['archive']['sha256'], checkpoint_sha256=self.spec['checkpoint_sha256'],
+                    set_source_mixture_sha256=mixture.sha256, trained_formats=[item.format_id for item in mixture.formats])
+
+
+def load_side(spec: dict, target: Any, *, role: str) -> Side:
+    """A policy read against its own run's declaration. No training pool is opened."""
+    from pokezero import mixture_runtime, set_source_mixture as mixtures, shared_gen3_vocab as shared_vocab, v5_worker as worker
+    from . import mixture_actor
+    context = f'mixture evaluation {role}'
+    declaration, runtime = worker._record(spec['declaration']), worker._record(spec['runtime'])
+    if not mixtures._declares(declaration):
+        raise MixtureEvaluationError(f'{context}: the run declares no set-source mixture; use the single-source evaluator')
+    inputs = worker._load_mixture_inputs(declaration, runtime, spec['plan_arm'], spec['declaration']['sha256'], material=None,
+                                         verify_pool_files=False)
+    plan = inputs.plan
+    mixture = mixture_runtime.check_plan(plan, context=context)
+    if plan.mechanics_revision != target.mechanics_revision:
+        raise MixtureEvaluationError(f"{context}: the run's mechanics are not those of rule set '{target.name}'")
+    shared = shared_vocab.from_document(inputs.vocabulary)
+    row = conditioning_row(mixture, shared, target, spec['conditioning_id'])   # before the weights are read
+    worker._absolute(spec['archive']['path'])
+    params, _, _ = mixture_actor.load(spec['archive']['path'], plan=plan, expected_archive_sha256=spec['archive']['sha256'],
+                                      expected_checkpoint_sha256=spec['checkpoint_sha256'])
+    return Side(spec, inputs.runtime, plan, shared, params, row)
+
+
+def bank_seeds_are_fresh(sides: Any, target: Any, addresses: tuple[int, int]) -> bool:
+    """Refuse a bank whose teams a side trained on: banks and training pools draw from one address space per generator.
+    Returns whether every side that trained the target's sets could be checked; a plain pool states no seeds outside its
+    own file, which an evaluation does not open."""
+    from pokezero import mixture_runtime as runtimes
+    from .pool_segments import seeds_of_rows
+    checked = True
+    for side in sides:
+        formats = side.runtime[runtimes.FORMATS_KEY]
+        if target.set_source not in {item['set_source'] for item in formats}:
+            continue
+        if not runtimes.is_segmented(formats):
+            checked = False
+            continue
+        games = [batch.games for batches in side.plan.iterations for batch in batches]
+        first, last = min(g.team_start for g in games), max(g.team_start + 2 * len(g) for g in games)
+        manifests = runtimes.segment_manifests(formats, compiled_tree_sha256=side.runtime['showdown']['compiled_tree_sha256'])
+        for manifest in manifests:
+            if manifest['set_source'] == target.set_source and any(
+                    start <= addresses[1] and addresses[0] < stop for start, stop in seeds_of_rows(manifest, first, last)):
+                raise MixtureEvaluationError(f'the bank deals teams that run {side.plan.run_id!r} trains on')
+    return checked
+
+
+@dataclass(frozen=True, eq=False)
+class World:
+    """The target rule set's compiled tables, on the shared vocabulary. ``tables``: by the sides' self_moves."""
+    metadata: dict
+    show: dict
+    dex: Any
+    engine: Any
+    tables: dict
+
+
+def build_world(target: Any, runtime: dict, shared: Any, *, set_source_root: str, metadata: dict, self_moves: Any) -> World:
+    """As ``mixture_runtime.prepare_formats`` builds one training format, without a team pool."""
+    from pokezero import set_source as sources, v5_worker as worker
+    from pokezero.declared_binding import checked_dex, checked_node, verify_mechanics_checkout
+    from pokezero.live_protocol_actor import ActorContract
+    from . import device_set_posterior, public_belief, v4_encoder
+    from .mechanics_guard import (compile_admitted_observation_tables, compile_admitted_tables, require_contract_engine_mechanics,
+                                  require_pool_engine_mechanics)
+    context, show = f"mixture evaluation under '{target.name}'", runtime['showdown']
+    contract = ActorContract.for_set_source(target.set_source, target.mechanics_revision)
+    mechanics = require_contract_engine_mechanics(contract, context=context)
+    require_pool_engine_mechanics(metadata, declared=mechanics, context=context)
+    for what, tree in (('runtime simulator', show['compiled_tree_sha256']),
+                       ('constructor metadata', (metadata.get('compiled_tree') or {}).get('sha256'))):
+        if tree != target.simulator_compiled_tree_sha256:
+            raise MixtureEvaluationError(f'{context}: the {what} is another build than the rule set\'s')
+    checkout = verify_mechanics_checkout(runtime, contract, context=context)
+    tables = sources.load(target.set_source, set_source_root=worker._absolute(set_source_root), mechanics_root=checkout.root,
+                          dex=checked_dex(checkout, context=context), node=checked_node(checkout, context=context),
+                          shared_vocabulary=shared)
+    checked_node(checkout, context=f'{context}, after the build')
+    source, dex = tables.world.source, checked_dex(checkout, context=context)
+    device_set_posterior.register_source(source)
+    belief = public_belief.compile_source(source)
+
+    def catalog(own_moves):
+        encoder = replace(contract, self_moves=own_moves)
+        return v4_encoder.compile_encoder(belief, dex, shared.category, simulator_revision=mechanics,
+                                          checkpoint_sha256=encoder.checkpoint_sha256, feature_masks=encoder.encoder_masks())
+    first, *others = dict.fromkeys(self_moves)
+    engine, observation = compile_admitted_tables(metadata, catalog(first), source=source, declared=mechanics, context=context)
+    compiled = {first: observation}
+    for own_moves in others:
+        compiled[own_moves] = compile_admitted_observation_tables(metadata, catalog(own_moves), engine_tables=engine,
+                                                                  declared=mechanics, context=context)
+    return World(metadata, show, dex, engine, compiled)
+
+
+def shown_as(observation: Any, format_row: int | None) -> Any:
+    """The observation with one format row in every lane; unchanged for a policy that sees no format."""
+    if format_row is None:
+        return observation
+    import jax.numpy as jnp
+    from .v2_collector import condition_observation
+    return condition_observation(observation, jnp.full(len(observation.error), format_row, jnp.int32))
+
+
+def batch_factory(format_row: int | None):
+    """``make_batch`` for a candidate shown ``format_row``.
+
+    ``make_batch`` reads the candidate's observation, and nothing else, through its module's ``_observe``. Its source is
+    bound by a reviewed approval (tests/test_v6_contract.py) and is not edited for this: the same code runs here with an
+    ``_observe`` that adds the row. The opponent's observation is its own (``policy_opponent``)."""
+    from . import v2_engine_evaluation_device as device
+    if format_row is None:
+        return device.make_batch
+    observe = device._observe
+    names = dict(vars(device), _observe=lambda *arguments: shown_as(observe(*arguments), format_row))
+    factory = FunctionType(device.make_batch.__code__, names, device.make_batch.__name__)
+    factory.__kwdefaults__ = device.make_batch.__kwdefaults__
+    return factory
+
+
+def policy_opponent(model_config: Any, tables: Any, format_row: int | None):
+    """A mixture policy in the opponent's seat: the candidate's own rule, raw greedy over legal actions."""
+    from . import engine_device_observation as encoder, v2_engine_evaluation_device as device, v5_model
+
+    def choose(params, state, public, sides, legal, seeds, requests):
+        observation = shown_as(device._observe(state, public, sides, legal, tables), format_row)
+        output = v5_model.forward(params, encoder.actor_inputs(observation), model_config, compute_dtype='float32')
+        action, valid = device._choose(output, observation)
+        return encoder.map_actions(observation, state, sides, action), valid
+    return choose
+
+
+def make_match(world: World, candidate: Side, opponent: Side | None, *, max_requests: int):
+    """(compiled batch, opponent parameters). ``opponent`` None is max damage."""
+    own = world.tables[bool(candidate.plan.self_moves)]
+    options = {}
+    if opponent is None:
+        from . import v2_engine_eval_max_damage as max_damage
+        rival = max_damage.opponent(max_damage.compile_tables(world.metadata['vocabulary'], world.dex), world.engine.struggle)
+    else:
+        tables = world.tables[bool(opponent.plan.self_moves)]
+        rival = policy_opponent(opponent.plan.model, tables, opponent.format_row)
+        if tables is not own:
+            options['opponent_tables'] = tables
+    execute = batch_factory(candidate.format_row)(world.engine, own, candidate.plan.model, rival, max_requests=max_requests,
+                                                  **options)
+    return execute, None if opponent is None else opponent.params
+
+
+def evaluate(document: Any, *, batch_size: int) -> dict:
+    """Play the registered panel, both seats of every cluster, and return the result part of the receipt."""
+    from pokezero import rulesets, v5_worker as worker
+    from . import v2_engine_eval_runner as runner
+    from .v2_engine_evaluation import score
+    check_registration(document)
+    if type(batch_size) is not int or batch_size <= 0:
+        raise MixtureEvaluationError('the batch size is a positive int')
+    target = rulesets.get(document['ruleset'])
+    if target.set_source is None or target.mechanics_revision is None:
+        raise MixtureEvaluationError(f"rule set '{target.name}' declares no set source and mechanics for a mixture to play")
+    candidate = load_side(document['candidate'], target, role='candidate')
+    opponent = None if document['opponent'] == MAX_DAMAGE else load_side(document['opponent'], target, role='opponent')
+    sides = [side for side in (candidate, opponent) if side is not None]
+    if len({side.shared.binding for side in sides}) != 1 or len({side.shared.labels.sha256 for side in sides}) != 1:
+        raise MixtureEvaluationError('the two policies read different shared vocabularies')
+    bank, panel = document['bank'], document['panel']
+    _exact(bank, ('path', 'sha256'), 'the bank')
+    rows, first_cluster, addresses = runner._bank_slice(
+        Path(worker._absolute(bank['path'])).read_bytes(), bank_sha256=bank['sha256'], plan_bank=document['plan_bank'],
+        set_source=target.set_source, ruleset_tree=target.simulator_compiled_tree_sha256, panel_start=panel[0], panel_stop=panel[1])
+    fresh = bank_seeds_are_fresh(sides, target, addresses)
+    world = build_world(target, candidate.runtime, candidate.shared, set_source_root=document['set_source_root'],
+                        metadata=worker._record(document['constructor_metadata']),
+                        self_moves=[bool(side.plan.self_moves) for side in sides])
+    cells = runner._declared_schedule(rows)
+    arrays, genders = runner._declared_decode(rows, metadata=world.metadata, show=world.show)
+    execute, rival = make_match(world, candidate, opponent, max_requests=document['max_requests'])
+    outcomes = runner._play(cells, arrays, genders, execute, candidate.params, rival, batch_size)
+    return dict(ruleset=target.name, ruleset_sha256=target.sha256, set_source=target.set_source,
+                mechanics_revision=target.mechanics_revision, bank_sha256=bank['sha256'], first_cluster=first_cluster,
+                clusters=len(rows), team_addresses=list(addresses), bank_checked_against_training_seeds=fresh,
+                max_requests=document['max_requests'], candidate=candidate.identity(),
+                opponent=MAX_DAMAGE if opponent is None else opponent.identity(),
+                result=score(cells, outcomes, max_requests=document['max_requests']),
+                games=[[game.seed, game.seat, game.requests, game.capped, game.winner] for game in outcomes])
+
+
+def _source_commit() -> str:
+    root = Path(__file__).resolve().parents[1]
+    git = lambda *args: subprocess.check_output(['git', '-C', str(root), *args], text=True).strip()
+    if git('status', '--porcelain', '--', 'gpu_engine', 'src/pokezero'):
+        raise MixtureEvaluationError('the evaluator source has uncommitted changes')
+    return git('rev-parse', 'HEAD')
+
+
+def run(registration: Any, sha256: str, out: Any, *, batch_size: int) -> dict:
+    """The command: one GPU, a digest-bound registration, and a receipt that is created once."""
+    from .v2_engine_eval_runner import _strict_json
+    blob, out = Path(registration).read_bytes(), Path(out)
+    if hashlib.sha256(blob).hexdigest() != sha256:
+        raise MixtureEvaluationError('the registration bytes are not the registered ones')
+    if out.exists():
+        raise FileExistsError(out)
+    document, commit = check_registration(_strict_json(blob, context='registration')), _source_commit()
+    import jax
+    devices = jax.devices()
+    if len(devices) != 1 or devices[0].platform != 'gpu':
+        raise MixtureEvaluationError('an evaluation runs on exactly one visible GPU')
+    jax.config.update('jax_enable_x64', False)
+    jax.config.update('jax_default_matmul_precision', 'highest')
+    receipt = dict(evaluate(document, batch_size=batch_size), schema=RECEIPT_SCHEMA, registration_sha256=sha256,
+                   source_commit=commit, batch_size=batch_size)
+    with out.open('x') as stream:
+        json.dump(receipt, stream, sort_keys=True, allow_nan=False)
+    return receipt
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('registration', type=Path)
+    parser.add_argument('--sha256', required=True)
+    parser.add_argument('--out', required=True, type=Path)
+    parser.add_argument('--batch-size', required=True, type=int)
+    args = parser.parse_args(argv)
+    receipt = run(args.registration, args.sha256, args.out, batch_size=args.batch_size)
+    print(json.dumps(receipt['result'], sort_keys=True))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

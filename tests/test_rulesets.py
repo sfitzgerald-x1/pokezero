@@ -918,7 +918,8 @@ RULESET_READERS = {
     'src/pokezero/evaluation_plan.py',
     'src/pokezero/v5_evaluation.py',        # _require_undeclared_checkout: reads the rule set's compiled-tree pin to authenticate the measured checkout
     'gpu_engine/v2_engine_eval_runner.py',  # the in-engine evaluator's declared path only
-    'gpu_engine/pin_gate.py',               # _engine_compiled_tree_pin: fidelity-harness input authentication, not engine execution or training
+    'gpu_engine/mixture_evaluation.py',     # the target world of a cross-meta checkpoint's evaluation
+    'gpu_engine/pin_gate.py',            # _engine_compiled_tree_pin: fidelity-harness input authentication, not engine execution or training
 }
 OPPONENT_READERS = set()
 

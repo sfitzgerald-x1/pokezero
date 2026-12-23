@@ -5,6 +5,9 @@ each per format, in the declaration's order, and one shared vocabulary document 
 (showdown checkout, versions, memory and precision policy) is the single-meta runtime's and is checked by the same code.
 
 The plan has one ``pool_sha256``. For a mixture it is ``pool_binding``: the digest of every format's pool, in order.
+
+A run too long to hold its pools names a segment manifest per format instead (``pool_segments``: ``gpu_engine.pool_segments``),
+for every format or for none; its ``pool_sha256`` is then ``segment_binding``, the digest of every manifest.
 """
 from __future__ import annotations
 
@@ -17,9 +20,12 @@ from . import set_source_mixture as mixtures
 
 FORMATS_KEY = 'formats'
 FORMAT_KEYS = ('format_id', 'set_source', 'root', 'constructor_pool', 'gender_policy')
+SEGMENTS_KEY = 'pool_segments'
+SEGMENTED_KEYS = ('format_id', 'set_source', 'root', SEGMENTS_KEY)
 SHARED_KEYS = ('schema', 'source_commit', 'control_inventory', 'category_vocabulary', 'showdown', 'versions',
                'memory_policy', 'precision_policy', 'mechanics_revision', mixtures.SHA_KEY, FORMATS_KEY)
 POOL_DOMAIN = 'pokezero.mixture_constructor_pools.v1'
+SEGMENT_DOMAIN = 'pokezero.mixture_pool_segments.v1'
 # Plan options whose tables are built for one set source. A mixture refuses them by name.
 SINGLE_SOURCE_OPTIONS = ('v5_calc_sha256', 'set_posterior_law')
 
@@ -30,10 +36,50 @@ def _refuse(message: str) -> mixtures.MixtureError:
 
 def pool_binding(formats: Any) -> str:
     """One digest over every format's constructor pool: ``formats`` is the ordered (format id, pool sha256) list."""
+    return _binding(POOL_DOMAIN, formats)
+
+
+def segment_binding(formats: Any) -> str:
+    """One digest over every format's segment manifest: the ordered (format id, manifest sha256) list. A manifest names
+    every pool and gender policy file by digest, so this binds them all. It never equals a ``pool_binding``."""
+    return _binding(SEGMENT_DOMAIN, formats)
+
+
+def _binding(domain: str, formats: Any) -> str:
     rows = [[format_id, digest] for format_id, digest in formats]
     if not rows or any(not mixtures._hex64(digest) for _, digest in rows):
         raise _refuse('mixture pool binding needs every format and its pool sha256')
-    return hashlib.sha256(json.dumps([POOL_DOMAIN, rows], separators=(',', ':')).encode()).hexdigest()
+    return hashlib.sha256(json.dumps([domain, rows], separators=(',', ':')).encode()).hexdigest()
+
+
+def is_segmented(formats: Any) -> bool:
+    """Whether a run's format records name segment manifests: all of them, or none."""
+    present = {SEGMENTS_KEY in item for item in formats}
+    if len(present) != 1:
+        raise _refuse('runtime: every format states a segment manifest, or none does')
+    return present == {True}
+
+
+def formats_binding(formats: Any) -> str:
+    """The ``pool_sha256`` of a plan whose runtime has these format records."""
+    if is_segmented(formats):
+        return segment_binding((item['format_id'], item[SEGMENTS_KEY]['sha256']) for item in formats)
+    return pool_binding((item['format_id'], item['constructor_pool']['sha256']) for item in formats)
+
+
+def segment_manifests(formats: Any, *, compiled_tree_sha256: str) -> list[dict]:
+    """The checked segment manifest of every (segmented) format record, in order. No pool file is read."""
+    from gpu_engine import pool_segments
+    from . import v5_worker as worker
+    manifests = []
+    for item in formats:
+        context = f"format {item['format_id']!r} segments"
+        manifest = pool_segments.check_manifest(worker._record(item[SEGMENTS_KEY]), context=context)
+        if manifest['set_source'] != item['set_source'] or manifest['compiled_tree_sha256'] != compiled_tree_sha256:
+            raise _refuse(f"{context}: the manifest is for another set source or simulator build")
+        manifests.append(manifest)
+    pool_segments.require_memory(manifests, context='mixture segments')
+    return manifests
 
 
 def check_plan(plan: Any, *, context: str) -> mixtures.SetSourceMixture:
@@ -59,24 +105,30 @@ def check_document(runtime: Any, mixture: mixtures.SetSourceMixture, *, context:
     if runtime[mixtures.SHA_KEY] != mixture.sha256:
         raise _refuse(f'{context}: the runtime is for another set-source mixture')
     formats = runtime[FORMATS_KEY]
-    if type(formats) is not list or any(type(item) is not dict or set(item) != set(FORMAT_KEYS) for item in formats):
-        raise _refuse(f'{context}: every format states exactly {FORMAT_KEYS}')
+    if type(formats) is not list or not any(all(type(item) is dict and set(item) == set(keys) for item in formats)
+                                            for keys in (FORMAT_KEYS, SEGMENTED_KEYS)):
+        raise _refuse(f'{context}: every format states exactly {FORMAT_KEYS}, or every one {SEGMENTED_KEYS}')
     found = [(item['format_id'], item['set_source']) for item in formats]
     if found != [(item.format_id, item.set_source) for item in mixture.formats]:
         raise _refuse(f'{context}: the runtime formats are not the mixture\'s, in its order')
 
 
 def member_runtime(runtime: Mapping, index: int) -> dict[str, Any]:
-    """Format ``index``'s own single-source runtime document, for the checks and table builds that read one."""
+    """Format ``index``'s own single-source runtime document, for the checks and table builds that read one. A segmented
+    format has no pool of its own to name there: both pool entries are None."""
     item = runtime[FORMATS_KEY][index]
     member = {key: value for key, value in runtime.items() if key not in (FORMATS_KEY, mixtures.SHA_KEY)}
     return dict(member, set_source=dict(name=item['set_source'], root=item['root']),
-                constructor_pool=item['constructor_pool'], gender_policy=item['gender_policy'])
+                constructor_pool=item.get('constructor_pool'), gender_policy=item.get('gender_policy'))
 
 
-def metadata(runtime: Any, declaration: Mapping) -> tuple[Any, dict, dict | None, Any]:
+def metadata(runtime: Any, declaration: Mapping, *, verify_pool_files: bool = True) -> tuple[Any, dict, dict | None, Any]:
     """``v5_worker._runtime_metadata`` for a mixture: (profile, vocabulary document, gender policies by format id or
-    None, category vocabulary). Files are hashed and read; nothing is compiled."""
+    None, category vocabulary). Files are hashed and read; nothing is compiled.
+
+    A segment file is only looked up here (present, at its size) and hashed when it is loaded; its gender policy comes with
+    it, so a segmented runtime returns no policies ({}). ``verify_pool_files=False`` skips the pool files altogether, for a
+    reader that plays no training game: the plan's pool binding is still checked."""
     from gpu_engine.mechanics_guard import refuse_regression_fixture_world, require_metadata_engine_mechanics
     from . import shared_gen3_vocab as shared_vocab, v5_phasec as phase, v5_worker as worker
     refuse_regression_fixture_world(runtime, context='mixture_runtime.metadata')
@@ -100,18 +152,26 @@ def metadata(runtime: Any, declaration: Mapping) -> tuple[Any, dict, dict | None
         raise _refuse('runtime: the shared vocabulary is not the one the mixture declares')
     for format_id in mixture.conditioning_ids:   # every id a game can be shown has its own row, or it is refused here
         shared.format_row(format_id)
-    for item in runtime[FORMATS_KEY]:
+    formats, show = runtime[FORMATS_KEY], runtime['showdown']
+    for item in formats:
         worker._absolute(item['root'])
-        worker._record(item['constructor_pool'], json_value=False)
-    pools = pool_binding((item['format_id'], item['constructor_pool']['sha256']) for item in runtime[FORMATS_KEY])
-    if pools != declaration['pool_sha256']:
+    if formats_binding(formats) != declaration['pool_sha256']:
         raise _refuse('runtime: the declared constructor pools differ')
-    present = {item['gender_policy'] is not None for item in runtime[FORMATS_KEY]}
-    if len(present) != 1:
-        raise _refuse('runtime: every format states a gender policy, or none does')
-    genders = ({item['format_id']: worker._record(item['gender_policy']) for item in runtime[FORMATS_KEY]}
-               if present == {True} else None)
-    show = runtime['showdown']
+    if is_segmented(formats):
+        genders = {}
+        if verify_pool_files:
+            from gpu_engine import pool_segments
+            for item, manifest in zip(formats, segment_manifests(formats, compiled_tree_sha256=show['compiled_tree_sha256'])):
+                worker._record(manifest['anchor'], json_value=False)
+                pool_segments.check_presence(manifest, context=f"format {item['format_id']!r} segments")
+    else:
+        if verify_pool_files:
+            for item in formats:
+                worker._record(item['constructor_pool'], json_value=False)
+        present = {item['gender_policy'] is not None for item in formats}
+        if len(present) != 1:
+            raise _refuse('runtime: every format states a gender policy, or none does')
+        genders = {item['format_id']: worker._record(item['gender_policy']) for item in formats} if present == {True} else None
     worker._keys(show, ('root', 'commit', 'compiled_tree_sha256', 'node'))
     worker._absolute(show['root']); worker._digest(show['compiled_tree_sha256'])
     worker._record(show['node'], json_value=False)
@@ -130,6 +190,7 @@ class FormatDevice:
     pool: Any
     gender_policy: Any
     source_labels: Any      # the set source's own label vocabulary (its variant census)
+    segments: Any = None    # a segment manifest: ``pool`` is then its anchor, and games come from the segments
 
     @property
     def source_hash(self) -> str:
@@ -156,6 +217,12 @@ def prepare_formats(inputs: Any, *, checkout: Any) -> tuple[Any, mixtures.Format
     if shared.binding != mixture.category_vocabulary_binding or shared.labels.sha256 != mixture.label_vocabulary_sha256:
         raise _refuse(f'{context}: the shared vocabulary is not the one the mixture declares')
     genders = inputs.gender_policy
+    manifests = None
+    if is_segmented(runtime[FORMATS_KEY]):
+        from gpu_engine import pool_segments
+        manifests = segment_manifests(runtime[FORMATS_KEY], compiled_tree_sha256=runtime['showdown']['compiled_tree_sha256'])
+        for item, manifest in zip(mixture.formats, manifests):   # before anything is compiled
+            pool_segments.require_rows(manifest, plan.iterations, context=f'{context}: format {item.format_id!r}')
     devices = {}
     teams = set()
     for index, item in enumerate(mixture.formats):
@@ -177,20 +244,22 @@ def prepare_formats(inputs: Any, *, checkout: Any) -> tuple[Any, mixtures.Format
                                              shared.category, simulator_revision=ENGINE_MECHANICS_REVISION,
                                              checkpoint_sha256=contract.checkpoint_sha256,
                                              feature_masks=contract.encoder_masks())
-        reference = member['constructor_pool']
+        segments = None if manifests is None else manifests[index]
+        reference = member['constructor_pool'] if segments is None else segments['anchor']
         pool = source_provenance.load_constructor_pool(reference['path'])
         header = pool.metadata()
         if (source_provenance._pool(pool, rehash=True)['pool_sha256'] != reference['sha256']
                 or header['compiled_tree']['sha256'] != runtime['showdown']['compiled_tree_sha256']):
             raise _refuse(f'{name}: the constructor pool differs from its declaration')
         declared_source.check_bank_generator(header, item.set_source, context=name)
-        teams.add(len(pool.arrays['species']))
+        if segments is None:   # the rows of a segmented run were checked above
+            teams.add(len(pool.arrays['species']))
         prepared = v5_device_backend.prepare(catalog, source, pool, source_commit=runtime['source_commit'],
                                              mechanics_revision=contract.mechanics_revision)
         devices[item.format_id] = FormatDevice(item.format_id, item.set_source, prepared, pool,
-                                               None if genders is None else genders[item.format_id],
-                                               tables.source_label_vocabulary)
-    if len(teams) != 1:
+                                               genders[item.format_id] if genders and segments is None else None,
+                                               tables.source_label_vocabulary, segments)
+    if len(teams) > 1:
         # The plan draws team indices once, before a game's format is known to it.
         raise _refuse(f'{context}: every format\'s pool must hold the same number of teams; found {sorted(teams)}')
     return shared, mixtures.FormatRouter(mixture, devices)

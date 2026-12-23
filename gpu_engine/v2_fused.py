@@ -164,6 +164,7 @@ def prepare(args):
             # Other ranks would wait for rank 0 to compile a format of which it may have drawn no game.
             ('--compile-rank0-first', getattr(args, 'compile_rank0_first', False) or None)) if value is not None]
         if refused:
+            # --material names one source's segments; a mixture's runtime document names each format's (pool_segments).
             raise ValueError(f"training launch: {', '.join(refused)} is refused for a set-source mixture")
     try:worker._probe(runtime)
     except ValueError as error:

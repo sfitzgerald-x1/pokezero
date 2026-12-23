@@ -13,7 +13,10 @@ Everything is refused before a file is written, or the new folder is removed aga
 - every format is a registered set source with a registered rule set on the recipe's mechanics revision, and each one's
   tables rebuild from its checkout and fit the one shared vocabulary;
 - the trunk's weights add up to 10,000, and it trains both reserved format ids, the only ids a later format is shown as;
-- a run's pools are the same size, reach its last team, and were drawn by their set source's generator;
+- a run's pools are the same size, reach its last team, and were drawn by their set source's generator; or, for a run too
+  long to hold them, each format names a segment manifest (``pool_segments``, from ``tools/build_pool_segments.py``) that
+  covers every team row, keeps each batch inside one file and fits the memory limit, and whose files are all read back;
+- the specialize run draws no team seed of a set source it shares with the trunk;
 - the specialize run reuses no trunk game, team or seed, and its length and learning-rate floor are supported;
 - the worker's own readers and the launcher's own argument parser accept the result.
 
@@ -64,6 +67,12 @@ class PlanError(ValueError):
     """Every refusal of this tool's own checks."""
 
 
+def member_keys(member) -> tuple:
+    """The keys of a format record: with a pool and its gender policy, or with a segment manifest."""
+    segmented = type(member) is dict and mixture_runtime.SEGMENTS_KEY in member
+    return mixture_runtime.SEGMENTED_KEYS if segmented else MEMBER_KEYS
+
+
 def _exact(value, keys, what):
     if type(value) is not dict or set(value) != set(keys):
         found = set(value) if type(value) is dict else set()
@@ -87,12 +96,13 @@ def check_recipe(recipe) -> dict:
     if type(trunk['formats']) is not list or len(trunk['formats']) < 2:
         raise PlanError('trunk: a cross-meta trunk needs at least two registered formats')
     for member in trunk['formats']:
-        _exact(member, (*MEMBER_KEYS, 'weight'), 'a trunk format')
+        _exact(member, (*member_keys(member), 'weight'), 'a trunk format')
+    mixture_runtime.is_segmented(trunk['formats'])   # all or none
     runs = [('trunk', trunk)]
     child = recipe['specialize']
     if child is not None:
         _exact(child, SPECIALIZE_KEYS, 'specialize')
-        _exact(child['format'], MEMBER_KEYS, 'the specialize format')
+        _exact(child['format'], member_keys(child['format']), 'the specialize format')
         _exact(child['parent'], ('games', 'checkpoint_sha256'), 'specialize parent')
         if child['optimizer'] not in SPECIALIZE_CHOICES or child['lr_schedule'] not in SPECIALIZE_CHOICES:
             raise PlanError(f'specialize: optimizer and lr_schedule are each one of {SPECIALIZE_CHOICES}')
@@ -202,6 +212,32 @@ def check_genders(members, what) -> None:
             raise PlanError(f"{what}: format {member['format_id']!r}: the gender policy belongs to another pool")
 
 
+def check_segments(members, plan, showdown, what, *, files_of) -> list[dict]:
+    """The members' segment manifests: every team row of the plan is covered, no batch crosses a file, the largest segments
+    fit in memory together, and ``files_of(manifest, context=)`` has read every file back."""
+    from gpu_engine import pool_segments
+    manifests = mixture_runtime.segment_manifests(members, compiled_tree_sha256=showdown['compiled_tree_sha256'])
+    for member, manifest in zip(members, manifests, strict=True):
+        context = f"{what}: format {member['format_id']!r}"
+        pool_segments.require_rows(manifest, plan.iterations, context=context)
+        files_of(manifest, context=context)
+    return manifests
+
+
+def rows_used(plan) -> tuple[int, int]:
+    return min(batch.games.team_start for batches in plan.iterations for batch in batches), teams_needed(plan)
+
+
+def check_fresh_seeds(draws) -> None:
+    """``draws``: set source -> [(run, its seed ranges)]. A row names a seed only through its own pool, so two pools of one
+    set source could hold the same teams at different rows. A plain pool's seeds are linear in its rows, like a segment's."""
+    for source, runs in draws.items():
+        ranges = sorted((*span, run) for run, spans in runs for span in spans)
+        for (_, stop, one), (start, _, other) in zip(ranges, ranges[1:]):
+            if start < stop:
+                raise PlanError(f"{other}: it draws team seeds of '{source}' that {one} also draws")
+
+
 # ---------------------------------------------------------------------------------------------------------- plans
 
 def peak_rate(train, launch) -> float:
@@ -216,7 +252,7 @@ def _bind(recipe, run, members, mixture, profile, shared, **schedule):
     plan = phase.bind_campaign_plan(
         profile, shared.labels, category_vocabulary=shared.category, run_id=run['run_id'], arm=ARM, replicate=REPLICATE,
         iterations=phase.campaign_iterations(run['run_id'], run['games'] // phase.CAMPAIGN_GAMES_PER_ROUND, **run['addresses']),
-        pool_sha256=mixture_runtime.pool_binding((member['format_id'], member['constructor_pool']['sha256']) for member in members),
+        pool_sha256=mixture_runtime.formats_binding(members),
         selection_seed=run['selection_seed'], mechanics_revision=recipe['mechanics_revision'], set_source_mixture=mixture)
     plan = replace(plan, model=replace(plan.model, **recipe['model']), **recipe['options'], **schedule)
     mixture_runtime.check_plan(plan, context=run['run_id'])
@@ -254,7 +290,7 @@ def specialize_plan(recipe, profile, shared, trunk):
 def runtime_document(recipe, plan, members, vocabulary) -> dict[str, Any]:
     document = dict(recipe['runtime'], schema=v5_worker.SCHEMA, control_inventory=recipe['control_inventory'],
                     category_vocabulary=vocabulary, mechanics_revision=recipe['mechanics_revision'],
-                    formats=[{key: member[key] for key in MEMBER_KEYS} for member in members])
+                    formats=[{key: member[key] for key in member_keys(member)} for member in members])
     document[mixtures.SHA_KEY] = plan.set_source_mixture.sha256
     mixture_runtime.check_document(document, plan.set_source_mixture)
     check_runtime_matmul(plan, document)
@@ -319,18 +355,32 @@ def load_shared(recipe):
     return shared
 
 
-def build(recipe, profile, shared, *, pool_of=read_pool) -> dict[str, tuple[Any, list]]:
-    """Run name -> (plan, its formats), every check made that needs no written file."""
+def build(recipe, profile, shared, *, pool_of=read_pool, files_of=None) -> dict[str, tuple[Any, list]]:
+    """Run name -> (plan, its formats), every check made that needs no written file. ``files_of`` reads a segment
+    manifest's files back (``pool_segments.verify_files``)."""
+    from gpu_engine.pool_segments import seeds_of_rows, verify_files
     check_recipe(recipe)
     set_source.check_registry()
     trunk = trunk_plan(recipe, profile, shared)
     runs = dict(trunk=(trunk, recipe['trunk']['formats']))
     if recipe['specialize'] is not None:
         runs['specialize'] = specialize_plan(recipe, profile, shared, trunk), [recipe['specialize']['format']]
+    showdown, draws = recipe['runtime']['showdown'], {}
     for name, (plan, members) in runs.items():
-        check_genders(members, name)
-        pools = [pool_of(member['constructor_pool']['path']) for member in members]
-        check_pools(members, pools, teams_needed(plan), recipe['runtime']['showdown'], name)
+        first, last = rows_used(plan)
+        if mixture_runtime.is_segmented(members):
+            manifests = check_segments(members, plan, showdown, name, files_of=files_of or verify_files)
+            spans = [seeds_of_rows(manifest, first, last) for manifest in manifests]
+        else:
+            check_genders(members, name)
+            pools = [pool_of(member['constructor_pool']['path']) for member in members]
+            check_pools(members, pools, last, showdown, name)
+            # A header without a first seed (no generated pool lacks it) has nothing to compare.
+            seeds = [pool.header.get('seed_start') for pool in pools]
+            spans = [[] if seed is None else [(seed + first, seed + last)] for seed in seeds]
+        for member, span in zip(members, spans, strict=True):
+            draws.setdefault(member['set_source'], []).append((name, span))
+    check_fresh_seeds(draws)
     return runs
 
 
@@ -349,7 +399,7 @@ def write(recipe, runs, profile, shared, out) -> dict:
             declaration = publish(f'{name}-declaration.json', reread(plan, profile, shared))
             document = runtime_document(recipe, plan, members, vocabulary)
             runtime = publish(f'{name}-runtime.json', v5_run._json(document).encode())
-            mixture_runtime.metadata(document, plan.manifest())   # hashes every bound file, the pools included
+            mixture_runtime.metadata(document, plan.manifest())   # hashes every bound file but segments, which build() read
             unresolved = (['specialize.parent.checkpoint_sha256']
                           if name == 'specialize' and recipe[name]['parent']['checkpoint_sha256'] is None else [])
             argv = None if unresolved else launch_argv(recipe, name, (declaration, runtime))

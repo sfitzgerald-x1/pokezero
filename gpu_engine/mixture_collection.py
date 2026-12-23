@@ -30,11 +30,17 @@ from .v5_device_backend import RuntimeBackend
 
 class FormatBackend(RuntimeBackend):
     """One format's constructor backend. It is bound to the run's mixture plan instead of a single-source plan: the
-    pool, source and own label axis are the format's, and the category rows and learner labels are the shared ones."""
+    pool, source and own label axis are the format's, and the category rows and learner labels are the shared ones.
+
+    With a segment manifest (``pool_segments``), ``device.pool`` is only the anchor the tables were built from. Each batch
+    then plays from the segment holding its team rows, and one segment is held at a time."""
+    segments = None   # the format's segment manifest
+    loaded = None     # the index of the segment ``pool`` holds
+    progress = None
 
     def __init__(self, device: Any, shared: Any):
         super().__init__(device.prepared, device.pool, gender_policy=device.gender_policy)
-        self.device, self.shared = device, shared
+        self.device, self.shared, self.segments = device, shared, device.segments
 
     def check_plan(self, plan):
         from pokezero.mixture_runtime import check_plan
@@ -44,7 +50,7 @@ class FormatBackend(RuntimeBackend):
         context = f'mixture format {self.device.format_id!r}'
         refuse_regression_fixture_world(plan, self.prepared, context=context)
         require_admitted_prepared(self.prepared, context=context)
-        require_prepared_pool(self.prepared, self.pool, context=context)
+        require_prepared_pool(self.prepared, self.pool if self.segments is None else self.device.pool, context=context)
         mixture = check_plan(plan, context=context)
         require_engine_mechanics_revision(plan.mechanics_revision, context=context)
         if self.declaration_sha256 is not None:
@@ -74,7 +80,28 @@ class FormatBackend(RuntimeBackend):
         self._plan = SimpleNamespace(model=SimpleNamespace(label_vocabulary=own))
         self.declaration_sha256 = runs._sha(plan.manifest())
 
+    def _use_segment(self, batch):
+        """Hold the segment of the batch's rows. The rows alone decide it, so a resumed run needs no saved position."""
+        from . import pool_segments
+        context = f'mixture format {self.device.format_id!r}'
+        start = batch.games.team_start
+        index = pool_segments.segment_at(self.segments, start, start + 2 * len(batch.games), context=context)
+        if index == self.loaded:
+            return
+        begin = time.perf_counter()
+        self.pool = self.gender_policy = self.loaded = None   # let go of the old segment before reading the next
+        self.pool, self.gender_policy = pool_segments.load(self.prepared, self.segments, index, context=context)
+        segment = self.segments['segments'][index]
+        self.material_address = (segment['pool']['sha256'], segment['row_start'])
+        self.loaded = index
+        if self.progress is not None:
+            self.progress('MIXTURE_POOL_SEGMENT', format=self.device.format_id, segment=index, row_start=segment['row_start'],
+                          team_rows=segment['team_rows'], pool_sha256=segment['pool']['sha256'],
+                          seconds=time.perf_counter() - begin)
+
     def _construct(self, batch):
+        if self.segments is not None:
+            self._use_segment(batch)
         carry = super()._construct(batch)
         # -1 indexes the last entry; a known species is always inside the format's own axis.
         return carry._replace(truth=carry.truth._replace(species=self.species_rows[carry.truth.species]))
@@ -173,6 +200,7 @@ class MixtureCollector:
                          for item in self.mixture.formats}
         for backend in self.backends.values():
             backend.check_plan(plan)
+            backend.progress = progress
         self.compile_threads, self.compile_guard = compile_threads, compile_guard or (lambda key: None)
         self.collectors: dict[str, tuple] = {}   # format id -> (layout key, collector)
 

@@ -279,11 +279,14 @@ def load_inputs(*,declaration,expected_declaration_sha256,runtime,expected_runti
         json.dumps(vocabulary,sort_keys=True,allow_nan=False),json.dumps(gender,sort_keys=True,allow_nan=False),expected_declaration_sha256)
 
 
-def _load_mixture_inputs(declaration_document,runtime_document,arm,expected_declaration_sha256,*,material):
-    """load_inputs for a declaration with a set-source mixture (pokezero.mixture_runtime): one runtime record per format."""
+def _load_mixture_inputs(declaration_document,runtime_document,arm,expected_declaration_sha256,*,material,verify_pool_files=True):
+    """load_inputs for a declaration with a set-source mixture (pokezero.mixture_runtime): one runtime record per format.
+    verify_pool_files=False is for a reader that plays no training game (gpu_engine.mixture_evaluation)."""
     from . import mixture_runtime, mechanics_revision as declared_mechanics
-    if material is not None:raise ValueError('a set-source mixture cannot use segment material: it binds one constructor pool')
-    profile,vocabulary,genders,resolved=mixture_runtime.metadata(runtime_document,declaration_document)
+    if material is not None:raise ValueError('a set-source mixture cannot use segment material: it binds one constructor pool; '
+        'its runtime document names a pool_segments manifest per format instead')
+    profile,vocabulary,genders,resolved=mixture_runtime.metadata(runtime_document,declaration_document,
+        verify_pool_files=verify_pool_files)
     plan=_declared_plan(declaration_document,profile,arm,resolved)
     mixture_runtime.check_plan(plan,context='v5_worker.load_inputs')
     from .v2_fused_state import check_runtime_matmul
