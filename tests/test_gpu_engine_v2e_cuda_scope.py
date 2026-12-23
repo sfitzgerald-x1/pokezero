@@ -186,7 +186,7 @@ class CudaChanceDeferredSentinelTest(unittest.TestCase):
         self.assertEqual(result['lane_steps_differing'], LANES)
         self.assertEqual(result['differing_by_leaf'], {_leaf(n): LANES for n in DEFERRED})
         self.assertEqual(result['output_leaves'], len(v2e_diff.CUDA_CHANCE_COMPARED) + 1 + len(DEFERRED))
-        self.assertEqual(result['output_leaves'], 13)                         # 6 compared + key advance + 6 deferred
+        self.assertEqual(result['output_leaves'], 15)                         # 6 compared + key advance + 8 deferred
 
 
 if __name__ == '__main__':

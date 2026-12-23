@@ -857,7 +857,8 @@ class ConditionedFutureBankTests(unittest.TestCase):
         from gpu_engine import conditioned_future as cf, future_state as mapping
         physical = mapping.CanonicalFuture(key=(), certificate=None)
         args = (physical, (), cf._NO_BLOCK, (0, 0), (0, 0))
-        rest = dict(saved_residual_ties=(0,) * 8, saved_multihit=((0,) * 20,) * 2, saved_lock_fatigue=(0, 0))
+        rest = dict(saved_residual_ties=(0,) * 8, saved_multihit=((0,) * 20,) * 2, saved_lock_fatigue=(0, 0),
+                    saved_item_pick=(0, 0))      # W06's and W19's required banks, so only this keyword is missing below
         with self.assertRaises(TypeError):
             cf._complete_key(*args, **rest)
         a = cf._complete_key(*args, saved_delayed_accuracy=(0, 0), **rest)

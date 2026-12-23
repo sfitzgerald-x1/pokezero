@@ -1358,7 +1358,11 @@ class W2GitHistoryTests(unittest.TestCase):
         for name in engine_files_at(K_COMMIT):
             if name.endswith('.py'):
                 sites += supplement.scan_source(show(K_COMMIT, name), Path(name).name)
-        self.assertEqual(supplement.audit_problems(sites, supplement.POSITIONAL_CONSUMERS, k_fields), [])
+        # K still zips the ChanceInputs instance in step_with_chance; wave 6 made the live one name-keyed, so that row is in
+        # K's inventory only and the live audit (PositionalConsumerTests) refuses it as undeclared.
+        self.assertEqual(set(supplement.K_POSITIONAL_CONSUMERS) - set(supplement.POSITIONAL_CONSUMERS),
+                         {('transition.py', 'step_with_chance', 'zip-instance:ChanceInputs')})
+        self.assertEqual(supplement.audit_problems(sites, supplement.K_POSITIONAL_CONSUMERS, k_fields), [])
 
     def test_k_refusal_codes_and_none_silently_dropped(self):
         k_codes = codes_at(K_COMMIT)

@@ -146,8 +146,13 @@ class StateSchemaTests(unittest.TestCase):
         for name in g.LOCK_FIELDS:
             with self.subTest(lock_leaf=name):
                 self.assertNotIn(g.STATE_FIELDS - {name}, g.STATE_SCHEMAS)
+                self.assertNotIn(g.PRE_ITEM_PICK_FIELDS - {name}, g.STATE_SCHEMAS)
                 self.assertNotIn(g.PRE_LOCK_FIELDS | {name}, g.STATE_SCHEMAS)
-        for older in g.STATE_SCHEMAS[2:]:
+        # All ten on the complete Wave 4 layout ARE the complete Wave 5 layout; on anything older they are a partial one.
+        self.assertEqual(g.STATE_SCHEMAS[2], g.PRE_LOCK_FIELDS)
+        self.assertEqual(g.PRE_LOCK_FIELDS | set(g.LOCK_FIELDS), g.PRE_ITEM_PICK_FIELDS)
+        self.assertIn(g.PRE_ITEM_PICK_FIELDS, g.STATE_SCHEMAS)
+        for older in g.STATE_SCHEMAS[3:]:
             with self.subTest(locks_on_older=len(older)):
                 self.assertNotIn(older | set(g.LOCK_FIELDS), g.STATE_SCHEMAS)
         self.assertNotIn(g.STATE_FIELDS - {'multihit_draws'}, g.STATE_SCHEMAS)

@@ -797,12 +797,14 @@ class SavedCopyBindingTests(unittest.TestCase):
         self.assertIn(('saved.random_power_draws[1]', 57), a.key)
         with self.assertRaises(TypeError):     # W19: the item_pick copy is required too
             c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
-                            saved_multihit=NO_MULTIHIT)
+                            saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=(0, 0), saved_lock_fatigue=fatigue)
         with self.assertRaisesRegex(ValueError, '^INVALID_SAVED_ITEM_PICK_BLOCK$'):
             c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
-                            saved_multihit=NO_MULTIHIT, saved_item_pick=(0, 60))
+                            saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=(0, 0), saved_lock_fatigue=fatigue,
+                            saved_item_pick=(0, 60))
         e = c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
-                            saved_multihit=NO_MULTIHIT, saved_item_pick=(0, 59))
+                            saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=(0, 0), saved_lock_fatigue=fatigue,
+                            saved_item_pick=(0, 59))
         self.assertNotEqual(a.key, e.key)
         self.assertIn(('saved.item_pick_draws[1]', 59), e.key)
         with self.assertRaises(TypeError):     # a caller predating the copy fails loudly

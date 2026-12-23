@@ -159,11 +159,12 @@ class FragmentTests(unittest.TestCase):
 
 class ConstantTests(unittest.TestCase):
     def test_no_new_residual_event_tie_or_kind(self):
-        """W23 adds nothing to residual_order.py: the 10/3 pair is events 0-1, one tie pair (0), draws[:,1,0]."""
+        """W23 adds nothing to residual_order.py: the 10/3 pair is events 0-1, one tie pair (0), draws[:,1,0]. The last
+        kind, uproar (events 20-21), is W06's (wave 5)."""
         from gpu_engine import residual_order as ro
         self.assertEqual(ro.KINDS, ('ability', 'heal', 'seed', 'status', 'wrap', 'encore', 'yawn', 'ingrain', 'nightmare',
-                                    'curse'))
-        self.assertEqual(ro.EVENTS, 20)
+                                    'curse', 'uproar'))
+        self.assertEqual(ro.EVENTS, 22)
         self.assertEqual((ro.EVENT_KIND[:2], ro.EVENT_SIDES[:2], ro.EVENT_SUBORDER[:2], ro.TIE_PAIR[:2]),
                          (('ability', 'ability'), (0, 1), (3, 3), (0, 0)))
         self.assertEqual(ro.EVENT_KIND.count('ability'), 2)
@@ -272,8 +273,8 @@ class SourceTests(unittest.TestCase):
         def names(tree, cls):
             node = next(n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.name == cls)
             return [n.target.id for n in node.body if isinstance(n, ast.AnnAssign)]
-        # W05's multihit and W19's item_pick are the last two streams: W23 appended none after them.
-        self.assertEqual(names(transition, 'ChanceInputs')[-3:], ['residual_ties', 'multihit', 'item_pick'])
+        # W08's delayed_accuracy, W06's lock_fatigue and W19's item_pick are the last three streams: W23 appended none after.
+        self.assertEqual(names(transition, 'ChanceInputs')[-3:], ['delayed_accuracy', 'lock_fatigue', 'item_pick'])
         for cls, tree in (('ChanceInputs', transition), ('BattleState', state)):
             self.assertFalse([n for n in names(tree, cls) if 'rain' in n], cls)
         rule = ('inactive("draws.1.0","Speed Boost/Shed Skin paired callbacks change only their own holder; neither can '

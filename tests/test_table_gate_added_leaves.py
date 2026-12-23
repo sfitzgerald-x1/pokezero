@@ -1248,11 +1248,12 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
                 self.assertIs(type(rec.fill), int)
                 self.assertEqual(G.get_added_leaf(path), G.make_added_leaf(path, suffix, 'int32', 0))
         # The wave-1 head registered exactly the three PR leaves and the six wave-1 leaves; later heads add the
-        # wave-2, wave-3 and wave-4 leaves on top of them.
-        self.assertEqual(set(G.ADDED_LEAVES) - set(WAVE2_PATHS + WAVE3_PATHS + WAVE4_PATHS + W06_PATHS),
+        # wave-2 to wave-6 leaves on top of them.
+        self.assertEqual(set(G.ADDED_LEAVES) - set(WAVE2_PATHS + WAVE3_PATHS + WAVE4_PATHS + W06_PATHS + W19_PATHS),
                          set(PR_LEAVES) | set(WAVE1_PATHS))
         self.assertEqual(set(G.ADDED_LEAVES),
-                         set(PR_LEAVES) | set(WAVE1_PATHS) | set(WAVE2_PATHS) | set(WAVE3_PATHS) | set(WAVE4_PATHS) | set(W06_PATHS))
+                         set(PR_LEAVES) | set(WAVE1_PATHS) | set(WAVE2_PATHS) | set(WAVE3_PATHS) | set(WAVE4_PATHS)
+                         | set(W06_PATHS) | set(W19_PATHS))
         for absent in ('state.reflect', 'state.residual_ties', 'public.reflect_counter', 'reflect_counter'):
             with self.subTest(absent=absent):
                 self.assertNotIn(absent, G.ADDED_LEAVES)
@@ -2114,7 +2115,7 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
                 item_arr[0, 0, 0] = item_id
                 v7_arrays = {
                     'steps': np.array([0], np.int32),
-                    'requests': np.zeros((1, 2, 2), np.bool_),
+                    'requested': np.zeros((1, 2, 2), np.bool_),
                     '0/state.hp': np.full((2, 2), 9, np.int32),
                     '0/state.item': item_arr,
                     '0/public.turn': np.full((2,), 5, np.int32),
@@ -2598,12 +2599,15 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
             ('state.charge_stamp', (2, 6), 'int32', 0),
             ('state.recharge_stamp', (2, 6), 'int32', 0),
             ('state.lock_fatigue_draws', (2,), 'int32', 0),
+            ('state.nature', (2, 6), 'int32', 0),
+            ('state.item_pick_draws', (2,), 'int32', 0),
         )
         self.assertIs(type(G.ADDED_LEAVES), MappingProxyType)
         self.assertEqual(set(G.ADDED_LEAVES), {path for path, _, _, _ in expected_leaves})
-        # Nine on the wave-1 head, plus wave-2 (1), wave-3 (6), wave-4 (1), wave-5 (10).
-        self.assertEqual(len(G.ADDED_LEAVES) - len(WAVE2_LEAVES) - len(WAVE3_LEAVES) - len(WAVE4_LEAVES) - len(W06_LEAVES), 9)
-        self.assertEqual(len(G.ADDED_LEAVES), 27)
+        # Nine on the wave-1 head, plus wave-2 (1), wave-3 (6), wave-4 (1), wave-5 (10), wave-6 (2).
+        self.assertEqual(len(G.ADDED_LEAVES) - len(WAVE2_LEAVES) - len(WAVE3_LEAVES) - len(WAVE4_LEAVES) - len(W06_LEAVES)
+                         - len(W19_LEAVES), 9)
+        self.assertEqual(len(G.ADDED_LEAVES), 29)
         for path, suffix, dtype, fill in expected_leaves:
             rec = G.ADDED_LEAVES[path]
             self.assertIs(type(rec), G.AddedLeaf)
@@ -2732,9 +2736,15 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             G.make_trusted_historical_fixture(canon_sha)
 
-        # Positive resolve_snapshot_schema lookups. v3..v6 (current on waves 1–4) now resolve only when expected.
-        self.assertEqual(G.resolve_snapshot_schema({'snapshot_schema': 'pokezero.table_gate.snapshot.v7'}),
-                         G.make_snapshot_schema('pokezero.table_gate.snapshot.v7', ()))
+        # Positive resolve_snapshot_schema lookups. v3..v7 (current on waves 1–5) now resolve only when expected.
+        self.assertEqual(G.resolve_snapshot_schema({'snapshot_schema': 'pokezero.table_gate.snapshot.v8'}),
+                         G.make_snapshot_schema('pokezero.table_gate.snapshot.v8', ()))
+        self.assertEqual(
+            G.resolve_snapshot_schema({'snapshot_schema': 'pokezero.table_gate.snapshot.v7'},
+                                      expected_schema='pokezero.table_gate.snapshot.v7'),
+            G.make_snapshot_schema('pokezero.table_gate.snapshot.v7', v7_omitted))
+        with self.assertRaises(G.Refused):
+            G.resolve_snapshot_schema({'snapshot_schema': 'pokezero.table_gate.snapshot.v7'})
         self.assertEqual(
             G.resolve_snapshot_schema({'snapshot_schema': 'pokezero.table_gate.snapshot.v6'},
                                       expected_schema='pokezero.table_gate.snapshot.v6'),

@@ -90,8 +90,8 @@ class PlannerSeatTests(unittest.TestCase):
         from gpu_engine import finite_law
         self.assertEqual([c for c in finite_law.COORDINATES if c[0].startswith('item_pick.')],
                          [('item_pick.0', 60), ('item_pick.1', 60)])
-        # Appended after W05's forty multihit coordinates, last: every earlier coordinate keeps its index.
-        self.assertEqual([name for name, _ in finite_law.COORDINATES[-3:]], ['multihit.1.19', 'item_pick.0', 'item_pick.1'])
+        # Appended after W06's two lock_fatigue coordinates, last: every earlier coordinate keeps its index.
+        self.assertEqual([name for name, _ in finite_law.COORDINATES[-3:]], ['lock_fatigue.1', 'item_pick.0', 'item_pick.1'])
         self.assertEqual(finite_law.ITEM_PICK_COORDINATES, ('item_pick.0', 'item_pick.1'))
         self.assertEqual(finite_law.ITEM_PICK_CONFUSION_MODULUS, 4)
         self.assertEqual(60 % finite_law.ITEM_PICK_CONFUSION_MODULUS, 0)
@@ -144,9 +144,11 @@ class RefusalTests(unittest.TestCase):
         for bad in ([3], [3, 60], [-1, 0], [[1, 2]], [True, 2]):
             with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, 'INVALID_SAVED_ITEM_PICK_BLOCK'):
                 cf._saved_item_pick({'pending_residual': True, 'item_pick_draws': bad})
-        # A float leaf is refused earlier, by the shape check (as for the random_power copy).
-        with self.assertRaisesRegex(ValueError, '^JAX state fields must be integral/boolean arrays$'):
-            cf._saved_item_pick({'pending_residual': True, 'item_pick_draws': [1.0, 2]})
+        # A float or non-number leaf fails the shape check, and _saved_item_pick re-raises that by the block's own name (as
+        # _saved_lock_fatigue does; the older random_power copy lets the shape check's generic message through).
+        for bad in ([1.0, 2], [3, None], 'bank', None):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, '^INVALID_SAVED_ITEM_PICK_BLOCK$'):
+                cf._saved_item_pick({'pending_residual': True, 'item_pick_draws': bad})
 
 
 class MirrorTests(unittest.TestCase):

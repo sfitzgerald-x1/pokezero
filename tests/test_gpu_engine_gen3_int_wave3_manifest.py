@@ -234,16 +234,17 @@ class LayoutTests(unittest.TestCase):
 class StorageGenerationTests(unittest.TestCase):
     def test_the_three_newest_generations_and_every_partial(self):
         accepted = manifest.accepted_storage_sets(manifest.read_tree(manifest.STORAGE))
-        # Wave 4 appends one generation (W16 stockpile_layers) and Wave 5 one (W06 locks) after W12.
-        self.assertEqual(accepted[-5:-2], [W05_FIELDS, W08_FIELDS, W12_FIELDS])
-        self.assertEqual([len(s) for s in accepted[-5:-2]], [84, 89, 90])
-        self.assertEqual(len(accepted), 12)
+        # After W12, Wave 4 appends one generation (W16 stockpile_layers), Wave 5 one (W06 locks) and Wave 6 one (W19 nature
+        # and item_pick_draws).
+        self.assertEqual(accepted[-6:-3], [W05_FIELDS, W08_FIELDS, W12_FIELDS])
+        self.assertEqual([len(s) for s in accepted[-6:-3]], [84, 89, 90])
+        self.assertEqual(len(accepted), 13)
         for size in range(1, 7):
             for leaves in itertools.combinations((*W08_LEAVES, *W12_LEAVES), size):
                 fields = W05_FIELDS | set(leaves)
                 with self.subTest(leaves=leaves):
                     self.assertEqual(fields in accepted, fields in (W08_FIELDS, W12_FIELDS))
-        for older in accepted[:-5]:         # no wave-3 leaf on a layout from before W05
+        for older in accepted[:-6]:         # no wave-3 leaf on a layout from before W05
             for leaves in (W08_LEAVES, W12_LEAVES, (*W08_LEAVES, *W12_LEAVES)):
                 self.assertNotIn(older | set(leaves), accepted)
 

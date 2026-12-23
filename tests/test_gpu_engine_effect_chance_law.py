@@ -152,8 +152,9 @@ class TransformLawTests(unittest.TestCase):
                 self.assertNotIn(chance, names)
         self.assertIn('transform', conditional_law.KERNEL_MODULES)
         # 47 (both infatuation axes and W03b's random_power pair included) + 8 residual_ties columns (W13 binding) = 55,
-        # + 40 multihit columns (W05, wave-2 refit) = 95, + 2 delayed_accuracy (W08, wave 3) = 97, + 2 lock_fatigue (W06, wave 5) = 99; no Transform axis.
-        self.assertEqual(len(COORDINATES), 99)
+        # + 40 multihit columns (W05, wave-2 refit) = 95, + 2 delayed_accuracy (W08, wave 3) = 97, + 2 lock_fatigue (W06, wave 5) = 99,
+        # + 2 item_pick (W19, wave 6) = 101; no Transform axis.
+        self.assertEqual(len(COORDINATES), 101)
         self.assertFalse(any(name.startswith('transform') for name, _ in COORDINATES))
 
 

@@ -606,8 +606,8 @@ class OrderElevenTests(unittest.TestCase):
         self.assertEqual(ro.RESIDUAL_TIE_COLUMNS,
                          ('ingrain', 'nightmare', 'curse', 'uproar', 'taunt', 'disable', 'future', 'spare'))
         self.assertEqual(ro.FUTURE_TIE_COLUMN, 6)
-        # The order-10 tables are unchanged by the slot kind (W13's twenty events).
-        self.assertNotIn('future', ro.KINDS);self.assertEqual(ro.EVENTS, 20)
+        # The order-10 tables are unchanged by the slot kind (W13's 20 + W06's uproar + W23's rain_dish -> 22 events).
+        self.assertNotIn('future', ro.KINDS);self.assertEqual(ro.EVENTS, 22)
 
     def test_slot_order_is_speed_then_column_six_bit(self):
         self.assertEqual(sorted(ro.slot_orders()), [(-1, 0, (1, 0)), (-1, 1, (1, 0)), (0, 0, (0, 1)), (0, 1, (1, 0)),
