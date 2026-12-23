@@ -45,7 +45,7 @@ PREVIOUS_TRANSITION_SHA256 = 'fc175ee0cc49e82cc3fa957773b0209b0ec7ff07e15c4c87e6
 # Rage / Leppa batch: transition.py changed again (GEN3_RAGE_LEPPA_TRANSITION_DELTA). Its identity has NOT been measured, so
 # it is None and test_current_source_is_the_measured_amended_source FAILS until the pin step fills it. The W05 literal is
 # kept, unchanged, as BEFORE_RAGE_LEPPA_TRANSITION_SHA256.
-CURRENT_TRANSITION_SHA256 = None  # NEEDS MEASUREMENT: sha256 of the final gpu_engine/transition.py
+CURRENT_TRANSITION_SHA256 = 'a01d4a18ab0eddd8626203c8d0b31af959b54c659f21b884aab3595389ca8300'
 BEFORE_RAGE_LEPPA_TRANSITION_SHA256 = 'a600a7c00cfef38b1b07f3e803a461c1b3bbaed84763acdd7b2207f983083b9d'  # W05 merged on K
 AFTER_W15_TRANSITION_SHA256 = '31205f39448b62fcc88d341fab4148ff8324eed71f5d4c53f5cc1542f6ad9a62'  # after the W15 merge 4bda9fbbb7 (the anchor amendment's predecessor)
 BEFORE_W15_TRANSITION_SHA256 = 'bfa56679c7d6bea8f1ccbdf2e54beb9ed2e51e02e42d13ab728e135efa7eeb2c'  # W15 merge's first parent = W13 merge 2effffe5cd
