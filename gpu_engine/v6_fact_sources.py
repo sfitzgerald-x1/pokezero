@@ -1,13 +1,15 @@
-"""Where each v6 state fact comes from (W2b of the v6 wiring plan). Nothing reads it; every block stays DECLARED_ONLY.
+"""Where each v6 state fact comes from (W2b of the v6 wiring plan). Only the v6 assembler reads it; every block stays
+DECLARED_ONLY.
 
 An engine group keeps its public state in its own tracker arrays, usually per ABSOLUTE side. The v6 projector reads
 observer-relative fact names (``self_reflect_turns``, ``opp_reflect_turns``, ...). ``SOURCES`` lists, per engine group,
 the producer array it reads, its layout, the fact names it emits and the function that converts one into the other.
 
-Today there is one entry, the screens group (PR #2094): ``Trackers.side_screens`` on the device carry and
-``ScreenFieldState.screen_turns`` in the play-time fold, both int32 ``[B, 2, 2]`` = (absolute side, (Reflect, Light
-Screen)), turns remaining. It emits the four screen facts; Safeguard and Mist come from a later group. An equality test
-against #2094's own block (``observation_ext_screens.ScreenBlock``) is added when #2094 merges.
+Today there are two entries, both int32 ``[B, 2, 2]`` = (absolute side, two conditions), turns remaining: ``screens``
+(Reflect, Light Screen) and ``team_guards`` (Safeguard, Mist). Each pair is stacked from the engine's own int32
+``[B, 2]`` counters by ``gpu_engine.v6_collection.side_condition_producers``. The counters are public: each condition
+lasts a fixed five turns from a publicly announced start. (The tracker field #2094 planned, ``Trackers.side_screens``, does
+not exist in the engine, so nothing reads it.)
 
 Rules for every source:
 
@@ -69,13 +71,23 @@ def _screen_facts(turns, observer_sides):
     return _observer_relative(turns, observer_sides, ('reflect_turns', 'light_screen_turns'))
 
 
+def _team_guard_facts(turns, observer_sides):
+    return _observer_relative(turns, observer_sides, ('safeguard_turns', 'mist_turns'))
+
+
 SOURCES = MappingProxyType({
     'screens': FactSource(
         'screens',
-        'gpu_engine.engine_device_trackers.Trackers.side_screens; gpu_engine.public_field.ScreenFieldState.screen_turns',
+        'gpu_engine.state.BattleState.reflect_counter; gpu_engine.state.BattleState.light_screen_counter',
         'int32 [B, 2, 2]: absolute side, (Reflect, Light Screen); turns remaining',
         ('self_reflect_turns', 'opp_reflect_turns', 'self_light_screen_turns', 'opp_light_screen_turns'),
         _screen_facts),
+    'team_guards': FactSource(
+        'team_guards',
+        'gpu_engine.state.BattleState.safeguard_counter; gpu_engine.state.BattleState.mist_counter',
+        'int32 [B, 2, 2]: absolute side, (Safeguard, Mist); turns remaining',
+        ('self_safeguard_turns', 'opp_safeguard_turns', 'self_mist_turns', 'opp_mist_turns'),
+        _team_guard_facts),
 })
 
 

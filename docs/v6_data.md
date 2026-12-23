@@ -132,7 +132,7 @@ It reads each file once, checks those bytes (sha256 and exact length) and builds
 **What the reader binds to the caller, and what only to the manifest.**
 - Bound to the **caller**: the declaration and the category vocabulary. Each is passed to `read_v6_cache`, and a store under another is refused, naming both.
 - Bound only to the **manifest**: the label vocabulary and the row count. The reconstructed batch must agree with the manifest, but no caller states what they should be.
-- **Requirement on the later training-admission change:** it must supply, or explicitly compare, the run's label vocabulary and the expected row count, because this reader cannot.
+- The training entry compares both with the caller's: `pokezero.v6_training.batch_tensors` refuses a batch whose declaration, category vocabulary, label vocabulary or row count is not the model's and the caller's, because this reader cannot. Labels of appended move classes are not in the store: they come as a separate record joined by decision address (`pokezero.v6_training.OpponentLabels`).
 
 ## Boundary
 

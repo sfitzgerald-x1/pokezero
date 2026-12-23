@@ -25,6 +25,7 @@ from unittest import mock
 
 import numpy as np
 
+from pokezero import v6_catalogue
 from pokezero import v6_contract as v6
 from pokezero import v6_state_projector as ref
 from _showdown_root import showdown_root
@@ -61,6 +62,8 @@ EXPECTED = {
     'locked_move_turns': ('state.locked.v1', 'locked_move_turns', 'mon', PER_TOKEN),
     'chain_count': ('state.locked.v1', 'chain_count', 'mon', PER_TOKEN),
     'stockpile_count': ('state.stockpile.v1', 'stockpile_count', 'mon', PER_TOKEN),
+    'substitute_hp_upper': ('state.substitute_evidence.v1', 'substitute_hp_upper', 'mon', PER_TOKEN),   # live only
+    'substitute_hp_lower': ('state.substitute_evidence.v1', 'substitute_hp_lower', 'mon', PER_TOKEN),   # live only
 }
 SIDE_PAIRS = (('self_reflect_turns', 'opp_reflect_turns'), ('self_light_screen_turns', 'opp_light_screen_turns'),
               ('self_safeguard_turns', 'opp_safeguard_turns'), ('self_mist_turns', 'opp_mist_turns'),
@@ -84,6 +87,7 @@ VALUES = {
     'taunt_turns': mon_values(4, 0), 'disable_turns': mon_values(6, 1),
     'move_disabled': np.array([[1, 0, 0, 1], [0, 1, 1, 0]], np.int32),
     'locked_move_turns': mon_values(3, 2), 'chain_count': mon_values(5, 3), 'stockpile_count': mon_values(3, 1),
+    'substitute_hp_upper': mon_values(64, 5), 'substitute_hp_lower': mon_values(64, 4),
 }
 
 
@@ -97,8 +101,8 @@ def with_blocks(**changes):
 
 
 def filled_declaration():
-    """The catalogue: every STATE block closed."""
-    return v6.V6Declaration(v6.V0_CATALOGUE)
+    """The live catalogue: every block closed, the Substitute evidence block included."""
+    return v6_catalogue.live_declaration()
 
 
 def reopened_declaration():
@@ -289,9 +293,11 @@ class QuotientTableTests(RefusalAssertions, unittest.TestCase):
 class DerivationTests(RefusalAssertions, unittest.TestCase):
     def test_catalogue_projects_all_six_blocks(self):
         self.assertEqual(self.built(ref.projectable), CLOSED)
-        self.assertEqual(ref.projectable(), ref.STATE_BLOCKS)
+        live = v6_catalogue.live_declaration()   # V0's six, then the Substitute evidence block
+        self.assertEqual(ref.projectable(live), CLOSED + ('state.substitute_evidence.v1',))
+        self.assertEqual(ref.projectable(live), ref.STATE_BLOCKS)
         self.assertEqual(ref.open_facts(), frozenset())
-        self.assertEqual(set(ref.STATE_BLOCKS), {b.v6_key for b in v6.V0_CATALOGUE if b.v6_kind == 'STATE'})
+        self.assertEqual(set(ref.STATE_BLOCKS), {b.v6_key for b in live.v6_blocks if b.v6_kind == 'STATE'})
         for key, divisors in FILLED_DIVISORS.items():
             block = v6.v0_catalogue_block(key)
             self.assertFalse(block.v6_is_open, key)
@@ -504,19 +510,23 @@ class DerivationTests(RefusalAssertions, unittest.TestCase):
 
     def test_declared_blocks_partition_into_projected_written_elsewhere_and_not_projectable_yet(self):
         """Every catalogue block is in exactly one of three sets, so a new block cannot be added without landing in
-        one; the not-yet set is computed, never listed by hand. Spelled out here for the catalogue."""
-        keys = [b.v6_key for b in v6.V0_CATALOGUE]
-        projected, elsewhere, pending = set(ref.projectable()), set(ref.WRITTEN_ELSEWHERE), set(ref.not_projectable_yet())
-        self.assertFalse(projected & elsewhere or projected & pending or elsewhere & pending)
-        self.assertEqual(projected | elsewhere | pending, set(keys))
-        self.assertEqual(dict(ref.WRITTEN_ELSEWHERE), {})
-        self.assertEqual(ref.not_projectable_yet(), ('rows.universe.v1', 'rows.unknown.v1', 'labels.appended.v1',
-                                                     'property.v1', 'slot.v1', 'rows.charge.v1', 'bag.overflow.v1',
-                                                     'bag.disabled_move.v1'))
+        one; the not-yet set is computed, never listed by hand. Spelled out here for both catalogues. An entry of
+        WRITTEN_ELSEWHERE counts only for a closed block: V0's four open blocks are written by nothing."""
+        others = ('rows.universe.v1', 'rows.unknown.v1', 'labels.appended.v1', 'property.v1', 'slot.v1',
+                  'rows.charge.v1', 'bag.overflow.v1', 'bag.disabled_move.v1')
+        self.assertEqual(tuple(ref.WRITTEN_ELSEWHERE), others)
+        for declaration, unwritten in ((ref._CATALOGUE, ('labels.appended.v1', 'property.v1', 'slot.v1', 'rows.charge.v1')),
+                                       (v6_catalogue.live_declaration(), ())):
+            projected, pending = set(ref.projectable(declaration)), ref.not_projectable_yet(declaration)
+            elsewhere = {b.v6_key for b in declaration.v6_blocks if b.v6_key in ref.WRITTEN_ELSEWHERE and not b.v6_is_open}
+            self.assertEqual(pending, unwritten)
+            self.assertFalse(projected & elsewhere or projected & set(pending) or elsewhere & set(pending))
+            self.assertEqual(projected | elsewhere | set(pending), set(declaration.v6_keys))
+        self.assertEqual(ref.not_projectable_yet(), ref.not_projectable_yet(ref._CATALOGUE))
         reopened = reopened_declaration()   # a reopened STATE block is not written either
         self.assertEqual(set(ref.not_projectable_yet(reopened)) & set(REOPENED), set(REOPENED))
-        with mock.patch.object(ref, 'WRITTEN_ELSEWHERE', MappingProxyType({'bag.overflow.v1': 'a test-only writer'})):
-            self.assertNotIn('bag.overflow.v1', ref.not_projectable_yet())   # computed from the table, not listed
+        with mock.patch.object(ref, 'WRITTEN_ELSEWHERE', MappingProxyType({})):   # computed from the table, not listed
+            self.assertEqual(ref.not_projectable_yet(v6_catalogue.live_declaration()), others)
         with mock.patch.object(ref, 'WRITTEN_ELSEWHERE', {'bag.overflow.v1': 'a test-only writer'}):
             self.assertRefuses(ValueError, 'WRITTEN_ELSEWHERE is an exact mapping proxy', ref.not_projectable_yet)
         with mock.patch.object(ref, 'PENDING_FACTS', dict(ref.PENDING_FACTS)):
@@ -721,20 +731,21 @@ class ReferenceSemanticsTests(RefusalAssertions, unittest.TestCase):
             for name, project in self.canonical():   # control: the catalogue's filled block projects it
                 project({fact: value}, active, batch=1)
 
-    def test_a_fact_of_a_block_declared_but_not_projectable_yet_is_refused(self):
-        """The opponent's disabled move is declared but no component writes it yet: its fact is refused by every
-        projector, under the catalogue and under any declaration containing the block; under a declaration without
-        the block the key is an unknown key and is ignored, as every unknown key is."""
+    def test_a_fact_of_a_declared_block_the_projectors_do_not_write_is_refused(self):
+        """The opponent's disabled move is written by another component: its fact is refused by every projector, under
+        the catalogue and under any declaration containing the block, with the other message while no component writes
+        it; under a declaration without the block the key is an unknown key and is ignored, as every unknown key is."""
         value = {'opponent_disabled_move': np.zeros((1, 6), np.int32)}
         small = v6.V6Declaration((v6.v0_catalogue_block('state.hail.v1'), v6.v0_catalogue_block('bag.disabled_move.v1')))
         for declaration in (ref._CATALOGUE, small):
             for name, project in self.projectors():
                 with self.subTest(declaration=len(declaration.v6_blocks), projector=name):
-                    self.assertRefuses(ValueError, ref.PENDING_REFUSAL, project, declaration, value,
-                                       np.ones((1, 12), bool), batch=1)
-        for name, project in self.canonical():
-            self.assertRefuses(ValueError, 'declared but not projectable yet: opponent_disabled_move', project, value,
-                               np.ones((1, 12), bool), batch=1)
+                    self.assertRefuses(ValueError, ref.ELSEWHERE_REFUSAL + ': opponent_disabled_move', project,
+                                       declaration, value, np.ones((1, 12), bool), batch=1)
+        with mock.patch.object(ref, 'WRITTEN_ELSEWHERE', MappingProxyType({})):
+            for name, project in self.canonical():
+                self.assertRefuses(ValueError, 'declared but not projectable yet: opponent_disabled_move', project, value,
+                                   np.ones((1, 12), bool), batch=1)
         without = v6.V6Declaration(tuple(b for b in v6.V0_CATALOGUE if b.v6_key != 'bag.disabled_move.v1'))
         for name, project in self.projectors():   # control: no such block, so an ignored unknown key
             project(without, value, np.ones((1, 12), bool), batch=1)
@@ -807,7 +818,7 @@ class DeviceEqualityTests(RefusalAssertions, unittest.TestCase):
             active[::3, 5] = False
             self.compare(declaration, {fact: value}, active, batch, fact)
             compared += 1
-        self.assertEqual(compared, 17)
+        self.assertEqual(compared, 19)
 
     def test_random_batches(self):
         rng = np.random.default_rng(20261213)
@@ -1018,7 +1029,7 @@ console.log(JSON.stringify(out));
 
 
 class SourceTests(unittest.TestCase):
-    def test_only_the_device_projector_imports_the_reference(self):
+    def test_only_v6_modules_name_the_projectors(self):
         hits = []
         for top in ('src', 'gpu_engine', 'scripts'):
             for path in sorted((REPO / top).rglob('*.py')):
@@ -1026,7 +1037,8 @@ class SourceTests(unittest.TestCase):
                     continue
                 if re.search(r'v6_state_projector', path.read_text(errors='replace')):
                     hits.append(str(path.relative_to(REPO)))
-        self.assertEqual(hits, ['gpu_engine/v6_observation.py', 'gpu_engine/v6_state_projector.py'])
+        self.assertEqual(hits, ['src/pokezero/v6_admission.py', 'gpu_engine/v6_observation.py',
+                                'gpu_engine/v6_state_projector.py'])
 
     def test_imports_are_minimal(self):
         def imported(path):
