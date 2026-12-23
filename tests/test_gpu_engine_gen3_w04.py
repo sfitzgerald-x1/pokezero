@@ -105,8 +105,8 @@ class StepSourceTests(unittest.TestCase):
         # Gen 3 batch W05 (wave-2 refit, design ruling Q8): the wave-1 suffix stays at 37-38 (frozen prefix); W05's
         # multihit 39 and held_extra 40 are declared separately and exactly.
         self.assertEqual(names[37:39], ['residual_volatiles', 'random_power'])
-        self.assertEqual(names[39:], ['multihit', 'held_extra'])
-        for index in (36, 37, 38, 39, 40):
+        self.assertEqual(names[39:], ['multihit', 'held_extra', 'power_markers', 'berries'])   # 41, 42: Rage / Leppa batch
+        for index in (36, 37, 38, 39, 40, 41, 42):
             with self.subTest(field=names[index]):
                 self.assertIsInstance(fields[index].value, ast.Constant);self.assertIsNone(fields[index].value.value)
 
@@ -191,7 +191,7 @@ class TableRowTests(unittest.TestCase):
         # Gen 3 batch W05 (wave-2 refit, design ruling Q8): the frozen wave-1 suffix at 37-38, then W05's multihit (39)
         # and held_extra (40), declared separately and exactly.
         self.assertEqual(transition.MoveTable._fields[37:39], ('residual_volatiles', 'random_power'))
-        self.assertEqual(transition.MoveTable._fields[39:], ('multihit', 'held_extra'))
+        self.assertEqual(transition.MoveTable._fields[39:], ('multihit', 'held_extra', 'power_markers', 'berries'))
         self.assertIsNone(transition.MoveTable._field_defaults['side_conditions'])
         codes = {'reflect': sc.REFLECT, 'lightscreen': sc.LIGHT_SCREEN, 'mist': sc.MIST, 'safeguard': sc.SAFEGUARD}
         self.assertEqual(np.asarray(table.side_conditions.sets).tolist(), [codes.get(n, sc.NONE) for n in TRANSITION_MOVES])

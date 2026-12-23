@@ -2,8 +2,9 @@
 
 Members: Cheri, Chesto, Pecha, Rawst, Aspear (one major status each), Persim (confusion) and Leppa (PP).
 
-Module only: a table builder and pure lane functions. Nothing here is called by the step yet; the wire batch (W09)
-calls these functions at the Update sites listed below and adds the members to the refusal list.
+A table builder and pure lane functions. Only Leppa is wired (gpu_engine/transition.py _leppa_update: consume_leppa and
+slot_max_pp; gpu_engine/ported/rage_leppa.json). The status berries and Persim are not: their wire batch (W09) calls
+consume_status_berry at the Update sites listed below and adds those members to the refusal list.
 
 Simulator (Showdown 24c80eef). No gen3 or gen4 mod entry names any member; data/mods/gen5/items.ts only changes each
 member's naturalGift (Cheri :55-61, Chesto :62-68, Pecha :337-343, Rawst :394-400, Aspear :16-22, Persim :344-350,
