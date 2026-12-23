@@ -1539,6 +1539,7 @@ SCANNED_CONSUMERS = {
     ('src/pokezero/v5_training.py', 'create'): ('test_trainer_creation',),
     ('src/pokezero/v5_training.py', 'load_checkpoint'): ('test_loaders_own_schema_checks',),
     ('gpu_engine/device_selfplay_profile.py', 'profile_fixed'): ('test_fixed_input_profiler',),
+    ('gpu_engine/mixture_actor.py', 'export'): ('test_mixture_export',),
     ('gpu_engine/v2_collector.py', 'RefillCollector.__init__'): ('test_refill_collector',),
     ('gpu_engine/v5_depth1_provider.py', 'DecisionContext.__post_init__'): ('test_depth1_decision_context',),
     ('gpu_engine/v5_device_rollout.py', 'make_collector'): ('test_device_collector',),
@@ -2635,6 +2636,41 @@ class TorchConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
                             self.assertEqual(listing(directory), before)
                         else:
                             self.assertRefuses(ValueError, refusal, load, target, stamped_proof)
+
+    @unittest.skipUnless(HAS_JAX, 'requires JAX')
+    def test_mixture_export(self):
+        """A mixture run's own exporter: its schema comparisons, reached directly by making the shared gate schema-blind.
+        Each stamp alone is refused there; a refusal writes nothing."""
+        import test_multimeta_train_foundation as foundation
+        from gpu_engine import mixture_actor
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero import v2_trainer
+        from pokezero.checkpoint_self_moves import off_from_receipt
+        model, loss, train = self.configurations()
+        with tempfile.TemporaryDirectory() as directory, foundation.lineages(), \
+                patch('pokezero.checkpoint_self_moves.checked_checkpoint', _schema_blind_gate):
+            mixture = foundation.mixture_for(model)
+            plan = SimpleNamespace(model=model, set_source_mixture=mixture, mechanics_revision=ENGINE_MECHANICS_REVISION,
+                                   self_moves=False)
+            runtime = v2_trainer.create(model, loss, train, enable_v5=True, set_source_mixture=mixture,
+                                        mechanics_revision=ENGINE_MECHANICS_REVISION)
+            plain_path = Path(directory) / 'plain-mixture.pt'
+            receipt = v2_trainer.save_checkpoint(plain_path, runtime,
+                                                 run_declaration=(None, ENGINE_MECHANICS_REVISION, None, None))
+            exported = mixture_actor.export(plain_path, Path(directory) / 'plain.npz', plan=plan,
+                                            expected_checkpoint_sha256=receipt['sha256'],
+                                            off_provenance=off_from_receipt(receipt['encoding_receipt']))   # control
+            self.assertEqual(exported['schema'], mixture_actor.ARCHIVE_SCHEMA)
+            self.assertIn('plain.npz', listing(directory))
+            for index, stamp in enumerate(CHECKPOINT_STAMPS):
+                target = Path(directory) / f'v6-{index}.pt'
+                stamped_proof, digest = _restamp(plain_path, target, stamp)
+                with self.subTest(stamp=index):
+                    before = listing(directory)
+                    self.assertRefuses(ValueError, 'mixture checkpoint export: ' + CHECKPOINT_REFUSAL,
+                                       mixture_actor.export, target, Path(directory) / f'v6-{index}.npz', plan=plan,
+                                       expected_checkpoint_sha256=digest, off_provenance=stamped_proof)
+                    self.assertEqual(listing(directory), before)
 
     def synthetic_checkpoint(self, directory):
         """A tiny plain v5 checkpoint written the way the actor tests write one."""

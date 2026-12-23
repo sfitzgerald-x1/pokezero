@@ -20,12 +20,12 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass, replace
+from functools import partial
 import hashlib
 import json
 from pathlib import Path
 import subprocess
 import sys
-from types import FunctionType
 from typing import Any
 
 SCHEMA = 'pokezero.mixture_evaluation.v1'
@@ -204,19 +204,13 @@ def shown_as(observation: Any, format_row: int | None) -> Any:
 
 
 def batch_factory(format_row: int | None):
-    """``make_batch`` for a candidate shown ``format_row``.
-
-    ``make_batch`` reads the candidate's observation, and nothing else, through its module's ``_observe``. Its source is
-    bound by a reviewed approval (tests/test_v6_contract.py) and is not edited for this: the same code runs here with an
-    ``_observe`` that adds the row. The opponent's observation is its own (``policy_opponent``)."""
-    from . import v2_engine_evaluation_device as device
+    """The batch builder for a candidate shown ``format_row``: the frozen ``make_batch`` itself for a candidate that sees
+    no format, else ``mixture_evaluation_device.make_conditioned_batch`` with the row bound."""
     if format_row is None:
-        return device.make_batch
-    observe = device._observe
-    names = dict(vars(device), _observe=lambda *arguments: shown_as(observe(*arguments), format_row))
-    factory = FunctionType(device.make_batch.__code__, names, device.make_batch.__name__)
-    factory.__kwdefaults__ = device.make_batch.__kwdefaults__
-    return factory
+        from .v2_engine_evaluation_device import make_batch
+        return make_batch
+    from .mixture_evaluation_device import make_conditioned_batch
+    return partial(make_conditioned_batch, format_row=format_row)
 
 
 def policy_opponent(model_config: Any, tables: Any, format_row: int | None):

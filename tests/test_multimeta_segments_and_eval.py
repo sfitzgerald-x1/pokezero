@@ -4,9 +4,11 @@ CPU only. Other months are the synthetic records of test_set_source_lineages_and
 one ported member. The Showdown generator, the gender policy program and the device kernels are stand-ins, except in
 ``RealCheckoutTests``, which needs Node and the built 24c80eef checkout and is skipped without them.
 """
+import ast
 import contextlib
 import copy
 import hashlib
+import inspect
 import io
 import json
 import os
@@ -630,14 +632,33 @@ class ConditionedPlayTests(unittest.TestCase):
         self.assertEqual(self.shown(None, 22), [[0, 0], [22, 22]] * 2)
         self.assertEqual(self.shown(20, None), [[20, 20], [0, 0]] * 2)
 
-    def test_the_batch_is_the_approved_function(self):
-        from gpu_engine import v2_engine_evaluation_device as device
+    def test_the_conditioned_batch_is_the_frozen_one_but_for_the_format_row(self):
+        from gpu_engine import mixture_evaluation_device as conditioned, v2_engine_evaluation_device as device
         self.assertIs(evaluation.batch_factory(None), device.make_batch)
         factory = evaluation.batch_factory(20)
-        self.assertIs(factory.__code__, device.make_batch.__code__)
-        self.assertEqual(factory.__kwdefaults__, device.make_batch.__kwdefaults__)
-        changed = {name for name in vars(device) if factory.__globals__[name] is not vars(device)[name]}
-        self.assertEqual(changed, {'_observe'})
+        self.assertEqual((factory.func, factory.args, factory.keywords),
+                         (conditioned.make_conditioned_batch, (), dict(format_row=20)))
+
+        def statements(function):   # its code without comments, layout or docstring
+            tree = ast.parse(inspect.getsource(function))
+            self.assertIsNotNone(ast.get_docstring(tree.body[0]))
+            del tree.body[0].body[0]
+            return ast.unparse(tree)
+        expected = statements(device.make_batch)
+        for old, new, count in (
+                ('def make_batch(', 'def make_conditioned_batch(', 1),
+                ('*, max_requests, opponent_tables=None', '*, max_requests, format_row, opponent_tables=None', 1),
+                ('v2_engine_evaluation_device.make_batch', 'mixture_evaluation_device.make_conditioned_batch', 5),
+                ('own = _observe(state, batch.public, seats, own_legal, candidate_tables)',
+                 'own = condition_observation(device._observe(state, batch.public, seats, own_legal, candidate_tables), '
+                 'jnp.full(len(seats), format_row, jnp.int32))', 1)):
+            self.assertEqual(expected.count(old), count, old)
+            expected = expected.replace(old, new)
+        self.assertEqual(statements(conditioned.make_conditioned_batch), expected)
+        # the same names mean the same objects in both modules
+        for name in ('jax', 'jnp', 'sampling', 'encoder', 'request_view', 'state_module', 'transition', 'v5_model', 'Batch',
+                     '_choose', 'disposition', 'CAPPED', 'COMPLETE', 'REFUSED', 'RUNNING'):
+            self.assertIs(vars(conditioned)[name], vars(device)[name], name)
 
 
 @unittest.skipUnless(REAL_ROOT, 'needs Node and the built 24c80eef checkout (POKEZERO_SEARCH_TABLES_ROOT_24C80EEF)')
