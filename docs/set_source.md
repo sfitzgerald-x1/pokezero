@@ -214,7 +214,86 @@ It writes `set_source.lineage_files`: `k1-tables.json` (the calculator's `--v5-c
 every table with the record, and after its own identities have been recomputed from its content. `identities` prints the
 values a new lineage records, from a clean, built checkout of the pin's commit.
 
+## Registering a monthly snapshot
+
+A format version selects sets only. The snapshot's checkout supplies `sets.json` and the team generator; dex data and
+mechanics come from the engine's mechanics checkout, the same one for every month.
+
+```sh
+python tools/register_set_source_snapshot.py --showdown-root SNAPSHOT --mechanics-root PIN --month 2026-06 --out DIR
+```
+
+Both checkouts are clean and built (`npm ci && node build`), with LF line endings. The command changes no repository
+file. It writes `DIR/data/` (the three derived tables), `DIR/registration.json` and `DIR/REPORT.md`, whose status is one of:
+
+- **REFUSED** (exit code 2): the reason, and what was measured before it. No registry text is written.
+- **READY FOR REVIEW**: the compatibility report and the exact text for each registry, in the order to paste it. The
+  records passed the registries' own checks beside the records already there, in that process only.
+- **ALREADY REGISTERED**: every table was rebuilt and equals the registered lineage.
+
+It refuses, among others: a commit newer than the month; a commit or set list that is already registered; the default
+source's commit, which is never declared; any name the shared vocabulary refuses (the 13 past-generation items and
+Berry Juice included), each listed; and a mechanics checkout that is not the registered simulator build. A `teams.ts`
+no registered pin has needs `--rules`, after its differences have been read. The port must then list no variant the
+real generator never makes, unless the reviewer accepts the exact count.
+
+To review a registration, run the command again on a second clean build and compare `registration.json`. A registered
+month also needs its checkout in the nightly jobs the report names.
+
+`set_source.check_registry()` checks the lineages as a set: no two may share a name, pin digest, source hash or source
+payload.
+
+## Cross-meta plans
+
+`tools/build_multimeta_plan.py RECIPE.json --out DIR` builds the declarations of a stable-LR trunk over several
+registered formats and, once the newest format is registered, of the `--fork-mode specialize` run onto it. It writes the
+shared vocabulary, a declaration and a runtime document per run, and `launch.json`. It launches nothing. Every digest
+in the recipe is the reviewer's; a wrong one is refused when the file is read.
+
+```json
+{"schema": "pokezero.multimeta_plan_recipe.v1",
+ "mechanics_revision": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
+ "control_inventory": {"path": "/...", "sha256": "..."},
+ "runtime": {"source_commit": "...",
+             "showdown": {"root": "/...", "commit": "24c80eef...", "compiled_tree_sha256": "...", "node": {"path": "/...", "sha256": "..."}},
+             "versions": {"python": "...", "jax": "...", "numpy": "...", "torch": "...", "torch_cuda": "..."},
+             "memory_policy": {"environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false", "XLA_PYTHON_CLIENT_MEM_FRACTION": null,
+                                               "XLA_PYTHON_CLIENT_ALLOCATOR": null}, "torch_fraction": null},
+             "precision_policy": {"training": "bfloat16", "inference": "bfloat16", "jax_x64": false, "jax_matmul": "highest",
+                                  "torch_matmul": "high"}},
+ "model": {"layers": 6, "expert_width": 2048},
+ "options": {"self_moves": true, "train_both_seats": true, "historical_anchor_slots": 8, "learner_matmul_precision": "high"},
+ "launch": {"recipe": "R2x1", "lr_scaling": "sqrt", "lr_warmup_updates": 8000},
+ "trunk": {"run_id": "...", "games": 200000000, "out": "/...", "selection_seed": 1, "sampling_seed": 2,
+           "unknown_per_10000": 1500, "live_per_10000": 1000,
+           "addresses": {"stream_start": 10000001, "team_start": 20000000, "identity_seed_start": 10000000,
+                         "constructor_seed_start": 10000, "sampling_seed_start": 10000, "gender_seed": 60,
+                         "gender_domain": 7, "gender_root_start": 10000000},
+           "formats": [{"format_id": "gen3-2026-06", "set_source": "sets-...", "root": "/...", "weight": 4000,
+                        "constructor_pool": {"path": "/...", "sha256": "..."}, "gender_policy": {"path": "/...", "sha256": "..."}}]},
+ "specialize": null}
+```
+
+The numbers above show the shape; they are not a recommended recipe. The rules:
+
+- **Formats.** At least two in the trunk. Each is a registered set source with a rule set on the recipe's mechanics
+  revision, on that rule set's simulator build. The trunk's weights are ints that add up to 10,000.
+- **Format ids.** `unknown_per_10000` and `live_per_10000` are both positive in the trunk. A later format has no row of
+  its own, so its games are shown only as `live/latest` or `unknown`, and the trunk must have trained both.
+- **Pools.** All pools of a run hold the same number of teams, reach the run's last team address (two teams per game) and
+  carry their set source's `set_generator`.
+- **Specialize.** It has the trunk's run keys except `live_per_10000` and `formats`, plus `format` (one format, no
+  weight), `parent` (`games`, a trunk gate, and `checkpoint_sha256`), `optimizer`, `lr_schedule` and `tail_end_lr`. A
+  `carry` schedule is a linear tail of 6M to 10M games down to `tail_end_lr`; a `reset` schedule has its own warmup and
+  constant rate, and a null `tail_end_lr`. It reuses no address of the trunk; ranges below the trunk's keep its pool small.
+- **Unknown digests.** Until the parent checkpoint exists its digest is null. The launch is then listed under
+  `unresolved` with no arguments.
+
 ## Tests and CI
+
+`tests/test_set_source_lineages_and_builder.py` (nightly learner-and-adapters-2) covers several registered months, the
+registration command and the plan builder. Its months are synthetic records patched in for a test, and one test rebuilds
+the registered December records from the real checkout.
 
 `tests/test_set_source.py` is in the nightly learner-and-adapters-2 lane. Its December tests (`DecemberLineageTests`) and
 the default-pin tests need built checkouts (`POKEZERO_SHOWDOWN_ROOT`, `POKEZERO_SEARCH_TABLES_ROOT_24C80EEF`, the

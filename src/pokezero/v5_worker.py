@@ -74,7 +74,7 @@ _MODEL_KEYS=('category_vocab_size','category_vocabulary_sha256','arm','replicate
     'expert_width','value_hidden','value_bins','value_sigma_ratio','norm_epsilon','dropout','label_vocabulary')
 
 
-def _plan(document,profile,arm,category_vocabulary,set_source=None,mechanics_revision=None):
+def _plan(document,profile,arm,category_vocabulary,set_source=None,mechanics_revision=None,set_source_mixture=None):
     from . import v5_run as run,v5_training as training,v5_phasec as phase
     from .v5_model import V5ModelConfig
     from .v5_loss import V5LossConfig
@@ -120,17 +120,20 @@ def _plan(document,profile,arm,category_vocabulary,set_source=None,mechanics_rev
         document['max_requests'],run.Watchdog(**document['watchdog']),
         checkpoint_updates=document['checkpoint_updates'],discount=document['discount'],**extras)
     if run._json(result.manifest())!=run._json(document):raise ValueError('full original plan differs; no default or discarded fields')
+    if set_source_mixture is not None and not result.compact:raise ValueError('a set-source mixture requires a compact plan')
     bind = phase.bind_campaign_plan if result.compact else phase.bind_plan
     expected=bind(profile,model.label_vocabulary,category_vocabulary=category_vocabulary,run_id=result.run_id,arm=model.arm,
         replicate=model.replicate,iterations=result.iterations,pool_sha256=result.pool_sha256,selection_seed=result.selection_seed,
         **({} if set_source is None else dict(set_source=set_source)),
-        **({} if mechanics_revision is None else dict(mechanics_revision=mechanics_revision)))
+        **({} if mechanics_revision is None else dict(mechanics_revision=mechanics_revision)),
+        **({} if set_source_mixture is None else dict(set_source_mixture=set_source_mixture)))
     if result.compact:
         expected=replace(expected,model=replace(expected.model,layers=model.layers,expert_width=model.expert_width))
     if extras:expected=replace(expected,**extras)
     # The Phase C builders carry the set source and mechanics revision they were given; the document compared here has
     # them removed (its caller, _declared_plan, restores every declared key and compares the whole manifest).
-    declared={k:v for k,v in (('set_source',set_source),('mechanics_revision',mechanics_revision)) if v is not None}
+    declared={k:v for k,v in (('set_source',set_source),('mechanics_revision',mechanics_revision),
+        ('set_source_mixture',set_source_mixture)) if v is not None}
     if expected!=(replace(result,**declared) if declared else result):
         raise ValueError('declared controls differ from Phase C direct9375 recipe')
     return result
@@ -226,9 +229,10 @@ def _declared_plan(document,profile,arm,category_vocabulary):
     if 'set_source_mixture' in values:
         from .set_source_mixture import read_declaration as read_mixture
         values['set_source_mixture']=read_mixture(document,context='declaration')
-        mechanics=None   # the recipe is rebuilt without it (it names no single set source); replace restores it below
+    # The recipe is rebuilt with the mixture, whose shared vocabularies are not the champion's.
+    mixture={k:values[k] for k in ('set_source_mixture',) if k in values}
     plan=replace(_plan(rest,profile,arm,category_vocabulary,set_source=document.get('set_source'),
-        mechanics_revision=mechanics),**values)
+        mechanics_revision=mechanics,**mixture),**values)
     if run._json(plan.manifest())!=run._json(document):raise ValueError('full original plan differs; no default or discarded fields')
     return plan
 

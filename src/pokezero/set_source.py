@@ -180,6 +180,26 @@ def _registry() -> Mapping[str, SetSourceLineage]:
     return LINEAGES
 
 
+# What must differ between any two lineages. The vocabularies may be equal: two months can deal the same names.
+_DISTINCT_FIELDS = ('lineage', 'pin_sha256', 'source_hash', 'source_payload_sha256')
+
+
+def check_registry() -> tuple[str, ...]:
+    """Every registered lineage, checked as a set: each intact and of its own registered search-table pin, and no two
+    with the same lineage name, pin digest, source hash or source payload (a source hash must name one pin). Returns the
+    pin names. For registration tooling and tests: a run looks up its own lineage by name and does not call this."""
+    seen: dict[tuple[str, str], str] = {}
+    names = tuple(_registry())
+    for name in names:
+        record = lineage(name)
+        _registered_pin(name)
+        for field in _DISTINCT_FIELDS:
+            other = seen.setdefault((field, getattr(record, field)), name)
+            if other != name:
+                raise _refuse(f"set source '{name}': its {field} is also that of set source '{other}'")
+    return names
+
+
 def describe(name: str | None) -> str:
     """The name a refusal prints for a declaration: the pin, or the default."""
     return DEFAULT if name is None else name
