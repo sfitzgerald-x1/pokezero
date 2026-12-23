@@ -171,7 +171,9 @@ class IdentityTests(unittest.TestCase):
                    'macho_brace': {ITEMS.index('machobrace')}, 'quick_claw': {ITEMS.index('quickclaw')},
                    'focus_band': {ITEMS.index('focusband')}, 'kings_rock': {ITEMS.index('kingsrock')},
                    'shell_bell': {ITEMS.index('shellbell')},
-                   'kings_rock_move': {MOVES.index(mv) for mv in KR_MOVES_HERE}}
+                   'kings_rock_move': {MOVES.index(mv) for mv in KR_MOVES_HERE},
+                   # Gen 3 batch W20 appended the two I3 berries; this vocabulary names neither.
+                   'lansat': set(), 'starf': set()}
         self.assertEqual(set(named._fields), set(allowed))
         for field in named._fields:
             a, b = np.asarray(getattr(named, field)), np.asarray(getattr(other, field))

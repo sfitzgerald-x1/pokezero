@@ -177,9 +177,14 @@ def extract2(read, structures=W2_STRUCTURES, *, tolerant=False):
     return out
 
 
-# Gen 3 wave 3 (W08, W12): the live-tree checks of this file verify the UNCHANGED PREFIX through W05, as the wave-1
-# manifest's prefix_layout does through K. What follows it is tests/test_gpu_engine_gen3_int_wave3_manifest.py's. Neither
-# function enters a digest body.
+# The Rage / Leppa batch appended exactly these two MoveTable fields after W05 and before wave 3 (MT 41, 42;
+# gpu_engine/ported/rage_leppa.json). W20 (Lansat, Starf) appended no field. The wave-3 manifest's base layout declares them.
+POST_W2_MOVE_TABLE = ('power_markers', 'berries')
+
+
+# After W05 (the Rage / Leppa batch, then Gen 3 wave 3: W08, W12) the live-tree checks of this file verify the UNCHANGED
+# PREFIX through W05, as the wave-1 manifest's prefix_layout does through K. What follows it is
+# tests/test_gpu_engine_gen3_int_wave3_manifest.py's. Neither function enters a digest body.
 def prefix_layout2(layout):
     """The part of a later layout that W05 declared: each appendable structure must BEGIN with exactly W05_LAYOUT's and is
     cut to that length; an invariant must be equal whole. An edit inside the prefix raises LayoutError."""
@@ -526,8 +531,10 @@ K_DOMAIN_MODULES = tuple(
     'infatuation items linked_traps mechanics ohko phazing pressure pursuit random_power request_law residual_order '
     'residual_volatiles secondary self_destruct side_conditions sleep_talk solar_beam state sustain transform transition '
     'variable_moves weather'.split())
-K_DOMAIN_COUNT, ENROLLED_DOMAIN_COUNT = 35, 38      # ruling Q10: 35 -> 38
-K_WITNESS_COUNT, ENROLLED_WITNESS_COUNT = 98, 101   # ruling Q10: 98 -> 101
+# Every module enrolled after wave 2: the Rage / Leppa batch's two, then wave 3's (W08 future_attack, W12 gated_moves).
+POST_W2_MODULES = ('berries', 'power_markers', 'future_attack', 'gated_moves')
+K_DOMAIN_COUNT, ENROLLED_DOMAIN_COUNT = 35, 42      # ruling Q10: 35 -> 38; then POST_W2_MODULES: 40 (Rage / Leppa), 42 (wave 3)
+K_WITNESS_COUNT, ENROLLED_WITNESS_COUNT = 98, 105   # ruling Q10: 98 -> 101; then POST_W2_MODULES: 103, 105
 MODULE_LISTS = (('chance_consumers.py', 'DOMAIN_MODULES'), ('phase_d_chance.py', 'DOMAIN_MODULES'),
                 ('conditional_law.py', 'KERNEL_MODULES'))
 DOMAIN_TABLES = tuple(pins.DOMAIN_TABLES)          # the four per-module pin tables and the list each binds
@@ -571,12 +578,12 @@ def enrolment_problems(state):
     problems = []
     lists = state['lists']
     for site, names in lists.items():
-        for module in W05_MODULES:
+        for module in W05_MODULES + POST_W2_MODULES:
             if names.count(module) != 1:
                 problems.append(f'{site}: {module} occurs {names.count(module)} times, not once')
         if len(names) != ENROLLED_DOMAIN_COUNT:
             problems.append(f'{site}: {len(names)} modules, not {ENROLLED_DOMAIN_COUNT}')
-        if tuple(n for n in names if n not in W05_MODULES) != K_DOMAIN_MODULES:
+        if tuple(n for n in names if n not in W05_MODULES + POST_W2_MODULES) != K_DOMAIN_MODULES:
             problems.append(f'{site}: K\'s 35 modules are not kept, in K\'s order')
         if 'residual_order' in names and names[names.index('residual_order') + 1:][:1] != ('residual_volatiles',):
             problems.append(f'{site}: residual_volatiles no longer follows residual_order (the W13 enrolment)')
@@ -590,7 +597,7 @@ def enrolment_problems(state):
             problems.append(f'{table_site}: {len(keys)} pins, PIN_COUNTS {state["pin_counts"].get(table_site)}, '
                             f'not {ENROLLED_DOMAIN_COUNT}')
     witness = state['tables'][WITNESS_TABLE]
-    for module in W05_MODULES:
+    for module in W05_MODULES + POST_W2_MODULES:
         if module + '.py' not in witness:
             problems.append(f'the frame witness SOURCE_PINS lacks {module}.py')
     if len(witness) != ENROLLED_WITNESS_COUNT or state['pin_counts'].get(WITNESS_TABLE) != ENROLLED_WITNESS_COUNT:
@@ -619,33 +626,17 @@ def enrolment_problems(state):
     return problems
 
 
-# Modules enrolled after W05 (wave 3; their own enrolment is checked by tests/test_gpu_engine_gen3_int_wave3_manifest.py).
-LATER_MODULES = ('future_attack', 'gated_moves')
-
-
-def without_later_modules(state):
-    """The enrolment as W05 left it: the later modules removed from every list, pin table and import set, and each pin
-    count lowered by exactly the pins removed from its table."""
-    later, files = set(LATER_MODULES), {m + '.py' for m in LATER_MODULES}
-    tables = {site: tuple(n for n in names if n not in files) for site, names in state['tables'].items()}
-    counts = {site: count if count is None else count - (len(state['tables'][site]) - len(tables[site]))
-              for site, count in state['pin_counts'].items()}
-    return {'lists': {site: tuple(n for n in names if n not in later) for site, names in state['lists'].items()},
-            'tables': tables, 'imports': {name: names - later for name, names in state['imports'].items()},
-            'pin_counts': counts}
-
-
 def live_enrolment():
-    return without_later_modules(read_enrolment(lambda name: (ROOT / 'gpu_engine' / name).read_text(encoding='utf-8'),
-                                                pins.PIN_COUNTS))
+    return read_enrolment(lambda name: (ROOT / 'gpu_engine' / name).read_text(encoding='utf-8'), pins.PIN_COUNTS)
 
 
 def synthetic_enrolment():
     """A hand-built enrolled state (independent of the tree): the control the negatives mutate."""
-    enrolled = tuple(sorted(K_DOMAIN_MODULES + W05_MODULES))
+    enrolled = tuple(sorted(K_DOMAIN_MODULES + W05_MODULES + POST_W2_MODULES))
     lists = {site: enrolled for site in MODULE_LISTS}
     tables = {site: tuple(n + '.py' for n in enrolled) for site in DOMAIN_TABLES}
-    tables[WITNESS_TABLE] = tuple(f'witness_{i}.py' for i in range(K_WITNESS_COUNT)) + tuple(m + '.py' for m in W05_MODULES)
+    tables[WITNESS_TABLE] = tuple(f'witness_{i}.py' for i in range(K_WITNESS_COUNT)) + tuple(
+        m + '.py' for m in POST_W2_MODULES + W05_MODULES)
     planner_imports = frozenset(('future_state', 'held_extra', 'mechanics', 'finite_law', 'residual_volatiles'))
     for site in PLANNER_SOURCE_TABLES.values():
         tables[site] = ('held_extra.py', 'mechanics.py', 'residual_volatiles.py', 'state.py')
@@ -1355,8 +1346,10 @@ class W2GitHistoryTests(unittest.TestCase):
 
     def test_transition_import_delta_from_k(self):
         k_imports = engine_imports(show(K_COMMIT, manifest.TRANSITION))
+        w05_imports = engine_imports(show(self.structural(), manifest.TRANSITION))
+        self.assertEqual((w05_imports - k_imports, k_imports - w05_imports), (frozenset(W05_MODULES), frozenset()))
         live = engine_imports(manifest.read_tree(manifest.TRANSITION))
-        self.assertEqual((live - k_imports, k_imports - live), (frozenset((*W05_MODULES, *LATER_MODULES)), frozenset()))
+        self.assertEqual((live - k_imports, k_imports - live), (frozenset(W05_MODULES + POST_W2_MODULES), frozenset()))
 
     def test_k_historical_positional_consumers_at_width_10(self):
         k_fields = manifest.class_fields(show(K_COMMIT, manifest.TRANSITION), 'ChanceInputs')

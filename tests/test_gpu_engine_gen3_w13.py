@@ -154,8 +154,9 @@ PRE_W13_MOVE_TABLE = (
     'formula_moves', 'side_conditions')
 W13_TABLE_FIELDS = ('residual_volatiles',)          # transition.py:95-96
 # W15, declared after W13; then Gen 3 batch W05's multihit and held_extra (wave-2 refit, frozen layout: MoveTable
-# positions 39 and 40). Before W05 this was ('random_power',). Wave 3: W08's future_attack (41), W12's gated_moves (42).
-LATER_TABLE_FIELDS = ('random_power', 'multihit', 'held_extra', 'future_attack', 'gated_moves')
+# positions 39 and 40). Before W05 this was ('random_power',). Rage / Leppa batch: power_markers (41), berries (42).
+# Wave 3: W08's future_attack (43), W12's gated_moves (44).
+LATER_TABLE_FIELDS = ('random_power', 'multihit', 'held_extra', 'power_markers', 'berries', 'future_attack', 'gated_moves')
 
 
 def appended_layout_problems(names, prefix, own, later=()):

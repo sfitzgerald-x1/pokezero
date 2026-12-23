@@ -321,12 +321,13 @@ class TableRowTests(unittest.TestCase):
         cls.table = transition.tables_from_metadata(transition_metadata())
 
     def test_appended_fields(self):
-        """Frozen layout (wave-2 integration on K): MoveTable.multihit at 39 and held_extra at 40, after
-        residual_volatiles (37) and random_power (38); ChanceInputs.multihit at 10, after residual_ties (9). Wave 3 appends
-        future_attack 41 and gated_moves 42 (43 fields), and delayed_accuracy at 11 (12 fields)."""
-        self.assertEqual(len(self.t.MoveTable._fields), 43)
+        """Frozen layout (wave-2 integration on K): MoveTable.multihit at 39 and held_extra at 40 (41 fields), after
+        residual_volatiles (37) and random_power (38); ChanceInputs.multihit at 10 (11 fields), after residual_ties (9).
+        The Rage / Leppa batch appends power_markers 41 and berries 42; wave 3 appends future_attack 43 and gated_moves 44
+        (45 fields), and delayed_accuracy at 11 (12 fields)."""
+        self.assertEqual(len(self.t.MoveTable._fields), 45)
         self.assertEqual(self.t.MoveTable._fields[37:], ('residual_volatiles', 'random_power', 'multihit', 'held_extra',
-                                                         'future_attack', 'gated_moves'))
+                                                         'power_markers', 'berries', 'future_attack', 'gated_moves'))
         self.assertEqual((self.t.MoveTable._fields.index('multihit'), self.t.MoveTable._fields.index('held_extra')),
                          (39, 40))
         self.assertIsNone(self.t.MoveTable._field_defaults['multihit'])

@@ -50,6 +50,8 @@ from . import side_conditions as side_rules
 from . import random_power
 from . import multihit as multihit_rules
 from . import held_extra as held_rules
+from . import power_markers   # Rage (volatile bit 17); Charge and the Sports stay unwired and unported (W14)
+from . import berries as berry_rules   # Leppa Berry; the status berries stay unwired and unported (W09)
 from . import future_attack as delayed
 from . import gated_moves as gated
 from .markers import FORESIGHT as _W05_FORESIGHT
@@ -106,6 +108,10 @@ class MoveTable(NamedTuple):
     # (held_extra.accuracy_hit: Bright Powder / Lax Incense). Appended with a None default; None runs no W05 hit loop.
     multihit: multihit_rules.MultiHitTable | None = None
     held_extra: held_rules.HeldExtraTable | None = None
+    # Rage / Leppa batch: the Rage row (power_markers) and the Leppa Berry row with each move's PP (berries), built only when
+    # the vocabulary names the member. Appended with a None default; None keeps every old trajectory.
+    power_markers: power_markers.PowerMarkerTable | None = None
+    berries: berry_rules.BerryTable | None = None
     # Gen 3 batch W08 (M07): Future Sight / Doom Desire rows (future_attack.from_metadata). Their impact also reads the
     # held_extra rows above (future_attack.hit requires the item-aware accuracy table, no silent default).
     future_attack: delayed.FutureTable | None = None
@@ -162,6 +168,8 @@ def tables_from_metadata(metadata: dict) -> MoveTable:
         residual_volatiles=residual_volatiles.from_metadata(metadata),
         random_power=random_power.from_metadata(metadata),
         multihit=multihit_rules.from_metadata(metadata),held_extra=held_rules.from_metadata(metadata),
+        power_markers=power_markers.from_metadata(metadata) if "rage" in metadata["vocabulary"]["moves"] else None,
+        berries=berry_rules.from_metadata(metadata) if "leppaberry" in metadata["vocabulary"].get("items",()) else None,
         future_attack=delayed.from_metadata(metadata),gated_moves=gated_table)
 
 
@@ -267,8 +275,49 @@ def _w05_update(state,table,eligible,*,_device_public=None):
     source_update=_move_action_ran) is kept. No new Update handler is added here (W09 owns the rest). Gen 3 pinch berries
     are residual-only (items.consume_pinch; data/mods/gen3/items.ts), so they are not Update handlers. `eligible` [B] is
     the hit that ran. A named function so the per-hit call sites are countable and replaceable by tests."""
-    return _lum_update(state,table,eligible,_device_public=_device_public,_infatuation_update=True,
+    state=_lum_update(state,table,eligible,_device_public=_device_public,_infatuation_update=True,
         _source_update=eligible)
+    return _leppa_update(state,table,eligible,_device_public=_device_public)[0]   # the same per-hit Update
+
+
+def _leppa_update(state,table,eligible,*,_device_public=None):
+    """Leppa Berry's onUpdate on both actives (berries.consume_leppa; data/items.ts:3372-3396; WIRE-RULINGS I1).
+
+    A living active holder with a slot at 0 PP eats: the first such slot becomes min(pp + 10, maxpp), the item is gone.
+    `eligible` [B] is a simulator Update that really runs, so it is never called at the pre-recoil Lum site (I1.1). The
+    sites: the turn's beforeTurn Update, a runSwitch's, each multi-hit hit's (data/mods/gen3/scripts.ts:472), the post-hit
+    Update after recoil (:492), and the Update closing a move action (sim/battle.ts:2988-2990). The Update after the
+    residual needs no call: PP changes only in moves, and a holder whose closing Update a request suppressed meets its
+    replacement's runSwitch Update before the residual runs.
+    maxpp is berries.slot_max_pp from the move ids. That is exact while no admitted effect changes a slot's PP Ups
+    (Sketch, Mimic) or reads lastItem (Recycle): gpu_engine/ported/rage_leppa.json refuses the berry beside each of them.
+    The public tracker folds -enditem|X|Leppa Berry|[eat] as every consumption (item_changes). Returns (state, eaten [B])."""
+    batch=state.hp.shape[0]
+    eaten=jnp.zeros(batch,bool)
+    if table.berries is None:return state,eaten
+    before=state
+    eligible=jnp.broadcast_to(jnp.asarray(eligible,bool),(batch,))
+    for side in range(2):
+        moves=_active(state.moves,state,side)
+        result=berry_rules.consume_leppa(table.berries,_active(state.item,state,side),moves,_active(state.pp,state,side),
+            berry_rules.slot_max_pp(table.berries,moves,state.transformed[:,side],state.transform_moves[:,side]),
+            _active(state.hp,state,side),eligible=eligible)
+        state=state._replace(item=_set_active(state.item,state,side,result.item),pp=_set_active(state.pp,state,side,result.pp))
+        eaten=eaten | result.eaten
+    if _device_public is not None:device_public.item_changes(_device_public,before,state,eaten)
+    return state,eaten
+
+
+def _rage_hit(work,table,holder,hit,*,_device_public=None):
+    """One hit's Hit event on `holder`'s active (power_markers.rage_hit; data/moves.ts:14573-14577): a living Rage holder's
+    Atk rises one stage, capped at +6. `hit` [B]: this hit of the other active's non-Status move reached the Pokemon (no
+    Substitute took it). The boost is positive, so Clear Body, White Smoke and Mist never apply. Returns (work, raised)."""
+    boosts=_active(work.boosts,work,holder)
+    result=power_markers.rage_hit(_active(work.volatile,work,holder),boosts[:,power_markers.ATK],hit=hit,
+        holder_hp=_active(work.hp,work,holder))
+    work=work._replace(boosts=_set_active(work.boosts,work,holder,boosts.at[:,power_markers.ATK].set(result.atk_stage)))
+    if _device_public is not None:device_public.observe(_device_public,work,result.raised,record_damage=False)
+    return work,result.raised
 
 
 def _white_herb(state,table,side,eligible,*,_device_public=None):
@@ -917,6 +966,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     if _lifecycle_trace:work,_public_trace=_lum_update(work,table,live,_public_trace,_device_public=_device_public,
         _source_update=_turn_start_update)
     else:work = _lum_update(work,table,live,_device_public=_device_public,_source_update=_turn_start_update)
+    work,_leppa=_leppa_update(work,table,_turn_start_update,_device_public=_device_public)
+    if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_leppa)
     # All action speeds are frozen before ordinary switches. In Gen 3 a
     # switch-in weather change does not reorder the remaining move queue.
     speed = _speeds(work,table)
@@ -1029,6 +1080,11 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 _public_trace=status_callbacks.unknown(_public_trace,used)
             if _lifecycle_trace:work,_public_trace=_lum_update(work,table,used,_public_trace,_device_public=_device_public)
             else:work = _lum_update(work,table,used,_device_public=_device_public)
+            # Leppa: the intercept's own tryMoveHit Update runs only when its hit returned a number (scripts.ts:490-492);
+            # after a miss, a block or a Substitute hit the pursuer's berry waits for the switch's runSwitch Update.
+            work,_leppa=_leppa_update(work,table,used & (_active(work.hp,work,1-side)<_active(_faint_before_hp,work,1-side)),
+                _device_public=_device_public)
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_leppa)
             # Destiny Bond holds through a switch until switch-out (gen4 pursuit's onBeforeSwitchOut,
             # inherited by Gen 3, does not remove it, unlike later gens): a Pursuit KO of the bonded
             # switcher faints the pursuer at faintMessages. useMove runs no BeforeMove, so the
@@ -1196,6 +1252,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             ord_ran = ord_ran | ord_survived
             if _lifecycle_trace:work,_public_trace=_lum_update(work,table,ord_survived,_public_trace,_device_public=_device_public)
             else:work = _lum_update(work,table,ord_survived,_device_public=_device_public)
+            work,_leppa=_leppa_update(work,table,ord_survived,_device_public=_device_public)
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_leppa)
             # Forced instaswitch (order 3) queues runSwitch (order 101) behind any remaining instaswitch.
             run_switch_ready = run_switch_ready.at[rows,side].set(run_switch_ready[rows,side] | (survived & replacement))
             switch_faint |= knocked_out
@@ -1220,6 +1278,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     if _lifecycle_trace:work,_public_trace=_lum_update(work,table,live & post_switches_continues,_public_trace,
         _device_public=_device_public,_source_update=_switch_update)
     else:work = _lum_update(work,table,live & post_switches_continues,_device_public=_device_public,_source_update=_switch_update)
+    work,_leppa=_leppa_update(work,table,_switch_update,_device_public=_device_public)
+    if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_leppa)
     priority = table.priority[moves]
     first = jnp.where(priority[:, 0] != priority[:, 1], priority[:, 1] > priority[:, 0],
         jnp.where(speed[:, 0] != speed[:, 1], speed[:, 1] > speed[:, 0], draws[:, 0, 0] == 1)).astype(jnp.int32)
@@ -1283,6 +1343,12 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         work=work._replace(volatile=_set_active(work.volatile,work,side,jnp.where(eligible,
             _active(work.volatile,work,side)&jnp.uint32(~DESTINY_BOND&0xffffffff),_active(work.volatile,work,side))))
         if _device_public is not None:device_public.destiny_bond(_device_public,work,side,eligible)
+        if table.power_markers is not None:
+            # Rage ends at the same attempt (onBeforeMove, priority 100, before every check that can stop the move;
+            # data/moves.ts:14578-14582), whatever move follows. The removal prints nothing and B2 keeps its 'rage' entry, so
+            # no public hook runs. A switch-time Pursuit is useMove, not runMove, and does not end it.
+            work=work._replace(volatile=_set_active(work.volatile,work,side,
+                power_markers.clear_before_move(_active(work.volatile,work,side),attempted=eligible).volatile))
         # Fidelity M1: mustrecharge's onBeforeMove (data/conditions.ts, priority 11) runs before sleep (10),
         # freeze, flinch, confusion and Gen 3 Truant: cant|X|recharge, the volatile ends, the move stops
         # (MoveAborted, so Destiny Bond above still ended). No sleep or confusion tick, Truant not shown.
@@ -2062,6 +2128,22 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 device_public.hp_line(_device_public,work,foe,_w15_heal.amount>0,source_class=device_public.HP_ACTION)
                 device_public.observe(_device_public,work,acts)
             if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & _w15.heal)
+        if table.power_markers is not None:
+            # Rage (runMoveEffects, sim/battle-actions.ts:1341-1343, then the self step): this hit's Hit event on a holding
+            # target, then Rage's own volatile on its user. A Status move, a Substitute hit and Present's full-HP failure run
+            # no Hit event; Present's heal does. The user gets Rage whenever the hit was not `false`: a Substitute hit and a KO
+            # included, a miss, Protect or an immunity not. The lifecycle tape has no owner for either line: UNKNOWN.
+            if table.combat is None:
+                raise ValueError('Rage: MoveTable.power_markers requires MoveTable.combat (the Status category row)')
+            _rage_landed=acts & hit & ~immune
+            _rage_attack=~table.combat.status_move[move]
+            work,_rage_raised=_rage_hit(work,table,foe,_rage_landed & _rage_attack & ~_w15_no_hit & ~hits_sub,
+                _device_public=_device_public)
+            _rage=power_markers.set_rage(table.power_markers,_active(work.volatile,work,side),move,
+                landed=_rage_landed & (_active(work.hp,work,side)>0))
+            work=work._replace(volatile=_set_active(work.volatile,work,side,_rage.volatile))
+            if _device_public is not None:device_public.rage_start(_device_public,work,side,_rage.started)
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_rage_raised | _rage.started)
         if table.damage_moves is not None:
             # Giga Drain (drain [1,2]) heals the user from the damage dealt, also through a
             # Substitute; at full HP the heal is silent. Liquid Ooze (gen4 abilities.ts, the target's
@@ -2167,6 +2249,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             dealt=jnp.where(_second,_dealt2,dealt)
             hits_sub=jnp.where(_second,_sub2,hits_sub)
             foe_hp=jnp.where(_second,_foe_hp2,foe_hp)
+            if table.power_markers is not None:   # Rage: Bonemerang's second hit is its own Hit event
+                work,_=_rage_hit(work,table,foe,_second & ~_sub2,_device_public=_device_public)
         # Gen 3 batch W05 (amendment): Twineedle's 20% psn row now lives in secondary.EFFECTS (equal to
         # multihit.SECONDARY_ROWS, data/moves.ts:20153-20156); the per-hit Twineedle secondary below reads table.secondary,
         # and the post-move secondaries.apply excludes W05 lanes.
@@ -2308,6 +2392,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 foe_hp=jnp.where(_w05_run,_w05_foe_hp,foe_hp)
                 _w05_total_damage=_w05_total_damage+jnp.where(_w05_run & ~_w05_hits_sub,_w05_dealt,0)
                 _w05_hit_count=_w05_hit_count+_w05_run.astype(dealt.dtype)
+                if table.power_markers is not None:   # Rage: hits 2+ (hit 1's Hit event ran above), before DamagingHit
+                    work,_=_rage_hit(work,table,foe,_w05_run & ~_w05_hits_sub,_device_public=_device_public)
                 work=_w05_after_hit(work,_w05_h,_w05_run,_w05_dealt,_w05_hits_sub)
                 _w05_running=_w05_run
         # Gen 3 batch W12: Revenge's record (gated.damaged_by_move / record_damage) from the LAST executed hit's `dealt` /
@@ -3216,6 +3302,14 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # Mental Herb, unlike a Lum consumed immediately by a status event.
             work=infatuation.update(work,table.infatuation,eligible=live & move_context,source_update=_move_action_ran,
                 _device_public=_device_public)
+        if table.berries is not None:
+            # Leppa at tryMoveHit's Update after recoil (scripts.ts:490-492): only for a move whose hit returned a number,
+            # so not a Status move (Baton Pass) or a Substitute hit. It is the one Update left when the hit KOs the target:
+            # the replacement request then suppresses the action's closing Update. A recoil KO eats nothing (0 HP).
+            _leppa_hit=acts & hit & ~immune & ~hits_sub
+            if table.combat is not None:_leppa_hit&=~table.combat.status_move[move]
+            work,_leppa=_leppa_update(work,table,_leppa_hit,_device_public=_device_public)
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_leppa)
         # Fidelity WH: the move's runMove reached AfterMove (it passed BeforeMove and PP: caller_acts, a miss, a failure or a
         # charge turn included), so every active White Herb holder's onAnyAfterMove runs (sim/battle-actions.ts:311-312),
         # after all of the move's effects (recoil included) and before runMove's faintMessages: a holder at 0 HP cannot
@@ -3367,6 +3461,13 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 # -activate|X|ability: ... (B2 ignores a transformed mon's ability claim), then -curestatus or -end confusion.
                 device_public.observe(_device_public,work,_transform_cured)
                 device_public.confusion_end(_device_public,work,side,_transform_unconfused)
+        if table.berries is not None:
+            # Leppa at the Update that closes this move action (sim/battle.ts:2981-2990, gen < 5): a miss, a failure, a Status
+            # move or a blocked turn included, and a dragged-in entrant too. A faint or a Baton Pass requests a replacement
+            # first and suppresses it, so a passer keeps its berry until it is active at a later Update.
+            work,_leppa=_leppa_update(work,table,_move_action_ran & ~paused & (_active(work.hp,work,side)>0)
+                & (_active(work.hp,work,foe)>0),_device_public=_device_public)
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_leppa)
     # Gen 3 action-phase faints request replacement BEFORE the residual action.
     # A KO cancels queued moves; direct Baton retains at most one selected foe
     # move. Both pause residuals, including hazard-KO recovery chains.
@@ -3618,6 +3719,19 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                     eligible=eligible & heal_event)
                 work=work._replace(item=_set_active(work.item,work,side,item),
                     boosts=_set_active(work.boosts,work,side,boosts))
+                # Gen 3 batch W20 (I3): Lansat and Starf, the same residual 10/4 handler slot (held_extra.consume_pinch_extra).
+                # Starf's draw is the holder's side of W19's item_pick. This base has no such stream, so the pick is None and
+                # Starf is not eaten; at the W19 rebase it becomes item_pick_draws[rows,side] (the saved copy on a resumed turn).
+                if table.held_extra is not None:
+                    _w20_item_pick=None
+                    _w20=held_rules.consume_pinch_extra(table.held_extra,_active(work.item,work,side),
+                        _active(work.boosts,work,side),_active(work.volatile,work,side),hp,_active(work.max_hp,work,side),
+                        _w20_item_pick,eligible=eligible & heal_event)
+                    work=work._replace(item=_set_active(work.item,work,side,_w20.item),
+                        boosts=_set_active(work.boosts,work,side,_w20.boosts),
+                        volatile=_set_active(work.volatile,work,side,_w20.volatile))
+                    if _lifecycle_trace:   # no FULL callback for these eats: the frame is refused, never silently admitted
+                        _public_trace=status_callbacks.unknown(_public_trace,_w20.eaten)
                 if _device_public is not None:device_public.item_changes(_device_public,_device_residual_before,work,eligible & heal_event)
                 if _lifecycle_trace:
                     _public_trace=pinch_callbacks.finish(_public_trace,_pinch_pending,item,boosts)
@@ -4103,6 +4217,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     # W13, g07_volatile_bits.md bits 3, 18, 19) ingrain, nightmare and curse: residual_volatiles.FAINT_CLEAR.
     work=work._replace(volatile=jnp.where(work.hp>0,work.volatile,
         work.volatile & jnp.uint32(~(DESTINY_BOND|TRUANT|residual_volatiles.FAINT_CLEAR)&0xffffffff)))
+    if table.power_markers is not None:   # and rage (g07_volatile_bits.md bit 17)
+        work=work._replace(volatile=power_markers.clear_all(work.volatile,where=work.hp<=0))
     # Fidelity M1: and mustrecharge (design 2.4).
     work=work._replace(recharge_counter=jnp.where(work.hp>0,work.recharge_counter,0))
     # Fidelity M2: and perishsong, yawn and partiallytrapped (design 2.4). A trapper's faint leaves its target's trap

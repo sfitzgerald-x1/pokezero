@@ -1,0 +1,23 @@
+{
+  "schema": "pokezero.ported.fragment.v1",
+  "batch": "RL",
+  "moves": [
+    {"id": "rage", "family": "single", "source": "data/moves.ts:14556", "test": "tests/test_gpu_engine_gen3_rage_leppa.py",
+     "note": "RL: an ordinary 20 BP Normal contact strike whose self.volatileStatus is volatile bit 17 (power_markers.RAGE; docs/gen3/g07_volatile_bits.md). Set when the hit is not `false` (a Substitute hit included; a miss, Protect or an immunity not); each hit of the foe's non-Status move that reaches the living holder raises Atk by one stage, capped at +6; removed at the holder's next BeforeMove, on switching out and on fainting. No random draw and no new state leaf."}
+  ],
+  "abilities": [],
+  "items": [
+    {"id": "leppaberry", "family": "berry", "source": "data/items.ts:3372", "test": "tests/test_gpu_engine_gen3_rage_leppa.py",
+     "note": "RL: onUpdate (never the residual): an active living holder with a slot at 0 PP eats, the first such slot becomes min(pp + 10, maxpp) and the item is gone. maxpp is derived from the move ids (berries.slot_max_pp), so no state leaf is added; the conditional below refuses the moves that would make that derivation or the unrecorded lastItem wrong. The other status berries stay unported (W09)."}
+  ],
+  "noop": {"moves": [], "abilities": [], "items": []},
+  "conditional": [
+    {"id": "rage", "kind": "move", "source": "data/items.ts:2271",
+     "invalid_with": {"items": ["focusband", "kingsrock"]},
+     "reason": "Focus Band's Damage handler (data/items.ts:2271-2277) can meet a Rage hit and is not wired before I4 (W21); King's Rock is refused as the conservative common restriction (W03 condition 4 pattern, W03b condition 4)."},
+    {"id": "leppaberry", "kind": "item", "source": "data/items.ts:3372",
+     "invalid_with": {"moves": ["recycle", "sketch", "mimic"]},
+     "reason": "The engine records no lastItem and no per-slot PP Ups. Recycle reads the eaten berry's lastItem; Sketch and Mimic replace a move slot, so its maxpp is no longer the one derived from the move id. Each is refused beside Leppa Berry until those leaves exist."}
+  ],
+  "retires": []
+}

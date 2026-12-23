@@ -658,6 +658,8 @@ def _ids(kind, names):
 # conditional) and its retirements. Literals, read from each fragment; a new fragment fails until it is added here.
 FRAGMENT_DELTAS = {
     'a3.json': ('A3', _ids('ability', 'trace'), ()),
+    # Gen 3 batch W20 (I3; X24 literal delta): Lansat Berry and Starf Berry, no retirement.
+    'i3.json': ('W20', _ids('item', 'lansatberry starfberry'), ()),
     'b00_baseline.json': (
         'B00',
         _ids('move', IMPL_MOVES | set(HIDDEN_POWER_ALIASES) | set(NOOP_MOVES) | {'brickbreak', 'sing', 'hypervoice', 'curse'})
@@ -686,6 +688,8 @@ FRAGMENT_DELTAS = {
     # Smelling Salts is 'smellingsalts' (data/moves.ts:17017; gated_moves.SMELLING_SALTS).
     'm11b.json': ('W12', _ids('move', 'dreameater fakeout revenge smellingsalts snore weatherball'), ()),
     'm16.json': ('M16', _ids('move', 'helpinghand followme'), ()),
+    # Rage / Leppa batch (RL): one move and one item; Charge, the Sports and the status berries stay unported.
+    'rage_leppa.json': ('RL', _ids('move', 'rage') | _ids('item', 'leppaberry'), ()),
     'r1.json': ('R1', _ids('move', 'blazekick dragonbreath ember flamewheel heatwave lick poisonfang poisonsting '
                                    'poisontail powdersnow secretpower sludge smog spark thundershock zapcannon astonish '
                                    'bite boneclub extrasensory hyperfang rollingkick stomp twister confusion dizzypunch '

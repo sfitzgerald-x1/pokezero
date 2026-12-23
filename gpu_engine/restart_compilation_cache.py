@@ -275,6 +275,15 @@ class RestartCache:
         self.mode = args.restart_cache
         if self.mode not in MODES:
             raise ValueError(f'--restart-cache is one of {", ".join(MODES)}')
+        declaration = getattr(args, 'declaration', None)
+        if declaration:
+            from pokezero import set_source_mixture as mixtures
+            try:
+                document = json.loads(Path(declaration).read_bytes())
+            except (OSError, ValueError):
+                document = None
+            if isinstance(document, dict) and (mixtures.KEY in document or mixtures.SHA_KEY in document):
+                raise ValueError('training launch: --restart-cache is refused for a set-source mixture')
         directory = os.environ.get(CACHE_ENV)
         if not directory or '://' in directory:
             raise ValueError(f'--restart-cache needs {CACHE_ENV} to name a local directory')

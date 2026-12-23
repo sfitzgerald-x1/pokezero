@@ -23,12 +23,14 @@ from pathlib import Path
 import unittest
 
 from tests.test_gpu_engine_runswitch_speed_transition_delta import undo as undo_stored_speeds
-# The wave-1 integration's position-zero anchor amendment, declared once there and undone first of K's deltas; wave 2's
-# W05 delta and K's chain, declared there too (W05 is undone first; its reversal reaches BEFORE_W05_TRANSITION_SHA256).
+# The wave-1 integration's position-zero anchor amendment, declared once there and undone first of K's deltas; wave 3's,
+# W20's, the Rage / Leppa batch's and wave 2's W05 deltas and K's chain, declared there too, are undone latest first.
 from tests.test_gpu_engine_runswitch_speed_transition_delta import (
-    AFTER_W05_TRANSITION_SHA256, AFTER_W15_TRANSITION_SHA256, BEFORE_W05_TRANSITION_SHA256, GEN3_INT1_ANCHOR_MUTANTS,
-    GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA, GEN3_K_TRANSITION_DELTA, GEN3_TRANSITION_DELTA, GEN3_W05_TRANSITION_DELTA,
-    GEN3_W3_TRANSITION_DELTA, GEN3_WAVE2_TRANSITION_DELTA, PART3_TRANSITION_DELTA, SPEED_DELTA, WAVE2_CHAIN)
+    AFTER_W15_TRANSITION_SHA256, BEFORE_RAGE_LEPPA_TRANSITION_SHA256, BEFORE_W05_TRANSITION_SHA256,
+    BEFORE_W20_TRANSITION_SHA256, BEFORE_WAVE3_CHAIN, BEFORE_WAVE3_TRANSITION_SHA256, GEN3_INT1_ANCHOR_MUTANTS,
+    GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA, GEN3_K_TRANSITION_DELTA, GEN3_RAGE_LEPPA_TRANSITION_DELTA,
+    GEN3_TRANSITION_DELTA, GEN3_W05_TRANSITION_DELTA, GEN3_W20_TRANSITION_DELTA, GEN3_W3_TRANSITION_DELTA,
+    PART3_TRANSITION_DELTA, SPEED_DELTA)
 
 ROOT = Path(__file__).resolve().parents[1]
 PREVIOUS_TRANSITION_SHA256 = '565b242dfba91176d539d908d7340e8dfc6f6d29fdfc46c6c59748413aa2cb8a'  # sha256 of transition.py source text before request law
@@ -42,7 +44,7 @@ PREVIOUS_STATE_SHA256 = 'a4e8b505c4ee5e1a0df143c392f5a9f2897bc0f71176ee413e4140c
 # BEFORE_W05_STATE_SHA256: GEN3_W05_STATE_DELTA's reversal must still reach it.
 # Wave 3 (W08 + W12): that literal is kept, unchanged, as AFTER_W05_STATE_SHA256, which the wave-3 reversal must reach.
 # CURRENT_STATE_SHA256 is UNMEASURED (None): the wave-3 pin step must fill it; test_current_state_identity FAILS until then.
-CURRENT_STATE_SHA256: str | None = None
+CURRENT_STATE_SHA256: str | None = '215e21e30b57d6fe52e00f8aeda5480799aa5832919564cfb9e49584d86fb724'
 AFTER_W05_STATE_SHA256 = 'f5c95f7f8ec6912913c0cb66c220e33f3396a2705fcda211752bee980ddc880e'
 BEFORE_W13_STATE_SHA256 = '226f2b29145eb2cd7f540e0c61a11be2960126332febe4567d804f142b1b1fc6'
 # K a99c37495e's state.py (W15 and the wave-1 closure leave the W13 merge's state.py unchanged): W05's predecessor.
@@ -649,22 +651,27 @@ class DeclaredDeltaTests(unittest.TestCase):
                     self.assertEqual(_sha256(undo(current.replace(good, bad), TRANSITION_DELTA)), PREVIOUS_TRANSITION_SHA256)
 
     def test_the_w05_delta_then_the_anchor_amendment_are_undone_first_on_the_way_to_the_request_law(self):
-        # Wave 2: W05's delta is the latest transition.py delta and the head of GEN3_TRANSITION_DELTA; the request-law
-        # chain undoes it first, giving K's exact transition.py (BEFORE_W05_TRANSITION_SHA256). The integration's
+        # Wave 3's delta (W12, then W08) is the latest and the head of GEN3_TRANSITION_DELTA; its reversal gives main's W20
+        # source (BEFORE_WAVE3_TRANSITION_SHA256), which the rest of this control runs on. W20's is next, giving the Rage /
+        # Leppa batch's exact source (BEFORE_W20_TRANSITION_SHA256), then that batch's, giving W05's
+        # (BEFORE_RAGE_LEPPA_TRANSITION_SHA256), then W05's, giving K's (BEFORE_W05_TRANSITION_SHA256). The integration's
         # position-zero anchor amendment is then the head of K's chain: undoing it next gives the W15 merge's bytes (the
         # explicit intermediate), and the chain cannot reach its own previous certification without either.
-        # Wave 3 precedes W05: its delta is the head of GEN3_TRANSITION_DELTA, and its reversal gives the wave-2 source the
-        # rest of this control runs on.
         live = (ROOT / 'gpu_engine/transition.py').read_text()
-        self.assertEqual(GEN3_TRANSITION_DELTA, GEN3_W3_TRANSITION_DELTA + GEN3_WAVE2_TRANSITION_DELTA)
-        text = undo_stored_speeds(live, GEN3_W3_TRANSITION_DELTA)
-        self.assertEqual(_sha256(text), AFTER_W05_TRANSITION_SHA256)
         w05 = GEN3_W05_TRANSITION_DELTA
         anchor = GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA
-        self.assertEqual(GEN3_WAVE2_TRANSITION_DELTA[:len(w05)], w05)
-        self.assertEqual(GEN3_WAVE2_TRANSITION_DELTA[len(w05):], GEN3_K_TRANSITION_DELTA)
+        w20 = GEN3_W20_TRANSITION_DELTA
+        rage_leppa = GEN3_RAGE_LEPPA_TRANSITION_DELTA
+        self.assertEqual(GEN3_TRANSITION_DELTA,
+                         GEN3_W3_TRANSITION_DELTA + w20 + rage_leppa + w05 + GEN3_K_TRANSITION_DELTA)
+        text = undo_stored_speeds(live, GEN3_W3_TRANSITION_DELTA)
+        self.assertEqual(_sha256(text), BEFORE_WAVE3_TRANSITION_SHA256)
         self.assertNotEqual(_sha256(text), BEFORE_W05_TRANSITION_SHA256)
-        k = undo(text, w05)
+        rage_leppa_text = undo(text, w20)
+        self.assertEqual(_sha256(rage_leppa_text), BEFORE_W20_TRANSITION_SHA256)
+        w05_text = undo(rage_leppa_text, rage_leppa)
+        self.assertEqual(_sha256(w05_text), BEFORE_RAGE_LEPPA_TRANSITION_SHA256)
+        k = undo(w05_text, w05)
         self.assertEqual(_sha256(k), BEFORE_W05_TRANSITION_SHA256)
         self.assertEqual(GEN3_K_TRANSITION_DELTA[:len(anchor)], anchor)
         self.assertEqual(_sha256(undo(k, anchor)), AFTER_W15_TRANSITION_SHA256)
@@ -672,7 +679,8 @@ class DeclaredDeltaTests(unittest.TestCase):
         self.assertEqual(_sha256(undo(undo_stored_speeds(live), TRANSITION_DELTA)), PREVIOUS_TRANSITION_SHA256)
         rest = GEN3_K_TRANSITION_DELTA[len(anchor):] + PART3_TRANSITION_DELTA + SPEED_DELTA
         self.assertEqual(undo_stored_speeds(undo(k, anchor), rest), undo_stored_speeds(live))
-        # Omitting the W05 declaration: K's chain is refused on the wave-2 source (W05 extended lines K's chain declares).
+        # Omitting the W20, Rage / Leppa and W05 declarations: K's chain is refused on main's source (W05 extended lines K's
+        # chain declares).
         with self.assertRaises(AssertionError):
             undo_stored_speeds(text, GEN3_K_TRANSITION_DELTA + PART3_TRANSITION_DELTA + SPEED_DELTA)
         # Omitting the anchor declaration (on K's bytes) leaves its lines in place: the request-law identity is missed.
@@ -683,8 +691,8 @@ class DeclaredDeltaTests(unittest.TestCase):
                 self.assertEqual(text.count(good), 1)
                 self.assertNotEqual(bad, good)
                 with self.assertRaises(AssertionError):
-                    self.assertEqual(_sha256(undo(undo_stored_speeds(text.replace(good, bad), WAVE2_CHAIN), TRANSITION_DELTA)),
-                                     PREVIOUS_TRANSITION_SHA256)
+                    self.assertEqual(_sha256(undo(undo_stored_speeds(text.replace(good, bad), BEFORE_WAVE3_CHAIN),
+                                                  TRANSITION_DELTA)), PREVIOUS_TRANSITION_SHA256)
 
 
 class MutantBehaviourTests(unittest.TestCase):

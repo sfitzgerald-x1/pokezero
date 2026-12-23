@@ -2,18 +2,21 @@
 item 5: every complete intermediate layout decodes, round-trips and refuses partials; predecessor digests, planner
 partitions and conditioned identities checked at every step).
 
+The base is origin/main: W05, then the Rage / Leppa batch (MoveTable 41 `power_markers`, 42 `berries`; modules `berries`
+and `power_markers`) and W20 (Lansat, Starf: no field, no module, no coordinate). Neither moves any other structure.
+
 The wave-1 and wave-2 manifests keep their frozen steps and verify the UNCHANGED PREFIX through K and through W05. This
 module establishes what follows W05, with their readers and checkers:
 
 - W08: BattleState 84-88 (the four slot leaves, then `delayed_accuracy_draws`), ChanceInputs 11 `delayed_accuracy`,
-  MoveTable 41 `future_attack`, coordinates `delayed_accuracy.{0,1}` (bound 100), the Baton suspension field, one storage
+  MoveTable 43 `future_attack`, coordinates `delayed_accuracy.{0,1}` (bound 100), the Baton suspension field, one storage
   generation (all five leaves together), the third required keyword of `_complete_key`, JAX_ONLY_CHANCE, both planners'
   declared coordinates;
-- W12: BattleState 89 `active_move_actions`, MoveTable 42 `gated_moves`, one storage generation. No stream, no saved
+- W12: BattleState 89 `active_move_actions`, MoveTable 44 `gated_moves`, one storage generation. No stream, no saved
   chance bank, no coordinate;
 - forward composition and latest-first restoration; wrong-order, dropped-edit and planted-source negatives;
 - the 84 / 89 / 90 storage decode, round trip and partial-layout refusals;
-- named refusals and their homes; enrolment 38 -> 40 (domain / kernel) and 101 -> 103 (frame witness);
+- named refusals and their homes; enrolment 40 -> 42 (domain / kernel) and 103 -> 105 (frame witness);
 - step records chained from the accepted wave-2 digest.
 
 Expectations are restated from the ruling, never computed from the implementation under test. The values only a commit or a
@@ -46,14 +49,15 @@ W3_STEP_COMMITS: dict[str, str | None] = {'W08': None, 'W12': None}       # the 
 FROZEN_W3_STEP_DIGESTS: dict[str, str | None] = {'W08': None, 'W12': None}    # DIGEST_COMMAND output, accepted by name
 # =====================================================================================================================
 
-BASE_COMMIT = 'a2c4f4331'      # origin/main with waves 1 and 2, where this integration was cut
+BASE_COMMIT = '80391ef01'      # origin/main with waves 1 and 2, the Rage / Leppa batch and W20: what this wave is stacked on
 PLANNER, PLANNER_D = wave2.PLANNER, wave2.PLANNER_D
 W08_LEAVES = ('future_counter', 'future_move', 'future_damage', 'future_source', 'delayed_accuracy_draws')
 W12_LEAVES = ('active_move_actions',)
 DELAYED_COORDINATES = ('delayed_accuracy.0:100', 'delayed_accuracy.1:100')
 W3_EXTRA = 'planner_delayed_accuracy_coordinates'
 W3_STRUCTURES = (*wave2.W2_STRUCTURES, W3_EXTRA)
-W3_BASE = {**wave2.W05_LAYOUT, W3_EXTRA: ()}
+# W05's layout, then the only structure the Rage / Leppa batch appended to (W20 appended to none).
+W3_BASE = {**wave2.W05_LAYOUT, 'move_table': (*wave2.W05_LAYOUT['move_table'], *wave2.POST_W2_MOVE_TABLE), W3_EXTRA: ()}
 
 W08_DELTA = {
     'battle_state': W08_LEAVES,
@@ -96,8 +100,9 @@ W3_REFUSAL_HOMES = {
 W3_CODE_FAMILIES = ('DELAYED_', 'FUTURE_SLOT', 'WAVE3', 'ACTIVE_MOVE_ACTIONS')
 
 W3_MODULES = ('future_attack', 'gated_moves')
-W3_DOMAIN_MODULES = tuple(sorted((*wave2.K_DOMAIN_MODULES, *wave2.W05_MODULES, *W3_MODULES)))
-W3_DOMAIN_COUNT, W3_WITNESS_COUNT = 40, 103
+RAGE_LEPPA_MODULES = ('berries', 'power_markers')      # enrolled on origin/main before this wave
+W3_DOMAIN_MODULES = tuple(sorted((*wave2.K_DOMAIN_MODULES, *wave2.W05_MODULES, *RAGE_LEPPA_MODULES, *W3_MODULES)))
+W3_DOMAIN_COUNT, W3_WITNESS_COUNT = 42, 105
 
 
 def planner_delayed_coordinates(text):
@@ -155,10 +160,11 @@ class LayoutTests(unittest.TestCase):
     def test_frozen_positions(self):
         live = extract3(manifest.read_tree)
         self.assertEqual({k: len(live[k]) for k in ('battle_state', 'chance_inputs', 'move_table', 'coordinates')},
-                         {'battle_state': 90, 'chance_inputs': 12, 'move_table': 43, 'coordinates': 97})
+                         {'battle_state': 90, 'chance_inputs': 12, 'move_table': 45, 'coordinates': 97})
         self.assertEqual(live['battle_state'][84:], (*W08_LEAVES, *W12_LEAVES))
         self.assertEqual(live['chance_inputs'][11], 'delayed_accuracy')
-        self.assertEqual(live['move_table'][41:], W3_MODULES)
+        self.assertEqual(live['move_table'][41:43], wave2.POST_W2_MOVE_TABLE)
+        self.assertEqual(live['move_table'][43:], W3_MODULES)
         self.assertEqual(live['coordinates'][95:], DELAYED_COORDINATES)
         self.assertEqual(live['complete_key_kwonly'], ('saved_residual_ties', 'saved_multihit', 'saved_delayed_accuracy'))
         for key in manifest.INVARIANT:      # the version-1 native wire and the six-field request are not widened
@@ -186,7 +192,10 @@ class LayoutTests(unittest.TestCase):
     def test_wave3_before_any_earlier_step_is_rejected(self):
         live = extract3(manifest.read_tree)
         base = {**wave2.W2_BASE, W3_EXTRA: ()}
-        deltas = {**manifest.DELTAS, **wave2.W2_DELTAS, **W3_DELTAS}
+        # The Rage / Leppa batch's two fields ride on the W05 step here: they directly follow W05's, and only this wave's
+        # position after every earlier step is under test.
+        w05 = {**wave2.W05_DELTA, 'move_table': (*wave2.W05_DELTA['move_table'], *wave2.POST_W2_MOVE_TABLE)}
+        deltas = {**manifest.DELTAS, 'W05': w05, **W3_DELTAS}
         accepted = (*manifest.ORDER, 'W05', *W3_ORDER)
         self.assertEqual(manifest.chain_problems(base, live, accepted, deltas), [])
         for order in itertools.permutations(accepted):
@@ -303,7 +312,8 @@ class EnrolmentTests(unittest.TestCase):
         witness = state['tables'][wave2.WITNESS_TABLE]
         self.assertEqual((len(witness), state['pin_counts'][wave2.WITNESS_TABLE]), (W3_WITNESS_COUNT, W3_WITNESS_COUNT))
         self.assertTrue({n + '.py' for n in W3_MODULES} <= set(witness))
-        self.assertEqual(wave2.enrolment_problems(wave2.without_later_modules(state)), [])
+        self.assertEqual(set(wave2.POST_W2_MODULES), {*RAGE_LEPPA_MODULES, *W3_MODULES})
+        self.assertEqual(wave2.enrolment_problems(state), [])
 
     def test_import_census(self):
         state = self.state()
@@ -383,7 +393,7 @@ class StepRecordTests(unittest.TestCase):
 class GitHistoryTests(unittest.TestCase):
     """The wave-1 convention: without history this SKIPS (not evidence); POKEZERO_REQUIRE_GIT_HISTORY=1 makes it FAIL."""
 
-    def test_the_base_commit_is_exactly_the_w05_layout(self):
+    def test_the_base_commit_is_exactly_the_base_layout(self):
         try:
             wave2._git('rev-parse', '--verify', '--quiet', BASE_COMMIT + '^{commit}')
             history = True

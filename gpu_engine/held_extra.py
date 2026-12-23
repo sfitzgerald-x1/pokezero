@@ -215,6 +215,8 @@ class HeldExtraTable(NamedTuple):
     kings_rock: jax.Array       # [I] bool
     shell_bell: jax.Array       # [I] bool
     kings_rock_move: jax.Array  # [M] bool: the move's id is in the Gen 3 King's Rock list (every Hidden Power alias)
+    lansat: jax.Array           # [I] bool, Gen 3 batch W20 (I3), appended: Lansat Berry (consume_pinch_extra)
+    starf: jax.Array            # [I] bool, Gen 3 batch W20 (I3), appended: Starf Berry (consume_pinch_extra)
 
 
 def _kings_rock_name(name):
@@ -230,7 +232,7 @@ def from_metadata(metadata):
     return HeldExtraTable(
         jnp.asarray([EVASION_ITEMS.get(item, NO_EVASION_ITEM) for item in items], jnp.int32),
         flag(MACHO_BRACE), flag(QUICK_CLAW), flag(FOCUS_BAND), flag(KINGS_ROCK), flag(SHELL_BELL),
-        jnp.asarray([_kings_rock_name(move) for move in moves], bool))
+        jnp.asarray([_kings_rock_name(move) for move in moves], bool), flag(LANSAT), flag(STARF))
 
 
 # ---------------------------------------------------------------------------------------------------- chance streams
@@ -573,3 +575,59 @@ def shell_bell(table, user_item, total_damage, hp, max_hp, *, eligible=True, bid
               & table.shell_bell[jnp.asarray(user_item, jnp.int32)] & (total > 0) & (hp > 0) & (hp < max_hp))
     amount = jnp.maximum(1, total // SHELL_BELL_DIVISOR)
     return ShellBell(jnp.where(healed, jnp.minimum(max_hp, hp + amount), hp), healed)
+
+
+# ---------------------------------------------------------------------------------------------------- Lansat, Starf (W20)
+# Gen 3 batch W20 (I3): the two pinch berries that raise no fixed stat. Their rows are HeldExtraTable.lansat / .starf.
+LANSAT = "lansatberry"
+STARF = "starfberry"
+# Volatile bit 9, Focus Energy. Owner: W18 (F-CRIT), which defines its crit reader, Baton Pass copy and faint clear; when
+# gpu_engine.state declares it, import it from there and delete this copy.
+FOCUS_ENERGY = 512
+# The stages Starf samples among, in the simulator's boost-key order atk, def, spa, spd, spe (data/items.ts:6029-6042).
+STARF_STATS = 5
+STARF_STAGES = 2
+ITEM_PICK_BOUND = 60            # W19's item_pick coordinate: divisible by every candidate count 1..5
+
+
+class PinchExtra(NamedTuple):
+    item: jax.Array           # [B] int32, 0 where eaten
+    boosts: jax.Array         # [B,7]
+    volatile: jax.Array       # [B] uint32, FOCUS_ENERGY set by a Lansat eat
+    eaten: jax.Array          # [B] bool: -enditem|X|<Berry>|[eat]; the wire writes last_item here (W24)
+    focus_started: jax.Array  # [B] bool: -start|X|move: Focus Energy (False when it was already set)
+    stat: jax.Array           # [B] int32: the stage Starf raises, 0..4; -1 when it raises none
+    amount: jax.Array         # [B] int32: the printed increase, 2 or (from +5) 1; 0 when it raises none
+    drawn: jax.Array          # [B] bool: Starf's sample consumed item_pick (an eat with at least one candidate)
+
+
+def consume_pinch_extra(table, item, boosts, volatile, hp, max_hp, item_pick, *, eligible=True):
+    """Lansat and Starf at residual order 10/4 (data/mods/gen3/items.ts:153-163, :396-406), hp <= maxhp/4 on a living
+    active; the exact odd-max-HP threshold is hp*4 <= max_hp, as items.consume_pinch.
+
+    Lansat: addVolatile('focusenergy') (data/items.ts:3281-3283). Already set, it is eaten with no second start.
+    Starf: sample over the stages below +6 in STARF_STATS order (data/items.ts:6029-6042): candidate item_pick % n, +2
+    capped at +6. One candidate still draws; none is eaten with no draw and no boost.
+    `item_pick` [B] is the holder's side of W19's stream, in [0, ITEM_PICK_BOUND). None means the caller has no such
+    stream: Starf is then never eaten, instead of raising a stat no draw selected. Lansat reads no draw either way."""
+    item = jnp.asarray(item, jnp.int32)
+    boosts = jnp.asarray(boosts)
+    volatile = jnp.asarray(volatile, jnp.uint32)
+    hp = jnp.asarray(hp, jnp.int32)
+    ready = jnp.asarray(eligible, bool) & (hp > 0) & (hp * 4 <= jnp.asarray(max_hp, jnp.int32))
+    lansat = ready & table.lansat[item]
+    starf = ready & table.starf[item] & (item_pick is not None)
+    candidates = boosts[..., :STARF_STATS] < 6
+    count = jnp.sum(candidates, axis=-1).astype(jnp.int32)
+    drawn = starf & (count > 0)
+    pick = jnp.zeros_like(item) if item_pick is None else jnp.asarray(item_pick, jnp.int32)
+    rank = pick % jnp.maximum(count, 1)
+    chosen = candidates & (jnp.cumsum(candidates, axis=-1) - 1 == rank[..., None])
+    stat = jnp.where(drawn, jnp.argmax(chosen, axis=-1), -1).astype(jnp.int32)
+    raised = jnp.minimum(6, boosts + STARF_STAGES * (jnp.arange(boosts.shape[-1]) == stat[..., None]))
+    after = jnp.where(drawn[..., None], raised, boosts).astype(boosts.dtype)
+    eaten = lansat | starf
+    return PinchExtra(jnp.where(eaten, 0, item), after,
+                      jnp.where(lansat, volatile | jnp.uint32(FOCUS_ENERGY), volatile), eaten,
+                      lansat & ((volatile & jnp.uint32(FOCUS_ENERGY)) == 0), stat,
+                      jnp.sum(after - boosts, axis=-1).astype(jnp.int32), drawn)

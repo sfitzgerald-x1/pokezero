@@ -231,8 +231,8 @@ class TableAndLayoutTests(unittest.TestCase):
         cls.table = transition.tables_from_metadata(transition_metadata())
 
     def test_move_table_appends_gated_moves_with_default_none(self):
-        # Fixed positions: W08's future_attack at 41, W12's gated_moves at 42.
-        self.assertEqual(self.t.MoveTable._fields[41:], ('future_attack', 'gated_moves'))
+        # Fixed positions: W08's future_attack at 43, W12's gated_moves at 44 (after the Rage / Leppa batch's 41, 42).
+        self.assertEqual(self.t.MoveTable._fields[43:], ('future_attack', 'gated_moves'))
         self.assertIsNone(self.t.MoveTable._field_defaults['gated_moves'])
         g = self.table.gated_moves
         for field, name in (('dream_eater', 'dreameater'), ('snore', 'snore'), ('fake_out', 'fakeout'),

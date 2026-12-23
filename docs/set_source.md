@@ -196,6 +196,12 @@ every file the Gen 3 generator loads, dependencies included), the seed domain an
 the sha256 of the object's canonical JSON. `check_bank_generator` refuses a bank or pool header whose object or
 digest differs. Execution facts (Node, the generator script, the seed range) stay outside the object.
 
+A training pool for a month is drawn by `team_pool.generate_snapshot`. The month's checkout runs its own generator, and
+the engine's mechanics checkout encodes the teams (`generate_snapshot_teams.cjs`), so the header has that month's
+`set_generator` beside the commit and simulator build of the mechanics checkout. It refuses a name the mechanics checkout
+does not have, the 14 excluded items, and any species, move, ability or item outside the ported list. Run it through
+`tools/build_pool_segments.py` (below).
+
 ## Relation to the set-list version registry
 
 A declared pin is the version registry's rule-port entry at the pin's commit (#2085), bound by the same payload digest
@@ -214,7 +220,155 @@ It writes `set_source.lineage_files`: `k1-tables.json` (the calculator's `--v5-c
 every table with the record, and after its own identities have been recomputed from its content. `identities` prints the
 values a new lineage records, from a clean, built checkout of the pin's commit.
 
+## Registering a monthly snapshot
+
+A format version selects sets only. The snapshot's checkout supplies `sets.json` and the team generator; dex data and
+mechanics come from the engine's mechanics checkout, the same one for every month.
+
+```sh
+python tools/register_set_source_snapshot.py --showdown-root SNAPSHOT --mechanics-root PIN --month 2026-06 --out DIR
+```
+
+Both checkouts are clean and built (`npm ci && node build`), with LF line endings. The command changes no repository
+file. It writes `DIR/data/` (the three derived tables), `DIR/registration.json` and `DIR/REPORT.md`, whose status is one of:
+
+- **REFUSED** (exit code 2): the reason, and what was measured before it. No registry text is written.
+- **READY FOR REVIEW**: the compatibility report and the exact text for each registry, in the order to paste it. The
+  records passed the registries' own checks beside the records already there, in that process only.
+- **ALREADY REGISTERED**: every table was rebuilt and equals the registered lineage.
+
+It refuses, among others: a commit newer than the month; a commit or set list that is already registered; the default
+source's commit, which is never declared; any name the shared vocabulary refuses (the 13 past-generation items and
+Berry Juice included), each listed; and a mechanics checkout that is not the registered simulator build. A `teams.ts`
+no registered pin has needs `--rules`, after its differences have been read. The port must then list no variant the
+real generator never makes, unless the reviewer accepts the exact count.
+
+To review a registration, run the command again on a second clean build and compare `registration.json`. A registered
+month also needs its checkout in the nightly jobs the report names.
+
+`set_source.check_registry()` checks the lineages as a set: no two may share a name, pin digest, source hash or source
+payload.
+
+## Cross-meta plans
+
+`tools/build_multimeta_plan.py RECIPE.json --out DIR` builds the declarations of a stable-LR trunk over several
+registered formats and, once the newest format is registered, of the `--fork-mode specialize` run onto it. It writes the
+shared vocabulary, a declaration and a runtime document per run, and `launch.json`. It launches nothing. Every digest
+in the recipe is the reviewer's; a wrong one is refused when the file is read.
+
+```json
+{"schema": "pokezero.multimeta_plan_recipe.v1",
+ "mechanics_revision": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
+ "control_inventory": {"path": "/...", "sha256": "..."},
+ "runtime": {"source_commit": "...",
+             "showdown": {"root": "/...", "commit": "24c80eef...", "compiled_tree_sha256": "...", "node": {"path": "/...", "sha256": "..."}},
+             "versions": {"python": "...", "jax": "...", "numpy": "...", "torch": "...", "torch_cuda": "..."},
+             "memory_policy": {"environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false", "XLA_PYTHON_CLIENT_MEM_FRACTION": null,
+                                               "XLA_PYTHON_CLIENT_ALLOCATOR": null}, "torch_fraction": null},
+             "precision_policy": {"training": "bfloat16", "inference": "bfloat16", "jax_x64": false, "jax_matmul": "highest",
+                                  "torch_matmul": "high"}},
+ "model": {"layers": 6, "expert_width": 2048},
+ "options": {"self_moves": true, "train_both_seats": true, "historical_anchor_slots": 8, "learner_matmul_precision": "high"},
+ "launch": {"recipe": "R2x1", "lr_scaling": "sqrt", "lr_warmup_updates": 8000},
+ "trunk": {"run_id": "...", "games": 200000000, "out": "/...", "selection_seed": 1, "sampling_seed": 2,
+           "unknown_per_10000": 1500, "live_per_10000": 1000,
+           "addresses": {"stream_start": 10000001, "team_start": 20000000, "identity_seed_start": 10000000,
+                         "constructor_seed_start": 10000, "sampling_seed_start": 10000, "gender_seed": 60,
+                         "gender_domain": 7, "gender_root_start": 10000000},
+           "formats": [{"format_id": "gen3-2026-06", "set_source": "sets-...", "root": "/...", "weight": 4000,
+                        "constructor_pool": {"path": "/...", "sha256": "..."}, "gender_policy": {"path": "/...", "sha256": "..."}}]},
+ "specialize": null}
+```
+
+The numbers above show the shape; they are not a recommended recipe. The rules:
+
+- **Formats.** At least two in the trunk. Each is a registered set source with a rule set on the recipe's mechanics
+  revision, on that rule set's simulator build. The trunk's weights are ints that add up to 10,000.
+- **Format ids.** `unknown_per_10000` and `live_per_10000` are both positive in the trunk. A later format has no row of
+  its own, so its games are shown only as `live/latest` or `unknown`, and the trunk must have trained both.
+- **Pools.** All pools of a run hold the same number of teams, reach the run's last team address (two teams per game) and
+  carry their set source's `set_generator`. A run too long to hold its pools names segments instead (next section), for
+  every format or for none. A pool's header states its `seed_start`, and its `seeds` rows are exactly the contiguous
+  range from there; a pool without either is refused, because its teams could not be compared with another run's.
+- **Specialize.** It has the trunk's run keys except `live_per_10000` and `formats`, plus `format` (one format, no
+  weight), `parent` (`games`, a trunk gate, and `checkpoint_sha256`), `optimizer`, `lr_schedule` and `tail_end_lr`. A
+  `carry` schedule is a linear tail of 6M to 10M games down to `tail_end_lr`; a `reset` schedule has its own warmup and
+  constant rate, and a null `tail_end_lr`. It reuses no address of the trunk; ranges below the trunk's keep its pool small.
+- **Parent gate.** The specialize launch carries `--fork-parent-games` and `--fork-parent-identity`, and `launch.json`
+  records both under `parent`. The identity is the digest of the trunk's declaration without its `train` section, which a
+  launch replaces. The worker refuses a checkpoint at another gate, another trunk, and any address in the trunk's whole
+  declaration, including rounds it has not played yet.
+- **Unknown digests.** Until the parent checkpoint exists its digest is null. The launch is then listed under
+  `unresolved` with no arguments.
+
+### Pools in segments
+
+200M games construct 400M teams per format. `gpu_engine/pool_segments.py` splits a format's teams into files, of which a
+run holds one at a time. In the recipe, `pool_segments` replaces `constructor_pool` and `gender_policy`:
+
+```json
+{"format_id": "gen3-2026-06", "set_source": "sets-...", "root": "/...", "weight": 4000,
+ "pool_segments": {"path": "/.../manifest.json", "sha256": "..."}}
+```
+
+`tools/build_pool_segments.py JOB.json` writes the files. The job for the trunk above:
+
+```json
+{"schema": "pokezero.pool_segments_job.v1", "set_source": "sets-...", "snapshot_root": "/...",
+ "showdown": {"root": "/...", "commit": "24c80eef...", "compiled_tree_sha256": "...", "node": {"path": "/...", "sha256": "..."}},
+ "row_start": 20000000, "seed_start": 0, "segments": 40, "segment_teams": 10000000, "shards_per_segment": 50, "out": "/..."}
+```
+
+Run `shard 0` to `shard 1999` in any order, `segment 0` to `segment 39` once their shards are finished, then `manifest`,
+which prints the record for the recipe. A one-segment job also gives an ordinary pool and gender policy.
+
+- **Rows.** `row_start` is the run's `team_start`. The segments cover every team row of the plan, and no batch may cross a
+  file; a multiple of 40,000 teams per segment keeps whole rounds together.
+- **Memory.** A loaded team takes 384 bytes. The largest segments of all formats together must fit in 8 GiB per rank: two
+  formats at 10M teams need 7.2 GiB. Every rank loads its own copy.
+- **No overlap.** Inside a manifest no seed, file or digest repeats. The plan builder also refuses a specialize run that
+  draws a team seed of a set source it shares with the trunk.
+- **Resume.** A batch's rows alone decide its segment, so there is no cursor to save. The plan's `pool_sha256` binds every
+  manifest, and each file is hashed again when it is loaded (`MIXTURE_POOL_SEGMENT` in the progress log).
+- **Tables.** They are built from the manifest's small anchor pool, which no game is played from, so they do not change
+  between segments. Every segment must have the anchor's static metadata and only ported members.
+
+The `--material` option stays refused for a mixture: it binds a single constructor pool.
+
+## Evaluating a cross-meta checkpoint
+
+```sh
+python -m gpu_engine.mixture_evaluation REGISTRATION.json --sha256 DIGEST --out RECEIPT.json --batch-size 512
+```
+
+The other evaluators still refuse a mixture archive, because its declaration names no single world to play in. This one
+takes that world from the registration: one registered `ruleset`, which decides the games, belief source, tables, bank
+and simulator. The candidate, and the opponent unless it is `"max_damage"`, each state `declaration`, `runtime`,
+`plan_arm`, `archive`, `checkpoint_sha256`, `conditioning_id` and `ancestors`. The module's docstring has the remaining
+keys.
+
+An archive names the run id, `pool_sha256` and team rows of the run that trained it, and is refused beside any other
+declaration. It also lists the runs its weights descend from (`trained_from`).
+
+- **Format id.** A run trained with format ids needs one it trained: the target's own, `live/latest` or `unknown`. After a
+  specialize run onto the newest month only the last two exist. A run without format ids states null.
+- **Same vocabulary.** Both policies must have the same shared vocabulary.
+- **Bank.** The bank must be drawn by the target's generator. For segmented runs, a bank whose seeds the run trained on is
+  refused. A plain pool's seeds are not read: the receipt then has `bank_checked_against_training_seeds: false`.
+- **Ancestors.** A specialized checkpoint has also seen its trunk's teams. `ancestors` lists the `declaration`, `runtime`
+  and `plan_arm` of every run in the archive's `trained_from`, in that order, and the bank is compared with each. With
+  `[]` for such a checkpoint the evaluation still runs, but the receipt has `bank_checked_against_training_seeds: false`.
+  `bank_unchecked_reasons` says what was not compared.
+
 ## Tests and CI
+
+`tests/test_multimeta_segments_and_eval.py` (nightly learner-and-adapters-2) covers snapshot pools, segments, the
+segmented 200M plan and the evaluation of its checkpoints, on synthetic months and pools of a few teams. Two tests use the
+real December checkout and Node.
+
+`tests/test_set_source_lineages_and_builder.py` (nightly learner-and-adapters-2) covers several registered months, the
+registration command and the plan builder. Its months are synthetic records patched in for a test, and one test rebuilds
+the registered December records from the real checkout.
 
 `tests/test_set_source.py` is in the nightly learner-and-adapters-2 lane. Its December tests (`DecemberLineageTests`) and
 the default-pin tests need built checkouts (`POKEZERO_SHOWDOWN_ROOT`, `POKEZERO_SEARCH_TABLES_ROOT_24C80EEF`, the

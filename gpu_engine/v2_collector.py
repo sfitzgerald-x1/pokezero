@@ -17,7 +17,7 @@ with the original equations), vectorized over rows and trajectories.
 
 The production collector and its backend are not modified or replaced.
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import NamedTuple
 import math
 import time
@@ -65,6 +65,7 @@ class RosterArrays(NamedTuple):
     queue: object         # [N] int32 roster indices ordered by group, then roster order
     queue_offset: object  # [G] int32
     queue_count: object   # [G] int32
+    format_rows: object = None  # [N] int32 vocabulary row of each game's format id (format conditioning), else None
 
 
 @dataclass(frozen=True, eq=False)
@@ -78,12 +79,56 @@ class Roster:
     seeds: np.ndarray          # [N] int64 (uint32 values)
     actor_indices: np.ndarray  # [N,2] int32 (global archive indices)
     learner: np.ndarray        # [N,2] bool
+    active: np.ndarray | None = None  # [N] bool games this roster plays (one format of a mixture); None = every game
 
     @property
     def games(self):return len(self.streams)
 
     @property
-    def counts(self):return np.bincount(self.group_of_game, minlength=len(self.groups)).astype(np.int64)
+    def counts(self):
+        members = self.group_of_game if self.active is None else self.group_of_game[self.active]
+        return np.bincount(members, minlength=len(self.groups)).astype(np.int64)
+
+
+def select_games(roster, active, *, format_rows=None):
+    """``roster`` playing only its ``active`` games ([N] bool), in their unchanged roster positions.
+
+    Every array keeps its shape, so rosters that play different subsets share compiled kernels, and a row's game index
+    means the same game in each of them. ``format_rows`` ([N] int32, positive) conditions both seats' observations.
+    """
+    active = np.asarray(active)
+    if type(roster) is not Roster or roster.active is not None or roster.device.format_rows is not None:
+        raise ValueError('an unselected refill roster required')
+    if active.dtype != bool or active.shape != (roster.games,) or not active.any():
+        raise ValueError('one bool per roster game and at least one active game required')
+    if format_rows is not None:
+        format_rows = np.asarray(format_rows)
+        if format_rows.shape != (roster.games,) or format_rows.dtype.kind not in 'iu' or np.any(format_rows <= 0):
+            raise ValueError('one positive format row per roster game required')
+        format_rows = j.asarray(format_rows, j.int32)
+    # Active games first within each group; queue_count stops the queue before the others.
+    queue = np.concatenate([np.concatenate((np.flatnonzero((roster.group_of_game == g) & active),
+                                            np.flatnonzero((roster.group_of_game == g) & ~active)))
+                            for g in range(len(roster.groups))]).astype(np.int32)
+    counts = np.bincount(roster.group_of_game[active], minlength=len(roster.groups)).astype(np.int32)
+    device = roster.device._replace(queue=j.asarray(queue), queue_count=j.asarray(counts), format_rows=format_rows)
+    return replace(roster, device=device, active=active.copy())
+
+
+FORMAT_ERROR = 1 << len(encoder.ERROR_KINDS)   # an observation whose format column was already in use
+
+
+def condition_observation(observation, rows):
+    """``shared_gen3_vocab.apply_format_rows`` for one side's traced observation (B x 29 x 41): the format row goes into
+    the field token's unused column. A kernel cannot raise, so a column already in use sets an error bit, which refuses
+    the row as every other observation error does."""
+    from pokezero.shared_gen3_vocab import FORMAT_COLUMN, FORMAT_TOKEN
+    ids = observation.categorical_ids
+    held = ids[:, FORMAT_TOKEN, FORMAT_COLUMN]
+    used = held != 0
+    return observation._replace(
+        categorical_ids=ids.at[:, FORMAT_TOKEN, FORMAT_COLUMN].set(j.where(used, held, rows.astype(ids.dtype))),
+        error=observation.error | j.where(used, FORMAT_ERROR, 0).astype(observation.error.dtype))
 
 
 PAD_PREFIX = 'unused-history-slot-'
@@ -512,7 +557,7 @@ def _make_tick(engine_tables, observation_tables, model_config, labels, bindings
         request_view.switch_legality_of(observation_tables, context='v2_collector._make_tick') == request_view.REQUEST
     )
 
-    def advance(lanes, params):
+    def advance(lanes, params, format_rows=None):
         # Mirrors v5_device_rollout.make_collector.advance (actor-bank path):
         # per-lane seed replaces the batch sampling seed and per-lane static
         # actor/learner assignments replace the per-row bank declaration.
@@ -528,6 +573,9 @@ def _make_tick(engine_tables, observation_tables, model_config, labels, bindings
         masks = request_view.shown_mask(state, engine_tables, c.switch_rejected) if use_request_view else exec_masks
         observations = [encoder.encode(state, trackers.readout(c.public, j.full(b, s, j.int32)), observation_tables,
             observer_sides=j.full(b, s, j.int32), legal_action_mask=masks[:, s]) for s in range(2)]
+        if format_rows is not None:   # before both uses below: the actor's inputs and the recorded rows
+            lane_rows = format_rows[j.maximum(lanes.game, 0)]
+            observations = [condition_observation(o, lane_rows) for o in observations]
         def output_finite(o):
             return o.valid & j.isfinite(o.value) & (j.abs(o.value) <= 1) & j.all(j.isfinite(o.policy_logits), axis=-1)\
                 & (j.all(j.isfinite(o.value_logits), axis=-1) if o.value_logits is not None else True)
@@ -716,7 +764,7 @@ def _make_tick(engine_tables, observation_tables, model_config, labels, bindings
         return rows, count + j.sum(flat, dtype=j.int32)
 
     def tick(lanes, book, rows, roster, params):
-        carry, record, ended, extra = advance(lanes, params)
+        carry, record, ended, extra = advance(lanes, params, roster.format_rows)
         live = lanes.carry.status == RUNNING
         n = book.status.shape[0]
         bad = lanes.bad | (record.requested & lanes.learner & ~record.trainable)
@@ -888,6 +936,7 @@ class RefillCollector:
         old = self.roster
         if (type(roster) is not Roster or roster.groups != old.groups or roster.games != old.games
                 or len(roster.actor_archives) != len(old.actor_archives)
+                or (roster.device.format_rows is None) != (old.device.format_rows is None)
                 or roster.bindings.label_vocabulary.sha256 != old.bindings.label_vocabulary.sha256
                 or roster.bindings.category_sha256 != old.bindings.category_sha256):
             raise ValueError('rebind requires the same groups, games, archive count and namespaces')
@@ -1063,7 +1112,8 @@ class RefillCollector:
             calc_calls=int(host.calc_calls), calc_overflow=int(host.calc_overflow),
             request_law_refused_boundaries=int(host.refused_boundaries),
             skip_stats=None if host.skip_stats is None else {k: float(v) for k, v in host.skip_stats.items()},
-            not_ended=int(jax.device_get(j.sum(book.status == NOT_ENDED))),
+            not_ended=int(jax.device_get(j.sum(book.status == NOT_ENDED)))
+                - (0 if roster.active is None else int((~roster.active).sum())),
             rows=sum(c for _, c in segments))
         for entry in stats['levels']:
             entry['seconds_per_tick'] = None if not entry['ticks'] else entry['seconds'] / entry['ticks']
@@ -1194,8 +1244,11 @@ def finalize(result, *, loss_config, discount=1., cap_as_tie=False):
     sampling.raise_refused_boundaries(book.refused_boundaries, 'collector row store')
     status = np.asarray(book.status);winner = np.asarray(book.winner)
     hp = np.asarray(book.terminal_hp);maximum = np.asarray(book.terminal_max_hp);bad = np.asarray(book.bad)
-    if np.any(status == NOT_ENDED):raise ValueError('every declared roster game must end before finalization')
-    if np.any((status < 0) | (status >= len(STATUS))):raise ValueError('literal disposition outside enum')
+    played = status if roster.active is None else status[roster.active]
+    if np.any(played == NOT_ENDED):raise ValueError('every declared roster game must end before finalization')
+    if np.any((played < 0) | (played >= len(STATUS))):raise ValueError('literal disposition outside enum')
+    if roster.active is not None and np.any(status[~roster.active] != NOT_ENDED):
+        raise ValueError('a roster played a game it was not given')
     complete = status == COMPLETE
     if np.any(complete & ~np.isin(winner, (0, 1, 2))):raise ValueError('actual terminal winner required')
     if np.any(complete[:, None, None] & ((maximum <= 0) | (hp < 0) | (hp > maximum))):raise ValueError('literal terminal HP geometry required')
@@ -1261,8 +1314,10 @@ def finalize(result, *, loss_config, discount=1., cap_as_tie=False):
 
 
 def game_records(result):
-    """Host per-game terminal record in roster order (stream, status, frame, winner)."""
-    return terminal_records(result.roster, result.book)
+    """Host per-game terminal record in roster order (stream, status, frame, winner); a selected roster's games only."""
+    records = terminal_records(result.roster, result.book)
+    active = result.roster.active
+    return records if active is None else {name: value[active] for name, value in records.items()}
 
 
 def terminal_records(roster, book):
@@ -1304,7 +1359,7 @@ def loop_summary(result):
     learner = np.asarray(roster.learner, bool)
     out = {}
     for name, members in (('selfplay', selfplay), ('historical', ~selfplay)):
-        index = np.flatnonzero(members)
+        index = np.flatnonzero(members if roster.active is None else members & roster.active)
         game, owner = np.nonzero(learner[index])
         game = index[game]
         own_run = longest[game, owner]
