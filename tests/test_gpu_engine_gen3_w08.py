@@ -615,8 +615,20 @@ class PlannerTests(unittest.TestCase):
 class PlannerStateTests(W08Harness, unittest.TestCase):
     def test_real_batched_states_both_seat_orders(self):
         """plan_for_state (both planners) on the step's own BattleState: a Future Sight / Doom Desire user on either seat,
-        either Speed order, and a live slot, are refused; a lane with neither is not refused by W08's code."""
-        from gpu_engine import chance_consumers, phase_d_chance
+        either Speed order, and a live slot, are refused; a lane with neither is not refused by W08's code.
+
+        The control lane goes past the W08 refusal to the native root construction, which imports the optional
+        poke_engine extension unless a module is given. As in the W01-W15 planner tests it gets the pure-Python FAKE
+        module; everything else in the mapper is the real code. The W08 refusal precedes the construction, so a refused
+        lane constructs nothing and the control lane constructs exactly one admitted root."""
+        from gpu_engine import chance_consumers, future_state, phase_d_chance
+        from test_gpu_engine_future_state import FAKE
+        real, built = future_state.native_input_from_jax, []
+
+        def construct(*args, **kwargs):
+            built.append(real(*args, **dict(kwargs, module=FAKE)))
+            return built[-1]
+
         swap = {'stats': [((0, 0, 5), 100)]}
         state = self.build([(FUTURESIGHT, {}), (FUTURESIGHT, swap), (SPLASH, {'moves': [((1, 0, 0), DOOMDESIRE)]}),
                             (SPLASH, merge(swap, {'moves': [((1, 0, 0), DOOMDESIRE)]})), (SPLASH, slot(1, counter=2)),
@@ -625,9 +637,12 @@ class PlannerStateTests(W08Harness, unittest.TestCase):
         for planner in (chance_consumers, phase_d_chance):
             for lane, refused in enumerate((True, True, True, True, True, False)):
                 with self.subTest(planner=planner.__name__, lane=lane):
-                    got = planner.plan_for_state(state, lane, (0, 0), self.table, meta, cap=8)
+                    built.clear()
+                    with mock.patch.object(planner.mapping, 'native_input_from_jax', side_effect=construct):
+                        got = planner.plan_for_state(state, lane, (0, 0), self.table, meta, cap=8)
                     code = got.gaps[0].code if hasattr(got, 'gaps') else None
                     self.assertEqual(code == 'DELAYED_IMPACT_UNPLANNED', refused)
+                    self.assertEqual([type(b) for b in built], [] if refused else [future_state.NativeInput], built)
 
 
 class CompoundEyesSourceTests(W08Harness, unittest.TestCase):
