@@ -1835,7 +1835,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason='the guard must refuse the v6 value with its own refusal before the code after it reads the vocabulary size (building the embedding) of the v6 declaration given as the configuration; with the guard accepting, that read raises AttributeError',
     ),
     evidence.Approval(
-        commitment='68e7d639851668f844e06162a06fe6b60e6c6737404b6002d08febf05a8eea22',
+        commitment='31892024b5ed7a99ee4028a86784bb192c0a50c0cce999388699eebe98c22d98',
         site='src/pokezero/v5_run.py:Plan.__post_init__',
         guard='if (type(self.run_id) is not str or not self.run_id or type(self.model) is not V5ModelConfig',
         test='tests.test_v6_contract.ConsumerRefusalTests.test_run_plan',
