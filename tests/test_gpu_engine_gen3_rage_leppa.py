@@ -325,7 +325,6 @@ EAT_LINE = '|-enditem|p1a: Kangaskhan|Leppa Berry|[eat]'
 def rage_scenarios():
     user = _mon('Kangaskhan', 'Early Bird', ['rage', 'substitute', 'tackle', 'splash'], level=100)
     miltank = _mon('Miltank', 'Thick Fat', ['tackle', 'substitute', 'splash', 'doubleslap'])
-    light = dict(miltank, level=60)
     marowak = _mon('Marowak', 'Rock Head', ['bonemerang', 'splash', 'substitute', 'earthquake'], level=70)
     hit, both = {'1': [BOOST_LINE]}, ['move 1', 'move 1']
     return [
@@ -334,8 +333,9 @@ def rage_scenarios():
                  showdown_lines=hit),
         scenario('rl_rage_foe_accuracy', user, miltank, [both, both, both],
                  axes=[{'name': 'foe_accuracy', 'field': 'draws.1.6', 'values': [0, 99]}]),
-        # Double Slap's 2, 3, 4 and 5 hits; the longest run passes +6.
-        scenario('rl_rage_multihit', user, light, [['move 1', 'move 4']] * 3 + [['move 4', 'move 3']],
+        # Double Slap's 2, 3, 4 and 5 hits; the longest run passes +6. The foe must outlast three Rages at up to +6 in every
+        # case, or its last scripted move meets a forced switch: a level-60 Miltank (215 HP) fainted from 3 hits a turn on.
+        scenario('rl_rage_multihit', user, miltank, [['move 1', 'move 4']] * 3 + [['move 4', 'move 3']],
                  axes=[{'name': 'count', 'field': 'multihit.1.0', 'values': [0, 3, 6, 7]}], require_fields=['multihit'],
                  showdown_lines=hit),
         scenario('rl_rage_bonemerang', user, marowak, [both, both], showdown_lines=hit),
