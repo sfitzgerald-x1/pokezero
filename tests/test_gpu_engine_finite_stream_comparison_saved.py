@@ -105,8 +105,14 @@ class SavedConstructorComparisonTests(unittest.TestCase):
     WAVE3=dict(future_counter=[[0,2],[0,0]],future_move=[[0,7],[0,0]],future_damage=[[0,91],[0,0]],
         future_source=[[-1,3],[-1,-1]],delayed_accuracy_draws=[[0,99],[0,0]],active_move_actions=[[1,0],[0,4]])
 
+    # Gen 3 W06's ten lock leaves (per-lane shapes), restated from the frozen layout.
+    LOCK_LEAVES=dict(locked_move=(2,6,5),locked_counter=(2,6,5),locked_aux=(2,6,5),bide_damage=(2,6),bide_source=(2,6),
+        locked_stamp=(2,6,5),lock_clock=(2,6),charge_stamp=(2,6),recharge_stamp=(2,6),lock_fatigue_draws=(2,))
+
     def packet(self):
         actual={name:[[0],[0]] for name in saved.BattleState._fields}
+        for name,shape in self.LOCK_LEAVES.items():
+            actual[name]=np.full((2,*shape),-1 if name=='bide_source' else 0,np.int32).tolist()
         actual['hp']=[[[341]*6,[287]*6],[[193]*6,[211]*6]]
         actual['multihit_draws']=copy.deepcopy(self.MULTIHIT_DRAWS)
         actual.update(copy.deepcopy(self.WAVE3))
@@ -159,9 +165,9 @@ class SavedConstructorComparisonTests(unittest.TestCase):
 
     def test_k_layout_without_multihit_copy_decodes_with_zero_bank_and_malformed_current_copy_refuses(self):
         # K's complete 83-field layout (before Gen 3 W05's saved multihit copy) with K's literal [B] bool pending flags.
-        # Wave 3 (self.WAVE3) and Wave 4 (W16's stockpile_layers) postdate K too.
+        # Wave 3 (self.WAVE3), Wave 4 (W16's stockpile_layers) and Wave 5 (self.LOCK_LEAVES) postdate K too.
         packet=self.packet()
-        for name in ('multihit_draws',*self.WAVE3,'stockpile_layers'):packet['initial_engine_state'].pop(name)
+        for name in ('multihit_draws',*self.WAVE3,'stockpile_layers',*self.LOCK_LEAVES):packet['initial_engine_state'].pop(name)
         packet['initial_engine_state']['pending_residual']=[False,False]
         self.assertEqual(len(packet['initial_engine_state']),83)
         self.assertIn('residual_tie_draws',packet['initial_engine_state'])
@@ -189,10 +195,44 @@ class SavedConstructorComparisonTests(unittest.TestCase):
                     saved.compare_saved(packet,None,None,showdown_root='/not-read',node='not-run',native_seed_start=700)
                 collect.assert_not_called()
 
+    def test_wave4_layout_decodes_with_neutral_lock_leaves_and_refuses_an_unordered_lock_pair(self):
+        # Gen 3 W06: the complete Wave 4 layout (91 fields) keeps its multihit/wave3/wave4 leaves and gains the ten lock
+        # leaves as neutral. A mon with a live charge_move and a live recharge_counter has two locks whose order Wave 4
+        # never recorded: refused.
+        packet=self.packet()
+        for name in self.LOCK_LEAVES:packet['initial_engine_state'].pop(name)
+        packet['initial_engine_state']['pending_residual']=[False,False]
+        self.assertEqual(len(packet['initial_engine_state']),91)
+        original=copy.deepcopy(packet);calls=[]
+        def collect(pool,teams,state,captured,catalog,**kwargs):
+            index=len(calls);calls.append(index)
+            np.testing.assert_array_equal(state.multihit_draws,np.asarray(self.MULTIHIT_DRAWS)[index:index+1])
+            for name,shape in self.LOCK_LEAVES.items():
+                np.testing.assert_array_equal(getattr(state,name),
+                    np.full((1,*shape),-1 if name=='bide_source' else 0,np.int32),err_msg=name)
+            return dict(rows=[dict(root_id=101+index,state_status='UNKNOWN',owners=[])])
+        with patch.object(saved.comparison,'collect_constructors',side_effect=collect):
+            result=saved.compare_saved(packet,None,None,showdown_root='/not-read',node='not-run',native_seed_start=700)
+        self.assertEqual(calls,[0,1])
+        self.assertEqual([row['root_id'] for row in result['rows']],[101,102])
+        self.assertEqual(packet,original)
+        for name in ('charge_move','recharge_counter'):packet['initial_engine_state'][name]=[[1],[0]]
+        with patch.object(saved.comparison,'collect_constructors') as collect:
+            with self.assertRaisesRegex(ValueError,'ambiguous historical lock order'):
+                saved.compare_saved(packet,None,None,showdown_root='/not-read',node='not-run',native_seed_start=700)
+            collect.assert_not_called()
+        # Nine of the ten leaves are no layout: UNKNOWN for every root, no native work.
+        packet=self.packet();packet['initial_engine_state'].pop('locked_stamp')
+        with patch.object(saved.comparison,'collect_constructors') as collect:
+            result=saved.compare_saved(packet,None,None,showdown_root='/not-read',node='not-run',native_seed_start=700)
+            collect.assert_not_called()
+        self.assertEqual(result['summary']['state_counts'],{'UNKNOWN':2})
+
     def test_wave3_intermediate_layouts_decode_neutral_and_partial_or_malformed_ones_refuse(self):
         neutral={name:-1 if name=='future_source' else 0 for name in self.WAVE3}
         w08=tuple(self.WAVE3)[:5]
-        for dropped,count in (((*self.WAVE3,'stockpile_layers'),84),(('active_move_actions','stockpile_layers'),89)):
+        for dropped,count in (((*self.WAVE3,'stockpile_layers',*self.LOCK_LEAVES),84),
+                              (('active_move_actions','stockpile_layers',*self.LOCK_LEAVES),89)):
             packet=self.packet();state_packet=packet['initial_engine_state']
             for name in dropped:state_packet.pop(name)
             state_packet['pending_residual']=[False,False]

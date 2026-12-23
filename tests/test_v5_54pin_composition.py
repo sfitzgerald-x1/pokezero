@@ -105,8 +105,16 @@ DELAYED_ACCURACY_EDITS=(
     (",np.array(transition.multihit_rules.MULTIHIT_BOUNDS))",",np.array(transition.multihit_rules.MULTIHIT_BOUNDS),transition.DELAYED_ACCURACY_BOUND)"),
     ("name in ('effect','shed_skin','random_power','residual_ties','multihit')","name in ('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy')"))
 
-# The declared _chance deltas over SHED_SKIN_CHANCE, in their one accepted order (W08 appended last).
-CHANCE_DELTAS=(('W03b',RANDOM_POWER_EDITS),('W13',RESIDUAL_TIES_EDITS),('W05',MULTIHIT_EDITS),('W08',DELAYED_ACCURACY_EDITS))
+# Gen 3 batch W06 constructor drift (wave 5), the SIXTH declared drift, applied over W08's: transition.ChanceInputs gained
+# lock_fatigue as its THIRTEENTH field (position 12, after delayed_accuracy), a [B,2] integral stream in
+# [0, transition.LOCK_FATIGUE_BOUND) = [0, 4), key-derived when None. Each edit must match exactly once.
+LOCK_FATIGUE_EDITS=(
+    (",(1,2,transition.multihit_rules.MULTIHIT_WIDTH),(1,2))",",(1,2,transition.multihit_rules.MULTIHIT_WIDTH),(1,2),(1,2))"),
+    (",transition.DELAYED_ACCURACY_BOUND)",",transition.DELAYED_ACCURACY_BOUND,transition.LOCK_FATIGUE_BOUND)"),
+    ("'residual_ties','multihit','delayed_accuracy')","'residual_ties','multihit','delayed_accuracy','lock_fatigue')"))
+
+# The declared _chance deltas over SHED_SKIN_CHANCE, in their one accepted order (W06 appended last).
+CHANCE_DELTAS=(('W03b',RANDOM_POWER_EDITS),('W13',RESIDUAL_TIES_EDITS),('W05',MULTIHIT_EDITS),('W08',DELAYED_ACCURACY_EDITS),('W06',LOCK_FATIGUE_EDITS))
 
 
 def _apply_chance_deltas(deltas,text=SHED_SKIN_CHANCE):
@@ -118,7 +126,8 @@ def _apply_chance_deltas(deltas,text=SHED_SKIN_CHANCE):
     return text
 
 
-DELAYED_ACCURACY_CHANCE=_apply_chance_deltas(CHANCE_DELTAS)
+DELAYED_ACCURACY_CHANCE=_apply_chance_deltas(CHANCE_DELTAS[:4])
+LOCK_FATIGUE_CHANCE=_apply_chance_deltas(CHANCE_DELTAS)
 
 
 def _with_declared_chance(text,declaration=SHED_SKIN_CHANCE):
@@ -157,11 +166,11 @@ class CompositionTests(unittest.TestCase):
         # Gen 3: the OHKO enrolment added ohko.py (94); the W03 formula enrolment (section 0.3) adds formula_moves.py (95);
         # the W04 side-condition enrolment adds side_conditions.py (96); the W03b random-power enrolment adds random_power.py;
         # the wave-1 integration (W13) enrols residual_volatiles.py; wave 2 (W05) enrols held_extra.py, markers.py and multihit.py;
-        # RL / wave 4 enrols berries.py, power_markers.py and stockpile.py; wave 3 enrols future_attack.py (W08) and gated_moves.py (W12).
+        # RL / wave 4 enrols berries.py, power_markers.py and stockpile.py; wave 3 enrols future_attack.py (W08) and gated_moves.py (W12); wave 5 (W06) enrols locked_moves.py.
         self.assertEqual(set(witness.SOURCE_PINS)-set(inherited),{'infatuation.py','transform.py','forecast.py','request_law.py',
             'ohko.py','formula_moves.py','side_conditions.py','random_power.py','residual_volatiles.py',
             'held_extra.py','markers.py','multihit.py',
-            'berries.py','power_markers.py','future_attack.py','gated_moves.py','stockpile.py'})
+            'berries.py','power_markers.py','future_attack.py','gated_moves.py','stockpile.py','locked_moves.py'})
         self.assertEqual(set(inherited)-set(witness.SOURCE_PINS),set())
         from test_gpu_engine_direct_hit_span_diagnostics import _apply_inherited
         for file,expected,historical_count in [('engine_full_v4_event_device.py',62,34),('engine_lifecycle_event_device.py',53,41),('engine_kernel_frame_risk.py',107,28)]:
@@ -336,15 +345,23 @@ class CompositionTests(unittest.TestCase):
         w05_declared=_with_declared_chance(expected,MULTIHIT_CHANCE)
         self.assertNotEqual(k_declared,w05_declared)
         self.assertNotEqual(k_declared,shape(current))
-        # The W08 constructor drift (DELAYED_ACCURACY_CHANCE): delayed_accuracy is the twelfth and last field (position 11),
-        # shape (1,2), integral [0,100), optional key-derived. The current source is exactly the five declared drifts over
-        # the extended anchor; W05's eleven-field declaration no longer reaches it.
+        # The W08 constructor drift (DELAYED_ACCURACY_CHANCE): delayed_accuracy is the twelfth field (position 11),
+        # shape (1,2), integral [0,100), optional key-derived.
         self.assertEqual(transition.ChanceInputs._fields.index('delayed_accuracy'),11)
-        self.assertEqual(len(transition.ChanceInputs._fields),12)
         self.assertEqual(transition.DELAYED_ACCURACY_BOUND,100)
         for before,after in DELAYED_ACCURACY_EDITS:self.assertEqual(DELAYED_ACCURACY_CHANCE.count(after),1)
-        declared=_with_declared_chance(expected,DELAYED_ACCURACY_CHANCE)
-        self.assertNotEqual(w05_declared,declared)
+        w08_declared=_with_declared_chance(expected,DELAYED_ACCURACY_CHANCE)
+        self.assertNotEqual(w05_declared,w08_declared)
+        self.assertNotEqual(w08_declared,shape(current))
+        # The W06 constructor drift (LOCK_FATIGUE_CHANCE): lock_fatigue is the thirteenth and last field (position 12),
+        # shape (1,2), integral [0,LOCK_FATIGUE_BOUND) = [0,4), optional key-derived.
+        self.assertEqual(transition.ChanceInputs._fields.index('lock_fatigue'),12)
+        self.assertEqual(len(transition.ChanceInputs._fields),13)
+        self.assertEqual(transition.LOCK_FATIGUE_BOUND,4)
+        for before,after in LOCK_FATIGUE_EDITS:self.assertEqual(LOCK_FATIGUE_CHANCE.count(after),1)
+        self.assertEqual(_apply_chance_deltas(CHANCE_DELTAS),LOCK_FATIGUE_CHANCE)
+        declared=_with_declared_chance(expected,LOCK_FATIGUE_CHANCE)
+        self.assertNotEqual(w08_declared,declared)
         self.assertNotEqual(w05_declared,shape(current))
         self.assertEqual(declared,shape(current))
         # Reconstruction is order- and membership-exact: dropping any declared delta, or applying them out of order,
@@ -355,13 +372,13 @@ class CompositionTests(unittest.TestCase):
                 try:text=_apply_chance_deltas(deltas)
                 except AssertionError:continue
                 self.assertNotEqual(_with_declared_chance(expected,text),shape(current))
-        names="name in ('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy')"
+        names="name in ('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue')"
         for before,after,count in (
                 ('(1,2,len(transition.EFFECT_BOUNDS))','(1,2,4)',1),
                 ('np.array(transition.EFFECT_BOUNDS)','np.array(transition.EFFECT_BOUNDS[:-1])',1),
                 ('np.asarray(x)>=limit','np.asarray(x)>limit',1),
                 ("direct_hit_context=r['direct_hit_context']",'direct_hit_context=None',1),
-                # Shed Skin: the None pass, its shape and its limit (same mutations, on the current twelve-field text).
+                # Shed Skin: the None pass, its shape and its limit (same mutations, on the current thirteen-field text).
                 (names,names.replace("'shed_skin',",''),1),
                 (',(1,2,len(transition.EFFECT_BOUNDS)),(1,2),(1,2),',',(1,2,len(transition.EFFECT_BOUNDS)),(1,),(1,2),',1),
                 ('np.array(transition.EFFECT_BOUNDS),100,30300,','np.array(transition.EFFECT_BOUNDS),101,30300,',1),
@@ -387,10 +404,16 @@ class CompositionTests(unittest.TestCase):
                 ('np.array(transition.multihit_rules.MULTIHIT_BOUNDS),','max(transition.multihit_rules.MULTIHIT_BOUNDS),',1),
                 ('x.dtype!=j.int32',"(x.dtype!=j.int32 and name!='multihit')",1),
                 # W08 delayed_accuracy: the None pass, a wrong shape, an out-of-bound limit and a non-integral admission.
-                (names,names.replace(",'delayed_accuracy'",''),1),
-                ('MULTIHIT_WIDTH),(1,2))','MULTIHIT_WIDTH),(1,))',1),
-                ('transition.DELAYED_ACCURACY_BOUND)\n','transition.DELAYED_ACCURACY_BOUND+1)\n',1),
-                ('x.dtype!=j.int32',"(x.dtype!=j.int32 and name!='delayed_accuracy')",1)):
+                (names,names.replace("'delayed_accuracy',",''),1),
+                ('MULTIHIT_WIDTH),(1,2),(1,2))','MULTIHIT_WIDTH),(1,),(1,2))',1),
+                ('transition.DELAYED_ACCURACY_BOUND,','transition.DELAYED_ACCURACY_BOUND+1,',1),
+                ('x.dtype!=j.int32',"(x.dtype!=j.int32 and name!='delayed_accuracy')",1),
+                # W06 lock_fatigue: the None pass, two wrong shapes, an out-of-bound limit and a non-integral admission.
+                (names,names.replace(",'lock_fatigue'",''),1),
+                ('MULTIHIT_WIDTH),(1,2),(1,2))','MULTIHIT_WIDTH),(1,2),(1,))',1),
+                ('MULTIHIT_WIDTH),(1,2),(1,2))','MULTIHIT_WIDTH),(1,2),(1,2,1))',1),
+                ('transition.LOCK_FATIGUE_BOUND)\n','transition.LOCK_FATIGUE_BOUND+1)\n',1),
+                ('x.dtype!=j.int32',"(x.dtype!=j.int32 and name!='lock_fatigue')",1)):
             self.assertEqual(current.count(before),count)
             changed=current.replace(before,after)
             self.assertNotEqual(declared,shape(changed))
@@ -402,12 +425,12 @@ class CompositionTests(unittest.TestCase):
             old=subprocess.check_output(['git','show','766833fc8e6f40d2ffa80aa95a19fd940a519f33:gpu_engine/'+file],text=True)
             if file=='v5_hypothetical_batch.py':
                 # The inherited Shed Skin _chance drift and, after it, the W03b random_power drift, the W13 residual_ties
-                # drift, the W05 multihit drift and then the W08 delayed_accuracy drift, each declared separately; all else
-                # stays bound. No earlier declaration reaches the source any longer.
+                # drift, the W05 multihit drift, the W08 delayed_accuracy drift and then the W06 lock_fatigue drift, each
+                # declared separately; all else stays bound. No earlier declaration reaches the source any longer.
                 current=normalize(Path('gpu_engine',file).read_text())
-                for earlier in (RANDOM_POWER_CHANCE,RESIDUAL_TIES_CHANCE,MULTIHIT_CHANCE):
+                for earlier in (RANDOM_POWER_CHANCE,RESIDUAL_TIES_CHANCE,MULTIHIT_CHANCE,DELAYED_ACCURACY_CHANCE):
                     self.assertNotEqual(_with_declared_chance(old,earlier),current)
-                self.assertEqual(_with_declared_chance(old,DELAYED_ACCURACY_CHANCE),current)
+                self.assertEqual(_with_declared_chance(old,LOCK_FATIGUE_CHANCE),current)
                 continue
             self.assertEqual(normalize(old),normalize(Path('gpu_engine',file).read_text()))
 

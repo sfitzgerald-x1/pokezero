@@ -245,8 +245,9 @@ class StateLayoutTests(unittest.TestCase):
         tree = ast.parse((ROOT / 'gpu_engine' / 'transition.py').read_text(encoding='utf-8'))
         chance = next(n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.name == 'ChanceInputs')
         fields = [s for s in chance.body if isinstance(s, ast.AnnAssign)]
-        self.assertEqual([f.target.id for f in fields][10:], ['multihit', 'delayed_accuracy'])
-        self.assertIsNone(fields[-1].value.value)
+        self.assertEqual([f.target.id for f in fields][10:], ['multihit', 'delayed_accuracy', 'lock_fatigue'])
+        self.assertIsNone(fields[11].value.value)
+        self.assertIsNone(fields[12].value.value)
         consts = {t.id: ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign)
                   for t in n.targets if isinstance(t, ast.Name) and t.id.startswith('DELAYED_ACCURACY_')}
         self.assertEqual(consts, {'DELAYED_ACCURACY_SALT': DELAYED_ACCURACY_SALT,

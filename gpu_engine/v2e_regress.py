@@ -244,6 +244,11 @@ MULTIHIT_BOUNDS = (8,) + (16,) * 8 + (100,) * 3 + (60,) * 4 + (4,) * 4
 # against an independent copy of its law (fold_in(split key, 3741657), [2] uniform [0, 100)).
 DELAYED_ACCURACY_DRAWS = 'state.delayed_accuracy_draws'
 DELAYED_ACCURACY_SALT, DELAYED_ACCURACY_BOUND = 3741657, 100
+# Gen 3 batch W06 (M03.R8 P4): the appended lock_fatigue stream ([B,2], bound 4) and its one saved suspended-turn copy,
+# checked like random_power_draws against an independent copy of its law (fold_in(split key, 4358898), uniform [0, 4)). It
+# has a side axis (the holder's side), so its integrity is per side.
+LOCK_FATIGUE_DRAWS = 'state.lock_fatigue_draws'
+LOCK_FATIGUE_SALT, LOCK_FATIGUE_BOUND = 4358898, 4
 MEANLOOK = "trackers.mon_features['meanlook_trap']"
 PRE_TRACKERS = (MEANLOOK, 'trackers.active_slot')
 TRAP_MOVES = ('meanlook', 'spiderweb', 'block')
@@ -1332,7 +1337,7 @@ def lane_verdict(changed, effects, side_axis, *, cascade=None, waive=(), cascade
     this tree's saved effect block equals the design derivation per side (state.effect_draws is accepted only there),
     optional retype_ok=callable(leaf, side) -> bool: that side's RETYPE_LEAVES differ from the base only at a Color Change
     holder that fainted this step here or (un)fainted relative to the base), optional shed_skin_ok / random_power_ok /
-    multihit_ok / delayed_accuracy_ok=[2] bool and residual_ties_ok=bool (one per lane; no side axis): this tree's saved copy equals its law copy).
+    multihit_ok / delayed_accuracy_ok / lock_fatigue_ok=[2] bool and residual_ties_ok=bool (one per lane; no side axis): this tree's saved copy equals its law copy).
     effect_ok: independent saved-block validation, including lanes without a cascade; false is never waived.
     shed_skin_member_ok: required per-member status evidence for the Shed Skin allowance.
     cascade_accepted: an optional list that collects the entries only CASCADE_ALLOWED accepted (listed, so they stay visible).
@@ -1385,6 +1390,9 @@ def lane_verdict(changed, effects, side_axis, *, cascade=None, waive=(), cascade
                       and bool(cascade['multihit_ok'][side]))
                   or (side is not None and leaf == DELAYED_ACCURACY_DRAWS and cascade.get('delayed_accuracy_ok') is not None
                       and bool(cascade['delayed_accuracy_ok'][side]))
+                  # Gen 3 batch W06: the saved lock_fatigue copy, per side like random_power_draws.
+                  or (side is not None and leaf == LOCK_FATIGUE_DRAWS and cascade.get('lock_fatigue_ok') is not None
+                      and bool(cascade['lock_fatigue_ok'][side]))
                   or (side is not None and leaf in RETYPE_LEAVES and cascade.get('retype_ok') is not None
                       and bool(cascade['retype_ok'](leaf, side)))
                   or (side is not None and (leaf.startswith('trackers.') or allowed_leaf(leaf, ('ko_action',)))
@@ -1400,8 +1408,9 @@ def lane_verdict(changed, effects, side_axis, *, cascade=None, waive=(), cascade
 # multihit_ok). Every one fails the run. Gen 3 wave 1 (J-carry finding 3): residual_ties (W13) was counted but not summed.
 # Gen 3 wave 2 (W05 integration, VERDICT-W05-DESIGN Q8): the multihit (W05) copy is counted and summed the same way.
 # Gen 3 wave 3: the delayed_accuracy (W08, delayed_accuracy_ok) copy likewise.
+# Gen 3 wave 5: so is the lock_fatigue (W06, lock_fatigue_ok) copy.
 INTEGRITY_COUNTERS = ('shed_skin_integrity_failures', 'random_power_integrity_failures', 'residual_ties_integrity_failures',
-                      'multihit_integrity_failures', 'delayed_accuracy_integrity_failures')
+                      'multihit_integrity_failures', 'delayed_accuracy_integrity_failures', 'lock_fatigue_integrity_failures')
 
 
 def run_failures(counts):
@@ -2339,6 +2348,17 @@ class Stepper:
                 saved=j.where(out.step.state.pending_residual[:,None],used,0)
                 reference=j.where(live[:,None],saved,state.delayed_accuracy_draws)
                 delayed_accuracy_ok=out.step.state.delayed_accuracy_draws==reference
+            lock_fatigue_ok = None
+            if hasattr(state,'lock_fatigue_draws'):
+                # Gen 3 batch W06: an independent copy of the lock_fatigue law and save/replay rule; [L,2].
+                split=jax.vmap(lambda k:jax.random.split(k,2))(state.keys)[:,1]
+                fresh=jax.vmap(lambda k:jax.random.randint(jax.random.fold_in(k,LOCK_FATIGUE_SALT),(2,),0,
+                    LOCK_FATIGUE_BOUND))(split)
+                live=~state.done & ~out.step.invalid_actions
+                used=j.where((live & state.pending_residual)[:,None],state.lock_fatigue_draws,fresh)
+                saved=j.where(out.step.state.pending_residual[:,None],used,0)
+                reference=j.where(live[:,None],saved,state.lock_fatigue_draws)
+                lock_fatigue_ok=out.step.state.lock_fatigue_draws==reference
             # M1 rule arrays: this tree's post values the recharge and ledger rules read (absent leaves: None).
             m1 = {}
             if 'state.recharge_counter' in named_out:m1['counter'] = named_out['state.recharge_counter']
@@ -2376,6 +2396,7 @@ class Stepper:
                 public_order=named_out.get(PUBLIC_ORDER), residual_ran=ran[0] if len(ran) == 1 else None,
                 effect_ok=effect_ok, shed_skin_ok=shed_skin_ok, random_power_ok=random_power_ok,
                 residual_ties_ok=residual_ties_ok, multihit_ok=multihit_ok, delayed_accuracy_ok=delayed_accuracy_ok,
+                lock_fatigue_ok=lock_fatigue_ok,
                 wit={n: named_out[n] for n in witness_names(named_out)}, m2=m2,
                 wh=whe if wh_ids is not None else None,
                 narrowing=narrowing.result() if narrowing is not None else None)
@@ -2617,7 +2638,7 @@ def patched_pass(args, *, step_override=None, prepared=None):
                   changed_involved_unexpected_fields=0, ko_cascade=0, ko_timing=0, phase_shift=0, terminal=0, terminal_residual=0, waived=0,
                   rule_explained=0, faint_rule_leaves=0, clear_volatile_leaves=0, effect_draws_saved=0, shed_skin_integrity_failures=0,
                   random_power_integrity_failures=0, residual_ties_integrity_failures=0, multihit_integrity_failures=0,
-                  delayed_accuracy_integrity_failures=0,
+                  delayed_accuracy_integrity_failures=0, lock_fatigue_integrity_failures=0,
                   recharge_leaves=0, bag_leaves=0, trick_witness_leaves=0, ledger_leaves=0, m2_leaves=0, m2_wrong_mon=0, m2_forced=0,
                   wh_leaves=0, wh_bad=0, wh_trick_order=0, wh_dropped=0, facade_dropped=0, sacredfire_dropped=0,
                   sacredfire_stopped=0, pinch_leaves=0, encoder_explained=0, encoder_failed_lanes=0, narrowing_bad=0)
@@ -2693,6 +2714,8 @@ def patched_pass(args, *, step_override=None, prepared=None):
                 counts['multihit_integrity_failures'] += int((~np.asarray(result['multihit_ok'])[:real]).any(-1).sum())
             if result.get('delayed_accuracy_ok') is not None:
                 counts['delayed_accuracy_integrity_failures'] += int((~np.asarray(result['delayed_accuracy_ok'])[:real]).any(-1).sum())
+            if result.get('lock_fatigue_ok') is not None:
+                counts['lock_fatigue_integrity_failures'] += int((~np.asarray(result['lock_fatigue_ok'])[:real]).any(-1).sum())
             base = np.load(base_dir / f'digest-{path.stem}.npz')
             encoder_witness = None
             if encoder_rules:
@@ -2727,6 +2750,8 @@ def patched_pass(args, *, step_override=None, prepared=None):
                     diff[:,position[n]]=~np.asarray(result['multihit_ok'])[:real]
                 if n == DELAYED_ACCURACY_DRAWS and n not in base_names:
                     diff[:,position[n]]=~np.asarray(result['delayed_accuracy_ok'])[:real]
+                if n == LOCK_FATIGUE_DRAWS and n not in base_names and result.get('lock_fatigue_ok') is not None:
+                    diff[:,position[n]]=~np.asarray(result['lock_fatigue_ok'])[:real]
             for n in new_outputs:
                 if n not in result['pre_names']:diff[:, position[n]] = True          # a new output with no pre value
             if effect_rule:
@@ -2998,6 +3023,7 @@ def patched_pass(args, *, step_override=None, prepared=None):
                                         residual_ties_ok=None if result.get('residual_ties_ok') is None else np.asarray(result['residual_ties_ok'])[lane],
                                         multihit_ok=None if result.get('multihit_ok') is None else np.asarray(result['multihit_ok'])[lane],
                                         delayed_accuracy_ok=None if result.get('delayed_accuracy_ok') is None else np.asarray(result['delayed_accuracy_ok'])[lane],
+                                        lock_fatigue_ok=None if result.get('lock_fatigue_ok') is None else np.asarray(result['lock_fatigue_ok'])[lane],
                                         retype_ok=retype_ok)
                 by_cascade = []
                 timing_sides = np.flatnonzero(timing_actors[lane]).tolist() if not cascade else []

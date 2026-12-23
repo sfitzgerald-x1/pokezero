@@ -18,8 +18,9 @@ ten-field block (multihit absent / None) and K's complete 83-field layout are ke
 earlier admitted widths, and malformed multihit banks refuse. The optional raw `multihit` input stream never becomes an
 optional saved-state operand: a suspended root's saved copy is its own state leaf.
 
-Gen 3 wave 3 (W08 delayed attacks, W12 action count): the CURRENT block has twelve fields (delayed_accuracy [B,2] at
-position 11) and the current state 90 leaves; W05's eleven-field block is one more HISTORICAL case.
+Gen 3 wave 3 (W08 delayed attacks, W12 action count): appends delayed_accuracy [B,2] at position 11; wave 4 (W16
+Stockpile) brings state to 91 leaves; wave 5 (W06 locked moves) appends lock_fatigue [B,2] at position 12 (thirteen
+fields) and brings state to 101 leaves. W05's eleven-field and W08's twelve-field blocks become HISTORICAL cases.
 
 Nothing in this file has been run by its author.
 """
@@ -60,10 +61,16 @@ def _w05_block(batch=1, bank=None):
     return _zeros_block(batch)._replace(multihit=value)
 
 
-def _current_block(batch=1, bank=None):
+def _w08_block(batch=1, bank=None):
     """W08's twelve-field block: W05's eleven and a [B,2] delayed_accuracy roll (at the top of its bound, 99)."""
     import jax.numpy as j
     return _w05_block(batch, bank)._replace(delayed_accuracy=j.full((batch, 2), 99, j.int32))
+
+
+def _current_block(batch=1, bank=None):
+    """W06's thirteen-field block: W08's twelve and a zero [B,2] lock_fatigue."""
+    import jax.numpy as j
+    return _w08_block(batch, bank)._replace(lock_fatigue=j.zeros((batch, 2), j.int32))
 
 
 def _sampled_block(batch=1):
@@ -101,7 +108,9 @@ class GridBatchChanceTests(unittest.TestCase):
         self.assertEqual(tuple(shapes).index('multihit'), 10)
         self.assertEqual(shapes['delayed_accuracy'], (1, 2))                  # W08: CI position 11
         self.assertEqual(tuple(shapes).index('delayed_accuracy'), 11)
-        self.assertEqual(len(shapes), 12)
+        self.assertEqual(shapes['lock_fatigue'], (1, 2))                      # W06: CI position 12
+        self.assertEqual(tuple(shapes).index('lock_fatigue'), 12)
+        self.assertEqual(len(shapes), 13)
         sampled = _sampled_block(1)
         for name in transition.ChanceInputs._fields:
             self.assertEqual(tuple(getattr(sampled, name).shape), shapes[name], name)
@@ -109,7 +118,7 @@ class GridBatchChanceTests(unittest.TestCase):
 
     def test_current_block_passes(self):
         # Before the repair: zip(chance, eight shapes, strict=True) raised for every ten-field block.
-        # The current block is the twelve-field one (a zero bank and a bank at every column's top) and a real sample.
+        # The current block is the thirteen-field one (a zero bank and a bank at every column's top) and a real sample.
         for chance in (_current_block(), _current_block(bank=W05_BANK), _sampled_block(1)):
             self.p.check_grid_chance(chance)
             with self.assertRaisesRegex(ValueError, 'typed in-bounds grid root index'):
@@ -124,6 +133,8 @@ class GridBatchChanceTests(unittest.TestCase):
                        transition.ChanceInputs(*_w05_block()[:11]),             # the same, positional
                        block,                                                   # K's ten-field block (before W05)
                        transition.ChanceInputs(*block[:10]),                    # the same, positional
+                       transition.ChanceInputs(*_current_block()[:11]),         # W05's eleven-field block (before W06)
+                       _current_block()._replace(lock_fatigue=None),
                        transition.ChanceInputs(*block[:6]),                     # six-field explicit caller
                        transition.ChanceInputs(*block[:8]),                     # before W03b
                        transition.ChanceInputs(*block[:9]),                     # before W13
@@ -138,8 +149,11 @@ class GridBatchChanceTests(unittest.TestCase):
         block = _zeros_block()
         cases = [('residual_ties', j.zeros((1, 2), j.int32)), ('residual_ties', j.zeros((1, 8), j.float32)),
                  ('residual_ties', j.zeros((2, 8), j.int32)), ('random_power', j.zeros((1, 8), j.int32)),
-                 ('random_power', j.zeros((1, 2), j.float32)), ('effect', j.zeros((1, 2, 4), j.int32))]
-        cases += [(name, None) for name in REQUIRED]                            # a required stream is never key-derived
+                 ('random_power', j.zeros((1, 2), j.float32)), ('effect', j.zeros((1, 2, 4), j.int32)),
+                 # Gen 3 batch W06: lock_fatigue [1,2] int32 (v5_depth1_provider.grid_chance_shapes)
+                 ('lock_fatigue', j.zeros((1, 8), j.int32)), ('lock_fatigue', j.zeros((1, 2), j.float32)),
+                 ('lock_fatigue', j.zeros((2, 2), j.int32))]
+        cases +=[(name, None) for name in REQUIRED]                            # a required stream is never key-derived
         for name, value in cases:
             chance = block._replace(**{name: value})
             with self.subTest(name=name, value=None if value is None else (value.shape, str(value.dtype))):
@@ -187,6 +201,10 @@ class GridBatchChanceTests(unittest.TestCase):
         with patch.object(self.p, 'grid_chance_shapes', lambda: {k: v for k, v in shapes.items() if k != 'multihit'}):
             with self.assertRaisesRegex(ValueError, 'undeclared multihit'):
                 self.p.check_grid_chance(_current_block())
+        # Gen 3 batch W06: the same for the appended lock_fatigue
+        with patch.object(self.p, 'grid_chance_shapes', lambda: {k: v for k, v in shapes.items() if k != 'lock_fatigue'}):
+            with self.assertRaisesRegex(ValueError, 'undeclared lock_fatigue$'):
+                self.p.check_grid_chance(_current_block())
 
     def test_a_grid_mixing_k_and_current_blocks_refuses_by_name(self):
         """W05: one grid either supplies or key-derives multihit in every world; K's ten-field block beside an
@@ -194,9 +212,12 @@ class GridBatchChanceTests(unittest.TestCase):
         self.p.check_grid_chance_presence((_current_block(), _current_block(bank=W05_BANK)))
         self.p.check_grid_chance_presence((_zeros_block(), _zeros_block()))
         self.p.check_grid_chance_presence((_w05_block(), _w05_block(bank=W05_BANK)))
+        self.p.check_grid_chance_presence((_w08_block(), _w08_block(bank=W05_BANK)))
         for older, newer, names in ((_zeros_block(), _w05_block(), 'multihit'),
-                                    (_w05_block(), _current_block(), 'delayed_accuracy'),
-                                    (_zeros_block(), _current_block(), 'multihit,delayed_accuracy')):
+                                    (_w05_block(), _w08_block(), 'delayed_accuracy'),
+                                    (_w08_block(), _current_block(), 'lock_fatigue'),
+                                    (_w05_block(), _current_block(), 'delayed_accuracy,lock_fatigue'),
+                                    (_zeros_block(), _current_block(), 'multihit,delayed_accuracy,lock_fatigue')):
             with self.subTest(names=names):
                 with self.assertRaisesRegex(ValueError, self.p.MIXED_CHANCE_PRESENCE + ': ' + names + '$'):
                     self.p.check_grid_chance_presence((older, newer))
@@ -240,8 +261,8 @@ class RolloutTruthCapsuleTests(unittest.TestCase):
 
     def test_current_capsule(self):
         from gpu_engine import transition
-        # The current capsule carries all twelve fields (K's ten, W05's [1,2,20] multihit bank, W08's [1,2] roll).
-        current = _capsule(multihit=[W05_BANK], delayed_accuracy=[[99, 3]])
+        # The current capsule carries all thirteen fields (K's ten, W05's [1,2,20] multihit bank, W08's [1,2] roll, W06's [1,2] lock_fatigue).
+        current = _capsule(multihit=[W05_BANK], delayed_accuracy=[[99, 3]], lock_fatigue=[[0, 3]])
         arrays = self.drt.chance_capsule(current)
         self.assertEqual(tuple(arrays), transition.ChanceInputs._fields)
         self.assertTrue(all(a.dtype == np.int32 for a in arrays.values()))
@@ -251,6 +272,7 @@ class RolloutTruthCapsuleTests(unittest.TestCase):
         self.assertEqual(np.asarray(out.random_power).tolist(), [[17, 30299]])
         self.assertEqual(np.asarray(out.multihit).tolist(), [W05_BANK])
         self.assertEqual(np.asarray(out.delayed_accuracy).tolist(), [[99, 3]])
+        self.assertEqual(np.asarray(out.lock_fatigue).tolist(), [[0, 3]])
         sampled = {k: np.asarray(v).tolist() for k, v in _sampled_block(1)._asdict().items()}   # as the bank's _host
         self.assertEqual(set(self.drt.chance_capsule(sampled)), set(transition.ChanceInputs._fields))
 
@@ -264,12 +286,18 @@ class RolloutTruthCapsuleTests(unittest.TestCase):
                 self.assertNotIn('multihit', capsule)
                 self.assertEqual(set(self.drt.chance_capsule(capsule)), set(capsule))
                 out = self.child(capsule)
-                for name in (*absent, 'multihit', 'delayed_accuracy'):
+                for name in (*absent, 'multihit', 'delayed_accuracy', 'lock_fatigue'):
                     self.assertIsNone(getattr(out, name), name)       # the step derives it from the keys
-        # W05's eleven-field capture keeps its bank; only delayed_accuracy is derived.
+        # W05's eleven-field capture keeps its bank; only delayed_accuracy and lock_fatigue are derived.
         out = self.child(_capsule(multihit=[W05_BANK]))
         self.assertEqual(np.asarray(out.multihit).tolist(), [W05_BANK])
         self.assertIsNone(out.delayed_accuracy)
+        self.assertIsNone(out.lock_fatigue)
+        # Gen 3 batch W06: each stream is optional on its own.
+        out = self.child(_capsule(lock_fatigue=[[0, 3]]))
+        self.assertIsNone(out.multihit)
+        self.assertIsNone(out.delayed_accuracy)
+        self.assertEqual(np.asarray(out.lock_fatigue).tolist(), [[0, 3]])
         legacy = self.drt.chance_capsule(_capsule(effect=[[[0, 0, 0, 1], [15, 0, 3, 0]]]))   # pre-infatuation width
         self.assertEqual(legacy['effect'].shape, (1, 2, 4))
         # K's ten-field capture keeps its own residual_ties / random_power values.
@@ -307,7 +335,14 @@ class RolloutTruthCapsuleTests(unittest.TestCase):
             delayed_bound=(_capsule(delayed_accuracy=[[0, 100]]), 'delayed_accuracy'),
             delayed_negative=(_capsule(delayed_accuracy=[[-1, 0]]), 'delayed_accuracy'),
             delayed_float=(_capsule(delayed_accuracy=[[0.5, 0.5]]), 'delayed_accuracy'),
-            delayed_none=(_capsule(delayed_accuracy=None), 'delayed_accuracy'))
+            delayed_none=(_capsule(delayed_accuracy=None), 'delayed_accuracy'),
+            # Gen 3 batch W06: lock_fatigue [1,2], bound transition.LOCK_FATIGUE_BOUND (4)
+            fatigue_bound=(_capsule(lock_fatigue=[[0, 4]]), 'lock_fatigue'),
+            fatigue_negative=(_capsule(lock_fatigue=[[-1, 0]]), 'lock_fatigue'),
+            fatigue_shape=(_capsule(lock_fatigue=[[0] * 8]), 'lock_fatigue'),
+            fatigue_two_rows=(_capsule(lock_fatigue=[[0, 0], [0, 0]]), 'lock_fatigue'),
+            fatigue_float=(_capsule(lock_fatigue=[[0.5, 0.5]]), 'lock_fatigue'),
+            fatigue_none=(_capsule(lock_fatigue=None), 'lock_fatigue'))
         for label, (capsule, name) in cases.items():
             with self.subTest(label=label):
                 with self.assertRaisesRegex(ValueError, name):
@@ -324,8 +359,8 @@ class RolloutTruthCapsuleTests(unittest.TestCase):
         from gpu_engine import state as engine_state
         self.assertTrue({'effect', 'shed_skin', 'random_power', 'residual_ties'} <= set(self.drt.OPTIONAL_CAPSULE_FIELDS))
         self.assertEqual(set(self.drt.OPTIONAL_CAPSULE_FIELDS),
-                         {'effect', 'shed_skin', 'random_power', 'residual_ties', 'multihit', 'delayed_accuracy'})
-        self.assertTrue({'random_power_draws', 'residual_tie_draws', 'multihit_draws', 'delayed_accuracy_draws'}
+                         {'effect', 'shed_skin', 'random_power', 'residual_ties', 'multihit', 'delayed_accuracy', 'lock_fatigue'})
+        self.assertTrue({'random_power_draws', 'residual_tie_draws', 'multihit_draws', 'delayed_accuracy_draws', 'lock_fatigue_draws'}
                         <= set(engine_state.BattleState._fields))
         self.assertFalse(set(self.drt.OPTIONAL_CAPSULE_FIELDS) & set(engine_state.BattleState._fields))
         self.assertNotIn('multihit_draws', self.drt.OPTIONAL_CAPSULE_FIELDS)
@@ -473,6 +508,12 @@ class StorageLayoutTests(unittest.TestCase):
                     self.assertEqual(value['random_power'], [0, 0] if pending else [5, 6])
                     self.assertEqual(value['residual_ties'], [0] * 8 if pending else [1] * 8)
                     self.assertEqual(value['multihit'], W05_ZERO if pending else W05_BANK)
+                    self.assertNotIn('lock_fatigue', value)              # W05's eleven-field capture
+                    self.assertEqual(json.loads(control.control.read_text()), value)
+                with self.subTest(pending=pending, block='w06'):
+                    # Gen 3 batch W06: the saved lock_fatigue_draws copy on a suspended turn, else the input
+                    value = control.begin(captured(self.chance(multihit=[W05_BANK], lock_fatigue=[[1, 3]])), layout)
+                    self.assertEqual(value['lock_fatigue'], [0, 0] if pending else [1, 3])
                     self.assertEqual(json.loads(control.control.read_text()), value)
                 with self.subTest(pending=pending, block='k_ten_field'):
                     # K's ten-field capture (no multihit stream) on the current layout: no multihit tape key.
@@ -482,7 +523,7 @@ class StorageLayoutTests(unittest.TestCase):
                 with self.subTest(pending=pending, block='historical'):
                     value = control.begin(captured(self.chance()), layout)
                     self.assertNotIn('random_power', value); self.assertNotIn('residual_ties', value)
-                    self.assertNotIn('multihit', value)
+                    self.assertNotIn('multihit', value); self.assertNotIn('lock_fatigue', value)
                 # Before the repair a second row was sliced away ([0]) and, on a suspended turn, the captured input
                 # stream was never looked at; both now refuse.
                 for name, bad in (('residual_ties', [[0] * 8, [0] * 8]), ('residual_ties', [[0] * 7]),
@@ -491,7 +532,10 @@ class StorageLayoutTests(unittest.TestCase):
                                   # W05 only: malformed multihit input streams, checked whole on either turn.
                                   ('multihit', [W05_BANK, W05_BANK]), ('multihit', [[[0] * 19] * 2]),
                                   ('multihit', [[[8] + [0] * 19, [0] * 20]]), ('multihit', [[[-1] + [0] * 19, [0] * 20]]),
-                                  ('multihit', [[[0.5] * 20] * 2]), ('multihit', [[[True] + [0] * 19, [0] * 20]])):
+                                  ('multihit', [[[0.5] * 20] * 2]), ('multihit', [[[True] + [0] * 19, [0] * 20]]),
+                                  # Gen 3 batch W06: finite_gameplay_comparison LOCK_FATIGUE_BOUND (4)
+                                  ('lock_fatigue', [[0, 0], [0, 0]]), ('lock_fatigue', [[0] * 8]),
+                                  ('lock_fatigue', [[0, 4]]), ('lock_fatigue', [[0.5, 0.5]])):
                     with self.subTest(pending=pending, name=name, bad=bad):
                         with self.assertRaisesRegex(ValueError, 'actual original finite chance operands required'):
                             control.begin(captured(self.chance(**{name: bad})), layout)
@@ -527,6 +571,38 @@ class StorageLayoutTests(unittest.TestCase):
                         control.begin(dict(before=dict(state=packet), chance=self.chance(multihit=[W05_BANK]),
                                            stream_id=1, request=2), layout)
                     self.assertFalse(control.control.exists())     # nothing was written for the refused turn
+
+    def test_chance_control_replays_or_refuses_the_saved_lock_fatigue_copy(self):
+        """Gen 3 batch W06, the W05 rule above for the fourth optional stream: a suspended turn replays the state's saved
+        copy; one saved as W05's complete 84-field packet never had a copy, so a capture carrying the stream refuses exactly
+        and writes no tape, against its own layout or the current one, while the same packet closed replays the input."""
+        g = self.g
+        current_layout = _packet(g.STATE_FIELDS)[1]
+        self.assertIn('lock_fatigue_draws', current_layout)
+        with tempfile.TemporaryDirectory() as folder:
+            control = self.control(folder)
+            for pending in (False, True):
+                captured = lambda packet: dict(before=dict(state=packet), chance=self.chance(lock_fatigue=[[1, 3]]),
+                                               stream_id=1, request=2)
+                with self.subTest(pending=pending, packet='current_94_field'):
+                    packet, layout = _packet(g.STATE_FIELDS, pending_residual=np.asarray([pending]),
+                                             lock_fatigue_draws=np.asarray([[3, 2] if pending else [0, 0]], np.int32))
+                    value = control.begin(captured(packet), layout)
+                    self.assertEqual(value['lock_fatigue'], [3, 2] if pending else [1, 3])
+                    self.assertEqual(json.loads(control.control.read_text())['lock_fatigue'], value['lock_fatigue'])
+                packet, own_layout = _packet(g.PRE_LOCK_FIELDS, pending_residual=np.asarray([pending]))
+                self.assertNotIn('lock_fatigue_draws', packet)
+                for label, layout in (('historical_layout', own_layout), ('current_layout', current_layout)):
+                    with self.subTest(pending=pending, packet='w05_84_field', layout=label):
+                        self.assertEqual(np.asarray(g.decode_state(packet, layout).lock_fatigue_draws).tolist(), [[0, 0]])
+                        control.control.unlink(missing_ok=True)
+                        if pending:
+                            with self.assertRaisesRegex(ValueError,
+                                                        '^actual original finite chance operands required: lock_fatigue$'):
+                                control.begin(captured(packet), layout)
+                            self.assertFalse(control.control.exists())
+                        else:
+                            self.assertEqual(control.begin(captured(packet), layout)['lock_fatigue'], [1, 3])
 
     def test_chance_control_historical_packet_positive_controls(self):
         """W05 positive controls beside the refusal above: the same K 83-field packet still works, against its own
@@ -656,7 +732,7 @@ class StorageLayoutTests(unittest.TestCase):
                         value = control.begin(captured(self.chance()), layout)
                         self.assertNotIn('random_power', value)
                         self.assertEqual(json.loads(control.control.read_text()), value)
-            for fields in (g.PRE_RESIDUAL_TIES_FIELDS, g.PRE_MULTIHIT_FIELDS, g.STATE_FIELDS):
+            for fields in (g.PRE_RESIDUAL_TIES_FIELDS, g.PRE_MULTIHIT_FIELDS, g.PRE_LOCK_FIELDS, g.STATE_FIELDS):
                 for saved in ([[30299, 4]], [[0, 0]]):
                     packet, own_layout = _packet(fields, pending_residual=np.asarray([True]),
                                                  random_power_draws=np.asarray(saved, np.int32))
@@ -724,7 +800,7 @@ class StorageLayoutTests(unittest.TestCase):
                         self.assertNotIn('residual_ties', value)
                         self.assertEqual(value['random_power'], power[0].tolist() if pending else [5, 6])
                         self.assertEqual(json.loads(control.control.read_text()), value)
-            for fields in (g.PRE_MULTIHIT_FIELDS, g.STATE_FIELDS):
+            for fields in (g.PRE_MULTIHIT_FIELDS, g.PRE_LOCK_FIELDS, g.STATE_FIELDS):
                 for saved in ([[0, 1, 1, 0, 0, 0, 0, 0]], [[0] * 8]):
                     packet, own_layout = _packet(fields, pending_residual=np.asarray([True]),
                                                  residual_tie_draws=np.asarray(saved, np.int32))

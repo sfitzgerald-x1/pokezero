@@ -4,9 +4,15 @@ from typing import NamedTuple
 import jax
 import jax.numpy as jnp
 
-from .state import LEECH_SEED, TRUANT
+from .state import LEECH_SEED, TRUANT, LOCK_SLOT_LEAVES, LOCK_MON_LEAVES
 from .residual_volatiles import BATON_COPY as RESIDUAL_BATON_COPY
 from .power_markers import BATON_COPY as POWER_MARKER_BATON_COPY
+from . import locked_moves as locks
+
+# Gen 3 batch W06 (WIRE-RULINGS M03.R8, R10): the M03 volatile-mask bits Baton Pass carries. The only M03 mask bit is
+# defensecurl (locked_moves.DEFENSE_CURL, bit 11), which is noCopy (data/moves.ts:3442), so this is empty: the five lock
+# volatiles live in their own leaves (copied below), not in the mask.
+M03_BATON_COPY = 0
 
 # The volatile bits copyVolatileFrom carries (sim/pokemon.ts:1267-1274 skips only noCopy conditions). Gen 3 batch W13
 # (WIRE-RULINGS X8, M09b.R1): ingrain (ROOTED, bit 3) and curse (CURSED, bit 19) pass; nightmare (bit 18) is noCopy
@@ -14,7 +20,7 @@ from .power_markers import BATON_COPY as POWER_MARKER_BATON_COPY
 # Gen 3 batch W14 (X8, M09c.R4): charge, mudsport, watersport and rage (bits 14-17) pass; none is noCopy in Gen 3 (the
 # Sports: data/mods/gen4/moves.ts noCopy false). Charge and Rage are normally gone first (Baton Pass's own BeforeMove
 # removes Rage, its AfterMove Charge, before the queued switch), so only the Sports are observed to pass.
-BATON_VOLATILE_COPY = LEECH_SEED | TRUANT | RESIDUAL_BATON_COPY | POWER_MARKER_BATON_COPY
+BATON_VOLATILE_COPY = LEECH_SEED | TRUANT | RESIDUAL_BATON_COPY | POWER_MARKER_BATON_COPY | M03_BATON_COPY
 
 
 class BatonTable(NamedTuple):
@@ -65,4 +71,25 @@ def copy_to_recipient(state, side, target, *, eligible):
             source = value[rows, side, old] if name != "yawn_counter" else jnp.zeros_like(value[rows, side, old])
             state = state._replace(**{name: value.at[rows, side, target].set(jnp.where(
                 eligible, source, value[rows, side, target]))})
+    # Gen 3 batch W06 (M03.R8, R10): lockedmove, rollout, iceball, uproar and bide have no noCopy, so copyVolatileFrom
+    # carries each LIVE one with its duration / trueDuration / hitCount payload, its insertion stamp and the mon's clock
+    # (so getLockedMove() keeps the same oldest answerer), Bide's totalDamage and source; twoturnmove and mustrecharge pass
+    # with their payloads and stamps. Then the departing holder's copies are cleared (entry.depart clears them again).
+    # The defensecurl bit is noCopy (M03_BATON_COPY above). States without the leaves (fixtures) skip it.
+    if hasattr(state, "locked_move"):
+        # LOCK_MON_LEAVES holds lock_clock, bide_damage, bide_source, charge_stamp and recharge_stamp; charge_move and
+        # charge_counter are copied by the loop above.
+        for name in LOCK_SLOT_LEAVES + LOCK_MON_LEAVES + ("recharge_counter",):
+            value = getattr(state, name)
+            source = value[rows, side, old]
+            gate = eligible[:, None] if source.ndim == 2 else eligible
+            state = state._replace(**{name: value.at[rows, side, target].set(jnp.where(
+                gate, source, value[rows, side, target]))})
+        # The passer's W06 leaves only; its charge / recharge payloads are left to entry.depart, as before W06.
+        for name in LOCK_SLOT_LEAVES + LOCK_MON_LEAVES:
+            value = getattr(state, name)
+            empty = locks.BIDE_SOURCE_NONE if name == "bide_source" else 0
+            gate = eligible[:, None] if value[rows, side, old].ndim == 2 else eligible
+            state = state._replace(**{name: value.at[rows, side, old].set(jnp.where(
+                gate, empty, value[rows, side, old]))})
     return state

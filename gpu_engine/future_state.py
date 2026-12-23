@@ -71,6 +71,23 @@ ACTIVE_MOVE_ACTIONS_REASON = ("activeMoveActions has no native representation (n
 STOCKPILE_FIELD = "stockpile_layers"
 STOCKPILE_MAX = 3   # stockpile.MAX_LAYERS
 STOCKPILE_REASON = ("Gen 3 Stockpile layers have no native correspondence. Refuse any nonzero layer.")
+# Gen 3 batch W06 (WIRE-RULINGS M03): the ten M03 lock leaves
+# (state.py, appended after W16's stockpile_layers, in this order). Read by NAME, never by position. A historical state
+# carries none of them (it predates W06) and maps; a current one carries all ten; any other layout refuses. Their
+# neutral values are 0, except bide_source, whose neutral is -1 (0 is opposing party index 0, a REAL source): a layout
+# that would decode a neutral bide_source as 0 refuses. No native lock mapping is certified, so a live lock (any
+# non-neutral slot, Bide or stamp leaf) refuses by name (LOCK_UNREPRESENTED), never a silent erase. lock_fatigue_draws is
+# the saved suspended-turn copy of ChanceInputs.lock_fatigue ([B,2] int32, bound 4): an external chance address like
+# RESIDUAL_TIES_FIELD (future-reused while suspended, where this ordinary mapper refuses the root anyway).
+LOCK_SLOT_FIELDS = ("locked_move", "locked_counter", "locked_aux", "locked_stamp")      # [B,2,6,5]
+LOCK_MON_FIELDS = ("bide_damage", "bide_source", "lock_clock", "charge_stamp", "recharge_stamp")   # [B,2,6]
+LOCK_FATIGUE_FIELD = "lock_fatigue_draws"                                               # [B,2]
+LOCK_FIELDS = ("locked_move", "locked_counter", "locked_aux", "bide_damage", "bide_source", "locked_stamp",
+               "lock_clock", "charge_stamp", "recharge_stamp", LOCK_FATIGUE_FIELD)     # state.py declaration order
+LOCK_NEUTRAL = {"bide_source": -1}   # every other lock leaf is neutral at 0
+LOCK_FATIGUE_BOUND = 4               # transition.LOCK_FATIGUE_BOUND, restated without importing JAX
+LOCK_REASON = ("Gen 3 M03 locks (lockedmove, Rollout, Ice Ball, Uproar, Bide and their stamps) have no certified native "
+    "mapping. Refuse any non-neutral lock leaf.")
 
 # Every field must have an explicit policy, including external chance addresses.
 FIELD_POLICY = {
@@ -154,6 +171,9 @@ FIELD_POLICY = {
     DELAYED_ACCURACY_FIELD: "future-reused while suspended; otherwise inactive consumed delayed_accuracy draw (W08)",
     ACTIVE_MOVE_ACTIONS_FIELD: "runMove count of the side's active since switch-in (Fake Out, W12); refused while nonzero beside its active's Fake Out",
     STOCKPILE_FIELD: STOCKPILE_REASON,
+    **{name: "Gen 3 M03 lock leaf (W06); refused unless neutral (bide_source -1, every other leaf 0)"
+       for name in LOCK_FIELDS if name != LOCK_FATIGUE_FIELD},
+    LOCK_FATIGUE_FIELD: "future-reused while suspended; otherwise inactive consumed lock_fatigue draw (lockedmove fatigue confusion 2+v, W06)",
 }
 NATIVE_PATHS = {
     "species": ("side[].pokemon[].id",), "level": ("side[].pokemon[].level",),
@@ -231,6 +251,9 @@ NATIVE_PATHS = {
     DELAYED_ACCURACY_FIELD: ("EXTERNAL_CHANCE: delayed_accuracy (Future Sight / Doom Desire impact) draw, saved while suspended",),
     ACTIVE_MOVE_ACTIONS_FIELD: ("NO_NATIVE_FIELD: native Fake Out reads side[].last_used_move (refused while nonzero beside the active's Fake Out)",),
     STOCKPILE_FIELD: ("UNRESOLVED: side[].volatile_statuses.STOCKPILE layers (refused unless 0)",),
+    **{name: ("UNRESOLVED: side[].volatile_statuses.LOCKEDMOVE/ROLLOUT/UPROAR/BIDE + durations (refused unless neutral)",)
+       for name in LOCK_FIELDS if name != LOCK_FATIGUE_FIELD},
+    LOCK_FATIGUE_FIELD: ("EXTERNAL_CHANCE: lock_fatigue (lockedmove fatigue confusion) draw, saved while suspended",),
 }
 SIDE_NAMES = ("side_one", "side_two")
 BOOST_NAMES = ("attack", "defense", "special_attack", "special_defense", "speed", "accuracy", "evasion")
@@ -270,6 +293,9 @@ SHAPES.update(types=(2, 6, 2), base_types=(2, 6, 2), stats=(2, 6, 6), moves=(2, 
     boosts=(2, 6, 7), residual_draws=(2, 12), effect_draws=(2, 5), shed_skin_draws=(2,), residual_tie_draws=(8,),
     **{MULTIHIT_FIELD: (2, 20)},
     transform_stats=(2, 5), transform_moves=(2, 4), transform_pp=(2, 4), transform_hidden_power=(2, 2))
+SHAPES.update({name: (2, 6, 5) for name in LOCK_SLOT_FIELDS})        # Gen 3 batch W06
+SHAPES.update({name: (2, 6) for name in LOCK_MON_FIELDS})
+SHAPES[LOCK_FATIGUE_FIELD] = (2,)
 TRANSFORM_FIELDS = ("transformed", "transform_species", "transform_stats", "transform_moves", "transform_pp",
     "transform_hidden_power")
 
@@ -408,6 +434,69 @@ def _move(metadata, data, side, slot, move):
     return name
 
 
+def _lock_gaps(data, add):
+    """Gen 3 batch W06: the M03 lock leaves, read by name. All ten or (historical) none; a partial layout
+    refuses (PARTIAL_LOCK_LAYOUT). Each present leaf must be ints of the declared domain: bide_source -1, 0..5 or 6
+    (self); lock_fatigue_draws 0..3; every other leaf >= 0.
+    - A present slot (locked_move[k] > 0) is a live lock: LOCK_UNREPRESENTED (no certified native mapping).
+    - An absent slot carries no payload (counter, aux, stamp 0): otherwise INVALID_LOCK_LEAF (locked_moves._remove
+      zeroes them together). Without the bide slot, bide_damage is 0 and bide_source -1. A neutral bide_source decoded
+      as 0 refuses by its own name (BIDE_SOURCE_NEUTRAL_ZERO): its neutral is -1; any other stale Bide payload is
+      INVALID_LOCK_LEAF.
+    - lock_clock is an insertion counter that outlives the locks it stamped (reset only at departure and faint,
+      locked_moves.clear), and charge_stamp / recharge_stamp sit beside charge_move / recharge_counter, which the mapper
+      already treats (a Solar Beam charge maps; a live recharge refuses). With no slot present, the stamps order nothing
+      a native successor could observe (every later stamp is larger), so they are not refused; but a stamp without its
+      payload, or above the clock, is INVALID_LOCK_LEAF.
+    lock_fatigue_draws is an inactive external address here (no live-value refusal)."""
+    present = [name for name in LOCK_FIELDS if name in data]
+    if not present:
+        return
+    if len(present) != len(LOCK_FIELDS):
+        add("locks", "PARTIAL_LOCK_LAYOUT",
+            f"Carries {present} of {list(LOCK_FIELDS)}; a state carries all ten M03 lock leaves or (historical) none")
+        return
+    def ints(value):   # a [5] slot row or a [] mon scalar, as a flat list
+        return list(value) if isinstance(value, tuple) else [value]
+    for side in range(2):
+        draw = data[LOCK_FATIGUE_FIELD][side]
+        if type(draw) is not int or not 0 <= draw < LOCK_FATIGUE_BOUND:
+            add(f"{SIDE_NAMES[side]}.{LOCK_FATIGUE_FIELD}", "INVALID_LOCK_FATIGUE_DRAW",
+                f"Expected an int 0..{LOCK_FATIGUE_BOUND - 1}, received {draw!r}")
+        for p in range(6):
+            path = f"{SIDE_NAMES[side]}.pokemon[{p}]"
+            values = {name: ints(data[name][side][p]) for name in LOCK_FIELDS if name != LOCK_FATIGUE_FIELD}
+            if any(type(v) is not int for vs in values.values() for v in vs):
+                add(path + ".locks", "INVALID_LOCK_LEAF", "Expected int lock leaves")
+                continue
+            source = values["bide_source"][0]
+            if not -1 <= source <= 6 or any(v < 0 for name, vs in values.items() if name != "bide_source" for v in vs):
+                add(path + ".locks", "INVALID_LOCK_LEAF", "Expected bide_source in -1..6 and nonnegative lock leaves")
+                continue
+            held = [move != 0 for move in values["locked_move"]]
+            bide_held = held[4]   # locked_moves.SLOT_BIDE
+            if any(held):
+                add(path + ".locks", "LOCK_UNREPRESENTED",
+                    f"{LOCK_REASON} Present slots: {[k for k, h in enumerate(held) if h]}")
+            stale = [name for name in ("locked_counter", "locked_aux", "locked_stamp")
+                     if any(v and not h for v, h in zip(values[name], held, strict=True))]
+            if not bide_held and values["bide_damage"][0]:
+                stale.append("bide_damage")
+            if not bide_held and source == 0 and not values["bide_damage"][0]:
+                add(path + ".bide_source", "BIDE_SOURCE_NEUTRAL_ZERO",
+                    "bide_source's neutral is -1; 0 is opposing party index 0, so a neutral decoded as 0 is refused")
+            elif not bide_held and source != -1:
+                stale.append("bide_source")
+            clock = values["lock_clock"][0]
+            payload = {"charge_stamp": data["charge_move"][side][p],
+                       "recharge_stamp": data.get("recharge_counter", ((0,) * 6,) * 2)[side][p]}
+            stale += [name for name in ("charge_stamp", "recharge_stamp") if values[name][0] and not payload[name]]
+            if any(v > clock for name in ("locked_stamp", "charge_stamp", "recharge_stamp") for v in values[name]):
+                stale.append("stamp above lock_clock")
+            if stale:
+                add(path + ".locks", "INVALID_LOCK_LEAF", f"Lock payload without its volatile: {stale}")
+
+
 def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
              original_static=None, original_genders=None, truant_rules=None):
     """Make complete expected native fields, or enumerate named mapping gaps.
@@ -452,7 +541,7 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
         "perish_counter", "yawn_counter", "partial_trap_counter", "partial_trap_source",
         "queued_switch_target", "queued_run_switch", "attract_source",
         *TRANSFORM_FIELDS, *SIDE_CONDITION_FIELDS, RANDOM_POWER_FIELD, RESIDUAL_TIES_FIELD, MULTIHIT_FIELD,
-        *FUTURE_SLOT_FIELDS, DELAYED_ACCURACY_FIELD, ACTIVE_MOVE_ACTIONS_FIELD, STOCKPILE_FIELD}  # legacy fields remain explicitly unknown
+        *FUTURE_SLOT_FIELDS, DELAYED_ACCURACY_FIELD, ACTIVE_MOVE_ACTIONS_FIELD, STOCKPILE_FIELD, *LOCK_FIELDS}  # legacy fields remain explicitly unknown
     if set(data) - set(FIELD_POLICY) or expected - set(data):
         add("schema", "UNCLASSIFIED_JAX_FIELD", repr(sorted(set(data) ^ expected)))
         return None, gaps, (), False, False
@@ -559,6 +648,7 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
                 elif held and source >= 0 and (p != data["active"][side] or source != data["active"][1 - side]):
                     add(f"side[{side}].attract_source", "ATTRACT_SOURCE_UNREPRESENTED",
                         "The native infatuation's source is the opposing active; a departed source awaiting its Update has no native representation")
+    _lock_gaps(data, add)
     inventory = {_move(metadata, data, side, p, move) for side in range(2) for p in range(6)
                  for move in data["moves"][side][p]}
     # The engine's own record (the carry is an engine state): whether a knocked-off Pokemon can receive an item again.
@@ -846,7 +936,7 @@ def _native_input_from_data(data, metadata, *, module=None,
     # choice word, and this compares state leaf names, not rule values.)
     for name in ("effect_draws", "shed_skin_draws", "queued_switch_target", "queued_run_switch", *SIDE_CONDITION_FIELDS,
                  RANDOM_POWER_FIELD, RESIDUAL_TIES_FIELD, MULTIHIT_FIELD, *FUTURE_SLOT_FIELDS, DELAYED_ACCURACY_FIELD,
-                 STOCKPILE_FIELD):
+                 STOCKPILE_FIELD, LOCK_FATIGUE_FIELD):
         if name in data:inactive += ((name, data[name]),)
     certificate = Certificate(tuple((k, FIELD_POLICY[k]) for k in sorted(data)),
         tuple((k, NATIVE_PATHS[k]) for k in sorted(data)), raw, static, _metadata_sha(metadata), last, damage, inactive)

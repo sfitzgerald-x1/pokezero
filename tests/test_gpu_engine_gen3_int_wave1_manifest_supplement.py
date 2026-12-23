@@ -300,7 +300,7 @@ POSITIONAL_CONSUMERS = {
     ('v5_hypothetical_batch.py', '_chance', 'zip-fields:ChanceInputs'): {
         'full_width': ('shapes', 'limits'),
         'status': 'hypothetical grid admission: names zipped with full-width strict shape and limit tables '
-                  '(a twelfth field raises, unnamed; at K, with ten-entry tables, an eleventh did)'},
+                  '(a field beyond the tables raises, unnamed: a thirteenth since W06, an eleventh at K)'},
 }
 
 

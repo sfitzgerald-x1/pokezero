@@ -14,7 +14,8 @@ from . import weather
 from . import mechanics as m
 from . import transform as shift
 from . import side_conditions as side_rules
-from .state import TRUANT
+from .state import TRUANT, LOCK_SLOT_LEAVES, LOCK_MON_LEAVES
+from .locked_moves import BIDE_SOURCE_NONE
 
 # Gen 3 batch W04b: the four side-condition leaves, read BY NAME (side_conditions.STATE_FIELDS).
 SIDE_LEAVES = tuple(side_rules.STATE_FIELDS[field] for field in side_rules.SideCounters._fields)
@@ -147,6 +148,16 @@ def depart(state,side,table,*,eligible):
     if hasattr(state,'stockpile_layers'):
         state=state._replace(stockpile_layers=state.stockpile_layers.at[rows,side,active].set(
             jnp.where(eligible,0,state.stockpile_layers[rows,side,active])))
+    # Gen 3 batch W06 (WIRE-RULINGS M03.R10): and every lock volatile (lockedmove, rollout, iceball, uproar, bide) with its
+    # payload and stamp, the mon's lock clock, Bide's totalDamage and source (-1), and the external charge / recharge
+    # stamps (their payloads are zeroed above). defensecurl goes with the volatile mask above. A Baton target got its
+    # copies first (baton.copy_to_recipient). States without the leaves (fixtures) skip it.
+    if hasattr(state,'locked_move'):
+        for name in LOCK_SLOT_LEAVES+LOCK_MON_LEAVES:
+            value=getattr(state,name);old=value[rows,side,active]
+            gate=eligible[:,None] if old.ndim==2 else eligible
+            state=state._replace(**{name:value.at[rows,side,active].set(jnp.where(gate,
+                BIDE_SOURCE_NONE if name=='bide_source' else 0,old))})
     # Remove both ends of linked move traps. A direct Baton remaps/copies its
     # links to the recipient BEFORE departure, so those transferred links stay.
     own=state.trap_source[rows,side,active]

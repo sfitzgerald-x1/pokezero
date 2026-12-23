@@ -15,6 +15,9 @@ saved operand, multihit_draws (BattleState 83, per lane (2,20)) from ChanceInput
 prior leaf or a second draw; pending_chance._Residual carries it after K's two; v2e_regress.INTEGRITY_COUNTERS gains
 multihit_integrity_failures (a 4-tuple whose first three are K's). K's two-operand evidence is kept; the multihit-only
 negatives are separate.
+
+Gen 3 wave 5 (W06 locked moves) appends a fourth saved operand, lock_fatigue_draws / lock_fatigue (phase_d_tail.SAVED_OPERANDS,
+pending_chance._Residual), and a fifth integrity counter, carried, refused and summed the same way.
 """
 from collections import namedtuple
 import inspect
@@ -58,7 +61,9 @@ def poisoned(state, reference):
         random_power_draws=j.asarray((np.asarray(reference.random_power) + 1) % 30300, j.int32),
         residual_tie_draws=j.asarray(1 - np.asarray(reference.residual_ties), j.int32),
         multihit_draws=j.asarray((np.asarray(reference.multihit) + 1) % W05_BOUNDS, j.int32),
-        delayed_accuracy_draws=j.asarray((np.asarray(reference.delayed_accuracy) + 1) % 100, j.int32))
+        delayed_accuracy_draws=j.asarray((np.asarray(reference.delayed_accuracy) + 1) % 100, j.int32),
+        # Gen 3 batch W06: the fifth saved operand, lock_fatigue_draws, bound transition.LOCK_FATIGUE_BOUND
+        lock_fatigue_draws=j.asarray((np.asarray(reference.lock_fatigue) + 1) % transition.LOCK_FATIGUE_BOUND, j.int32))
 
 
 class TailSavedOperands(unittest.TestCase):
@@ -73,7 +78,8 @@ class TailSavedOperands(unittest.TestCase):
         for leaf, stream in (('residual_draws', 'draws'), ('phazing_draws', 'phazing'), ('secondary_draws', 'secondary'),
                              ('sleep_talk_draws', 'sleep_talk'), ('effect_draws', 'effect'), ('shed_skin_draws', 'shed_skin'),
                              ('random_power_draws', 'random_power'), ('residual_tie_draws', 'residual_ties'),
-                             ('multihit_draws', 'multihit'), ('delayed_accuracy_draws', 'delayed_accuracy')):
+                             ('multihit_draws', 'multihit'), ('delayed_accuracy_draws', 'delayed_accuracy'),
+                             ('lock_fatigue_draws', 'lock_fatigue')):   # Gen 3 batch W06: appended last
             with self.subTest(leaf=leaf):
                 np.testing.assert_array_equal(np.asarray(getattr(state, leaf)), np.asarray(getattr(sample, stream)))
 
@@ -94,6 +100,7 @@ class TailSavedOperands(unittest.TestCase):
                 self.assertFalse((np.asarray(start.multihit_draws) == np.asarray(self.reference.multihit)).any())
                 self.assertFalse((np.asarray(start.delayed_accuracy_draws)
                                   == np.asarray(self.reference.delayed_accuracy)).any())
+                self.assertFalse((np.asarray(start.lock_fatigue_draws) == np.asarray(self.reference.lock_fatigue)).any())
                 state, checks = restore(start, self.spec, self.cursors, self.phase, self.meta)
                 self.assertTrue(bool(np.asarray(state.pending_residual)[0]))
                 self.assertEqual(int(np.asarray(state.queued_actor)[0]), -1)
@@ -108,7 +115,8 @@ class TailSavedOperands(unittest.TestCase):
         mutated = self.reference._replace(random_power=(self.reference.random_power + 7) % 30300,
                                           residual_ties=1 - self.reference.residual_ties,
                                           multihit=j.asarray((np.asarray(self.reference.multihit) + 3) % W05_BOUNDS, j.int32),
-                                          delayed_accuracy=(self.reference.delayed_accuracy + 7) % 100)
+                                          delayed_accuracy=(self.reference.delayed_accuracy + 7) % 100,
+                                          lock_fatigue=(self.reference.lock_fatigue + 2) % transition.LOCK_FATIGUE_BOUND)
         with patch.object(pending_chance, 'sample_chance_inputs', return_value=mutated):
             state, _ = restore(poisoned(self.state, self.reference), self.spec, self.cursors, self.phase, self.meta)
         self.assert_carried(state, mutated)
@@ -118,6 +126,10 @@ class TailSavedOperands(unittest.TestCase):
         # and never the poisoned prior leaf
         self.assertFalse(np.array_equal(np.asarray(state.multihit_draws),
                                         np.asarray(poisoned(self.state, self.reference).multihit_draws)))
+        # W06: neither the reference nor the poisoned prior value (+1), which the +2 mutation differs from everywhere
+        self.assertFalse(np.array_equal(np.asarray(state.lock_fatigue_draws), np.asarray(self.reference.lock_fatigue)))
+        self.assertFalse(np.array_equal(np.asarray(state.lock_fatigue_draws),
+                                        np.asarray(poisoned(self.state, self.reference).lock_fatigue_draws)))
 
     def test_a_sample_that_cannot_carry_an_operand_refuses_by_name(self):
         """Before: each case returned a world whose saved operand was the state's prior value."""
@@ -180,6 +192,22 @@ class TailSavedOperands(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, '^' + tail.SAVED_OPERAND_UNAVAILABLE + '$'):
                     restore(poisoned(self.state, self.reference), self.spec, self.cursors, self.phase, self.meta)
 
+    def test_a_sample_that_cannot_carry_the_lock_fatigue_operand_refuses_by_name(self):
+        """W06 only: the fifth operand, refused the same ways ([1,2] int, held lock_fatigue_draws), W08's ten-field
+        _Residual (every earlier operand intact, no `lock_fatigue`) included."""
+        r = self.reference
+        ten = namedtuple('Ten', 'draws phazing secondary sleep_talk effect shed_skin random_power residual_ties multihit delayed_accuracy')
+        cases = dict(
+            w08_ten_field_residual=ten(*(getattr(r, name) for name in ten._fields)),
+            lock_fatigue_none=r._replace(lock_fatigue=None),
+            lock_fatigue_eight_columns=r._replace(lock_fatigue=j.zeros((1, 8), j.int32)),
+            lock_fatigue_float=r._replace(lock_fatigue=r.lock_fatigue.astype(j.float32)),
+            lock_fatigue_two_rows=r._replace(lock_fatigue=j.concatenate((r.lock_fatigue, r.lock_fatigue))))
+        for label, sample in cases.items():
+            with self.subTest(sample=label), patch.object(pending_chance, 'sample_chance_inputs', return_value=sample):
+                with self.assertRaisesRegex(ValueError, '^' + tail.SAVED_OPERAND_UNAVAILABLE + '$'):
+                    restore(poisoned(self.state, self.reference), self.spec, self.cursors, self.phase, self.meta)
+
     def test_a_paid_residual_writes_no_operand(self):
         """Control: with the residual already paid the tail samples nothing and leaves every saved leaf untouched."""
         request, payload, lines = fixture(paid=True)
@@ -192,18 +220,24 @@ class TailSavedOperands(unittest.TestCase):
         np.testing.assert_array_equal(np.asarray(state.residual_tie_draws), np.asarray(start.residual_tie_draws))
         np.testing.assert_array_equal(np.asarray(state.multihit_draws), np.asarray(start.multihit_draws))
         np.testing.assert_array_equal(np.asarray(state.delayed_accuracy_draws), np.asarray(start.delayed_accuracy_draws))
+        np.testing.assert_array_equal(np.asarray(state.lock_fatigue_draws), np.asarray(start.lock_fatigue_draws))
 
     def test_the_optimized_residual_tuple_carries_both_operands(self):
         """Before: _Residual had six fields, so consumed() dropped both operands (AttributeError on .random_power).
-        W05: K's two operands keep their positions 6-7; multihit follows at 8, W08's delayed_accuracy at 9."""
+        W05: K's two operands keep their positions 6-7; multihit follows at 8, W08's delayed_accuracy at 9, W06's lock_fatigue at 10."""
+        self.assertEqual(pending_chance._Residual._fields[:6],
+                         ('draws', 'phazing', 'secondary', 'sleep_talk', 'effect', 'shed_skin'))
         self.assertEqual(pending_chance._Residual._fields[6:8], ('random_power', 'residual_ties'))
-        self.assertEqual(pending_chance._Residual._fields[6:],
-                         ('random_power', 'residual_ties', 'multihit', 'delayed_accuracy'))
+        self.assertEqual(pending_chance._Residual._fields[8:], ('multihit', 'delayed_accuracy', 'lock_fatigue'))
         self.assertTrue(set(pending_chance._Residual._fields) <= set(transition.ChanceInputs._fields))
         self.assertEqual(tail.SAVED_OPERANDS[:2], (('random_power_draws', 'random_power'),
                                                    ('residual_tie_draws', 'residual_ties')))
         self.assertEqual(tail.SAVED_OPERANDS[2:], (('multihit_draws', 'multihit'),
-                                                   ('delayed_accuracy_draws', 'delayed_accuracy')))
+                                                   ('delayed_accuracy_draws', 'delayed_accuracy'),
+                                                   ('lock_fatigue_draws', 'lock_fatigue')))
+        self.assertEqual({leaf for leaf, _ in tail.SAVED_OPERANDS},
+                         {'random_power_draws', 'residual_tie_draws', 'multihit_draws',
+                          'delayed_accuracy_draws', 'lock_fatigue_draws'})
         consumed = pending_chance.consumed(self.reference)
         for stream in pending_chance._Residual._fields:
             with self.subTest(stream=stream):
@@ -227,7 +261,7 @@ class RegressIntegritySum(unittest.TestCase):
     def counts(self, **changed):
         counts = dict(changed_but_uninvolved=0, changed_involved_unexpected_fields=0, shed_skin_integrity_failures=0,
                       random_power_integrity_failures=0, residual_ties_integrity_failures=0,
-                      multihit_integrity_failures=0, delayed_accuracy_integrity_failures=0)
+                      multihit_integrity_failures=0, delayed_accuracy_integrity_failures=0, lock_fatigue_integrity_failures=0)
         counts.update(changed)
         return counts
 
@@ -244,7 +278,8 @@ class RegressIntegritySum(unittest.TestCase):
                                                              'residual_ties_integrity_failures'))
         self.assertEqual(v2e_regress.INTEGRITY_COUNTERS, ('shed_skin_integrity_failures', 'random_power_integrity_failures',
                                                          'residual_ties_integrity_failures', 'multihit_integrity_failures',
-                                                         'delayed_accuracy_integrity_failures'))     # W08, last
+                                                         'delayed_accuracy_integrity_failures',
+                                                         'lock_fatigue_integrity_failures'))     # W08, then W06 last
 
     def test_a_multihit_integrity_failure_fails_the_run(self):
         """W05 only: a multihit integrity failure alone fails the run, and adds to the other counters."""
@@ -272,6 +307,10 @@ class RegressIntegritySum(unittest.TestCase):
         self.assertIn('multihit_integrity_failures=0', source)
         self.assertIn("counts['multihit_integrity_failures'] +=", source)
         self.assertIn("multihit_ok=None if result.get('multihit_ok') is None", source)
+        # W06: and the lock_fatigue counter.
+        self.assertIn('lock_fatigue_integrity_failures=0', source)
+        self.assertIn("counts['lock_fatigue_integrity_failures'] +=", source)
+        self.assertIn("lock_fatigue_ok=None if result.get('lock_fatigue_ok') is None", source)
 
 
 class RegressResidualTiesCascade(unittest.TestCase):

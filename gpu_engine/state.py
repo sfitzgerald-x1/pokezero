@@ -11,6 +11,7 @@ import jax
 import jax.numpy as jnp
 
 from . import request_law
+from . import locked_moves as locks   # Gen 3 batch W06: the frozen M03 module (jax only; no state import)
 
 FLINCH = 1  # volatile bit 0; cleared at the end of each ordinary turn
 LEECH_SEED = 4  # volatile bit 2; opposite singles slot receives the drain
@@ -157,6 +158,28 @@ class BattleState(NamedTuple):
     # each party member: gained by Stockpile, spent by an executed Spit Up (AfterMove) or a Swallow (its heal succeeding or
     # not), zeroed on departure and faint, not Baton-copied, no draw.
     stockpile_layers: jax.Array        # [B,2,6] int32, Stockpile layers 0..3; 0 for every mon of a game that never used it
+    # Gen 3 batch W06 (WIRE-RULINGS M03.R1-R10, X25): the ten M03 leaves, appended in exactly this order after W16's
+    # stockpile_layers. All int32. Their positions here (BS 91-100) are the actual consecutive layout's; no consumer reads
+    # them by position. Lock slots (locked_moves.SLOT_*): 0 lockedmove, 1 rollout, 2 iceball, 3 uproar, 4 bide.
+    locked_move: jax.Array             # [B,2,6,5] int32, the slot volatile's move id; 0 = absent
+    locked_counter: jax.Array          # [B,2,6,5] int32, that volatile's duration
+    locked_aux: jax.Array              # [B,2,6,5] int32, lockedmove trueDuration / rollout,iceball hitCount; 0 otherwise
+    bide_damage: jax.Array             # [B,2,6] int32, bide totalDamage
+    bide_source: jax.Array             # [B,2,6] int32, -1 none, 0..5 opposing party index, 6 the holder (BIDE_SOURCE_SELF)
+    locked_stamp: jax.Array            # [B,2,6,5] int32, insertion stamp (lock_clock when added); 0 = absent
+    lock_clock: jax.Array              # [B,2,6] int32, per-mon LockMove insertion clock; 0 at departure and faint
+    charge_stamp: jax.Array            # [B,2,6] int32, twoturnmove (charge_move) insertion stamp; 0 with charge_move
+    recharge_stamp: jax.Array          # [B,2,6] int32, mustrecharge (recharge_counter) insertion stamp; 0 with the counter
+    lock_fatigue_draws: jax.Array      # [B,2] int32, saved ChanceInputs.lock_fatigue while suspended; 0 otherwise
+
+
+# Gen 3 batch W06: the getLockedMove answerer index of the two external answerers in get_locked_move (the module's
+# N_SLOTS + e convention, locked_moves.LockedChoice.source): twoturnmove (charge_move) and mustrecharge (recharge_counter).
+LOCK_SOURCE_CHARGE = 5
+LOCK_SOURCE_RECHARGE = 6
+# The M03 per-slot leaves ([B,2,6,5]) and per-mon leaves ([B,2,6]), by name (no consumer reads them by position).
+LOCK_SLOT_LEAVES = ('locked_move', 'locked_counter', 'locked_aux', 'locked_stamp')
+LOCK_MON_LEAVES = ('lock_clock', 'bide_damage', 'bide_source', 'charge_stamp', 'recharge_stamp')
 
 
 def empty_state(batch_size: int, *, seed: int = 0) -> BattleState:
@@ -217,13 +240,48 @@ def empty_state(batch_size: int, *, seed: int = 0) -> BattleState:
         future_source=jnp.full((b,2),-1,jnp.int32),
         delayed_accuracy_draws=side(),
         active_move_actions=side(),
-        stockpile_layers=mon())
+        stockpile_layers=mon(),
+        # Gen 3 batch W06: neutral M03 values (no lock; bide_source -1).
+        locked_move=jnp.zeros((b,2,6,5),jnp.int32),locked_counter=jnp.zeros((b,2,6,5),jnp.int32),
+        locked_aux=jnp.zeros((b,2,6,5),jnp.int32),bide_damage=mon(),bide_source=jnp.full((b,2,6),-1,jnp.int32),
+        locked_stamp=jnp.zeros((b,2,6,5),jnp.int32),lock_clock=mon(),charge_stamp=mon(),recharge_stamp=mon(),
+        lock_fatigue_draws=side())
 
 
 def bench_indices(active: jax.Array) -> jax.Array:
     """Action4..8 enumerate party slots in order, omitting the active slot."""
     slots = jnp.arange(5, dtype=jnp.int32)
     return slots + (slots >= active[..., None])
+
+
+def active_lock(state: BattleState, side=None):
+    """locked_moves.Lock of the active mon(s): [B,2,5] / [B,2] per leaf, or [B,5] / [B] for one side (an int or a [B]
+    array). Read by name (LOCK_SLOT_LEAVES, LOCK_MON_LEAVES)."""
+    if side is None:
+        slot = lambda v: jnp.take_along_axis(v, state.active[..., None, None], axis=2)[..., 0, :]
+        mon = lambda v: jnp.take_along_axis(v, state.active[..., None], axis=2)[..., 0]
+    else:
+        rows = jnp.arange(state.hp.shape[0]);act = state.active[rows, side]
+        slot = mon = lambda v: v[rows, side, act]
+    return locks.Lock(slot(state.locked_move), slot(state.locked_counter), slot(state.locked_aux),
+                      slot(state.locked_stamp), mon(state.lock_clock), mon(state.bide_damage), mon(state.bide_source))
+
+
+def get_locked_move(state: BattleState) -> locks.LockedChoice:
+    """Gen 3 batch W06 (WIRE-RULINGS M03.R1, R3, R8; X16): the ONE getLockedMove() of each side's active, [B,2].
+
+    priorityEvent('LockMove') (sim/pokemon.ts:970-973) over every present answerer, the OLDEST by insertion stamp
+    (locked_moves.locked_choice): the five M03 slots (locked_stamp), twoturnmove (charge_move, charge_stamp) and
+    mustrecharge (recharge_counter, recharge_stamp). charge_move no longer wins absolutely. The external recharge answer
+    is kept even though its transport move is 0: held is True and source is LOCK_SOURCE_RECHARGE. This is the single
+    locked-choice function: W07 (M04) adds its charge answerer HERE (the external tuple), never in a second dispatcher.
+    """
+    lock = active_lock(state)
+    pick = lambda v: jnp.take_along_axis(v, state.active[..., None], axis=2)[..., 0]
+    charge, recharge = pick(state.charge_move), pick(state.recharge_counter)
+    external = ((charge > 0, charge, pick(state.charge_stamp)),
+                (recharge > 0, jnp.zeros_like(charge), pick(state.recharge_stamp)))
+    return locks.locked_choice(lock, external=external)
 
 
 def usable_moves(state: BattleState) -> jax.Array:
@@ -256,6 +314,15 @@ def usable_moves(state: BattleState) -> jax.Array:
     if recharge is not None:
         recharging=jnp.take_along_axis(recharge,state.active[...,None],axis=2)[...,0]>0
         moves=jnp.where(recharging[...,None],jnp.arange(4)==0,moves)
+    # Gen 3 batch W06 (M03.R3; locked_moves contract C1): a held getLockedMove() offers ONE locked choice, decided by the
+    # oldest present answerer (get_locked_move): the FIRST slot holding the locked id, else slot 0 as a transport index
+    # only (sim/pokemon.ts:994-1005), ignoring PP, Disable, Choice and Encore; the recharge answer (move 0) is slot 0.
+    # This replaces the charge and recharge filters above whenever any answerer is present, so neither wins absolutely.
+    # Request structs without the M03 leaves (request fixtures, as for recharge_counter above) keep the filters above.
+    if hasattr(state,'locked_move'):
+        choice=get_locked_move(state)
+        slots,_=locks.request_slots(choice.move,move_ids)
+        moves=jnp.where(choice.held[...,None],jnp.where((choice.move>0)[...,None],slots,jnp.arange(4)==0),moves)
     return moves
 
 
@@ -300,6 +367,8 @@ def legal_actions(state: BattleState) -> jax.Array:
     # Gen 3 has no later-generation Ghost exemption for these move traps.
     charge=jnp.take_along_axis(state.charge_move,state.active[...,None],axis=2)[...,0]>0
     charge|=recharging(state)
+    # Gen 3 batch W06: any held getLockedMove() traps the side (sim/pokemon.ts:965-969 getMoveRequestData).
+    if hasattr(state,'locked_move'):charge|=get_locked_move(state).held
     charge|=partially_trapped(state)
     switches = (bench_hp > 0) & (~(state.trapped | rooted | linked | charge) | forced)[..., None]
     mask = jnp.concatenate((moves, switches), axis=-1)

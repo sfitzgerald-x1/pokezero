@@ -173,6 +173,11 @@ def _departed(p,incoming):
  if hasattr(s,'active_move_actions'):s=s._replace(active_move_actions=s.active_move_actions.at[r,side].set(0))
  # Gen 3 batch W16: entry.depart zeroes the departing member's Stockpile layers (gpu_engine/entry.py:144-149) and no other's.
  if hasattr(s,'stockpile_layers'):s=s._replace(stockpile_layers=s.stockpile_layers.at[r,side,old].set(0))
+ # Gen 3 batch W06: entry.depart clears the departing member's lock slot/mon leaves (bide_source -> -1, others -> 0) and no other's.
+ if hasattr(s,'locked_move'):
+  from .state import LOCK_SLOT_LEAVES, LOCK_MON_LEAVES
+  for n in LOCK_SLOT_LEAVES+LOCK_MON_LEAVES:
+   x=getattr(s,n);s=s._replace(**{n:x.at[r,side,old].set(-1 if n=='bide_source' else 0)})
  return s._replace(active=s.active.at[r,side].set(incoming),active_turns=s.active_turns.at[r,side].set(0),trapped=s.trapped.at[r,side].set(False),baton_pass=s.baton_pass.at[r,side].set(False),last_action_kind=s.last_action_kind.at[r,side].set(1),last_action_index=s.last_action_index.at[r,side].set(incoming))
 
 def install(tape,p,state,changed):

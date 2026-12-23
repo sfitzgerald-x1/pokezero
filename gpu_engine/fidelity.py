@@ -60,6 +60,9 @@ MULTIHIT_BOUNDS=(8,)+(16,)*8+(100,)*3+(60,)*4+(4,)*4
 # Gen 3 batch W08 (M07): ChanceInputs.delayed_accuracy, restated here independently of transition.delayed_accuracy_chance
 # (fold_in(split key, 3741657), [2] uniform [0, 100), by the landing target's side) so a drift shows as a divergence.
 DELAYED_ACCURACY_SALT,DELAYED_ACCURACY_BOUND=3741657,100
+# Gen 3 batch W06 (M03.R8 P4): ChanceInputs.lock_fatigue, restated here independently of transition.lock_fatigue_chance
+# (fold_in(split key, 4358898), [2] uniform [0, 4); the holder side's fatigue confusion lasts 2+v).
+LOCK_FATIGUE_SALT,LOCK_FATIGUE_BOUND=4358898,4
 # The first 50000..50199 panel is immutable historical evidence. Following
 # its authored adapter correction, use one disjoint fixed panel, not a replay.
 FIRST_GAME=50200
@@ -159,6 +162,8 @@ def chance_tape(state,game,index,saved_effect=None):
         j.array(MULTIHIT_BOUNDS,j.int32)))(split)
     delayed_accuracy=jax.vmap(lambda key:jax.random.randint(jax.random.fold_in(key,DELAYED_ACCURACY_SALT),(2,),0,
         DELAYED_ACCURACY_BOUND))(split)
+    lock_fatigue=jax.vmap(lambda key:jax.random.randint(jax.random.fold_in(key,LOCK_FATIGUE_SALT),(2,),0,
+        LOCK_FATIGUE_BOUND))(split)
     entry=jax.vmap(lambda key,count:jax.random.randint(jax.random.fold_in(
         key,j.uint32(982451653)+count.astype(j.uint32)),(2,),0,2))(state.keys,state.replacement_count)
     resuming=bool(np.asarray(state.pending_residual)[0])
@@ -170,6 +175,7 @@ def chance_tape(state,game,index,saved_effect=None):
         if hasattr(state,'residual_tie_draws'):residual_ties=state.residual_tie_draws
         if hasattr(state,'multihit_draws'):multihit=state.multihit_draws
         if hasattr(state,'delayed_accuracy_draws'):delayed_accuracy=state.delayed_accuracy_draws
+        if hasattr(state,'lock_fatigue_draws'):lock_fatigue=state.lock_fatigue_draws
         if hasattr(state,'effect_draws'):effect=np.asarray(state.effect_draws)[0].tolist()
         elif saved_effect is not None:effect=[list(row) for row in saved_effect]
     return dict(schema=TAPE_SCHEMA,nonce=f'{game}:{index}',draws=np.asarray(draws)[0].tolist(),
@@ -178,7 +184,8 @@ def chance_tape(state,game,index,saved_effect=None):
         shed_skin=np.asarray(shed_skin)[0].tolist(),random_power=np.asarray(random_power)[0].tolist(),
         residual_ties=np.asarray(residual_ties)[0].tolist(),
         multihit=np.asarray(multihit)[0].tolist(),
-        delayed_accuracy=np.asarray(delayed_accuracy)[0].tolist())
+        delayed_accuracy=np.asarray(delayed_accuracy)[0].tolist(),
+        lock_fatigue=np.asarray(lock_fatigue)[0].tolist())
 
 
 def initial_chance(state, *, allow_inert_gender):

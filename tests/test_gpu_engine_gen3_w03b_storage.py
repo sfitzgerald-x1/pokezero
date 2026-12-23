@@ -15,7 +15,8 @@ STATE_FIELDS lacked random_power_draws, so a current packet matched no accepted 
 
 Gen 3 wave 2 (W05) appends multihit_draws after W13's residual_tie_draws. The complete W13 layout (83 fields) becomes
 a fixed historical generation, and it carries the copy too; the W05 layout (84 fields) is that plus multihit_draws. Gen 3
-wave 3 appends W08's five leaves (89) and W12's action count (90); wave 4 (W16) appends stockpile_layers (91, current).
+wave 3 appends W08's five leaves (89) and W12's action count (90); wave 4 (W16) appends stockpile_layers (91); wave 5
+(W06) appends its ten M03 lock leaves (101, current).
 """
 import copy
 import sys
@@ -54,8 +55,11 @@ W13_COMPLETE = W03B_COMPLETE | frozenset(W13)        # the complete W13 layout (
 W05_COMPLETE = W13_COMPLETE | frozenset(W05)         # the complete W05 layout (= the complete layout before W08)
 W08_COMPLETE = W05_COMPLETE | frozenset(W08)         # the complete W08 layout (= the complete layout before W12)
 W12_COMPLETE = W08_COMPLETE | frozenset(W12)         # the complete W12 layout (= the complete layout before W16)
-assert w04.W04 == W04 and w04.W03B == W03B and w04.W13 == W13
+W16_COMPLETE = W12_COMPLETE | frozenset(W16)         # the complete Wave 4 layout (= the complete layout before W06)
+W06 = w04.W06                                        # Gen 3 batch W06's ten lock leaves
+assert w04.W04 == W04 and w04.W03B == W03B and w04.W13 == W13 and w04.W05 == W05
 assert w04.W04_COMPLETE == PRE_W03B and w04.W03B_COMPLETE == W03B_COMPLETE
+assert w04.W13_COMPLETE == W13_COMPLETE and w04.W05_COMPLETE == W05_COMPLETE
 LIVE_W04 = {'reflect_counter': [[5, 0]], 'light_screen_counter': [[0, 3]], 'safeguard_counter': [[1, 4]],
             'mist_counter': [[2, 2]]}
 SAVED = [[1234, 30299]]
@@ -78,12 +82,14 @@ class SchemaDeclarationTests(unittest.TestCase):
         self.assertEqual(g.PRE_SIDE_CONDITION_FIELDS, PRE_W04)
         self.assertEqual(g.MULTIHIT_FIELDS, W05)
         self.assertEqual(g.PRE_MULTIHIT_FIELDS, W13_COMPLETE)
-        self.assertEqual((g.FUTURE_ATTACK_FIELDS, g.ACTIVE_MOVE_ACTIONS_FIELDS, g.STOCKPILE_FIELDS), (W08, W12, W16))
-        self.assertEqual((g.PRE_FUTURE_ATTACK_FIELDS, g.PRE_ACTIVE_MOVE_ACTIONS_FIELDS, g.PRE_STOCKPILE_FIELDS),
-                         (W05_COMPLETE, W08_COMPLETE, W12_COMPLETE))
-        # Newest first: the current layout, then the fixed W12, W08, W05, W13, W03b, W04 and pre-W04 generations.
-        self.assertEqual(g.STATE_SCHEMAS[:8], (CURRENT, W12_COMPLETE, W08_COMPLETE, W05_COMPLETE, W13_COMPLETE,
-                                               W03B_COMPLETE, PRE_W03B, PRE_W04))
+        self.assertEqual((g.FUTURE_ATTACK_FIELDS, g.ACTIVE_MOVE_ACTIONS_FIELDS, g.STOCKPILE_FIELDS, g.LOCK_FIELDS),
+                         (W08, W12, W16, W06))
+        self.assertEqual((g.PRE_FUTURE_ATTACK_FIELDS, g.PRE_ACTIVE_MOVE_ACTIONS_FIELDS, g.PRE_STOCKPILE_FIELDS,
+                          g.PRE_LOCK_FIELDS),
+                         (W05_COMPLETE, W08_COMPLETE, W12_COMPLETE, W16_COMPLETE))
+        # Newest first: the current layout, then the fixed W16, W12, W08, W05, W13, W03b, W04 and pre-W04 generations.
+        self.assertEqual(g.STATE_SCHEMAS[:9], (CURRENT, W16_COMPLETE, W12_COMPLETE, W08_COMPLETE, W05_COMPLETE,
+                                               W13_COMPLETE, W03B_COMPLETE, PRE_W03B, PRE_W04))
         # The complete W03b layout is a genuine historical generation, distinct from the current one (W13 appended
         # its saved residual_ties copy after it), so it cannot stand in for "current".
         self.assertNotEqual(W03B_COMPLETE, CURRENT)
@@ -91,65 +97,66 @@ class SchemaDeclarationTests(unittest.TestCase):
         self.assertNotIn('residual_tie_draws', W03B_COMPLETE)
         # The complete W13 layout is likewise a historical generation: W05 appended its saved multihit copy after it.
         self.assertNotEqual(W13_COMPLETE, CURRENT)
-        self.assertEqual(W13_COMPLETE | frozenset(W05) | frozenset(W08) | frozenset(W12) | frozenset(W16), CURRENT)
+        self.assertEqual(W13_COMPLETE | frozenset(W05) | frozenset(W08) | frozenset(W12) | frozenset(W16) | frozenset(W06), CURRENT)
 
     def test_the_complete_w13_layout_is_a_historical_generation_without_the_multihit_copy(self):
-        """W05's saved multihit copy is carried by the W05 layout and the wave-3 and wave-4 layouts after it. The complete
-        W13 layout (83 fields: the complete W03b layout plus residual_tie_draws) is the W05 layout (84 fields) minus
-        exactly that leaf, and no older generation carries it."""
-        self.assertEqual((len(W13_COMPLETE), len(W05_COMPLETE), len(W08_COMPLETE), len(W12_COMPLETE), len(CURRENT)),
-                         (83, 84, 89, 90, 91))
-        self.assertEqual(BattleState._fields[83:], W05 + W08 + W12 + W16)  # appended in this order from position 83
+        """W05's saved multihit copy is carried by the W05 layout and the wave-3, wave-4 and wave-5 layouts after it. The
+        complete W13 layout (83 fields: the complete W03b layout plus residual_tie_draws) is the W05 layout (84 fields)
+        minus exactly that leaf, and no older generation carries it."""
+        self.assertEqual((len(W13_COMPLETE), len(W05_COMPLETE), len(W08_COMPLETE), len(W12_COMPLETE), len(W16_COMPLETE), len(CURRENT)),
+                         (83, 84, 89, 90, 91, 101))
+        self.assertEqual(BattleState._fields[83:], W05 + W08 + W12 + W16 + W06)  # appended in this order from position 83
         self.assertEqual(W05_COMPLETE - frozenset(W05), W13_COMPLETE)
         self.assertNotIn('multihit_draws', W13_COMPLETE)
-        self.assertEqual(g.STATE_SCHEMAS[4], W13_COMPLETE)
+        self.assertEqual(g.STATE_SCHEMAS[5], W13_COMPLETE)
         carriers = [schema for schema in g.STATE_SCHEMAS if 'multihit_draws' in schema]
-        self.assertEqual(carriers, [CURRENT, W12_COMPLETE, W08_COMPLETE, W05_COMPLETE])
-        for schema in g.STATE_SCHEMAS[4:]:
+        self.assertEqual(carriers, [CURRENT, W16_COMPLETE, W12_COMPLETE, W08_COMPLETE, W05_COMPLETE])
+        for schema in g.STATE_SCHEMAS[5:]:
             with self.subTest(fields=len(schema)):
                 self.assertNotIn('multihit_draws', schema)
         # The multihit copy on any generation older than the complete W13 layout is not a registered schema (only the
         # complete W13 layout plus the copy, which is the complete W05 layout, is).
-        for schema in g.STATE_SCHEMAS[5:]:
+        for schema in g.STATE_SCHEMAS[6:]:
             with self.subTest(fields=len(schema)):
                 self.assertNotIn(schema | frozenset(W05), g.STATE_SCHEMAS)
         # W05's copy on the complete W03b layout without W13's copy (a skipped generation) is not a schema either.
         self.assertNotIn(W03B_COMPLETE | frozenset(W05), g.STATE_SCHEMAS)
 
     def test_the_complete_w12_layout_is_a_historical_generation_without_the_stockpile_layers(self):
-        """Gen 3 wave 4 (W16): stockpile_layers is carried by the current layout only; on any generation older than the
-        complete W12 layout (a skipped generation) it is no schema."""
+        """Gen 3 wave 4 (W16): stockpile_layers is carried by the wave-4 and current layouts only; on any generation older
+        than the complete W12 layout (a skipped generation) it is no schema."""
         self.assertEqual(g.STOCKPILE_FIELDS, W16)
-        self.assertEqual(g.STATE_SCHEMAS[1], W12_COMPLETE)
-        self.assertEqual([schema for schema in g.STATE_SCHEMAS if 'stockpile_layers' in schema], [CURRENT])
-        for schema in g.STATE_SCHEMAS[2:]:
+        self.assertEqual(g.STATE_SCHEMAS[2], W12_COMPLETE)
+        self.assertEqual([schema for schema in g.STATE_SCHEMAS if 'stockpile_layers' in schema], [CURRENT, W16_COMPLETE])
+        for schema in g.STATE_SCHEMAS[3:]:
             with self.subTest(fields=len(schema)):
                 self.assertNotIn(schema | frozenset(W16), g.STATE_SCHEMAS)
 
     def test_no_older_schema_carries_the_copy(self):
-        """Exactly the generations from W03b on carry the copy: the current layout and the complete W12, W08, W05, W13 and
-        W03b layouts. Every generation before W03b lacks it (the copy is not "current-generation only": later generations
-        inherit it, and the historical schemas carry it too)."""
+        """Exactly the generations from W03b on carry the copy: the current layout and the complete W16, W12, W08, W05, W13
+        and W03b layouts. Every generation before W03b lacks it (the copy is not "current-generation only": later
+        generations inherit it, and the historical schemas carry it too)."""
         carriers = [schema for schema in g.STATE_SCHEMAS if 'random_power_draws' in schema]
-        self.assertEqual(carriers, [CURRENT, W12_COMPLETE, W08_COMPLETE, W05_COMPLETE, W13_COMPLETE, W03B_COMPLETE])
+        self.assertEqual(carriers, [CURRENT, W16_COMPLETE, W12_COMPLETE, W08_COMPLETE, W05_COMPLETE, W13_COMPLETE, W03B_COMPLETE])
         for schema in g.STATE_SCHEMAS:
             with self.subTest(fields=len(schema)):
                 self.assertEqual('random_power_draws' in schema, W03B_COMPLETE <= schema)
-        older = g.STATE_SCHEMAS[6:]
+        older = g.STATE_SCHEMAS[7:]
         # Every schema older than the complete W03b layout lacks the copy.
         for schema in older:
             with self.subTest(fields=len(schema)):
                 self.assertNotIn('random_power_draws', schema)
         # The copy added to the complete W04 layout is, by construction, the complete W03b layout: the oldest
-        # registered schema allowed to carry it. (It is STATE_SCHEMAS[5], so it is excluded from the check below, not
+        # registered schema allowed to carry it. (It is STATE_SCHEMAS[6], so it is excluded from the check below, not
         # exempted from it.)
         self.assertEqual(older[0], PRE_W03B)
         self.assertEqual(PRE_W03B | frozenset(W03B), W03B_COMPLETE)
-        self.assertEqual(g.STATE_SCHEMAS[5], W03B_COMPLETE)
-        self.assertEqual(g.STATE_SCHEMAS[4], W13_COMPLETE)
-        self.assertEqual(g.STATE_SCHEMAS[3], W05_COMPLETE)
-        self.assertEqual(g.STATE_SCHEMAS[2], W08_COMPLETE)
-        self.assertEqual(g.STATE_SCHEMAS[1], W12_COMPLETE)
+        self.assertEqual(g.STATE_SCHEMAS[6], W03B_COMPLETE)
+        self.assertEqual(g.STATE_SCHEMAS[5], W13_COMPLETE)
+        self.assertEqual(g.STATE_SCHEMAS[4], W05_COMPLETE)
+        self.assertEqual(g.STATE_SCHEMAS[3], W08_COMPLETE)
+        self.assertEqual(g.STATE_SCHEMAS[2], W12_COMPLETE)
+        self.assertEqual(g.STATE_SCHEMAS[1], W16_COMPLETE)
         self.assertEqual(g.STATE_SCHEMAS[0], CURRENT)
         # Every schema older than the complete W04 layout, given the copy, is not a registered schema, so the readers'
         # schema gate (finite_gameplay_comparison._state_values: `fields not in STATE_SCHEMAS`) refuses it, not decodes.

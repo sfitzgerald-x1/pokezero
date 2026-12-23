@@ -43,6 +43,13 @@ const RANDOM_POWER_BOUND=30300,PSYWAVE_MIN=50,PSYWAVE_SPAN=101;
 // simulator i (Magnitude) is the engine class {i+100k : k=0..302}, least member i; a Present rand is {rand+10k :
 // k=0..3029}, least member rand; a Tri Attack index j (0 brn, 1 par, 2 frz) is {j+3k : k=0..10099}, least member j.
 const MAGNITUDE_SPAN=100,PRESENT_SPAN=10,TRI_ATTACK_STATUSES=['brn','par','frz'];
+// Gen 3 batch W06 (M03.R8 P4): optional lock_fatigue [2] in [0,4) on any tape schema, the engine's appended
+// ChanceInputs.lock_fatigue (the saved copy on a resumed turn). lockedmove's onEnd confusion (data/conditions.ts:278-281;
+// gen4 removes onAfterMove, so in Gen 3 it ends only at its residual expiry) starts confusion with sourceEffect lockedmove,
+// whose onStart random(2,6) (data/conditions.ts:173-174) returns 2 + lock_fatigue[holder side]: exactly the engine's
+// 2 + v (locked_moves.fatigue_confusion). Inverse: a simulator t is v = t - 2. A tape without the field leaves the draw
+// unresolved (LOCK_FATIGUE_STREAM_ABSENT); it is never coupled to draws[s][7].
+const LOCK_FATIGUE_BOUND=4,LOCK_FATIGUE_MIN=2;
 const hasPhazing=c=>[TAPE_V3,TAPE_V4,TAPE_V5,TAPE_V6].includes(c.schema);
 const hasEntryTies=c=>c.schema===TAPE_V4||c.schema===TAPE_V6;
 const hasInfatuation=c=>c.schema===TAPE_V5||c.schema===TAPE_V6;
@@ -60,6 +67,7 @@ function validTape(c){
       c.entry_ties===undefined&&c.resuming===undefined)
     &&(c.shed_skin===undefined||row(c.shed_skin,[100,100]))
     &&(c.random_power===undefined||row(c.random_power,[RANDOM_POWER_BOUND,RANDOM_POWER_BOUND]))&&(c.residual_ties===undefined||row(c.residual_ties,[2,2,2,2,2,2,2,2]))&&(c.multihit===undefined||validMultihit(c.multihit))
+    &&(c.lock_fatigue===undefined||row(c.lock_fatigue,[LOCK_FATIGUE_BOUND,LOCK_FATIGUE_BOUND]))
     &&(c.item_pick===undefined||row(c.item_pick,[60,60]))&&(c.protect_stall_order===undefined||c.protect_stall_order===0||c.protect_stall_order===1);
 }
 function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',options={}) {
@@ -343,6 +351,15 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
     if(!c)return oldRandom.call(this,m,n);
     const from=caller(),s=seat(this);
     if(m===2&&n===6){const t=yawnSleeper(this);if(t)return 2+sleepColumn(c,'yawn_sleep_duration',t.side.n);}
+    // Gen 3 batch W06: the lockedmove fatigue confusion's duration, read from the HOLDER's side (the residual expiry has no
+    // acting Pokemon of its own), before the actor check and before the generic confusion_duration role.
+    if(m===LOCK_FATIGUE_MIN&&n===6&&this.effect?.id==='confusion'&&this.event?.id==='Start'
+      &&this.event.effect?.id==='lockedmove'){
+      const t=this.effectState?.target,side=t?.side?.n;
+      if(!singles(this)||(side!==0&&side!==1)||!active(this,t))return unknown('LOCK_FATIGUE_CONTEXT',{from});
+      if(!Array.isArray(c.lock_fatigue))return unknown('LOCK_FATIGUE_STREAM_ABSENT',{side});
+      return LOCK_FATIGUE_MIN+take(c,'lock_fatigue',side,c.lock_fatigue[side]);
+    }
     if(s!==0&&s!==1)return unknown('MISSING_ACTOR',from);
     if(from.includes('randomizer')&&m===16&&n===undefined){
       const hit=multihitIndex(this);
@@ -618,10 +635,12 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
         // Nightmare, 2 Curse, the engine's transition.py tie concatenation (residual_tie_draws[:,k] ^ side). The side whose
         // n equals the value goes first, as the draws-column pairs above. One read per column per nonce (key
         // residual_tie:k); `side` in the audit row carries the column, as the effect pairs carry their row. A tape without
-        // the field leaves the pair unresolved (RESIDUAL_TIES_STREAM_ABSENT). Columns 3-7 have no coupling here: no
-        // admitted Gen 3 move reaches their consumers (3 Uproar, 4 Taunt, 5 Disable unwired; 6 the delayed order-11 pair
-        // is W08's, wave 3; 7 spare), so a tie among those handlers still stops at TIE_ORDER below.
-        const tieColumn={ingrain:[0,1],nightmare:[1,7],curse:[2,8]}[group[0].effect?.id];
+        // the field leaves the pair unresolved (RESIDUAL_TIES_STREAM_ABSENT). Gen 3 batch W06: column 3 is Uproar's
+        // pair (order 10, subOrder 11, data/mods/gen4/moves.ts:1487-1488; the engine's UPROAR_RESIDUAL_TIE_COLUMN,
+        // residual_order events 20-21). Columns 4-7 have no coupling here: no admitted Gen 3 move reaches their consumers
+        // (4 Taunt, 5 Disable unwired; 6 the delayed order-11 pair is W08's, wave 3; 7 spare), so a tie among those
+        // handlers still stops at TIE_ORDER below.
+        const tieColumn={ingrain:[0,1],nightmare:[1,7],curse:[2,8],uproar:[3,11]}[group[0].effect?.id];
         if(tieColumn&&group.every(h=>h.effect?.id===group[0].effect.id&&h.order===10&&h.subOrder===tieColumn[1]
           &&originalCallback(h,'Residual'))){
           if(!Array.isArray(c.residual_ties))return unknown('RESIDUAL_TIES_STREAM_ABSENT',{effect:group[0].effect.id});

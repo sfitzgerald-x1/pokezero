@@ -60,6 +60,9 @@ from . import request_law
 from .effects import MoveEffects, from_metadata as effects_from_metadata, stall_success, cure_team, weather_healing
 from .state import FLINCH, FOCUS_PUNCH, FOCUS_LOST, BattleState, bench_indices, empty_state, forced_seats, legal_actions, usable_moves
 from .state import DESTINY_BOND, ATTRACT, TRUANT
+# Gen 3 batch W06 (WIRE-RULINGS M03): the frozen locked-moves module and the one getLockedMove (state.get_locked_move).
+from . import locked_moves as locks
+from .state import get_locked_move, active_lock, LOCK_SLOT_LEAVES, LOCK_MON_LEAVES
 
 
 class MoveTable(NamedTuple):
@@ -118,9 +121,13 @@ class MoveTable(NamedTuple):
     future_attack: delayed.FutureTable | None = None
     # Gen 3 batch W12 (M11b): Dream Eater, Snore, Fake Out, Smelling Salts, Revenge, Weather Ball (gpu_engine/gated_moves.py).
     gated_moves: gated.GatedMoveTable | None = None
-    # Gen 3 batch W16 (M09d): the Stockpile, Spit Up and Swallow rows (stockpile.StockpileTable), appended last. None
-    # keeps every old trajectory (no move reads or writes stockpile_layers).
+    # Gen 3 batch W16 (M09d): the Stockpile, Spit Up and Swallow rows (stockpile.StockpileTable). None keeps every old
+    # trajectory (no move reads or writes stockpile_layers).
     stockpile: stockpiling.StockpileTable | None = None
+    # Gen 3 batch W06 (WIRE-RULINGS M03): locked_moves.LockTable (kind, slot, Defense Curl), appended last (index 46).
+    # None keeps every old trajectory (no lock is ever added); the M03 state leaves then stay neutral apart from the
+    # charge / recharge stamps.
+    locked_moves: locks.LockTable | None = None
 
 
 # Gen 3 batch W09: the I1 member ids; tables_from_metadata builds berries.from_metadata only when the vocabulary names one.
@@ -185,7 +192,8 @@ def tables_from_metadata(metadata: dict) -> MoveTable:
         berries=(berries.from_metadata(metadata)
             if any(name in metadata["vocabulary"].get("items", ()) for name in W09_BERRIES) else None),
         future_attack=delayed.from_metadata(metadata),gated_moves=gated_table,
-        stockpile=stockpiling.from_metadata(metadata))
+        stockpile=stockpiling.from_metadata(metadata),
+        locked_moves=locks.from_metadata(metadata))
 
 
 def state_from_pool(pool, team_indices, *, seed=0, table=None) -> BattleState:
@@ -217,6 +225,57 @@ def _active(value, state, side):
 def _set_active(value, state, side, update):
     rows = jnp.arange(state.hp.shape[0])
     return value.at[rows, side, state.active[rows, side]].set(update)
+
+
+def _lock_put(state, side, lock):
+    """Gen 3 batch W06: write a locked_moves.Lock ([B,5] / [B] leaves, as state.active_lock(state, side) reads them) back
+    to the side's active mon, by name. The module's lane functions change only their own masked lanes."""
+    rows = jnp.arange(state.hp.shape[0]);act = state.active[rows, side]
+    put = lambda name, value: getattr(state, name).at[rows, side, act].set(jnp.asarray(value, jnp.int32))
+    return state._replace(locked_move=put('locked_move', lock.locked_move),
+        locked_counter=put('locked_counter', lock.locked_counter), locked_aux=put('locked_aux', lock.locked_aux),
+        locked_stamp=put('locked_stamp', lock.locked_stamp), lock_clock=put('lock_clock', lock.lock_clock),
+        bide_damage=put('bide_damage', lock.bide_damage), bide_source=put('bide_source', lock.bide_source))
+
+
+def _lock_stamp_starts(before, after, side):
+    """Gen 3 batch W06 (M03.R8 P3): take_stamp for a twoturnmove / mustrecharge that STARTED on the side's active between
+    `before` and `after` (charge_move or recharge_counter 0 -> positive), advancing that mon's lock_clock once per start
+    in the actual order charge, then recharge (they never start in one action). Ends are zeroed by _lock_stamp_ends."""
+    rows = jnp.arange(after.hp.shape[0]);act = after.active[rows, side]
+    lock = active_lock(after, side)
+    charge_start = (before.charge_move[rows, side, act] == 0) & (after.charge_move[rows, side, act] > 0)
+    lock, charge_stamp = locks.take_stamp(lock, charge_start)
+    recharge_start = (before.recharge_counter[rows, side, act] == 0) & (after.recharge_counter[rows, side, act] > 0)
+    lock, recharge_stamp = locks.take_stamp(lock, recharge_start)
+    after = _lock_put(after, side, lock)
+    return after._replace(
+        charge_stamp=after.charge_stamp.at[rows, side, act].set(
+            jnp.where(charge_start, charge_stamp, after.charge_stamp[rows, side, act])),
+        recharge_stamp=after.recharge_stamp.at[rows, side, act].set(
+            jnp.where(recharge_start, recharge_stamp, after.recharge_stamp[rows, side, act])))
+
+
+def _lock_stamp_ends(state):
+    """Gen 3 batch W06 (M03.R10): each external stamp is zeroed with its payload (abort, removal, expiry, departure,
+    faint): charge_stamp with charge_move, recharge_stamp with recharge_counter."""
+    return state._replace(charge_stamp=jnp.where(state.charge_move > 0, state.charge_stamp, 0),
+        recharge_stamp=jnp.where(state.recharge_counter > 0, state.recharge_stamp, 0))
+
+
+def _lock_kick_crash(state, side, table, crash_event, *, focus_band, user_hp):
+    """Gen 3 batch W06 (WIRE-RULINGS M03.R7, R9; X25): the Bide side of a Jump Kick / High Jump Kick crash on the side's
+    active, for W17 (M11d) to call at its crash site with special_damage.CrashEvent and the user's HP BEFORE the crash.
+
+    The event mask is `crash_event.applies` (the Damage event runs, whatever the amount), NOT positive HP loss: an initial
+    0 still reaches Bide, adds 0 and records the self source (BIDE_SOURCE_SELF). An activated Focus Band at 1 HP RETURNS
+    0 and stops dispatch first (locked_moves.kick_crash_relay). A fainting crash also stores it; the faint union clears it.
+    No kick is ported on this base, so nothing calls this yet: tests/test_gpu_engine_gen3_w06.py covers it at helper
+    level and its real-kick tests are PENDING-REFIT: W17. The signature is W17's binding seam: do not change it."""
+    if table.locked_moves is None:return state
+    lock = locks.bide_crash(table.locked_moves, active_lock(state, side), crash=crash_event.amount, hp=user_hp,
+        focus_band=focus_band, crashed=crash_event.applies)
+    return _lock_put(state, side, lock)
 
 
 def _nightmare_sync(before,after,*,_device_public=None):
@@ -685,6 +744,10 @@ class ChanceInputs(NamedTuple):
     # Gen 3 batch W08 (M07; g05_delayed_attack.md): the delayed_accuracy stream, [B,2] uniform [0,100), salt 3741657
     # (delayed_accuracy_chance), indexed by the LANDING TARGET's side: the order-11 impact's random(100) accuracy roll.
     delayed_accuracy: jax.Array | None = None  # [B,2]; None means the value sample_chance_inputs draws
+    # Gen 3 batch W06 (WIRE-RULINGS M03.R8 P4, X17; g01_multi_hit.md 3.3 row lock_fatigue): the lockedmove fatigue
+    # confusion draw, [B,2] bound 4, salt LOCK_FATIGUE_SALT, indexed by the holder's side. Its confusion lasts 2 + v,
+    # independent of the lock-start duration coordinate draws[s][7]; read only when that confusion Start runs.
+    lock_fatigue: jax.Array | None = None  # [B,2]; None means the value sample_chance_inputs draws
 
 
 # Fidelity patch R (design 2.1): ChanceInputs.effect is fold_in(step key, EFFECT_SALT), drawn from the same
@@ -705,12 +768,22 @@ RESIDUAL_TIES_SALT = 3872983
 RESIDUAL_TIES_COLUMNS = 8
 RESIDUAL_TIES_BOUND = 2
 RESIDUAL_TIE_COLUMN = {"ingrain": 0, "nightmare": 1, "curse": 2}   # W13's order-10 readers; W08 reads column 6
-# (residual_order.FUTURE_TIE_COLUMN, the order-11 slot pair); 3, 4, 5 and 7 belong to later waves
+# (residual_order.FUTURE_TIE_COLUMN, the order-11 slot pair); W06 reads column 3 (UPROAR_RESIDUAL_TIE_COLUMN);
+# 4, 5 and 7 belong to later waves
 # Gen 3 batch W08 (M07): the impact's accuracy roll (data/mods/gen4/scripts.ts:169 randomChance(accuracy, 100), reached
 # from data/conditions.ts:417-419). Its own fold_in salt on the step's split keys (distinct from every salt above and from
 # multihit's 2645751), so no existing expression or key advance reads it; one column per landing target side.
 DELAYED_ACCURACY_SALT = 3741657
 DELAYED_ACCURACY_BOUND = 100
+# Gen 3 batch W06 (X12; frozen column table, M09b.R1): residual_ties column 3 belongs to Uproar's 10/11 pair. No fresh
+# residual tie stream. Kept apart from W13's pinned RESIDUAL_TIE_COLUMN literal.
+UPROAR_RESIDUAL_TIE_COLUMN = 3
+# Gen 3 batch W06 (M03.R8 P4): ChanceInputs.lock_fatigue, fold_in(step key, 4358898) (G01's previously unclaimed spare,
+# registered before W06), its own fold_in from the same split key, so no existing field and no key advance reads it.
+# Distinct from 271828, 1618033, 1414213, 314159, 982451653+n, 1732050, 2236067, 2449489, 2828427, 3872983, 2645751
+# (W05's multihit) and 3741657 (W08's delayed_accuracy).
+LOCK_FATIGUE_SALT = 4358898
+LOCK_FATIGUE_BOUND = 4
 
 
 def shed_skin_chance(keys):
@@ -728,6 +801,12 @@ def delayed_accuracy_chance(keys):
     """Gen 3 batch W08: ChanceInputs.delayed_accuracy [B,2] in [0,100) from the step's split keys (split(state.keys,2)[:,1])."""
     return jax.vmap(lambda key:jax.random.randint(jax.random.fold_in(key,DELAYED_ACCURACY_SALT),(2,),0,
         DELAYED_ACCURACY_BOUND))(keys)
+
+
+def lock_fatigue_chance(keys):
+    """Gen 3 batch W06: ChanceInputs.lock_fatigue [B,2] in [0,4) from the step's split keys (split(state.keys,2)[:,1])."""
+    return jax.vmap(lambda key:jax.random.randint(jax.random.fold_in(key,LOCK_FATIGUE_SALT),(2,),0,
+        LOCK_FATIGUE_BOUND))(keys)
 
 
 def effect_chance(keys):
@@ -758,7 +837,8 @@ def sample_chance_inputs(state: BattleState) -> ChanceInputs:
         effect=effect_chance(keys),shed_skin=shed_skin_chance(keys),random_power=formula_rules.random_power_chance(keys),
         residual_ties=residual_ties_chance(keys),
         multihit=multihit_rules.multihit_chance(keys),
-        delayed_accuracy=delayed_accuracy_chance(keys))
+        delayed_accuracy=delayed_accuracy_chance(keys),
+        lock_fatigue=lock_fatigue_chance(keys))
 
 
 def action_mask(state,table):
@@ -935,9 +1015,10 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     # Gen 3 batch W05: the ELEVENTH entry (index 10, after W13's residual_ties (batch,8) at index 9) is ChanceInputs.multihit
     # [B,2,20] (bounds multihit.MULTIHIT_BOUNDS), optional like effect/shed_skin/random_power/residual_ties; no bounds table
     # exists here for any stream, so only its shape is checked. Gen 3 batch W08: the TWELFTH (index 11) is
-    # ChanceInputs.delayed_accuracy [B,2] (bound DELAYED_ACCURACY_BOUND), optional the same way.
+    # ChanceInputs.delayed_accuracy [B,2] (bound DELAYED_ACCURACY_BOUND), optional the same way. Gen 3 batch W06: the
+    # THIRTEENTH entry (index 12, after W08's delayed_accuracy) is ChanceInputs.lock_fatigue [B,2] (bound LOCK_FATIGUE_BOUND).
     shapes = ((batch,2,12),(batch,2),(batch,2),(batch,2),(batch,2),(batch,),(batch,2,5),(batch,2),(batch,2),(batch,8),
-              (batch,2,multihit_rules.MULTIHIT_WIDTH),(batch,2))
+              (batch,2,multihit_rules.MULTIHIT_WIDTH),(batch,2),(batch,2))
     for index,(value,shape) in enumerate(zip(chance_inputs,shapes,strict=True)):
         if value is None and index>=6:continue   # optional streams derive from keys
         compatible=(index==6 and value is not None and value.shape==(batch,2,4))
@@ -1012,6 +1093,12 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     delayed_accuracy_draws=chance_inputs.delayed_accuracy
     if delayed_accuracy_draws is None:delayed_accuracy_draws=delayed_accuracy_chance(splits[:,1])
     delayed_accuracy_draws=jnp.where(resuming[:,None],state.delayed_accuracy_draws,delayed_accuracy_draws)
+    # Gen 3 batch W06 (M03.R8 P4; the residual block's suspension rules): the lock_fatigue stream, the same way. A
+    # resumed suspended turn replays the ORIGINAL saved draw (state.lock_fatigue_draws, saved when the turn first suspended
+    # and carried unchanged through every repeated suspension below); a fresh input never replaces it on a resume.
+    lock_fatigue_draws=chance_inputs.lock_fatigue
+    if lock_fatigue_draws is None:lock_fatigue_draws=lock_fatigue_chance(splits[:,1])
+    lock_fatigue_draws=jnp.where(resuming[:,None],state.lock_fatigue_draws,lock_fatigue_draws)
     # Replacement requests do not consume another ordinary-turn chance block.
     # A separate counted fold-in distinguishes repeated hazard-KO entry ties.
     entry_ties = chance_inputs.entry_ties
@@ -1050,11 +1137,19 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     moves = state.moves[rows[:, None], sides, state.active, slot]
     charge_moves=state.charge_move[rows[:,None],sides,state.active]
     moves=jnp.where(charge_moves>0,charge_moves,moves)
+    # Gen 3 batch W06 (WIRE-RULINGS M03.R1, R3, R8; X16): the ONE locked choice (state.get_locked_move): the oldest present
+    # LockMove answerer (the five M03 slots, twoturnmove, mustrecharge) decides the queued move, BEFORE priority, target and
+    # Focus Punch preparation, so the charge substitution above no longer has absolute precedence: an older lock overrides
+    # it. The locked identity is the actual move (a slot-0 transport index is never executed in its place).
+    _w06_choice=get_locked_move(state)
+    moves=jnp.where(_w06_choice.held & (_w06_choice.move>0),_w06_choice.move,moves)
     moves = jnp.where(struggle, table.struggle, moves)
     # Fidelity M1: a mustrecharge holder's queued action is the pseudo-move 'recharge' (sim/side.ts
     # chooseMove, getLockedMove). It is no move (dex.moves.get misses): priority 0 and the user's
     # Speed order it, and no Focus Punch preparation or Pursuit can fire. Move id 0 has exactly that.
-    _recharging = state.recharge_counter[rows[:, None], sides, state.active] > 0
+    # Gen 3 batch W06: the external recharge answer is the oldest answerer's transport move 0 (held, move 0); a zero
+    # transport move does not erase it, and a younger recharge no longer overrides an older lock.
+    _recharging = _w06_choice.held & (_w06_choice.source==locks.N_SLOTS+1)
     moves = jnp.where(_recharging, 0, moves)
     if _lifecycle_trace:_focus_capture=None
     if table.focus_punch is not None:
@@ -1395,6 +1490,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         move,chosen_slot=repeating.override(work,side,move,chosen_slot,struggle=struggle[rows,side])
         caller_move=move
         charge_locked=_active(work.charge_move,work,side)>0
+        _w06_action_before=work   # Gen 3 batch W06: the action's twoturnmove / mustrecharge starts (_lock_stamp_starts)
         chance = draws[rows, side]
         move_context = ~replacement | (state.pending_residual & (saved_actor == side))
         eligible = (live & move_context & ~paused & ~moves_cancelled & ~switches[rows, side]
@@ -1556,20 +1652,88 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         moves_cancelled |= eligible & (hp == 0)
         if table.solar_beam is not None:
             work=charging.clear(work,side,eligible=eligible & ~before.can_act)
+        # Gen 3 batch W06 (WIRE-RULINGS M03.R2, R4; X7.2 item 11; X25): Bide's onBeforeMove at priority 0, after every
+        # earlier BeforeMove handler (recharge 11, sleep/freeze 10, Truant 9, flinch 8, confusion 3, attraction 2,
+        # paralysis 1: m.before_move and _recharge_turn above), for WHATEVER move the holder is about to run
+        # (locked_moves.bide_before_move, contract C3). An earlier handler that stopped the holder (a confusion self-hit
+        # included: bide_self_hit's transient sum is never written) runs MoveAborted, which removes Bide (M03.R2, kept apart
+        # from X25). Nonfinal: -activate; a Bide move then ends in its beforeMoveCallback BEFORE PP and moveUsed with no
+        # MoveAborted (sim/battle-actions.ts:328-334); any other move runs on. Final: -end, then a failure or the release
+        # through tryMoveHit (data/mods/gen3/moves.ts:64-98); BeforeMove returns false either way: no PP, no moveUsed, no
+        # AfterMove / AfterMoveSecondarySelf (no King's Rock, no Shell Bell), MoveAborted removes Bide.
+        _w06_bide_stop=jnp.zeros_like(live);_w06_release=jnp.zeros_like(live);_w06_bide_aborted=jnp.zeros_like(live)
+        if table.locked_moves is not None:
+            _w06_lock=active_lock(work,side)
+            _w06_bide_move=_w06_lock.locked_move[:,locks.SLOT_BIDE]   # the bide id, read before the slot is removed
+            _w06_bide_holder=_move_action_ran & locks.present(_w06_lock)[:,locks.SLOT_BIDE]
+            _w06_lock,_w06_bide=locks.bide_before_move(table.locked_moves,_w06_lock,eligible=_move_action_ran,
+                can_act=eligible & before.can_act,executing_bide=table.locked_moves.kind[move]==locks.KIND_BIDE,
+                foe_active=work.active[rows,foe])
+            work=_lock_put(work,side,_w06_lock)
+            # Both duration-1 exits (-fail and the release, opposing or self-target) print -end|X|Bide: the public bag
+            # drops bide (engine_device_public_hooks.bide_turn). The stored amount is never read there.
+            if _device_public is not None:device_public.bide_turn(_device_public,work,side,_w06_bide,_move_action_ran)
+            _w06_bide_stop=_w06_bide.stops_move | _w06_bide.fail | _w06_bide.release
+            # Gen 3 batch W14 x W06: Bide's duration-1 BeforeMove returns false on fail or release, running MoveAborted
+            # (clearing Charge); a nonfinal Bide stop ends in beforeMoveCallback without MoveAborted (WIRE-RULINGS:228).
+            _w06_bide_aborted=_w06_bide.fail | _w06_bide.release
+            # An opposing-source release runs the ordinary hit pipeline below against the CURRENT foe active (an inactive
+            # source retargets, M03.R4), as the Bide move (fixed damage 2 x totalDamage, no crit, no PP, no moveUsed).
+            _w06_release=_w06_bide.release & ~_w06_bide.self_target
+            # X25 self-source release: tryMoveHit(holder, holder, bide). The holder's own Invulnerability (none at this
+            # base), Normal-type immunity (a Ghost holder is immune), accuracy 100 against its OWN accuracy and evasion
+            # stages with its own Hustle / Compound Eyes / Sand Veil, ONE roll on draws[s][6], then 2 x totalDamage of fixed
+            # damage to the holder: its own Substitute does not block (target === source), no Wonder Guard (target ===
+            # source), no gotAttacked, no Counter record (an ally source). Focus Band on this damage is refused by
+            # ported/m03.json until W21. The holder can faint; a faint cancels the remaining actions.
+            _w06_self=_w06_bide.release & _w06_bide.self_target
+            _w06_self_typ=table.type[_w06_bide_move]
+            _w06_self_types=_active(work.types,work,side)
+            _w06_self_immune=(table.type_num[_w06_self_typ,_w06_self_types[:,0]]
+                * table.type_num[_w06_self_typ,_w06_self_types[:,1]])==0
+            _w06_self_ability=_active(work.ability,work,side)
+            _w06_self_hustle=jnp.zeros_like(live);_w06_self_eyes=jnp.zeros_like(live);_w06_self_veil=jnp.zeros_like(live)
+            if table.combat is not None:
+                _w06_self_hustle=table.combat.hustle[_w06_self_ability] & table.combat.physical_type[_w06_self_typ]
+                _w06_self_eyes=table.combat.compound_eyes[_w06_self_ability]
+            if table.weather is not None:
+                _w06_self_veil=table.weather.sand_veil[_w06_self_ability] & (climate.effective(table.weather,work.weather,
+                    work.ability[rows[:,None],sides,work.active],work.hp[rows[:,None],sides,work.active])==climate.SAND)
+            _w06_self_boosts=_active(work.boosts,work,side)
+            _w06_self_hit=m.accuracy_hit(jnp.full_like(move,100),_w06_self_boosts[:,5],_w06_self_boosts[:,6],chance[:,6],
+                hustle=_w06_self_hustle,compound_eyes=_w06_self_eyes,sand_veil=_w06_self_veil)
+            _w06_self_hp=_active(work.hp,work,side)
+            _w06_self_dealt=jnp.where(_w06_self & _w06_self_hit & ~_w06_self_immune,
+                jnp.minimum(_w06_self_hp,_w06_bide.damage),0)
+            work=work._replace(hp=_set_active(work.hp,work,side,_w06_self_hp-_w06_self_dealt))
+            moves_cancelled |= _w06_self & (_w06_self_hp-_w06_self_dealt==0)
+            if _device_public is not None:
+                device_public.hp_line(_device_public,work,side,_w06_self_dealt>0,source_class=device_public.HP_ACTION)
+                device_public.observe(_device_public,work,_w06_self)
+            # No lifecycle receipt owns -activate / -end / -fail |move: Bide| or the release: fail closed (UNKNOWN).
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w06_bide_holder)
         acts = eligible & before.can_act & ~moves_cancelled
+        acts &= ~_w06_bide_stop   # Gen 3 batch W06: Bide's BeforeMove false / beforeMoveCallback: no PP, no moveUsed
         # Gen 3 batch W14: BeforeMove returned false (sleep, freeze, flinch, a confusion self-hit, paralysis, attraction,
-        # Truant): MoveAborted names the chosen move (sim/battle-actions.ts:312-321). The no-PP return below runs neither
-        # MoveAborted nor AfterMove (:339-344), so it is in neither mask.
-        _w14_aborted=_w14_aborted | (eligible & ~before.can_act)
+        # Truant, or Bide's duration-1 fail/release): MoveAborted names the chosen move (sim/battle-actions.ts:312-321).
+        # The no-PP return below and a nonfinal Bide beforeMoveCallback stop run neither MoveAborted nor AfterMove.
+        _w14_aborted=_w14_aborted | (eligible & ~before.can_act) | _w06_bide_aborted
         active = work.active[rows, side]
         old_pp = work.pp[rows, side, active, chosen_slot]
-        acts &= charge_locked | struggle[rows,side] | (old_pp>0)
+        # Gen 3 batch W06 (M03.R3; locked_moves contract C2): runMove deducts no PP while getLockedMove() is set at the PP
+        # point (after BeforeMove, sim/battle-actions.ts:336-347), whatever move executes (an Encore-overridden Metronome
+        # included), and a locked move at 0 PP still runs. The first Thrash / Rollout / Uproar / Bide turn pays (the
+        # volatile is added later). charge_locked keeps its own existing exemption.
+        _w06_exempt=jnp.zeros_like(live)
+        if table.locked_moves is not None:
+            _w06_exempt=locks.pp_exempt(active_lock(work,side))
+        acts &= charge_locked | _w06_exempt | struggle[rows,side] | (old_pp>0)
         used_pp = 1
         if table.pressure is not None:
             used_pp = pp_cost.cost(table.pressure,move,_active(work.types,work,side),
                 _active(work.ability,work,foe),_active(work.hp,work,foe))
         work = work._replace(pp=work.pp.at[rows, side, active, chosen_slot].set(
-            jnp.where(acts & ~charge_locked & ~struggle[rows, side], jnp.maximum(0, old_pp - used_pp), old_pp)))
+            jnp.where(acts & ~charge_locked & ~_w06_exempt & ~struggle[rows, side], jnp.maximum(0, old_pp - used_pp), old_pp)))
         work=work._replace(last_move=_set_active(work.last_move,work,side,
             jnp.where(acts,caller_move,_active(work.last_move,work,side))))
         work=history.record_move(work,side,chosen_slot,eligible=acts,struggle=struggle[rows,side])
@@ -1588,7 +1752,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         if _device_public is not None:
             device_public.observe(_device_public,work,eligible)
             device_public.move(_device_public,work,side,caller_move,caller_acts,
-                pp_use=~charge_locked & ~struggle[rows,side],original=not False,pressure_table=table.pressure)
+                pp_use=~charge_locked & ~_w06_exempt & ~struggle[rows,side],original=not False,pressure_table=table.pressure)
         # Gen 3 batch W14 (M09c.R2, X3): the move AfterMove names is the one ACTUALLY executed, battle.activeMove
         # (sim/battle-actions.ts:367): the called move after a Sleep Talk call that executes, otherwise the outer move. The
         # Sleep Talk branch below assigns `move = called` even when the call cannot execute; that selection never counts.
@@ -1613,8 +1777,15 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                     _active(work.ability,work,foe),_active(work.hp,work,foe))-1
                 caller_pp=work.pp[rows,side,active,chosen_slot]
                 work=work._replace(pp=work.pp.at[rows,side,active,chosen_slot].set(
-                    jnp.where(acts & sleep_usable & ~charge_locked & ~struggle[rows,side],
+                    jnp.where(acts & sleep_usable & ~charge_locked & ~_w06_exempt & ~struggle[rows,side],
                         jnp.maximum(0,caller_pp-called_extra),caller_pp)))
+        if table.locked_moves is not None:
+            # Gen 3 batch W06 (M03): Rollout / Ice Ball onModifyMove in useMoveInner's ModifyMove (data/mods/gen3/scripts.ts:
+            # 163; data/moves.ts:15396-15400, :9270-9274), after BeforeMove and PP, before TryMove and accuracy, for the
+            # EXECUTED move (a Sleep Talk call included): with no volatile of its own id, a user that is not asleep and has a
+            # target adds it (duration 1, hitCount 0), so a miss still leaves it to end at this turn's residual.
+            work=_lock_put(work,side,locks.modify_move(table.locked_moves,move,active_lock(work,side),acts=acts,
+                asleep=_active(work.status,work,side)==m.SLP,has_target=_active(work.hp,work,foe)>0))
         # Gen 3 batch W16 (M09d.R1, X3): the EXECUTED move reaches runMove's AfterMove (sim/battle-actions.ts:365-369; the
         # called move is this.battle.activeMove, data/mods/gen3/scripts.ts:161). `acts` here is past BeforeMove, the PP
         # check and the Sleep Talk dispatch: a Spit Up called by a successful Sleep Talk is executed (its layers go even
@@ -1678,6 +1849,14 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             _public_trace = public_callbacks.move(_public_trace,side,work.active[rows,side],
                 work.active[rows,foe],caller_move,eligible=caller_acts & ~(_sleep_talk_supported if _lifecycle_trace else jnp.zeros_like(acts)),
                 unsupported=charge_locked | ((sleep_usable | ~acts) & ~(_sleep_failure if _lifecycle_trace else jnp.zeros_like(acts))))
+        # Gen 3 batch W06 (M03.R4; X7 scope): an opposing-source Bide release enters tryMoveHit from inside BeforeMove, so
+        # it skipped PP, moveUsed, the move line, the caller's ModifyMove and TryMove / Try gates above (caller_acts stays
+        # False: no AfterMove, White Herb or Choice lock follows). From here it runs the ordinary hit pipeline as the Bide
+        # move against the current foe active: accuracy 100 with the ordinary stages and items on draws[s][6], Protect,
+        # Wonder Guard, the Normal-type immunity, Substitute, then 2 x totalDamage of fixed damage (no crit, no roll).
+        if table.locked_moves is not None:
+            move=jnp.where(_w06_release,_w06_bide_move,move)
+            acts=acts | _w06_release
         if _lifecycle_trace:
             from . import engine_protect_callbacks as protect_callbacks
             _protect_pending=None;_protect_block_capture=None;_protect_block_mask=jnp.zeros_like(acts)
@@ -1757,6 +1936,15 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 _public_trace=status_callbacks.unknown(_public_trace,acts & ((power!=_gated_power)
                     | table.gated_moves.weather_ball[move] | table.gated_moves.dream_eater[move]
                     | table.gated_moves.smelling_salts[move] | table.gated_moves.fake_out[move]))
+        if table.locked_moves is not None:
+            # Gen 3 batch W06 (M03.R3): Rollout / Ice Ball basePowerCallback, basePower * 2^hitCount (contactType volatile's
+            # hitCount, x2 more after Defense Curl), read BEFORE the BasePower chain below; the volatile is not advanced
+            # here (the damage step below advances it only on a landed hit). The observers read static power: UNKNOWN.
+            _w06_static_power=power
+            power,_=locks.rollout_base_power(table.locked_moves,move,active_lock(work,side),power=power,
+                asleep=_active(work.status,work,side)==m.SLP,defense_curl=locks.defense_curl_active(_active(work.volatile,work,side)),
+                eligible=jnp.ones_like(acts))
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & (power!=_w06_static_power))
         # Struggle's ??? (gen4 struggle onModifyMove) is resolved before the stat events: no type item matches it.
         is_struggle = move == table.struggle
         typ = jnp.where(is_struggle, 0, typ)
@@ -1867,6 +2055,10 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # Gen 3 batch W15 (M11c.R3): Present's heal branch (basePower 0) returns from getDamage before the crit roll
             # (sim/battle-actions.ts:1678 vs :1682-1701): no critical hit (random_power.critical).
             critical=random_power.critical(_w15.heal,critical)
+        if table.locked_moves is not None:
+            # Gen 3 batch W06 (M03.R4): Bide's release moveData carries `damage`, so getDamage returns it before the crit
+            # roll (sim/battle-actions.ts:1664-1670): no critical hit.
+            critical=critical & ~_w06_release
         _w04_screen=False
         if table.side_conditions is not None:
             # Gen 3 batch W04: Reflect (Physical) / Light Screen (Special) on the defender's side halve the hit in Gen 3's
@@ -1972,6 +2164,11 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # sim/battle-actions.ts:1678; random_power.damage), so no HP, Substitute, Counter / Mirror Coat or drain write
             # below sees a positive amount. gen3_damage already gives 0 at power 0; this keeps any override from writing one.
             damage=random_power.damage(_w15.heal,damage)
+        if table.locked_moves is not None:
+            # Gen 3 batch W06 (M03.R4): the release deals 2 x totalDamage as fixed damage (no roll, no modifiers), 0 on the
+            # Normal-type immunity (a Ghost) or Wonder Guard (`immune`). Substitute and Endure caps below apply unchanged.
+            damage=jnp.where(_w06_release,jnp.where(immune,0,_w06_bide.damage),damage)
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w06_release)
         # Bonemerang's second hit (design R.2): every hit of Gen 3's multihit loop is its own moveHit, so it
         # runs its own getDamage: a critical roll and a damage roll, here from the appended effect stream
         # (effect[s][0], 85+effect[s][1]). Same attacker, target and modifiers as the first hit.
@@ -2061,6 +2258,20 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # Neither -fail nor the layer start/end lines have a public-tape owner: every acting row is UNKNOWN there.
             if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & (table.stockpile.stockpile[move]
                 | table.stockpile.spit_up[move] | table.stockpile.swallow[move]))
+        _w06_bide_use=jnp.zeros_like(acts);_w06_bide_hit=jnp.zeros_like(acts)
+        if table.locked_moves is not None:
+            # Gen 3 batch W06 (M03.R4): using Bide (not a release) is a self-targeted move with Gen 3 accuracy 100
+            # (data/mods/gen3/moves.ts:59): tryMoveHit(user, user) rolls draws[s][6] against the user's OWN accuracy and
+            # evasion stages with its own Hustle / Compound Eyes / Sand Veil (data/mods/gen3/scripts.ts:342-389). It never
+            # targets the foe: no foe accuracy, Protect, TryHit, Substitute or damage, so `hit` is cleared and the start
+            # (locks.bide_start) reads `_w06_bide_hit` instead. Fail closed on the public tape.
+            _w06_bide_use=acts & ~_w06_release & (table.locked_moves.kind[move]==locks.KIND_BIDE)
+            _w06_bide_veil=(table.weather.sand_veil[_active(work.ability,work,side)] & (effective_weather==climate.SAND)
+                if table.weather is not None else jnp.zeros_like(acts))
+            _w06_bide_hit=m.accuracy_hit(accuracy,attack_boosts[:,5],attack_boosts[:,6],chance[:,6],always_hit=always_hit,
+                hustle=hustle_accuracy,compound_eyes=compound_eyes,sand_veil=_w06_bide_veil)
+            hit&=~_w06_bide_use
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w06_bide_use)
         if _direct_hit_context is not None and _direct_hit_registered:
             _direct_accuracy_hit=hit
         if _thunder_wave_context is not None:
@@ -2097,6 +2308,11 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                         protected[rows,foe],table.effects.protectable[move],_direct_hit_context,eligible=acts)
             if _device_public is not None:
                 device_public.port_protect(_device_public,side,acts,hit,protected[rows,foe],table.effects.protectable[move])
+            if table.locked_moves is not None:
+                # Gen 3 batch W06 (M03.R2): Protect / Detect blocking a lockedmove holder resets its duration to 2
+                # (data/mods/gen4/moves.ts:1045-1056), whatever move it is using.
+                work=_lock_put(work,side,locks.protect_blocked(table.locked_moves,active_lock(work,side),
+                    blocked=acts & hit & protected[rows,foe] & table.effects.protectable[move]))
             hit &= ~(protected[rows,foe] & table.effects.protectable[move])
             if _lifecycle_trace and _direct_hit_context is not None and _direct_hit_registered and _direct_hit_context.data.protect is not None:
                 _public_trace,_protect_block_capture=protect_callbacks.finish_block(_public_trace,_protect_block_pending,hit)
@@ -2194,6 +2410,22 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             work=side_rules.to_state(work,_w04_break.counters)
             if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,
                 _w04_break.removed_reflect | _w04_break.removed_light_screen)
+        if table.locked_moves is not None:
+            # Gen 3 batch W06 (M03.R4, contract C4): Uproar's onTryHit wakes every sleeping active on both sides
+            # (data/moves.ts:20229-20237). It runs after accuracy, every TryHit (Protect, Soundproof, Wonder Guard) and the
+            # natural immunity, BEFORE the Substitute check and damage, so a Substitute does not stop it. cureStatus clears
+            # SLP with its counters and Rest origin; Nightmare (bit 18) ends with the sleep (_nightmare_sync).
+            _w06_wakes=locks.uproar_wakes(table.locked_moves,move,try_hit_passed=acts & hit & ~immune)
+            _nightmare_before=work
+            for _w06_side in range(2):
+                _w06_cure=_w06_wakes & (_active(work.status,work,_w06_side)==m.SLP)
+                work=work._replace(**{name:_set_active(getattr(work,name),work,_w06_side,
+                    jnp.where(_w06_cure,jnp.zeros_like(_active(getattr(work,name),work,_w06_side)),
+                        _active(getattr(work,name),work,_w06_side)))
+                    for name in ('status','status_counter','sleep_skipped','rest_origin')})
+                if _device_public is not None:device_public.observe(_device_public,work,_w06_cure)
+            work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w06_wakes)
         hp = _active(work.hp, work, foe)
         sub_hp = _active(work.substitute_hp,work,foe)
         hits_sub = (sub_hp > 0) & ~bypass_sub
@@ -2212,11 +2444,28 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # successful absorbed hit that leaves the Substitute unchanged, and nothing spills over to the Pokemon.
             damage=jnp.where(_w03b_psywave & hits_sub,jnp.where(immune,0,
                 _w03b_psywave_hit.numerator//formula_rules.PSYWAVE_DENOMINATOR),damage)
-        dealt = jnp.where(acts & hit,jnp.minimum(capacity,damage),0)
+        if table.locked_moves is not None:
+            # Gen 3 batch W06 (M03.R3): the basePowerCallback advance (hitCount++, duration 2 while hitCount < 5) happens
+            # only where getDamage runs: accuracy, Protect, TryHit and the immunity passed (a Substitute hit counts). The
+            # power was read above from the volatile BEFORE this advance.
+            _,_w06_rolled=locks.rollout_base_power(table.locked_moves,move,active_lock(work,side),power=table.power[move],
+                asleep=_active(work.status,work,side)==m.SLP,defense_curl=jnp.zeros_like(acts),eligible=acts & hit & ~immune)
+            work=_lock_put(work,side,_w06_rolled)
+        dealt =jnp.where(acts & hit,jnp.minimum(capacity,damage),0)
         foe_hp = hp - jnp.where(hits_sub,0,dealt)
         work = work._replace(hp=_set_active(work.hp,work,foe,foe_hp),
             substitute_hp=_set_active(work.substitute_hp,work,foe,
                 sub_hp - jnp.where(hits_sub,dealt,0)))
+        if table.locked_moves is not None:
+            # Gen 3 batch W06 (M03.R4): Bide's onDamage (priority -101) on the foe holder adds this Move hit's relay and
+            # records the attacker's party index (last source wins). A Substitute hit runs no Damage event; a relay of 0
+            # (Endure / False Swipe at 1 HP) stops dispatch first. Where the holder survives the relay equals `dealt`; a
+            # fainting holder loses every lock leaf in the faint union, so the pre-clamp amount is never observed.
+            # This is hit 1 of a W05 multi-hit move too; its hits 2+ accumulate inside the W05 loop below.
+            work=_lock_put(work,foe,locks.bide_accumulate(table.locked_moves,active_lock(work,foe),damage=dealt,
+                source=work.active[rows,side],landed=acts & hit & ~hits_sub & (dealt>0)))
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,
+                acts & locks.present(active_lock(work,foe))[:,locks.SLOT_BIDE])
         if _device_public is not None:
             device_public.damage(_device_public,work,side,jnp.where(hits_sub,0,dealt),jnp.where(hits_sub,0,dealt),acts)
             if _sp_hit_by is not None:
@@ -2232,7 +2481,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 device_public.law_strike(_device_public,work,side,move,caller_move,critical,hits_sub,
                     acts & hit & ~hits_sub & enduring[rows,foe] & (damage>=hp),jnp.where(hits_sub,0,dealt),hp,foe_hp,num,den,
                     acts & hit & (dealt>0),sub_before=sub_hp,sub_after=sub_hp-jnp.where(hits_sub,dealt,0),
-                    hit_by=_law_hit_by[rows,side],locked=charge_locked)
+                    # Gen 3 batch W06: a locked continuation's line carries [from] lockedmove as Solar Beam's release does
+                    # (sim/battle-actions.ts:336-347), so set_posterior refuses it as `called` too.
+                    hit_by=_law_hit_by[rows,side],locked=charge_locked | _w06_exempt)
                 _law_hit_by=_law_hit_by.at[rows,foe].set(_law_hit_by[rows,foe] | (acts & hit & (dealt>0)))
             device_public.negative_hp_line(_device_public,work,foe,acts & ~hits_sub & (dealt>0),source_class=device_public.negative_items.HP_ACTION)
             device_public.observe(_device_public,work,acts)
@@ -2276,7 +2527,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # no Hit event; Present's heal does. The user gets Rage whenever the hit was not `false`: a Substitute hit and a KO
             # included, a miss, Protect or an immunity not. The lifecycle tape has no owner for either line: UNKNOWN.
             _rage_landed=acts & hit & ~immune
-            _rage_attack=~(table.combat.status_move[move] if table.combat is not None else table.power[move]<=0)
+            _rage_attack=~(table.combat.status_move[move] if table.combat is not None else ((table.power[move]<=0) & ~_w06_release))
             work,_rage_raised=_rage_hit(work,table,foe,_rage_landed & _rage_attack & ~_w15_no_hit & ~hits_sub,
                 _device_public=_device_public)
             _rage=power_markers.set_rage(table.power_markers,_active(work.volatile,work,side),move,
@@ -2384,6 +2635,10 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 device_public.negative_hp_line(_device_public,work,foe,_second & ~_sub2 & (_dealt2>0),source_class=device_public.negative_items.HP_ACTION)
                 device_public.observe(_device_public,work,_second)
             _taken2=_second & ~_sub2 & (_dealt2>0)
+            if table.locked_moves is not None:
+                # Gen 3 batch W06 (M03.R4): Bonemerang's second hit is its own Damage event on a Bide holder.
+                work=_lock_put(work,foe,locks.bide_accumulate(table.locked_moves,active_lock(work,foe),damage=_dealt2,
+                    source=work.active[rows,side],landed=_taken2))
             _taken_amount=_taken_amount.at[rows,foe].set(jnp.where(_taken2,_dealt2,_taken_amount[rows,foe]))
             _taken_kind=_taken_kind.at[rows,foe].set(jnp.where(_taken2,
                 jnp.where(physical | table.damage_moves.hidden_power[move],1,2),_taken_kind[rows,foe]))
@@ -2528,6 +2783,12 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                         source_class=device_public.negative_items.HP_ACTION)
                     device_public.observe(_device_public,work,_w05_run)
                 _w05_taken=_w05_run & ~_w05_hits_sub & (_w05_dealt>0)
+                if table.locked_moves is not None:
+                    # Gen 3 batch W06 on W05 (M03.R4 x M01.R3): each hit 2+ is its own Damage event on a Bide holder, so
+                    # it adds its own relay (hit 1 was added at the shared damage site). A hit the Substitute took adds
+                    # nothing; the hits after it breaks do.
+                    work=_lock_put(work,foe,locks.bide_accumulate(table.locked_moves,active_lock(work,foe),
+                        damage=_w05_dealt,source=work.active[rows,side],landed=_w05_taken))
                 _taken_amount=_taken_amount.at[rows,foe].set(jnp.where(_w05_taken,_w05_dealt,_taken_amount[rows,foe]))
                 _taken_kind=_taken_kind.at[rows,foe].set(jnp.where(_w05_taken,
                     jnp.where(physical | table.damage_moves.hidden_power[move],1,2),_taken_kind[rows,foe]))
@@ -2669,6 +2930,12 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             if table.secondary is not None:
                 _rest_immune=rest & table.secondary.ability_immunity[_active(work.ability,work,side),m.SLP]
             rest &= ~_rest_immune
+            if table.locked_moves is not None:
+                # Gen 3 batch W06 (M03.R4, contract C5): Rest's onHit setStatus('slp') fails while any active holds Uproar
+                # (onAnySetStatus, data/moves.ts:20260-20269); onHit returns before the heal, so neither HP nor status moves.
+                _w06_rest_blocked=rest & locks.sleep_blocked(locks.holds_uproar(active_lock(work)))
+                rest &= ~_w06_rest_blocked
+                if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w06_rest_blocked)
             if _lifecycle_trace:
                 _rest_write_ready=self_move_callbacks.rest_write_supported(_public_trace,_rest_pending,rest)
                 _public_trace=status_callbacks.unknown(_public_trace,rest&~_rest_write_ready)
@@ -3129,6 +3396,12 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 apply_status &= ~_w04_guard.blocked
                 if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w04_guard.blocked)
             apply_status &= ~_sleep_clause
+            if table.locked_moves is not None:
+                # Gen 3 batch W06 (M03.R4, contract C5): a primary sleep (Hypnosis, Spore, Sleep Powder, ...) fails while
+                # any active holds Uproar (onAnySetStatus returns null for slp, data/moves.ts:20260-20269).
+                _w06_sleep_blocked=apply_status & (status==m.SLP) & locks.sleep_blocked(locks.holds_uproar(active_lock(work)))
+                apply_status &= ~_w06_sleep_blocked
+                if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w06_sleep_blocked)
             if _toxic_context is not None:
                 _toxic_requested=acts & (move==_toxic_context.data.move_id)
                 if _lifecycle_trace:
@@ -3257,6 +3530,30 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                     work=secondaries.after_status_event(work,side,foe,status,table.secondary,
                         applied=apply_status,item_table=table.items,_device_public=_device_public)
                 work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)
+        if table.locked_moves is not None:
+            # Gen 3 batch W06 (M03.R2, R5, R4, R7): the self volatiles. Thrash / Outrage / Petal Dance lockedmove and Uproar
+            # come from selfDrops on a landed hit (a Substitute hit and a KO included; not a miss, Protect or immunity),
+            # each on its own slot, reading draws[s][7] (trueDuration 2 + (v & 1); Uproar 2 + v). Bide starts on its own
+            # self-accuracy result (above). Defense Curl adds its bit whenever it executes (its Def +1 is the effects row).
+            _w06_landed=acts & hit & ~immune
+            _w06_lock=locks.after_hit(table.locked_moves,move,active_lock(work,side),landed=_w06_landed,
+                true_roll=chance[:,7],uproar_roll=chance[:,7])
+            _w06_lock=locks.bide_start(table.locked_moves,move,_w06_lock,landed=_w06_bide_use & _w06_bide_hit)
+            work=_lock_put(work,side,_w06_lock)
+            _w06_curl=acts & ~_w06_release & table.locked_moves.defense_curl[move]
+            work=work._replace(volatile=_set_active(work.volatile,work,side,locks.set_defense_curl(table.locked_moves,move,
+                _active(work.volatile,work,side),acts=acts & ~_w06_release)))
+            # Defense Curl's own boosts {def: 1} (data/moves.ts:3428-3445; locked_moves.DEFENSE_CURL_BOOSTS). effects.py's
+            # row for it is still empty at A2 (tests/test_gpu_engine_gen3_r2.py pins that) and effects.py is not this
+            # batch's file, so the +1 is applied here, once, on the lanes that execute it; +6 is the ceiling (no change).
+            work=work._replace(boosts=_set_active(work.boosts,work,side,jnp.clip(_active(work.boosts,work,side)
+                + jnp.where(_w06_curl[:,None],jnp.asarray(locks.DEFENSE_CURL_BOOSTS,jnp.int32),0),-6,6)))
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,
+                _w06_curl | (acts & (table.locked_moves.kind[move]!=locks.KIND_NONE)))
+            if _device_public is not None:device_public.observe(_device_public,work,_w06_curl)
+            # M03.R8 P3: a twoturnmove (charging.try_move) or mustrecharge (_recharge_set) started in this action takes its
+            # stamp from the same per-mon clock, so getLockedMove() orders it against the lock volatiles by age.
+            work=_lock_stamp_starts(_w06_action_before,work,side)
         if table.sustain is not None:
             if _lifecycle_trace:
                 from . import engine_leech_seed_callbacks as leech_callbacks
@@ -3442,6 +3739,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 work = secondaries.apply_contact(work,side,move,phazing_draws[rows,side],table.secondary,
                     eligible=acts & hit & (dealt>0) & ~hits_sub & ~_w05_move,item_table=table.items,_device_public=_device_public,
                     sleep_roll=effect_draws[rows,side,2],infatuation_table=table.infatuation)
+            # Gen 3 batch W06 (contract C5): an Effect Spore sleep while either active holds Uproar is refused inside
+            # secondaries.apply_contact itself (no write, no berry), so every caller of it (W05's per-hit one too) is gated.
         work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)
         if table.secondary is not None:
             if _lifecycle_trace:
@@ -3820,7 +4119,10 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         # Gen 3 batch W13 (X12): events 14-19, Ingrain, Nightmare, Curse, each pair on its own residual_ties column
         # (RESIDUAL_TIE_COLUMN: 0, 1, 2), never an existing draws/effect column.
         residual_tie_draws[:,0,None] ^ sides,residual_tie_draws[:,1,None] ^ sides,
-        residual_tie_draws[:,2,None] ^ sides),axis=1)
+        residual_tie_draws[:,2,None] ^ sides,
+        # Gen 3 batch W06 (M03.R5; WAVE-PLAN v3.1 W13 residual_ties column 3 = Uproar): events 20-21, the Uproar pair
+        # (order 10, subOrder 11), on residual_ties column 3 (UPROAR_RESIDUAL_TIE_COLUMN); no fresh stream.
+        residual_tie_draws[:,UPROAR_RESIDUAL_TIE_COLUMN,None] ^ sides),axis=1)
     event_keys = residual_order.event_key(end_speed[:,event_sides],event_suborder[None,:],tie)
     event_order = jnp.argsort(event_keys,axis=1)
     for order in range(residual_order.EVENTS):
@@ -3837,6 +4139,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         ingrain_event = residual_order.is_kind(event,'ingrain')
         nightmare_event = residual_order.is_kind(event,'nightmare')
         curse_event = residual_order.is_kind(event,'curse')
+        uproar_event = residual_order.is_kind(event,'uproar')
         battle_continues = jnp.all(jnp.any(work.hp > 0, axis=2), axis=1)
         eligible = residual_ready & battle_continues
         if _device_public is not None:_device_residual_before=work
@@ -3849,7 +4152,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         # kind mask is all false: a handler writes back what it read and enters, appends and refuses nothing. Lifecycle mode
         # skips those accounting calls too; one with a false mask only re-ORs the ledger's sticky refusal into the tape.
         # Since Gen 3 batch W13, position 0 always holds an Ingrain event (its subOrder 1 is the lowest) and
-        # POSITIONS['ability'] is 1, 2, 3, 11, so lifecycle mode also emits this gate at position 0. There ability_event is
+        # POSITIONS['ability'] is 1, 2, 3, 12 (11 before W06), so lifecycle mode also emits this gate at position 0. There ability_event is
         # all false: Speed Boost's accounting call only performs that OR, before any position-0 reader of the tape refusal
         # (Encore's kernel-risk branch below), and Shed Skin cures, boosts and reveals nothing (step_with_chance refuses a
         # device observer in lifecycle mode). Without the entry table _all_positions keeps them all.
@@ -4150,6 +4453,12 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 & ~_yawn_clause(work,side))
             if table.secondary is not None:
                 _yawn_sleep&=~table.secondary.ability_immunity[_active(work.ability,work,side),m.SLP]
+            if table.locked_moves is not None:
+                # Gen 3 batch W06 (M03.R4, contract C5): Yawn's end trySetStatus('slp') fails while any active holds Uproar;
+                # the Yawn volatile still ends (its counter fell above).
+                _w06_yawn_blocked=_yawn_sleep & locks.sleep_blocked(locks.holds_uproar(active_lock(work)))
+                _yawn_sleep&=~_w06_yawn_blocked
+                if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w06_yawn_blocked)
             work=work._replace(status=_set_active(work.status,work,side,jnp.where(_yawn_sleep,m.SLP,_active(work.status,work,side))),
                 status_counter=_set_active(work.status_counter,work,side,
                     jnp.where(_yawn_sleep,2+effect_draws[rows,side,2],_active(work.status_counter,work,side))),
@@ -4198,6 +4507,16 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_curse.amount>0)
                 if _device_public is not None:
                     device_public.hp_line(_device_public,work,side,_curse.amount>0,source_class=device_public.HP_POST_ITEM)
+        if order in residual_order.POSITIONS['uproar']:   # W06: elsewhere no uproar event sorts here
+            # Gen 3 batch W06 (M03.R5): Uproar's residual at order 10, subOrder 11 (data/mods/gen4/moves.ts:1487-1488): the
+            # duration falls; at 0 onEnd (-end|X|Uproar); else onResidual deletes it after Struggle and prints [upkeep].
+            if table.locked_moves is not None:
+                _w06_uproar_live=eligible & uproar_event & (_active(work.hp,work,side)>0)
+                if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,
+                    _w06_uproar_live & locks.holds_uproar(active_lock(work,side)))
+                _w06_uproar,_=locks.uproar_residual(table.locked_moves,active_lock(work,side),eligible=_w06_uproar_live,
+                    used_struggle=_active(work.last_move,work,side)==table.struggle)
+                work=_lock_put(work,side,_w06_uproar)
         # R2: in lifecycle mode Encore runs at every position (its kernel-risk branch counts each visit).
         if order in residual_order.POSITIONS['encore'] or _lifecycle_trace:
             if table.encore is not None:
@@ -4308,6 +4627,12 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 substitute_hp=_set_active(work.substitute_hp,work,side,jnp.where(_w08_r.hits_sub,_w08_r.substitute_hp,
                     _active(work.substitute_hp,work,side))),
                 hp=_set_active(work.hp,work,side,_w08_hp-_w08_dealt))
+            if table.locked_moves is not None:
+                # Gen 3 batch W06 on W08 (M03.R4 x M07): a landed delayed hit is a Move Damage event on a Bide holder
+                # (data/moves.ts:1286-1291), adding dealt HP and recording the original caster party index (_w08_source);
+                # a Substitute hit adds nothing and a fainting holder is cleared by the faint union below.
+                work=_lock_put(work,side,locks.bide_accumulate(table.locked_moves,active_lock(work,side),
+                    damage=_w08_dealt,source=_w08_source,landed=_w08_r.hits_mon & (_w08_dealt>0)))
             if table.power_markers is not None:   # Rage: delayed Future Sight / Doom Desire Hit event
                 work,_=_rage_hit(work,table,side,_w08_r.hits_mon,_device_public=_device_public)
             # A delayed KO joins the faint queue (spreadDamage's faint() only queues it).
@@ -4418,6 +4743,26 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     _recharge_tick=residual_ready & jnp.all(jnp.any(work.hp>0,axis=2),axis=1)
     work=work._replace(recharge_counter=jnp.where(_recharge_tick[:,None,None] & (work.recharge_counter>0),
         work.recharge_counter-1,work.recharge_counter))
+    if table.locked_moves is not None:
+        # Gen 3 batch W06 (M03.R2, R3, R4, R6): lockedmove, rollout, iceball and bide have no onResidualOrder, so they run in
+        # the same unnumbered tail as mustrecharge. Each handler touches only its own slot (the speedSort shuffle of a tie
+        # changes only the log order), so each side's slots tick in one pass. A lockedmove that ends with trueDuration <= 1
+        # adds confusion: 2 + lock_fatigue_draws[s] (the holder side's fatigue draw, never draws[s][7]), read only where
+        # confusion's Start runs (not already confused, no Own Tempo).
+        for _w06_side in range(2):
+            _w06_tail_live=_recharge_tick & (_active(work.hp,work,_w06_side)>0)
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,
+                _w06_tail_live & jnp.any(locks.present(active_lock(work,_w06_side)),axis=-1))
+            _w06_tail,_w06_tail_res=locks.tail_residual(table.locked_moves,active_lock(work,_w06_side),eligible=_w06_tail_live,
+                asleep=_active(work.status,work,_w06_side)==m.SLP,
+                used_struggle=_active(work.last_move,work,_w06_side)==table.struggle)
+            work=_lock_put(work,_w06_side,_w06_tail)
+            _w06_tempo=(table.secondary.own_tempo[_active(work.ability,work,_w06_side)] if table.secondary is not None
+                else jnp.zeros_like(_w06_tail_live))
+            _w06_confusion=locks.fatigue_confusion(_w06_tail_res.fatigue,_active(work.confusion_counter,work,_w06_side),
+                own_tempo=_w06_tempo,roll=lock_fatigue_draws[:,_w06_side])
+            work=work._replace(confusion_counter=_set_active(work.confusion_counter,work,_w06_side,_w06_confusion))
+            if _device_public is not None:device_public.observe(_device_public,work,_w06_tail_res.fatigue)
     work=linking.prune(work)
     work=infatuation.clear_fainted(work,eligible=live)
     work=work._replace(volatile=jnp.where(work.hp>0,work.volatile,
@@ -4439,6 +4784,13 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     work=work._replace(volatile=power_markers.clear_all(work.volatile,where=work.hp<=0))
     # Fidelity M1: and mustrecharge (design 2.4).
     work=work._replace(recharge_counter=jnp.where(work.hp>0,work.recharge_counter,0))
+    # Gen 3 batch W06 (M03.R10): and every lock volatile with its payload, stamps and clock (lockedmove, rollout, iceball,
+    # uproar, bide; bide_source back to -1), the external charge / recharge stamps with their payloads, and defensecurl.
+    work=work._replace(**{name:jnp.where((work.hp>0)[...,None],getattr(work,name),0) for name in LOCK_SLOT_LEAVES},
+        **{name:jnp.where(work.hp>0,getattr(work,name),0) for name in LOCK_MON_LEAVES if name!='bide_source'},
+        bide_source=jnp.where(work.hp>0,work.bide_source,locks.BIDE_SOURCE_NONE),
+        volatile=jnp.where(work.hp>0,work.volatile,work.volatile & jnp.uint32(~locks.DEFENSE_CURL & 0xffffffff)))
+    work=_lock_stamp_ends(work)
     # Fidelity M2: and perishsong, yawn and partiallytrapped (design 2.4). A trapper's faint leaves its target's trap
     # until that target's next residual tick releases it silently (data/mods/gen5/conditions.ts:14-20).
     work=work._replace(**{name:jnp.where(work.hp>0,getattr(work,name),0) for name in ("perish_counter","yawn_counter","partial_trap_counter")},
@@ -4484,6 +4836,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     # Gen 3 batch W08 (M07): the one saved suspended-turn copy of the delayed_accuracy stream, zero otherwise. A resumed
     # step that suspends again saves the replayed (original) value, so repeated suspension keeps the first draw.
     work = work._replace(delayed_accuracy_draws=jnp.where(defer_residual[:,None],delayed_accuracy_draws,0))
+    # Gen 3 batch W06 (M03.R8 P4): and of the lock_fatigue stream (the original copy through repeated suspension), zero
+    # otherwise: a completed turn leaves no stale draw.
+    work = work._replace(lock_fatigue_draws=jnp.where(defer_residual[:,None],lock_fatigue_draws,0))
     if _lifecycle_trace:
         from . import engine_baton_pass_callbacks as baton_callbacks
         _public_trace=baton_callbacks.finalize_request(_public_trace,work)
@@ -4508,12 +4863,14 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 volatile=work.volatile.at[rows,side,active].set(jnp.where(tick,next_vol,old_vol)))
     if table.solar_beam is not None:
         work=charging.residual(work,eligible=ordinary)
+    # Gen 3 batch W06 (M03.R10): an external stamp ends with its payload (charge expiry above, recharge tick, faint).
+    work=_lock_stamp_ends(work)
     # Gen 3 batch W09 (WIRE-RULINGS I1 rule 4, X7.16; berries.py WIRE CONTRACT 3): the residual action's closing Update
     # (sim/battle.ts:2868-2875, then :2988-2990), run only when no replacement request returns first (:2981-2986): the
     # battle continues and both actives are alive. Lum and infatuation run their onUpdate at the same event, then the I1
-    # berries (a Chesto holder put to sleep by Yawn at the residual wakes this turn). Its lines follow |upkeep, after the
-    # device turn_end observation order, so the device carry does not project them: a lane where this Update changed
-    # anything is refused by name (device_public.w09_unprojected), never dropped.
+    # berries (a Chesto holder put to sleep by Yawn or a Persim holder fatigued by Thrash at the residual cures this
+    # turn). Its lines follow |upkeep, after the device turn_end observation order, so the device carry does not project
+    # them: a lane where this Update changed anything is refused by name (device_public.w09_unprojected), never dropped.
     _w09_post_residual=(residual_ready & ~work.done
         & jnp.all(work.hp[rows[:,None],sides,work.active]>0,axis=1))
     _w09_residual_before=work

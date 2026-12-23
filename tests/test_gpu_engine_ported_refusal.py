@@ -684,6 +684,9 @@ FRAGMENT_DELTAS = {
     # Gen 3 batch W13 (M09b): Ingrain, Memento, Nightmare; Curse's B00 Ghost-form conditional is retired (curse stays
     # admitted by B00's own conditional, as brickbreak did; the fragment does not list curse).
     'm09b.json': ('W13', _ids('move', 'ingrain memento nightmare'), ('B00:curse',)),
+    # Gen 3 batch W06 (M03; X24 literal delta): the eight locked-move ids, each but Defense Curl also under its own
+    # conditional (Focus Band / King's Rock refused until W21), no retirement, no shared admission.
+    'm03.json': ('W06', _ids('move', 'thrash outrage petaldance rollout iceball defensecurl uproar bide'), ()),
     # Gen 3 batch W08 (M07): the two delayed attacks, no retirement.
     'm07.json': ('W08', _ids('move', 'doomdesire futuresight'), ()),
     # Gen 3 batch W14 (M09c): Charge, Mud Sport and Water Sport (Rage is admitted by rage_leppa.json), no retirement.

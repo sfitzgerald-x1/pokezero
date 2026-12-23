@@ -212,10 +212,10 @@ class StepSourceTests(unittest.TestCase):
         # Gen 3 batch W05 (wave-2 refit, design ruling Q8): W13's residual_ties stays at CI 9 (frozen prefix); W05's
         # multihit at CI 10 (None default) is declared separately and exactly.
         self.assertEqual(fields[9:10], ['residual_ties'])
-        # Wave 3 (W08): delayed_accuracy at CI 11 (None default).
-        self.assertEqual(fields[10:], ['multihit', 'delayed_accuracy'])
+        # Wave 3 (W08): delayed_accuracy at CI 11 (None default); Wave 5 (W06): lock_fatigue at CI 12 (None default).
+        self.assertEqual(fields[10:], ['multihit', 'delayed_accuracy', 'lock_fatigue'])
         assigns = [s for s in chance.body if isinstance(s, ast.AnnAssign)]
-        for position in (8, 9, 10, 11):
+        for position in (8, 9, 10, 11, 12):
             with self.subTest(position=position, field=fields[position]):
                 self.assertIsInstance(assigns[position].value, ast.Constant)
                 self.assertIsNone(assigns[position].value.value)
@@ -230,13 +230,13 @@ class StepSourceTests(unittest.TestCase):
         names = [s.target.id for s in fields]
         self.assertEqual(names[34:37], ['ohko', 'formula_moves', 'side_conditions'])
         # Gen 3 batch W05 (wave-2 refit, design ruling Q8): the wave-1 suffix stays at 37-38 (frozen prefix); W05's
-        # multihit 39 and held_extra 40 (each None) are declared separately and exactly.
+        # multihit 39 and held_extra 40, then W06's locked_moves 41 (each None), are declared separately and exactly.
         self.assertEqual(names[37:39], ['residual_volatiles', 'random_power'])
         # Rage / Leppa batch: power_markers 41, berries 42. Wave 3: future_attack 43 (W08), gated_moves 44 (W12).
-        # Wave 4: stockpile 45 (W16). Each None.
+        # Wave 4: stockpile 45 (W16). Wave 5: locked_moves 46 (W06). Each None.
         self.assertEqual(names[39:], ['multihit', 'held_extra', 'power_markers', 'berries', 'future_attack', 'gated_moves',
-                                      'stockpile'])
-        for position in range(35, 46):
+                                      'stockpile', 'locked_moves'])
+        for position in range(35, 47):
             with self.subTest(position=position, field=names[position]):
                 self.assertIsInstance(fields[position].value, ast.Constant)
                 self.assertIsNone(fields[position].value.value)
@@ -291,14 +291,14 @@ class TableRowTests(unittest.TestCase):
         fields = self.transition.MoveTable._fields
         self.assertEqual(fields[34:37], ('ohko', 'formula_moves', 'side_conditions'))
         # Gen 3 batch W05 (wave-2 refit, design ruling Q8): the wave-1 suffix stays at 37-38 (frozen prefix); W05's
-        # multihit 39 and held_extra 40 are declared separately and exactly.
+        # multihit 39 and held_extra 40, then W06's locked_moves 41, are declared separately and exactly.
         self.assertEqual(fields[37:39], ('residual_volatiles', 'random_power'))
         # Rage / Leppa batch: power_markers 41, berries 42. Wave 3: future_attack 43 (W08), gated_moves 44 (W12).
-        # Wave 4: stockpile 45 (W16).
+        # Wave 4: stockpile 45 (W16). Wave 5: locked_moves 46 (W06).
         self.assertEqual(fields[39:], ('multihit', 'held_extra', 'power_markers', 'berries', 'future_attack', 'gated_moves',
-                                       'stockpile'))
+                                       'stockpile', 'locked_moves'))
         for name in ('formula_moves', 'side_conditions', 'residual_volatiles', 'random_power', 'multihit', 'held_extra',
-                     'power_markers', 'berries', 'future_attack', 'gated_moves', 'stockpile'):
+                     'power_markers', 'berries', 'future_attack', 'gated_moves', 'stockpile', 'locked_moves'):
             self.assertIsNone(self.transition.MoveTable._field_defaults[name])
         f = self.table.formula_moves
         want = {'hp_scaled': {'eruption', 'waterspout'}, 'endeavor': {'endeavor'}, 'half_hp': {'superfang'},
@@ -562,9 +562,10 @@ class UnchangedTests(StepHarness, unittest.TestCase):
         # multihit at CI 10 (None default) is declared separately and exactly.
         self.assertEqual(self.t.ChanceInputs._fields[9:10], ('residual_ties',))
         self.assertIsNone(self.t.ChanceInputs._field_defaults['residual_ties'])
-        self.assertEqual(self.t.ChanceInputs._fields[10:], ('multihit', 'delayed_accuracy'))    # wave 3: W08 at CI 11
+        self.assertEqual(self.t.ChanceInputs._fields[10:], ('multihit', 'delayed_accuracy', 'lock_fatigue'))    # W08 CI 11, W06 CI 12
         self.assertIsNone(self.t.ChanceInputs._field_defaults['multihit'])
         self.assertIsNone(self.t.ChanceInputs._field_defaults['delayed_accuracy'])
+        self.assertIsNone(self.t.ChanceInputs._field_defaults['lock_fatigue'])
 
     def test_ordinary_moves_are_unchanged_by_the_wiring(self):
         """Without formula rows in the lanes the step is bitwise the same with and without MoveTable.formula_moves: Tackle

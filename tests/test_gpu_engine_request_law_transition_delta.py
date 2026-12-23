@@ -28,9 +28,10 @@ from tests.test_gpu_engine_runswitch_speed_transition_delta import undo as undo_
 from tests.test_gpu_engine_runswitch_speed_transition_delta import (
     AFTER_W15_TRANSITION_SHA256, BEFORE_RAGE_LEPPA_TRANSITION_SHA256, BEFORE_W05_TRANSITION_SHA256,
     BEFORE_W20_TRANSITION_SHA256, BEFORE_WAVE3_CHAIN, BEFORE_WAVE3_TRANSITION_SHA256, BEFORE_WAVE4_TRANSITION_SHA256,
-    GEN3_INT1_ANCHOR_MUTANTS, GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA, GEN3_K_TRANSITION_DELTA,
-    GEN3_RAGE_LEPPA_TRANSITION_DELTA, GEN3_TRANSITION_DELTA, GEN3_W05_TRANSITION_DELTA, GEN3_W20_TRANSITION_DELTA,
-    GEN3_W3_TRANSITION_DELTA, GEN3_WAVE4_TRANSITION_DELTA, PART3_TRANSITION_DELTA, SPEED_DELTA)
+    BEFORE_WAVE5_TRANSITION_SHA256, GEN3_INT1_ANCHOR_MUTANTS, GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA,
+    GEN3_K_TRANSITION_DELTA, GEN3_RAGE_LEPPA_TRANSITION_DELTA, GEN3_TRANSITION_DELTA, GEN3_W05_TRANSITION_DELTA,
+    GEN3_W20_TRANSITION_DELTA, GEN3_W3_TRANSITION_DELTA, GEN3_WAVE4_TRANSITION_DELTA, GEN3_WAVE5_TRANSITION_DELTA,
+    PART3_TRANSITION_DELTA, SPEED_DELTA)
 
 ROOT = Path(__file__).resolve().parents[1]
 PREVIOUS_TRANSITION_SHA256 = '565b242dfba91176d539d908d7340e8dfc6f6d29fdfc46c6c59748413aa2cb8a'  # sha256 of transition.py source text before request law
@@ -44,7 +45,8 @@ PREVIOUS_STATE_SHA256 = 'a4e8b505c4ee5e1a0df143c392f5a9f2897bc0f71176ee413e4140c
 # BEFORE_W05_STATE_SHA256: GEN3_W05_STATE_DELTA's reversal must still reach it.
 # Wave 3 (W08 + W12): that literal is kept, unchanged, as AFTER_W05_STATE_SHA256, which the wave-3 reversal must reach.
 # CURRENT_STATE_SHA256 is UNMEASURED (None): the wave-3 pin step must fill it; test_current_state_identity FAILS until then.
-CURRENT_STATE_SHA256: str | None = '9c9a4a331ac6b92cf17e92cbd1a8350b21975d613c899977ae48bdca4b1b7a36'
+CURRENT_STATE_SHA256: str | None = '6d534fdcdefa2507d2f8ca8b324f43ce172c2c997b10e5541a284649114fa9d3'
+BEFORE_WAVE5_STATE_SHA256 = '9c9a4a331ac6b92cf17e92cbd1a8350b21975d613c899977ae48bdca4b1b7a36'
 BEFORE_WAVE4_STATE_SHA256 = '215e21e30b57d6fe52e00f8aeda5480799aa5832919564cfb9e49584d86fb724'
 AFTER_W05_STATE_SHA256 = 'f5c95f7f8ec6912913c0cb66c220e33f3396a2705fcda211752bee980ddc880e'
 BEFORE_W13_STATE_SHA256 = '226f2b29145eb2cd7f540e0c61a11be2960126332febe4567d804f142b1b1fc6'
@@ -258,6 +260,21 @@ GEN3_W16_STATE_DELTA = (
      "        active_move_actions=side())\n"),
 )
 GEN3_W16_STATE_FIELD = 'stockpile_layers'
+# Gen 3 wave 5 (W06: ten M03 lock leaves, active_lock, get_locked_move, usable_moves): undone FIRST; reaches BEFORE_WAVE5_STATE_SHA256.
+GEN3_W06_STATE_DELTA = (
+    ('from . import request_law\nfrom . import locked_moves as locks   # Gen 3 batch W06: the frozen M03 module (jax only; no state import)\n\n',
+     'from . import request_law\n\n'),
+    ("    stockpile_layers: jax.Array        # [B,2,6] int32, Stockpile layers 0..3; 0 for every mon of a game that never used it\n    # Gen 3 batch W06 (WIRE-RULINGS M03.R1-R10, X25): the ten M03 leaves, appended in exactly this order after W16's\n    # stockpile_layers. All int32. Their positions here (BS 91-100) are the actual consecutive layout's; no consumer reads\n    # them by position. Lock slots (locked_moves.SLOT_*): 0 lockedmove, 1 rollout, 2 iceball, 3 uproar, 4 bide.\n    locked_move: jax.Array             # [B,2,6,5] int32, the slot volatile's move id; 0 = absent\n    locked_counter: jax.Array          # [B,2,6,5] int32, that volatile's duration\n    locked_aux: jax.Array              # [B,2,6,5] int32, lockedmove trueDuration / rollout,iceball hitCount; 0 otherwise\n    bide_damage: jax.Array             # [B,2,6] int32, bide totalDamage\n    bide_source: jax.Array             # [B,2,6] int32, -1 none, 0..5 opposing party index, 6 the holder (BIDE_SOURCE_SELF)\n    locked_stamp: jax.Array            # [B,2,6,5] int32, insertion stamp (lock_clock when added); 0 = absent\n    lock_clock: jax.Array              # [B,2,6] int32, per-mon LockMove insertion clock; 0 at departure and faint\n    charge_stamp: jax.Array            # [B,2,6] int32, twoturnmove (charge_move) insertion stamp; 0 with charge_move\n    recharge_stamp: jax.Array          # [B,2,6] int32, mustrecharge (recharge_counter) insertion stamp; 0 with the counter\n    lock_fatigue_draws: jax.Array      # [B,2] int32, saved ChanceInputs.lock_fatigue while suspended; 0 otherwise\n\n\n# Gen 3 batch W06: the getLockedMove answerer index of the two external answerers in get_locked_move (the module's\n# N_SLOTS + e convention, locked_moves.LockedChoice.source): twoturnmove (charge_move) and mustrecharge (recharge_counter).\nLOCK_SOURCE_CHARGE = 5\nLOCK_SOURCE_RECHARGE = 6\n# The M03 per-slot leaves ([B,2,6,5]) and per-mon leaves ([B,2,6]), by name (no consumer reads them by position).\nLOCK_SLOT_LEAVES = ('locked_move', 'locked_counter', 'locked_aux', 'locked_stamp')\nLOCK_MON_LEAVES = ('lock_clock', 'bide_damage', 'bide_source', 'charge_stamp', 'recharge_stamp')\n\n",
+     '    stockpile_layers: jax.Array        # [B,2,6] int32, Stockpile layers 0..3; 0 for every mon of a game that never used it\n\n'),
+    ('        active_move_actions=side(),\n        stockpile_layers=mon(),\n        # Gen 3 batch W06: neutral M03 values (no lock; bide_source -1).\n        locked_move=jnp.zeros((b,2,6,5),jnp.int32),locked_counter=jnp.zeros((b,2,6,5),jnp.int32),\n        locked_aux=jnp.zeros((b,2,6,5),jnp.int32),bide_damage=mon(),bide_source=jnp.full((b,2,6),-1,jnp.int32),\n        locked_stamp=jnp.zeros((b,2,6,5),jnp.int32),lock_clock=mon(),charge_stamp=mon(),recharge_stamp=mon(),\n        lock_fatigue_draws=side())\n\n',
+     '        active_move_actions=side(),\n        stockpile_layers=mon())\n\n'),
+    ('    return slots + (slots >= active[..., None])\n\n\ndef active_lock(state: BattleState, side=None):\n    """locked_moves.Lock of the active mon(s): [B,2,5] / [B,2] per leaf, or [B,5] / [B] for one side (an int or a [B]\n    array). Read by name (LOCK_SLOT_LEAVES, LOCK_MON_LEAVES)."""\n    if side is None:\n        slot = lambda v: jnp.take_along_axis(v, state.active[..., None, None], axis=2)[..., 0, :]\n        mon = lambda v: jnp.take_along_axis(v, state.active[..., None], axis=2)[..., 0]\n    else:\n        rows = jnp.arange(state.hp.shape[0]);act = state.active[rows, side]\n        slot = mon = lambda v: v[rows, side, act]\n    return locks.Lock(slot(state.locked_move), slot(state.locked_counter), slot(state.locked_aux),\n                      slot(state.locked_stamp), mon(state.lock_clock), mon(state.bide_damage), mon(state.bide_source))\n\n\ndef get_locked_move(state: BattleState) -> locks.LockedChoice:\n    """Gen 3 batch W06 (WIRE-RULINGS M03.R1, R3, R8; X16): the ONE getLockedMove() of each side\'s active, [B,2].\n\n    priorityEvent(\'LockMove\') (sim/pokemon.ts:970-973) over every present answerer, the OLDEST by insertion stamp\n    (locked_moves.locked_choice): the five M03 slots (locked_stamp), twoturnmove (charge_move, charge_stamp) and\n    mustrecharge (recharge_counter, recharge_stamp). charge_move no longer wins absolutely. The external recharge answer\n    is kept even though its transport move is 0: held is True and source is LOCK_SOURCE_RECHARGE. This is the single\n    locked-choice function: W07 (M04) adds its charge answerer HERE (the external tuple), never in a second dispatcher.\n    """\n    lock = active_lock(state)\n    pick = lambda v: jnp.take_along_axis(v, state.active[..., None], axis=2)[..., 0]\n    charge, recharge = pick(state.charge_move), pick(state.recharge_counter)\n    external = ((charge > 0, charge, pick(state.charge_stamp)),\n                (recharge > 0, jnp.zeros_like(charge), pick(state.recharge_stamp)))\n    return locks.locked_choice(lock, external=external)\n\n',
+     '    return slots + (slots >= active[..., None])\n\n'),
+    ("        moves=jnp.where(recharging[...,None],jnp.arange(4)==0,moves)\n    # Gen 3 batch W06 (M03.R3; locked_moves contract C1): a held getLockedMove() offers ONE locked choice, decided by the\n    # oldest present answerer (get_locked_move): the FIRST slot holding the locked id, else slot 0 as a transport index\n    # only (sim/pokemon.ts:994-1005), ignoring PP, Disable, Choice and Encore; the recharge answer (move 0) is slot 0.\n    # This replaces the charge and recharge filters above whenever any answerer is present, so neither wins absolutely.\n    # Request structs without the M03 leaves (request fixtures, as for recharge_counter above) keep the filters above.\n    if hasattr(state,'locked_move'):\n        choice=get_locked_move(state)\n        slots,_=locks.request_slots(choice.move,move_ids)\n        moves=jnp.where(choice.held[...,None],jnp.where((choice.move>0)[...,None],slots,jnp.arange(4)==0),moves)\n    return moves\n",
+     '        moves=jnp.where(recharging[...,None],jnp.arange(4)==0,moves)\n    return moves\n'),
+    ("    charge|=recharging(state)\n    # Gen 3 batch W06: any held getLockedMove() traps the side (sim/pokemon.ts:965-969 getMoveRequestData).\n    if hasattr(state,'locked_move'):charge|=get_locked_move(state).held\n    charge|=partially_trapped(state)\n",
+     '    charge|=recharging(state)\n    charge|=partially_trapped(state)\n'),
+)
 GEN3_W08_STATE_FIELDS = ('future_counter', 'future_move', 'future_damage', 'future_source', 'delayed_accuracy_draws')
 GEN3_W12_STATE_FIELD = 'active_move_actions'
 # Plausible wrong wave-3 layouts (good text in the live state.py, bad replacement).
@@ -338,9 +355,17 @@ def _sha256(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def _wave4_state():
+    """The wave-4 (W16) state.py: the live wave-5 source with W06 undone, its identity asserted."""
+    text = undo((ROOT / 'gpu_engine/state.py').read_text(), GEN3_W06_STATE_DELTA)
+    if _sha256(text) != BEFORE_WAVE5_STATE_SHA256:
+        raise AssertionError('the wave-5 state.py reversal does not reach the wave-4 source')
+    return text
+
+
 def _wave3_state():
-    """The wave-3 (W12) state.py: the live wave-4 source with W16 undone, its identity asserted."""
-    text = undo((ROOT / 'gpu_engine/state.py').read_text(), GEN3_W16_STATE_DELTA)
+    """The wave-3 (W12) state.py: the wave-4 source with W16 undone, its identity asserted."""
+    text = undo(_wave4_state(), GEN3_W16_STATE_DELTA)
     if _sha256(text) != BEFORE_WAVE4_STATE_SHA256:
         raise AssertionError('the wave-4 state.py reversal does not reach the wave-3 source')
     return text
@@ -688,8 +713,11 @@ class DeclaredDeltaTests(unittest.TestCase):
         w20 = GEN3_W20_TRANSITION_DELTA
         rage_leppa = GEN3_RAGE_LEPPA_TRANSITION_DELTA
         self.assertEqual(GEN3_TRANSITION_DELTA,
-                         GEN3_WAVE4_TRANSITION_DELTA + GEN3_W3_TRANSITION_DELTA + w20 + rage_leppa + w05 + GEN3_K_TRANSITION_DELTA)
-        wave3 = undo_stored_speeds(live, GEN3_WAVE4_TRANSITION_DELTA)
+                         GEN3_WAVE5_TRANSITION_DELTA + GEN3_WAVE4_TRANSITION_DELTA + GEN3_W3_TRANSITION_DELTA + w20
+                         + rage_leppa + w05 + GEN3_K_TRANSITION_DELTA)
+        wave4 = undo_stored_speeds(live, GEN3_WAVE5_TRANSITION_DELTA)
+        self.assertEqual(_sha256(wave4), BEFORE_WAVE5_TRANSITION_SHA256)
+        wave3 = undo_stored_speeds(wave4, GEN3_WAVE4_TRANSITION_DELTA)
         self.assertEqual(_sha256(wave3), BEFORE_WAVE4_TRANSITION_SHA256)
         text = undo_stored_speeds(wave3, GEN3_W3_TRANSITION_DELTA)
         self.assertEqual(_sha256(text), BEFORE_WAVE3_TRANSITION_SHA256)

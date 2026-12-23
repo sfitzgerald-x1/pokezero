@@ -488,6 +488,12 @@ def _materialize(root, start, tables, recipe, host_keys=None, transform_mapper=N
             for side in (owner, foe):
                 if any(int(m) in stockpile_ids for m in arrays['moves'][0, side, int(arrays['active'][0, side])]):
                     raise ValueError('public Stockpile layers not materialized')
+        locked_ids = {tables.namespaces['moves'].get(name, 0) for name in (
+            'thrash', 'outrage', 'petaldance', 'rollout', 'iceball', 'uproar', 'bide', 'defensecurl')} - {0}
+        if locked_ids and (turn > 1 or int(arrays['active_turns'][0, owner]) > 0 or int(arrays['active_turns'][0, foe]) > 0):
+            for side in (owner, foe):
+                if any(int(m) in locked_ids for mon in arrays['moves'][0, side] for m in mon):
+                    raise ValueError('public locked-move state not materialized')
         arrays['weather'][0] = weather
         if weather:
             remaining = int(fields['weather_turns'][0])

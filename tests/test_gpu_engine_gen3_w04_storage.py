@@ -46,9 +46,22 @@ PRE_W04_ORDER = (
 # residual_tie_draws after that (tests/test_gpu_engine_gen3_w03b_storage.py covers the W03b leaf's own schemas).
 W03B = ('random_power_draws',)
 W13 = ('residual_tie_draws',)
+# Wave 2 (W05) appended multihit_draws after W13's copy; wave 3 (W08, W12) and wave 4 (W16) appended seven leaves;
+# wave 5 (W06) appends its ten M03 lock leaves after that, in this order (state.py).
+W05 = ('multihit_draws',)
+W08 = ('future_counter', 'future_move', 'future_damage', 'future_source', 'delayed_accuracy_draws')
+W12 = ('active_move_actions',)
+W16 = ('stockpile_layers',)
+W06 = ('locked_move', 'locked_counter', 'locked_aux', 'bide_damage', 'bide_source', 'locked_stamp', 'lock_clock',
+       'charge_stamp', 'recharge_stamp', 'lock_fatigue_draws')
 PRE_W04 = frozenset(PRE_W04_ORDER)   # the complete layout before W04 (attract_source and the queue leaves kept)
 W04_COMPLETE = PRE_W04 | frozenset(W04)          # the complete W04 layout (= the complete layout before W03b)
 W03B_COMPLETE = W04_COMPLETE | frozenset(W03B)   # the complete W03b layout (= the complete layout before W13)
+W13_COMPLETE = W03B_COMPLETE | frozenset(W13)    # the complete W13 layout (= the complete layout before W05)
+W05_COMPLETE = W13_COMPLETE | frozenset(W05)     # the complete W05 layout (= the complete layout before W08)
+W08_COMPLETE = W05_COMPLETE | frozenset(W08)
+W12_COMPLETE = W08_COMPLETE | frozenset(W12)
+W16_COMPLETE = W12_COMPLETE | frozenset(W16)     # the complete Wave 4 layout (= the complete layout before W06)
 LIVE = {'reflect_counter': [[5, 0]], 'light_screen_counter': [[0, 3]], 'safeguard_counter': [[1, 4]],
         'mist_counter': [[2, 2]]}
 
@@ -84,12 +97,18 @@ class SchemaDeclarationTests(unittest.TestCase):
         self.assertEqual(fields[k:k + 4], W04)
         self.assertEqual(fields[k + 4:k + 5], W03B)
         self.assertEqual(fields[k + 5:k + 6], W13)
+        self.assertEqual(fields[k + 6:k + 7], W05)
+        # Wave 3-4's seven leaves (W08, W12, W16), then W06's ten leaves, contiguous and in order.
+        self.assertEqual(fields[k + 7:k + 14], W08 + W12 + W16)
+        self.assertEqual(fields[k + 14:k + 14 + len(W06)], W06)
         self.assertEqual(len(PRE_W04), len(PRE_W04_ORDER))   # no duplicate in the literal
         # Omission negatives: the historical layout carries none of the later leaves.
-        for name in (*W04, *W03B, *W13):
+        for name in (*W04, *W03B, *W13, *W05, *W08, *W12, *W16, *W06):
             self.assertNotIn(name, PRE_W04, name)
-        self.assertTrue(PRE_W04 < W04_COMPLETE < W03B_COMPLETE <= CURRENT)
-        self.assertTrue(set(W13) <= CURRENT)
+        for name in W06:
+            self.assertNotIn(name, W16_COMPLETE, name)
+        self.assertTrue(PRE_W04 < W04_COMPLETE < W03B_COMPLETE < W13_COMPLETE < W05_COMPLETE < W08_COMPLETE < W12_COMPLETE < W16_COMPLETE <= CURRENT)
+        self.assertTrue(set(W06) <= CURRENT)
 
     def test_the_pre_w04_layout_is_declared_and_distinct_from_the_current_one(self):
         self.assertTrue(set(W04) <= CURRENT)
@@ -107,8 +126,10 @@ class SchemaDeclarationTests(unittest.TestCase):
                 self.assertIn(carried, (set(), set(W04)))
                 self.assertEqual(bool(carried), W04_COMPLETE <= schema)
         # No partial side-condition layout is a schema, on the complete W04 layout itself, on every later fixed
-        # generation (W03b, W13) and on the current layout.
-        for base in (W04_COMPLETE, W03B_COMPLETE, CURRENT):
+        # generation (W03b, W13, W05) and on the current layout.
+        self.assertIn(W13_COMPLETE, g.STATE_SCHEMAS)
+        self.assertIn(W05_COMPLETE, g.STATE_SCHEMAS)
+        for base in (W04_COMPLETE, W03B_COMPLETE, W13_COMPLETE, W05_COMPLETE, CURRENT):
             for k in range(1, len(W04)):
                 for dropped in (W04[:k], W04[k:]):
                     with self.subTest(base=len(base), dropped=dropped):
@@ -117,7 +138,7 @@ class SchemaDeclarationTests(unittest.TestCase):
                 with self.subTest(base=len(base), missing=name):
                     self.assertNotIn(base - {name}, g.STATE_SCHEMAS)
         # The pre-W04 layout with any later generation's leaf (but not the counters) is not a schema either.
-        for later in (W03B, W13, W03B + W13):
+        for later in (W03B, W13, W03B + W13, W06, W03B + W13 + W05 + W06):
             with self.subTest(later=later):
                 self.assertNotIn(PRE_W04 | frozenset(later), g.STATE_SCHEMAS)
 

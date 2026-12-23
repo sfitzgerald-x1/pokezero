@@ -63,11 +63,17 @@ DEFAULT_ROW = [0, 99, 99, 0, 15, 0, 0, 0, 0, 0, 0, 0]
 # Gen 3 batch W13 (wave-1 integration): residual_ties [8], each column in [0, 2), the engine's ChanceInputs.residual_ties
 # (one row, not per side: field residual_ties.<column>). chance_hooks.cjs orders a two-handler Ingrain / Nightmare /
 # Curse Residual group from column 0 / 1 / 2 (role 'residual_tie:<column>'; value 0 runs side 0 first), the engine's
-# residual tie concat (transition.py) reads the same columns. Default all zero; columns 3-7 are frozen and unread.
+# residual tie concat (transition.py) reads the same columns. Default all zero; columns 4-7 are frozen and unread.
 RESIDUAL_TIES_COLUMNS = 8
+# Gen 3 batch W06 (M03.R8 P4): lock_fatigue [2], one per side, in [0, 4), the engine's ChanceInputs.lock_fatigue
+# (transition.LOCK_FATIGUE_BOUND; this module stays JAX-free, so the bound is restated here and move_proof refuses a
+# mismatch with the loaded engine's declaration by name). chance_hooks.cjs answers the lockedmove fatigue confusion's
+# random(2, 6) with 2 + v (role 'lock_fatigue'). Default 0: a fatigue confusion lasts 2. Column 3 of residual_ties
+# orders a two-handler Uproar Residual group (role 'residual_tie:3').
+LOCK_FATIGUE_BOUND = 4
 DEFAULT_TAPE = dict(draws=[list(DEFAULT_ROW), list(DEFAULT_ROW)], secondary=[99, 99], sleep_talk=[0, 0],
                     effect=[[15, 0, 0, 0, 1], [15, 0, 0, 0, 1]], phazing=[0, 0], shed_skin=[99, 99], random_power=[0, 0],
-                    residual_ties=[0] * RESIDUAL_TIES_COLUMNS)
+                    residual_ties=[0] * RESIDUAL_TIES_COLUMNS, lock_fatigue=[0, 0])
 # Entry coordinates are authored separately, then shared with the v6 Showdown tape.
 # The initial coin is shared by both initializers; resuming is derived from engine state.
 DEFAULT_AUX = dict(entry_ties=[0, 0], initial_tie=0)
@@ -87,7 +93,8 @@ MULTIHIT_HIT_SAMPLE = (2, 2, 2, 3, 3, 3, 4, 5)    # data/mods/gen3/scripts.ts:42
 MULTIHIT_MAX_HITS = 5                             # multihit.MAX_HITS
 RANDOM_POWER_BOUND = 30300
 BOUNDS = dict(draws=DRAW_BOUNDS, effect=EFFECT_BOUNDS, secondary=100, sleep_talk=60, phazing=60, entry_ties=2, initial_tie=2,shed_skin=100,
-              random_power=RANDOM_POWER_BOUND, residual_ties=2, multihit=MULTIHIT_BOUNDS)
+              random_power=RANDOM_POWER_BOUND, residual_ties=2, multihit=MULTIHIT_BOUNDS,
+              lock_fatigue=LOCK_FATIGUE_BOUND)
 
 
 def psywave_percent(draw):
@@ -607,6 +614,8 @@ class Engine:
             if any(carried) and not all(carried):
                 raise ValueError('MULTIHIT_BANK_MIXED: every tape of one step carries the multihit bank, or none does')
             if all(carried):fields['multihit']=stack('multihit')
+        # Gen 3 batch W06: the same explicit lock_fatigue pair the Showdown tape carries (never key-derived here).
+        if 'lock_fatigue' in self.transition.ChanceInputs._fields:fields['lock_fatigue']=stack('lock_fatigue')
         return self.transition.ChanceInputs(**fields)
 
     def advance(self, state, actions, tapes, auxes):

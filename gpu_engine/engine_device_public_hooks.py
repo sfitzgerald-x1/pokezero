@@ -1123,6 +1123,7 @@ def turn_end(c,before,after,ordinary,*,upkeep=None,leftovers=None,residual=None,
     c=observe(c,after,~before.done)
     c=faint_clear(c,before,after,~before.done)
     c=derived_volatiles(c,after,~before.done)
+    c=lock_residual(c,before,after,~before.done)   # Gen 3 batch W06: Uproar end, fatigue confusion
     # A paused action/residual or forced replacement has no next TURN line.
     # A completed replacement may open that line even without residual work.
     ready=(~before.done&~after.done&~after.pending_residual&~j.any(after.forced_switch,axis=1)
@@ -1238,8 +1239,83 @@ def public_move_state(c,before,after,side,move,use):
             ended=use&(_li.take(before.active,_r(before),target)==_li.take(after.active,_r(after),target))&(
                 _get(before,'partial_trap_counter',target)>0)&(_get(after,'partial_trap_counter',target)==0)
             c=feature(c,target,_li.take(after.active,_r(after),target),'wrap_trap_turns',j.zeros_like(ended,j.int32),ended)
+    c=lock_starts(c,before,after,use)
     c=derived_volatiles(c,after,use)
     return observe(c,after,use)
+
+
+# Gen 3 batch W06 (WIRE-RULINGS M03): the public lock lines, read from the slot leaves BY NAME
+# (locked_moves slot order: 0 lockedmove, 1 rollout, 2 iceball, 3 uproar, 4 bide). Only presence and the counter that
+# decides an end are read: never bide_damage, bide_source, locked_aux beyond the fatigue gate, lock_fatigue_draws or a
+# confusion duration, so no stored Bide amount or fatigue draw reaches the public carry before a line shows it.
+LOCK_UPROAR_SLOT,LOCK_BIDE_SLOT,LOCK_LOCKEDMOVE_SLOT=3,4,0
+
+
+def _lock(state,name,side,slot):
+    """[B] the active's slot leaf (a state without the W06 leaves: zeros, an authored fixture)."""
+    if not hasattr(state,name):return j.zeros(state.hp.shape[0],j.int32)
+    return _li.take(getattr(state,name),_r(state),side,_li.take(state.active,_r(state),side))[:,slot]
+
+
+def _same_living_active(before,after,side):
+    r=_r(after)
+    return (_li.take(before.active,r,side)==_li.take(after.active,r,side))&(_get(after,'hp',side)>0)
+
+
+def lock_starts(c,before,after,use):
+    """B2 folds Uproar's onStart -start|X|Uproar and Bide's onStart -start|X|Bide (data/moves.ts:20238-20242, 1280-1285)
+    into the bag's uproar / bide entries. Both start inside the holder's own move (selfDrops; Bide's self hit), so
+    public_move_state's before/after pair sees the slot go from absent to present on the same active. lockedmove,
+    Rollout and Ice Ball start silently, and Defense Curl's volatile has no -start line (only its -boost): no bag entry."""
+    if c.trackers.public_volatiles is None:return c
+    use=_mask(use,len(c.trackers.error))
+    for side in range(2):
+        same=_same_living_active(before,after,side)
+        for slot,name in ((LOCK_UPROAR_SLOT,'uproar'),(LOCK_BIDE_SLOT,'bide')):
+            started=use&same&(_lock(before,'locked_move',side,slot)==0)&(_lock(after,'locked_move',side,slot)>0)
+            c=volatile(c,after,side,name,j.ones_like(started),started)
+    return c
+
+
+def lock_residual(c,before,after,use):
+    """The residual's public lock lines between a step's start (`before`) and end (`after`), for the same living active:
+
+    - Uproar's onEnd -end|X|Uproar (data/moves.ts:20254-20256): the slot was held with counter 1 at the step's start
+      (the duration falls once per residual, and nothing else lowers it) and is gone. B2 discards the bag's uproar.
+      A Struggle delete (counter still above 1) prints no -end, and its onResidual still prints -start|X|Uproar|[upkeep]
+      after the delete (data/moves.ts:20243-20253), which B2 re-adds: the bag keeps uproar, as here.
+    - lockedmove's fatigue confusion -start|X|confusion|[fatigue] (data/conditions.ts:278-281): the lockedmove slot was
+      held with counter 1 and trueDuration (locked_aux) <= 1, it is gone, and confusion is live now while the bag does
+      not show it (a confusion already shown, or a failed Start: already confused or Own Tempo, prints nothing new).
+      B2 adds confusion and starts CONFUSION_TURNS at 0; turn_end's TURN rule then advances it. Only the counter's
+      presence is read, never its value (2 + lock_fatigue draw stays private)."""
+    if c.trackers.public_volatiles is None or not hasattr(after,'locked_move'):return c
+    use=_mask(use,len(c.trackers.error));r=_r(after)
+    for side in range(2):
+        same=use&_same_living_active(before,after,side)
+        ended=same&(_lock(before,'locked_move',side,LOCK_UPROAR_SLOT)>0)&(_lock(before,'locked_counter',side,LOCK_UPROAR_SLOT)==1)&(
+            _lock(after,'locked_move',side,LOCK_UPROAR_SLOT)==0)
+        c=volatile(c,after,side,'uproar',j.zeros_like(ended),ended)
+        p=_li.take(after.active,r,side);slot=j.clip(_li.take(c.trackers.physical_to_public,r,side,p),0,5)
+        shown=_li.take(c.trackers.public_volatiles,r,side,slot)[:,VOLATILE_NAMES.index('confusion')]
+        fatigue=same&(_lock(before,'locked_move',side,LOCK_LOCKEDMOVE_SLOT)>0)&(
+            _lock(before,'locked_counter',side,LOCK_LOCKEDMOVE_SLOT)==1)&(
+            _lock(before,'locked_aux',side,LOCK_LOCKEDMOVE_SLOT)<=1)&(_lock(after,'locked_move',side,LOCK_LOCKEDMOVE_SLOT)==0)&(
+            _get(after,'confusion_counter',side)>0)&~shown
+        c=volatile(c,after,side,'confusion',j.ones_like(fatigue),fatigue)
+        c=feature(c,side,p,'confusion_turns',j.zeros_like(p),fatigue)
+    return c
+
+
+def bide_turn(c,state,side,turn,use):
+    """Bide's BeforeMove (locked_moves.bide_before_move's BideTurn, from the transition's own call): both duration-1 exits
+    print -end|X|Bide (data/mods/gen3/moves.ts:64-98: the -fail exit with no damage or no source, and the release, an
+    opposing or a self-target one), which B2 discards from the bag. An aborted holder (onMoveAborted removes Bide
+    silently) prints no -end, so B2's bag keeps bide until the holder leaves or faints: unchanged here too. The stored
+    amount is not read (the release's damage shows through the ordinary HP lines)."""
+    if c.trackers.public_volatiles is None:return c
+    use=_mask(use,len(c.trackers.error))&(j.asarray(turn.fail)|j.asarray(turn.release))
+    return volatile(c,state,side,'bide',j.zeros_like(use),use)
 
 
 PERISH_BAG=('perish0','perish1','perish2','perish3')
@@ -1394,7 +1470,8 @@ def baton_copy(c,state,side,outgoing,use):
     # _BATON_PASS_TRANSFERRED_VOLATILES); yawn is noCopy and is not. Gen 3 W13: ingrain and curse are transferred there
     # too (showdown.py:5170-5172; baton.py copies ROOTED and CURSED); nightmare is noCopy (data/moves.ts:12718) and is not.
     # 'rage' is there as well, but Baton Pass's own attempt has already cleared it (destiny_bond), so none is passed.
-    names={'confusion','leechseed','substitute','solarbeam','partiallytrapped','ingrain','curse','rage',*PERISH_BAG}
+    # Gen 3 batch W06: bide and uproar are in B2's transferred set as well (showdown.py:5170-5172).
+    names={'confusion','leechseed','substitute','solarbeam','partiallytrapped','ingrain','curse','rage','bide','uproar',*PERISH_BAG}
     allowed=j.asarray([name in names for name in VOLATILE_NAMES])
     bag=_li.take(c.trackers.public_volatiles,r,side,src)&allowed[None,:]
     c=c._replace(trackers=_write(c.trackers,'public_volatiles',side,p,bag,use))

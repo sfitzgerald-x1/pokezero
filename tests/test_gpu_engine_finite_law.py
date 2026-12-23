@@ -52,22 +52,25 @@ class FiniteLawTests(unittest.TestCase):
         # secondary, sleep_talk, entry_ties x 2 sides = 8 (24-31); initial_tie 1 (32); effect 2 x 4 + 2 = 10 (33-42);
         # shed_skin 2 (43-44); random_power 2 (45-46); residual_ties 8 (47-54).
         # Gen 3 batch W05 (wave-2 refit) then appends the multihit stream, 2 seats x 20 columns = 40 (55-94): 55 + 40 = 95.
+        # Gen 3 batch W06 (wave 5) then appends lock_fatigue, one axis per seat (95-96): 95 + 2 = 97.
         # The historical 55-coordinate layout stays checked as the frozen prefix.
         self.assertEqual(len(WAVE1_COORDINATES), 55)
         self.assertEqual(len(dict(WAVE1_COORDINATES)), 55)
         self.assertEqual(len(W05_COLUMN_BOUNDS), 20)
         self.assertEqual(len(W05_COORDINATES), 40)
-        # Wave 3 (W08) then appends the two landing-side delayed_accuracy coordinates (95-96): 95 + 2 = 97.
-        self.assertEqual(len(COORDINATES), 97)
-        self.assertEqual(len(dict(COORDINATES)), 97)
+        # Wave 3 (W08) appends the two landing-side delayed_accuracy coordinates (95-96): 95 + 2 = 97,
+        # and Wave 5 (W06) appends the two lock_fatigue coordinates (97-98): 97 + 2 = 99.
+        self.assertEqual(len(COORDINATES), 99)
+        self.assertEqual(len(dict(COORDINATES)), 99)
         self.assertEqual(COORDINATES[:55], WAVE1_COORDINATES)
         self.assertEqual(COORDINATES[43:45], (('shed_skin.0', 100), ('shed_skin.1', 100)))
         # W03b's pair at its fixed position, then the exact later slice the W13 binding added.
         self.assertEqual(COORDINATES[45:47], (('random_power.0', 30300), ('random_power.1', 30300)))
         self.assertEqual(COORDINATES[47:55], tuple((f'residual_ties.{c}', 2) for c in range(8)))
-        # The exact W05 slice, then the exact W08 suffix, and nothing after it.
+        # The exact W05 slice, then the exact W08 and W06 suffixes, and nothing after them.
         self.assertEqual(COORDINATES[55:95], W05_COORDINATES)
-        self.assertEqual(COORDINATES[95:], (('delayed_accuracy.0', 100), ('delayed_accuracy.1', 100)))
+        self.assertEqual(COORDINATES[95:97], (('delayed_accuracy.0', 100), ('delayed_accuracy.1', 100)))
+        self.assertEqual(COORDINATES[97:], (('lock_fatigue.0', 4), ('lock_fatigue.1', 4)))
         self.assertEqual(COORDINATES[55], ('multihit.0.0', 8))
         self.assertEqual(COORDINATES[74], ('multihit.0.19', 4))
         self.assertEqual(COORDINATES[75], ('multihit.1.0', 8))
