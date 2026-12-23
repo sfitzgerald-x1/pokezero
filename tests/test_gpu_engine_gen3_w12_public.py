@@ -860,8 +860,17 @@ class HypotheticalRootFakeOutHistoryTests(unittest.TestCase):
         self.assertEqual(np.asarray(cancelled.state.active_move_actions)[0].tolist(), [0, 1])
         import jax.numpy as jnp
         table = transition.tables_from_metadata(meta)
-        ch = transition.zero_chance(1)
-        ch = ch._replace(draws=ch.draws.at[:, :, 4].set(99), secondary=jnp.full((1, 2), 99, jnp.int32))
+        d = np.zeros((1, 2, 12), np.int32)
+        d[:, :, 1:3] = 99
+        d[:, :, 4] = 15
+        d[:, :, 5] = 15
+        e = np.zeros((1, 2, 4), np.int32)
+        e[:, :, 0] = 15
+        z = jnp.zeros((1, 2), jnp.int32)
+        ch = transition.ChanceInputs(
+            draws=jnp.asarray(d), phazing=z, secondary=jnp.full((1, 2), 99, jnp.int32),
+            sleep_talk=z, entry_ties=z, initial_tie=jnp.zeros(1, jnp.int32), effect=jnp.asarray(e),
+        )
         act = jnp.asarray([[0, 0]], jnp.int32)
         out_used = transition.step_with_chance(used.state, act, table, ch).state
         out_canc = transition.step_with_chance(cancelled.state, act, table, ch).state
