@@ -1,0 +1,471 @@
+#!/usr/bin/env python3
+"""Build and check the declarations of a cross-meta run from registered set sources.
+
+    python tools/build_multimeta_plan.py RECIPE.json --out DIR
+
+One JSON recipe gives the stable-LR (WSD) trunk over several monthly formats and, once its set source is registered, the
+``--fork-mode specialize`` run onto the newest format. ``docs/set_source.md`` ("Cross-meta plans") has an example. The
+command writes a new folder: the shared vocabulary, a declaration and a runtime document per run, and ``launch.json`` with
+the ``gpu_engine.v2_fused`` arguments. Nothing is launched.
+
+Everything is refused before a file is written, or the new folder is removed again, unless:
+
+- every format is a registered set source with a registered rule set on the recipe's mechanics revision, and each one's
+  tables rebuild from its checkout and fit the one shared vocabulary;
+- the trunk's weights add up to 10,000, and it trains both reserved format ids, the only ids a later format is shown as;
+- a run's pools are the same size, reach its last team, and were drawn by their set source's generator; or, for a run too
+  long to hold them, each format names a segment manifest (``pool_segments``, from ``tools/build_pool_segments.py``) that
+  covers every team row, keeps each batch inside one file and fits the memory limit, and whose files are all read back;
+- a plain pool states its contiguous seed range, and that range is the one its rows record;
+- the specialize run draws no team seed of a set source it shares with the trunk;
+- the specialize run reuses no trunk game, team or seed, and its length and learning-rate floor are supported;
+- the worker's own readers and the launcher's own argument parser accept the result.
+
+``specialize`` is null until the new format is registered. A digest that does not exist yet (the parent checkpoint's) is
+null in the recipe, and that launch is listed as unresolved, never filled in.
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+from dataclasses import dataclass, replace
+import hashlib
+import io
+import json
+from pathlib import Path
+import shutil
+import sys
+from typing import Any
+
+REPO = Path(__file__).resolve().parents[1]
+for _path in (str(REPO), str(REPO / 'src')):
+    if _path not in sys.path:
+        sys.path.insert(0, _path)
+
+from pokezero import mixture_runtime, rulesets, set_source, set_source_mixture as mixtures  # noqa: E402
+from pokezero import shared_gen3_vocab as shared_vocab, v5_phasec as phase, v5_run, v5_worker  # noqa: E402
+from pokezero.v2_campaign_schedule import LR_TRUNK, tail_floor  # noqa: E402
+from pokezero.v2_fused_state import (SPECIALIZE_CHOICES, check_runtime_matmul, declaration_identity,  # noqa: E402
+                                     verify_disjoint_campaign_addresses)
+from pokezero.v2_lr_start import scaled_peak_rate  # noqa: E402
+
+SCHEMA = 'pokezero.multimeta_plan_recipe.v1'
+WEIGHT_TOTAL = 10_000            # trunk weights are parts of 10,000, like the two format-id rates
+ARM, REPLICATE = 'B', 0
+RECIPE_KEYS = ('schema', 'mechanics_revision', 'control_inventory', 'runtime', 'model', 'options', 'launch', 'trunk',
+               'specialize')
+RUNTIME_KEYS = ('source_commit', 'showdown', 'versions', 'memory_policy', 'precision_policy')
+OPTION_KEYS = ('self_moves', 'train_both_seats', 'historical_anchor_slots', 'learner_matmul_precision')
+LAUNCH_KEYS = ('recipe', 'lr_scaling', 'lr_warmup_updates')
+ADDRESS_KEYS = ('stream_start', 'team_start', 'identity_seed_start', 'constructor_seed_start', 'sampling_seed_start',
+                'gender_seed', 'gender_domain', 'gender_root_start')
+RUN_KEYS = ('run_id', 'games', 'out', 'selection_seed', 'sampling_seed', 'unknown_per_10000', 'addresses')
+TRUNK_KEYS = (*RUN_KEYS, 'live_per_10000', 'formats')
+SPECIALIZE_KEYS = (*RUN_KEYS, 'format', 'parent', 'optimizer', 'lr_schedule', 'tail_end_lr')
+MEMBER_KEYS = mixture_runtime.FORMAT_KEYS
+
+
+class PlanError(ValueError):
+    """Every refusal of this tool's own checks."""
+
+
+def member_keys(member) -> tuple:
+    """The keys of a format record: with a pool and its gender policy, or with a segment manifest."""
+    segmented = type(member) is dict and mixture_runtime.SEGMENTS_KEY in member
+    return mixture_runtime.SEGMENTED_KEYS if segmented else MEMBER_KEYS
+
+
+def _exact(value, keys, what):
+    if type(value) is not dict or set(value) != set(keys):
+        found = set(value) if type(value) is dict else set()
+        raise PlanError(f'{what} has exactly {sorted(keys)} (missing {sorted(set(keys) - found)}, unexpected '
+                        f'{sorted(found - set(keys))})')
+    return value
+
+
+def check_recipe(recipe) -> dict:
+    """The recipe's exact keys and choices. Values with an owner elsewhere are checked by that owner's code below."""
+    _exact(recipe, RECIPE_KEYS, 'the recipe')
+    if recipe['schema'] != SCHEMA:
+        raise PlanError(f'the recipe schema is {SCHEMA!r}')
+    _exact(recipe['runtime'], RUNTIME_KEYS, 'runtime')
+    _exact(recipe['model'], ('layers', 'expert_width'), 'model')
+    _exact(recipe['options'], OPTION_KEYS, 'options')
+    _exact(recipe['launch'], LAUNCH_KEYS, 'launch')
+    if type(recipe['launch']['lr_warmup_updates']) is not int or recipe['launch']['lr_warmup_updates'] <= 0:
+        raise PlanError('launch: a stable trunk needs a positive number of warmup updates')
+    trunk = _exact(recipe['trunk'], TRUNK_KEYS, 'trunk')
+    if type(trunk['formats']) is not list or len(trunk['formats']) < 2:
+        raise PlanError('trunk: a cross-meta trunk needs at least two registered formats')
+    for member in trunk['formats']:
+        _exact(member, (*member_keys(member), 'weight'), 'a trunk format')
+    mixture_runtime.is_segmented(trunk['formats'])   # all or none
+    runs = [('trunk', trunk)]
+    child = recipe['specialize']
+    if child is not None:
+        _exact(child, SPECIALIZE_KEYS, 'specialize')
+        _exact(child['format'], member_keys(child['format']), 'the specialize format')
+        _exact(child['parent'], ('games', 'checkpoint_sha256'), 'specialize parent')
+        if child['optimizer'] not in SPECIALIZE_CHOICES or child['lr_schedule'] not in SPECIALIZE_CHOICES:
+            raise PlanError(f'specialize: optimizer and lr_schedule are each one of {SPECIALIZE_CHOICES}')
+        if child['run_id'] == trunk['run_id'] or child['out'] == trunk['out']:
+            raise PlanError('specialize: it needs its own run id and output folder')
+        for member in trunk['formats']:
+            if (member['format_id'] == child['format']['format_id']) != (member['set_source'] == child['format']['set_source']):
+                raise PlanError('specialize: a format id names one set source in both runs')
+        runs.append(('specialize', child))
+    for name, run in runs:
+        _exact(run['addresses'], ADDRESS_KEYS, f'{name} addresses')
+        if type(run['games']) is not int or run['games'] <= 0 or run['games'] % phase.CAMPAIGN_GAMES_PER_ROUND:
+            raise PlanError(f'{name}: games is a whole number of {phase.CAMPAIGN_GAMES_PER_ROUND}-game rounds')
+        v5_worker._absolute(run['out'])
+    if trunk['games'] not in phase.CAMPAIGN_TRUNK_GAMES:
+        raise PlanError(f'trunk: a stable trunk is declared to one of {phase.CAMPAIGN_TRUNK_GAMES} games')
+    return recipe
+
+
+# ------------------------------------------------------------------------------------------------------- mixtures
+
+def _mixture(run, members, shared, **rates):
+    return mixtures.SetSourceMixture(
+        formats=tuple(mixtures.MixtureFormat(member['format_id'], member['set_source'], member['weight']) for member in members),
+        sampling_seed=run['sampling_seed'], category_vocabulary_binding=shared.binding, category_vocab_size=shared.size,
+        label_vocabulary_sha256=shared.labels.sha256, condition=True, **rates)
+
+
+def trunk_mixture(trunk, shared) -> mixtures.SetSourceMixture:
+    weights = [member['weight'] for member in trunk['formats']]
+    if any(type(weight) is not int or weight <= 0 for weight in weights) or sum(weights) != WEIGHT_TOTAL:
+        raise PlanError(f'trunk: the format weights are positive ints that add up to {WEIGHT_TOTAL} (got {weights})')
+    rates = {name: trunk[name] for name in ('unknown_per_10000', 'live_per_10000')}
+    if any(type(rate) is not int or rate <= 0 for rate in rates.values()):
+        raise PlanError(f'trunk: both format-id rates must be positive ints (got {rates}): a later format is shown only as '
+                        f'{mixtures.RESERVED_FORMATS}, so the trunk must train both rows')
+    return _mixture(trunk, trunk['formats'], shared, **rates)
+
+
+def specialize_mixture(child, shared, trunk) -> mixtures.SetSourceMixture:
+    """The one-format target: every game is shown as ``live/latest`` or ``unknown``, rows the trunk has trained."""
+    unknown = child['unknown_per_10000']
+    if type(unknown) is not int or not 0 <= unknown < 10_000:
+        raise PlanError('specialize: unknown_per_10000 is an int in 0..9999')
+    target = _mixture(child, [dict(child['format'], weight=1)], shared, unknown_per_10000=unknown, live_per_10000=10_000 - unknown)
+    untrained = sorted(set(target.conditioning_ids) - set(trunk.conditioning_ids))
+    if untrained:
+        raise PlanError(f'specialize: the trunk never trains format ids {untrained}')
+    return target
+
+
+def check_worlds(mixture, revision, showdown, what) -> None:
+    """Every (set source, mechanics) pair is a registered rule set, and the runtime's simulator is that rule set's."""
+    for item in mixture.formats:
+        world = rulesets.of(item.set_source, revision)
+        if world.simulator_compiled_tree_sha256 != showdown['compiled_tree_sha256']:
+            raise PlanError(f"{what}: format {item.format_id!r}: the runtime's simulator tree is not that of rule set "
+                            f"'{world.name}'")
+
+
+# ---------------------------------------------------------------------------------------------------------- pools
+
+@dataclass(frozen=True)
+class Pool:
+    teams: int
+    header: dict
+    seeds: tuple    # [first, stop) of the seeds its rows record
+
+
+def read_pool(path) -> Pool:
+    """A pool's header, its team count and its seed range, both from the arrays themselves. ``mixture_runtime.metadata``
+    hashes the file."""
+    import numpy as np
+    with np.load(path, allow_pickle=False) as archive:
+        teams, header = len(archive['level']), json.loads(archive['metadata_utf8'].tobytes())
+        ledger = archive['seeds'] if 'seeds' in archive.files else None
+    if type(header) is not dict or header.get('completed_teams') != teams:
+        raise PlanError(f'the pool holds {teams} teams, not the number its header states')
+    if ledger is None or ledger.dtype != np.uint32 or ledger.shape != (teams,) or not teams:
+        raise PlanError(f'the pool has no seed ledger: one uint32 seed for each of its {teams} teams')
+    first, last = int(ledger[0]), int(ledger[-1])
+    if last != first + teams - 1 or np.any(np.diff(ledger) != 1):
+        raise PlanError('the pool\'s seed ledger is not contiguous: its rows name no one seed range')
+    return Pool(teams, header, (first, last + 1))
+
+
+def pool_seeds(pool, context) -> tuple[int, int]:
+    """The [first, stop) seeds of a plain pool, stated by its header and recorded by its rows. Without both there is
+    nothing to compare another run's seeds with, so the pool is refused."""
+    start, teams = pool.header.get('seed_start'), pool.teams
+    if type(start) is not int or start < 0 or type(teams) is not int or teams <= 0 or start + teams > 2 ** 32:
+        raise PlanError(f'{context}: its header states no valid seed range (seed_start {start!r}, {teams!r} teams)')
+    if tuple(pool.seeds) != (start, start + teams):
+        raise PlanError(f'{context}: its header states seeds {start}..{start + teams - 1}, but its rows record '
+                        f'{pool.seeds[0]}..{pool.seeds[1] - 1}')
+    return start, start + teams
+
+
+def teams_needed(plan) -> int:
+    """One past the last pool row any game of the plan constructs."""
+    return max(batch.games.team_start + 2 * len(batch.games) for batches in plan.iterations for batch in batches)
+
+
+def check_pools(members, pools, needed, showdown, what) -> None:
+    from gpu_engine.mechanics_guard import require_pool_engine_mechanics
+    sizes = {member['format_id']: pool.teams for member, pool in zip(members, pools, strict=True)}
+    if len(set(sizes.values())) != 1:
+        raise PlanError(f'{what}: the pools must hold the same number of teams: {sizes}')
+    if min(sizes.values()) < needed:
+        raise PlanError(f'{what}: the run constructs pool rows up to {needed}, but its pools hold {min(sizes.values())} teams')
+    for member, pool in zip(members, pools):
+        context = f"{what}: format {member['format_id']!r} pool"
+        # The checks the collector makes when it loads the pool (mixture_runtime.prepare_formats and its backend).
+        set_source.check_bank_generator(pool.header, member['set_source'], context=context)
+        if (pool.header.get('compiled_tree') or {}).get('sha256') != showdown['compiled_tree_sha256']:
+            raise PlanError(f"{context}: its rows were not written by the runtime's simulator build")
+        require_pool_engine_mechanics(pool.header, context=context)
+
+
+def check_genders(members, what) -> None:
+    for member in members:
+        if member['gender_policy'] is None:
+            raise PlanError(f"{what}: format {member['format_id']!r} needs its pool's gender policy")
+        policy = v5_worker._record(member['gender_policy'])
+        if (policy.get('provenance') or {}).get('pool_sha256') != member['constructor_pool']['sha256']:
+            raise PlanError(f"{what}: format {member['format_id']!r}: the gender policy belongs to another pool")
+
+
+def check_segments(members, plan, showdown, what, *, files_of) -> list[dict]:
+    """The members' segment manifests: every team row of the plan is covered, no batch crosses a file, the largest segments
+    fit in memory together, and ``files_of(manifest, context=)`` has read every file back."""
+    from gpu_engine import pool_segments
+    manifests = mixture_runtime.segment_manifests(members, compiled_tree_sha256=showdown['compiled_tree_sha256'])
+    for member, manifest in zip(members, manifests, strict=True):
+        context = f"{what}: format {member['format_id']!r}"
+        pool_segments.require_rows(manifest, plan.iterations, context=context)
+        files_of(manifest, context=context)
+    return manifests
+
+
+def rows_used(plan) -> tuple[int, int]:
+    return min(batch.games.team_start for batches in plan.iterations for batch in batches), teams_needed(plan)
+
+
+def check_fresh_seeds(draws) -> None:
+    """``draws``: set source -> [(run, its seed ranges)]. A row names a seed only through its own pool, so two pools of one
+    set source could hold the same teams at different rows. A plain pool's seeds are linear in its rows, like a segment's."""
+    for source, runs in draws.items():
+        ranges = sorted((*span, run) for run, spans in runs for span in spans)
+        for (_, stop, one), (start, _, other) in zip(ranges, ranges[1:]):
+            if start < stop:
+                raise PlanError(f"{other}: it draws team seeds of '{source}' that {one} also draws")
+
+
+# ---------------------------------------------------------------------------------------------------------- plans
+
+def peak_rate(train, launch) -> float:
+    """The trunk's constant rate, as the launch computes it (v2_fused: the recipe's batch, then its LR scaling)."""
+    if launch['recipe'] is not None:
+        from pokezero.v2_distributed import recipe_train
+        train = recipe_train(train, launch['recipe'])
+    return scaled_peak_rate(train.batch_size, launch['lr_scaling'])
+
+
+def _bind(recipe, run, members, mixture, profile, shared, **schedule):
+    plan = phase.bind_campaign_plan(
+        profile, shared.labels, category_vocabulary=shared.category, run_id=run['run_id'], arm=ARM, replicate=REPLICATE,
+        iterations=phase.campaign_iterations(run['run_id'], run['games'] // phase.CAMPAIGN_GAMES_PER_ROUND, **run['addresses']),
+        pool_sha256=mixture_runtime.formats_binding(members),
+        selection_seed=run['selection_seed'], mechanics_revision=recipe['mechanics_revision'], set_source_mixture=mixture)
+    plan = replace(plan, model=replace(plan.model, **recipe['model']), **recipe['options'], **schedule)
+    mixture_runtime.check_plan(plan, context=run['run_id'])
+    return plan
+
+
+def trunk_plan(recipe, profile, shared):
+    trunk = recipe['trunk']
+    mixture = trunk_mixture(trunk, shared)
+    check_worlds(mixture, recipe['mechanics_revision'], recipe['runtime']['showdown'], 'trunk')
+    return _bind(recipe, trunk, trunk['formats'], mixture, profile, shared, lr_trunk=LR_TRUNK)
+
+
+def specialize_plan(recipe, profile, shared, trunk):
+    child, parent_games = recipe['specialize'], recipe['specialize']['parent']['games']
+    mixture = specialize_mixture(child, shared, trunk.set_source_mixture)
+    check_worlds(mixture, recipe['mechanics_revision'], recipe['runtime']['showdown'], 'specialize')
+    if parent_games not in phase.CAMPAIGN_TRUNK_GAMES or parent_games > recipe['trunk']['games']:
+        raise PlanError(f'specialize: the parent checkpoint is a trunk gate, one of {phase.CAMPAIGN_TRUNK_GAMES}, within the '
+                        'declared trunk')
+    if child['lr_schedule'] == 'carry':
+        if not phase.fork_duration_supported(parent_games, child['games'], linear_tail=True):
+            raise PlanError(f"specialize: a linear tail lasts one of {phase.CAMPAIGN_TAIL_GAMES} games")
+        schedule = dict(fork_tail_end_lr=tail_floor(peak_rate(trunk.train, recipe['launch']), end_lr=child['tail_end_lr']))
+    elif child['tail_end_lr'] is not None:
+        raise PlanError('specialize: tail_end_lr belongs to a carried schedule; a reset one has its own warmup and constant rate')
+    else:
+        schedule = dict(lr_trunk=LR_TRUNK)
+    plan = _bind(recipe, child, [child['format']], mixture, profile, shared, **schedule)
+    # Against the whole declared trunk, not only the rounds before the gate: the trunk may still be running.
+    verify_disjoint_campaign_addresses(trunk.manifest()['iterations'], plan.manifest()['iterations'])
+    return plan
+
+
+def runtime_document(recipe, plan, members, vocabulary) -> dict[str, Any]:
+    document = dict(recipe['runtime'], schema=v5_worker.SCHEMA, control_inventory=recipe['control_inventory'],
+                    category_vocabulary=vocabulary, mechanics_revision=recipe['mechanics_revision'],
+                    formats=[{key: member[key] for key in member_keys(member)} for member in members])
+    document[mixtures.SHA_KEY] = plan.set_source_mixture.sha256
+    mixture_runtime.check_document(document, plan.set_source_mixture)
+    check_runtime_matmul(plan, document)
+    return document
+
+
+def reread(plan, profile, shared) -> bytes:
+    """The declaration's bytes, once the worker's reader rebuilds the same plan from them."""
+    payload = v5_run._json(plan.manifest()).encode()
+    if v5_worker._declared_plan(json.loads(payload), profile, f'{ARM}{REPLICATE}', shared.category) != plan:
+        raise PlanError(f"{plan.run_id}: the worker reads another plan from the declaration")
+    return payload
+
+
+def launch_argv(recipe, name, records, *, trunk_identity=None) -> list[str]:
+    """``gpu_engine.v2_fused`` arguments of one run. ``records``: (declaration, runtime), each a path and sha256.
+    ``trunk_identity``: the trunk's ``declaration_identity``, which the specialize launch checks its parent against."""
+    run, launch, options = recipe[name], recipe['launch'], recipe['options']
+    declaration, runtime = records
+    argv = ['--declaration', declaration['path'], '--declaration-sha256', declaration['sha256'], '--runtime', runtime['path'],
+            '--runtime-sha256', runtime['sha256'], '--plan-arm', f'{ARM}{REPLICATE}', '--out', run['out'],
+            '--lr-start', launch['lr_scaling'], '--lr-warmup-updates', str(launch['lr_warmup_updates']), '--campaign-anneal']
+    if launch['recipe'] is not None:
+        argv += ['--recipe', launch['recipe']]
+    if options['learner_matmul_precision'] is not None:
+        argv += ['--learner-matmul-precision', options['learner_matmul_precision']]
+    if name == 'trunk':
+        return [*argv, '--reference-run', 'none', '--lr-trunk', LR_TRUNK]
+    if trunk_identity is None:
+        raise PlanError('specialize: its launch names the trunk it starts from by declaration identity')
+    argv += ['--fork-parent-games', str(run['parent']['games']), '--fork-parent-identity', trunk_identity]
+    argv += ['--reference-run', recipe['trunk']['out'], '--cooldown-child', recipe['trunk']['out'], '--cooldown-parent-sha256',
+             run['parent']['checkpoint_sha256'], '--fork-mode', 'specialize', '--fork-optimizer', run['optimizer'],
+             '--fork-lr-schedule', run['lr_schedule']]
+    if run['lr_schedule'] == 'carry':
+        return [*argv, '--fork-linear-tail', '--fork-tail-end-lr', repr(run['tail_end_lr'])]
+    return [*argv, '--lr-trunk', LR_TRUNK]
+
+
+def check_argv(argv) -> None:
+    from gpu_engine.v2_fused import parse_args
+    errors = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(errors):
+            parse_args(list(argv))
+    except SystemExit:
+        raise PlanError(f'the launcher refuses its arguments: {errors.getvalue().strip()[-300:]}') from None
+
+
+# ----------------------------------------------------------------------------------------------------------- main
+
+def load_shared(recipe):
+    """The shared vocabulary from the verified mechanics checkout, after every format's tables have been rebuilt from its own
+    checkout, compared with its lineage and admitted onto that vocabulary."""
+    from pokezero.declared_binding import checked_dex, checked_node
+    from pokezero.live_protocol_actor import ActorContract
+    members = [*recipe['trunk']['formats'], *([] if recipe['specialize'] is None else [recipe['specialize']['format']])]
+    contract = ActorContract.for_set_source(members[0]['set_source'], recipe['mechanics_revision'])
+    checkout = v5_worker.verify_mechanics_checkout(dict(showdown=recipe['runtime']['showdown']), contract, context='recipe')
+    shared = shared_vocab.load_shared_gen3_vocabulary(
+        checkout.root, format_ids=[member['format_id'] for member in recipe['trunk']['formats']])
+    for member in members:
+        set_source.load(member['set_source'], set_source_root=v5_worker._absolute(member['root']), mechanics_root=checkout.root,
+                        dex=checked_dex(checkout, context='recipe'), node=checked_node(checkout, context='recipe'),
+                        shared_vocabulary=shared)
+    return shared
+
+
+def build(recipe, profile, shared, *, pool_of=read_pool, files_of=None) -> dict[str, tuple[Any, list]]:
+    """Run name -> (plan, its formats), every check made that needs no written file. ``files_of`` reads a segment
+    manifest's files back (``pool_segments.verify_files``)."""
+    from gpu_engine.pool_segments import seeds_of_rows, verify_files
+    check_recipe(recipe)
+    set_source.check_registry()
+    trunk = trunk_plan(recipe, profile, shared)
+    runs = dict(trunk=(trunk, recipe['trunk']['formats']))
+    if recipe['specialize'] is not None:
+        runs['specialize'] = specialize_plan(recipe, profile, shared, trunk), [recipe['specialize']['format']]
+    showdown, draws = recipe['runtime']['showdown'], {}
+    for name, (plan, members) in runs.items():
+        first, last = rows_used(plan)
+        if mixture_runtime.is_segmented(members):
+            manifests = check_segments(members, plan, showdown, name, files_of=files_of or verify_files)
+            spans = [seeds_of_rows(manifest, first, last) for manifest in manifests]
+        else:
+            check_genders(members, name)
+            pools = [pool_of(member['constructor_pool']['path']) for member in members]
+            check_pools(members, pools, last, showdown, name)
+            starts = [pool_seeds(pool, f"{name}: format {member['format_id']!r} pool")[0]
+                      for member, pool in zip(members, pools, strict=True)]
+            spans = [[(start + first, start + last)] for start in starts]
+        for member, span in zip(members, spans, strict=True):
+            draws.setdefault(member['set_source'], []).append((name, span))
+    check_fresh_seeds(draws)
+    return runs
+
+
+def write(recipe, runs, profile, shared, out) -> dict:
+    """Write the folder and read every document back through the worker's readers. Removes the folder if one refuses."""
+    out = Path(out).resolve()
+    out.mkdir(parents=True)
+
+    def publish(name, payload):
+        (out / name).write_bytes(payload)
+        return dict(path=str(out / name), sha256=hashlib.sha256(payload).hexdigest())
+    try:
+        vocabulary = publish('shared-vocabulary.json', v5_run._json(shared.document()).encode())
+        launches, trunk_identity = {}, declaration_identity(runs['trunk'][0].manifest())
+        for name, (plan, members) in runs.items():
+            declaration = publish(f'{name}-declaration.json', reread(plan, profile, shared))
+            document = runtime_document(recipe, plan, members, vocabulary)
+            runtime = publish(f'{name}-runtime.json', v5_run._json(document).encode())
+            mixture_runtime.metadata(document, plan.manifest())   # hashes every bound file but segments, which build() read
+            unresolved = (['specialize.parent.checkpoint_sha256']
+                          if name == 'specialize' and recipe[name]['parent']['checkpoint_sha256'] is None else [])
+            argv = None if unresolved else launch_argv(recipe, name, (declaration, runtime),
+                                                               trunk_identity=trunk_identity)
+            if argv is not None:
+                check_argv(argv)
+            launches[name] = dict(module='gpu_engine.v2_fused', argv=argv, unresolved=unresolved, declaration=declaration,
+                                  runtime=runtime, games=recipe[name]['games'],
+                                  set_source_mixture_sha256=plan.set_source_mixture.sha256)
+            if name == 'specialize':
+                launches[name]['parent'] = dict(recipe[name]['parent'], declaration_identity=trunk_identity)
+        publish('launch.json', (json.dumps(launches, indent=1, sort_keys=True) + '\n').encode())
+    except BaseException:
+        shutil.rmtree(out)   # the folder this call created
+        raise
+    return launches
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('recipe', type=Path)
+    parser.add_argument('--out', required=True, type=Path, help='a new folder')
+    args = parser.parse_args(argv)
+    try:
+        if args.out.exists():
+            raise PlanError('--out already exists')
+        recipe = check_recipe(json.loads(args.recipe.read_bytes()))
+        inventory = recipe['control_inventory']
+        v5_worker._record(inventory)
+        profile = phase.ChampionProfile.read(inventory['path'], expected_sha256=inventory['sha256'])
+        shared = load_shared(recipe)
+        launches = write(recipe, build(recipe, profile, shared), profile, shared, args.out)
+    except (ValueError, KeyError, TypeError, OSError) as error:
+        print(f'REFUSED: {type(error).__name__}: {error}', file=sys.stderr)
+        return 2
+    for name, launch in launches.items():
+        print(f"{name}: {launch['games']} games" + (f"; unresolved: {launch['unresolved']}" if launch['unresolved'] else ''))
+    if recipe['specialize'] is None:
+        print('specialize: not built (the recipe names no target)')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -5,6 +5,29 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Iterable
 
+# The declarable Torch float32 matmul precisions of the learner: 'highest' is IEEE FP32, 'high' allows TF32. 'highest'
+# is the default everywhere; a manifest records the key only when a run declares it.
+LEARNER_MATMUL_KEY = "learner_matmul_precision"
+LEARNER_MATMUL_PRECISIONS = ("highest", "high")
+DEFAULT_LEARNER_MATMUL_PRECISION = "highest"
+
+
+def check_learner_matmul_precision(value: Any, *, context: str) -> str | None:
+    """``value`` as declared: None (undeclared) or exactly one of the declarable precisions."""
+    if value is None:
+        return None
+    if type(value) is not str or value not in LEARNER_MATMUL_PRECISIONS:
+        raise ValueError(f"{context}: {LEARNER_MATMUL_KEY} is one of {LEARNER_MATMUL_PRECISIONS}, not {value!r}")
+    return value
+
+
+def write_learner_matmul_precision(document: dict[str, Any], value: Any) -> dict[str, Any]:
+    """``document`` (in place) recording a declared precision; unchanged when undeclared."""
+    value = check_learner_matmul_precision(value, context="run manifest")
+    if value is not None:
+        document[LEARNER_MATMUL_KEY] = value
+    return document
+
 
 def path_value(path: Path | None) -> str | None:
     if path is None:

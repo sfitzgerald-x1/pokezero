@@ -76,11 +76,20 @@ class ChampionProfile:
     @property
     def metadata(self):return json.loads(self.payload)['metadata']
 
-    def configurations(self,vocabulary,*,category_vocabulary,arm,replicate=0,set_source=None):
+    def configurations(self,vocabulary,*,category_vocabulary,arm,replicate=0,set_source=None,set_source_mixture=None):
         role=_role(arm,replicate);meta=self.metadata;old=meta['training_config'];contract=ActorContract.champion()
         if type(vocabulary) is not c.LabelVocabulary:raise ValueError('original public source label vocabulary required')
         category_sha=category_binding(category_vocabulary)
-        if set_source is None:
+        if set_source_mixture is not None:
+            # A declared mixture: both vocabularies are the shared ones it names, whatever the champion's size.
+            from .set_source_mixture import check as check_mixture
+            mixture=check_mixture(set_source_mixture,context='configurations')
+            if set_source is not None:raise ValueError('a set-source mixture and a set source are exclusive')
+            if (category_sha,category_vocabulary.size)!=(mixture.category_vocabulary_binding,mixture.category_vocab_size):
+                raise ValueError("set-source mixture: the category vocabulary is not the shared one it declares")
+            if vocabulary.sha256!=mixture.label_vocabulary_sha256:
+                raise ValueError("set-source mixture: the label vocabulary is not the shared one it declares")
+        elif set_source is None:
             if category_vocabulary.size!=meta['model_config']['categorical_vocab_size']:raise ValueError('original category size differs')
         else:
             # A declared set source: both vocabularies are its lineage's (the champion's inventory still supplies the
@@ -131,10 +140,22 @@ CAMPAIGN_COOLDOWN_GAMES_BY_PARENT = {
     # A chained re-warmed fork: the continuation of a completed re-warmed fork from its final checkpoint.
     110_000_000: 40_000_000,
 }
+# Stable-LR trunks: the same warmup-then-constant recipe declared to 100M, 150M or 200M games.
+CAMPAIGN_TRUNK_GAMES = (100_000_000, 150_000_000, 200_000_000)
+# Linear tails (--fork-linear-tail) branch from a trunk gate and last 6M to 10M games. They are a separate table: the
+# original cooldown durations above stay the only ones a plain or re-warmed cooldown accepts.
+CAMPAIGN_TAIL_GAMES = tuple(1_000_000 * millions for millions in range(6, 11))
 CAMPAIGN_ROUNDS = frozenset({250, 5000} | {
     games // CAMPAIGN_GAMES_PER_ROUND
-    for games in CAMPAIGN_COOLDOWN_GAMES_BY_PARENT.values()
+    for games in (*CAMPAIGN_COOLDOWN_GAMES_BY_PARENT.values(), *CAMPAIGN_TRUNK_GAMES, *CAMPAIGN_TAIL_GAMES)
 })
+
+
+def fork_duration_supported(parent_games, fork_games, *, linear_tail=False):
+    """Whether a fork of ``fork_games`` may branch at ``parent_games`` under the declared tables."""
+    if linear_tail and parent_games in CAMPAIGN_TRUNK_GAMES and fork_games in CAMPAIGN_TAIL_GAMES:
+        return True
+    return CAMPAIGN_COOLDOWN_GAMES_BY_PARENT.get(parent_games) == fork_games
 
 
 def campaign_iterations(run_id, rounds, *, stream_start, team_start, identity_seed_start, constructor_seed_start,
@@ -167,7 +188,7 @@ def campaign_iterations(run_id, rounds, *, stream_start, team_start, identity_se
 
 
 def bind_campaign_plan(profile, vocabulary, *, category_vocabulary, run_id, arm, replicate, iterations,
-                       pool_sha256, selection_seed, set_source=None, mechanics_revision=None):
+                       pool_sha256, selection_seed, set_source=None, mechanics_revision=None, set_source_mixture=None):
     """Bind the full V2 horizon using the same certified Phase C recipe."""
     iterations = tuple(tuple(batches) for batches in iterations)
     if len(iterations) not in CAMPAIGN_ROUNDS or any(
@@ -177,19 +198,21 @@ def bind_campaign_plan(profile, vocabulary, *, category_vocabulary, run_id, arm,
     ):
         raise ValueError('campaign requires complete 20,000-game rounds at a supported horizon')
     return _bind_plan(profile, vocabulary, category_vocabulary, run_id, arm, replicate, iterations,
-                      pool_sha256, selection_seed, set_source=set_source, mechanics_revision=mechanics_revision)
+                      pool_sha256, selection_seed, set_source=set_source, mechanics_revision=mechanics_revision,
+                      set_source_mixture=set_source_mixture)
 
 
 def _bind_plan(profile, vocabulary, category_vocabulary, run_id, arm, replicate, iterations, pool_sha256, selection_seed,
-               set_source=None, mechanics_revision=None):
+               set_source=None, mechanics_revision=None, set_source_mixture=None):
+    mixture={} if set_source_mixture is None else dict(set_source_mixture=set_source_mixture)   # compact plans only
     config=profile.configurations(vocabulary,category_vocabulary=category_vocabulary,arm=arm,replicate=replicate,
-                                  set_source=set_source)
+                                  set_source=set_source,**mixture)
     if 'learning_rate_schedule' not in {f.name for f in fields(training.TrainConfig)}:
         raise runs.MissingDependency('reviewed scheduled v5 trainer is not integrated')
     return runs.Plan(run_id,config['model'],config['loss'],training.TrainConfig(**config['training']),iterations,
         pool_sha256,selection_seed,config['historical_fraction'],config['historical_window'],1024,
         runs.Watchdog(1800,longest_multiplier=5.,backstop_seconds=30*24*3600.),discount=config['discount'],
-        set_source=set_source,mechanics_revision=mechanics_revision)   # the declarations it was given (absent: unchanged)
+        set_source=set_source,mechanics_revision=mechanics_revision,**mixture)   # the declarations it was given (absent: unchanged)
 
 
 def build_backend(plan,prepared,pool,*,public_config=None,actor_contract=None,gender_policy=None,device_rollout=False,device_teacher=False,cache_workers=0,teacher_frame_batch=False,

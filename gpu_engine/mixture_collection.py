@@ -1,0 +1,296 @@
+"""Device collection for a run declaring a set-source mixture.
+
+Belief tables, posterior tables and constructor truth are compiled constants of a collection kernel, so each format has
+its own backend and its own kernels. One round then runs format by format on the same device:
+
+1. ``SetSourceMixture.assign(stream id)`` fixes every game's format. It reads the declaration alone, so a resumed or
+   re-sharded run draws the same format for the same game.
+2. Each format builds the whole round roster from its own pool and plays only the games assigned to it
+   (``v2_collector.select_games``). All its array shapes are the round's, so a format's kernels compile once, whatever
+   its share of a round.
+3. ``merge_stores`` joins the finalized rows. GAE runs inside one game, so it never crosses formats, and a row's game
+   index is its position in the round, so it needs no renumbering. The learner sees one ordinary ``RowStore``.
+"""
+from __future__ import annotations
+
+from contextlib import nullcontext
+import json
+import time
+from types import SimpleNamespace
+from typing import Any
+
+import jax
+import jax.numpy as j
+import numpy as np
+
+from pokezero import set_source_mixture as mixtures, v5_run as runs
+from . import v2_collector as v2, v5_device_rollout as rollout
+from .v5_device_backend import RuntimeBackend
+
+
+class FormatBackend(RuntimeBackend):
+    """One format's constructor backend. It is bound to the run's mixture plan instead of a single-source plan: the
+    pool, source and own label axis are the format's, and the category rows and learner labels are the shared ones.
+
+    With a segment manifest (``pool_segments``), ``device.pool`` is only the anchor the tables were built from. Each batch
+    then plays from the segment holding its team rows, and one segment is held at a time."""
+    segments = None   # the format's segment manifest
+    loaded = None     # the index of the segment ``pool`` holds
+    progress = None
+
+    def __init__(self, device: Any, shared: Any):
+        super().__init__(device.prepared, device.pool, gender_policy=device.gender_policy)
+        self.device, self.shared, self.segments = device, shared, device.segments
+
+    def check_plan(self, plan):
+        from pokezero.mixture_runtime import check_plan
+        from pokezero.v5_contract import source_variant_census
+        from .mechanics_guard import (refuse_regression_fixture_world, require_admitted_prepared,
+                                      require_engine_mechanics_revision, require_prepared_pool)
+        context = f'mixture format {self.device.format_id!r}'
+        refuse_regression_fixture_world(plan, self.prepared, context=context)
+        require_admitted_prepared(self.prepared, context=context)
+        require_prepared_pool(self.prepared, self.pool if self.segments is None else self.device.pool, context=context)
+        mixture = check_plan(plan, context=context)
+        require_engine_mechanics_revision(plan.mechanics_revision, context=context)
+        if self.declaration_sha256 is not None:
+            if runs._sha(plan.manifest()) != self.declaration_sha256:
+                raise ValueError(f'{context}: one worker plan required')
+            return
+        if (self.device.format_id, self.device.set_source) not in {(x.format_id, x.set_source) for x in mixture.formats}:
+            raise ValueError(f'{context}: not a format of the plan\'s mixture')
+        masks = getattr(self.prepared.catalog, 'masks', None)
+        if bool(getattr(masks, 'self_moves', False)) != bool(getattr(plan, 'self_moves', False)):
+            raise ValueError(f'{context}: prepared encoder self_moves differs from the plan declaration')
+        if (self.prepared.category_sha256, self.prepared.category_size) != (
+                plan.model.category_vocabulary_sha256, plan.model.category_vocab_size):
+            raise ValueError(f'{context}: the prepared tables are not on the shared category vocabulary')
+        own = self.device.source_labels
+        if source_variant_census(self.prepared.source)['source_rows_sha256'] != own.source_binding_sha256:
+            raise ValueError(f'{context}: the label axis is not the format\'s own source')
+        if self.shared.labels != plan.model.label_vocabulary:
+            raise ValueError(f'{context}: the plan\'s label axes are not the shared ones')
+        self.shared.admit_labels(own)
+        labels = rollout.compile_labels(json.loads(self.prepared.metadata_json), self.shared.labels)
+        # The format's species index -> the shared one. The last entry keeps "no species" (-1) as it is.
+        self.species_rows = j.asarray((*self.shared.species_rows(own.species), -1), j.int32)
+        self.labels = labels
+        self.model_sha256 = runs._sha(plan.model.metadata())
+        # RuntimeBackend._construct matches constructor truth against the source's own axis, read from here.
+        self._plan = SimpleNamespace(model=SimpleNamespace(label_vocabulary=own))
+        self.declaration_sha256 = runs._sha(plan.manifest())
+
+    def _use_segment(self, batch):
+        """Hold the segment of the batch's rows. The rows alone decide it, so a resumed run needs no saved position."""
+        from . import pool_segments
+        context = f'mixture format {self.device.format_id!r}'
+        start = batch.games.team_start
+        index = pool_segments.segment_at(self.segments, start, start + 2 * len(batch.games), context=context)
+        if index == self.loaded:
+            return
+        begin = time.perf_counter()
+        self.pool = self.gender_policy = self.loaded = None   # let go of the old segment before reading the next
+        self.pool, self.gender_policy = pool_segments.load(self.prepared, self.segments, index, context=context)
+        segment = self.segments['segments'][index]
+        self.material_address = (segment['pool']['sha256'], segment['row_start'])
+        self.loaded = index
+        if self.progress is not None:
+            self.progress('MIXTURE_POOL_SEGMENT', format=self.device.format_id, segment=index, row_start=segment['row_start'],
+                          team_rows=segment['team_rows'], pool_sha256=segment['pool']['sha256'],
+                          seconds=time.perf_counter() - begin)
+
+    def _construct(self, batch):
+        if self.segments is not None:
+            self._use_segment(batch)
+        carry = super()._construct(batch)
+        # -1 indexes the last entry; a known species is always inside the format's own axis.
+        return carry._replace(truth=carry.truth._replace(species=self.species_rows[carry.truth.species]))
+
+
+def round_formats(mixture: mixtures.SetSourceMixture, streams: Any) -> list:
+    """The ``FormatAssignment`` of every game of a round, in roster order."""
+    return [mixture.assign(int(stream)) for stream in np.asarray(streams)]
+
+
+def format_rows(mixture: mixtures.SetSourceMixture, shared: Any, assignments: Any) -> np.ndarray | None:
+    """The vocabulary row each game's observations carry, or None for a mixture that does not condition."""
+    if not mixture.condition:
+        return None
+    return np.asarray([shared.format_row(item.conditioning_id) for item in assignments], np.int32)
+
+
+def merge_stores(parts: Any) -> v2.RowStore:
+    """One learner store from the formats' stores: the same namespaces, no repeated (stream, frame, owner), no game in
+    two formats. Row order is format order; ``v2_distributed`` puts rows in canonical order before training."""
+    parts = tuple(parts)
+    if not parts:
+        raise ValueError('mixture merge needs at least one collected format')
+    first = parts[0]
+    if any(type(part) is not v2.RowStore or part.binding != first.binding or set(part.arrays) != set(first.arrays)
+           for part in parts):
+        raise ValueError('mixture merge needs row stores on one shared vocabulary and contract')
+    for name, value in first.arrays.items():
+        if any(part.arrays[name].dtype != value.dtype or part.arrays[name].shape[1:] != value.shape[1:] for part in parts):
+            raise ValueError(f'mixture merge: {name} differs in type or row shape between formats')
+    keys = [part.keys() for part in parts]
+    streams = np.concatenate([np.unique(key[:, 0]) for key in keys])
+    joined = np.concatenate(keys)
+    if len(np.unique(streams)) != len(streams) or len(np.unique(joined, axis=0)) != len(joined):
+        raise ValueError('mixture merge: a game or decision was collected by two formats')
+    if len(parts) == 1:
+        return first
+    arrays = {name: j.concatenate([part.arrays[name][:part.n] for part in parts]) for name in first.arrays}
+    jax.block_until_ready(arrays)
+    stats = {}
+    for part in parts:
+        for name, value in part.stats.items():
+            if type(value) is dict:
+                held = stats.setdefault(name, {})
+                for key, count in value.items():
+                    held[key] = held.get(key, 0) + count
+            else:
+                stats[name] = stats.get(name, 0) + value
+    return v2.RowStore(arrays, sum(part.n for part in parts), dict(first.binding), stats)
+
+
+def merge_records(parts: Any, streams: Any) -> dict:
+    """The formats' per-game terminal records in the round's roster order; every game exactly once."""
+    parts = tuple(parts)
+    records = {name: np.concatenate([part[name] for part in parts]) for name in parts[0]}
+    streams = np.asarray(streams)
+    place = {int(stream): row for row, stream in enumerate(records['streams'])}
+    if len(place) != len(records['streams']) or set(place) != set(map(int, streams)):
+        raise ValueError('mixture records: the formats did not play every round game exactly once')
+    order = np.asarray([place[int(stream)] for stream in streams])
+    return {name: value[order] for name, value in records.items()}
+
+
+def merge_run_stats(parts: Any) -> dict:
+    """The formats' ``RunResult.stats`` as one: counters and times add up (formats run one after another)."""
+    parts = tuple(parts)
+    out = dict(parts[0])
+    for name in ('row_segments', 'kernel_seconds', 'ticks', 'live_lane_steps', 'physical_lane_steps', 'requested_views',
+                 'calc_calls', 'calc_overflow', 'request_law_refused_boundaries', 'not_ended', 'rows'):
+        out[name] = sum(part[name] for part in parts)
+    for name in ('tail_seconds', 'tail_ticks'):
+        values = [part[name] for part in parts if part[name] is not None]
+        out[name] = sum(values) if values else None
+    ends = [part['queue_exhausted'] for part in parts if part['queue_exhausted'] is not None]
+    out['queue_exhausted'] = dict(seconds=sum(end['seconds'] for end in ends),
+                                  ticks=sum(end['ticks'] for end in ends)) if ends else None
+    out['levels'] = [entry for part in parts for entry in part['levels']]
+    out['compactions'] = [entry for part in parts for entry in part['compactions']]
+    out['calc_shared'] = [entry for part in parts for entry in part['calc_shared']]
+    out['occupancy'] = out['live_lane_steps'] / max(1, out['physical_lane_steps'])
+    return out
+
+
+class MixtureCollector:
+    """Every format's backend and refill collector for one run."""
+
+    def __init__(self, plan, shared, router, *, lanes, collector_options=None, progress=None, compile_threads=None,
+                 compile_guard=None):
+        from pokezero.mixture_runtime import check_plan
+        self.mixture = check_plan(plan, context='mixture collector')
+        if router.mixture.sha256 != self.mixture.sha256:
+            raise ValueError('mixture collector: the format tables are for another mixture')
+        self.plan, self.shared, self.router = plan, shared, router
+        self.lanes, self.options, self.progress = lanes, dict(collector_options or {}), progress
+        self.backends = {item.format_id: FormatBackend(router.for_format(item.format_id), shared)
+                         for item in self.mixture.formats}
+        for backend in self.backends.values():
+            backend.check_plan(plan)
+            backend.progress = progress
+        self.compile_threads, self.compile_guard = compile_threads, compile_guard or (lambda key: None)
+        self.collectors: dict[str, tuple] = {}   # format id -> (layout key, collector)
+
+    def _collector(self, format_id, roster, layout_counts, params):
+        """(collector, compile timings): the format's collector rebound to ``roster`` when only the games changed (no
+        timings), or a new one when the actor groups, round size or lane layout did."""
+        key = (roster.groups, roster.games, tuple(layout_counts))
+        held = self.collectors.get(format_id)
+        if held is not None and held[0] == key:
+            return held[1].rebind(roster), None
+        self.collectors.pop(format_id, None)
+        device = self.router.for_format(format_id).prepared
+        collector = v2.RefillCollector(device.engine_tables, device.observation_tables, self.plan.model,
+                                       self.backends[format_id].labels, roster, lanes=self.lanes,
+                                       max_requests=self.plan.max_requests, layout_counts=layout_counts, **self.options)
+        guard = self.compile_guard((format_id, len(roster.groups), roster.games))
+        with guard if guard is not None else nullcontext():
+            timings = dict(collector.compile(params, threads=self.compile_threads))
+        if guard is not None:
+            timings['stagger'] = guard.report
+        self.collectors[format_id] = (key, collector)
+        return collector, timings
+
+    def collect(self, build_roster, params_for, *, layout_counts=None, cap_as_tie=False):
+        """Play one round. ``build_roster(prepared, backend)`` returns the whole round's (roster, *rest) in one format's
+        pool; ``params_for(roster)`` returns the actor parameters in its archive order; ``layout_counts(roster, *rest)``
+        gives the planned games per actor group. Returns a namespace: ``store``, ``records``, ``stats``, ``loops``,
+        ``formats`` (per-format counts), ``assignments``, ``roster`` (the last one, for its archive order), ``rest``,
+        ``compile_timings`` (of the formats compiled now), ``row_capacity`` and ``phase_seconds``."""
+        stores, records, stats, loops, report, rest = [], [], [], [], {}, None
+        assignments = streams = groups = None
+        compiled, capacity = {}, 0
+        phase = dict.fromkeys(('construct', 'collector_compile', 'collect', 'finalize'), 0.)
+        clock = time.perf_counter()
+
+        def mark(name):
+            nonlocal clock
+            now = time.perf_counter()
+            phase[name] += now - clock
+            clock = now
+        for index, item in enumerate(self.mixture.formats):
+            device = self.router.for_format(item.format_id)
+            if assignments is not None and not any(a.index == index for a in assignments):
+                report[item.format_id] = dict(games=0, rows=0, hidden_unknown=0, hidden_live=0)
+                continue
+            roster, *extra = build_roster(device.prepared, self.backends[item.format_id])
+            if assignments is None:
+                streams, groups = roster.streams.copy(), (roster.groups, roster.actor_archives)
+                assignments, rest = round_formats(self.mixture, streams), extra
+                rows = format_rows(self.mixture, self.shared, assignments)
+            elif not np.array_equal(roster.streams, streams) or (roster.groups, roster.actor_archives) != groups:
+                raise ValueError('mixture round: the formats built different rosters')
+            active = np.asarray([a.index == index for a in assignments])
+            report[item.format_id] = dict(
+                games=int(active.sum()), rows=0,
+                hidden_unknown=sum(a.index == index and a.conditioning_id == mixtures.UNKNOWN_FORMAT for a in assignments),
+                hidden_live=sum(a.index == index and a.conditioning_id == mixtures.LIVE_FORMAT for a in assignments))
+            if not active.any():
+                mark('construct')
+                continue
+            params = params_for(roster)
+            # Without a planner's expectation, spread the lanes by group count alone: a layout that follows one round's
+            # draws would recompile the next round.
+            counts = [1] * len(roster.groups) if layout_counts is None else layout_counts(roster, *extra)
+            selected = v2.select_games(roster, active, format_rows=rows)
+            mark('construct')
+            collector, timings = self._collector(item.format_id, selected, [max(1., float(c)) for c in counts], params)
+            if timings is not None:
+                compiled[item.format_id] = timings
+            capacity = max(capacity, collector.row_capacity())
+            mark('collector_compile')
+            result = collector.run(params)
+            mark('collect')
+            store = v2.finalize(result, loss_config=self.plan.loss, discount=self.plan.discount, cap_as_tie=cap_as_tie)
+            stores.append(store)
+            records.append(v2.game_records(result))
+            stats.append(result.stats)
+            loops.append(v2.loop_summary(result))
+            result.segments.clear()   # the store holds its own references
+            mark('finalize')
+            report[item.format_id].update(rows=store.n, dispositions=store.stats['dispositions'])
+            if self.progress is not None:
+                self.progress('MIXTURE_FORMAT_COLLECTED', format=item.format_id, **report[item.format_id])
+        merged = SimpleNamespace(store=merge_stores(stores), records=merge_records(records, streams),
+                                 stats=merge_run_stats(stats), loops=v2.combine_loops(loops), formats=report,
+                                 assignments=assignments, roster=roster, rest=rest, compile_timings=compiled or None,
+                                 row_capacity=capacity, phase_seconds=phase)
+        mark('finalize')
+        return merged
+
+    def close(self):
+        for backend in self.backends.values():
+            backend.close()

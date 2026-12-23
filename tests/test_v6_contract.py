@@ -1544,6 +1544,7 @@ SCANNED_CONSUMERS = {
     ('src/pokezero/v5_training.py', 'create'): ('test_trainer_creation',),
     ('src/pokezero/v5_training.py', 'load_checkpoint'): ('test_loaders_own_schema_checks',),
     ('gpu_engine/device_selfplay_profile.py', 'profile_fixed'): ('test_fixed_input_profiler',),
+    ('gpu_engine/mixture_actor.py', 'export'): ('test_mixture_export',),
     ('gpu_engine/v2_collector.py', 'RefillCollector.__init__'): ('test_refill_collector',),
     ('gpu_engine/v5_depth1_provider.py', 'DecisionContext.__post_init__'): ('test_depth1_decision_context',),
     ('gpu_engine/v5_device_rollout.py', 'make_collector'): ('test_device_collector',),
@@ -1573,6 +1574,7 @@ OTHER_CONSUMERS = {
     ('gpu_engine/v5_observation.py', 'actor_inputs'): dict(tests=('test_device_actor_inputs',),
                                                            guard='type(observation) is not Observation'),
     ('gpu_engine/v2_engine_evaluation_device.py', 'make_batch'): dict(tests=('test_evaluation_batch_factory',)),
+    ('gpu_engine/mixture_evaluation_device.py', 'make_conditioned_batch'): dict(tests=('test_conditioned_evaluation_batch_factory',)),
     ('gpu_engine/v2_search_head_to_head.py', 'make_step'): dict(tests=('test_search_step_factory',)),
 }
 # Outside the guarantee (docs/v6_contract.md): helpers that take already-prepared tensors, v2_trainer.static_v5_loss and
@@ -1840,7 +1842,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason='the guard must refuse the v6 value with its own refusal before the code after it reads the vocabulary size (building the embedding) of the v6 declaration given as the configuration; with the guard accepting, that read raises AttributeError',
     ),
     evidence.Approval(
-        commitment='31892024b5ed7a99ee4028a86784bb192c0a50c0cce999388699eebe98c22d98',
+        commitment='e3b8641cabb6dd31320bf1098e246fbd5dca655a4085ca5a261bf2dc9598cd4b',
         site='src/pokezero/v5_run.py:Plan.__post_init__',
         guard='if (type(self.run_id) is not str or not self.run_id or type(self.model) is not V5ModelConfig',
         test='tests.test_v6_contract.ConsumerRefusalTests.test_run_plan',
@@ -1982,6 +1984,15 @@ GUARD_APPROVALS = evidence.Approvals((
         subtest=None,
         summary="builtins.KeyError from `inputs['categorical_ids']` in gpu_engine/v5_model.py:forward",
         reason="the batch factory's first call must refuse the v6 declaration before the actor runs; with the refusal accepting, execution reaches the actor's input read with the test's empty stub inputs (KeyError), the point the plain control reaches",
+    ),
+    evidence.Approval(
+        commitment='0cb55047f7b7d205b1fe3bdc57786c79e90b7bd477632b81794aa7fe7d91df0b',
+        site='gpu_engine/mixture_evaluation_device.py:make_conditioned_batch',
+        guard='',
+        test='tests.test_v6_contract.JaxConsumerRefusalTests.test_conditioned_evaluation_batch_factory',
+        subtest=None,
+        summary="builtins.KeyError from `inputs['categorical_ids']` in gpu_engine/v5_model.py:forward",
+        reason="the conditioned batch factory's first call must refuse the v6 declaration before the actor runs; with the refusal accepting, execution reaches the actor's input read with the test's empty stub inputs (KeyError), the point the plain control reaches",
     ),
     evidence.Approval(
         commitment='212fb618014f5a882a9774697bcab63733267a13b6afbb71ddda22006e2ef834',
@@ -2397,6 +2408,96 @@ class JaxConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
         self.assertRefuses(ValueError, 'explicit v5 config and float32/bfloat16 precision required', run, catalogue())
         self.assertEqual(reached, ['inputs', 'inputs'])
 
+    def test_conditioned_evaluation_batch_factory(self):
+        """make_conditioned_batch, like make_batch, validates nothing when built; its first call refuses."""
+        import jax
+        import jax.numpy as jnp
+        from gpu_engine import mechanics_guard, mixture_evaluation_device as conditioned, v2_engine_evaluation_device as device
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero import mechanics_revision, set_source
+
+        class State(NamedTuple):
+            done: object
+            winner: object
+
+        class _Eng(NamedTuple):
+            tag: int
+
+        class _ReqFeatures(NamedTuple):
+            switch_legality: str = 'request'
+
+        class _Obs(NamedTuple):
+            belief: int
+            features: object = _ReqFeatures()
+
+        from test_engine_mechanics_guard import _real_december_sources
+        dec_meta = {'source_commit_label': ENGINE_MECHANICS_REVISION}
+        set_source.write_declaration(dec_meta, 'sets-24c80eef')
+        mechanics_revision.write_declaration(dec_meta, ENGINE_MECHANICS_REVISION)
+        _, compiled_src = _real_december_sources()
+        dec_cat = SimpleNamespace(source=compiled_src, masks=SimpleNamespace(switch_legality='request'))
+        with (patch.object(device.transition, 'tables_from_metadata', return_value=_Eng(103)),
+              patch.object(device.encoder, 'compile_tables', return_value=_Obs(0))):
+            eng_tables, obs_tables = mechanics_guard.compile_admitted_tables(
+                dec_meta, dec_cat, declared=ENGINE_MECHANICS_REVISION, context='test_v6_contract.make_conditioned_batch')
+
+        seats = jnp.array([0, 1])
+        legal = jnp.ones((2, 2, 9), bool)
+        blank = device.encoder.Observation(*(None,) * len(device.encoder.Observation._fields))
+        observation = blank._replace(categorical_ids=jnp.zeros((2, 29, 41), jnp.int32), error=jnp.zeros(2, jnp.int32),
+                                     legal_action_mask=legal[:, 0])
+        reached = []
+
+        def actor_inputs(shown):
+            reached.append(int((shown.categorical_ids == 7).sum()))   # the format row, once per lane
+            return {}
+
+        def run(model_config):
+            with ExitStack() as stack:
+                stack.enter_context(jax.disable_jit())
+                for mod, name, impl in (
+                        (device.transition, 'initialize_with_public', lambda raw, engine, *, belief_tables: (raw, 0)),
+                        (device.transition, 'action_mask', lambda *_: legal),
+                        (device.request_view, 'shown_mask', lambda *_: legal),
+                        (device.sampling, 'request_seats', lambda _: jnp.ones((2, 2), bool)),
+                        (device.sampling, 'refused_boundaries', lambda _: jnp.zeros(2, bool)),
+                        (device, '_observe', lambda *_: observation),
+                        (device.encoder, 'actor_inputs', actor_inputs)):
+                    stack.enter_context(patch.object(mod, name, impl))
+                play = conditioned.make_conditioned_batch(eng_tables, obs_tables, model_config, None, max_requests=3,
+                                                          format_row=7)
+                return play(State(jnp.zeros(2, bool), seats), seats, seats, jnp.ones(2, bool), None, None)
+
+        # control: the plain configuration reaches the actor's input checks (the stubbed inputs are empty)
+        self.assertRefuses(KeyError, '', run, config(**SMALL))
+        self.assertRefuses(ValueError, 'explicit v5 config and float32/bfloat16 precision required', run, catalogue())
+        self.assertEqual(reached, [2, 2])
+
+    def test_mixture_policy_opponent(self):
+        """The opponent's seat of a mixture evaluation, with and without a format row: its first call refuses."""
+        import jax.numpy as jnp
+        from gpu_engine import engine_device_observation as encoder, mixture_evaluation, v2_engine_evaluation_device as device
+        blank = encoder.Observation(*(None,) * len(encoder.Observation._fields))
+        observation = blank._replace(categorical_ids=jnp.zeros((2, 29, 41), jnp.int32), error=jnp.zeros(2, jnp.int32),
+                                     legal_action_mask=jnp.ones((2, 9), bool))
+        reached = []
+
+        def actor_inputs(shown):
+            reached.append(int((shown.categorical_ids == 7).sum()))
+            return {}
+
+        def run(model_config, format_row):
+            with patch.object(device, '_observe', lambda *_: observation), \
+                    patch.object(encoder, 'actor_inputs', actor_inputs):
+                return mixture_evaluation.policy_opponent(model_config, None, format_row)(*[None] * 7)
+
+        for format_row in (None, 7):
+            with self.subTest(format_row=format_row):
+                self.assertRefuses(KeyError, '', run, config(**SMALL), format_row)   # control
+                self.assertRefuses(ValueError, 'explicit v5 config and float32/bfloat16 precision required', run,
+                                   catalogue(), format_row)
+        self.assertEqual(reached, [0, 0, 2, 2])
+
     def test_search_step_factory(self):
         """make_step validates nothing when built; its default forward refuses."""
         import jax
@@ -2640,6 +2741,81 @@ class TorchConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
                             self.assertEqual(listing(directory), before)
                         else:
                             self.assertRefuses(ValueError, refusal, load, target, stamped_proof)
+
+    @unittest.skipUnless(HAS_JAX, 'requires JAX')
+    def test_mixture_export(self):
+        """A mixture run's own exporter: its schema comparisons, reached directly by making the shared gate schema-blind.
+        Each stamp alone is refused there; a refusal writes nothing."""
+        import test_multimeta_train_foundation as foundation
+        from gpu_engine import mixture_actor
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero import v2_trainer
+        from pokezero.checkpoint_self_moves import off_from_receipt
+        model, loss, train = self.configurations()
+        with tempfile.TemporaryDirectory() as directory, foundation.lineages(), \
+                patch('pokezero.checkpoint_self_moves.checked_checkpoint', _schema_blind_gate):
+            mixture = foundation.mixture_for(model)
+            plan = SimpleNamespace(model=model, set_source_mixture=mixture, mechanics_revision=ENGINE_MECHANICS_REVISION,
+                                   self_moves=False, **foundation.training_fields())
+            runtime = v2_trainer.create(model, loss, train, enable_v5=True, set_source_mixture=mixture,
+                                        mechanics_revision=ENGINE_MECHANICS_REVISION)
+            plain_path = Path(directory) / 'plain-mixture.pt'
+            receipt = v2_trainer.save_checkpoint(plain_path, runtime,
+                                                 run_declaration=(None, ENGINE_MECHANICS_REVISION, None, None))
+            exported = mixture_actor.export(plain_path, Path(directory) / 'plain.npz', plan=plan,
+                                            expected_checkpoint_sha256=receipt['sha256'],
+                                            off_provenance=off_from_receipt(receipt['encoding_receipt']))   # control
+            self.assertEqual(exported['schema'], mixture_actor.ARCHIVE_SCHEMA)
+            self.assertIn('plain.npz', listing(directory))
+            for index, stamp in enumerate(CHECKPOINT_STAMPS):
+                target = Path(directory) / f'v6-{index}.pt'
+                stamped_proof, digest = _restamp(plain_path, target, stamp)
+                with self.subTest(stamp=index):
+                    before = listing(directory)
+                    self.assertRefuses(ValueError, 'mixture checkpoint export: ' + CHECKPOINT_REFUSAL,
+                                       mixture_actor.export, target, Path(directory) / f'v6-{index}.npz', plan=plan,
+                                       expected_checkpoint_sha256=digest, off_provenance=stamped_proof)
+                    self.assertEqual(listing(directory), before)
+
+    @unittest.skipUnless(HAS_JAX, 'requires JAX')
+    def test_mixture_archive_loader(self):
+        """A mixture run's own archive reader refuses an archive stamped v6, by its model's schema or its contract digest,
+        under a caller-trusted digest of the stamped bytes."""
+        import test_multimeta_train_foundation as foundation
+        from gpu_engine import mixture_actor
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero import v2_trainer
+        from pokezero.checkpoint_self_moves import off_from_receipt
+        model, loss, train = self.configurations()
+        with tempfile.TemporaryDirectory() as directory, foundation.lineages():
+            mixture = foundation.mixture_for(model)
+            plan = SimpleNamespace(model=model, set_source_mixture=mixture, mechanics_revision=ENGINE_MECHANICS_REVISION,
+                                   self_moves=False, **foundation.training_fields())
+            runtime = v2_trainer.create(model, loss, train, enable_v5=True, set_source_mixture=mixture,
+                                        mechanics_revision=ENGINE_MECHANICS_REVISION)
+            checkpoint, archive = Path(directory) / 'mixture.pt', Path(directory) / 'mixture.npz'
+            receipt = v2_trainer.save_checkpoint(checkpoint, runtime,
+                                                 run_declaration=(None, ENGINE_MECHANICS_REVISION, None, None))
+            exported = mixture_actor.export(checkpoint, archive, plan=plan, expected_checkpoint_sha256=receipt['sha256'],
+                                            off_provenance=off_from_receipt(receipt['encoding_receipt']))
+            loaded = mixture_actor.load(archive, plan=plan, expected_archive_sha256=exported['weights_archive_sha256'],
+                                        expected_checkpoint_sha256=receipt['sha256'])
+            self.assertEqual(loaded[1], model)   # control
+            with np.load(archive, allow_pickle=False) as data:
+                arrays = {name: data[name] for name in data.files}
+            metadata = json.loads(arrays.pop('metadata_json').tobytes())
+            stamped = dict(metadata['model'], observation_schema=v6.OBSERVATION_SCHEMA_VERSION_V6)
+            other = hashlib.sha256(v6.OBSERVATION_SCHEMA_VERSION_V6.encode()).hexdigest()
+            for index, (stamp, message) in enumerate((
+                    (dict(model=stamped), 'explicit public v5 model metadata required'),
+                    (dict(source_contract_sha256=other), 'mixture actor archive: explicit mixture training archive required'))):
+                forged = Path(directory) / f'v6-{index}.npz'
+                np.savez_compressed(forged, metadata_json=np.frombuffer(
+                    json.dumps(dict(metadata, **stamp), sort_keys=True).encode(), np.uint8), **arrays)
+                with self.subTest(stamp=sorted(stamp)):
+                    self.assertRefuses(ValueError, message, mixture_actor.load, forged, plan=plan,
+                                       expected_archive_sha256=hashlib.sha256(forged.read_bytes()).hexdigest(),
+                                       expected_checkpoint_sha256=receipt['sha256'])
 
     def synthetic_checkpoint(self, directory):
         """A tiny plain v5 checkpoint written the way the actor tests write one."""
