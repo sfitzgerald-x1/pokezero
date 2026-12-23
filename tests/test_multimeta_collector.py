@@ -481,6 +481,7 @@ class CollectorTests(unittest.TestCase):
                 for mode in restart.MODES:
                     args = v2_fused.parse_args(['--declaration', str(declaration), '--declaration-sha256', '0' * 64,
                                                 '--runtime', str(root / 'runtime.json'), '--runtime-sha256', '0' * 64,
+                                                '--reference-run', str(root / 'reference'),
                                                 '--out', str(root / 'out'), '--restart-cache', mode])
                     with self.subTest(site='RestartCache', mode=mode), self.assertRaisesRegex(
                             ValueError, '--restart-cache is refused for a set-source mixture'):
