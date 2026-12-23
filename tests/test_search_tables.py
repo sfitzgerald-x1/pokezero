@@ -94,7 +94,7 @@ class RulesTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'metadata must be None'):
             Gen3RandbatSource.from_data(data, metadata=old.metadata, move_metadata=MOVES, species_metadata=SPECIES, rules=NEW)
         with self.assertRaisesRegex(ValueError, 'unknown Gen 3 generator rules'):
-            randbat._after_f76228a1('third')
+            randbat._rule_profile('third')
 
     def test_other_rules_leave_the_default_identity_and_get_their_own(self):
         data = {'marowak': {'level': 83, 'sets': [{'role': 'Wallbreaker', 'movepool': ['earthquake'],

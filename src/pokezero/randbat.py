@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import threading
+from types import MappingProxyType
 from typing import Any, Iterable, Mapping, Optional, Sequence
 
 from .belief import CandidateSetSummary
@@ -90,31 +91,122 @@ NO_STAB = frozenset(
 # teams.ts). Every other Bug-type species (Scyther, Scizor, Venomoth, Beedrill, ...) does NOT
 # hard-require a Bug move, which is why the old blanket per-type STAB rule over-pruned them.
 BUG_ENFORCE_SPECIES = frozenset({"armaldo", "heracross", "parasect"})
-# Versions of the Gen 3 generator rules this module ports. The default reproduces Showdown
-# f76228a1 byte for byte; a later version is selected only explicitly (see search_tables).
-# 24c80eef differs only where its teams.ts differs: the Poison checker no longer waives itself for
-# a Bug move, Unown always takes its whole movepool (one Hidden Power survives), and getItem drops
-# the Bulk Up + Substitute Salac Berry rule and moves Shedinja's Lum Berry below the Choice Band
-# rules and Farfetch'd's Stick below the Berry Sweeper rules.
+# Versions of the Gen 3 generator rules this module ports, each named by a Showdown commit whose
+# teams.ts it follows. The default reproduces Showdown f76228a1 byte for byte; any other version is
+# selected only explicitly (see search_tables). What each version does is its Gen3RuleProfile below.
 GEN3_RULES_F76228A1 = "f76228a1"
 GEN3_RULES_24C80EEF = "24c80eef"
-GEN3_RULES = (GEN3_RULES_F76228A1, GEN3_RULES_24C80EEF)
+GEN3_RULES_AD9D7ADD = "ad9d7add"
+GEN3_RULES_A83C88B8 = "a83c88b8"
+GEN3_RULES_DB93869D = "db93869d"
 DEFAULT_GEN3_RULES = GEN3_RULES_F76228A1
 
 
-def _check_rules(rules: str) -> str:
-    if type(rules) is not str or rules not in GEN3_RULES:
+@dataclass(frozen=True, kw_only=True)
+class Gen3RuleProfile:
+    """Every point where the ported teams.ts versions differ, answered for one version.
+
+    No field has a default: a new version, or a newly found difference, does not construct until
+    every version answers it."""
+
+    version: str
+    # moveEnforcementCheckers.Poison: ``!counter.get('Poison') && !counter.get('Bug')`` (True) or
+    # ``!counter.get('Poison')`` (False).
+    poison_waived_by_forced_bug: bool
+    # randomMoveset: Unown always takes its whole movepool, of which one Hidden Power survives.
+    unown_takes_whole_movepool: bool
+    # getItem: Shuckle always holds Leftovers.
+    shuckle_leftovers: bool
+    # getItem: Rest without Sleep Talk holds a Chesto Berry, if the set has Dragon Dance or its
+    # ability is not one of REST_WAKING_ABILITIES. Checked right after Trick's Choice Band.
+    rest_chesto_berry: bool
+    # getItem: Bulk Up + Substitute with two status moves holds a Salac Berry.
+    bulk_up_substitute_salac: bool
+    # getItem order: Shedinja's Lum Berry comes before (True) or after (False) the Choice Band rules.
+    shedinja_before_choice_band: bool
+    # getItem order: Farfetch'd's Stick comes before the Choice Band rules (True) or after the Berry
+    # Sweeper rules (False).
+    farfetchd_before_choice_band: bool
+
+
+_RULE_PROFILES: Mapping[str, Gen3RuleProfile] = MappingProxyType(
+    {
+        profile.version: profile
+        for profile in (
+            Gen3RuleProfile(
+                version=GEN3_RULES_F76228A1,
+                poison_waived_by_forced_bug=True,
+                unown_takes_whole_movepool=False,
+                shuckle_leftovers=False,
+                rest_chesto_berry=False,
+                bulk_up_substitute_salac=True,
+                shedinja_before_choice_band=True,
+                farfetchd_before_choice_band=True,
+            ),
+            Gen3RuleProfile(
+                version=GEN3_RULES_24C80EEF,
+                poison_waived_by_forced_bug=False,
+                unown_takes_whole_movepool=True,
+                shuckle_leftovers=False,
+                rest_chesto_berry=False,
+                bulk_up_substitute_salac=False,
+                shedinja_before_choice_band=False,
+                farfetchd_before_choice_band=False,
+            ),
+            # The 2025-10 (b1192c40e5) and 2026-01 (ad9d7add4b) snapshots.
+            Gen3RuleProfile(
+                version=GEN3_RULES_AD9D7ADD,
+                poison_waived_by_forced_bug=True,
+                unown_takes_whole_movepool=False,
+                shuckle_leftovers=True,
+                rest_chesto_berry=True,
+                bulk_up_substitute_salac=True,
+                shedinja_before_choice_band=True,
+                farfetchd_before_choice_band=True,
+            ),
+            # The 2026-05 (a83c88b8eb) snapshot: updated Poison checker and 24c80eef's Shedinja/Farfetch'd order,
+            # while Unown still uses movePool.length <= maxMoveCount and Bulk Up + Substitute still gives Salac Berry.
+            Gen3RuleProfile(
+                version=GEN3_RULES_A83C88B8,
+                poison_waived_by_forced_bug=False,
+                unown_takes_whole_movepool=False,
+                shuckle_leftovers=False,
+                rest_chesto_berry=False,
+                bulk_up_substitute_salac=True,
+                shedinja_before_choice_band=False,
+                farfetchd_before_choice_band=False,
+            ),
+            # The 2026-06 (2079c747df), 2026-07 (636de89dd2) and 2026-08 (db93869dcc) snapshots: 24c80eef plus the
+            # Bulk Up + Substitute Salac Berry rule (Shedinja/Farfetch'd order verified against upstream teams.ts).
+            Gen3RuleProfile(
+                version=GEN3_RULES_DB93869D,
+                poison_waived_by_forced_bug=False,
+                unown_takes_whole_movepool=True,
+                shuckle_leftovers=False,
+                rest_chesto_berry=False,
+                bulk_up_substitute_salac=True,
+                shedinja_before_choice_band=False,
+                farfetchd_before_choice_band=False,
+            ),
+        )
+    }
+)
+GEN3_RULES = tuple(_RULE_PROFILES)
+
+
+def _rule_profile(rules: str) -> Gen3RuleProfile:
+    """The profile of a registered rules version, the only dispatch on one; anything else is refused."""
+    if type(rules) is not str or rules not in _RULE_PROFILES:
         raise ValueError(f"unknown Gen 3 generator rules version: {rules!r}")
-    return rules
+    return _RULE_PROFILES[rules]
 
 
-def _after_f76228a1(rules: str) -> bool:
-    """Exhaustive dispatch for the rule sites that differ: a new version must be classified here, never default."""
-    if rules == GEN3_RULES_24C80EEF:
-        return True
-    if rules == GEN3_RULES_F76228A1:
-        return False
-    raise ValueError(f"unknown Gen 3 generator rules version: {rules!r}")
+def _check_rules(rules: str) -> str:
+    return _rule_profile(rules).version
+
+
+# Abilities that already end Rest's sleep early (getItem's Chesto Berry exception).
+REST_WAKING_ABILITIES = frozenset({"Early Bird", "Natural Cure", "Shed Skin"})
 # The exact set of types that have a moveEnforcementChecker in gen3 teams.ts. A species type NOT
 # in this set (GRASS and DRAGON are the two gen3 types with no checker) is never STAB-enforced
 # through the per-type checker loop.
@@ -624,6 +716,7 @@ def _build_variants_for_species(
     species_metadata: Mapping[str, Mapping[str, Any]],
     rules: str = DEFAULT_GEN3_RULES,
 ) -> tuple[Gen3RandbatVariant, ...]:
+    _check_rules(rules)
     species_id = _normalize_species(species)
     variants: list[Gen3RandbatVariant] = []
     seen: set[tuple[str, tuple[str, ...], str, str, str]] = set()
@@ -716,9 +809,10 @@ def _enumerate_move_sets(
     species_metadata: Mapping[str, Mapping[str, Any]],
     rules: str = DEFAULT_GEN3_RULES,
 ) -> tuple[tuple[str, ...], ...]:
+    profile = _rule_profile(rules)
     unique_pool = tuple(_stable_unique(movepool))
-    if _after_f76228a1(rules) and _normalize_species(species) == "unown":
-        # 24c80eef randomMoveset: Unown adds its whole movepool; cullMovePool keeps one Hidden Power.
+    if profile.unown_takes_whole_movepool and _normalize_species(species) == "unown":
+        # randomMoveset: Unown adds its whole movepool; cullMovePool keeps one Hidden Power.
         return _hidden_power_alternatives(unique_pool)
     if len(unique_pool) <= 4:
         # A pool that already fits in four slots is the set — but "fits" is not
@@ -762,6 +856,7 @@ def _valid_gen3_move_combo(
     species_metadata: Mapping[str, Mapping[str, Any]],
     rules: str = DEFAULT_GEN3_RULES,
 ) -> bool:
+    _check_rules(rules)
     normalized_moves = {_normalize_move(move) for move in moves}
     if sum(1 for move in normalized_moves if move.startswith("hiddenpower")) > 1:
         return False
@@ -842,13 +937,15 @@ def _required_stab_types(
       * per-species-type STAB enforcement via ``moveEnforcementCheckers`` — which is NOT applied
         to every type: Bug fires only for {armaldo, heracross, parasect}; Flying skips Crobat;
         Steel skips Forretress; Psychic requires base SpA >= 100; Poison is skipped when a Bug
-        STAB is already forced (its checker also gates on ``!counter.get('Bug')``); all other
-        types fire whenever the movepool supplies a STAB-eligible move of that type.
+        STAB is already forced, in the versions whose checker also gates on
+        ``!counter.get('Bug')`` (``poison_waived_by_forced_bug``); all other types fire whenever
+        the movepool supplies a STAB-eligible move of that type.
 
     A type is only enforceable when the movepool actually contains a STAB-eligible move of it
     (otherwise the generator's ``while (checker) { if (!stabMoves.length) break; ... }`` can add
     nothing), so we gate every requirement on that.
     """
+    profile = _rule_profile(rules)
     species_id = _normalize_species(species)
     required: set[str] = set()
 
@@ -889,8 +986,7 @@ def _required_stab_types(
             if spa >= 100:
                 required.add(type_name)
         elif type_name == "Poison":
-            # 24c80eef's Poison checker no longer waives itself when a Bug move is present.
-            if not bug_forced or _after_f76228a1(rules):
+            if not (bug_forced and profile.poison_waived_by_forced_bug):
                 required.add(type_name)
         else:
             required.add(type_name)
@@ -935,9 +1031,8 @@ def _possible_items(
     species_metadata: Mapping[str, Mapping[str, Any]],
     rules: str = DEFAULT_GEN3_RULES,
 ) -> tuple[str, ...]:
-    if _after_f76228a1(rules):
-        return _possible_items_24c80eef(species=species, role=role, moves=moves, ability=ability, counters=counters,
-                                        species_metadata=species_metadata)
+    """getItem of data/random-battles/gen3/teams.ts, in its order; ``rules`` selects the version's differences."""
+    profile = _rule_profile(rules)
     species_id = _normalize_species(species)
     normalized_moves = {_normalize_move(move) for move in moves}
     speed = _base_stat(species, "spe", species_metadata)
@@ -949,20 +1044,31 @@ def _possible_items(
         return ("Thick Club",)
     if species_id == "pikachu":
         return ("Light Ball",)
-    if species_id == "shedinja":
+    if species_id == "shedinja" and profile.shedinja_before_choice_band:
         return ("Lum Berry",)
+    if species_id == "shuckle" and profile.shuckle_leftovers:
+        return ("Leftovers",)
     if species_id == "unown":
         return ("Choice Band",) if counters.get("Physical", 0) else ("Twisted Spoon",)
     if species_id in {"deoxys", "deoxysattack"}:
         return ("White Herb",)
-    if species_id == "farfetchd":
+    if species_id == "farfetchd" and profile.farfetchd_before_choice_band:
         return ("Stick",)
     if "trick" in normalized_moves:
         return ("Choice Band",)
+    if (
+        profile.rest_chesto_berry
+        and "rest" in normalized_moves
+        and "sleeptalk" not in normalized_moves
+        and ("dragondance" in normalized_moves or ability not in REST_WAKING_ABILITIES)
+    ):
+        return ("Chesto Berry",)
     if counters.get("Physical", 0) >= 4:
         return ("Choice Band",)
     if counters.get("Physical", 0) >= 3 and ("batonpass" in normalized_moves or (role == "Wallbreaker" and counters.get("Special", 0))):
         return ("Choice Band",)
+    if species_id == "shedinja":
+        return ("Lum Berry",)
     if "dragondance" in normalized_moves and ability != "Natural Cure" and "healbell" not in normalized_moves and "substitute" not in normalized_moves:
         return ("Lum Berry",)
     if "bellydrum" in normalized_moves:
@@ -978,76 +1084,17 @@ def _possible_items(
             return ("Liechi Berry",)
         if "substitute" in normalized_moves and counters.get("Special", 0) >= 3:
             return ("Petaya Berry",)
+    if species_id == "farfetchd":
+        return ("Stick",)
     salac_reqs = 60 <= speed <= 100 and not counters.get("priority", 0)
-    if "bulkup" in normalized_moves and "substitute" in normalized_moves and counters.get("Status", 0) == 2 and salac_reqs:
+    if (
+        profile.bulk_up_substitute_salac
+        and "bulkup" in normalized_moves
+        and "substitute" in normalized_moves
+        and counters.get("Status", 0) == 2
+        and salac_reqs
+    ):
         return ("Salac Berry",)
-    if "swordsdance" in normalized_moves and "substitute" in normalized_moves and counters.get("Status", 0) == 2:
-        if salac_reqs:
-            return ("Salac Berry",)
-        if speed > 100 and counters.get("Physical", 0) >= 2:
-            return ("Liechi Berry",)
-    if "swordsdance" in normalized_moves and counters.get("Status", 0) == 1:
-        if salac_reqs:
-            return ("Salac Berry",)
-        if speed > 100:
-            items = ["Lum Berry"]
-            if counters.get("Physical", 0) >= 3:
-                items.append("Liechi Berry")
-            return tuple(items)
-    return ("Leftovers",)
-
-
-def _possible_items_24c80eef(
-    *,
-    species: str,
-    role: str,
-    moves: Sequence[str],
-    ability: str,
-    counters: Mapping[str, int],
-    species_metadata: Mapping[str, Mapping[str, Any]],
-) -> tuple[str, ...]:
-    """getItem of Showdown 24c80eef data/random-battles/gen3/teams.ts, in its order."""
-    species_id = _normalize_species(species)
-    normalized_moves = {_normalize_move(move) for move in moves}
-    speed = _base_stat(species, "spe", species_metadata)
-    if species_id in {"latias", "latios"}:
-        return ("Soul Dew",)
-    if species_id == "linoone" and role == "Setup Sweeper":
-        return ("Silk Scarf",)
-    if species_id == "marowak":
-        return ("Thick Club",)
-    if species_id == "pikachu":
-        return ("Light Ball",)
-    if species_id == "unown":
-        return ("Choice Band",) if counters.get("Physical", 0) else ("Twisted Spoon",)
-    if species_id in {"deoxys", "deoxysattack"}:
-        return ("White Herb",)
-    if "trick" in normalized_moves:
-        return ("Choice Band",)
-    if counters.get("Physical", 0) >= 4:
-        return ("Choice Band",)
-    if counters.get("Physical", 0) >= 3 and ("batonpass" in normalized_moves or (role == "Wallbreaker" and counters.get("Special", 0))):
-        return ("Choice Band",)
-    if species_id == "shedinja":
-        return ("Lum Berry",)
-    if "dragondance" in normalized_moves and ability != "Natural Cure" and "healbell" not in normalized_moves and "substitute" not in normalized_moves:
-        return ("Lum Berry",)
-    if "bellydrum" in normalized_moves:
-        return ("Salac Berry",) if "substitute" in normalized_moves else ("Lum Berry",)
-    if "raindance" in normalized_moves and counters.get("Special", 0) >= 3:
-        return ("Petaya Berry",)
-    if role == "Berry Sweeper":
-        if "endure" in normalized_moves:
-            return ("Salac Berry",)
-        if "flail" in normalized_moves or "reversal" in normalized_moves:
-            return ("Liechi Berry",) if speed >= 90 else ("Salac Berry",)
-        if "substitute" in normalized_moves and counters.get("Physical", 0) >= 3:
-            return ("Liechi Berry",)
-        if "substitute" in normalized_moves and counters.get("Special", 0) >= 3:
-            return ("Petaya Berry",)
-    if species_id == "farfetchd":
-        return ("Stick",)
-    salac_reqs = 60 <= speed <= 100 and not counters.get("priority", 0)
     if "swordsdance" in normalized_moves and "substitute" in normalized_moves and counters.get("Status", 0) == 2:
         if salac_reqs:
             return ("Salac Berry",)
@@ -1295,11 +1342,12 @@ def _source_hash(
     rules version leaves the digest unchanged; any other version enters it, so a universe built
     under other rules never shares an identity or a disk cache with the default."""
 
+    _check_rules(rules)
     digest = hashlib.sha256()
     digest.update(_SOURCE_CACHE_SCHEMA.encode("utf-8"))
     if rules != DEFAULT_GEN3_RULES:
         digest.update(b"generator-rules")
-        digest.update(_check_rules(rules).encode("utf-8"))
+        digest.update(rules.encode("utf-8"))
     for path in sorted(paths, key=lambda item: str(item)):
         digest.update(str(path.name).encode("utf-8"))
         digest.update(path.read_bytes())

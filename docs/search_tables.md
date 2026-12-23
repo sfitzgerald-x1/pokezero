@@ -25,6 +25,19 @@ default.
 - `getItem` moves Shedinja's Lum Berry below the Choice Band rules, and Farfetch'd's Stick below the Berry Sweeper
   rules.
 
+Three more versions port earlier monthly snapshots. No pin uses them yet:
+
+| Version | Snapshots | Rules |
+| --- | --- | --- |
+| `ad9d7add` | 2025-10, 2026-01 | `f76228a1`, plus Shuckle's Leftovers and the Chesto Berry for Rest without Sleep Talk (with Dragon Dance, or an ability other than Early Bird, Natural Cure and Shed Skin) |
+| `a83c88b8` | 2026-05 | `f76228a1` with `24c80eef`'s Poison checker and Shedinja/Farfetch'd item order |
+| `db93869d` | 2026-06, 2026-07, 2026-08 | `24c80eef` with `f76228a1`'s Bulk Up + Substitute Salac Berry rule |
+
+All five profiles' Shedinja and Farfetch'd ordering are verified directly against their upstream `teams.ts` commits.
+
+Each version is one `randbat.Gen3RuleProfile`, which answers every difference explicitly and has no defaults. An unknown
+version is refused everywhere.
+
 Two upstream generator changes do not touch set enumeration. The lead rule (Dugtrio and Wobbuffet never lead)
 changes team order only: the Gen 3 code passes `isLead` but never reads it. The Flail/Tyranitar incompatibility
 belongs to the joint team model, which is regenerated per pin.

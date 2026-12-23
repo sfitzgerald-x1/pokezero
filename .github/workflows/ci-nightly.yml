@@ -268,6 +268,7 @@ jobs:
       - name: Run broader learner, evaluation and adapter coverage
         run: >-
           python -m scripts.run_ci_unittest
+          tests.test_randbat_historical_rules
           tests.test_search_tables
           tests.test_search_tables_worlds
           tests.test_set_source
