@@ -67,6 +67,47 @@ def formats_binding(formats: Any) -> str:
     return pool_binding((item['format_id'], item['constructor_pool']['sha256']) for item in formats)
 
 
+IDENTITY_FIELDS = ('run_id', 'pool_sha256', 'team_rows')
+ANCESTOR_FIELDS = (*IDENTITY_FIELDS, 'declaration_identity')
+
+
+def _identity(run_id: Any, pool_sha256: Any, spans: list) -> dict[str, Any]:
+    if type(run_id) is not str or not run_id or not mixtures._hex64(pool_sha256) or not spans:
+        raise _refuse('a training identity needs a run id, the declared pool sha256 and at least one batch')
+    return dict(run_id=run_id, pool_sha256=pool_sha256,
+                team_rows=[min(start for start, _ in spans), max(start + 2 * games for start, games in spans)])
+
+
+def training_identity(plan: Any) -> dict[str, Any]:
+    """What a run draws its training teams from: its id, its declared pools and its whole declared team row range. An
+    archive states it, so weights cannot be read beside another run's declaration and vouched for by that run's pools."""
+    return _identity(plan.run_id, plan.pool_sha256,
+                     [(batch.games.team_start, len(batch.games)) for batches in plan.iterations for batch in batches])
+
+
+def ancestor_identity(declaration: Mapping) -> dict[str, Any]:
+    """The same of a run whose weights another run starts from, read from the declaration that run committed, with the
+    digest of everything in that declaration a launch cannot change (v2_fused_state.declaration_identity)."""
+    from .v2_fused_state import declaration_identity
+    games = [batch['games'] for batches in declaration['iterations'] for batch in batches]
+    return dict(_identity(declaration['run_id'], declaration['pool_sha256'],
+                          [(item['team_start'], item['game_count']) for item in games]),
+                declaration_identity=declaration_identity(declaration))
+
+
+def check_lineage(value: Any, *, context: str) -> list[dict] | None:
+    """The ancestors an archive states, nearest first: [] for weights made by the run itself, None when it does not say."""
+    if value is None:
+        return None
+    if type(value) is not list or any(
+            type(item) is not dict or set(item) != set(ANCESTOR_FIELDS) or type(item['run_id']) is not str
+            or not mixtures._hex64(item['pool_sha256']) or not mixtures._hex64(item['declaration_identity'])
+            or type(item['team_rows']) is not list or len(item['team_rows']) != 2
+            or any(type(row) is not int for row in item['team_rows']) for item in value):
+        raise _refuse(f'{context}: a training lineage is a list of ancestors with exactly {ANCESTOR_FIELDS}')
+    return value
+
+
 def segment_manifests(formats: Any, *, compiled_tree_sha256: str) -> list[dict]:
     """The checked segment manifest of every (segmented) format record, in order. No pool file is read."""
     from gpu_engine import pool_segments

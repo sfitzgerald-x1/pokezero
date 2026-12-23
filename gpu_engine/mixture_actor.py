@@ -3,8 +3,11 @@
 gpu_engine/v5_model.py is a frozen source whose export and load refuse a mixture: a served actor plays one set source.
 A cross-meta run still has to hand its weights to its own collector, and to its historical opponents, every round. These
 archives have their own schema, so every other loader (serving, evaluation, single-source runs) refuses them, and they
-are read only against the admitted plan's mixture and mechanics revision. The weights, shapes and digests are checked by
-the frozen module's own functions.
+are read only against the admitted plan's mixture, mechanics revision, pools and team rows. The weights, shapes and digests
+are checked by the frozen module's own functions.
+
+An archive also states the runs its weights descend from (``trained_from``), nearest first: a specialized checkpoint has
+seen its trunk's teams, which its own declaration does not name.
 """
 import hashlib
 import io
@@ -40,11 +43,16 @@ def _digests(params):
     return {name: hashlib.sha256(value.tobytes()).hexdigest() for name, value in params.items()}
 
 
-def export(checkpoint, out, *, plan, expected_checkpoint_sha256=None, off_provenance=None):
+def export(checkpoint, out, *, plan, expected_checkpoint_sha256=None, off_provenance=None, trained_from=None):
     """The training archive of one of ``plan``'s own checkpoints. The checkpoint's declarations are compared with the
-    admitted plan's, never trusted. Returns the metadata with ``weights_archive_sha256``."""
+    admitted plan's, never trusted. ``trained_from``: the run's ancestors (``mixture_runtime.ancestor_identity``), [] for a
+    run that made its own first weights; None is recorded as not stated. Returns the metadata with
+    ``weights_archive_sha256``."""
+    from pokezero import mixture_runtime
     context = 'mixture checkpoint export'
     mixture, revision = _plan_mixture(plan, context)
+    identity = mixture_runtime.training_identity(plan)
+    mixture_runtime.check_lineage(trained_from, context=context)
     v5_model._sources()
     import torch
     from pokezero.checkpoint_self_moves import checked_checkpoint, resolve_self_moves
@@ -77,6 +85,7 @@ def export(checkpoint, out, *, plan, expected_checkpoint_sha256=None, off_proven
                   source_contract_sha256=metadata['source_contract_sha256'],
                   torch_source_sha256=v5_model.TORCH_SOURCE_SHA256,
                   contract_source_sha256=v5_model.CONTRACT_SOURCE_SHA256, **_FIELDS,
+                  training_identity=identity, trained_from=trained_from,
                   parameter_count=sum(value.size for value in params.values()), tensor_sha256=_digests(params))
     if self_moves:
         result['self_moves'] = True
@@ -91,10 +100,16 @@ def export(checkpoint, out, *, plan, expected_checkpoint_sha256=None, off_proven
     return dict(result, weights_archive_sha256=hashlib.sha256(blob).hexdigest())
 
 
-def load(path, *, plan, expected_archive_sha256, expected_checkpoint_sha256):
-    """(JAX parameters, model config, metadata) of an archive of this plan's own mixture, or a refusal."""
+def load(path, *, plan, expected_archive_sha256, expected_checkpoint_sha256, inherited=()):
+    """(JAX parameters, model config, metadata) of an archive of this plan's own run, or a refusal. ``inherited``: the
+    ancestors (``mixture_runtime.ancestor_identity``) whose archives a cooldown child also plays; no other reader states
+    any."""
+    from pokezero import mixture_runtime
     context = 'mixture actor archive'
     mixture, revision = _plan_mixture(plan, context)
+    mixture_runtime.check_lineage(list(inherited), context=context)
+    admitted = [mixture_runtime.training_identity(plan),
+                *({name: item[name] for name in mixture_runtime.IDENTITY_FIELDS} for item in inherited)]
     for value in (expected_archive_sha256, expected_checkpoint_sha256):
         contract._binding(value)
     v5_model._sources()
@@ -112,6 +127,12 @@ def load(path, *, plan, expected_archive_sha256, expected_checkpoint_sha256):
             or metadata.get('source_contract_sha256') != v5_model._sha(contract.contract_descriptor())):
         raise ValueError(f'{context}: explicit mixture training archive required')
     _check_declaration(metadata, mixture, revision, context)
+    if metadata.get('training_identity') not in admitted:
+        raise ValueError(f'{context}: the weights were trained by a run with another id, pool identity or team rows than '
+                         f'the supplied declaration')
+    if 'trained_from' not in metadata:
+        raise ValueError(f'{context}: the archive has no training lineage field')
+    mixture_runtime.check_lineage(metadata['trained_from'], context=context)
     if metadata.get('self_moves', False) is not bool(plan.self_moves):
         raise ValueError(f'{context}: self_moves differs from the plan')
     config = v5_model._config(metadata['model'])

@@ -16,6 +16,7 @@ Everything is refused before a file is written, or the new folder is removed aga
 - a run's pools are the same size, reach its last team, and were drawn by their set source's generator; or, for a run too
   long to hold them, each format names a segment manifest (``pool_segments``, from ``tools/build_pool_segments.py``) that
   covers every team row, keeps each batch inside one file and fits the memory limit, and whose files are all read back;
+- a plain pool states its contiguous seed range, and that range is the one its rows record;
 - the specialize run draws no team seed of a set source it shares with the trunk;
 - the specialize run reuses no trunk game, team or seed, and its length and learning-rate floor are supported;
 - the worker's own readers and the launcher's own argument parser accept the result.
@@ -44,7 +45,8 @@ for _path in (str(REPO), str(REPO / 'src')):
 from pokezero import mixture_runtime, rulesets, set_source, set_source_mixture as mixtures  # noqa: E402
 from pokezero import shared_gen3_vocab as shared_vocab, v5_phasec as phase, v5_run, v5_worker  # noqa: E402
 from pokezero.v2_campaign_schedule import LR_TRUNK, tail_floor  # noqa: E402
-from pokezero.v2_fused_state import SPECIALIZE_CHOICES, check_runtime_matmul, verify_disjoint_campaign_addresses  # noqa: E402
+from pokezero.v2_fused_state import (SPECIALIZE_CHOICES, check_runtime_matmul, declaration_identity,  # noqa: E402
+                                     verify_disjoint_campaign_addresses)
 from pokezero.v2_lr_start import scaled_peak_rate  # noqa: E402
 
 SCHEMA = 'pokezero.multimeta_plan_recipe.v1'
@@ -169,17 +171,36 @@ def check_worlds(mixture, revision, showdown, what) -> None:
 class Pool:
     teams: int
     header: dict
+    seeds: tuple    # [first, stop) of the seeds its rows record
 
 
 def read_pool(path) -> Pool:
-    """A pool's header, and its team count from the array itself. The count loads one array; ``mixture_runtime.metadata``
+    """A pool's header, its team count and its seed range, both from the arrays themselves. ``mixture_runtime.metadata``
     hashes the file."""
     import numpy as np
     with np.load(path, allow_pickle=False) as archive:
         teams, header = len(archive['level']), json.loads(archive['metadata_utf8'].tobytes())
+        ledger = archive['seeds'] if 'seeds' in archive.files else None
     if type(header) is not dict or header.get('completed_teams') != teams:
         raise PlanError(f'the pool holds {teams} teams, not the number its header states')
-    return Pool(teams, header)
+    if ledger is None or ledger.dtype != np.uint32 or ledger.shape != (teams,) or not teams:
+        raise PlanError(f'the pool has no seed ledger: one uint32 seed for each of its {teams} teams')
+    first, last = int(ledger[0]), int(ledger[-1])
+    if last != first + teams - 1 or np.any(np.diff(ledger) != 1):
+        raise PlanError('the pool\'s seed ledger is not contiguous: its rows name no one seed range')
+    return Pool(teams, header, (first, last + 1))
+
+
+def pool_seeds(pool, context) -> tuple[int, int]:
+    """The [first, stop) seeds of a plain pool, stated by its header and recorded by its rows. Without both there is
+    nothing to compare another run's seeds with, so the pool is refused."""
+    start, teams = pool.header.get('seed_start'), pool.teams
+    if type(start) is not int or start < 0 or type(teams) is not int or teams <= 0 or start + teams > 2 ** 32:
+        raise PlanError(f'{context}: its header states no valid seed range (seed_start {start!r}, {teams!r} teams)')
+    if tuple(pool.seeds) != (start, start + teams):
+        raise PlanError(f'{context}: its header states seeds {start}..{start + teams - 1}, but its rows record '
+                        f'{pool.seeds[0]}..{pool.seeds[1] - 1}')
+    return start, start + teams
 
 
 def teams_needed(plan) -> int:
@@ -305,8 +326,9 @@ def reread(plan, profile, shared) -> bytes:
     return payload
 
 
-def launch_argv(recipe, name, records) -> list[str]:
-    """``gpu_engine.v2_fused`` arguments of one run. ``records``: (declaration, runtime), each a path and sha256."""
+def launch_argv(recipe, name, records, *, trunk_identity=None) -> list[str]:
+    """``gpu_engine.v2_fused`` arguments of one run. ``records``: (declaration, runtime), each a path and sha256.
+    ``trunk_identity``: the trunk's ``declaration_identity``, which the specialize launch checks its parent against."""
     run, launch, options = recipe[name], recipe['launch'], recipe['options']
     declaration, runtime = records
     argv = ['--declaration', declaration['path'], '--declaration-sha256', declaration['sha256'], '--runtime', runtime['path'],
@@ -318,6 +340,9 @@ def launch_argv(recipe, name, records) -> list[str]:
         argv += ['--learner-matmul-precision', options['learner_matmul_precision']]
     if name == 'trunk':
         return [*argv, '--reference-run', 'none', '--lr-trunk', LR_TRUNK]
+    if trunk_identity is None:
+        raise PlanError('specialize: its launch names the trunk it starts from by declaration identity')
+    argv += ['--fork-parent-games', str(run['parent']['games']), '--fork-parent-identity', trunk_identity]
     argv += ['--reference-run', recipe['trunk']['out'], '--cooldown-child', recipe['trunk']['out'], '--cooldown-parent-sha256',
              run['parent']['checkpoint_sha256'], '--fork-mode', 'specialize', '--fork-optimizer', run['optimizer'],
              '--fork-lr-schedule', run['lr_schedule']]
@@ -375,9 +400,9 @@ def build(recipe, profile, shared, *, pool_of=read_pool, files_of=None) -> dict[
             check_genders(members, name)
             pools = [pool_of(member['constructor_pool']['path']) for member in members]
             check_pools(members, pools, last, showdown, name)
-            # A header without a first seed (no generated pool lacks it) has nothing to compare.
-            seeds = [pool.header.get('seed_start') for pool in pools]
-            spans = [[] if seed is None else [(seed + first, seed + last)] for seed in seeds]
+            starts = [pool_seeds(pool, f"{name}: format {member['format_id']!r} pool")[0]
+                      for member, pool in zip(members, pools, strict=True)]
+            spans = [[(start + first, start + last)] for start in starts]
         for member, span in zip(members, spans, strict=True):
             draws.setdefault(member['set_source'], []).append((name, span))
     check_fresh_seeds(draws)
@@ -394,7 +419,7 @@ def write(recipe, runs, profile, shared, out) -> dict:
         return dict(path=str(out / name), sha256=hashlib.sha256(payload).hexdigest())
     try:
         vocabulary = publish('shared-vocabulary.json', v5_run._json(shared.document()).encode())
-        launches = {}
+        launches, trunk_identity = {}, declaration_identity(runs['trunk'][0].manifest())
         for name, (plan, members) in runs.items():
             declaration = publish(f'{name}-declaration.json', reread(plan, profile, shared))
             document = runtime_document(recipe, plan, members, vocabulary)
@@ -402,12 +427,15 @@ def write(recipe, runs, profile, shared, out) -> dict:
             mixture_runtime.metadata(document, plan.manifest())   # hashes every bound file but segments, which build() read
             unresolved = (['specialize.parent.checkpoint_sha256']
                           if name == 'specialize' and recipe[name]['parent']['checkpoint_sha256'] is None else [])
-            argv = None if unresolved else launch_argv(recipe, name, (declaration, runtime))
+            argv = None if unresolved else launch_argv(recipe, name, (declaration, runtime),
+                                                               trunk_identity=trunk_identity)
             if argv is not None:
                 check_argv(argv)
             launches[name] = dict(module='gpu_engine.v2_fused', argv=argv, unresolved=unresolved, declaration=declaration,
                                   runtime=runtime, games=recipe[name]['games'],
                                   set_source_mixture_sha256=plan.set_source_mixture.sha256)
+            if name == 'specialize':
+                launches[name]['parent'] = dict(recipe[name]['parent'], declaration_identity=trunk_identity)
         publish('launch.json', (json.dumps(launches, indent=1, sort_keys=True) + '\n').encode())
     except BaseException:
         shutil.rmtree(out)   # the folder this call created

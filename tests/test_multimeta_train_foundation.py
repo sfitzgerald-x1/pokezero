@@ -12,6 +12,7 @@ import json
 from pathlib import Path
 import tempfile
 from types import MappingProxyType, SimpleNamespace as NS
+from typing import NamedTuple
 import unittest
 from unittest import mock
 
@@ -57,6 +58,20 @@ def mixture_for(model=None, **changes):
                   category_vocab_size=128 if model is None else model.category_vocab_size,
                   label_vocabulary_sha256='c' * 64 if model is None else model.label_vocabulary.sha256)
     return mixtures.SetSourceMixture(**dict(fields, **changes))
+
+
+class Games(NamedTuple):
+    """The part of a compact plan's game roster that a run's training identity reads."""
+    team_start: int
+    count: int
+
+    def __len__(self):
+        return self.count
+
+
+def training_fields(run_id='unit', pool_sha256='7' * 64, team_start=0, games=9):
+    """The plan fields an actor archive is bound to."""
+    return dict(run_id=run_id, pool_sha256=pool_sha256, iterations=((NS(games=Games(team_start, games)),),))
 
 
 def window(start, end):
@@ -413,7 +428,9 @@ class DeclarationTests(unittest.TestCase):
 
 class FusedOptionTests(unittest.TestCase):
     CHILD = ('--cooldown-child', 'parent', '--cooldown-parent-sha256', 'a' * 64)
-    SPECIALIZE = (*CHILD, '--declaration', 'd.json', '--fork-mode', 'specialize')
+    UNGATED = (*CHILD, '--declaration', 'd.json', '--fork-mode', 'specialize')
+    GATE, TRUNK = ('--fork-parent-games', '150000000'), ('--fork-parent-identity', 'b' * 64)
+    SPECIALIZE = (*UNGATED, *GATE, *TRUNK)
     TAIL = ('--fork-linear-tail', '--fork-tail-end-lr', '2.5e-5')
 
     def parse(self, *options):
@@ -455,6 +472,18 @@ class FusedOptionTests(unittest.TestCase):
             with self.subTest(options=options), self.assertRaises(SystemExit):
                 self.parse(*options)
 
+    def test_a_specialize_launch_names_its_parent_gate_and_trunk(self):
+        reset = ('--fork-optimizer', 'reset', '--fork-lr-schedule', 'reset', '--lr-trunk', 'wsd')
+        args = self.parse(*self.SPECIALIZE, *reset)
+        self.assertEqual((args.fork_parent_games, args.fork_parent_identity), (150_000_000, 'b' * 64))
+        for options in ((), self.GATE, self.TRUNK, ('--fork-parent-games', '0', *self.TRUNK),
+                        (*self.GATE, '--fork-parent-identity', 'trunk')):
+            with self.subTest(options=options), self.assertRaises(SystemExit):
+                self.parse(*self.UNGATED, *reset, *options)
+        for options in (self.GATE, self.TRUNK):   # a cooldown child has its own gate rules
+            with self.subTest(cooldown=options), self.assertRaises(SystemExit):
+                self.parse(*self.CHILD, *self.TAIL, *options)
+
 
 class SpecializeParentTests(unittest.TestCase):
     """The committed-ledger reader behind --fork-mode specialize, on synthetic ledgers."""
@@ -464,13 +493,16 @@ class SpecializeParentTests(unittest.TestCase):
         from pokezero import v5_run
 
         def batch(start):
-            return [dict(games=dict(game_count=1, stream_start=start, identity_seed_start=start, team_start=2 * start),
+            return [dict(games=dict(game_count=20, stream_start=start, identity_seed_start=start, team_start=2 * start),
                          constructor_seed=start, sampling_seed=start, gender_root_start=start)]
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             policy = dict(scaling='sqrt', warmup_updates=1)
-            declaration = dict(iterations=[batch(0), batch(1)], set_source=HISTORICAL, mechanics_revision=MECHANICS)
+            # Three declared rounds of 20 games, of which two are committed.
+            declaration = dict(iterations=[batch(0), batch(20), batch(40)], set_source=HISTORICAL, mechanics_revision=MECHANICS,
+                               run_id='trunk', pool_sha256='7' * 64, train=dict(learning_rate=1e-4))
+            identity = state.declaration_identity(declaration)
             (root / 'declaration.json').write_text(v5_run._json(declaration))
             snapshots = [v5_run.Snapshot(i, f'c{i}.pt', f'{i + 2:064x}', f'a{i}.npz', f'{i + 9:064x}', 'e' * 64)
                          for i in (-1, 0, 1)]
@@ -479,10 +511,12 @@ class SpecializeParentTests(unittest.TestCase):
                               steps=5 * (i + 1), rows=7 * (i + 1),
                               lr_start=dict(declared_window=dict(end_game=20 * (i + 1))))) for i in range(2)])
 
-            def resolve(digest=snapshots[1].checkpoint_sha256, start=50, lr_policy=policy, carry=True, **changes):
+            def resolve(digest=snapshots[1].checkpoint_sha256, start=100, lr_policy=policy, carry=True, games=20,
+                        trunk=identity, **changes):
                 (root / 'state.json').write_text(v5_run._json(dict(ledger, **changes)))
-                return v2_fused.specialize_parent(root, digest, lr_policy, carry_schedule=carry,
-                    child_declaration=dict(iterations=[batch(start)]), parent_declaration_path=root / 'declaration.json')
+                return v2_fused.specialize_parent(root, digest, lr_policy, carry_schedule=carry, parent_games=games,
+                    parent_declaration_identity=trunk, child_declaration=dict(iterations=[batch(start)]),
+                    parent_declaration_path=root / 'declaration.json')
 
             parent = resolve()
             self.assertEqual((parent['snapshot'], parent['origin']), (snapshots[1], (5, 7, 20)))
@@ -490,6 +524,29 @@ class SpecializeParentTests(unittest.TestCase):
                 set_posterior_law=None, v5_calc_sha256=None, set_source_mixture=None))
             other = dict(policy, warmup_updates=2)
             resolve(lr_policy=other, carry=False)
+            resolve(start=60)   # the first address past the whole declared trunk
+            self.assertEqual(resolve(digest=snapshots[2].checkpoint_sha256, games=40)['origin'], (10, 14, 40))
+            # A launch may replace the train section; anything else makes another trunk.
+            launched = dict(declaration, train=dict(learning_rate=2e-4))
+            self.assertNotEqual(v5_run._sha(launched), v5_run._sha(declaration))
+            self.assertEqual(state.declaration_identity(launched), identity)
+            another = [state.declaration_identity(dict(declaration, **change)) for change in (
+                dict(run_id='other'), dict(pool_sha256='8' * 64), dict(iterations=declaration['iterations'][:2]))]
+            self.assertEqual(len({identity, *another}), 4)
+            misstated = json.loads(json.dumps(ledger['reports']))
+            misstated[1]['training']['lr_start']['declared_window']['end_game'] = 20
+            for pattern, options in (*(('not the intended trunk', dict(trunk=value)) for value in another),
+                                     ('requested parent gate of 40', dict(games=40)),
+                                     ('requested parent gate of 20', dict(digest=snapshots[2].checkpoint_sha256)),
+                                     ('requested parent gate of 20', dict(digest=snapshots[2].checkpoint_sha256,
+                                                                          reports=misstated)),
+                                     ('reuses a committed or reserved', dict(start=40)),    # declared, not yet committed
+                                     ('reuses a committed or reserved', dict(start=59))):
+                with self.subTest(pattern=pattern, options=options), self.assertRaisesRegex(ValueError, pattern):
+                    resolve(**options)
+            [record] = v2_fused.training_lineage(root, None)
+            self.assertEqual(record, dict(run_id='trunk', pool_sha256='7' * 64, team_rows=[0, 120],
+                                          declaration_identity=identity))
             for pattern, options in (('one committed parent round', dict(digest='f' * 64)),
                                      ('one committed parent round', dict(digest=snapshots[0].checkpoint_sha256)),
                                      ('not itself a fork', dict(cooldown_parent=dict(x=1))),
@@ -499,6 +556,7 @@ class SpecializeParentTests(unittest.TestCase):
                     resolve(**options)
 
             binding = state.specialize_binding(parent, optimizer='carry', lr_schedule='reset')
+            self.assertEqual((binding['parent_games'], binding['parent_declaration_identity']), (20, identity))
             self.assertEqual(json.loads(json.dumps(binding)), binding)
             self.assertIsNone(state.read_specialize_receipt(root, binding, committed=False))
             with self.assertRaisesRegex(ValueError, 'original initializer receipt'):
@@ -572,6 +630,25 @@ class SpecializeSmokeTests(unittest.TestCase):
         self.assertEqual(mixtures.read_declaration(metadata), self.mixture)
         plain = self.v2.create(self.model, self.loss, self.train, self.config, enable_v5=True, self_moves=True)
         self.assertFalse(DECLARATION_KEYS & set(self.v2._v5_metadata(plain)))
+
+    def test_the_scratch_receipt_records_the_seed_that_made_the_weights(self):
+        from gpu_engine import v2_fused
+        train = replace(self.train, seed=self.train.seed + 5)
+        plan = NS(model=self.model, loss=self.loss, train=train, self_moves=True, mechanics_revision=MECHANICS,
+                  set_source_mixture=self.mixture, selection_seed=train.seed + 1)
+        binding = v2_fused.mixture_scratch_binding(plan, 'a' * 64)
+        self.assertEqual(binding['weights_seed'], train.seed)
+        torch.manual_seed(12345)   # the ambient stream has no part in it
+        made = v2_fused.create_mixture_scratch(plan, self.config, binding).model.state_dict()
+
+        def weights(seed):
+            return self.v2.create(self.model, self.loss, replace(train, seed=seed), self.config, enable_v5=True,
+                                  self_moves=True).model.state_dict()
+        same = lambda other: all(torch.equal(value, other[name]) for name, value in made.items())
+        self.assertTrue(same(weights(binding['weights_seed'])))
+        self.assertFalse(same(weights(plan.selection_seed)))
+        with self.assertRaisesRegex(ValueError, 'the receipt records'):
+            v2_fused.create_mixture_scratch(plan, self.config, dict(binding, weights_seed=plan.selection_seed))
 
     def test_reset_starts_a_fresh_clock_and_optimizer_with_the_parent_weights(self):
         child = self.specialize()

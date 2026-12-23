@@ -88,12 +88,22 @@ SPECIALIZE_RECEIPT = 'specialize-initializer.json'
 SPECIALIZE_CHOICES = ('carry', 'reset')   # what a specialize fork does with the parent's optimizer, and its LR clock
 
 
+def declaration_identity(declaration):
+    """The digest of a declaration without its ``train`` section, the one part a launch replaces (--recipe, --lr-start,
+    --learner-precision). A run commits the declaration it trained under, whose sha256 is therefore not that of the file
+    it was launched from; this digest is the same for both, and covers the run id, model, mixture, pools, seeds and every
+    declared address."""
+    from .v5_run import _sha
+    return _sha({name: value for name, value in declaration.items() if name != 'train'})
+
+
 def specialize_binding(parent, *, optimizer, lr_schedule):
     """The parent binding a specialize fork records in its contract, its committed state and its receipt."""
     if optimizer not in SPECIALIZE_CHOICES or lr_schedule not in SPECIALIZE_CHOICES:
         raise ValueError(f'a specialize fork states {SPECIALIZE_CHOICES} for its optimizer and its LR schedule')
     return dict(fork_mode='specialize', snapshot=parent['snapshot_record'], origin=list(parent['origin']),
-                parent_declaration_sha256=parent['declaration_sha256'], optimizer=optimizer, lr_schedule=lr_schedule)
+                parent_declaration_sha256=parent['declaration_sha256'], parent_games=parent['parent_games'],
+                parent_declaration_identity=parent['declaration_identity'], optimizer=optimizer, lr_schedule=lr_schedule)
 
 
 def read_specialize_receipt(out, binding, *, committed):

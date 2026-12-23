@@ -9,7 +9,12 @@ names that world, a registered rule set, and what each policy is shown as its fo
 - a policy trained with format ids needs an explicit ``conditioning_id`` that its own run trained: the target's own id, or
   ``live/latest`` or ``unknown``. A month the run never trained can be shown only as one of those two. A policy trained
   without ids takes null;
-- each archive is read against its own run's declaration, and the shared vocabularies of both sides must be the same.
+- each archive is read against its own run's declaration, whose pools and team rows it must name, and the shared vocabularies
+  of both sides must be the same;
+- a bank dealing a team that a policy's run, or a run its weights descend from, trains on is refused. ``ancestors`` lists the
+  (declaration, runtime, plan_arm) of the runs the archive says it descends from, nearest first, or is []. The receipt's
+  ``bank_checked_against_training_seeds`` is true only if every one of those runs was compared; otherwise
+  ``bank_unchecked_reasons`` says what was not.
 
 The registration has exactly ``KEYS``; a policy has exactly ``SIDE_KEYS``, and the opponent is one or ``"max_damage"``.
 ``constructor_metadata`` is the header of any pool written by the engine's mechanics build. ``plan_bank`` and the bank's own
@@ -32,7 +37,8 @@ SCHEMA = 'pokezero.mixture_evaluation.v1'
 RECEIPT_SCHEMA = 'pokezero.mixture_evaluation_receipt.v1'
 KEYS = ('schema', 'ruleset', 'set_source_root', 'constructor_metadata', 'bank', 'plan_bank', 'panel', 'max_requests',
         'candidate', 'opponent')
-SIDE_KEYS = ('declaration', 'runtime', 'plan_arm', 'archive', 'checkpoint_sha256', 'conditioning_id')
+SIDE_KEYS = ('declaration', 'runtime', 'plan_arm', 'archive', 'checkpoint_sha256', 'conditioning_id', 'ancestors')
+ANCESTOR_KEYS = ('declaration', 'runtime', 'plan_arm')
 MAX_DAMAGE = 'max_damage'
 
 
@@ -51,9 +57,15 @@ def check_registration(document: Any) -> dict:
     _exact(document, KEYS, 'the registration')
     if document['schema'] != SCHEMA:
         raise MixtureEvaluationError(f'the registration schema is {SCHEMA!r}')
-    _exact(document['candidate'], SIDE_KEYS, 'the candidate')
-    if document['opponent'] != MAX_DAMAGE:
-        _exact(document['opponent'], SIDE_KEYS, 'the opponent')
+    for what in ('candidate', 'opponent'):
+        side = document[what]
+        if what == 'opponent' and side == MAX_DAMAGE:
+            continue
+        _exact(side, SIDE_KEYS, f'the {what}')
+        if type(side['ancestors']) is not list:
+            raise MixtureEvaluationError(f'the {what}: ancestors is a list, empty when none is supplied')
+        for ancestor in side['ancestors']:
+            _exact(ancestor, ANCESTOR_KEYS, f'an ancestor of the {what}')
     panel = document['panel']
     if type(panel) is not list or len(panel) != 2 or any(type(value) is not int for value in panel):
         raise MixtureEvaluationError('panel is the first and last-plus-one cluster of the bank to play')
@@ -90,6 +102,8 @@ class Side:
     shared: Any
     params: Any
     format_row: int | None
+    trained_from: list | None = None    # the archive's lineage; None: the archive does not state one
+    ancestors: tuple = ()               # an ``Ancestor`` for each run of it, or none
 
     def identity(self) -> dict:
         """What the receipt says about it: digests and names, no path."""
@@ -97,7 +111,38 @@ class Side:
         return dict(run_id=self.plan.run_id, plan_arm=self.spec['plan_arm'], conditioning_id=self.spec['conditioning_id'],
                     declaration_sha256=self.spec['declaration']['sha256'], runtime_sha256=self.spec['runtime']['sha256'],
                     archive_sha256=self.spec['archive']['sha256'], checkpoint_sha256=self.spec['checkpoint_sha256'],
-                    set_source_mixture_sha256=mixture.sha256, trained_formats=[item.format_id for item in mixture.formats])
+                    set_source_mixture_sha256=mixture.sha256, trained_formats=[item.format_id for item in mixture.formats],
+                    pool_sha256=self.plan.pool_sha256, trained_from=self.trained_from)
+
+
+@dataclass(frozen=True, eq=False)
+class Ancestor:
+    """A run a policy's weights descend from: its admitted plan and runtime document."""
+    plan: Any
+    runtime: dict
+
+
+def load_ancestors(specs: list, trained_from: list | None, *, context: str) -> tuple:
+    """The supplied ancestors, each the run the archive names in that place. None supplied is allowed: the bank is then
+    recorded as unchecked. No training pool is opened."""
+    from pokezero import v5_worker as worker
+    from pokezero.v2_fused_state import declaration_identity
+    if not specs:
+        return ()
+    if not trained_from:
+        raise MixtureEvaluationError(f'{context}: ancestors are supplied, but the archive names none')
+    if len(specs) != len(trained_from):
+        raise MixtureEvaluationError(f'{context}: the archive names {len(trained_from)} ancestor runs, not {len(specs)}')
+    found = []
+    for spec, stated in zip(specs, trained_from):
+        declaration, runtime = worker._record(spec['declaration']), worker._record(spec['runtime'])
+        if declaration_identity(declaration) != stated['declaration_identity']:
+            raise MixtureEvaluationError(f"{context}: the supplied ancestor is not the run {stated['run_id']!r} the archive "
+                                         'descends from')
+        inputs = worker._load_mixture_inputs(declaration, runtime, spec['plan_arm'], spec['declaration']['sha256'],
+                                             material=None, verify_pool_files=False)
+        found.append(Ancestor(inputs.plan, inputs.runtime))
+    return tuple(found)
 
 
 def load_side(spec: dict, target: Any, *, role: str) -> Side:
@@ -117,33 +162,48 @@ def load_side(spec: dict, target: Any, *, role: str) -> Side:
     shared = shared_vocab.from_document(inputs.vocabulary)
     row = conditioning_row(mixture, shared, target, spec['conditioning_id'])   # before the weights are read
     worker._absolute(spec['archive']['path'])
-    params, _, _ = mixture_actor.load(spec['archive']['path'], plan=plan, expected_archive_sha256=spec['archive']['sha256'],
-                                      expected_checkpoint_sha256=spec['checkpoint_sha256'])
-    return Side(spec, inputs.runtime, plan, shared, params, row)
+    params, _, metadata = mixture_actor.load(
+        spec['archive']['path'], plan=plan, expected_archive_sha256=spec['archive']['sha256'],
+        expected_checkpoint_sha256=spec['checkpoint_sha256'])
+    trained_from = metadata['trained_from']
+    return Side(spec, inputs.runtime, plan, shared, params, row, trained_from,
+                load_ancestors(spec['ancestors'], trained_from, context=context))
 
 
-def bank_seeds_are_fresh(sides: Any, target: Any, addresses: tuple[int, int]) -> bool:
-    """Refuse a bank whose teams a side trained on: banks and training pools draw from one address space per generator.
-    Returns whether every side that trained the target's sets could be checked; a plain pool states no seeds outside its
-    own file, which an evaluation does not open."""
+def _run_unchecked(run: Any, target: Any, addresses: tuple[int, int]) -> str | None:
+    """Refuse a bank whose teams this run trains on. Returns why the run could not be compared, or None."""
     from pokezero import mixture_runtime as runtimes
     from .pool_segments import seeds_of_rows
-    checked = True
+    formats = run.runtime[runtimes.FORMATS_KEY]
+    if target.set_source not in {item['set_source'] for item in formats}:
+        return None
+    if not runtimes.is_segmented(formats):
+        return (f"run {run.plan.run_id!r} trained '{target.set_source}' from a plain pool, whose seeds only its own file "
+                'states')
+    first, last = runtimes.training_identity(run.plan)['team_rows']
+    for manifest in runtimes.segment_manifests(formats, compiled_tree_sha256=run.runtime['showdown']['compiled_tree_sha256']):
+        if manifest['set_source'] == target.set_source and any(
+                start <= addresses[1] and addresses[0] < stop for start, stop in seeds_of_rows(manifest, first, last)):
+            raise MixtureEvaluationError(f'the bank deals teams that run {run.plan.run_id!r} trains on')
+    return None
+
+
+def bank_unchecked_reasons(sides: Any, target: Any, addresses: tuple[int, int]) -> list[str]:
+    """Refuse a bank whose teams a side, or a run its weights descend from, trains on: banks and training pools draw from
+    one address space per generator, and a run's whole declared rows count. Returns what could not be compared; only an
+    empty list means the bank is held out from everything the weights have seen."""
+    reasons = []
     for side in sides:
-        formats = side.runtime[runtimes.FORMATS_KEY]
-        if target.set_source not in {item['set_source'] for item in formats}:
-            continue
-        if not runtimes.is_segmented(formats):
-            checked = False
-            continue
-        games = [batch.games for batches in side.plan.iterations for batch in batches]
-        first, last = min(g.team_start for g in games), max(g.team_start + 2 * len(g) for g in games)
-        manifests = runtimes.segment_manifests(formats, compiled_tree_sha256=side.runtime['showdown']['compiled_tree_sha256'])
-        for manifest in manifests:
-            if manifest['set_source'] == target.set_source and any(
-                    start <= addresses[1] and addresses[0] < stop for start, stop in seeds_of_rows(manifest, first, last)):
-                raise MixtureEvaluationError(f'the bank deals teams that run {side.plan.run_id!r} trains on')
-    return checked
+        name = side.plan.run_id
+        reasons += [_run_unchecked(run, target, addresses) for run in (side, *side.ancestors)]
+        if side.trained_from is None:
+            reasons.append(f'the archive of run {name!r} does not state which runs its weights descend from')
+        elif len(side.ancestors) != len(side.trained_from):
+            reasons.append(f"run {name!r} descends from {[item['run_id'] for item in side.trained_from]}, whose declarations "
+                           'and runtimes were not supplied')
+        elif not side.trained_from and len(side.plan.set_source_mixture.formats) == 1:
+            reasons.append(f'run {name!r} trains one format, as a specialized run does, but its archive names no parent')
+    return list(dict.fromkeys(reason for reason in reasons if reason is not None))
 
 
 @dataclass(frozen=True, eq=False)
@@ -263,7 +323,7 @@ def evaluate(document: Any, *, batch_size: int) -> dict:
     rows, first_cluster, addresses = runner._bank_slice(
         Path(worker._absolute(bank['path'])).read_bytes(), bank_sha256=bank['sha256'], plan_bank=document['plan_bank'],
         set_source=target.set_source, ruleset_tree=target.simulator_compiled_tree_sha256, panel_start=panel[0], panel_stop=panel[1])
-    fresh = bank_seeds_are_fresh(sides, target, addresses)
+    unchecked = bank_unchecked_reasons(sides, target, addresses)
     world = build_world(target, candidate.runtime, candidate.shared, set_source_root=document['set_source_root'],
                         metadata=worker._record(document['constructor_metadata']),
                         self_moves=[bool(side.plan.self_moves) for side in sides])
@@ -273,8 +333,8 @@ def evaluate(document: Any, *, batch_size: int) -> dict:
     outcomes = runner._play(cells, arrays, genders, execute, candidate.params, rival, batch_size)
     return dict(ruleset=target.name, ruleset_sha256=target.sha256, set_source=target.set_source,
                 mechanics_revision=target.mechanics_revision, bank_sha256=bank['sha256'], first_cluster=first_cluster,
-                clusters=len(rows), team_addresses=list(addresses), bank_checked_against_training_seeds=fresh,
-                max_requests=document['max_requests'], candidate=candidate.identity(),
+                clusters=len(rows), team_addresses=list(addresses), bank_checked_against_training_seeds=not unchecked,
+                bank_unchecked_reasons=unchecked, max_requests=document['max_requests'], candidate=candidate.identity(),
                 opponent=MAX_DAMAGE if opponent is None else opponent.identity(),
                 result=score(cells, outcomes, max_requests=document['max_requests']),
                 games=[[game.seed, game.seat, game.requests, game.capped, game.winner] for game in outcomes])

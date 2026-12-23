@@ -253,10 +253,11 @@ class CollectorTests(unittest.TestCase):
                 return mixture
         raise AssertionError('no sampling seed covers the fixture round')
 
-    def plan(self, mixture):
+    def plan(self, mixture, **identity):
         from pokezero.v5_loss import V5LossConfig
         return NS(model=self.config, loss=V5LossConfig(), discount=1., max_requests=self.fixture.MAX_REQUESTS,
-                  set_source_mixture=mixture, mechanics_revision=self.revision, self_moves=True)
+                  set_source_mixture=mixture, mechanics_revision=self.revision, self_moves=True,
+                  **foundation.training_fields(**identity))
 
     def collector(self, mixture, tables=None):
         from gpu_engine import mixture_collection
@@ -414,6 +415,29 @@ class CollectorTests(unittest.TestCase):
                 np.testing.assert_array_equal(np.asarray(value), trunk.model.state_dict()[name].numpy())
             with self.assertRaisesRegex(ValueError, 'set-source mixture'):
                 mixture_actor.load(root / 'trunk.npz', plan=self.plan(foundation.mixture_for(self.config)), **expected)
+            # The same mixture, but another run's id, pools or team rows: not this declaration's weights.
+            others = [self.plan(trunk_mixture, **change) for change in (
+                dict(pool_sha256='8' * 64), dict(run_id='other'), dict(team_start=2), dict(games=10))]
+            for other in others:
+                with self.subTest(other=(other.run_id, other.pool_sha256[:1])), \
+                        self.assertRaisesRegex(ValueError, 'another id, pool identity or team rows'):
+                    mixture_actor.load(root / 'trunk.npz', plan=other, **expected)
+            # Not stated is not the same as no ancestor, and an ancestor's archive is read only by a run that names it.
+            self.assertIsNone(metadata['trained_from'])
+            ancestor = dict(mixture_runtime.training_identity(plan), declaration_identity='9' * 64)
+            mixture_actor.load(root / 'trunk.npz', plan=others[0], inherited=[ancestor], **expected)
+            with self.assertRaisesRegex(ValueError, 'another id, pool identity or team rows'):
+                mixture_actor.load(root / 'trunk.npz', plan=others[0], inherited=[dict(ancestor, run_id='third')], **expected)
+            for stated in ([], [ancestor]):
+                path = root / f'lineage-{len(stated)}.npz'
+                again = mixture_actor.export(root / 'trunk.pt', path, plan=plan, trained_from=stated,
+                                             expected_checkpoint_sha256=receipt['sha256'])
+                _, _, read = mixture_actor.load(path, plan=plan, expected_archive_sha256=again['weights_archive_sha256'],
+                                                expected_checkpoint_sha256=receipt['sha256'])
+                self.assertEqual(read['trained_from'], stated)
+            with self.assertRaisesRegex(ValueError, 'a training lineage is'):
+                mixture_actor.export(root / 'trunk.pt', root / 'refused.npz', plan=plan, trained_from=[dict(run_id='trunk')])
+            self.assertFalse((root / 'refused.npz').exists())
             with self.assertRaises(ValueError):
                 v5_model.load(root / 'trunk.npz', enable_v5=True, expected_mechanics_revision=self.revision,
                               expected_category_vocabulary_sha256=self.config.category_vocabulary_sha256,

@@ -413,11 +413,13 @@ def recipe(root):
                         parent=dict(games=150 * MILLION, checkpoint_sha256=None)))
 
 
-def pool_for(name, teams=420 * MILLION, **changes):
+def pool_for(name, teams=420 * MILLION, *, seeds=None, **changes):
+    """``seeds``: what the rows record; by default the range from 0, which the header states."""
     generator = set_source.set_generator(name)
     return builder.Pool(teams, dict(dict(completed_teams=teams, compiled_tree=dict(sha256=TREE), source_commit_label=REVISION,
-                                         set_generator=generator,
-                                         set_generator_sha256=set_source.set_generator_sha256(generator)), **changes))
+                                         seed_start=0, set_generator=generator,
+                                         set_generator_sha256=set_source.set_generator_sha256(generator)), **changes),
+                        seeds or (0, teams))
 
 
 class PlanBuilderTests(unittest.TestCase):
@@ -474,6 +476,8 @@ class PlanBuilderTests(unittest.TestCase):
         self.assertEqual(builder.specialize_plan(reset, self.profile, self.shared, self.trunk).lr_trunk, 'wsd')
 
     def test_the_folder_is_accepted_by_the_worker_and_the_launcher(self):
+        from pokezero.v2_distributed import recipe_train
+        from pokezero.v2_fused_state import declaration_identity
         out = self.root / 'plan'
         launches = builder.write(self.recipe, self.runs, self.profile, self.shared, out)
         self.assertEqual(json.loads((out / 'launch.json').read_text()), launches)
@@ -485,13 +489,25 @@ class PlanBuilderTests(unittest.TestCase):
         self.assertEqual(v5_run._sha(declaration), launches['trunk']['declaration']['sha256'])
         self.assertEqual(json.loads((out / 'trunk-runtime.json').read_bytes())[mixtures.SHA_KEY],
                          self.trunk.set_source_mixture.sha256)
+        identity = declaration_identity(declaration)
+        self.assertEqual(launches['specialize']['parent'],
+                         dict(games=150 * MILLION, checkpoint_sha256=None, declaration_identity=identity))
+        self.assertNotIn('parent', launches['trunk'])
+        # The trunk commits the declaration it trains under, whose train section the launch's --recipe replaced.
+        effective = replace(self.trunk, train=recipe_train(self.trunk.train, self.recipe['launch']['recipe'])).manifest()
+        self.assertNotEqual(v5_run._sha(effective), launches['trunk']['declaration']['sha256'])
+        self.assertEqual(declaration_identity(effective), identity)
         ready = self.changed('specialize', 'parent', 'checkpoint_sha256', value='a' * 64)
         records = tuple(launches['specialize'][key] for key in ('declaration', 'runtime'))
         for schedule, floor in (('carry', 2.5e-5), ('reset', None)):
             ready['specialize'].update(lr_schedule=schedule, tail_end_lr=floor)
-            argv = builder.launch_argv(ready, 'specialize', records)
+            argv = builder.launch_argv(ready, 'specialize', records, trunk_identity=identity)
             self.assertEqual(argv[argv.index('--fork-mode') + 1], 'specialize')
+            self.assertEqual((argv[argv.index('--fork-parent-games') + 1], argv[argv.index('--fork-parent-identity') + 1]),
+                             (str(150 * MILLION), identity))
             builder.check_argv(argv)
+        with self.assertRaisesRegex(ValueError, 'names the trunk it starts from'):
+            builder.launch_argv(ready, 'specialize', records)
         with self.assertRaisesRegex(ValueError, 'the launcher refuses'):
             builder.check_argv([*argv, '--fork-tail-end-lr', '1e-5'])
         with self.assertRaises(FileExistsError):
@@ -579,13 +595,58 @@ class PlanBuilderTests(unittest.TestCase):
                 builder.check_pools(members, pools, needed, showdown, 'unit')
 
     def test_a_pool_is_counted_from_its_rows(self):
-        def save(name, stated):
+        def save(name, stated, seeds=(7, 8, 9), dtype=np.uint32):
             header = np.frombuffer(json.dumps(dict(completed_teams=stated)).encode(), dtype=np.uint8)
-            np.savez(self.root / name, level=np.ones((3, 6), np.uint8), metadata_utf8=header)
+            ledger = {} if seeds is None else dict(seeds=np.array(seeds, dtype))
+            np.savez(self.root / name, level=np.ones((3, 6), np.uint8), metadata_utf8=header, **ledger)
             return self.root / name
-        self.assertEqual(builder.read_pool(save('three.npz', 3)).teams, 3)
+        pool = builder.read_pool(save('three.npz', 3))
+        self.assertEqual((pool.teams, pool.seeds), (3, (7, 10)))
         with self.assertRaisesRegex(ValueError, 'holds 3 teams'):
             builder.read_pool(save('four.npz', 4))
+        for index, (seeds, dtype, message) in enumerate((
+                (None, None, 'no seed ledger'), ((7, 8), np.uint32, 'no seed ledger'), ((7, 8, 9), np.float64, 'no seed ledger'),
+                ((7, 9, 10), np.uint32, 'not contiguous'), ((9, 8, 7), np.uint32, 'not contiguous'),
+                ((7, 7, 7), np.uint32, 'not contiguous'), ((2**32 - 1, 0, 1), np.uint32, 'not contiguous'))):
+            with self.subTest(seeds=seeds, dtype=dtype), self.assertRaisesRegex(ValueError, message):
+                builder.read_pool(save(f'ledger-{index}.npz', 3, seeds, dtype))
+
+    def test_a_plain_pool_without_its_true_seed_range_is_never_compared(self):
+        self.assertEqual(builder.pool_seeds(pool_for(JUNE, 10, seed_start=5, seeds=(5, 15)), 'unit'), (5, 15))
+        missing = pool_for(JUNE, 10)
+        del missing.header['seed_start']
+        for pool in (missing, *(pool_for(JUNE, 10, seed_start=start) for start in (None, '0', 0., False, -1, 2**32 - 9)),
+                     pool_for(JUNE, 0)):
+            with self.subTest(header=pool.header.get('seed_start')), self.assertRaisesRegex(ValueError, 'no valid seed range'):
+                builder.pool_seeds(pool, 'unit')
+        for seeds in ((1, 11), (0, 9)):
+            with self.subTest(seeds=seeds), self.assertRaisesRegex(ValueError, 'but its rows record'):
+                builder.pool_seeds(pool_for(JUNE, 10, seeds=seeds), 'unit')
+
+        # The whole build refuses it too, and compares true ranges: a child on the trunk's own month and seeds.
+        def build(pool_of, child=self.child, value=self.recipe):
+            with mock.patch.object(builder, 'trunk_plan', return_value=self.trunk), \
+                    mock.patch.object(builder, 'specialize_plan', return_value=child):
+                return builder.build(value, self.profile, self.shared, pool_of=pool_of)
+
+        def without_start(path):
+            pool = self.pool_of(path)
+            if Path(path).stem == SEPTEMBER:
+                del pool.header['seed_start']
+            return pool
+        with self.assertRaisesRegex(ValueError, "'gen3-2026-09' pool: its header states no valid seed range"):
+            build(without_start)
+        with self.assertRaisesRegex(ValueError, 'but its rows record'):
+            build(lambda path: pool_for(Path(path).stem, seeds=(1, 420 * MILLION + 1)))
+        member = {key: value for key, value in self.recipe['trunk']['formats'][0].items() if key != 'weight'}
+        same_month = self.changed('specialize', 'format', value=member)
+        self.assertEqual(list(build(self.pool_of, value=same_month)), ['trunk', 'specialize'])   # its rows stop at the trunk's
+        shifted = iter((0, 0, 16 * MILLION))   # the child's file starts at a seed the trunk's rows reach
+        with self.assertRaisesRegex(ValueError, 'that .* also draws'):
+            def shifted_pool(path):
+                start = next(shifted)
+                return pool_for(Path(path).stem, seed_start=start, seeds=(start, start + 420 * MILLION))
+            build(shifted_pool, value=same_month)
 
     def test_a_gender_policy_belongs_to_its_pool(self):
         members = copy.deepcopy(self.recipe['trunk']['formats'])

@@ -495,13 +495,22 @@ class SegmentedPlanTests(unittest.TestCase):
     def spec(self, name, conditioning_id):
         launch = self.launches[name]
         return dict(declaration=launch['declaration'], runtime=launch['runtime'], plan_arm='B0',
-                    archive=dict(path='/unit/actor.npz', sha256='a' * 64), checkpoint_sha256='b' * 64, conditioning_id=conditioning_id)
+                    archive=dict(path='/unit/actor.npz', sha256='a' * 64), checkpoint_sha256='b' * 64,
+                    conditioning_id=conditioning_id, ancestors=[])
+
+    def ancestor(self, name):
+        launch = self.launches[name]
+        return dict(declaration=launch['declaration'], runtime=launch['runtime'], plan_arm='B0')
+
+    def lineage(self, name):
+        """What an archive of a run started from ``name`` states."""
+        return [mixture_runtime.ancestor_identity(json.loads(Path(self.launches[name]['declaration']['path']).read_bytes()))]
 
     @unittest.skipIf(jax is None, 'JAX required')
     def test_the_trunk_and_its_fork_load_against_their_own_declarations(self):
         from gpu_engine import mixture_actor
         june, january = rulesets.get('gen3rb-2026-06'), rulesets.get('gen3rb-2027-01')
-        with mock.patch.object(mixture_actor, 'load', return_value=('weights', None, None)) as load, \
+        with mock.patch.object(mixture_actor, 'load', return_value=('weights', None, dict(trained_from=[]))) as load, \
                 mock.patch.object(pool_segments, 'check_presence', side_effect=AssertionError('no pool is opened')):
             trunk = evaluation.load_side(self.spec('trunk', FORMATS[JUNE]), june, role='candidate')
             child = evaluation.load_side(self.spec('specialize', mixtures.LIVE_FORMAT), january, role='candidate')
@@ -521,15 +530,68 @@ class SegmentedPlanTests(unittest.TestCase):
         self.assertNotIn('/unit', json.dumps(identity))
         self.assertNotIn(str(self.root), json.dumps(identity))
 
+    def side(self, name, *, trained_from=(), ancestors=(), **changes):
+        """A loaded policy as the bank check reads it. ``trained_from=None``: the archive does not state its lineage."""
+        runtime = json.loads(Path(self.launches[name]['runtime']['path']).read_bytes())
+        return NS(**dict(dict(plan=self.runs[name][0], runtime=runtime, ancestors=tuple(ancestors),
+                              trained_from=None if trained_from is None else list(trained_from)), **changes))
+
     def test_a_bank_the_run_trained_on_is_refused(self):
-        june = rulesets.get('gen3rb-2026-06')
-        side = NS(plan=self.trunk, runtime=json.loads(Path(self.launches['trunk']['runtime']['path']).read_bytes()))
-        self.assertTrue(evaluation.bank_seeds_are_fresh([side], june, (500 * MILLION, 500 * MILLION + 9)))
-        self.assertTrue(evaluation.bank_seeds_are_fresh([side], rulesets.get('gen3rb-2027-01'), (0, 9)))   # never drew January
+        june, january = rulesets.get('gen3rb-2026-06'), rulesets.get('gen3rb-2027-01')
+        side = self.side('trunk')
+        self.assertEqual(evaluation.bank_unchecked_reasons([side], june, (500 * MILLION, 500 * MILLION + 9)), [])
+        self.assertEqual(evaluation.bank_unchecked_reasons([side], january, (0, 9)), [])   # never drew January
         with self.assertRaisesRegex(ValueError, 'trains on'):
-            evaluation.bank_seeds_are_fresh([side], june, (400 * MILLION - 1, 400 * MILLION + 8))
-        plain = NS(plan=self.trunk, runtime=dict(formats=[dict(set_source=JUNE, constructor_pool={})]))
-        self.assertFalse(evaluation.bank_seeds_are_fresh([plain], june, (0, 9)))   # stated as unchecked, not as fresh
+            evaluation.bank_unchecked_reasons([side], june, (400 * MILLION - 1, 400 * MILLION + 8))
+        plain = self.side('trunk', runtime=dict(formats=[dict(set_source=JUNE, constructor_pool={})]))
+        [reason] = evaluation.bank_unchecked_reasons([plain], june, (0, 9))   # stated as unchecked, not as fresh
+        self.assertIn('plain pool', reason)
+        [reason] = evaluation.bank_unchecked_reasons([self.side('trunk', trained_from=None)], june, (500 * MILLION, 500 * MILLION + 9))
+        self.assertIn('does not state which runs', reason)
+
+    def test_a_specialized_child_is_held_out_only_from_a_checked_parent(self):
+        """The child's own declaration names January alone; its weights have also seen the trunk's June teams."""
+        june, january = rulesets.get('gen3rb-2026-06'), rulesets.get('gen3rb-2027-01')
+        seen, fresh = (100, 109), (500 * MILLION, 500 * MILLION + 9)
+        stated = self.lineage('trunk')
+        missing = self.side('specialize', trained_from=stated)
+        for target in (june, january):   # which months the parent trained is itself unknown without its declaration
+            for addresses in (seen, fresh) if target is june else (fresh,):
+                with self.subTest(target=target.name, addresses=addresses):
+                    [reason] = evaluation.bank_unchecked_reasons([missing], target, addresses)
+                    self.assertIn("descends from ['trunk']", reason)
+        for trained_from, message in ((None, 'does not state which runs'), ((), 'names no parent')):
+            with self.subTest(trained_from=trained_from):
+                [reason] = evaluation.bank_unchecked_reasons([self.side('specialize', trained_from=trained_from)], june, seen)
+                self.assertIn(message, reason)
+        parent = self.side('trunk')
+        checked = self.side('specialize', trained_from=stated, ancestors=[evaluation.Ancestor(parent.plan, parent.runtime)])
+        with self.assertRaisesRegex(ValueError, "run 'trunk' trains on"):
+            evaluation.bank_unchecked_reasons([checked], june, seen)
+        with self.assertRaisesRegex(ValueError, "run 'january' trains on"):
+            evaluation.bank_unchecked_reasons([checked], january, seen)
+        self.assertEqual(evaluation.bank_unchecked_reasons([checked], june, fresh), [])
+        plain = evaluation.Ancestor(self.trunk, dict(formats=[dict(set_source=JUNE, constructor_pool={})]))
+        [reason] = evaluation.bank_unchecked_reasons([self.side('specialize', trained_from=stated, ancestors=[plain])], june, fresh)
+        self.assertIn('plain pool', reason)
+        # An overlap is refused even when something else could not be checked.
+        with self.assertRaisesRegex(ValueError, "run 'trunk' trains on"):
+            evaluation.bank_unchecked_reasons([missing, parent], june, seen)
+
+    def test_supplied_ancestors_are_the_runs_the_archive_names(self):
+        load = lambda specs, stated: evaluation.load_ancestors(specs, stated, context='unit')
+        stated = self.lineage('trunk')
+        with mock.patch.object(pool_segments, 'check_presence', side_effect=AssertionError('no pool is opened')):
+            [found] = load([self.ancestor('trunk')], stated)
+        self.assertEqual((found.plan, set(found.runtime)), (self.trunk, set(mixture_runtime.SHARED_KEYS)))
+        self.assertEqual(stated[0], dict(mixture_runtime.training_identity(self.trunk),
+                                         declaration_identity=self.launches['specialize']['parent']['declaration_identity']))
+        self.assertEqual(load([], stated), ())
+        for specs, names, message in (([self.ancestor('specialize')], stated, "not the run 'trunk'"),
+                                      ([self.ancestor('trunk')], [], 'names none'), ([self.ancestor('trunk')], None, 'names none'),
+                                      ([self.ancestor('trunk')] * 2, stated, 'names 1 ancestor runs, not 2')):
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                load(specs, names)
 
     @unittest.skipIf(jax is None, 'JAX required')
     def test_a_registration_is_played_under_its_rule_set_and_the_receipt_has_no_path(self):
@@ -540,15 +602,22 @@ class SegmentedPlanTests(unittest.TestCase):
                         max_requests=5, candidate=self.spec('specialize', mixtures.LIVE_FORMAT),
                         opponent=self.spec('trunk', mixtures.UNKNOWN_FORMAT))
         for changes, message in ((dict(schema='other'), 'schema'), (dict(note=1), 'unexpected'), (dict(panel=[3]), 'panel'),
-                                 (dict(max_requests=0), 'positive'), (dict(opponent='random'), 'the opponent')):
+                                 (dict(max_requests=0), 'positive'), (dict(opponent='random'), 'the opponent'),
+                                 (dict(candidate=dict(document['candidate'], ancestors=None)), 'ancestors is a list'),
+                                 (dict(candidate=dict(document['candidate'], ancestors=[{}])), 'an ancestor of the candidate')):
             with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, message):
                 evaluation.check_registration(dict(document, **changes))
+
+        trunk, stated = self.side('trunk'), self.lineage('trunk')
 
         def side(spec, target, *, role):
             plan = self.child if role == 'candidate' else self.trunk
             name = 'specialize' if role == 'candidate' else 'trunk'
             runtime = json.loads(Path(self.launches[name]['runtime']['path']).read_bytes())
-            return evaluation.Side(spec, runtime, plan, self.shared, role, self.shared.format_row(spec['conditioning_id']))
+            return evaluation.Side(spec, runtime, plan, self.shared, role, self.shared.format_row(spec['conditioning_id']),
+                                   stated if role == 'candidate' else [],
+                                   tuple(evaluation.Ancestor(trunk.plan, trunk.runtime) for _ in spec['ancestors']))
+        supplied = dict(document, candidate=dict(document['candidate'], ancestors=[self.ancestor('trunk')]))
         outcome = NS(seed=1, seat=0, requests=4, capped=False, winner=0)
         with mock.patch.object(evaluation, 'load_side', side), \
                 mock.patch.object(runner, '_bank_slice', return_value=(['row'], 3, (900 * MILLION, 900 * MILLION + 1))) as sliced, \
@@ -558,7 +627,14 @@ class SegmentedPlanTests(unittest.TestCase):
                 mock.patch.object(evaluation, 'make_match', return_value=('execute', 'rival')), \
                 mock.patch.object(runner, '_play', return_value=[outcome]) as play, \
                 mock.patch.object(v2_engine_evaluation, 'score', return_value=dict(wins=1)):
+            certified = evaluation.evaluate(supplied, batch_size=2)
             receipt = evaluation.evaluate(document, batch_size=2)
+        self.assertEqual((certified['bank_checked_against_training_seeds'], certified['bank_unchecked_reasons']), (True, []))
+        self.assertIs(receipt['bank_checked_against_training_seeds'], False)
+        [reason] = receipt['bank_unchecked_reasons']
+        self.assertIn('were not supplied', reason)
+        self.assertEqual((receipt['candidate']['pool_sha256'], receipt['candidate']['trained_from']),
+                         (self.child.pool_sha256, stated))
         self.assertEqual((sliced.call_args.kwargs['set_source'], sliced.call_args.kwargs['ruleset_tree']), (JANUARY, TREE))
         self.assertEqual(world.call_args.args[0].name, 'gen3rb-2027-01')
         self.assertEqual(play.call_args.args, (['cell'], 'arrays', 'genders', 'execute', 'candidate', 'rival', 2))

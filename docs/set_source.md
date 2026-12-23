@@ -288,11 +288,16 @@ The numbers above show the shape; they are not a recommended recipe. The rules:
   its own, so its games are shown only as `live/latest` or `unknown`, and the trunk must have trained both.
 - **Pools.** All pools of a run hold the same number of teams, reach the run's last team address (two teams per game) and
   carry their set source's `set_generator`. A run too long to hold its pools names segments instead (next section), for
-  every format or for none.
+  every format or for none. A pool's header states its `seed_start`, and its `seeds` rows are exactly the contiguous
+  range from there; a pool without either is refused, because its teams could not be compared with another run's.
 - **Specialize.** It has the trunk's run keys except `live_per_10000` and `formats`, plus `format` (one format, no
   weight), `parent` (`games`, a trunk gate, and `checkpoint_sha256`), `optimizer`, `lr_schedule` and `tail_end_lr`. A
   `carry` schedule is a linear tail of 6M to 10M games down to `tail_end_lr`; a `reset` schedule has its own warmup and
   constant rate, and a null `tail_end_lr`. It reuses no address of the trunk; ranges below the trunk's keep its pool small.
+- **Parent gate.** The specialize launch carries `--fork-parent-games` and `--fork-parent-identity`, and `launch.json`
+  records both under `parent`. The identity is the digest of the trunk's declaration without its `train` section, which a
+  launch replaces. The worker refuses a checkpoint at another gate, another trunk, and any address in the trunk's whole
+  declaration, including rounds it has not played yet.
 - **Unknown digests.** Until the parent checkpoint exists its digest is null. The launch is then listed under
   `unresolved` with no arguments.
 
@@ -339,13 +344,21 @@ python -m gpu_engine.mixture_evaluation REGISTRATION.json --sha256 DIGEST --out 
 The other evaluators still refuse a mixture archive, because its declaration names no single world to play in. This one
 takes that world from the registration: one registered `ruleset`, which decides the games, belief source, tables, bank
 and simulator. The candidate, and the opponent unless it is `"max_damage"`, each state `declaration`, `runtime`,
-`plan_arm`, `archive`, `checkpoint_sha256` and `conditioning_id`. The module's docstring has the remaining keys.
+`plan_arm`, `archive`, `checkpoint_sha256`, `conditioning_id` and `ancestors`. The module's docstring has the remaining
+keys.
+
+An archive names the run id, `pool_sha256` and team rows of the run that trained it, and is refused beside any other
+declaration. It also lists the runs its weights descend from (`trained_from`).
 
 - **Format id.** A run trained with format ids needs one it trained: the target's own, `live/latest` or `unknown`. After a
   specialize run onto the newest month only the last two exist. A run without format ids states null.
 - **Same vocabulary.** Both policies must have the same shared vocabulary.
 - **Bank.** The bank must be drawn by the target's generator. For segmented runs, a bank whose seeds the run trained on is
   refused. A plain pool's seeds are not read: the receipt then has `bank_checked_against_training_seeds: false`.
+- **Ancestors.** A specialized checkpoint has also seen its trunk's teams. `ancestors` lists the `declaration`, `runtime`
+  and `plan_arm` of every run in the archive's `trained_from`, in that order, and the bank is compared with each. With
+  `[]` for such a checkpoint the evaluation still runs, but the receipt has `bank_checked_against_training_seeds: false`.
+  `bank_unchecked_reasons` says what was not compared.
 
 ## Tests and CI
 

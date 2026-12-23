@@ -282,7 +282,7 @@ def warm_starts(plan, provenance, snapshot, loads, *, calculator, law):
     return calculator, law
 
 
-def load_actor(plan, snapshot, root, damage_calc=None, v5_calc=None, provenance=None, loads=None):
+def load_actor(plan, snapshot, root, damage_calc=None, v5_calc=None, provenance=None, loads=None, inherited=()):
     from gpu_engine.mechanics_guard import (load_engine_v5_model, refuse_regression_fixture_world,
         require_engine_mechanics_revision)
     refuse_regression_fixture_world(plan, snapshot, context='v2_fused.load_actor')
@@ -293,7 +293,9 @@ def load_actor(plan, snapshot, root, damage_calc=None, v5_calc=None, provenance=
             raise ValueError('a set-source mixture actor has no calculator layer and no pre-layer history')
         from gpu_engine import mixture_actor
         return mixture_actor.load(Path(root, snapshot.archive), plan=plan, expected_archive_sha256=snapshot.archive_sha256,
-                                  expected_checkpoint_sha256=snapshot.checkpoint_sha256)[0]
+                                  expected_checkpoint_sha256=snapshot.checkpoint_sha256, inherited=inherited)[0]
+    if inherited:
+        raise ValueError('only a set-source mixture run states the ancestors whose archives it plays')
     commitment = getattr(plan, 'v5_calc_sha256', None)
     stated = {}
     if _declared(plan):
@@ -348,12 +350,13 @@ def load_actor(plan, snapshot, root, damage_calc=None, v5_calc=None, provenance=
     return calc_model.with_zero_projection(params, damage_calc[0], plan.model.width)
 
 
-def export_run_actor(plan, checkpoint, archive, *, checkpoint_sha256, off_provenance):
-    """The actor archive of one of the run's own checkpoints; a mixture run's is readable by that run only."""
+def export_run_actor(plan, checkpoint, archive, *, checkpoint_sha256, off_provenance, lineage=None):
+    """The actor archive of one of the run's own checkpoints; a mixture run's is readable by that run only. ``lineage``
+    (``training_lineage``) is stated in a mixture run's archive; None is recorded as not stated."""
     from gpu_engine import mixture_actor, v5_model
     if getattr(plan, 'set_source_mixture', None) is not None:
         return mixture_actor.export(checkpoint, archive, plan=plan, expected_checkpoint_sha256=checkpoint_sha256,
-                                    off_provenance=off_provenance)
+                                    off_provenance=off_provenance, trained_from=lineage)
     return v5_model.export(checkpoint, archive, expected_checkpoint_sha256=checkpoint_sha256, enable_v5=True,
         self_moves=plan.self_moves, **_run_expectations(plan), off_provenance=off_provenance)
 
@@ -667,6 +670,10 @@ def argument_parser():
     parser.add_argument('--fork-lr-schedule', choices=v2_fused_state.SPECIALIZE_CHOICES,
         help='specialize: carry the parent\'s update and game clock (with --fork-lr or --fork-linear-tail), or reset it '
              'and use this launch\'s own warmup and schedule')
+    parser.add_argument('--fork-parent-games', type=int,
+        help='specialize: the declared games of the parent checkpoint (its trunk gate); any other checkpoint is refused')
+    parser.add_argument('--fork-parent-identity', metavar='SHA256',
+        help='specialize: the intended trunk\'s declaration identity (v2_fused_state.declaration_identity)')
     parser.add_argument('--frozen-opponent', action='store_true',
         help='cooldown child: every game is against the frozen parent actor; only the learner seat trains')
     parser.add_argument('--learner-dropout', type=float,
@@ -857,12 +864,18 @@ def parse_args(argv=None):
             parser.error('--fork-mode specialize needs --cooldown-child, --fork-optimizer and --fork-lr-schedule')
         if (args.fork_lr_schedule == 'carry') != bool(scheduled):
             parser.error('--fork-lr-schedule carry needs --fork-lr or --fork-linear-tail; reset takes neither')
+        if (args.fork_parent_games is None or args.fork_parent_games <= 0
+                or not re.fullmatch('[a-f0-9]{64}', args.fork_parent_identity or '')):
+            parser.error('--fork-mode specialize needs its parent gate and trunk: a positive --fork-parent-games and the '
+                         '--fork-parent-identity SHA-256')
         if (args.fork_ancestor or args.frozen_opponent or args.branch_from or args.learner_token_backward
                 or args.damage_calc or not args.declaration):
             parser.error('--fork-mode specialize needs a --declaration run and excludes --fork-ancestor, '
                          '--frozen-opponent, --branch-from, --learner-token-backward and --damage-calc')
     elif args.fork_optimizer is not None or args.fork_lr_schedule is not None:
         parser.error('--fork-optimizer and --fork-lr-schedule require --fork-mode specialize')
+    elif args.fork_parent_games is not None or args.fork_parent_identity is not None:
+        parser.error('--fork-parent-games and --fork-parent-identity require --fork-mode specialize')
     if args.fork_ancestor and not args.cooldown_child:
         parser.error('--fork-ancestor requires --cooldown-child')
     if args.frozen_opponent and not args.cooldown_child:
@@ -985,11 +998,12 @@ def base_campaign_of(args):
 
 
 def specialize_parent(root, checkpoint_sha256, lr_start_policy, *, child_declaration, parent_declaration_path=None,
-                      carry_schedule):
+                      carry_schedule, parent_games, parent_declaration_identity):
     """Resolve the committed parent of a specialize fork: its snapshot, counters, writer receipt and own declarations.
 
     The model and the set source may differ from the child's (v2_trainer.load_specialized decides what may), so nothing
-    here compares them. A parent that is itself a fork is refused: post-training starts from an uncooled trunk.
+    here compares them. A parent that is itself a fork is refused: post-training starts from an uncooled trunk. The
+    checkpoint must be the one at ``parent_games``, of the trunk whose declaration has ``parent_declaration_identity``.
     """
     from pokezero.v5_deferred_evaluation import read_evaluation_declaration
     from pokezero.set_source_mixture import read_declaration as read_mixture
@@ -1018,28 +1032,64 @@ def specialize_parent(root, checkpoint_sha256, lr_start_policy, *, child_declara
     completed = len(state['reports'])
     if len(declaration['iterations']) < completed:
         raise ValueError('parent declaration does not cover the committed rounds')
-    # The formats differ, so equal team or seed addresses would still be equal random streams: refuse any reuse.
-    v2_fused_state.verify_disjoint_campaign_addresses(declaration['iterations'][:completed],
-                                                      child_declaration['iterations'])
+    identity = v2_fused_state.declaration_identity(declaration)
+    if identity != parent_declaration_identity:
+        raise ValueError(f'the parent output was trained under declaration identity {identity}, not the intended trunk '
+                         f'{parent_declaration_identity}')
+    end_game = training['lr_start']['declared_window']['end_game']
+    declared_games = sum(batch['games']['game_count'] for batches in declaration['iterations'][:snapshot.iteration + 1]
+                         for batch in batches)
+    if end_game != parent_games or declared_games != parent_games:
+        raise ValueError(f'the parent checkpoint is at {end_game} games (declared: {declared_games}), not at the requested '
+                         f'parent gate of {parent_games}')
+    # The formats differ, so equal team or seed addresses would still be equal random streams: refuse any reuse. The
+    # trunk may run on past this checkpoint, so its declared rounds are reserved whether or not they are committed.
+    v2_fused_state.verify_disjoint_campaign_addresses(declaration['iterations'], child_declaration['iterations'])
     declared = {name: declaration.get(name) for name in ('set_source', 'mechanics_revision', 'set_posterior_law',
                                                          'v5_calc_sha256')}
     declared['set_source_mixture'] = read_mixture(declaration, context='specialize parent declaration')
-    end_game = training['lr_start']['declared_window']['end_game']
     token_backward = v2_fused_state.token_backward(training.get('mode', {}))
     check_cooldown_parent_token_backward(dict(learner_token_backward=token_backward))
     return dict(snapshot=snapshot, snapshot_record=asdict(snapshot), history=(), declaration=declared,
                 origin=(training['steps'], training['rows'], end_game), row_order=state['row_order'],
-                declaration_sha256=state['declaration_sha256'], learner_token_backward=token_backward,
+                declaration_sha256=state['declaration_sha256'], declaration_identity=identity, parent_games=parent_games,
+                learner_token_backward=token_backward,
                 proof=_parent_proof(root, state, snapshot, checkpoint_sha256), roots={})
 
 
+def training_lineage(parent_root, ancestor_root, *, parent_declaration_path=None):
+    """The runs a child's weights descend from, nearest first, each read from the declaration it committed."""
+    from pokezero.mixture_runtime import ancestor_identity
+    from pokezero.v5_deferred_evaluation import read_evaluation_declaration
+    lineage = []
+    for root, fallback in ((parent_root, parent_declaration_path), (ancestor_root, None)):
+        if root is not None:
+            state = v2_fused_state.read_state(root, include_full_reports=False)
+            lineage.append(ancestor_identity(read_evaluation_declaration(root, state['declaration_sha256'],
+                                                                         fallback=fallback)))
+    return lineage
+
+
 def mixture_scratch_binding(plan, declaration_sha256):
-    """What a fresh mixture run's own initializer receipt is bound to."""
+    """What a fresh mixture run's own initializer receipt is bound to. ``weights_seed`` is the seed ``v5_training.create``
+    initializes the weights from: the train config's, never the plan's selection seed."""
     return dict(fork_mode='mixture_scratch', declaration_sha256=declaration_sha256,
-                set_source_mixture_sha256=plan.set_source_mixture.sha256, weights_seed=plan.selection_seed)
+                set_source_mixture_sha256=plan.set_source_mixture.sha256, weights_seed=plan.train.seed)
 
 
-def publish_specialized_initializer(out, runtime, plan, binding, distribution, *, model_sha256, run_declaration):
+def create_mixture_scratch(plan, v2_config, binding, **options):
+    """A fresh mixture run's runtime, initialized from the seed its receipt records."""
+    from pokezero import v2_trainer as v2t
+    runtime = v2t.create(plan.model, plan.loss, plan.train, v2_config, enable_v5=True, self_moves=plan.self_moves,
+                         mechanics_revision=plan.mechanics_revision, set_source_mixture=plan.set_source_mixture, **options)
+    if runtime.train_config.seed != binding['weights_seed']:
+        raise ValueError(f"the weights were initialized from seed {runtime.train_config.seed}, but the receipt records "
+                         f"{binding['weights_seed']}")
+    return runtime
+
+
+def publish_specialized_initializer(out, runtime, plan, binding, distribution, *, model_sha256, run_declaration,
+                                    lineage=None):
     """Save and export the specialized runtime as the child's own iteration -1 snapshot, then publish its receipt.
 
     Written once, before the first round. The parent's actor cannot be that snapshot: it declares the parent's set
@@ -1058,7 +1108,7 @@ def publish_specialized_initializer(out, runtime, plan, binding, distribution, *
     receipt = v2t.save_checkpoint(checkpoint, runtime, run_declaration=run_declaration)
 
     def export_initializer():
-        metadata = export_run_actor(plan, checkpoint, archive, checkpoint_sha256=receipt['sha256'],
+        metadata = export_run_actor(plan, checkpoint, archive, checkpoint_sha256=receipt['sha256'], lineage=lineage,
             off_provenance=None if plan.self_moves else encoding.off_from_receipt(receipt['encoding_receipt']))
         sync_actor(archive)
         record = asdict(Snapshot(iteration=-1, checkpoint=str(checkpoint.relative_to(out)),
@@ -1622,7 +1672,8 @@ def main(argv=None, *, distribution=None):
         if specialize:
             parent = _rank_zero(distribution, 'specialize parent', lambda: specialize_parent(
                 parent_root, args.cooldown_parent_sha256, lr_start_policy, child_declaration=manifest,
-                parent_declaration_path=args.cooldown_parent_declaration, carry_schedule=carried_clock))
+                parent_declaration_path=args.cooldown_parent_declaration, carry_schedule=carried_clock,
+                parent_games=args.fork_parent_games, parent_declaration_identity=args.fork_parent_identity))
         else:
             parent = _rank_zero(distribution, 'cooldown parent', lambda: cooldown_parent(
                 parent_root, args.cooldown_parent_sha256, model_sha256, lr_start_policy, cooldown_games,
@@ -1730,6 +1781,10 @@ def main(argv=None, *, distribution=None):
     if (args.reference_run == 'none') != (parent is None and mixture is not None):
         raise ValueError("--reference-run none is for a fresh set-source mixture run, which makes its own first snapshot, "
                          "and such a run takes no other value")
+    # Stated in every archive this run exports. Only a cooldown child also plays its ancestors' archives.
+    lineage = [] if mixture is None or parent is None else _rank_zero(distribution, 'training lineage', lambda: (
+        training_lineage(parent_root, ancestor_root, parent_declaration_path=args.cooldown_parent_declaration)))
+    inherited_actors = dict(inherited=lineage) if lineage and not specialize else {}
     if parent is None and mixture is not None:
         events = ()
         scratch_binding = mixture_scratch_binding(plan, declaration_sha256)
@@ -1936,7 +1991,7 @@ def main(argv=None, *, distribution=None):
         _validated_on_all_ranks(distribution, check_specialized_origin)
         _rank_zero(distribution, 'specialize child provenance', lambda: bind_parent(publish=True))
         if first is None:
-            first = publish_specialized_initializer(out, runtime, plan, parent_binding, distribution,
+            first = publish_specialized_initializer(out, runtime, plan, parent_binding, distribution, lineage=lineage,
                                                     model_sha256=model_sha256, run_declaration=run_declaration)
             roots[first.archive_sha256] = out
         snapshots = [first]; reports = []; row_order = parent['row_order']; encoding_receipts = {}
@@ -1971,12 +2026,10 @@ def main(argv=None, *, distribution=None):
     elif mixture is not None:
         if args.advance_campaign_step_at is not None:
             raise ValueError('campaign advance requires resuming a committed checkpoint')
-        # The declared seed fixes the first weights, so a launch that stopped before publishing them starts the same.
-        torch.manual_seed(plan.selection_seed)
-        runtime = v2t.create(plan.model, plan.loss, plan.train, v2_config, enable_v5=True, device='cuda',
-            self_moves=plan.self_moves, mechanics_revision=plan.mechanics_revision, **declared_mixture, **placement)
+        # The train config's seed fixes the first weights, so a launch that stopped before publishing them starts the same.
+        runtime = create_mixture_scratch(plan, v2_config, scratch_binding, device='cuda', **placement)
         if first is None:
-            first = publish_specialized_initializer(out, runtime, plan, scratch_binding, distribution,
+            first = publish_specialized_initializer(out, runtime, plan, scratch_binding, distribution, lineage=lineage,
                                                     model_sha256=model_sha256, run_declaration=run_declaration)
             roots[first.archive_sha256] = out
         else:   # published by an earlier attempt that committed no round: its exact weights
@@ -1987,7 +2040,7 @@ def main(argv=None, *, distribution=None):
         snapshots = [first];reports = [];row_order = args.row_order or 'file'
         encoding_receipts = {}
         log('MIXTURE_SCRATCH', set_source_mixture_sha256=mixture.sha256, formats=[x.format_id for x in mixture.formats],
-            checkpoint_sha256=first.checkpoint_sha256)
+            checkpoint_sha256=first.checkpoint_sha256, weights_seed=scratch_binding['weights_seed'])
     else:
         if args.advance_campaign_step_at is not None:
             raise ValueError('campaign advance requires resuming a committed checkpoint')
@@ -2026,7 +2079,7 @@ def main(argv=None, *, distribution=None):
     calc_device_tables = None
     loaded_roles = {}
     def actor_params(digest):
-        proof = {}
+        proof = inherited_actors   # empty but for a mixture run's cooldown child, which has no pre-layer proof
         if provenance is not None:
             # A declared run's pre-layer exception follows EVERY role the digest holds now, and the cache with it: a
             # digest never keeps the more permissive role it was first loaded under.
@@ -2264,7 +2317,7 @@ def main(argv=None, *, distribution=None):
             checkpoint_sha = receipt['sha256']
             encoding_receipt = receipt['encoding_receipt']
             encoding_receipts[checkpoint_sha] = encoding_receipt
-            metadata = export_run_actor(plan, checkpoint, archive, checkpoint_sha256=checkpoint_sha,
+            metadata = export_run_actor(plan, checkpoint, archive, checkpoint_sha256=checkpoint_sha, lineage=lineage,
                 off_provenance=encoding.off_from_receipt(encoding_receipt) if not plan.self_moves else None)
             if compact or deferred:
                 sync_actor(archive)
