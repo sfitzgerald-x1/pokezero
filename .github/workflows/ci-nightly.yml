@@ -2,8 +2,6 @@ name: Nightly behavior
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '27 4 * * *'
 
 permissions:
   contents: read
