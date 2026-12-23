@@ -124,16 +124,18 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(len(hits), 1, (needle, hits))
         return hits[0]
 
-    def test_slot_max_pp_takes_exactly_two_positional_arguments(self):
-        """Rule 6: Leppa's maxpp is berries.slot_max_pp(table.berries, moves), never the transformed branch."""
+    def test_slot_max_pp_takes_four_positional_transform_aware_arguments(self):
+        """PR #2152 extended Leppa's slot_max_pp to take (table.berries, moves, transformed, transform_moves) positionally."""
         found = [n for n in ast.walk(self.tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
                  and n.func.attr == 'slot_max_pp']
         self.assertTrue(found)
         for node in found:
             self.assertEqual(ast.unparse(node.func.value), 'berries')
-            self.assertEqual(len(node.args), 2, ast.unparse(node))
+            self.assertEqual(len(node.args), 4, ast.unparse(node))
             self.assertEqual(node.keywords, [], ast.unparse(node))
             self.assertEqual(ast.unparse(node.args[0]), 'table.berries')
+            self.assertIn('.transformed', ast.unparse(node.args[2]))
+            self.assertIn('.transform_moves', ast.unparse(node.args[3]))
         keywords = {k.arg for n in ast.walk(self.tree) if isinstance(n, ast.Call) for k in n.keywords}
         self.assertNotIn('transformed', keywords)
         self.assertNotIn('own_moves', keywords)
@@ -422,10 +424,13 @@ class UnchangedTrajectoryTests(W09Harness, unittest.TestCase):
 
 
 class PendingRefitTests(unittest.TestCase):
-    """The multi-hit per-hit Update (once pending on W05) is wired: tests/test_gpu_engine_gen3_int_wave4.py."""
-    def test_delayed_impact_update(self):
-        self.skipTest('PENDING-REFIT: W08 (the delayed-impact Update calls _w09_update under _w08_r.lands, '
-                      'sim/battle-actions.ts:1030).')
+    """Both multi-hit (W05) and delayed-impact (W08) per-hit Updates are now wired on main."""
+    def test_delayed_impact_update_is_wired_after_w08_lum_update(self):
+        src = (ROOT / 'gpu_engine' / 'transition.py').read_text(encoding='utf-8').splitlines()
+        lum_hits = [i for i, line in enumerate(src, 1) if '_lum_update(work,table,_w08_r.lands' in line]
+        w09_hits = [i for i, line in enumerate(src, 1) if '_w09_update(work,table,_w08_r.lands' in line]
+        self.assertEqual(len(lum_hits), 2, lum_hits)
+        self.assertEqual(w09_hits, [i + 1 for i in lum_hits], (lum_hits, w09_hits))
 
 
 if __name__ == '__main__':

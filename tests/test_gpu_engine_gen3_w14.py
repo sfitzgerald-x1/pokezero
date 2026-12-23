@@ -153,8 +153,7 @@ class FragmentTests(unittest.TestCase):
     def test_the_loader_accepts_the_union(self):
         from gpu_engine import ported
         listed = ported.load()
-        self.assertTrue({'charge', 'mudsport', 'watersport'} <= listed.moves)
-        self.assertNotIn('rage', listed.moves)
+        self.assertTrue({'charge', 'mudsport', 'watersport', 'rage'} <= listed.moves)
 
 
 class SourceTests(unittest.TestCase):
