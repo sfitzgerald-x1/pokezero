@@ -25,6 +25,91 @@ def token_backward(declaration):
     return FIXED_ROLE_FP32
 
 
+def check_runtime_matmul(plan, runtime):
+    """A plan declaring its learner matmul precision runs only on a runtime document stating the same one."""
+    declared = getattr(plan, 'learner_matmul_precision', None)
+    if declared is None:
+        return
+    stated = runtime['precision_policy']['torch_matmul']
+    if stated != declared:
+        raise ValueError(f'the plan declares learner matmul precision {declared!r}, but the runtime document sets '
+                         f'torch_matmul {stated!r}')
+
+
+def check_learner_matmul(plan, requested, runtime_policy, active):
+    """The precision a launch trains at, or None when neither the plan nor the launch states one (unchanged runs).
+
+    ``requested``: --learner-matmul-precision; ``runtime_policy``: the runtime document's torch_matmul (None when the
+    launch has no such document at hand); ``active``: Torch's own setting now. A declaring plan needs the flag on every
+    launch, 'high' needs a declaring plan, and all stated values must agree.
+    """
+    from .run_manifest import check_learner_matmul_precision
+    declared = check_learner_matmul_precision(getattr(plan, 'learner_matmul_precision', None), context='plan')
+    requested = check_learner_matmul_precision(requested, context='launch')
+    if declared is None and requested is None:
+        return None
+    if declared is not None and requested != declared:
+        raise ValueError(f'the plan declares learner matmul precision {declared!r}; every launch needs '
+                         f'--learner-matmul-precision {declared}')
+    if declared is None and requested != 'highest':
+        raise ValueError(f'--learner-matmul-precision {requested} needs a plan that declares learner_matmul_precision')
+    for where, value in (('runtime document', runtime_policy), ('Torch setting', active)):
+        if value is not None and value != requested:
+            raise ValueError(f'learner matmul precision {requested!r} differs from the {where} {value!r}')
+    return requested
+
+
+def check_declared_learner_options(plan, *, lr_trunk, fork_tail_end_lr):
+    """Every launch states the LR trunk and linear-tail floor its plan declares, exactly. An undeclared plan is
+    unchanged."""
+    declared = getattr(plan, 'lr_trunk', None)
+    if declared is not None and lr_trunk != declared:
+        raise ValueError(f'the plan declares LR trunk {declared!r}; every launch needs --lr-trunk {declared}')
+    floor = getattr(plan, 'fork_tail_end_lr', None)
+    if floor is not None and fork_tail_end_lr != floor:
+        raise ValueError(f'the plan declares a linear tail to {floor!r}; every launch needs --fork-linear-tail with that '
+                         f'floor (got {fork_tail_end_lr!r})')
+
+
+def check_linear_tail_resume(cooldown, final_rate, *, rewarmed=False):
+    """A resumed linear tail needs --fork-linear-tail with its floor again, and that flag resumes nothing else.
+    ``rewarmed``: the launch states the --fork-lr schedule instead, which this check leaves alone."""
+    linear = (cooldown is not None and cooldown.hold_rate is not None
+              and cooldown.hold_rate == cooldown.parent.applied_lr
+              and cooldown.hold_end_game == cooldown.parent.declared_games)
+    if final_rate is None:
+        if linear and not rewarmed:
+            raise ValueError('resume of a linear tail requires its original --fork-linear-tail floor')
+    elif not linear or cooldown.final_rate != final_rate:
+        raise ValueError('resume requires the original linear tail and its floor')
+
+
+SPECIALIZE_RECEIPT = 'specialize-initializer.json'
+SPECIALIZE_CHOICES = ('carry', 'reset')   # what a specialize fork does with the parent's optimizer, and its LR clock
+
+
+def specialize_binding(parent, *, optimizer, lr_schedule):
+    """The parent binding a specialize fork records in its contract, its committed state and its receipt."""
+    if optimizer not in SPECIALIZE_CHOICES or lr_schedule not in SPECIALIZE_CHOICES:
+        raise ValueError(f'a specialize fork states {SPECIALIZE_CHOICES} for its optimizer and its LR schedule')
+    return dict(fork_mode='specialize', snapshot=parent['snapshot_record'], origin=list(parent['origin']),
+                parent_declaration_sha256=parent['declaration_sha256'], optimizer=optimizer, lr_schedule=lr_schedule)
+
+
+def read_specialize_receipt(out, binding, *, committed):
+    """The child initializer snapshot record this output already published (None before the first launch published one).
+    A receipt of another binding, or a committed output without one, is refused."""
+    path = Path(out) / SPECIALIZE_RECEIPT
+    if not path.exists():
+        if committed:
+            raise ValueError('a committed specialize fork needs its original initializer receipt')
+        return None
+    receipt = json.loads(path.read_bytes())
+    if type(receipt) is not dict or receipt.get('binding') != binding:
+        raise ValueError('this output was specialized from a different parent or with different carry/reset choices')
+    return receipt['snapshot']
+
+
 def _report_token_backward(report, previous):
     mode = token_backward(report.get('training', {}).get('mode', {}))
     if previous is not None and mode != previous:

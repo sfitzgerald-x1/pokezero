@@ -131,10 +131,22 @@ CAMPAIGN_COOLDOWN_GAMES_BY_PARENT = {
     # A chained re-warmed fork: the continuation of a completed re-warmed fork from its final checkpoint.
     110_000_000: 40_000_000,
 }
+# Stable-LR trunks: the same warmup-then-constant recipe declared to 100M, 150M or 200M games.
+CAMPAIGN_TRUNK_GAMES = (100_000_000, 150_000_000, 200_000_000)
+# Linear tails (--fork-linear-tail) branch from a trunk gate and last 6M to 10M games. They are a separate table: the
+# original cooldown durations above stay the only ones a plain or re-warmed cooldown accepts.
+CAMPAIGN_TAIL_GAMES = tuple(1_000_000 * millions for millions in range(6, 11))
 CAMPAIGN_ROUNDS = frozenset({250, 5000} | {
     games // CAMPAIGN_GAMES_PER_ROUND
-    for games in CAMPAIGN_COOLDOWN_GAMES_BY_PARENT.values()
+    for games in (*CAMPAIGN_COOLDOWN_GAMES_BY_PARENT.values(), *CAMPAIGN_TRUNK_GAMES, *CAMPAIGN_TAIL_GAMES)
 })
+
+
+def fork_duration_supported(parent_games, fork_games, *, linear_tail=False):
+    """Whether a fork of ``fork_games`` may branch at ``parent_games`` under the declared tables."""
+    if linear_tail and parent_games in CAMPAIGN_TRUNK_GAMES and fork_games in CAMPAIGN_TAIL_GAMES:
+        return True
+    return CAMPAIGN_COOLDOWN_GAMES_BY_PARENT.get(parent_games) == fork_games
 
 
 def campaign_iterations(run_id, rounds, *, stream_start, team_start, identity_seed_start, constructor_seed_start,

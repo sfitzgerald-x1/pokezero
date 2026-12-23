@@ -210,14 +210,20 @@ def _declared_plan(document,profile,arm,category_vocabulary):
     key only when on). The rest of the document is the reviewed Phase C recipe _plan checks; the declared plan's manifest
     must reproduce the whole document, so a present false or non-bool value is refused (no default or discarded field)."""
     from . import v5_run as run
-    optional=('self_moves','set_posterior_law','set_source','mechanics_revision','v5_calc_sha256','learner_token_backward')   # set_posterior_law: workstream P's law (2 or 3), recorded only when on
-    derived=('set_posterior_law_sha256','set_source_sha256')    # derived by the manifest, so a stale one is refused below
+    optional=('self_moves','set_posterior_law','set_source','mechanics_revision','v5_calc_sha256','learner_token_backward',   # set_posterior_law: workstream P's law (2 or 3), recorded only when on
+        'lr_trunk','fork_tail_end_lr','learner_matmul_precision','set_source_mixture')
+    derived=('set_posterior_law_sha256','set_source_sha256','set_source_mixture_sha256')    # derived by the manifest, so a stale one is refused below
     if not any(k in document for k in optional+derived):
         return _plan(document,profile,arm,category_vocabulary,mechanics_revision=None)
     rest={k:v for k,v in document.items() if k not in optional+derived}
+    values={k:document[k] for k in optional if k in document}
+    mechanics=document.get('mechanics_revision')
+    if 'set_source_mixture' in values:
+        from .set_source_mixture import read_declaration as read_mixture
+        values['set_source_mixture']=read_mixture(document,context='declaration')
+        mechanics=None   # the recipe is rebuilt without it (it names no single set source); replace restores it below
     plan=replace(_plan(rest,profile,arm,category_vocabulary,set_source=document.get('set_source'),
-        mechanics_revision=document.get('mechanics_revision')),
-        **{k:document[k] for k in optional if k in document})
+        mechanics_revision=mechanics),**values)
     if run._json(plan.manifest())!=run._json(document):raise ValueError('full original plan differs; no default or discarded fields')
     return plan
 
@@ -229,6 +235,8 @@ def load_inputs(*,declaration,expected_declaration_sha256,runtime,expected_runti
     if enable_v5 is not True:raise ValueError('explicit v5 worker enablement required before artifact access')
     declaration_document=_record(dict(path=str(declaration),sha256=expected_declaration_sha256))
     runtime_document=_record(dict(path=str(runtime),sha256=expected_runtime_sha256))
+    from .set_source_mixture import refuse_device_collection
+    refuse_device_collection(declaration_document,context='v5_worker.load_inputs')
     pool_sha = declaration_document['pool_sha256']
     if material is not None:
         plan_sha, base, segment = material
@@ -247,6 +255,8 @@ def load_inputs(*,declaration,expected_declaration_sha256,runtime,expected_runti
             raise ValueError('segment changes the original gender assignment policy')
         gender = segment_gender
     plan=_declared_plan(declaration_document,profile,arm,resolved)
+    from .v2_fused_state import check_runtime_matmul
+    check_runtime_matmul(plan,runtime_document)
     from . import set_source as declared_source, mechanics_revision as declared_mechanics
     declared_source.require_equal(declared_source.runtime_declaration(runtime_document)[0],plan.set_source,context='runtime')
     declared_mechanics.require_equal(declared_mechanics.read_declaration(runtime_document,context='runtime'),
@@ -402,6 +412,8 @@ def prepare_device_runtime(inputs, *, material_pool=None, checkout=None):
     require_engine_mechanics_revision(show.get('commit'), context='v5_worker.prepare_device_runtime showdown')
     declared_source.require_equal(declared_source.runtime_declaration(runtime)[0],set_source,context='runtime')
     declared_mechanics.require_equal(declared_mechanics.read_declaration(runtime,context='runtime'),mechanics,context='runtime')
+    from .set_source_mixture import refuse_device_collection
+    refuse_device_collection(inputs.plan,context='v5_worker.prepare_device_runtime')
     contract=replace(ActorContract.for_set_source(set_source,mechanics),self_moves=bool(getattr(inputs.plan,'self_moves',False)),
         set_posterior_law=getattr(inputs.plan,'set_posterior_law',None))
     require_contract_engine_mechanics(contract, context='v5_worker.prepare_device_runtime contract')

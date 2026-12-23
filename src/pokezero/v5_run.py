@@ -455,6 +455,13 @@ class Plan:
     # initializer (v2_fused.check_declared_token_backward). None = unspecified (an undeclared run may still adopt it at a
     # committed cut). Compact plans only, since the fused route alone enforces it; recorded only when declared.
     learner_token_backward:str|None=None
+    # Declared learner options of the fused route, each recorded only when declared, compact plans only, and stated by
+    # every launch (v2_fused_state.check_declared_learner_options). None = undeclared, exactly as before.
+    lr_trunk:str|None=None                    # 'wsd': warmup, then the constant peak, with no horizon (--lr-trunk)
+    fork_tail_end_lr:float|None=None          # a linear tail's non-zero floor (--fork-linear-tail)
+    learner_matmul_precision:str|None=None    # 'highest' or 'high' (run_manifest; --learner-matmul-precision)
+    # A weighted mixture of set sources (pokezero.set_source_mixture.SetSourceMixture), exclusive with set_source.
+    set_source_mixture:object|None=None
 
     def __post_init__(self):
         if type(self.self_moves) is not bool:raise ValueError('explicit bool self_moves required')
@@ -462,7 +469,8 @@ class Plan:
         check_set_source(self.set_source,context='plan')
         from .mechanics_revision import check as check_mechanics,require_supported
         check_mechanics(self.mechanics_revision,context='plan')
-        require_supported(self.set_source,self.mechanics_revision,context='plan')
+        if self.set_source_mixture is not None:self._check_mixture()
+        else:require_supported(self.set_source,self.mechanics_revision,context='plan')
         if self.v5_calc_sha256 is not None:
             if self.set_source is None and self.mechanics_revision is None:
                 raise ValueError('plan: v5_calc_sha256 is declared only beside a set source or mechanics revision')
@@ -530,6 +538,40 @@ class Plan:
                 raise ValueError(f'plan: learner_token_backward is exactly {LEARNER_TOKEN_BACKWARD!r} when declared')
             if not self.compact:
                 raise ValueError('plan: a declared learner token backward requires a compact plan (the fused route)')
+        self._check_learner_options()
+
+    def _check_mixture(self):
+        from .set_source_mixture import check as check_mixture
+        mixture=check_mixture(self.set_source_mixture,context='plan')
+        if self.set_source is not None:
+            raise ValueError('plan: a set-source mixture and a set source are exclusive')
+        if self.mechanics_revision is None:
+            raise ValueError('plan: a set-source mixture needs its one declared mechanics revision')
+        if self.set_posterior_law is not None or self.v5_calc_sha256 is not None:
+            raise ValueError('plan: a set-source mixture cannot declare a set-posterior law or v5 calculator yet; both '
+                             'are bound to one set source')
+        mixture.check_model(self.model,context='plan')
+
+    def _check_learner_options(self):
+        """The fused route's declared learner options; an undeclared plan passes untouched."""
+        names=('lr_trunk','fork_tail_end_lr','learner_matmul_precision','set_source_mixture')
+        declared=[name for name in names if getattr(self,name) is not None]
+        if not declared:return
+        if not self.compact:
+            raise ValueError(f"plan: {', '.join(declared)} requires a compact plan (the fused route)")
+        from .run_manifest import check_learner_matmul_precision
+        check_learner_matmul_precision(self.learner_matmul_precision,context='plan')
+        if self.learner_matmul_precision=='high' and self.learner_token_backward is not None:
+            raise ValueError("plan: the fixed learner token backward requires learner_matmul_precision 'highest'")
+        if self.lr_trunk is not None:
+            from .v2_campaign_schedule import LR_TRUNK
+            if type(self.lr_trunk) is not str or self.lr_trunk!=LR_TRUNK:
+                raise ValueError(f'plan: lr_trunk is exactly {LR_TRUNK!r} when declared')
+            if self.fork_tail_end_lr is not None:
+                raise ValueError('plan: a stable trunk and a linear tail are separate runs; declare one')
+        if self.fork_tail_end_lr is not None and (type(self.fork_tail_end_lr) is not float
+                or not math.isfinite(self.fork_tail_end_lr) or self.fork_tail_end_lr<=0):
+            raise ValueError('plan: fork_tail_end_lr is a finite float above zero when declared')
 
     def evaluation_milestones(self):
         if self.evaluation is None:
@@ -572,6 +614,14 @@ class Plan:
             write_mechanics(value,self.mechanics_revision)
         if self.v5_calc_sha256 is not None:value['v5_calc_sha256']=self.v5_calc_sha256   # declared runs only
         if self.learner_token_backward is not None:value['learner_token_backward']=self.learner_token_backward   # declared only
+        if self.lr_trunk is not None:value['lr_trunk']=self.lr_trunk   # declared only, like the three below
+        if self.fork_tail_end_lr is not None:value['fork_tail_end_lr']=self.fork_tail_end_lr
+        if self.learner_matmul_precision is not None:
+            from .run_manifest import write_learner_matmul_precision
+            write_learner_matmul_precision(value,self.learner_matmul_precision)
+        if self.set_source_mixture is not None:   # the whole mixture and its digest
+            from .set_source_mixture import write_declaration as write_mixture
+            write_mixture(value,self.set_source_mixture)
         if self.train_both_seats:value['train_both_seats']=True
         if self.historical_anchor_slots:
             rule = ('UNIFORM_24_RECENT_8_EXACT_LOG_AGE_SLOTS_ELSE_CURRENT_AFTER_WARMUP'

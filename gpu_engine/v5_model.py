@@ -217,6 +217,10 @@ def _declared_expectations(metadata, *, expected_set_source, expected_mechanics_
     undeclared artifact with no expectations passes unchanged."""
     from pokezero import set_source as declared_source, mechanics_revision as declared_mechanics
     from pokezero import v5_calc_model as v5_layer
+    from pokezero.set_source_mixture import KEY as MIXTURE_KEY, SHA_KEY as MIXTURE_SHA_KEY
+    if MIXTURE_KEY in metadata or MIXTURE_SHA_KEY in metadata:
+        raise ValueError(f'{context}: the artifact declares a set-source mixture; an actor plays one set source, so '
+                         f'specialize the checkpoint onto one first')
     name = declared_source.read_declaration(metadata, context=context)[0]
     revision = declared_mechanics.read_declaration(metadata, context=context)
     declared_source.require_equal(name, expected_set_source, context=context)

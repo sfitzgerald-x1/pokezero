@@ -193,6 +193,22 @@ class CampaignSchedule:
                                                     hold_end_game=hold_end_game, final_rate=final_rate),
                                 final_cooldown=None)
 
+    def fork_linear_tail(self, start: LRStart, parent: CheckpointAnchor, *, end_game, final_rate):
+        """Branch a linear tail from the parent's own applied rate down to a declared non-zero floor.
+
+        The trunk's schedule and future are unchanged. A trunk that has already cooled, or a rate that is not the
+        trunk's stable rate, is refused: a tail starts where the stable phase left off.
+        """
+        inherited = tuple(game for game in self.step_down_games if game < _tail_origin(parent))
+        if self.final_cooldown is not None and parent.declared_games > self.final_cooldown[0]:
+            raise ValueError('linear tail must branch before the main run has decayed')
+        if self.cooldown is not None:
+            raise ValueError('linear tail needs an uncooled campaign checkpoint')
+        _validate_start(start)
+        if parent.applied_lr != start.initial_lr * .3 ** len(inherited):
+            raise ValueError('parent applied LR differs from its stable campaign rate')
+        return _linear_tail(start, parent, inherited, end_game, final_rate)
+
     def validate_next_window(self, start: LRStart, window, completed_updates):
         """Validate a newly bound window. Resume reuses the original cursor/window."""
         _validate_start(start)
@@ -231,6 +247,52 @@ class CampaignSchedule:
         if completed_updates < start.warmup_updates:
             return start.rate_at(completed_updates)
         return start.initial_lr * .3 ** steps
+
+
+def _tail_origin(parent):
+    if type(parent) is not CheckpointAnchor:
+        raise ValueError('linear tail needs an original completed campaign checkpoint')
+    return parent.declared_games
+
+
+def _linear_tail(start, parent, inherited, end_game, final_rate):
+    """The re-warmed fork record with a zero-length hold at the parent's applied rate, so no serialized field is new."""
+    if parent.completed_updates < start.warmup_updates:
+        raise ValueError('linear tail cannot start before warmup completes')
+    if not _positive_rate(final_rate) or not final_rate < parent.applied_lr:
+        raise ValueError('linear tail needs a finite floor above zero and below the parent applied LR')
+    return CampaignSchedule(inherited, Cooldown(parent, end_game, hold_rate=parent.applied_lr,
+                                                hold_end_game=parent.declared_games, final_rate=final_rate),
+                            final_cooldown=None)
+
+
+LR_TRUNK = 'wsd'                          # the declared name: warmup, then the constant peak
+LR_TRUNK_NAMES = (LR_TRUNK, 'constant')   # accepted spellings of the same schedule
+
+
+def stable_trunk():
+    """Warmup, then the scaled peak for as long as the run lasts: no step-down, no final cooldown and no horizon."""
+    return CampaignSchedule((), None, None)
+
+
+def is_stable_trunk(campaign):
+    return type(campaign) is CampaignSchedule and campaign == stable_trunk()
+
+
+def tail_floor(peak, *, end_lr=None, floor_fraction=None):
+    """The floor of a linear tail: an absolute rate, or a fraction of the scaled peak. Exactly one, strictly between
+    zero and the peak."""
+    if not _positive_rate(peak):
+        raise ValueError('linear tail needs a finite positive peak LR')
+    if (end_lr is None) == (floor_fraction is None):
+        raise ValueError('linear tail needs exactly one of an end LR and a floor fraction')
+    if floor_fraction is not None:
+        if not _positive_rate(floor_fraction) or not floor_fraction < 1:
+            raise ValueError('linear tail floor fraction must lie in (0, 1)')
+        return float(peak) * float(floor_fraction)
+    if not _positive_rate(end_lr) or not end_lr < peak:
+        raise ValueError('linear tail end LR must lie above zero and below the peak LR')
+    return float(end_lr)
 
 
 def _window_game(window, offset, updates):
@@ -329,6 +391,13 @@ class ContinuousSchedule:
 
     def fork_rewarm(self, start, parent, *, end_game, hold_rate, hold_end_game, final_rate):
         raise ValueError('continuous decay does not support re-warmed forks')
+
+    def fork_linear_tail(self, start, parent, *, end_game, final_rate):
+        """Branch a linear tail from a cosine/power/polynomial parent's own applied rate."""
+        _validate_start(start)
+        if _tail_origin(parent) > self.end_game or parent.applied_lr > start.initial_lr:
+            raise ValueError('linear tail parent lies outside its continuous decay')
+        return _linear_tail(start, parent, (), end_game, final_rate)
 
     def validate_next_window(self, start: LRStart, window, completed_updates):
         _validate_start(start)
