@@ -11,7 +11,8 @@ Oracles are independent of the code under test:
 - rows: `legacy_row` (test_category_vocab_extension's re-implementation of the pre-extension lookup) and the extension
   layout written out here (row = 1 + tokens + spare rows + position);
 - names: the hand-written Gen 3 lists of test_gen3_universe and the closed universe loaded from the dex;
-- plain catalog bindings: digests pinned from main's unchanged code before this change.
+- plain catalog bindings: digests pinned from main's code before this change (generation 1); the move binding of
+  generation 2 (the Pressure PP target correction, source commit 45bd6428941f) replaces element 3 only.
 """
 import asyncio
 import contextvars
@@ -294,6 +295,15 @@ PINNED_PLAIN_BINDINGS = {
         '43a2c06d6bccab4b1cf7a6c0d97994bfbd552249dffa431c8e922b8fdc8c5f16',   # actions
     ),
 }
+# Generation 2 (the Pressure PP target correction, 45bd6428941f): the move catalog binding hashes the corrected
+# never-pressured list and the Curse target tables (gpu_engine/public_moves.py:231-240), so element 3 of each tuple
+# above is replaced; the other five components are generation 1's.
+GENERATION_2_PLAIN_MOVE_BINDINGS = {
+    (False, False): 'afc765bdfa25f3b761affaa94e0685389b05ed6fd6950c4b690e4803cf0b7c50',
+    (False, True): '3178cbbb2a0a67bedff113c0ea9867ba19a384ae7e6bd0407b1eaf598a90b539',
+    (True, False): '0564bf9c14c4b65081b71bfde42f303c2cd5f177ae09f204bd7c69a34d147c91',
+    (True, True): '2c3cf51ecc5f9615139c8cdaea8c52b5e1e318caca83351af149fe8c7807334f',
+}
 
 
 @unittest.skipUnless(HAS_SHOWDOWN and HAS_JAX, f'needs JAX and a built Showdown checkout under {ROOT}')
@@ -341,6 +351,7 @@ class DeviceCatalogTests(unittest.TestCase):
         from pokezero.randbat_vocab import gen3_category_vocabulary
         words = lambda a: np.asarray(a).astype('>u4').tobytes().hex()
         self.assertEqual(len(PINNED_PLAIN_BINDINGS), 4)
+        self.assertEqual(set(GENERATION_2_PLAIN_MOVE_BINDINGS), set(PINNED_PLAIN_BINDINGS))
         for key, pinned in PINNED_PLAIN_BINDINGS.items():
             v = gen3_category_vocabulary(ROOT, include_turn_merged=key[0], include_feature_pack_v4=key[1])
             self.assertEqual(v.extension, ())
@@ -351,7 +362,9 @@ class DeviceCatalogTests(unittest.TestCase):
             actual = tuple(words(x) for x in (c.abilities.device.binding, c.items.device.binding,
                                               c.species.device.binding, moves.device.binding, types.device.binding,
                                               actions.device.binding))
-            self.assertEqual(actual, pinned, key)
+            expected = pinned[:3] + (GENERATION_2_PLAIN_MOVE_BINDINGS[key],) + pinned[4:]
+            self.assertEqual(actual, expected, key)
+            self.assertNotEqual(GENERATION_2_PLAIN_MOVE_BINDINGS[key], pinned[3], key)
 
     def test_latched_ability_arrays_cover_every_gen3_ability(self):
         for key in ((False, False), (True, True)):

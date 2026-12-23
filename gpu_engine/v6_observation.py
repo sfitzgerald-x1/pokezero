@@ -1,5 +1,5 @@
-"""Device assembly of the v6 STATE blocks for one run (W2a of the v6 wiring plan). Nothing reads it; every block stays
-DECLARED_ONLY.
+"""Device assembly of the v6 STATE blocks for one run (W2a of the v6 wiring plan). Only the v6 collector
+(``gpu_engine.v6_collection``) reads it; every block stays DECLARED_ONLY.
 
 ``V6Assembler(declaration)`` binds ONE declaration for the run: the declaration is revalidated by the contract when the
 assembler is built and at every call, and a call that names any other declaration (itself revalidated first) is
@@ -31,7 +31,7 @@ the same owner (``docs/v6_assembly.md``). The fact-level paths of the assembler 
    outside it (for example 4294967297, which ``jax.jit`` with x64 off would silently wrap to 1) is refused, as is any
    float, complex, object or string input, and any traced value (a fact that is already inside a jit cannot be checked
    here). Keys that are not facts of the declaration's projectable blocks are dropped, as the projector would ignore
-   them; a fact of an open block is refused. A given active mask is admitted by exact type before any conversion: an
+   them; a fact of an open block, or of a declared block another component writes, is refused. A given active mask is admitted by exact type before any conversion: an
    exact ``numpy.ndarray`` or a concrete device array of dtype bool and shape ``[batch, 12]`` with canonical 0/1 bytes,
    checked whether or not a Pokemon fact reads it. Every prepared array is a fresh copy: nothing the caller holds is used after
    the call.
@@ -221,6 +221,7 @@ class V6Assembler:
         given_open = sorted(self._open & set(facts))
         if given_open:
             raise ValueError(ref.OPEN_REFUSAL + ': ' + ', '.join(given_open))
+        ref.refuse_pending(self._declaration, facts)   # a fact of a block written elsewhere, or by nothing: never dropped
         prepared = {name: _int32(value, name) for name, value in facts.items() if name in self._facts}
         if active is not None:
             active = _admitted_mask(active, batch)

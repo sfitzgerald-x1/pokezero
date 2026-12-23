@@ -1416,10 +1416,15 @@ class RecordedStateIdentityTests(unittest.TestCase):
 
 
 class SourceScanTests(unittest.TestCase):
-    # The v6 modules themselves: the contract, the training carrier, the two STATE projectors and the assembler (each
-    # reads the contract and is read by nothing). Exactly these may name the contract.
+    # The v6 modules themselves: the contract, the training carrier, the two STATE projectors, the assembler, and the
+    # live switch-on (catalogue, block writers, admission gate, models, training and collection entry points). They are
+    # read only by each other. Exactly these may name the contract.
     V6_MODULES = ('src/pokezero/v6_contract.py', 'src/pokezero/v6_data.py', 'src/pokezero/v6_state_projector.py',
-                  'gpu_engine/v6_state_projector.py', 'gpu_engine/v6_observation.py')
+                  'gpu_engine/v6_state_projector.py', 'gpu_engine/v6_observation.py',
+                  'src/pokezero/v6_catalogue.py', 'src/pokezero/v6_property.py', 'src/pokezero/v6_rows.py',
+                  'src/pokezero/v6_labels.py', 'src/pokezero/v6_slot.py', 'src/pokezero/v6_bags.py',
+                  'src/pokezero/v6_substitute.py', 'src/pokezero/v6_admission.py', 'src/pokezero/v6_model.py',
+                  'src/pokezero/v6_training.py', 'gpu_engine/v6_model.py', 'gpu_engine/v6_collection.py')
 
     # NAMED ALLOWANCES for test_no_existing_source_imports_the_module_or_reads_an_exposed_name, each accepted BY NAME.
     # Key: (file, the hit line's exact stripped text), never a line number, so an unrelated edit above a hit does not
@@ -1835,7 +1840,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason='the guard must refuse the v6 value with its own refusal before the code after it reads the vocabulary size (building the embedding) of the v6 declaration given as the configuration; with the guard accepting, that read raises AttributeError',
     ),
     evidence.Approval(
-        commitment='68e7d639851668f844e06162a06fe6b60e6c6737404b6002d08febf05a8eea22',
+        commitment='31892024b5ed7a99ee4028a86784bb192c0a50c0cce999388699eebe98c22d98',
         site='src/pokezero/v5_run.py:Plan.__post_init__',
         guard='if (type(self.run_id) is not str or not self.run_id or type(self.model) is not V5ModelConfig',
         test='tests.test_v6_contract.ConsumerRefusalTests.test_run_plan',
