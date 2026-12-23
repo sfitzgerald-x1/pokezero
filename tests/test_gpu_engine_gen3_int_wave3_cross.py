@@ -435,18 +435,19 @@ class DelayedImpactRageTests(w13.StepHarness, unittest.TestCase):
             accuracy=100, priority=0, flags={'contact': 1, 'protect': 1, 'mirror': 1, 'metronome': 1})]
         meta['vocabulary'] = dict(meta['vocabulary'], moves=rage_moves)
         cls.rage_table = cls.t.tables_from_metadata(meta)
-        cls.RAGE_BIT = 1 << 17
+        cls.RAGE_ID = rage_moves.index('rage')
 
     def test_delayed_hit_raises_rage_atk_only_on_living_non_sub_hit(self):
         import jax.numpy as jnp
         from gpu_engine import power_markers
-        # 4 lanes: 0 hit living Rage holder; 1 miss living Rage holder; 2 hit Rage holder's Substitute; 3 KO Rage holder.
-        rage_vol = {'volatile': [((1, 0), self.RAGE_BIT)]}
+        # 4 lanes: side 1 uses Rage on the impact turn (setting RAGE via real set_rage, matching Showdown 24c80eef),
+        # then order-11 Future Sight: 0 lands on living holder -> Atk +1; 1 misses -> 0; 2 hits Substitute -> 0; 3 KOs -> 0.
+        rage_move = {'moves': [((1, 0, 0), self.RAGE_ID)]}
         lanes = [
-            (SPLASH, merge(slot(1), rage_vol)),
-            (SPLASH, merge(slot(1), rage_vol)),
-            (SPLASH, merge(slot(1), rage_vol, {'substitute_hp': [((1, 0), 80)]})),
-            (SPLASH, merge(slot(1), rage_vol, {'hp': [((1, 0), 50)]})),
+            (SPLASH, merge(slot(1), rage_move)),
+            (SPLASH, merge(slot(1), rage_move)),
+            (SPLASH, merge(slot(1), rage_move, {'substitute_hp': [((1, 0), 80)]})),
+            (SPLASH, merge(slot(1), rage_move, {'hp': [((1, 0), 50)]})),
         ]
         state = self.build(lanes)
         ch = self.chance(4)._replace(delayed_accuracy=jnp.asarray([[0, 0], [0, 99], [0, 0], [0, 0]], jnp.int32))
