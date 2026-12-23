@@ -143,7 +143,10 @@ class IdentityTests(unittest.TestCase):
 
     def test_fields_are_appended_and_old_rows_hold(self):
         from gpu_engine import items
-        self.assertEqual(items.ItemTable._fields, OLD_FIELDS + NEW_FIELDS)
+        # CHANGED EXPECTATION (Gen 3 W19): R4's fields keep their positions; batch W19's declared suffix is appended after
+        # them. Was: _fields == OLD_FIELDS + NEW_FIELDS.
+        self.assertEqual(items.ItemTable._fields[:len(OLD_FIELDS + NEW_FIELDS)], OLD_FIELDS + NEW_FIELDS)
+        self.assertEqual(items.ItemTable._fields, OLD_FIELDS + NEW_FIELDS + ('i2_heal', 'i2_flavour', 'nature_minus'))
         t = items.from_metadata(metadata())
         row = lambda field, name: int(np.asarray(getattr(t, field))[ITEMS.index(name)])
         # Silk Scarf and Twisted Spoon: unchanged type and factor (4505 was the hard-coded value before R4).

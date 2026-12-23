@@ -83,13 +83,14 @@ def _chance(value):
     # Gen 3 batch W08 (wave 3): the twelfth field, delayed_accuracy [B,2] in [0, 100) (transition.DELAYED_ACCURACY_BOUND),
     # with the same None rule.
     # Gen 3 batch W06 (wave 5): the thirteenth field, lock_fatigue [B,2] in [0, 4) (transition.LOCK_FATIGUE_BOUND).
+    # Gen 3 batch W19 (wave 6): the fourteenth field, item_pick [B,2] in [0, 60) (transition.ITEM_PICK_BOUND).
     shapes=((1,2,12),(1,2),(1,2),(1,2),(1,2),(1,),(1,2,len(transition.EFFECT_BOUNDS)),(1,2),(1,2),
-            (1,transition.RESIDUAL_TIES_COLUMNS),(1,2,transition.multihit_rules.MULTIHIT_WIDTH),(1,2),(1,2))
+            (1,transition.RESIDUAL_TIES_COLUMNS),(1,2,transition.multihit_rules.MULTIHIT_WIDTH),(1,2),(1,2),(1,2))
     limits=(np.array([2,100,100,100,16,16,100,4,8,2,2,2]),60,100,60,2,2,np.array(transition.EFFECT_BOUNDS),100,30300,
             transition.RESIDUAL_TIES_BOUND,np.array(transition.multihit_rules.MULTIHIT_BOUNDS),
-            transition.DELAYED_ACCURACY_BOUND,transition.LOCK_FATIGUE_BOUND)
+            transition.DELAYED_ACCURACY_BOUND,transition.LOCK_FATIGUE_BOUND,transition.ITEM_PICK_BOUND)
     for name,x,shape,limit in zip(transition.ChanceInputs._fields,value,shapes,limits,strict=True):
-        if x is None and name in ('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue'):continue   # appended streams may be key-derived
+        if x is None and name in ('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue','item_pick'):continue   # appended streams may be key-derived
         if x.shape!=shape or x.dtype!=j.int32 or np.any(np.asarray(x)<0) or np.any(np.asarray(x)>=limit):
             raise ValueError('original lawful B1 finite chance block required')
 

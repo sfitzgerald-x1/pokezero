@@ -699,6 +699,13 @@ FRAGMENT_DELTAS = {
     'm16.json': ('M16', _ids('move', 'helpinghand followme'), ()),
     # Rage / Leppa batch (RL): one move and one item; Charge, the Sports and the status berries stay unported.
     'rage_leppa.json': ('RL', _ids('move', 'rage') | _ids('item', 'leppaberry'), ()),
+    # Gen 3 batch W07 (M04; X24 literal delta): the seven two-turn moves, no retirement (W02's OHKO rules naming fly,
+    # dig, dive and bounce beside Lock-On / Mind Reader stand: their Lock-On half is W11's).
+    'm04.json': ('W07', _ids('move', 'fly dig dive bounce skullbash razorwind skyattack'), ()),
+    # Gen 3 batch W19 (I2; X24 literal delta): the seven residual 10/4 berries, no retirement.
+    'i2.json': ('W19', _ids('item', 'oranberry sitrusberry figyberry wikiberry magoberry aguavberry iapapaberry'), ()),
+    # Gen 3 batch W23 (A2; X24 literal delta): Rain Dish, no retirement.
+    'a2.json': ('W23', _ids('ability', 'raindish'), ()),
     'r1.json': ('R1', _ids('move', 'blazekick dragonbreath ember flamewheel heatwave lick poisonfang poisonsting '
                                    'poisontail powdersnow secretpower sludge smog spark thundershock zapcannon astonish '
                                    'bite boneclub extrasensory hyperfang rollingkick stomp twister confusion dizzypunch '
@@ -1141,12 +1148,23 @@ class W15FragmentTests(unittest.TestCase):
 
     def test_dig_is_not_admitted(self):
         """Magnitude's hit on a Dig user (and its x2) is unreachable here: Dig stays unported until W07
-        (WIRE-RULINGS M04 / W07), so no pool can hold both."""
-        self.assertNotIn('dig', self.plist.moves)
+        (WIRE-RULINGS M04 / W07), so no pool can hold both.
+
+        CHANGED EXPECTATION (Gen 3 batch W07): W07's own fragment gpu_engine/ported/m04.json admits Dig and wires
+        Magnitude's hit through it (two_turn.HIT_THROUGH / FINAL_DOUBLE). W15's claim is the list WITHOUT W07's
+        fragment (every other committed fragment, W15's included), asserted unchanged there; the W07 half (Dig admitted,
+        Magnitude + Dig admitted together) is asserted beside it."""
+        before_w07 = _list_without('m04.json')
+        self.assertIn('magnitude', before_w07.moves)
+        self.assertNotIn('dig', before_w07.moves)
         found = ported.unported([self.m(0, 0, moves=('magnitude',)), self.m(1, 0, moves=('dig',))], self.vocabulary,
-                                ported=self.plist)
+                                ported=before_w07)
         self.assertIn(ported.Finding(1, 0, 'move', 'dig', 'unported'), found)
         self.assertNotIn('magnitude', {f.id for f in found})
+        # W07: the full list admits Dig, and the same pool raises no finding.
+        self.assertIn('dig', self.plist.moves)
+        self.assertEqual(ported.unported([self.m(0, 0, moves=('magnitude',)), self.m(1, 0, moves=('dig',))],
+                                         self.vocabulary, ported=self.plist), ())
 
     def test_no_caller_is_admitted(self):
         admitted = fragment_admissions(self.doc)

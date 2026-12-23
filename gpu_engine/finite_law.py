@@ -52,6 +52,12 @@ DELAYED_ACCURACY_BOUND = 100
 # salt 4358898, ChanceInputs position 12), restated without importing JAX: one draw per holder side, its lockedmove fatigue
 # confusion lasting 2 + v.
 LOCK_FATIGUE_BOUND = 4
+# Gen 3 batch W19 (wave 6; WIRE-RULINGS "W19: I2"; g01_multi_hit.md 3.3 row item_pick): transition.ITEM_PICK_BOUND
+# (ChanceInputs.item_pick [B,2] in [0, 60), salt 4123105, ChanceInputs position 13), restated without importing JAX. Its
+# only W19 observation is the flavour-berry confusion duration 2 + v % 4 (Observation("modulo", 4): 4 equal cells of mass
+# 1/4, since 4 divides 60), read iff the Start runs. W20 later adds Starf's eligible[v % n] reader on the same coordinate.
+ITEM_PICK_BOUND = 60
+ITEM_PICK_CONFUSION_MODULUS = 4
 # Names follow ChanceInputs, without importing JAX or mutating a native flag. The effect stream is appended last
 # (§6), so every earlier coordinate keeps its position.
 COORDINATES = tuple(
@@ -82,6 +88,9 @@ COORDINATES = tuple(
     # Gen 3 batch W06 (wave 5): ChanceInputs.lock_fatigue, appended after delayed_accuracy.* so every earlier coordinate
     # keeps its position. One coordinate per holder side.
     + [(f"lock_fatigue.{side}", LOCK_FATIGUE_BOUND) for side in range(2)]
+    # Gen 3 batch W19 (wave 6): ChanceInputs.item_pick, appended after lock_fatigue.* so every earlier coordinate keeps its
+    # position. One coordinate per side (the residual holder's side indexes it).
+    + [(f"item_pick.{side}", ITEM_PICK_BOUND) for side in range(2)]
 )
 EFFECT_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("effect."))
 RANDOM_POWER_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("random_power."))
@@ -89,6 +98,7 @@ RESIDUAL_TIES_COORDINATES = tuple(name for name, _ in COORDINATES if name.starts
 MULTIHIT_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("multihit."))
 DELAYED_ACCURACY_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("delayed_accuracy."))
 LOCK_FATIGUE_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("lock_fatigue."))
+ITEM_PICK_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("item_pick."))
 
 
 def chance_fields(values: Mapping[str, int]) -> dict:
@@ -103,6 +113,7 @@ def chance_fields(values: Mapping[str, int]) -> dict:
     never left None, dormant columns included.
     And for `delayed_accuracy` (W08, registered at the wave-3 integration): both landing sides are always passed.
     And for `lock_fatigue` (W06, registered at wave 5): both holder sides are always passed.
+    And for `item_pick` (W19, registered at wave 6): both sides are always passed.
     """
     missing = [name for name, _ in COORDINATES if name not in values]
     if missing:
@@ -118,6 +129,7 @@ def chance_fields(values: Mapping[str, int]) -> dict:
         multihit=[[values[f"multihit.{s}.{c}"] for c in range(MULTIHIT_WIDTH)] for s in range(2)],
         delayed_accuracy=[values[name] for name in DELAYED_ACCURACY_COORDINATES],
         lock_fatigue=[values[name] for name in LOCK_FATIGUE_COORDINATES],
+        item_pick=[values[name] for name in ITEM_PICK_COORDINATES],
         effect=[[values[f"effect.{s}.{c}"] for c in range(len(EFFECT_BOUNDS))] for s in range(2)])
 
 

@@ -119,11 +119,40 @@ def reprocess_saved(measurement_bytes, native_result_bytes, catalog, *, expected
         summary=comparison.reduce_cohort(rows, root_ids=ids))
 
 
+_NO_I2_TABLE = object()
+
+
+def _saved_i2_table(pool):
+    """Gen 3 batch W19: the engine's I2 item columns for a legacy packet's decode, built from the saved measurement's own
+    constructor pool metadata (the vocabulary the packet's item ids index). Returns None when no pool is supplied (an
+    offline fixture whose constructor call is stubbed; restore_state then checks nothing, the same no-table path as
+    ordinary_panel._batched(raw)) and _NO_I2_TABLE when a pool is supplied but its metadata cannot establish I2
+    eligibility (no item vocabulary, or a nature vocabulary that is not Gen 3): such a legacy row is refused as UNKNOWN by
+    name, never decoded with an invented nature."""
+    if pool is None:
+        return None
+    from . import berries
+    try:
+        if callable(getattr(pool, 'metadata', None)):
+            # source_provenance.ConstructorPool (the production path, main() below).
+            metadata = pool.metadata()
+            vocab = metadata.get('vocabulary') if isinstance(metadata, dict) else None
+            if not isinstance(vocab, dict) or 'items' not in vocab:
+                return _NO_I2_TABLE
+            return berries.i2_columns(vocab)
+        # A packed pool mapping carrying team_pool's metadata_utf8.
+        table = berries.i2_columns_from_pool(pool)
+        return _NO_I2_TABLE if table is None else table
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return _NO_I2_TABLE
+
+
 def compare_saved(measured, pool, catalog, *, showdown_root, node, native_seed_start, env_config=None,
                   original_ivs=None):
     from .finite_gameplay_comparison import (ACTIVE_MOVE_ACTIONS_FIELDS, FUTURE_ATTACK_FIELDS, FUTURE_SLOT_FIELDS,
-                                             MULTIHIT_FIELDS, STATE_FIELDS, STATE_SCHEMAS, check_future_slots,
-                                             missing_saved_cure, multihit_bank, restore_state, wave3_leaf)
+                                             HISTORICAL_I2_NATURE_UNAVAILABLE, MULTIHIT_FIELDS, STATE_FIELDS,
+                                             STATE_SCHEMAS, check_future_slots, missing_saved_cure, multihit_bank,
+                                             restore_state, wave3_leaf)
 
     if original_ivs is not None and original_ivs.pool_sha256 != measured.get('pool_receipt', {}).get('pool_sha256'):
         raise ValueError('saved measurement original pool binding differs')
@@ -160,16 +189,16 @@ def compare_saved(measured, pool, catalog, *, showdown_root, node, native_seed_s
             wave3_leaf(name, state_packet[name], batch=len(ids))
     if set(FUTURE_SLOT_FIELDS) <= set(state_packet):
         check_future_slots(state_packet)
-    # Every accepted layout other than the current one, including the complete Wave 4 layout before W06's lock leaves
-    # (PRE_LOCK_FIELDS, filled neutral or refused by historical_lock_order), the complete W12 layout before W16's
-    # Stockpile layers (PRE_STOCKPILE_FIELDS), the complete W08 layout before W12's action count
-    # (PRE_ACTIVE_MOVE_ACTIONS_FIELDS), the complete W05 layout before W08's delayed-attack leaves
-    # (PRE_FUTURE_ATTACK_FIELDS), the complete W13 layout before Gen 3 W05's saved
-    # multihit copy (PRE_MULTIHIT_FIELDS), the complete W03b layout before Gen 3 W13's saved residual_ties copy
-    # (PRE_RESIDUAL_TIES_FIELDS), the complete W04 layout before W03b's saved random_power copy (PRE_RANDOM_POWER_FIELDS)
-    # and the complete layout before W04's side-condition counters (PRE_SIDE_CONDITION_FIELDS), is restored by
-    # restore_state, which alone zero-fills those leaves; a partial layout, the current layout with a field missing, or an
-    # older layout carrying random_power_draws, residual_tie_draws, multihit_draws or any wave-3 leaf is not in
+    # Every accepted layout other than the current one, including the complete Wave 5 layout before Gen 3 W19's nature and
+    # saved item_pick copy (PRE_ITEM_PICK_FIELDS), the complete Wave 4 layout before W06's lock leaves (PRE_LOCK_FIELDS,
+    # filled neutral or refused by historical_lock_order), the complete W12 layout before W16's Stockpile layers
+    # (PRE_STOCKPILE_FIELDS), the complete W08 layout before W12's action count (PRE_ACTIVE_MOVE_ACTIONS_FIELDS), the
+    # complete W05 layout before W08's delayed-attack leaves (PRE_FUTURE_ATTACK_FIELDS), the complete W13 layout before
+    # Gen 3 W05's saved multihit copy (PRE_MULTIHIT_FIELDS), the complete W03b layout before Gen 3 W13's saved
+    # residual_ties copy (PRE_RESIDUAL_TIES_FIELDS), the complete W04 layout before W03b's saved random_power copy
+    # (PRE_RANDOM_POWER_FIELDS) and the complete layout before W04's side-condition counters (PRE_SIDE_CONDITION_FIELDS),
+    # is restored by restore_state, which alone zero-fills those leaves; a partial layout, the current layout with a field
+    # missing, or an older layout carrying later-wave leaves is not in
     # STATE_SCHEMAS and was refused above.
     legacy = set(state_packet) != STATE_FIELDS
     # Only layouts before the saved Shed Skin bank lack chance operands; a layout from before PR 2's
@@ -178,6 +207,10 @@ def compare_saved(measured, pool, catalog, *, showdown_root, node, native_seed_s
     if legacy and (arrays['pending_residual'].shape != (len(ids),)
             or arrays['pending_residual'].dtype != np.bool_):
         raise ValueError('literal legacy pending-residual flags required')
+    # Gen 3 batch W19: a legacy packet stored no `nature`. restore_state is given the engine's I2 columns from this
+    # measurement's own pool, and a root holding an I2 berry (or any legacy root when the supplied pool cannot establish
+    # eligibility) stays UNKNOWN by name.
+    i2_table = _saved_i2_table(pool) if legacy else None
     rows = []
     for index, root_id in enumerate(ids):
         values = {name:value[index:index+1] for name,value in arrays.items()}
@@ -186,7 +219,19 @@ def compare_saved(measured, pool, catalog, *, showdown_root, node, native_seed_s
                 error=dict(type='MISSING_SAVED_SHED_SKIN_BLOCK',
                     message='Legacy suspended state has no saved cure roll.')))
             continue
-        state = restore_state(values) if legacy else BattleState(**values)
+        if legacy and i2_table is _NO_I2_TABLE:
+            rows.append(dict(root_id=root_id,state_status='UNKNOWN',owners=[],
+                error=dict(type=HISTORICAL_I2_NATURE_UNAVAILABLE,
+                    message='Legacy state stored no nature and the pool metadata cannot establish I2 eligibility.')))
+            continue
+        try:
+            state = restore_state(values, i2_table=i2_table) if legacy else BattleState(**values)
+        except ValueError as error:
+            if not str(error).startswith(HISTORICAL_I2_NATURE_UNAVAILABLE):
+                raise
+            rows.append(dict(root_id=root_id,state_status='UNKNOWN',owners=[],
+                error=dict(type=HISTORICAL_I2_NATURE_UNAVAILABLE, message=str(error))))
+            continue
         actual = captured_observations(measured, index, len(ids))
         # B=1 slicing preserves the actual packet and allows each refused owner
         # to remain absent independently. Native seeds retain original ordinal.

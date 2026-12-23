@@ -37,9 +37,10 @@ class EffectCoordinateTests(unittest.TestCase):
         # integration (W13 binding) appends the eight residual_ties columns (finite_law.RESIDUAL_TIES_COLUMNS): 47 + 8 = 55,
         # then the wave-2 refit (W05) appends two seats x twenty multihit columns (finite_law.MULTIHIT_WIDTH): 55 + 40 = 95,
         # then wave 3 (W08) appends the two landing-side delayed_accuracy axes (95 + 2 = 97),
-        # and wave 5 (W06) appends the two lock_fatigue axes (97 + 2 = 99).
-        self.assertEqual(len(COORDINATES), 99)
-        self.assertEqual(len(dict(COORDINATES)), 99)
+        # wave 5 (W06) appends the two lock_fatigue axes (97 + 2 = 99),
+        # and wave 6 (W19) appends the two item_pick axes (99 + 2 = 101).
+        self.assertEqual(len(COORDINATES), 101)
+        self.assertEqual(len(dict(COORDINATES)), 101)
         # The 33 original coordinates keep their positions; the stream follows initial_tie.
         self.assertEqual(COORDINATES[32], ('initial_tie', 2))
         self.assertEqual(COORDINATES[:24], tuple((f'draws.{s}.{c}', b) for s in range(2) for c, b in enumerate(DRAW_BOUNDS)))
@@ -52,9 +53,10 @@ class EffectCoordinateTests(unittest.TestCase):
         # The exact later suffix (W05, wave-2 refit): seat-major, column-minor, each column's frozen MULTIHIT_BOUNDS bound.
         self.assertEqual(MULTIHIT_WIDTH, 20)
         self.assertEqual(COORDINATES[55:95], tuple((f'multihit.{s}.{c}', b) for s in range(2) for c, b in enumerate(MULTIHIT_BOUNDS)))
-        # The exact wave-3 (W08) and wave-5 (W06) suffixes.
+        # The exact wave-3 (W08), wave-5 (W06) and wave-6 (W19) suffixes.
         self.assertEqual(COORDINATES[95:97], (('delayed_accuracy.0', 100), ('delayed_accuracy.1', 100)))
-        self.assertEqual(COORDINATES[97:], (('lock_fatigue.0', 4), ('lock_fatigue.1', 4)))
+        self.assertEqual(COORDINATES[97:99], (('lock_fatigue.0', 4), ('lock_fatigue.1', 4)))
+        self.assertEqual(COORDINATES[99:], (('item_pick.0', 60), ('item_pick.1', 60)))
         self.assertEqual(EFFECT_COORDINATES, tuple(name for name, _ in COORDINATES[33:43]))
 
     def test_an_inactive_effect_axis_is_one_point_and_an_active_one_partitions_its_bound(self):
@@ -72,13 +74,14 @@ class ChanceFieldsTests(unittest.TestCase):
     def test_every_field_comes_from_the_case_effect_included(self):
         fields = chance_fields(_case(**{'effect.0.1': 7, 'effect.1.3': 1, 'draws.1.5': 15, 'initial_tie': 1, 'multihit.1.19': 3,
                                         'lock_fatigue.1': 2}))
-        # The twelve ChanceInputs fields: the nine through W03b's random_power, plus residual_ties (W13 binding at the wave-1
-        # integration, finite_law.chance_fields), always passed as all eight columns, never left None, plus multihit (W05,
-        # wave-2 refit), always passed as both seats' twenty columns, never left None, plus lock_fatigue (W06), both seats.
+        # The fourteen ChanceInputs fields: the nine through W03b's random_power, plus residual_ties (W13 binding at the wave-1
+        # integration, finite_law.chance_fields), multihit (W05, wave-2 refit), delayed_accuracy (W08, wave 3), lock_fatigue
+        # (W06, wave 5) and item_pick (W19, wave 6), all always passed, never left None.
         self.assertEqual(set(fields), {'draws', 'phazing', 'secondary', 'sleep_talk', 'entry_ties', 'initial_tie', 'effect', 'shed_skin',
-                                       'random_power', 'residual_ties', 'multihit', 'delayed_accuracy', 'lock_fatigue'})
+                                       'random_power', 'residual_ties', 'multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick'})
         self.assertEqual(fields['delayed_accuracy'], [0, 0])          # W08, the twelfth: both landing sides, never None
         self.assertEqual(fields['lock_fatigue'], [0, 2])              # W06, the thirteenth: both holder sides, never None
+        self.assertEqual(fields['item_pick'], [0, 0])                 # W19, the fourteenth: both residual sides, never None
         self.assertEqual(fields['random_power'], [0, 0])
         self.assertEqual(fields['residual_ties'], [0] * 8)
         self.assertEqual(fields['multihit'], [[0] * MULTIHIT_WIDTH, [0] * (MULTIHIT_WIDTH - 1) + [3]])

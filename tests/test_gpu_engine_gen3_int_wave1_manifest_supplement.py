@@ -294,13 +294,11 @@ POSITIONAL_CONSUMERS = {
     ('oracle_anchor.py', 'jax_distribution', 'constructor:ChanceInputs'): {
         'full_width': (),
         'status': 'original six positional, effect by keyword; random_power and residual_ties absent (key-derived)'},
-    ('transition.py', 'step_with_chance', 'zip-instance:ChanceInputs'): {
-        'full_width': ('shapes',),
-        'status': "the step's own shape check: reads every field by position against a full-width strict table"},
+    # transition.py::step_with_chance migrated to name-keyed shapes = dict(...) + OPTIONAL_CHANCE_FIELDS in Gen 3 wave 6 (W19).
     ('v5_hypothetical_batch.py', '_chance', 'zip-fields:ChanceInputs'): {
         'full_width': ('shapes', 'limits'),
         'status': 'hypothetical grid admission: names zipped with full-width strict shape and limit tables '
-                  '(a field beyond the tables raises, unnamed: a thirteenth since W06, an eleventh at K)'},
+                  '(a field beyond the tables raises, unnamed: a fourteenth since W19, thirteenth since W06, eleventh at K)'},
 }
 
 

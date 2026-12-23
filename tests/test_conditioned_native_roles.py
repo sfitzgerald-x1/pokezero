@@ -94,12 +94,13 @@ class ConditionedRoleTests(unittest.TestCase):
         native_physical=self.f._canonical_native_future(native_paused,original.certificate,boundary='suspended')
         saved_ties=c._saved_residual_ties(dict(bound.raw_jax))
         saved_multihit=c._saved_multihit(dict(bound.raw_jax))
-        # W08 (wave 3) and W06 (wave 5): the required keyword-only saved delayed_accuracy and lock_fatigue copies.
+        # W08 (wave 3), W06 (wave 5) and W19 (wave 6): the required keyword-only saved delayed_accuracy, lock_fatigue and item_pick copies.
         saved_delayed=c._saved_delayed_accuracy(dict(bound.raw_jax))
         saved_fatigue=c._saved_lock_fatigue(dict(bound.raw_jax))
+        saved_pick=c._saved_item_pick(dict(bound.raw_jax))
         native_key=c._complete_key(native_physical,bound.capsule,c._saved_block(dict(bound.raw_jax)),c._saved_cure(dict(bound.raw_jax)),
             c._saved_random_power(dict(bound.raw_jax)),saved_residual_ties=saved_ties,saved_multihit=saved_multihit,
-            saved_delayed_accuracy=saved_delayed,saved_lock_fatigue=saved_fatigue)
+            saved_delayed_accuracy=saved_delayed,saved_lock_fatigue=saved_fatigue,saved_item_pick=saved_pick)
         jax_key=c.canonical_resumed_jax(paused,0,self.meta,native_input=bound)
         self.assertNotIsInstance(native_key,self.f.Refused,native_key)
         self.assertNotIsInstance(jax_key,self.f.Refused,jax_key)
@@ -111,35 +112,47 @@ class ConditionedRoleTests(unittest.TestCase):
                 c._saved_random_power(dict(bound.raw_jax)))
         mutated=c._complete_key(native_physical,bound.capsule,c._saved_block(dict(bound.raw_jax)),c._saved_cure(dict(bound.raw_jax)),
             c._saved_random_power(dict(bound.raw_jax)),saved_residual_ties=(1-saved_ties[0],*saved_ties[1:]),
-            saved_multihit=saved_multihit,saved_delayed_accuracy=saved_delayed,saved_lock_fatigue=saved_fatigue)
+            saved_multihit=saved_multihit,saved_delayed_accuracy=saved_delayed,saved_lock_fatigue=saved_fatigue,
+            saved_item_pick=saved_pick)
         self.assertNotEqual(mutated.key,jax_key.key)
         # W05 only: omitting just the multihit bank fails loudly, and changing one cell of it (seat 1, column 19, bound 4)
         # keys a different suspended future, so the equality above also depends on the original bound multihit bank.
         with self.assertRaises(TypeError):
             c._complete_key(native_physical,bound.capsule,c._saved_block(dict(bound.raw_jax)),c._saved_cure(dict(bound.raw_jax)),
                 c._saved_random_power(dict(bound.raw_jax)),saved_residual_ties=saved_ties,
-                saved_delayed_accuracy=saved_delayed,saved_lock_fatigue=saved_fatigue)
+                saved_delayed_accuracy=saved_delayed,saved_lock_fatigue=saved_fatigue,saved_item_pick=saved_pick)
         cells=[list(row) for row in saved_multihit];cells[1][19]=(cells[1][19]+1)%4
         mutated=c._complete_key(native_physical,bound.capsule,c._saved_block(dict(bound.raw_jax)),c._saved_cure(dict(bound.raw_jax)),
             c._saved_random_power(dict(bound.raw_jax)),saved_residual_ties=saved_ties,saved_multihit=tuple(map(tuple,cells)),
-            saved_delayed_accuracy=saved_delayed,saved_lock_fatigue=saved_fatigue)
+            saved_delayed_accuracy=saved_delayed,saved_lock_fatigue=saved_fatigue,saved_item_pick=saved_pick)
         self.assertNotEqual(mutated.key,jax_key.key)
-        # W08 and W06: omitting either fails loudly, and changing either keys a different future.
+        # W08, W06 and W19: omitting any one fails loudly, and changing any one keys a different future.
         with self.assertRaises(TypeError):
             c._complete_key(native_physical,bound.capsule,c._saved_block(dict(bound.raw_jax)),c._saved_cure(dict(bound.raw_jax)),
                 c._saved_random_power(dict(bound.raw_jax)),saved_residual_ties=saved_ties,saved_multihit=saved_multihit,
-                saved_lock_fatigue=saved_fatigue)
+                saved_lock_fatigue=saved_fatigue,saved_item_pick=saved_pick)
         with self.assertRaises(TypeError):
             c._complete_key(native_physical,bound.capsule,c._saved_block(dict(bound.raw_jax)),c._saved_cure(dict(bound.raw_jax)),
                 c._saved_random_power(dict(bound.raw_jax)),saved_residual_ties=saved_ties,saved_multihit=saved_multihit,
-                saved_delayed_accuracy=saved_delayed)
+                saved_delayed_accuracy=saved_delayed,saved_item_pick=saved_pick)
+        with self.assertRaises(TypeError):
+            c._complete_key(native_physical,bound.capsule,c._saved_block(dict(bound.raw_jax)),c._saved_cure(dict(bound.raw_jax)),
+                c._saved_random_power(dict(bound.raw_jax)),saved_residual_ties=saved_ties,saved_multihit=saved_multihit,
+                saved_delayed_accuracy=saved_delayed,saved_lock_fatigue=saved_fatigue)
         mutated=c._complete_key(native_physical,bound.capsule,c._saved_block(dict(bound.raw_jax)),c._saved_cure(dict(bound.raw_jax)),
             c._saved_random_power(dict(bound.raw_jax)),saved_residual_ties=saved_ties,saved_multihit=saved_multihit,
-            saved_delayed_accuracy=(saved_delayed[0],(saved_delayed[1]+1)%100),saved_lock_fatigue=saved_fatigue)
+            saved_delayed_accuracy=(saved_delayed[0],(saved_delayed[1]+1)%100),saved_lock_fatigue=saved_fatigue,
+            saved_item_pick=saved_pick)
         self.assertNotEqual(mutated.key,jax_key.key)
         mutated=c._complete_key(native_physical,bound.capsule,c._saved_block(dict(bound.raw_jax)),c._saved_cure(dict(bound.raw_jax)),
             c._saved_random_power(dict(bound.raw_jax)),saved_residual_ties=saved_ties,saved_multihit=saved_multihit,
-            saved_delayed_accuracy=saved_delayed,saved_lock_fatigue=((saved_fatigue[0]+1)%4,*saved_fatigue[1:]))
+            saved_delayed_accuracy=saved_delayed,saved_lock_fatigue=((saved_fatigue[0]+1)%4,*saved_fatigue[1:]),
+            saved_item_pick=saved_pick)
+        self.assertNotEqual(mutated.key,jax_key.key)
+        mutated=c._complete_key(native_physical,bound.capsule,c._saved_block(dict(bound.raw_jax)),c._saved_cure(dict(bound.raw_jax)),
+            c._saved_random_power(dict(bound.raw_jax)),saved_residual_ties=saved_ties,saved_multihit=saved_multihit,
+            saved_delayed_accuracy=saved_delayed,saved_lock_fatigue=saved_fatigue,
+            saved_item_pick=(saved_pick[0],(saved_pick[1]+1)%60))
         self.assertNotEqual(mutated.key,jax_key.key)
         return paused,original.certificate
 

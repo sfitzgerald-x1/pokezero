@@ -156,8 +156,16 @@ class FragmentTests(unittest.TestCase):
         # Semi-invulnerable targets: Fly (and Dig, Dive, Bounce) stay unported until W07, so the engine never meets an
         # Endeavor into a semi-invulnerable target. Its Try (data/mods/gen3/scripts.ts:302) precedes Invulnerability
         # (:322) and both end the move before the roll, so W07 changes only the public line (-fail vs -miss) there.
+        # Historical scope: every committed fragment except W07's own m04.json (W07's admission is asserted next).
+        folder = ROOT / 'gpu_engine' / 'ported'
+        before_w07 = ported.build([(p.name, ported.loads_fragment(p.read_text(encoding='utf-8')))
+                                   for p in sorted(folder.glob('*.json')) if p.name != 'm04.json'])
         self.assertIn(ported.Finding(0, 0, 'move', 'fly', 'unported'),
-                      ported.unported([member(0, ('endeavor', 'fly'))], vocabulary, ported=plist))
+                      ported.unported([member(0, ('endeavor', 'fly'))], vocabulary, ported=before_w07))
+        # W07 (gpu_engine/ported/m04.json) admits Fly: Endeavor next to Fly has no finding under the full list.
+        self.assertIn('fly', plist.moves)
+        self.assertNotIn('fly', before_w07.moves)
+        self.assertEqual(ported.unported([member(0, ('endeavor', 'fly'))], vocabulary, ported=plist), ())
 
 
 class StepSourceTests(unittest.TestCase):
@@ -212,10 +220,10 @@ class StepSourceTests(unittest.TestCase):
         # Gen 3 batch W05 (wave-2 refit, design ruling Q8): W13's residual_ties stays at CI 9 (frozen prefix); W05's
         # multihit at CI 10 (None default) is declared separately and exactly.
         self.assertEqual(fields[9:10], ['residual_ties'])
-        # Wave 3 (W08): delayed_accuracy at CI 11 (None default); Wave 5 (W06): lock_fatigue at CI 12 (None default).
-        self.assertEqual(fields[10:], ['multihit', 'delayed_accuracy', 'lock_fatigue'])
+        # Wave 3 (W08): delayed_accuracy at CI 11; Wave 5 (W06): lock_fatigue at CI 12; Wave 6 (W19): item_pick at CI 13 (each None).
+        self.assertEqual(fields[10:], ['multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick'])
         assigns = [s for s in chance.body if isinstance(s, ast.AnnAssign)]
-        for position in (8, 9, 10, 11, 12):
+        for position in (8, 9, 10, 11, 12, 13):
             with self.subTest(position=position, field=fields[position]):
                 self.assertIsInstance(assigns[position].value, ast.Constant)
                 self.assertIsNone(assigns[position].value.value)
@@ -233,10 +241,10 @@ class StepSourceTests(unittest.TestCase):
         # multihit 39 and held_extra 40, then W06's locked_moves 41 (each None), are declared separately and exactly.
         self.assertEqual(names[37:39], ['residual_volatiles', 'random_power'])
         # Rage / Leppa batch: power_markers 41, berries 42. Wave 3: future_attack 43 (W08), gated_moves 44 (W12).
-        # Wave 4: stockpile 45 (W16). Wave 5: locked_moves 46 (W06). Each None.
+        # Wave 4: stockpile 45 (W16). Wave 5: locked_moves 46 (W06). Wave 6: two_turn 47, move_targets 48 (W07). Each None.
         self.assertEqual(names[39:], ['multihit', 'held_extra', 'power_markers', 'berries', 'future_attack', 'gated_moves',
-                                      'stockpile', 'locked_moves'])
-        for position in range(35, 47):
+                                      'stockpile', 'locked_moves', 'two_turn', 'move_targets'])
+        for position in range(35, 49):
             with self.subTest(position=position, field=names[position]):
                 self.assertIsInstance(fields[position].value, ast.Constant)
                 self.assertIsNone(fields[position].value.value)
@@ -294,11 +302,12 @@ class TableRowTests(unittest.TestCase):
         # multihit 39 and held_extra 40, then W06's locked_moves 41, are declared separately and exactly.
         self.assertEqual(fields[37:39], ('residual_volatiles', 'random_power'))
         # Rage / Leppa batch: power_markers 41, berries 42. Wave 3: future_attack 43 (W08), gated_moves 44 (W12).
-        # Wave 4: stockpile 45 (W16). Wave 5: locked_moves 46 (W06).
+        # Wave 4: stockpile 45 (W16). Wave 5: locked_moves 46 (W06). Wave 6: two_turn 47, move_targets 48 (W07).
         self.assertEqual(fields[39:], ('multihit', 'held_extra', 'power_markers', 'berries', 'future_attack', 'gated_moves',
-                                       'stockpile', 'locked_moves'))
+                                       'stockpile', 'locked_moves', 'two_turn', 'move_targets'))
         for name in ('formula_moves', 'side_conditions', 'residual_volatiles', 'random_power', 'multihit', 'held_extra',
-                     'power_markers', 'berries', 'future_attack', 'gated_moves', 'stockpile', 'locked_moves'):
+                     'power_markers', 'berries', 'future_attack', 'gated_moves', 'stockpile', 'locked_moves',
+                     'two_turn', 'move_targets'):
             self.assertIsNone(self.transition.MoveTable._field_defaults[name])
         f = self.table.formula_moves
         want = {'hp_scaled': {'eruption', 'waterspout'}, 'endeavor': {'endeavor'}, 'half_hp': {'superfang'},
@@ -562,10 +571,11 @@ class UnchangedTests(StepHarness, unittest.TestCase):
         # multihit at CI 10 (None default) is declared separately and exactly.
         self.assertEqual(self.t.ChanceInputs._fields[9:10], ('residual_ties',))
         self.assertIsNone(self.t.ChanceInputs._field_defaults['residual_ties'])
-        self.assertEqual(self.t.ChanceInputs._fields[10:], ('multihit', 'delayed_accuracy', 'lock_fatigue'))    # W08 CI 11, W06 CI 12
+        self.assertEqual(self.t.ChanceInputs._fields[10:], ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick'))    # W08 CI 11, W06 CI 12, W19 CI 13
         self.assertIsNone(self.t.ChanceInputs._field_defaults['multihit'])
         self.assertIsNone(self.t.ChanceInputs._field_defaults['delayed_accuracy'])
         self.assertIsNone(self.t.ChanceInputs._field_defaults['lock_fatigue'])
+        self.assertIsNone(self.t.ChanceInputs._field_defaults['item_pick'])
 
     def test_ordinary_moves_are_unchanged_by_the_wiring(self):
         """Without formula rows in the lanes the step is bitwise the same with and without MoveTable.formula_moves: Tackle

@@ -148,6 +148,43 @@ POWER_MARKER_CHARGE = 1 << 14
 POWER_MARKER_SPORTS = (1 << 15) | (1 << 16)
 
 
+# Gen 3 batch W07 (M04, task item 6): the host refuses a strike on a defender holding a semi-invulnerable charge
+# ('defender-semi-invulnerable', pokezero.set_posterior._refusal on a 'prepare:<move>' effect of these moves,
+# src/pokezero/set_posterior.py:103, :547-548): a hit that reaches it (Gust / Twister through Fly or Bounce, Earthquake /
+# Magnitude through Dig, Surf / Whirlpool through Dive) is doubled, which the strike law does not model. The device
+# producers read the defender's REAL charge_move leaf (no new bit); the release clears it, as the host's [still]-less
+# move line clears the prepare effect (:439).
+SEMI_INVULNERABLE_CHARGES = frozenset({'fly', 'bounce', 'dig', 'dive'})
+
+
+def defender_semi_invulnerable(tables, state, r, foe):
+    """[B] bool: the defender (side `foe`'s active) holds a semi-invulnerable charge on the actual state: its
+    charge_move is a SEMI_INVULNERABLE_CHARGES row of `tables` (PosteriorTables.semi_invulnerable_charge, from
+    assemble). Tables without the row are refused: an absent row would silently admit a doubled strike.
+
+    Layouts (as screen_layout's): every BattleState carries charge_move (no default) and is read; the one declared legacy
+    layout is a named tuple with NO charge_move field (the authored narrowing fixtures' minimal states, which also lack
+    both screen leaves: LEGACY_SCREENLESS_LAYOUT), which cannot represent a charge and holds none. Anything else raises."""
+    from . import lane_index as li
+    from .state import BattleState
+    flags = tables.semi_invulnerable_charge
+    if flags is None:
+        raise ValueError('defender-semi-invulnerable: PosteriorTables.semi_invulnerable_charge is absent; build the '
+                         'tables with assemble (Gen 3 batch W07)')
+    if not isinstance(state, BattleState):
+        fields = type(state)._fields if isinstance(state, tuple) and hasattr(type(state), '_fields') else None
+        if fields is None:
+            raise TypeError('defender-semi-invulnerable: the state must be a BattleState or a declared legacy named '
+                            'tuple, not ' + type(state).__name__)
+        if 'charge_move' not in fields:
+            if screen_layout(state):
+                raise ValueError('defender-semi-invulnerable: a state with the screen leaves but no charge_move is not '
+                                 'the declared legacy layout')
+            return j.zeros(r.shape, bool)
+    charge = li.take(state.charge_move, r, foe, li.take(state.active, r, foe))
+    return flags[j.clip(charge, 0, flags.shape[0] - 1)] & (charge > 0)
+
+
 class PosteriorTables(NamedTuple):
     # Per source species (public_belief.compile_source order; row 0 is the unknown species).
     count: object            # [S] int32 variants
@@ -193,6 +230,9 @@ class PosteriorTables(NamedTuple):
     explosion: object        # self_destruct.SelfDestructTable
     pursuit: object          # pursuit.PursuitTable
     binding: object          # [8] uint32 sha256 of the schema, the source hash and every array above
+    # Gen 3 batch W07 (appended after binding; assemble binds it too): [M] bool, a holder whose charge_move is this move
+    # is semi-invulnerable (set_posterior.SEMI_INVULNERABLE: Fly, Bounce, Dig, Dive), for defender_semi_invulnerable.
+    semi_invulnerable_charge: object = None
 
 
 class StrikeInputs(NamedTuple):
@@ -398,6 +438,7 @@ def assemble(variants, metadata, *, flail, source_hash):
         physical=np.asarray([x == 'Physical' for x in category], bool), damaging=np.asarray([x in ('Physical', 'Special') for x in category], bool),
         move_class=move_class, full_hp=np.asarray([normalize_id(n) in FULL_HP_MOVES for n in moves_v], bool),
         revenge=np.asarray([normalize_id(n) == 'revenge' for n in moves_v], bool), boost_type=boost_type,
+        semi_invulnerable_charge=np.asarray([normalize_id(n) in SEMI_INVULNERABLE_CHARGES for n in moves_v], bool),
         boost_num=boost_num, boost_den=boost_den, **_percent_tables(flail),
         type_num=np.where(chart == .5, 1, chart).astype(np.int32), type_den=np.where(chart == .5, 2, 1).astype(np.int32))
     digest = hashlib.sha256(json.dumps([SCHEMA, source_hash, sorted(arrays)]).encode())
@@ -633,7 +674,8 @@ def in_tree(trackers, belief_tables, state, side, move, caller_move, critical, h
     observer's own active, read exactly from state. Refusals that only engine state can tell are the caller bits:
     called (a Sleep Talk callee: move != caller_move), hit-substitute, endure-or-focusband, transform (either participant), type-change (sticky public type-event history
     on either side, including restoration to native types), ability-overridden (ability != base_ability: Trace), item-changed (B2's item_mutated
-    ledger on either slot), unvalidated:screen (Reflect or Light Screen up on the defender's side: defender_screened),
+    ledger on either slot), defender-semi-invulnerable (the defender's charge_move is Fly / Bounce / Dig / Dive:
+    defender_semi_invulnerable, Gen 3 batch W07), unvalidated:screen (Reflect or Light Screen up on the defender's side: defender_screened),
     Revenge after a hit this turn (hit_by) and no-hp-drop. An admitted strike's fitting hard
     variants narrow the attacker's standing pin (narrow_pin: intersect, decline empty, count a disjoint conflict) and
     that subject is refreshed, as B2 installs set_posterior's support. Returns (trackers, reduced)."""
@@ -662,10 +704,13 @@ def in_tree(trackers, belief_tables, state, side, move, caller_move, critical, h
     # 'unvalidated:screen'). The step calls this hook after Brick Break's removal, so its own strike reads zero counters;
     # the Pursuit intercept passes its pre-intercept state.
     screened = defender_screened(state, r, foe)
+    # Gen 3 batch W07: a defender holding a semi-invulnerable charge refuses (the host's 'defender-semi-invulnerable').
+    semi = defender_semi_invulnerable(tables, state, r, foe)
     pre = (j.where(move != caller_move, bit('called'), 0) | j.where(hits_sub, bit('hit-substitute'), 0)
            | j.where(endured, bit('endure-or-focusband'), 0) | j.where(transformed, bit('transform'), 0)
            | j.where(retyped, bit('type-change'), 0)
            | j.where(changed, bit('item-changed'), 0) | j.where(traced, bit('ability-overridden'), 0)
+           | j.where(semi, bit('defender-semi-invulnerable'), 0)
            | power_marker_refusals(state, r, side, foe)   # Gen 3 batch W14: Charge / Mud Sport / Water Sport
            | j.where(screened, bit('unvalidated:screen'), 0)
            | j.where(~hits_sub & (dealt <= 0), bit('no-hp-drop'), 0))

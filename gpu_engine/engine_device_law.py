@@ -231,9 +231,13 @@ def strike(trackers, tables, state, side, move, caller_move, critical, hits_sub,
     # Gen 3 W04 (ruling T1): Reflect or Light Screen on the defender's side (foe: the side hit, in both directions)
     # refuses D7 and D8 alike, any category, crit or not, read from the actual state (device_set_posterior.defender_screened).
     screened = dsp.defender_screened(state, r, foe)
+    # Gen 3 batch W07: a defender (foe: the side hit, both directions) holding a semi-invulnerable charge on the actual
+    # state refuses D7 and D8 alike (the host's 'defender-semi-invulnerable'; device_set_posterior.defender_semi_invulnerable).
+    semi = dsp.defender_semi_invulnerable(law.posterior, state, r, foe)
     common = (j.where(endured, dsp.bit('endure-or-focusband'), 0) | j.where(transformed, dsp.bit('transform'), 0)
               | j.where(retyped, dsp.bit('type-change'), 0) | j.where(changed, dsp.bit('item-changed'), 0)
-              | j.where(traced, dsp.bit('ability-overridden'), 0) | j.where(screened, dsp.bit('unvalidated:screen'), 0)
+              | j.where(traced, dsp.bit('ability-overridden'), 0) | j.where(semi, dsp.bit('defender-semi-invulnerable'), 0)
+              | j.where(screened, dsp.bit('unvalidated:screen'), 0)
               | j.where(~hits_sub & (dealt <= 0), dsp.bit('no-hp-drop'), 0))
     # Gen 3 batch W14 (M09c; existing codes): the attacker's Charge and either active's Mud Sport / Water Sport refuse
     # D7 and D8 alike, any move type, read from the actual volatile masks (device_set_posterior.power_marker_refusals).

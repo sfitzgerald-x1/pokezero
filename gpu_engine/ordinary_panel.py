@@ -173,7 +173,7 @@ def audit_evidence(payload,plan,entry):
         max_nodes=cfg['max_output_nodes'])
 
 
-def _batched(raw):
+def _batched(raw, *, i2_table=None):
     import numpy as np
     from .state import BattleState
     # A saved root from before PR 2 has no switch-queue suspension fields: neutral defaults (-1, False).
@@ -211,15 +211,33 @@ def _batched(raw):
     # per root, each in [0, 3]) exist only on a root carrying W12's action count; a root without them gains zero. Gen 3
     # batch W06 (M03): the ten lock leaves (state.LOCK_SLOT_LEAVES, LOCK_MON_LEAVES and lock_fatigue_draws) come all
     # together or not at all, and only on a root carrying W16's Stockpile layers; a root without them gains them neutral
-    # (refusing live charge_move AND recharge_counter on one mon). Every present leaf is validated on its own.
-    from .finite_gameplay_comparison import (ACTIVE_MOVE_ACTIONS_FIELDS, FUTURE_ATTACK_FIELDS, MULTIHIT_FIELDS,
-                                             MULTIHIT_SHAPE, PRE_SIDE_CONDITION_FIELDS, PRE_SUSPENSION_FIELDS,
-                                             RANDOM_POWER_FIELDS, RESIDUAL_TIES_FIELDS, SIDE_CONDITION_FIELDS,
-                                             STOCKPILE_FIELDS, STOCKPILE_MAX_LAYERS, SUSPENSION_QUEUE_FIELDS,
-                                             check_future_slots, multihit_bank, no_active_move_actions,
-                                             no_future_attack, wave3_leaf)
+    # (refusing live charge_move AND recharge_counter on one mon). Gen 3 batch W19 (wave 6): the immutable constructor
+    # `nature` and the saved item_pick copy (finite_gameplay_comparison.ITEM_PICK_FIELDS) come together or not at all, and
+    # exist only on a root carrying W06's lock leaves; a root without them gains both as zero, refusing by name
+    # (HISTORICAL_I2_NATURE_UNAVAILABLE) if any member holds an I2 berry. Every present leaf is validated on its own.
+    from .finite_gameplay_comparison import (ACTIVE_MOVE_ACTIONS_FIELDS, FUTURE_ATTACK_FIELDS, ITEM_PICK_BOUND,
+                                             ITEM_PICK_FIELDS, MULTIHIT_FIELDS, MULTIHIT_SHAPE,
+                                             PRE_SIDE_CONDITION_FIELDS, PRE_SUSPENSION_FIELDS, RANDOM_POWER_FIELDS,
+                                             RESIDUAL_TIES_FIELDS, SIDE_CONDITION_FIELDS, STOCKPILE_FIELDS,
+                                             STOCKPILE_MAX_LAYERS, SUSPENSION_QUEUE_FIELDS, check_future_slots,
+                                             integral_cells, multihit_bank, no_active_move_actions, no_future_attack,
+                                             refuse_historical_i2, wave3_leaf)
     from .state import LOCK_MON_LEAVES, LOCK_SLOT_LEAVES
     lock_leaves = (*LOCK_SLOT_LEAVES, *LOCK_MON_LEAVES, 'lock_fatigue_draws')
+    w19 = [name for name in ITEM_PICK_FIELDS if name in raw]
+    if w19:
+        if len(w19) != len(ITEM_PICK_FIELDS):
+            raise ValueError('partial W19 nature / item_pick layout: refused')
+        if not all(name in raw for name in lock_leaves):
+            raise ValueError('W19 nature / item_pick copy on a layout from before W06: refused')
+        pick = raw['item_pick_draws']
+        if (not integral_cells(pick) or np.asarray(pick).shape != (2,) or np.any(np.asarray(pick) < 0)
+                or np.any(np.asarray(pick) >= ITEM_PICK_BOUND)):
+            raise ValueError('actual state shape/type changed: item_pick_draws')
+    else:
+        if 'item' in raw:
+            refuse_historical_i2({'item': np.asarray([raw['item']])}, i2_table)
+        raw = {**raw, 'nature': [[0] * 6, [0] * 6], 'item_pick_draws': [0, 0]}
     lock_present = [name for name in lock_leaves if name in raw]
     if lock_present:
         if len(lock_present) != len(lock_leaves):
@@ -288,7 +306,7 @@ def _batched(raw):
         if missing:
             raise KeyError(missing[0])   # a required leaf, as indexing it below always raised
         if set(raw) - set((*RANDOM_POWER_FIELDS, *RESIDUAL_TIES_FIELDS, *MULTIHIT_FIELDS, *FUTURE_ATTACK_FIELDS,
-                           *ACTIVE_MOVE_ACTIONS_FIELDS, *STOCKPILE_FIELDS, *lock_leaves)) not in (
+                           *ACTIVE_MOVE_ACTIONS_FIELDS, *STOCKPILE_FIELDS, *lock_leaves, *ITEM_PICK_FIELDS)) not in (
                 PRE_SIDE_CONDITION_FIELDS, PRE_SUSPENSION_FIELDS, PRE_SUSPENSION_FIELDS | frozenset(SUSPENSION_QUEUE_FIELDS)):
             raise ValueError('saved root is not a recognised historical layout: refused')
         raw = {**raw, **{name: [0, 0] for name in SIDE_CONDITION_FIELDS}}
@@ -304,7 +322,7 @@ def _batched(raw):
     return BattleState(**{name: np.asarray([raw[name]], dtype=np.uint32 if name in ('keys', 'volatile')
         else np.int32 if name in ('queued_switch_target', 'attract_source', *SIDE_CONDITION_FIELDS, *RANDOM_POWER_FIELDS,
                                   *RESIDUAL_TIES_FIELDS, *MULTIHIT_FIELDS, *FUTURE_ATTACK_FIELDS,
-                                  *ACTIVE_MOVE_ACTIONS_FIELDS, *STOCKPILE_FIELDS, *lock_leaves)
+                                  *ACTIVE_MOVE_ACTIONS_FIELDS, *STOCKPILE_FIELDS, *lock_leaves, *ITEM_PICK_FIELDS)
         else np.bool_ if name == 'queued_run_switch'
         else None)
         for name in BattleState._fields})
@@ -338,13 +356,16 @@ def audit_dispatch(root,context,entry):
     if any(mapping._freeze(raw[name])!=initial[name] for name in source._IMMUTABLE_FIELDS):
         raise ValueError('AUDIT_IMMUTABLE_CONSTRUCTOR_IDENTITY_CHANGED')
     if raw['pending_residual']:return dispatch('conditional'),None
-    batched=_batched(raw)
+    from .transition import tables_from_metadata
+    # Gen 3 batch W19: the engine's item table is passed so a historical root (no stored nature) holding an I2 berry
+    # refuses by name instead of decoding with an invented nature.
+    tables=tables_from_metadata(metadata)
+    batched=_batched(raw,i2_table=tables.items)
     current=source.native_input_with_provenance(batched,0,metadata,provenance=original,context=bound,
         runtime=runtime,expected_root_id=original.root_id,expected_pool_sha256=entry['pool_sha256'])
     if isinstance(current,mapping.Refused):return dispatch('refused'),None
     domain=ordinary.root_domain(current,tuple(root['actions']))
     if not domain['supported']:
         return dict(dispatch('legacy'),native_domain_refusal=domain['reason']),None
-    from .transition import tables_from_metadata
-    plan=ordinary_plan(batched,tuple(root['actions']),tables_from_metadata(metadata),metadata,current,entry)
+    plan=ordinary_plan(batched,tuple(root['actions']),tables,metadata,current,entry)
     return dispatch('ordinary_carry'),plan

@@ -8,6 +8,7 @@ import jax
 import jax.numpy as jnp
 
 from . import mechanics as m
+from . import berries
 
 
 class ItemTable(NamedTuple):
@@ -35,6 +36,11 @@ class ItemTable(NamedTuple):
     deep_sea_tooth: jax.Array  # [I], data/mods/gen4/items.ts:110-117 (Gen 3 inherits it): Clamperl SpA x2
     deep_sea_scale: jax.Array  # [I], data/mods/gen4/items.ts:102-109 (Gen 3 inherits it): Clamperl SpD x2
     sea_species: jax.Array     # [S], Clamperl (both items test pokemon.species.name === 'Clamperl')
+    # Gen 3 batch W19 (appended; berries.i2_columns, WIRE-RULINGS "W19: I2"): the residual 10/4 I2 berries and the nature
+    # minus table checked against the `natures` vocabulary at build. berries.consume_i2_berry reads them by name.
+    i2_heal: jax.Array         # [I] int32, Oran 10 / Sitrus 30, else 0
+    i2_flavour: jax.Array      # [I] int32, flavour berry minus-stat code 1..5 (berries.MINUS_STAT_CODE), else 0
+    nature_minus: jax.Array    # [N] int32, each nature id's minus-stat code; 0 neutral and for id 0 (no record)
 
 
 # data/mods/gen3/items.ts (f76228a1) moves the type items from BasePower to the attack stat; the Gen 3 category follows
@@ -89,7 +95,7 @@ def from_metadata(metadata):
         jnp.asarray([name=="trick" for name in vocab.get("moves",["_none"])]),
         flag("items",{"whiteherb"}),_type_boost(vocab),
         _boost_q12(vocab),flag("items",{"deepseatooth"}),flag("items",{"deepseascale"}),
-        flag("species",{"clamperl"}))
+        flag("species",{"clamperl"}),*berries.i2_columns(vocab))
 
 
 def _type_boost(vocab):

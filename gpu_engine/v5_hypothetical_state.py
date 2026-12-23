@@ -85,6 +85,12 @@ STOCKPILE_MOVES = frozenset(('stockpile', 'spitup', 'swallow'))
 # locked_counter, locked_aux, bide_damage, bide_source, locked_stamp, lock_clock, DEFENSE_CURL bit 11) is reconstructed
 # from public lines; a non-initial root carrying any of them on either team refuses by name rather than defaulting to 0.
 LOCKED_MOVES = frozenset(('thrash', 'outrage', 'petaldance', 'rollout', 'iceball', 'uproar', 'bide', 'defensecurl'))
+# Gen 3 batch W07 (M04): the seven generic twoturnmove members (Solar Beam keeps its own public volatile 'solarbeam').
+# The host records no volatile for a Fly / Dig / Dive / Bounce / Skull Bash / Razor Wind / Sky Attack -prepare, so a
+# non-initial root carrying any of them on either team refuses by name rather than defaulting charge_move to 0.
+TWO_TURN_MOVES = frozenset(('fly', 'dig', 'dive', 'bounce', 'skullbash', 'razorwind', 'skyattack'))
+# Gen 3 batch W19 (I2): the residual 10/4 berries whose battle requires verified per-member constructor natures.
+I2_BERRIES = frozenset(('oranberry', 'sitrusberry', 'figyberry', 'wikiberry', 'magoberry', 'aguavberry', 'iapapaberry'))
 
 
 def stockpile_layers_from_lines(lines):
@@ -197,6 +203,16 @@ def map_spec(spec, *, metadata, seed, turn, active_turns, happiness, dex=None, h
         forms=[form for s in sides for mon in s.pokemon for form in (mon,mon.pre_transform) if form is not None]
         if any(normalize_id(m.id) in LOCKED_MOVES for form in forms for m in form.moves):
             reasons.append('locked-move-state-unavailable')
+        if any(normalize_id(m.id) in TWO_TURN_MOVES for form in forms for m in form.moves):
+            reasons.append('two-turn-charge-state-unavailable')
+    has_i2_berry=any(normalize_id(form.item) in I2_BERRIES for s in sides for mon in s.pokemon
+                     for form in (mon,mon.pre_transform) if form is not None and form.item)
+    nature_vocab={normalize_id(name):index for index,name in enumerate(metadata['vocabulary'].get('natures',()))}
+    if has_i2_berry:
+        originals=[mon.pre_transform or mon for s in sides for mon in s.pokemon]
+        if not nature_vocab or any(
+                not orig.nature or nature_vocab.get(normalize_id(orig.nature),0)<=0 for orig in originals):
+            reasons.append('i2-nature-unavailable')
     if len(happiness)!=2 or any(len(values)!=len(side.pokemon) for values,side in zip(happiness,sides)):
         raise ValueError('one packed-set happiness per physical member required')
     for seat,side in enumerate(sides):
@@ -316,6 +332,8 @@ def map_spec(spec, *, metadata, seed, turn, active_turns, happiness, dex=None, h
                 arrays['ability'][address]=identity('abilities',mon.ability,none=True)
                 arrays['base_ability'][address]=identity('abilities',mon.base_ability or mon.ability,none=True)
                 arrays['item'][address]=identity('items',mon.item,none=True)
+                if has_i2_berry and 'nature' in arrays:
+                    arrays['nature'][address]=nature_vocab[normalize_id(original.nature)]
                 if mon.status not in statuses:raise ValueError('status:'+mon.status)
                 arrays['status'][address]=statuses[mon.status]
                 if mon.gender not in (None,'M','F','N'):raise ValueError('gender')

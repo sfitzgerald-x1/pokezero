@@ -106,9 +106,9 @@ class StepSourceTests(unittest.TestCase):
         # multihit 39 and held_extra 40, then W06's locked_moves 41, are declared separately and exactly.
         self.assertEqual(names[37:39], ['residual_volatiles', 'random_power'])
         self.assertEqual(names[39:43], ['multihit', 'held_extra', 'power_markers', 'berries'])   # 41, 42: Rage / Leppa batch
-        # Gen 3 wave 3: W08's future_attack 43 and W12's gated_moves 44; wave 4: W16's stockpile 45; wave 5: W06's locked_moves 46.
-        self.assertEqual(names[43:], ['future_attack', 'gated_moves', 'stockpile', 'locked_moves'])
-        for index in range(36, 47):
+        # Gen 3 wave 3: W08's future_attack 43, W12's gated_moves 44; wave 4: W16's stockpile 45; wave 5: W06's locked_moves 46; wave 6: W07's two_turn 47, move_targets 48.
+        self.assertEqual(names[43:], ['future_attack', 'gated_moves', 'stockpile', 'locked_moves', 'two_turn', 'move_targets'])
+        for index in range(36, 49):
             with self.subTest(field=names[index]):
                 self.assertIsInstance(fields[index].value, ast.Constant);self.assertIsNone(fields[index].value.value)
 
@@ -123,12 +123,12 @@ class StepSourceTests(unittest.TestCase):
         # multihit_draws 83, then W06's ten lock leaves 84-93, are declared separately and exactly.
         self.assertEqual(names[81:83], ['random_power_draws', 'residual_tie_draws'])
         self.assertEqual(names[83:84], ['multihit_draws'])
-        # Gen 3 wave 3: W08's five leaves 84-88, W12's action count 89; wave 4: W16's stockpile_layers 90; wave 5: W06's ten lock leaves 91-100.
+        # Gen 3 wave 3: W08's five leaves 84-88, W12's action count 89; wave 4: W16's stockpile_layers 90; wave 5: W06's ten lock leaves 91-100; wave 6: W19's nature 101 and item_pick_draws 102.
         self.assertEqual(names[84:], ['future_counter', 'future_move', 'future_damage', 'future_source',
                                       'delayed_accuracy_draws', 'active_move_actions', 'stockpile_layers',
                                       'locked_move', 'locked_counter', 'locked_aux', 'bide_damage', 'bide_source',
                                       'locked_stamp', 'lock_clock', 'charge_stamp', 'recharge_stamp',
-                                      'lock_fatigue_draws'])
+                                      'lock_fatigue_draws', 'nature', 'item_pick_draws'])
 
 
 class ModuleLiteralTests(unittest.TestCase):
@@ -200,7 +200,8 @@ class TableRowTests(unittest.TestCase):
         # and held_extra (40), then W06's locked_moves (41), declared separately and exactly.
         self.assertEqual(transition.MoveTable._fields[37:39], ('residual_volatiles', 'random_power'))
         self.assertEqual(transition.MoveTable._fields[39:], ('multihit', 'held_extra', 'power_markers', 'berries',
-                                                             'future_attack', 'gated_moves', 'stockpile', 'locked_moves'))
+                                                             'future_attack', 'gated_moves', 'stockpile', 'locked_moves',
+                                                             'two_turn', 'move_targets'))
         self.assertIsNone(transition.MoveTable._field_defaults['side_conditions'])
         codes = {'reflect': sc.REFLECT, 'lightscreen': sc.LIGHT_SCREEN, 'mist': sc.MIST, 'safeguard': sc.SAFEGUARD}
         self.assertEqual(np.asarray(table.side_conditions.sets).tolist(), [codes.get(n, sc.NONE) for n in TRANSITION_MOVES])

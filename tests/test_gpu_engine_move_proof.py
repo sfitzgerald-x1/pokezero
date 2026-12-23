@@ -2918,6 +2918,10 @@ class _StandinEngine:
         return SimpleNamespace(state=self._state(state.clock + 1), invalid_actions=np.zeros(self.lanes, bool))
 
 
+# Every required appended stream the loaded engine declares: the wave 1-5 ones, then W19's item_pick.
+DECLARED_TAPE_STREAMS = (*mp.APPENDED_TAPE_STREAMS, *mp.LATER_TAPE_STREAMS)
+
+
 def run_standin(engine, world, scenario):
     from gpu_engine import effect_probe as ep
     with mock.patch.object(mp, '_compare_full', return_value=[]):
@@ -2941,15 +2945,18 @@ class DriverTapeToEngineChanceTests(unittest.TestCase):
 
     def test_engine_declares_the_appended_streams(self):
         appended, fields = self.streams()
-        self.assertEqual(tuple(name for name, _, _ in appended), mp.APPENDED_TAPE_STREAMS)
+        self.assertEqual(tuple(name for name, _, _ in appended), DECLARED_TAPE_STREAMS)
         self.assertEqual(appended, (('random_power', (2,), self.random_power.RANDOM_POWER_BOUND),
                                     ('residual_ties', (self.transition.RESIDUAL_TIES_COLUMNS,),
                                      self.transition.RESIDUAL_TIES_BOUND),
-                                    ('lock_fatigue', (2,), self.transition.LOCK_FATIGUE_BOUND)))
-        # verdict round 2 section 5 names the lawful draws: [2] / 30300 and [8] / 2; W06's lock_fatigue is [2] / 4
-        self.assertEqual([(shape, bound) for _, shape, bound in appended], [((2,), 30300), ((8,), 2), ((2,), 4)])
+                                    ('lock_fatigue', (2,), self.transition.LOCK_FATIGUE_BOUND),
+                                    ('item_pick', (2,), self.transition.ITEM_PICK_BOUND)))
+        # verdict round 2 section 5 names the lawful draws: [2] / 30300 and [8] / 2; W06's lock_fatigue is [2] / 4 and
+        # W19's item_pick [2] / 60
+        self.assertEqual([(shape, bound) for _, shape, bound in appended],
+                         [((2,), 30300), ((8,), 2), ((2,), 4), ((2,), 60)])
         self.assertEqual(fields, tuple(self.transition.ChanceInputs._fields))
-        self.assertTrue(set(mp.APPENDED_TAPE_STREAMS) <= set(fields))
+        self.assertTrue(set(DECLARED_TAPE_STREAMS) <= set(fields))
         # a stand-in with no loaded transition declares no ChanceInputs: the historical body
         self.assertEqual(mp._engine_tape_streams(SimpleNamespace(inner=SimpleNamespace())), mp.NO_ENGINE_TAPE_STREAMS)
 
@@ -2963,31 +2970,35 @@ class DriverTapeToEngineChanceTests(unittest.TestCase):
                     body, aux = mp._random_tape(ep, sc, lane, step, streams)
                     self.assertEqual(aux, old_aux)                                              # entry coins, initial tie
                     self.assertEqual({k: body[k] for k in old_body}, old_body)                  # every historical draw
-                    self.assertEqual(sorted(set(body) - set(old_body)), sorted(mp.APPENDED_TAPE_STREAMS))
+                    self.assertEqual(sorted(set(body) - set(old_body)), sorted(DECLARED_TAPE_STREAMS))
                     self.assertEqual(set(body), set(ep.DEFAULT_TAPE))
-                    # the same step generator, continued after entry_ties, in APPENDED_TAPE_STREAMS order
+                    # the same step generator, continued after entry_ties, in DECLARED_TAPE_STREAMS order
                     self.assertEqual(body['random_power'],
                                      [r.randrange(self.random_power.RANDOM_POWER_BOUND) for _ in range(2)])
                     self.assertEqual(body['residual_ties'], [r.randrange(self.transition.RESIDUAL_TIES_BOUND)
                                                              for _ in range(self.transition.RESIDUAL_TIES_COLUMNS)])
                     self.assertEqual(body['lock_fatigue'],
                                      [r.randrange(self.transition.LOCK_FATIGUE_BOUND) for _ in range(2)])
+                    self.assertEqual(body['item_pick'], [r.randrange(self.transition.ITEM_PICK_BOUND) for _ in range(2)])
 
-    def test_lock_fatigue_is_drawn_after_the_multihit_bank(self):
+    def test_lock_fatigue_then_item_pick_are_drawn_after_the_multihit_bank(self):
         """W06 on W05: with the optional multihit bank drawn, lock_fatigue (POST_BANK_TAPE_STREAMS) continues the step
-        generator after it, so the W05 rows (and every earlier stream) keep the values they had before W06."""
+        generator after it, so the W05 rows (and every earlier stream) keep the values they had before W06. W19's
+        item_pick (LATER_TAPE_STREAMS) is drawn last, so lock_fatigue keeps its value too."""
         ep, streams, sc = self.ep, self.streams(), standin_scenario()
         banks = mp._engine_tape_banks(_StandinEngine(3))
         self.assertEqual([name for name, _, _ in banks], ['multihit'])
         self.assertEqual(mp.POST_BANK_TAPE_STREAMS, ('lock_fatigue',))
-        before_w06 = (tuple(s for s in streams[0] if s[0] != 'lock_fatigue'),
-                      tuple(f for f in streams[1] if f != 'lock_fatigue'))
+        self.assertEqual(mp.LATER_TAPE_STREAMS, ('item_pick',))
+        without = lambda *names: (tuple(s for s in streams[0] if s[0] not in names),
+                                  tuple(f for f in streams[1] if f not in names))
         for lane in range(3):
             with self.subTest(lane=lane):
                 body, aux = mp._random_tape(ep, sc, lane, 0, streams, banks)
-                old_body, old_aux = mp._random_tape(ep, sc, lane, 0, before_w06, banks)
-                self.assertEqual(aux, old_aux)
-                self.assertEqual({k: v for k, v in body.items() if k != 'lock_fatigue'}, old_body)
+                for names in (('item_pick',), ('lock_fatigue', 'item_pick')):      # before W19, before W06
+                    old_body, old_aux = mp._random_tape(ep, sc, lane, 0, without(*names), banks)
+                    self.assertEqual(aux, old_aux)
+                    self.assertEqual({k: v for k, v in body.items() if k not in names}, old_body)
                 _, _, r = historical_tape(ep, sc, lane, 0)
                 for _ in range(2):r.randrange(self.random_power.RANDOM_POWER_BOUND)
                 for _ in range(self.transition.RESIDUAL_TIES_COLUMNS):r.randrange(self.transition.RESIDUAL_TIES_BOUND)
@@ -2995,6 +3006,7 @@ class DriverTapeToEngineChanceTests(unittest.TestCase):
                 self.assertEqual(body['multihit'], [[r.randrange(b) for b in bounds] for _ in range(shape[0])])
                 self.assertEqual(body['lock_fatigue'],
                                  [r.randrange(self.transition.LOCK_FATIGUE_BOUND) for _ in range(2)])
+                self.assertEqual(body['item_pick'], [r.randrange(self.transition.ITEM_PICK_BOUND) for _ in range(2)])
 
     def test_lane_force_reaches_the_appended_streams(self):
         ep, streams = self.ep, self.streams()
@@ -3022,7 +3034,7 @@ class DriverTapeToEngineChanceTests(unittest.TestCase):
                 self.assertEqual(command['tapes'], tapes[:2])          # same-tape coupling: the simulator's are the engine's
                 self.assertEqual(tapes[2], tapes[0])                   # the padding lane repeats lane 0
                 for name in ('draws', 'secondary', 'sleep_talk', 'phazing', 'shed_skin', 'random_power', 'residual_ties',
-                             'lock_fatigue'):
+                             'lock_fatigue', 'item_pick'):
                     self.assertEqual(np.asarray(getattr(chance, name)).tolist(), [t[name] for t in tapes], name)
                 self.assertEqual(np.asarray(chance.random_power).shape, (3, 2))
                 self.assertEqual(np.asarray(chance.lock_fatigue).shape, (3, 2))
@@ -3049,7 +3061,7 @@ class DriverTapeToEngineChanceTests(unittest.TestCase):
 
     def test_omitted_stream_mutation_fails_by_name(self):
         real = mp._engine_tape_streams
-        for name in mp.APPENDED_TAPE_STREAMS:
+        for name in DECLARED_TAPE_STREAMS:
             def mutated(engine, name=name):
                 appended, fields = real(engine)
                 return tuple(s for s in appended if s[0] != name), fields
@@ -3071,7 +3083,7 @@ class DriverTapeToEngineChanceTests(unittest.TestCase):
             with self.assertRaisesRegex(KeyError, 'random_power'):
                 run_standin(engine, world, standin_scenario())
         streams, sc = self.streams(), standin_scenario()
-        for name in mp.APPENDED_TAPE_STREAMS:
+        for name in DECLARED_TAPE_STREAMS:
             with self.subTest(omitted=name):
                 body, aux = mp._random_tape(self.ep, sc, 0, 0, streams)
                 tape = mp._wire_tape(self.ep, sc, 0, 0, body, aux, False)
@@ -3110,7 +3122,8 @@ def effect_probe_tape_streams(engine):
     from gpu_engine import effect_probe as ep
     return ((('random_power', (2,), ep.RANDOM_POWER_BOUND),
              ('residual_ties', (ep.RESIDUAL_TIES_COLUMNS,), ep.BOUNDS['residual_ties']),
-             ('lock_fatigue', (2,), ep.LOCK_FATIGUE_BOUND)),
+             ('lock_fatigue', (2,), ep.LOCK_FATIGUE_BOUND),
+             ('item_pick', (2,), ep.ITEM_PICK_BOUND)),
             tuple(ep.DEFAULT_TAPE) + tuple(ep.DEFAULT_AUX))
 
 
@@ -3141,7 +3154,8 @@ class DriverForcedAppendedStreamTests(unittest.TestCase):
     def test_forced_appended_stream_runs_through_run_scenario(self):
         for field, name, values in (('random_power.0', 'random_power', (0, 100)),
                                     ('residual_ties.0', 'residual_ties', (0, 1)),
-                                    ('lock_fatigue.0', 'lock_fatigue', (0, 3))):
+                                    ('lock_fatigue.0', 'lock_fatigue', (0, 3)),
+                                    ('item_pick.0', 'item_pick', (0, 59))):
             with self.subTest(field=field):
                 sc = self.forced_scenario(field, values)
                 result, engine, world = self.run_forced(sc)       # KeyError at the reviewed head (move_proof.py:1377)

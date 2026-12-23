@@ -28,9 +28,10 @@ from tests.test_gpu_engine_runswitch_speed_transition_delta import undo as undo_
 from tests.test_gpu_engine_runswitch_speed_transition_delta import (
     AFTER_W15_TRANSITION_SHA256, BEFORE_RAGE_LEPPA_TRANSITION_SHA256, BEFORE_W05_TRANSITION_SHA256,
     BEFORE_W20_TRANSITION_SHA256, BEFORE_WAVE3_CHAIN, BEFORE_WAVE3_TRANSITION_SHA256, BEFORE_WAVE4_TRANSITION_SHA256,
-    BEFORE_WAVE5_TRANSITION_SHA256, GEN3_INT1_ANCHOR_MUTANTS, GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA,
-    GEN3_K_TRANSITION_DELTA, GEN3_RAGE_LEPPA_TRANSITION_DELTA, GEN3_TRANSITION_DELTA, GEN3_W05_TRANSITION_DELTA,
-    GEN3_W20_TRANSITION_DELTA, GEN3_W3_TRANSITION_DELTA, GEN3_WAVE4_TRANSITION_DELTA, GEN3_WAVE5_TRANSITION_DELTA,
+    BEFORE_WAVE5_TRANSITION_SHA256, BEFORE_WAVE6_TRANSITION_SHA256, GEN3_INT1_ANCHOR_MUTANTS,
+    GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA, GEN3_K_TRANSITION_DELTA, GEN3_RAGE_LEPPA_TRANSITION_DELTA,
+    GEN3_TRANSITION_DELTA, GEN3_W05_TRANSITION_DELTA, GEN3_W20_TRANSITION_DELTA, GEN3_W3_TRANSITION_DELTA,
+    GEN3_WAVE4_TRANSITION_DELTA, GEN3_WAVE5_TRANSITION_DELTA, GEN3_WAVE6_TRANSITION_DELTA,
     PART3_TRANSITION_DELTA, SPEED_DELTA)
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -45,7 +46,8 @@ PREVIOUS_STATE_SHA256 = 'a4e8b505c4ee5e1a0df143c392f5a9f2897bc0f71176ee413e4140c
 # BEFORE_W05_STATE_SHA256: GEN3_W05_STATE_DELTA's reversal must still reach it.
 # Wave 3 (W08 + W12): that literal is kept, unchanged, as AFTER_W05_STATE_SHA256, which the wave-3 reversal must reach.
 # CURRENT_STATE_SHA256 is UNMEASURED (None): the wave-3 pin step must fill it; test_current_state_identity FAILS until then.
-CURRENT_STATE_SHA256: str | None = '6d534fdcdefa2507d2f8ca8b324f43ce172c2c997b10e5541a284649114fa9d3'
+CURRENT_STATE_SHA256: str | None = '6448d6eaa2e6ab48bc8f5779637e2da4d8378f708220f593a2829d82cd363b8f'
+BEFORE_WAVE6_STATE_SHA256 = '6d534fdcdefa2507d2f8ca8b324f43ce172c2c997b10e5541a284649114fa9d3'
 BEFORE_WAVE5_STATE_SHA256 = '9c9a4a331ac6b92cf17e92cbd1a8350b21975d613c899977ae48bdca4b1b7a36'
 BEFORE_WAVE4_STATE_SHA256 = '215e21e30b57d6fe52e00f8aeda5480799aa5832919564cfb9e49584d86fb724'
 AFTER_W05_STATE_SHA256 = 'f5c95f7f8ec6912913c0cb66c220e33f3396a2705fcda211752bee980ddc880e'
@@ -275,6 +277,16 @@ GEN3_W06_STATE_DELTA = (
     ("    charge|=recharging(state)\n    # Gen 3 batch W06: any held getLockedMove() traps the side (sim/pokemon.ts:965-969 getMoveRequestData).\n    if hasattr(state,'locked_move'):charge|=get_locked_move(state).held\n    charge|=partially_trapped(state)\n",
      '    charge|=recharging(state)\n    charge|=partially_trapped(state)\n'),
 )
+# Gen 3 wave 6 (W19: nature, item_pick_draws): undone FIRST; reaches BEFORE_WAVE6_STATE_SHA256.
+GEN3_WAVE6_STATE_DELTA = (
+    ('    lock_fatigue_draws: jax.Array      # [B,2] int32, saved ChanceInputs.lock_fatigue while suspended; 0 otherwise\n    # Gen 3 batch W19 (WIRE-RULINGS "W19: I2", State; g13_nature_quick_claw.md section 2), appended after W06\'s leaves\n    # (BS 101-102) at the wave-6 integration. No consumer reads these by position.\n    # `nature`: the pool\'s nature vocabulary id (metadata["vocabulary"]["natures"]), IMMUTABLE constructor metadata. Never\n    # reset; Transform, Baton Pass, switching and ability changes never replace it (sim/pokemon.ts:1988-1990). 0 only for\n    # legacy inactive fixtures: transition.state_from_pool refuses a battle with an I2 berry anywhere in it unless every\n    # member has a verified, known nature (berries.verify_nature_provenance).\n    nature: jax.Array                  # [B,2,6] int32, nature vocabulary id; 0 = no record (legacy inactive fixtures only)\n    # The one saved suspended-turn copy of ChanceInputs.item_pick ([B,2], bound 60, salt 4123105). Saved when a turn first\n    # suspends; a resumed step replays it, so a repeated suspension keeps the original draw; zero otherwise. No Baton.\n    item_pick_draws: jax.Array         # [B,2] int32, saved ChanceInputs.item_pick while suspended; 0 otherwise\n\n',
+     '    lock_fatigue_draws: jax.Array      # [B,2] int32, saved ChanceInputs.lock_fatigue while suspended; 0 otherwise\n\n'),
+    ('        locked_stamp=jnp.zeros((b,2,6,5),jnp.int32),lock_clock=mon(),charge_stamp=mon(),recharge_stamp=mon(),\n        lock_fatigue_draws=side(),\n        nature=mon(),item_pick_draws=side())\n\n',
+     '        locked_stamp=jnp.zeros((b,2,6,5),jnp.int32),lock_clock=mon(),charge_stamp=mon(),recharge_stamp=mon(),\n        lock_fatigue_draws=side())\n\n'),
+)
+GEN3_W06_STATE_FIELDS = ('locked_move', 'locked_counter', 'locked_aux', 'bide_damage', 'bide_source', 'locked_stamp',
+                         'lock_clock', 'charge_stamp', 'recharge_stamp', 'lock_fatigue_draws')
+GEN3_W19_STATE_FIELDS = ('nature', 'item_pick_draws')
 GEN3_W08_STATE_FIELDS = ('future_counter', 'future_move', 'future_damage', 'future_source', 'delayed_accuracy_draws')
 GEN3_W12_STATE_FIELD = 'active_move_actions'
 # Plausible wrong wave-3 layouts (good text in the live state.py, bad replacement).
@@ -356,8 +368,11 @@ def _sha256(text):
 
 
 def _wave4_state():
-    """The wave-4 (W16) state.py: the live wave-5 source with W06 undone, its identity asserted."""
-    text = undo((ROOT / 'gpu_engine/state.py').read_text(), GEN3_W06_STATE_DELTA)
+    """The wave-4 (W16) state.py: the live wave-6 source with W19 then W06 undone, each identity asserted."""
+    wave5 = undo((ROOT / 'gpu_engine/state.py').read_text(), GEN3_WAVE6_STATE_DELTA)
+    if _sha256(wave5) != BEFORE_WAVE6_STATE_SHA256:
+        raise AssertionError('the wave-6 state.py reversal does not reach the wave-5 source')
+    text = undo(wave5, GEN3_W06_STATE_DELTA)
     if _sha256(text) != BEFORE_WAVE5_STATE_SHA256:
         raise AssertionError('the wave-5 state.py reversal does not reach the wave-4 source')
     return text
@@ -589,7 +604,8 @@ class DeclaredDeltaTests(unittest.TestCase):
         import numpy as np
         from gpu_engine.state import BattleState, empty_state
         self.assertEqual(BattleState._fields[81:83], (GEN3_W03B_STATE_FIELD, GEN3_W13_STATE_FIELD))
-        self.assertEqual(BattleState._fields[83:91], (GEN3_W05_STATE_FIELD, *GEN3_W08_STATE_FIELDS, GEN3_W12_STATE_FIELD, GEN3_W16_STATE_FIELD))
+        self.assertEqual(BattleState._fields[83:], (GEN3_W05_STATE_FIELD, *GEN3_W08_STATE_FIELDS, GEN3_W12_STATE_FIELD,
+                                                    GEN3_W16_STATE_FIELD, *GEN3_W06_STATE_FIELDS, *GEN3_W19_STATE_FIELDS))
         for batch in (1, 3):
             with self.subTest(batch=batch):
                 value = np.asarray(empty_state(batch).residual_tie_draws)
@@ -604,7 +620,7 @@ class DeclaredDeltaTests(unittest.TestCase):
             self.skipTest('requires JAX')
         import numpy as np
         from gpu_engine.state import BattleState, empty_state
-        self.assertEqual(len(BattleState._fields), 101)
+        self.assertEqual(len(BattleState._fields), 103)
         self.assertEqual(BattleState._fields.index(GEN3_W05_STATE_FIELD), 83)
         for batch in (1, 3):
             with self.subTest(batch=batch):
@@ -713,9 +729,11 @@ class DeclaredDeltaTests(unittest.TestCase):
         w20 = GEN3_W20_TRANSITION_DELTA
         rage_leppa = GEN3_RAGE_LEPPA_TRANSITION_DELTA
         self.assertEqual(GEN3_TRANSITION_DELTA,
-                         GEN3_WAVE5_TRANSITION_DELTA + GEN3_WAVE4_TRANSITION_DELTA + GEN3_W3_TRANSITION_DELTA + w20
-                         + rage_leppa + w05 + GEN3_K_TRANSITION_DELTA)
-        wave4 = undo_stored_speeds(live, GEN3_WAVE5_TRANSITION_DELTA)
+                         GEN3_WAVE6_TRANSITION_DELTA + GEN3_WAVE5_TRANSITION_DELTA + GEN3_WAVE4_TRANSITION_DELTA
+                         + GEN3_W3_TRANSITION_DELTA + w20 + rage_leppa + w05 + GEN3_K_TRANSITION_DELTA)
+        wave5 = undo_stored_speeds(live, GEN3_WAVE6_TRANSITION_DELTA)
+        self.assertEqual(_sha256(wave5), BEFORE_WAVE6_TRANSITION_SHA256)
+        wave4 = undo_stored_speeds(wave5, GEN3_WAVE5_TRANSITION_DELTA)
         self.assertEqual(_sha256(wave4), BEFORE_WAVE5_TRANSITION_SHA256)
         wave3 = undo_stored_speeds(wave4, GEN3_WAVE4_TRANSITION_DELTA)
         self.assertEqual(_sha256(wave3), BEFORE_WAVE4_TRANSITION_SHA256)

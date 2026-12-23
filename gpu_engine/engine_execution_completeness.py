@@ -79,6 +79,7 @@ class Site(IntEnum):
     WHIRLWIND = 43
     FOCUS_PREPARATION = 44
     NATURAL_CURE = 45
+    RAIN_DISH = 46   # Gen 3 batch W23: the 10/3 Rain Dish heal; no owned emitter, so unhandled_attempt (fail closed)
 
 
 UNKNOWN_SITE, ORDER, OVERFLOW, NAMESPACE, RECEIPT, CONSUMPTION, UNRESOLVED = (1, 2, 4, 8, 16, 32, 64)

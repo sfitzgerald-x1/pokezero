@@ -1565,9 +1565,16 @@ class FamilyTableTests(unittest.TestCase):
         self.assertFlags(check_status_vs_ported(doc, self.admitted),
                          "SG-safeguard: waiting family has admitted members ['safeguard']")
         doc = self.mutated()
-        fam(doc, 'A-raindish').update(status='TODAY', wire_batch=None)
+        # Gen 3 batch W23 admitted Rain Dish (gpu_engine/ported/a2.json), so this negative names another single-member
+        # family that is still unadmitted: Bright Powder (no fragment admits it; it waits on W21).
+        fam(doc, 'I-brightpowder').update(status='TODAY', wire_batch=None)
         self.assertFlags(check_status_vs_ported(doc, self.admitted),
-                         "A-raindish: TODAY family has unadmitted members ['raindish']")
+                         "I-brightpowder: TODAY family has unadmitted members ['brightpowder']")
+        # The admitted family cannot be sent back to waiting (W23's own negative).
+        doc = self.mutated()
+        fam(doc, 'A-raindish').update(status='WAIT', wire_batch='W23')
+        self.assertFlags(check_status_vs_ported(doc, self.admitted),
+                         "A-raindish: waiting family has admitted members ['raindish']")
 
     def test_doubles_only_exception(self):
         self.assertClean(check_exceptions(self.doc, ported.PORTED.noop_moves))
@@ -1879,8 +1886,10 @@ class FamilyTableTests(unittest.TestCase):
         self.assertEqual(sum(len(per) for per in checks.values()), MEMBER_KEY_COUNT)   # Psywave included (TODAY)
         classes = Counter((family_kind(fam(self.doc, fid)), e['numerical']['class'])
                           for fid, per in checks.items() for e in per.values())
+        # Gen 3 batch W23: Rain Dish was the only ability classified await_wire; it is now table (.entry.rain_dish).
         self.assertEqual(set(classes), {('move', 'move_row'), ('ability', 'table'), ('ability', 'non_table'),
-                                        ('ability', 'await_wire'), ('item', 'table'), ('item', 'await_wire')})
+                                        ('item', 'table'), ('item', 'await_wire')})
+        self.assertEqual(checks['A-raindish'], {'raindish': {'numerical': {'class': 'table', 'leaves': ['.entry.rain_dish']}}})
 
     def test_member_checks_negative(self):
         doc = self.mutated()
@@ -1910,9 +1919,12 @@ class FamilyTableTests(unittest.TestCase):
         doc = self.mutated()
         doc['spec']['member_checks']['A-static']['static']['numerical'] = {'class': 'await_wire', 'wire_batch': 'W23'}
         self.assertFlags(check_member_checks(doc), "A-static: 'static' awaits 'W23', but the family is TODAY")
-        doc = self.mutated()
-        doc['spec']['member_checks']['A-raindish']['raindish']['numerical']['wire_batch'] = 'W24'
-        self.assertFlags(check_member_checks(doc), "A-raindish: 'raindish' awaits 'W24'")
+        doc = self.mutated()   # re-targeted from A-raindish (table-classified since W23) to another await_wire member
+        doc['spec']['member_checks']['I-brightpowder']['brightpowder']['numerical']['wire_batch'] = 'W24'
+        self.assertFlags(check_member_checks(doc), "I-brightpowder: 'brightpowder' awaits 'W24'")
+        doc = self.mutated()   # W23: the admitted TODAY family cannot keep an await_wire classification
+        doc['spec']['member_checks']['A-raindish']['raindish']['numerical'] = {'class': 'await_wire', 'wire_batch': 'W23'}
+        self.assertFlags(check_member_checks(doc), "A-raindish: 'raindish' awaits 'W23', but the family is TODAY")
         doc = self.mutated()
         doc['spec']['member_checks']['A-guts']['guts']['numerical'] = {'class': 'witness_only'}
         self.assertFlags(check_member_checks(doc), "A-guts: 'guts' numerical class")

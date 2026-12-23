@@ -760,15 +760,22 @@ V2_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v2'
 # the Gen 3 wave-2 state leaf and W06's ten lock leaves added after it.
 V3_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v3'
 # The Gen 3 wave-2 generation (W05's multihit leaf present), preserved as a historical layout that omits the Gen 3
-# wave-3, wave-4 and wave-5 state leaves added after it.
+# wave-3, wave-4, wave-5 and wave-6 state leaves added after it.
 V4_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v4'
 # The Gen 3 wave-3 generation (W08's five leaves and W12's action count present), preserved as a historical layout
-# that omits the Gen 3 wave-4 and wave-5 state leaves added after it.
+# that omits the Gen 3 wave-4, wave-5 and wave-6 state leaves added after it.
 V5_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v5'
-# The Gen 3 wave-4 generation (W16's Stockpile layers present), preserved as a historical layout that omits exactly
-# Gen 3 batch W06's ten M03 lock leaves.
+# The Gen 3 wave-4 generation (W16's Stockpile layers present), preserved as a historical layout that omits Gen 3
+# wave-5 (W06's ten M03 lock leaves) and wave-6 (W19's nature and item_pick_draws).
 V6_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v6'
-CURRENT_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v7'
+# The Gen 3 wave-5 generation (W06's ten M03 lock leaves present), preserved as a historical layout that omits exactly
+# the two Gen 3 wave-6 state leaves (batch W19: nature, item_pick_draws) added after it.
+V7_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v7'
+CURRENT_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v8'
+# A historical snapshot carries no nature. Its neutral fill (0, '_none') is NOT a nature: a historical state in which
+# any Pokemon holds an I2 berry (gpu_engine.berries.I2_IDS) would need its real nature, so it is refused by this name
+# rather than given an invented neutral nature (lead's addendum, conservative reading).
+HISTORICAL_I2_NATURE_REFUSAL = 'TABLE_GATE_HISTORICAL_SNAPSHOT_I2_NATURE_UNAVAILABLE'
 
 # Independently prescribed immutable primitive declarations that every registry validation checks exact key sets and
 # field-by-field values/types against (no mutable backing dictionary or alias exists anywhere in this module).
@@ -805,6 +812,9 @@ _PRESCRIBED_ADDED_LEAVES = (
     ('state.charge_stamp', (2, 6), 'int32', 0),
     ('state.recharge_stamp', (2, 6), 'int32', 0),
     ('state.lock_fatigue_draws', (2,), 'int32', 0),
+    # Gen 3 wave 6 (W19 nature and item_pick): see ADDED_LEAVES below.
+    ('state.nature', (2, 6), 'int32', 0),
+    ('state.item_pick_draws', (2,), 'int32', 0),
 )
 # Gen 3 batch W06's ten leaf paths, sorted (each older generation's omission set is extended by exactly these).
 _W06_LOCK_LEAVES = (
@@ -814,35 +824,37 @@ _PRESCRIBED_SNAPSHOT_SCHEMAS = (
     (LEGACY_SNAPSHOT_SCHEMA, (
         'state.active_move_actions', 'state.attract_source', 'state.bide_damage', 'state.bide_source',
         'state.charge_stamp', 'state.delayed_accuracy_draws', 'state.future_counter', 'state.future_damage',
-        'state.future_move', 'state.future_source', 'state.light_screen_counter', 'state.lock_clock',
-        'state.lock_fatigue_draws', 'state.locked_aux', 'state.locked_counter', 'state.locked_move',
-        'state.locked_stamp', 'state.mist_counter', 'state.multihit_draws', 'state.queued_run_switch',
+        'state.future_move', 'state.future_source', 'state.item_pick_draws', 'state.light_screen_counter',
+        'state.lock_clock', 'state.lock_fatigue_draws', 'state.locked_aux', 'state.locked_counter', 'state.locked_move',
+        'state.locked_stamp', 'state.mist_counter', 'state.multihit_draws', 'state.nature', 'state.queued_run_switch',
         'state.queued_switch_target', 'state.random_power_draws', 'state.recharge_stamp', 'state.reflect_counter',
         'state.residual_tie_draws', 'state.safeguard_counter', 'state.stockpile_layers')),
     (V2_SNAPSHOT_SCHEMA, (
         'state.active_move_actions', 'state.bide_damage', 'state.bide_source', 'state.charge_stamp',
         'state.delayed_accuracy_draws', 'state.future_counter', 'state.future_damage', 'state.future_move',
-        'state.future_source', 'state.light_screen_counter', 'state.lock_clock', 'state.lock_fatigue_draws',
-        'state.locked_aux', 'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.mist_counter',
-        'state.multihit_draws', 'state.random_power_draws', 'state.recharge_stamp', 'state.reflect_counter',
-        'state.residual_tie_draws', 'state.safeguard_counter', 'state.stockpile_layers')),
+        'state.future_source', 'state.item_pick_draws', 'state.light_screen_counter', 'state.lock_clock',
+        'state.lock_fatigue_draws', 'state.locked_aux', 'state.locked_counter', 'state.locked_move',
+        'state.locked_stamp', 'state.mist_counter', 'state.multihit_draws', 'state.nature', 'state.random_power_draws',
+        'state.recharge_stamp', 'state.reflect_counter', 'state.residual_tie_draws', 'state.safeguard_counter',
+        'state.stockpile_layers')),
     (V3_SNAPSHOT_SCHEMA, (
         'state.active_move_actions', 'state.bide_damage', 'state.bide_source', 'state.charge_stamp',
         'state.delayed_accuracy_draws', 'state.future_counter', 'state.future_damage', 'state.future_move',
-        'state.future_source', 'state.lock_clock', 'state.lock_fatigue_draws', 'state.locked_aux',
-        'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.multihit_draws',
-        'state.recharge_stamp', 'state.stockpile_layers')),
+        'state.future_source', 'state.item_pick_draws', 'state.lock_clock', 'state.lock_fatigue_draws',
+        'state.locked_aux', 'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.multihit_draws',
+        'state.nature', 'state.recharge_stamp', 'state.stockpile_layers')),
     (V4_SNAPSHOT_SCHEMA, (
         'state.active_move_actions', 'state.bide_damage', 'state.bide_source', 'state.charge_stamp',
         'state.delayed_accuracy_draws', 'state.future_counter', 'state.future_damage', 'state.future_move',
-        'state.future_source', 'state.lock_clock', 'state.lock_fatigue_draws', 'state.locked_aux',
-        'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.recharge_stamp',
-        'state.stockpile_layers')),
+        'state.future_source', 'state.item_pick_draws', 'state.lock_clock', 'state.lock_fatigue_draws',
+        'state.locked_aux', 'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.nature',
+        'state.recharge_stamp', 'state.stockpile_layers')),
     (V5_SNAPSHOT_SCHEMA, (
-        'state.bide_damage', 'state.bide_source', 'state.charge_stamp', 'state.lock_clock', 'state.lock_fatigue_draws',
-        'state.locked_aux', 'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.recharge_stamp',
-        'state.stockpile_layers')),
-    (V6_SNAPSHOT_SCHEMA, _W06_LOCK_LEAVES),
+        'state.bide_damage', 'state.bide_source', 'state.charge_stamp', 'state.item_pick_draws', 'state.lock_clock',
+        'state.lock_fatigue_draws', 'state.locked_aux', 'state.locked_counter', 'state.locked_move',
+        'state.locked_stamp', 'state.nature', 'state.recharge_stamp', 'state.stockpile_layers')),
+    (V6_SNAPSHOT_SCHEMA, tuple(sorted(_W06_LOCK_LEAVES + ('state.item_pick_draws', 'state.nature')))),
+    (V7_SNAPSHOT_SCHEMA, ('state.item_pick_draws', 'state.nature')),
     (CURRENT_SNAPSHOT_SCHEMA, ()),
 )
 _PRESCRIBED_TRUSTED_HISTORICAL_FIXTURES = (
@@ -1467,42 +1479,51 @@ ADDED_LEAVES = validate_added_leaves(MappingProxyType({
     'state.recharge_stamp': make_added_leaf('state.recharge_stamp', (2, 6), 'int32', 0),
     # The saved suspended-turn copy of ChanceInputs.lock_fatigue; 0 whenever no turn is suspended.
     'state.lock_fatigue_draws': make_added_leaf('state.lock_fatigue_draws', (2,), 'int32', 0),
+    # Gen 3 wave 6. W19: nature, immutable constructor metadata (0 = '_none'; loaded only for battles holding an I2
+    # berry). The fill 0 is admitted only where no I2 berry is held (HISTORICAL_I2_NATURE_REFUSAL).
+    'state.nature': make_added_leaf('state.nature', (2, 6), 'int32', 0),
+    # W19: saved suspended-turn copy of the item_pick stream; 0 whenever no turn is suspended.
+    'state.item_pick_draws': make_added_leaf('state.item_pick_draws', (2,), 'int32', 0),
 }))
 
 SNAPSHOT_SCHEMAS = validate_snapshot_schemas(MappingProxyType({
     LEGACY_SNAPSHOT_SCHEMA: make_snapshot_schema(LEGACY_SNAPSHOT_SCHEMA, (
         'state.active_move_actions', 'state.attract_source', 'state.bide_damage', 'state.bide_source',
         'state.charge_stamp', 'state.delayed_accuracy_draws', 'state.future_counter', 'state.future_damage',
-        'state.future_move', 'state.future_source', 'state.light_screen_counter', 'state.lock_clock',
-        'state.lock_fatigue_draws', 'state.locked_aux', 'state.locked_counter', 'state.locked_move',
-        'state.locked_stamp', 'state.mist_counter', 'state.multihit_draws', 'state.queued_run_switch',
+        'state.future_move', 'state.future_source', 'state.item_pick_draws', 'state.light_screen_counter',
+        'state.lock_clock', 'state.lock_fatigue_draws', 'state.locked_aux', 'state.locked_counter', 'state.locked_move',
+        'state.locked_stamp', 'state.mist_counter', 'state.multihit_draws', 'state.nature', 'state.queued_run_switch',
         'state.queued_switch_target', 'state.random_power_draws', 'state.recharge_stamp', 'state.reflect_counter',
         'state.residual_tie_draws', 'state.safeguard_counter', 'state.stockpile_layers')),
     V2_SNAPSHOT_SCHEMA: make_snapshot_schema(V2_SNAPSHOT_SCHEMA, (
         'state.active_move_actions', 'state.bide_damage', 'state.bide_source', 'state.charge_stamp',
         'state.delayed_accuracy_draws', 'state.future_counter', 'state.future_damage', 'state.future_move',
-        'state.future_source', 'state.light_screen_counter', 'state.lock_clock', 'state.lock_fatigue_draws',
-        'state.locked_aux', 'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.mist_counter',
-        'state.multihit_draws', 'state.random_power_draws', 'state.recharge_stamp', 'state.reflect_counter',
-        'state.residual_tie_draws', 'state.safeguard_counter', 'state.stockpile_layers')),
+        'state.future_source', 'state.item_pick_draws', 'state.light_screen_counter', 'state.lock_clock',
+        'state.lock_fatigue_draws', 'state.locked_aux', 'state.locked_counter', 'state.locked_move',
+        'state.locked_stamp', 'state.mist_counter', 'state.multihit_draws', 'state.nature', 'state.random_power_draws',
+        'state.recharge_stamp', 'state.reflect_counter', 'state.residual_tie_draws', 'state.safeguard_counter',
+        'state.stockpile_layers')),
     V3_SNAPSHOT_SCHEMA: make_snapshot_schema(V3_SNAPSHOT_SCHEMA, (
         'state.active_move_actions', 'state.bide_damage', 'state.bide_source', 'state.charge_stamp',
         'state.delayed_accuracy_draws', 'state.future_counter', 'state.future_damage', 'state.future_move',
-        'state.future_source', 'state.lock_clock', 'state.lock_fatigue_draws', 'state.locked_aux',
-        'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.multihit_draws',
-        'state.recharge_stamp', 'state.stockpile_layers')),
+        'state.future_source', 'state.item_pick_draws', 'state.lock_clock', 'state.lock_fatigue_draws',
+        'state.locked_aux', 'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.multihit_draws',
+        'state.nature', 'state.recharge_stamp', 'state.stockpile_layers')),
     V4_SNAPSHOT_SCHEMA: make_snapshot_schema(V4_SNAPSHOT_SCHEMA, (
         'state.active_move_actions', 'state.bide_damage', 'state.bide_source', 'state.charge_stamp',
         'state.delayed_accuracy_draws', 'state.future_counter', 'state.future_damage', 'state.future_move',
-        'state.future_source', 'state.lock_clock', 'state.lock_fatigue_draws', 'state.locked_aux',
-        'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.recharge_stamp',
-        'state.stockpile_layers')),
+        'state.future_source', 'state.item_pick_draws', 'state.lock_clock', 'state.lock_fatigue_draws',
+        'state.locked_aux', 'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.nature',
+        'state.recharge_stamp', 'state.stockpile_layers')),
     V5_SNAPSHOT_SCHEMA: make_snapshot_schema(V5_SNAPSHOT_SCHEMA, (
-        'state.bide_damage', 'state.bide_source', 'state.charge_stamp', 'state.lock_clock', 'state.lock_fatigue_draws',
-        'state.locked_aux', 'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.recharge_stamp',
-        'state.stockpile_layers')),
-    # Gen 3 wave 5 (W06): the complete wave-4 layout (formerly current) is kept as a historical generation.
-    V6_SNAPSHOT_SCHEMA: make_snapshot_schema(V6_SNAPSHOT_SCHEMA, _W06_LOCK_LEAVES),
+        'state.bide_damage', 'state.bide_source', 'state.charge_stamp', 'state.item_pick_draws', 'state.lock_clock',
+        'state.lock_fatigue_draws', 'state.locked_aux', 'state.locked_counter', 'state.locked_move',
+        'state.locked_stamp', 'state.nature', 'state.recharge_stamp', 'state.stockpile_layers')),
+    # Gen 3 wave 5 (W06): the complete wave-4 layout is kept as a historical generation.
+    V6_SNAPSHOT_SCHEMA: make_snapshot_schema(
+        V6_SNAPSHOT_SCHEMA, tuple(sorted(_W06_LOCK_LEAVES + ('state.item_pick_draws', 'state.nature')))),
+    # Gen 3 wave 6 (W19): the complete wave-5 layout (formerly current) is kept as a historical generation.
+    V7_SNAPSHOT_SCHEMA: make_snapshot_schema(V7_SNAPSHOT_SCHEMA, ('state.item_pick_draws', 'state.nature')),
     CURRENT_SNAPSHOT_SCHEMA: make_snapshot_schema(CURRENT_SNAPSHOT_SCHEMA, ()),
 }), ADDED_LEAVES)
 
@@ -1589,7 +1610,29 @@ def _is_neutral_added_leaf(leaf_path, array, registry=None, *, expected_batch=No
     return bool(np.all(array == spec.fill))
 
 
-def load_snapshot(path, state_template, public_template, *, expected_schema=None):
+def refuse_missing_i2_nature(states, item_table, *, what='snapshot'):
+    """Gen 3 batch W19. Refuse, by HISTORICAL_I2_NATURE_REFUSAL, any state in which a battle holds an I2 berry
+    (``item_table``'s i2_heal / i2_flavour columns) while a member of that battle has nature 0 (no record). A historical
+    layout (v1 to v7) neutral-fills ``state.nature`` with 0, which is not a nature: the constructor loads a verified
+    nature for every member of an I2 battle (berries.verify_nature_provenance), so 0 there means the real nature is
+    unavailable. No neutral nature is invented. ``item_table`` None (no I2 columns) checks nothing."""
+    if item_table is None or getattr(item_table, 'i2_heal', None) is None:
+        return
+    i2 = (np.asarray(item_table.i2_heal) > 0) | (np.asarray(item_table.i2_flavour) > 0)
+    if not i2.any():
+        return
+    for index, state in enumerate(states):
+        items = np.asarray(getattr(state, 'item'))
+        nature = np.asarray(getattr(state, 'nature'))
+        inside = (items >= 0) & (items < i2.shape[0])
+        holders = np.where(inside, i2[np.clip(items, 0, i2.shape[0] - 1)], False)
+        battles = holders.reshape(items.shape[0], -1).any(axis=-1)
+        if battles.any() and np.any(nature[battles] <= 0):
+            raise Refused(f'{HISTORICAL_I2_NATURE_REFUSAL}: {what} state {index} holds an I2 berry but carries no '
+                          'nature (historical layout or unrecorded nature); no neutral nature is invented')
+
+
+def load_snapshot(path, state_template, public_template, *, expected_schema=None, item_table=None):
     """(Snapshot, identity) of a saved npz. The templates (e.g. jax.eval_shape of the initialisation) give the tree
     structure and must carry ALL registered ``ADDED_LEAVES`` paths (including historical omitted leaves to be filled)
     with shapes, dtypes and positive consistent batch dimensions matching their declarations. By default
@@ -1597,7 +1640,8 @@ def load_snapshot(path, state_template, public_template, *, expected_schema=None
     matches a registered ``TRUSTED_HISTORICAL_FIXTURES`` pin; an explicit ``expected_schema`` binds the required layout
     externally instead of trusting the file's replaceable header. At every step the stored extension-path set must equal
     ``ADDED_LEAVES - schema.omitted_leaves`` and every present extension array is validated directly against its
-    ``ADDED_LEAVES`` declaration as well as the template."""
+    ``ADDED_LEAVES`` declaration as well as the template. With ``item_table`` (the engine's items table), a historical
+    snapshot whose neutral-filled nature an I2 berry would need is refused (``refuse_missing_i2_nature``)."""
     import json
     registry = validate_added_leaves(ADDED_LEAVES)
     schemas = validate_snapshot_schemas(SNAPSHOT_SCHEMAS, registry)
@@ -1713,6 +1757,9 @@ def load_snapshot(path, state_template, public_template, *, expected_schema=None
         states.append(trees[0]); publics.append(trees[1])
     if stored:
         raise Refused('stored snapshot has leaves the template lacks: ' + ', '.join(sorted(stored)[:3]))
+    if 'state.nature' in omitted:
+        # W19: a historical layout's neutral-filled nature is refused where an I2 berry would need it.
+        refuse_missing_i2_nature(states, item_table, what=f'historical {schema_rec.name!r} snapshot')
     return Snapshot(steps, requested, states, publics), identity
 
 
@@ -1721,6 +1768,8 @@ def encode_snapshot(snap, engine_tables, bundle, *, params=None, config=None, co
     actor rows as ``encode`` computes them."""
     if type(bundle) is not Bundle or (params is None) != (config is None):
         raise ValueError('a table Bundle, and actor parameters with their configuration together, are required')
+    # W19: a state whose I2-berry battle carries no nature (a historical neutral fill) is refused by name before encoding.
+    refuse_missing_i2_nature(snap.states, getattr(engine_tables, 'items', None))
     p = _programs(engine_tables)
     rows = _Rows()
     for t, state, public, wanted in zip(snap.steps, snap.states, snap.publics, snap.requested):

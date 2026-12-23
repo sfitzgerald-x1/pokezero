@@ -106,9 +106,9 @@ W3_MODULES = ('future_attack', 'gated_moves')
 RAGE_LEPPA_MODULES = ('berries', 'power_markers')      # enrolled on origin/main before this wave
 W3_DOMAIN_MODULES = tuple(sorted((*wave2.K_DOMAIN_MODULES, *wave2.W05_MODULES, *RAGE_LEPPA_MODULES, *W3_MODULES)))
 W3_DOMAIN_COUNT, W3_WITNESS_COUNT = 42, 105
-POST_W3_MODULES = ('stockpile', 'locked_moves')      # enrolled after wave 3 (wave 4: W16; wave 5: W06)
+POST_W3_MODULES = ('stockpile', 'locked_moves', 'two_turn')   # enrolled after wave 3 (wave 4: W16; wave 5: W06; wave 6: W07)
 ENROLLED_DOMAIN_MODULES = tuple(sorted((*W3_DOMAIN_MODULES, *POST_W3_MODULES)))
-ENROLLED_DOMAIN_COUNT, ENROLLED_WITNESS_COUNT = 44, 107
+ENROLLED_DOMAIN_COUNT, ENROLLED_WITNESS_COUNT = 45, 108
 W3_LAYOUT = manifest.forward(W3_BASE, W3_ORDER, W3_DELTAS)[-1]
 
 
@@ -155,16 +155,16 @@ TEXT_MUTATIONS = (
     ('W12 table row dropped', manifest.TRANSITION, '    gated_moves: gated.GatedMoveTable | None = None\n', ''),
     ('W08 table row dropped', manifest.TRANSITION, '    future_attack: delayed.FutureTable | None = None\n', ''),
     ('finite-law bound', manifest.FINITE_LAW, 'DELAYED_ACCURACY_BOUND = 100', 'DELAYED_ACCURACY_BOUND = 99'),
-    ('suspension field dropped', manifest.BATON, ",'delayed_accuracy_draws','lock_fatigue_draws')\n", ",'lock_fatigue_draws')\n"),
-    ('storage generations merged', manifest.STORAGE, 'PRE_STOCKPILE_FIELDS, PRE_ACTIVE_MOVE_ACTIONS_FIELDS,\n', 'PRE_STOCKPILE_FIELDS,\n'),
-    ('W05 generation dropped', manifest.STORAGE, 'PRE_FUTURE_ATTACK_FIELDS, PRE_MULTIHIT_FIELDS,\n',
-     'PRE_MULTIHIT_FIELDS,\n'),
-    ('key keyword defaulted', manifest.CONDITIONED, '\n                  saved_delayed_accuracy, saved_lock_fatigue):',
-     '\n                  saved_delayed_accuracy=(0, 0), saved_lock_fatigue):'),
+    ('suspension field dropped', manifest.BATON, ",'delayed_accuracy_draws','lock_fatigue_draws','item_pick_draws')\n", ",'lock_fatigue_draws','item_pick_draws')\n"),
+    ('storage generations merged', manifest.STORAGE, 'PRE_STOCKPILE_FIELDS,\n                 PRE_ACTIVE_MOVE_ACTIONS_FIELDS,', 'PRE_STOCKPILE_FIELDS,'),
+    ('W05 generation dropped', manifest.STORAGE, 'PRE_ACTIVE_MOVE_ACTIONS_FIELDS, PRE_FUTURE_ATTACK_FIELDS, PRE_MULTIHIT_FIELDS,',
+     'PRE_ACTIVE_MOVE_ACTIONS_FIELDS, PRE_MULTIHIT_FIELDS,'),
+    ('key keyword defaulted', manifest.CONDITIONED, '\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick):',
+     '\n                  saved_delayed_accuracy=(0, 0), saved_lock_fatigue, saved_item_pick):'),
     ('bank not keyed', manifest.CONDITIONED,
-     ',\n' + ' ' * 60 + 'SAVED_DELAYED_ACCURACY: saved_delayed_accuracy,\n' + ' ' * 60 + 'SAVED_LOCK_FATIGUE: saved_lock_fatigue}',
-     ',\n' + ' ' * 60 + 'SAVED_LOCK_FATIGUE: saved_lock_fatigue}'),
-    ('JAX-only stream dropped', manifest.ORDINARY, "'multihit','delayed_accuracy','lock_fatigue')", "'multihit','lock_fatigue')"),
+     ',\n' + ' ' * 60 + 'SAVED_DELAYED_ACCURACY: saved_delayed_accuracy,\n' + ' ' * 60 + 'SAVED_LOCK_FATIGUE: saved_lock_fatigue,\n' + ' ' * 60 + 'SAVED_ITEM_PICK: saved_item_pick}',
+     ',\n' + ' ' * 60 + 'SAVED_LOCK_FATIGUE: saved_lock_fatigue,\n' + ' ' * 60 + 'SAVED_ITEM_PICK: saved_item_pick}'),
+    ('JAX-only stream dropped', manifest.ORDINARY, "'multihit','delayed_accuracy','lock_fatigue','item_pick')", "'multihit','lock_fatigue','item_pick')"),
     ('planner bound', PLANNER, '(f"delayed_accuracy.{s}", 100)', '(f"delayed_accuracy.{s}", 99)'),
     ('mirror planner bound', PLANNER_D, '(f"delayed_accuracy.{s}", 100)', '(f"delayed_accuracy.{s}", 99)'),
 )
@@ -259,7 +259,8 @@ class StorageDecodeTests(unittest.TestCase):
                'stockpile_layers': [[[0] * 6] * 2],
                **{name: [[[[0] * 5 for _ in range(6)] for _ in range(2)]] for name in ('locked_move', 'locked_counter', 'locked_aux', 'locked_stamp')},
                **{name: [[[-1 if name == 'bide_source' else 0] * 6 for _ in range(2)]] for name in ('bide_damage', 'bide_source', 'lock_clock', 'charge_stamp', 'recharge_stamp')},
-               'lock_fatigue_draws': [[0, 0]]}
+               'lock_fatigue_draws': [[0, 0]],
+               'nature': [[[0] * 6] * 2], 'item_pick_draws': [[0, 0]]}
 
     def arrays(self):
         import numpy as np

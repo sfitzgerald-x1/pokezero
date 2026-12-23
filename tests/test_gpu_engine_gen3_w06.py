@@ -256,9 +256,9 @@ def merge(*edits):
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
 class TableTests(StepHarness, unittest.TestCase):
     def test_lock_rows_and_appended_fields(self):
-        self.assertEqual(self.t.MoveTable._fields[-3:], ('gated_moves', 'stockpile', 'locked_moves'))
+        self.assertEqual(self.t.MoveTable._fields[44:47], ('gated_moves', 'stockpile', 'locked_moves'))
         self.assertIsNone(self.t.MoveTable._field_defaults['locked_moves'])
-        self.assertEqual(self.t.ChanceInputs._fields[-1], 'lock_fatigue')
+        self.assertEqual(self.t.ChanceInputs._fields[12:], ('lock_fatigue', 'item_pick'))   # W19's stream follows
         L = self.locks
         kinds = np.asarray(self.table.locked_moves.kind).tolist()
         want = {THRASH: L.KIND_LOCKEDMOVE, OUTRAGE: L.KIND_LOCKEDMOVE, PETALDANCE: L.KIND_LOCKEDMOVE,
