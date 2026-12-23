@@ -326,7 +326,7 @@ class TripleKickAccuracyAgreementTests(unittest.TestCase):
     stages, the target's evasion stages plus 0 (Foresight), Hustle off / on, the attacker's Compound Eyes, Sand Veil in
     sand, and every evasion item code (0, 1, 2). Device: transition.py:2064-2068 calls multihit.later_hit_accuracy
     (multihit.py:336-362), which turns a positive evasion into 0 under Foresight and calls held_extra.accuracy_hit
-    (held_extra.py:369-385): hit iff roll < the table count.
+    (held_extra.py:371-387): hit iff roll < the table count.
 
     Reachable domain enumerated here: accuracy 90 (Triple Kick, data/moves.ts:20044-20060; the metadata row), hits 2 and
     3, target item none / a non-evasion item (Leftovers) / Bright Powder / Lax Incense, the six reachable

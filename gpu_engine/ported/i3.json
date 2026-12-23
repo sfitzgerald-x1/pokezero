@@ -1,0 +1,22 @@
+{
+  "schema": "pokezero.ported.fragment.v1",
+  "batch": "W20",
+  "moves": [],
+  "abilities": [],
+  "items": [
+    {"id": "lansatberry", "family": "I-lansatberry", "source": "data/mods/gen3/items.ts:153", "test": "tests/test_gpu_engine_gen3_w20.py",
+     "note": "W20 (I3): residual 10/4 at hp*4 <= max_hp; addVolatile('focusenergy') (data/items.ts:3281-3283) sets volatile bit 9; already set, it is eaten with no second start. No draw."},
+    {"id": "starfberry", "family": "I-starfberry", "source": "data/mods/gen3/items.ts:396", "test": "tests/test_gpu_engine_gen3_w20.py",
+     "note": "W20 (I3): residual 10/4 at hp*4 <= max_hp; +2 (capped at +6) to one of atk, def, spa, spd, spe below +6, sampled with W19's item_pick (v % n, data/items.ts:6029-6042); none below +6: eaten, no draw, no boost line."}
+  ],
+  "noop": {"moves": [], "abilities": [], "items": []},
+  "conditional": [
+    {"id": "lansatberry", "kind": "item", "source": "data/items.ts:3281",
+     "invalid_if_holder": [{"items": ["lansatberry"]}],
+     "reason": "PROVISIONAL, refuses every holder: this base lacks W18 (the crit reader, Baton Pass copy and faint clear of volatile bit 9) and W24 (last_item). Remove this rule in W20's rebase onto W18, W19 and W24."},
+    {"id": "starfberry", "kind": "item", "source": "data/items.ts:6029",
+     "invalid_if_holder": [{"items": ["starfberry"]}],
+     "reason": "PROVISIONAL, refuses every holder: this base lacks W19 (the item_pick stream and its saved copy, without which the step never eats Starf) and W24 (last_item). Remove this rule in W20's rebase onto W18, W19 and W24."}
+  ],
+  "retires": []
+}

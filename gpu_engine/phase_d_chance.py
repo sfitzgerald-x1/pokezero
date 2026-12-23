@@ -98,7 +98,7 @@ SOURCE_PINS = {
     'effects.py': 'e1f6e4ec1498e45d1561c4ff1fbe7853007a74ad83de6f17068daaf2ddba3d44',
     'encore.py': '3d5364dc1536a7a87ada62b9607ec184a61e6f97675df767fdd714f46af71af5',
     'entry.py': 'eb6bd5b215bcef5ff3ceea81424675f72b37ae24813b8ccf04a1622bf5fc0098',
-    'held_extra.py': '6f00e5a492cc9ee40437ba9a196be7b51aa77a8fec1ef0595493304b5ea6c68f',
+    'held_extra.py': '4a33360daf90f40a6f36436686c05e061a257535f5c2a500f9fac359ac3a45b7',
     'mechanics.py': 'fa63643594e8e01cae573c324fbd442fd82ddf63e4514bc23c2e3a4c337e3444',
     'phazing.py': '6a8d88029e6a17d0780f4eb5b2cac6393f482904f800485c7aec06a3b039c561',
     'pursuit.py': '34bad2e78caea95bb3b3681f35595a22ebb268ed0cc2bda6d9a79cafce06c394',
@@ -108,7 +108,7 @@ SOURCE_PINS = {
     'secondary.py': '7c7b31960e3d7cda93e4bc3665f2973c49c12257278540737c83f66bc9ad9df9',
     'sleep_talk.py': '968a78ddde87158b13f68dfcacc2158f07336d82c1be472d2283421e8583c154',
     'state.py': 'f5c95f7f8ec6912913c0cb66c220e33f3396a2705fcda211752bee980ddc880e',
-    'transition.py': 'a01d4a18ab0eddd8626203c8d0b31af959b54c659f21b884aab3595389ca8300',
+    'transition.py': '166c249af67ef35dd702f48dfc50ac7b44085f1b1a5d3a0e757047c4c0a26506',
     'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',
 }
 DOMAIN_MODULES = tuple("absorption action_history baton berries combat critical damage_moves effects encore entry focus_punch forecast formula_moves held_extra infatuation items linked_traps markers mechanics multihit ohko phazing power_markers pressure pursuit random_power request_law residual_order residual_volatiles secondary self_destruct side_conditions sleep_talk solar_beam state sustain transform transition variable_moves weather".split())
@@ -126,7 +126,7 @@ DOMAIN_PINS = {
     'focus_punch.py': '881bd17a84dc22576aa618256ada2b0f67bee29224dbb50508925b55e119585f',
     'forecast.py': '3c08324c4012ab60b8aa33f1a3d217c820783c4b85e0e0f5b0bdc2feade97bcf',
     'formula_moves.py': '6c2ba8c96e753ad6670cccaa0b3d38ff7d8ca2ec18433a417cf09b73aa778cd3',
-    'held_extra.py': '6f00e5a492cc9ee40437ba9a196be7b51aa77a8fec1ef0595493304b5ea6c68f',
+    'held_extra.py': '4a33360daf90f40a6f36436686c05e061a257535f5c2a500f9fac359ac3a45b7',
     'infatuation.py': 'bef1bdf2adc7e2bdc3f1280871d31d25d8d6092e140ab708db11b1492437d5cd',
     'items.py': '711940424ede297d7a9ec86aaa8e82ac1146ed21630d76943294a39452294b95',
     'linked_traps.py': '743c01ee69509162e7829ae555b85f069f1c20ec9bd19cec0779d066894bade4',
@@ -150,7 +150,7 @@ DOMAIN_PINS = {
     'state.py': 'f5c95f7f8ec6912913c0cb66c220e33f3396a2705fcda211752bee980ddc880e',
     'sustain.py': '0b575a55f091312679058e0ab990116b1f2348f163654ae777e293c1e7b51b24',
     'transform.py': '5ff5f4613ec84b6ca7a72efec3ffd6b64dcf28d1f1672c633428a8e5dc45e20b',
-    'transition.py': 'a01d4a18ab0eddd8626203c8d0b31af959b54c659f21b884aab3595389ca8300',
+    'transition.py': '166c249af67ef35dd702f48dfc50ac7b44085f1b1a5d3a0e757047c4c0a26506',
     'variable_moves.py': '0d3655aac5b547782457be46ebfee0b8b66ece3a360d05d4ec34cebbf801ea6d',
     'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',
 }

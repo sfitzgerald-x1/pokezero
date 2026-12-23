@@ -18,12 +18,16 @@ after undoing W13 the text must equal the actual intermediate source byte for by
 below is unchanged.
 
 Gen 3 wave 2 (the W05 multi-hit refit on K a99c37495e; VERDICT-W05-DESIGN section 3, run-switch delta controls): W05's
-transition.py edits are declared as their own reversible delta, GEN3_W05_TRANSITION_DELTA, undone FIRST (it is the head
-of GEN3_TRANSITION_DELTA). Its reversal must give K's exact transition.py (BEFORE_W05_TRANSITION_SHA256, K's reviewed
+transition.py edits are declared as their own reversible delta, GEN3_W05_TRANSITION_DELTA, undone right before K's
+chain. Its reversal must give K's exact transition.py (BEFORE_W05_TRANSITION_SHA256, K's reviewed
 literal restated); K's whole chain (GEN3_K_TRANSITION_DELTA, exactly as K declared it) and every earlier byte / digest
-guard then run unchanged on that text. The live identity of the merged source, CURRENT_TRANSITION_SHA256, is the W05
-transition.py's sha256, proposed at the wave-2 pin step for the reviewer's acceptance;
-K's identity stays as BEFORE_W05_TRANSITION_SHA256.
+guard then run unchanged on that text. K's identity stays as BEFORE_W05_TRANSITION_SHA256.
+
+Two later batches are stacked on W05. Gen 3 W20 (I3, provisional) is the head:
+GEN3_W20_TRANSITION_DELTA is undone FIRST, and its reversal must give the Rage / Leppa batch's exact transition.py
+(BEFORE_W20_TRANSITION_SHA256). GEN3_RAGE_LEPPA_TRANSITION_DELTA is undone next, and its reversal must give W05's exact
+transition.py (BEFORE_RAGE_LEPPA_TRANSITION_SHA256). CURRENT_TRANSITION_SHA256, the live identity with W20 on top, is
+unfilled until it is measured.
 """
 from __future__ import annotations
 
@@ -37,15 +41,14 @@ PREVIOUS_TRANSITION_SHA256 = 'fc175ee0cc49e82cc3fa957773b0209b0ec7ff07e15c4c87e6
 # The wave-1 integration's transition.py identities (sha256 of the git blobs), one per reversal of a declared delta.
 # CURRENT_TRANSITION_SHA256 is the amended source's identity (after the position-zero anchor amendment). It is not
 # computed here: a measured value must fill it, and test_current_source_is_the_measured_amended_source FAILS until then.
-# PIN STEP (wave 2, W05): CURRENT_TRANSITION_SHA256 is
-# the measured identity of the W05 transition.py: the sha256 of git's bytes of gpu_engine/transition.py at the wave-2 head
-# (unchanged since the structural merge b62fafc0af; the pin step does not edit transition.py), to be confirmed on the
-# candidate tree's final bytes. It replaces K's literal ec4b6d7805157d6b1484088c0cc76f7a68c61d3bab7e5e1a26625b072b171090,
-# which is kept, unchanged, as BEFORE_W05_TRANSITION_SHA256: GEN3_W05_TRANSITION_DELTA's reversal must still reach it.
-# Rage / Leppa batch: transition.py changed again (GEN3_RAGE_LEPPA_TRANSITION_DELTA). Its identity has NOT been measured, so
-# it is None and test_current_source_is_the_measured_amended_source FAILS until the pin step fills it. The W05 literal is
-# kept, unchanged, as BEFORE_RAGE_LEPPA_TRANSITION_SHA256.
-CURRENT_TRANSITION_SHA256 = 'a01d4a18ab0eddd8626203c8d0b31af959b54c659f21b884aab3595389ca8300'
+# K's literal ec4b6d7805157d6b1484088c0cc76f7a68c61d3bab7e5e1a26625b072b171090 is kept, unchanged, as
+# BEFORE_W05_TRANSITION_SHA256: GEN3_W05_TRANSITION_DELTA's reversal must still reach it. W05's literal is kept, unchanged, as
+# BEFORE_RAGE_LEPPA_TRANSITION_SHA256 (GEN3_RAGE_LEPPA_TRANSITION_DELTA's reversal), and the Rage / Leppa batch's as
+# BEFORE_W20_TRANSITION_SHA256 (GEN3_W20_TRANSITION_DELTA's reversal).
+# W20 (I3): UNFILLED until the pin step measures the merged W20 transition.py
+# (test_current_source_is_the_measured_amended_source fails until then).
+CURRENT_TRANSITION_SHA256 = '166c249af67ef35dd702f48dfc50ac7b44085f1b1a5d3a0e757047c4c0a26506'
+BEFORE_W20_TRANSITION_SHA256 = 'a01d4a18ab0eddd8626203c8d0b31af959b54c659f21b884aab3595389ca8300'  # the Rage / Leppa batch on W05
 BEFORE_RAGE_LEPPA_TRANSITION_SHA256 = 'a600a7c00cfef38b1b07f3e803a461c1b3bbaed84763acdd7b2207f983083b9d'  # W05 merged on K
 AFTER_W15_TRANSITION_SHA256 = '31205f39448b62fcc88d341fab4148ff8324eed71f5d4c53f5cc1542f6ad9a62'  # after the W15 merge 4bda9fbbb7 (the anchor amendment's predecessor)
 BEFORE_W15_TRANSITION_SHA256 = 'bfa56679c7d6bea8f1ccbdf2e54beb9ed2e51e02e42d13ab728e135efa7eeb2c'  # W15 merge's first parent = W13 merge 2effffe5cd
@@ -1349,6 +1352,39 @@ GEN3_K_TRANSITION_DELTA = (GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA + GEN3_W15
                            + GEN3_W03B_TRANSITION_DELTA + GEN3_W04_TRANSITION_DELTA + GEN3_W03_TRANSITION_DELTA
                            + GEN3_W02_TRANSITION_DELTA + GEN3_W01_TRANSITION_DELTA)
 
+# Gen 3 batch W20 (I3: Lansat, Starf): one residual 10/4 block after the stat berries' write (one line of leading context).
+GEN3_W20_TRANSITION_DELTA = (
+    ("                    boosts=_set_active(work.boosts,work,side,boosts))\n"
+     "                # Gen 3 batch W20 (I3): Lansat and Starf, the same residual 10/4 handler slot (held_extra.consume_pinch_extra).\n"
+     "                # Starf's draw is the holder's side of W19's item_pick. This base has no such stream, so the pick is None and\n"
+     "                # Starf is not eaten; at the W19 rebase it becomes item_pick_draws[rows,side] (the saved copy on a resumed turn).\n"
+     "                if table.held_extra is not None:\n"
+     "                    _w20_item_pick=None\n"
+     "                    _w20=held_rules.consume_pinch_extra(table.held_extra,_active(work.item,work,side),\n"
+     "                        _active(work.boosts,work,side),_active(work.volatile,work,side),hp,_active(work.max_hp,work,side),\n"
+     "                        _w20_item_pick,eligible=eligible & heal_event)\n"
+     "                    work=work._replace(item=_set_active(work.item,work,side,_w20.item),\n"
+     "                        boosts=_set_active(work.boosts,work,side,_w20.boosts),\n"
+     "                        volatile=_set_active(work.volatile,work,side,_w20.volatile))\n"
+     "                    if _lifecycle_trace:   # no FULL callback for these eats: the frame is refused, never silently admitted\n"
+     "                        _public_trace=status_callbacks.unknown(_public_trace,_w20.eaten)\n",
+     "                    boosts=_set_active(work.boosts,work,side,boosts))\n"),
+)
+
+# Mutants of the W20 declared statement (good text occurring once in the current transition.py, bad replacement).
+GEN3_W20_MUTANTS = {
+    'W20 eats on every residual event': (
+        '_w20_item_pick,eligible=eligible & heal_event)', '_w20_item_pick,eligible=eligible)'),
+    'W20 fabricated Starf pick': ('_w20_item_pick=None\n', '_w20_item_pick=jnp.zeros_like(hp)\n'),
+    'W20 Focus Energy bit not written': (
+        '                        boosts=_set_active(work.boosts,work,side,_w20.boosts),\n'
+        '                        volatile=_set_active(work.volatile,work,side,_w20.volatile))\n',
+        '                        boosts=_set_active(work.boosts,work,side,_w20.boosts))\n'),
+    'W20 lifecycle eat silently admitted': (
+        'status_callbacks.unknown(_public_trace,_w20.eaten)', 'status_callbacks.unknown(_public_trace,jnp.zeros_like(_w20.eaten))'),
+}
+
+
 def _inserted(context, text):
     """An edit that only inserts `text` right after `context` (a leading line, so the position is declared too)."""
     return context + text, context
@@ -1519,9 +1555,10 @@ def _rage_hit(work,table,holder,hit,*,_device_public=None):
 '''),
 )
 
-# Each Gen 3 batch's delta, named separately; the latest is undone first: the Rage / Leppa batch, wave 2's W05, then K's
-# chain unchanged (the integration amendment, then W15, W13, ...).
-GEN3_TRANSITION_DELTA = GEN3_RAGE_LEPPA_TRANSITION_DELTA + GEN3_W05_TRANSITION_DELTA + GEN3_K_TRANSITION_DELTA
+# Each Gen 3 batch's delta, named separately; the latest is undone first: W20, the Rage / Leppa batch, wave 2's W05, then
+# K's chain unchanged (the integration amendment, then W15, W13, ...).
+GEN3_TRANSITION_DELTA = (GEN3_W20_TRANSITION_DELTA + GEN3_RAGE_LEPPA_TRANSITION_DELTA + GEN3_W05_TRANSITION_DELTA
+                         + GEN3_K_TRANSITION_DELTA)
 
 # Mutants of the anchor amendment's declared statement (good text occurring once in the current transition.py, bad
 # replacement): the clause dropped, not lifecycle-gated, at the wrong position, or conditioned on more than the mode.
@@ -1680,9 +1717,15 @@ class DeclaredSpeedDeltaTests(unittest.TestCase):
     def setUp(self):
         self.current = (ROOT / 'gpu_engine/transition.py').read_text()
 
+    def rage_leppa_source(self):
+        """The Rage / Leppa transition.py: the live source with GEN3_W20_TRANSITION_DELTA undone (identity asserted)."""
+        rage_leppa = undo(self.current, GEN3_W20_TRANSITION_DELTA)
+        self.assertEqual(_sha256(rage_leppa), BEFORE_W20_TRANSITION_SHA256)
+        return rage_leppa
+
     def w05_source(self):
-        """The W05 transition.py: the live source with GEN3_RAGE_LEPPA_TRANSITION_DELTA undone (identity asserted)."""
-        w05 = undo(self.current, GEN3_RAGE_LEPPA_TRANSITION_DELTA)
+        """The W05 transition.py: the Rage / Leppa source with GEN3_RAGE_LEPPA_TRANSITION_DELTA undone (identity asserted)."""
+        w05 = undo(self.rage_leppa_source(), GEN3_RAGE_LEPPA_TRANSITION_DELTA)
         self.assertEqual(_sha256(w05), BEFORE_RAGE_LEPPA_TRANSITION_SHA256)
         return w05
 
@@ -1703,24 +1746,31 @@ class DeclaredSpeedDeltaTests(unittest.TestCase):
 
     def test_current_source_is_the_measured_amended_source(self):
         # FAILS (never skips) until the measured identity of the amended transition.py is filled in.
-        # Wave 2 (W05): it holds the W05 identity proposed at the pin step (K's stays as BEFORE_W05_TRANSITION_SHA256).
         self.assertIsNotNone(CURRENT_TRANSITION_SHA256,
                              'CURRENT_TRANSITION_SHA256 is unfilled: fill it with the measured sha256 of the amended '
-                             'gpu_engine/transition.py (after GEN3_RAGE_LEPPA_TRANSITION_DELTA)')
-        self.assertNotEqual(CURRENT_TRANSITION_SHA256, BEFORE_RAGE_LEPPA_TRANSITION_SHA256)
+                             'gpu_engine/transition.py (after GEN3_W20_TRANSITION_DELTA)')
         self.assertEqual(_sha256(self.current), CURRENT_TRANSITION_SHA256)
+        # It is not the Rage / Leppa batch's: W20 is a real, declared change (GEN3_W20_TRANSITION_DELTA).
+        self.assertNotEqual(CURRENT_TRANSITION_SHA256, BEFORE_W20_TRANSITION_SHA256)
+        # Nor W05's: the Rage / Leppa batch is a real, declared change (GEN3_RAGE_LEPPA_TRANSITION_DELTA).
+        self.assertNotEqual(CURRENT_TRANSITION_SHA256, BEFORE_RAGE_LEPPA_TRANSITION_SHA256)
         # The amended source is not the W15 merge's: the amendment is a real, declared change.
         self.assertNotEqual(CURRENT_TRANSITION_SHA256, AFTER_W15_TRANSITION_SHA256)
         # Nor is the W05 source K's: W05 is a real, declared change (GEN3_W05_TRANSITION_DELTA).
         self.assertNotEqual(CURRENT_TRANSITION_SHA256, BEFORE_W05_TRANSITION_SHA256)
 
     def test_each_reversal_gives_the_actual_intermediate_source(self):
-        # Byte equality (sha256) with the actual git source after EACH reversal: wave 2's W05 first (K's source), then
-        # each wave-1 reversal, then the existing anchor. The current identity itself is checked by
-        # test_current_source_is_the_measured_amended_source.
-        current = self.current
-        self.assertNotEqual(_sha256(current), BEFORE_W05_TRANSITION_SHA256)
-        k = undo(self.w05_source(), GEN3_W05_TRANSITION_DELTA)       # the Rage / Leppa batch undone first
+        # Byte equality (sha256) with the actual git source after EACH reversal: W20 first (the Rage / Leppa source), then
+        # the Rage / Leppa batch (W05's source), then wave 2's W05 (K's source), then each wave-1 reversal, then the existing
+        # anchor. The current identity itself is checked by test_current_source_is_the_measured_amended_source.
+        self.assertNotEqual(_sha256(self.current), BEFORE_W20_TRANSITION_SHA256)
+        rage_leppa = undo(self.current, GEN3_W20_TRANSITION_DELTA)
+        self.assertEqual(_sha256(rage_leppa), BEFORE_W20_TRANSITION_SHA256)   # the Rage / Leppa batch, W20's predecessor
+        self.assertNotEqual(_sha256(rage_leppa), BEFORE_RAGE_LEPPA_TRANSITION_SHA256)
+        w05 = undo(rage_leppa, GEN3_RAGE_LEPPA_TRANSITION_DELTA)
+        self.assertEqual(_sha256(w05), BEFORE_RAGE_LEPPA_TRANSITION_SHA256)   # W05, the Rage / Leppa batch's predecessor
+        self.assertNotEqual(_sha256(w05), BEFORE_W05_TRANSITION_SHA256)
+        k = undo(w05, GEN3_W05_TRANSITION_DELTA)
         self.assertEqual(_sha256(k), BEFORE_W05_TRANSITION_SHA256)   # K a99c37495e, W05's predecessor
         self.assertNotEqual(_sha256(k), AFTER_W15_TRANSITION_SHA256)
         undone_anchor = undo(k, GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA)
@@ -1731,7 +1781,7 @@ class DeclaredSpeedDeltaTests(unittest.TestCase):
         self.assertEqual(_sha256(undone_w13), BEFORE_W13_TRANSITION_SHA256)
         restored = undo(undone_w13, _AFTER_W13)
         self.assertEqual(_sha256(restored), PREVIOUS_TRANSITION_SHA256)
-        self.assertEqual(restored, undo(current))
+        self.assertEqual(restored, undo(self.current))
 
     def test_mutants_of_the_declared_statements_are_caught_by_the_declaration(self):
         current = self.current
@@ -1750,7 +1800,7 @@ class DeclaredSpeedDeltaTests(unittest.TestCase):
         current = self.current
         # The unmutated restoration through the very path each mutant takes (outside assertRaises).
         self.assertEqual(_sha256(undo(current)), PREVIOUS_TRANSITION_SHA256)
-        for name, (good, bad) in {**GEN3_W05_MUTANTS, **GEN3_INT1_ANCHOR_MUTANTS, **GEN3_W15_MUTANTS, **GEN3_W13_MUTANTS,
+        for name, (good, bad) in {**GEN3_W20_MUTANTS, **GEN3_W05_MUTANTS, **GEN3_INT1_ANCHOR_MUTANTS, **GEN3_W15_MUTANTS, **GEN3_W13_MUTANTS,
                                   **GEN3_MUTANTS}.items():
             with self.subTest(mutant=name):
                 self.assertEqual(current.count(good), 1)
@@ -1858,9 +1908,10 @@ class DeclaredSpeedDeltaTests(unittest.TestCase):
     def test_each_gen3_batch_delta_is_declared_separately_and_undone_latest_first(self):
         # W02's Sturdy block follows W01's last Soundproof line, so undoing W01 first would not find W02's context.
         current = self.current
-        # The Rage / Leppa batch is the head of the chain, then W05, and the rest is K's chain exactly as K declared it.
-        self.assertEqual(GEN3_TRANSITION_DELTA, GEN3_RAGE_LEPPA_TRANSITION_DELTA + GEN3_W05_TRANSITION_DELTA
-                         + GEN3_K_TRANSITION_DELTA)
+        # W20 is the head of the chain, then the Rage / Leppa batch, then W05, and the rest is K's chain exactly as K
+        # declared it.
+        self.assertEqual(GEN3_TRANSITION_DELTA, GEN3_W20_TRANSITION_DELTA + GEN3_RAGE_LEPPA_TRANSITION_DELTA
+                         + GEN3_W05_TRANSITION_DELTA + GEN3_K_TRANSITION_DELTA)
         self.assertEqual(GEN3_K_TRANSITION_DELTA, GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA
                          + GEN3_W15_TRANSITION_DELTA + GEN3_W13_TRANSITION_DELTA
                          + GEN3_W03B_TRANSITION_DELTA + GEN3_W04_TRANSITION_DELTA
@@ -1905,8 +1956,11 @@ class DeclaredSpeedDeltaTests(unittest.TestCase):
     # Gen 3 wave 2: the W05 delta's own controls.
 
     def test_w05_reversal_gives_ks_exact_source_and_ks_chain_continues_unchanged(self):
-        current = self.w05_source()
+        current = self.w05_source()   # W20, then the Rage / Leppa batch, undone first
         self.assertEqual(len(GEN3_W05_TRANSITION_DELTA), 20)
+        from_w05 = GEN3_TRANSITION_DELTA[len(GEN3_W20_TRANSITION_DELTA + GEN3_RAGE_LEPPA_TRANSITION_DELTA):]
+        self.assertEqual(from_w05[:len(GEN3_W05_TRANSITION_DELTA)], GEN3_W05_TRANSITION_DELTA)
+        self.assertEqual(from_w05[len(GEN3_W05_TRANSITION_DELTA):], GEN3_K_TRANSITION_DELTA)
         self.assertNotEqual(_sha256(current), BEFORE_W05_TRANSITION_SHA256)
         k = undo(current, GEN3_W05_TRANSITION_DELTA)
         self.assertEqual(_sha256(k), BEFORE_W05_TRANSITION_SHA256)
@@ -1916,7 +1970,7 @@ class DeclaredSpeedDeltaTests(unittest.TestCase):
         self.assertEqual(undo(self.current), undo(k, rest))
 
     def test_w05_declaration_refuses_missing_duplicate_and_out_of_order_edits(self):
-        current = self.w05_source()
+        current = self.w05_source()   # W20, then the Rage / Leppa batch, undone first
         delta, target = GEN3_W05_TRANSITION_DELTA, BEFORE_W05_TRANSITION_SHA256
         self.assertEqual(_restoration(current, delta), target)   # unmutated
         for index, pair in enumerate(delta):
@@ -1942,7 +1996,7 @@ class DeclaredSpeedDeltaTests(unittest.TestCase):
         self.assertRefusedAt(current, GEN3_W13_TRANSITION_DELTA, GEN3_W13_TRANSITION_DELTA[2])
 
     def test_w05_mutants_are_rejected_by_their_own_reversal(self):
-        current = self.w05_source()
+        current = self.w05_source()   # W20, then the Rage / Leppa batch, undone first
         rest = GEN3_W05_TRANSITION_DELTA + GEN3_K_TRANSITION_DELTA + PART3_TRANSITION_DELTA + SPEED_DELTA
         self.assertEqual(_restoration(current, rest), PREVIOUS_TRANSITION_SHA256)
         # Unmutated: W05's reversal reaches K's bytes (outside assertRaises).
@@ -1954,22 +2008,37 @@ class DeclaredSpeedDeltaTests(unittest.TestCase):
                 changed = current.replace(good, bad)
                 self.assertNotEqual(changed, current)
                 self.assertNotEqual(_restoration(changed, GEN3_W05_TRANSITION_DELTA), BEFORE_W05_TRANSITION_SHA256)
-                # Nor does the whole chain reach the stored-speed anchor.
+                # Nor does the whole remaining chain reach the stored-speed anchor.
                 self.assertNotEqual(_restoration(changed, rest), PREVIOUS_TRANSITION_SHA256)
 
+    def test_w20_reversal_gives_rage_leppa_source_and_refuses_other_edits(self):
+        current, delta = self.current, GEN3_W20_TRANSITION_DELTA
+        self.assertEqual(len(delta), 1)
+        self.assertEqual(_restoration(current, delta), BEFORE_W20_TRANSITION_SHA256)   # unmutated
+        rage_leppa = self.rage_leppa_source()
+        self.assertRefusedAt(rage_leppa, delta, delta[0])                # missing edit; W20 cannot be undone twice
+        self.assertRefusedAt(current + delta[0][0], delta, delta[0])     # duplicate edit
+        self.assertNotEqual(_restoration(current, ()), BEFORE_W20_TRANSITION_SHA256)   # undeclared edit
+        for name, (good, bad) in GEN3_W20_MUTANTS.items():
+            with self.subTest(mutant=name):
+                self.assertEqual(current.count(good), 1)
+                self.assertNotEqual(bad, good)
+                self.assertNotEqual(_restoration(current.replace(good, bad), delta), BEFORE_W20_TRANSITION_SHA256)
+
     def test_rage_leppa_reversal_gives_the_w05_source_and_refuses_every_partial_declaration(self):
+        current = self.rage_leppa_source()   # W20 undone first
         delta, target = GEN3_RAGE_LEPPA_TRANSITION_DELTA, BEFORE_RAGE_LEPPA_TRANSITION_SHA256
         self.assertEqual(len(delta), 15)
-        self.assertEqual(_restoration(self.current, delta), target)
+        self.assertEqual(_restoration(current, delta), target)
         for index, pair in enumerate(delta):
             with self.subTest(pair=index):
-                self.assertEqual(self.current.count(pair[0]), 1)
-                self.assertRefusedAt(undo(self.current, (pair,)), delta, pair)                       # missing edit
-                self.assertNotEqual(_restoration(self.current, delta[:index] + delta[index + 1:]), target)   # undeclared
-                self.assertRefusedAt(self.current + pair[0], delta, pair)                            # duplicated edit
+                self.assertEqual(current.count(pair[0]), 1)
+                self.assertRefusedAt(undo(current, (pair,)), delta, pair)                       # missing edit
+                self.assertNotEqual(_restoration(current, delta[:index] + delta[index + 1:]), target)   # undeclared
+                self.assertRefusedAt(current + pair[0], delta, pair)                            # duplicated edit
         # W05 cannot be undone first: this batch extended its imports.
-        self.assertRefusedAt(self.current, GEN3_W05_TRANSITION_DELTA, GEN3_W05_TRANSITION_DELTA[0])
-        moves = _class_fields(self.current, 'MoveTable')
+        self.assertRefusedAt(current, GEN3_W05_TRANSITION_DELTA, GEN3_W05_TRANSITION_DELTA[0])
+        moves = _class_fields(current, 'MoveTable')
         self.assertEqual((len(moves), moves[41:]), (43, ['power_markers', 'berries']))
 
     def test_w05_live_layout_and_zero_initialisation(self):

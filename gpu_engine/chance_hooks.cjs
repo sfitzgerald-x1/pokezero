@@ -60,7 +60,7 @@ function validTape(c){
       c.entry_ties===undefined&&c.resuming===undefined)
     &&(c.shed_skin===undefined||row(c.shed_skin,[100,100]))
     &&(c.random_power===undefined||row(c.random_power,[RANDOM_POWER_BOUND,RANDOM_POWER_BOUND]))&&(c.residual_ties===undefined||row(c.residual_ties,[2,2,2,2,2,2,2,2]))&&(c.multihit===undefined||validMultihit(c.multihit))
-    &&(c.protect_stall_order===undefined||c.protect_stall_order===0||c.protect_stall_order===1);
+    &&(c.item_pick===undefined||row(c.item_pick,[60,60]))&&(c.protect_stall_order===undefined||c.protect_stall_order===0||c.protect_stall_order===1);
 }
 function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',options={}) {
   const strictNoRng=options.strictNoRng===true;
@@ -444,7 +444,7 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
       }
       return oldSample.call(this,items);
     }
-    const s=seat(this);if(s!==0&&s!==1)return unknown('MISSING_ACTOR','sample');
+    if(this.effect?.id==='starfberry')return starfPick(this,c,items);const s=seat(this);if(s!==0&&s!==1)return unknown('MISSING_ACTOR','sample');
     if(this.activeMove?.id==='sleeptalk'&&items.length>=1&&items.length<=4)
       return items[take(c,'sleep_talk',s,c.sleep_talk[s])%items.length];
     // Gen 3 batch W15: Tri Attack's secondary onHit status = this.sample(['brn', 'par', 'frz']) (data/moves.ts:19863-19864),
@@ -1117,6 +1117,17 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
   function multihitCount(b,c,s){
     const raw=multihitTake(b,c,'multihit_count',s,0,1,undefined,{count:MULTIHIT_HIT_SAMPLE[c.multihit?.[s]?.[0]]});
     mhFrames[s].count=MULTIHIT_HIT_SAMPLE[raw];return raw;
+  }
+  // Gen 3 batch W20 (I3): Starf Berry's onEat sample(stats) (data/items.ts:6029-6042), a residual with no acting move, so
+  // the seat is the holder's (eatItem's singleEvent('Eat') state target), not seat(this). items is the simulator's own list
+  // of stages below +6 in boost-key order; the optional tape field item_pick [2] in [0,60) (W19's ChanceInputs.item_pick)
+  // answers items[v % n], as held_extra.consume_pinch_extra. n = 1 still reads it; n = 0 never calls sample.
+  function starfPick(b,c,items){
+    const holder=b.effectState?.target,s=holder?.side?.n,order=['atk','def','spa','spd','spe'];
+    if((s!==0&&s!==1)||!singles(b)||!active(b,holder)||!items.length
+      ||items.join()!==order.filter(k=>holder.boosts[k]<6).join())return unknown('ITEM_PICK_CONTEXT',{items});
+    if(!Array.isArray(c.item_pick))return unknown('ITEM_PICK_STREAM_ABSENT',{side:s});
+    return items[take(c,'item_pick',s,c.item_pick[s])%items.length];
   }
   return Object.freeze({pinnedRevision:()=>pinnedOriginals?.revision??null,installObservedMethod});
 }

@@ -3522,6 +3522,19 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                     eligible=eligible & heal_event)
                 work=work._replace(item=_set_active(work.item,work,side,item),
                     boosts=_set_active(work.boosts,work,side,boosts))
+                # Gen 3 batch W20 (I3): Lansat and Starf, the same residual 10/4 handler slot (held_extra.consume_pinch_extra).
+                # Starf's draw is the holder's side of W19's item_pick. This base has no such stream, so the pick is None and
+                # Starf is not eaten; at the W19 rebase it becomes item_pick_draws[rows,side] (the saved copy on a resumed turn).
+                if table.held_extra is not None:
+                    _w20_item_pick=None
+                    _w20=held_rules.consume_pinch_extra(table.held_extra,_active(work.item,work,side),
+                        _active(work.boosts,work,side),_active(work.volatile,work,side),hp,_active(work.max_hp,work,side),
+                        _w20_item_pick,eligible=eligible & heal_event)
+                    work=work._replace(item=_set_active(work.item,work,side,_w20.item),
+                        boosts=_set_active(work.boosts,work,side,_w20.boosts),
+                        volatile=_set_active(work.volatile,work,side,_w20.volatile))
+                    if _lifecycle_trace:   # no FULL callback for these eats: the frame is refused, never silently admitted
+                        _public_trace=status_callbacks.unknown(_public_trace,_w20.eaten)
                 if _device_public is not None:device_public.item_changes(_device_public,_device_residual_before,work,eligible & heal_event)
                 if _lifecycle_trace:
                     _public_trace=pinch_callbacks.finish(_public_trace,_pinch_pending,item,boosts)
