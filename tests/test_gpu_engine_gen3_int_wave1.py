@@ -523,7 +523,8 @@ class LayoutDecodeTests(unittest.TestCase):
         spec no longer reaches the spec check (that layout is not the current one, so the schema gate refuses first). The
         spec check itself is kept with the full current layout, for K's leaf and for W05's."""
         from gpu_engine import finite_gameplay_comparison as g
-        self.assertEqual(g.STATE_FIELDS - g.PRE_STOCKPILE_FIELDS, frozenset(g.STOCKPILE_FIELDS))
+        self.assertEqual(g.PRE_LOCK_FIELDS - g.PRE_STOCKPILE_FIELDS, frozenset(g.STOCKPILE_FIELDS))
+        self.assertEqual(g.STATE_FIELDS - g.PRE_LOCK_FIELDS, frozenset(g.LOCK_FIELDS))
         for fields, name, shape in ((g.PRE_RESIDUAL_TIES_FIELDS, 'residual_tie_draws', [7]),
                                     (g.PRE_MULTIHIT_FIELDS, 'multihit_draws', [2, 19]),
                                     (g.PRE_STOCKPILE_FIELDS, 'stockpile_layers', [2, 5])):
@@ -579,8 +580,9 @@ class LayoutDecodeTests(unittest.TestCase):
         # K's W03b-layout root (no residual_ties copy) predates W05 as well: it carries neither leaf and gains both as zero.
         # Neither root carries a wave-3, wave-4 or wave-5 leaf: those come only after W05's.
         from gpu_engine.state import LOCK_MON_LEAVES, LOCK_SLOT_LEAVES
+        w06 = (*LOCK_SLOT_LEAVES, *LOCK_MON_LEAVES, 'lock_fatigue_draws')
         wave345 = ('future_counter', 'future_move', 'future_damage', 'future_source', 'delayed_accuracy_draws',
-                   'active_move_actions', 'stockpile_layers', *LOCK_SLOT_LEAVES, *LOCK_MON_LEAVES, 'lock_fatigue_draws')
+                   'active_move_actions', 'stockpile_layers', *w06)
         old = {k: v for k, v in raw.items() if k not in ('residual_tie_draws', 'multihit_draws', *wave345)}
         out = ordinary_panel._batched(old).residual_tie_draws
         self.assertEqual((np.asarray(out).tolist(), np.asarray(out).dtype), ([[0] * 8], np.int32))
@@ -597,7 +599,7 @@ class LayoutDecodeTests(unittest.TestCase):
         self.assertEqual(np.asarray(out.residual_tie_draws).tolist(), [[0, 1, 0, 1, 0, 1, 0, 1]])
         self.assertEqual((np.asarray(out.multihit_draws).tolist(), np.asarray(out.multihit_draws).dtype),
                          ([W05_ZERO], np.int32))
-        no_ties = {k: v for k, v in raw.items() if k != 'residual_tie_draws' and k not in w06}
+        no_ties = {k: v for k, v in raw.items() if k != 'residual_tie_draws' and k not in wave345}
         with self.assertRaisesRegex(ValueError, 'multihit copy on a layout from before W13'):
             ordinary_panel._batched(no_ties)
         # W06: the M03 leaves are all-or-none and only on the current layout (with W13's and W05's copies); W05's complete

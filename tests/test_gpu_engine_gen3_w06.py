@@ -512,6 +512,65 @@ class WhirlwindDepartureMirrorTests(StepHarness, unittest.TestCase):
                     self.assertEqual(int(arr[0, drag_side, 1]), 3, name)
                     self.assertEqual(int(arr[0, opp, 0]), 2, name)
 
+    # Every per-mon leaf entry.depart clears on the departing member, with its cleared value.
+    EXTERNAL = ('recharge_counter', 'charge_move', 'charge_counter', 'recharge_stamp', 'charge_stamp')
+    CLEARED = dict({name: 0 for name in (
+        'boosts', 'volatile', 'confusion_counter', 'protect_counter', 'substitute_hp', 'choice_move', 'last_move',
+        'encore_move', 'encore_counter', 'perish_counter', 'yawn_counter', 'partial_trap_counter', 'stockpile_layers',
+        'locked_move', 'locked_counter', 'locked_aux', 'locked_stamp', 'lock_clock', 'bide_damage') + EXTERNAL},
+        attract_source=-1, partial_trap_source=-1, bide_source=-1)
+    # What phazing.drag itself writes after entry.depart returns.
+    INSTALLED = ('active', 'active_turns', 'trapped', 'baton_pass', 'last_action_kind', 'last_action_index')
+
+    def populated(self, drag_side):
+        """Live values on the departing active (4), its bench ally (3) and the opposing active (2) in every such leaf."""
+        s = self.build([(TACKLE, {})])
+        opp = 1 - drag_side
+        for name in self.CLEARED:
+            leaf = getattr(s, name)
+            s = s._replace(**{name: leaf.at[0, drag_side, 0].set(4).at[0, drag_side, 1].set(3).at[0, opp, 0].set(2)})
+        return s._replace(active_move_actions=s.active_move_actions.at[0].set(5))
+
+    def mirrored(self, s, drag_side):
+        from types import SimpleNamespace
+        import jax.numpy as j
+        from gpu_engine import engine_whirlwind_callbacks as ww
+        return ww._departed(SimpleNamespace(before=s, side=j.asarray([1 - drag_side], j.int32)), j.asarray([1], j.int32))
+
+    def test_departed_clears_live_external_payloads_and_stamps_on_the_departing_member_only(self):
+        for drag_side in (0, 1):
+            after = self.mirrored(self.populated(drag_side), drag_side)
+            for name in self.EXTERNAL:
+                with self.subTest(drag_side=drag_side, leaf=name):
+                    leaf = np.asarray(getattr(after, name))[0]
+                    self.assertEqual((int(leaf[drag_side, 0]), int(leaf[drag_side, 1]), int(leaf[1 - drag_side, 0])),
+                                     (0, 3, 2))
+
+    def test_departed_equals_the_real_depart_and_an_omitted_clear_is_rejected(self):
+        """The oracle is entry.depart itself, the call phazing.drag makes. Mutants: one leaf's clear omitted on the
+        departing member, and one leaf cleared on the whole side; engine_whirlwind_callbacks.equal rejects each."""
+        import jax.numpy as j
+        from gpu_engine import engine_whirlwind_callbacks as ww, entry
+        for drag_side in (0, 1):
+            s = self.populated(drag_side)
+            real = entry.depart(s, j.asarray([drag_side], j.int32), None, eligible=j.ones(1, bool))
+            after = self.mirrored(s, drag_side)
+            for name in s._fields:
+                if name in self.INSTALLED:continue
+                with self.subTest(drag_side=drag_side, leaf=name):
+                    np.testing.assert_array_equal(np.asarray(getattr(after, name)), np.asarray(getattr(real, name)))
+            # The state the drag hands to install: the real departure plus the drag's own installation writes.
+            installed = real._replace(**{name: getattr(after, name) for name in self.INSTALLED})
+            self.assertEqual(np.asarray(ww.equal(after, installed)).tolist(), [True])
+            for name, cleared in self.CLEARED.items():
+                with self.subTest(drag_side=drag_side, mutant=name):
+                    leaf = getattr(after, name)
+                    self.assertTrue(bool((np.asarray(leaf)[0, drag_side, 0] == cleared).all()))
+                    omitted = after._replace(**{name: leaf.at[0, drag_side, 0].set(getattr(s, name)[0, drag_side, 0])})
+                    self.assertEqual(np.asarray(ww.equal(omitted, installed)).tolist(), [False])
+                    whole_side = after._replace(**{name: leaf.at[0, drag_side].set(cleared)})
+                    self.assertEqual(np.asarray(ww.equal(whole_side, installed)).tolist(), [False])
+
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
 class RequestTests(StepHarness, unittest.TestCase):

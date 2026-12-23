@@ -347,6 +347,277 @@ class NonLeakTests(DeviceHarness, unittest.TestCase):
         assert_same_carry(self, out_a.trackers, out_b.trackers)
 
 
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class LockedRequestTests(unittest.TestCase):
+    """The device encoder's request for a forced move: one row in action 0 naming the oldest answerer's move
+    (state.get_locked_move), against the original writer on the request Showdown sends ([{move, id}], trapped).
+
+    The encoder fixture's dex has no M03 move, so Body Slam (2) or Surf (1) stands in for the locked id: the encoder reads
+    a lock by its slot leaves, never by its name. Owner 0's active is physical 1 with moves [Surf 1, Body Slam 2]."""
+
+    @classmethod
+    def setUpClass(cls):
+        from typing import NamedTuple
+        import test_gpu_engine_device_observation as fixture
+        from gpu_engine import engine_device_observation as e
+        from gpu_engine.state import LOCK_MON_LEAVES, LOCK_SLOT_LEAVES
+        fixture.DeviceObservationTests.setUpClass()
+        cls.fixture, cls.e = fixture.DeviceObservationTests(), e
+        cls.Locked = NamedTuple('Locked', [(n, object) for n in fixture.State._fields + ('recharge_counter',)
+                                           + LOCK_SLOT_LEAVES + LOCK_MON_LEAVES])
+        cls.slot_leaves, cls.mon_leaves = LOCK_SLOT_LEAVES, LOCK_MON_LEAVES
+
+    def state(self, *, side=0, mon=1, moves=None, pp=None, m03=None, charge=None, recharge=None):
+        """m03 = (LOCK_SLOT, move, stamp); charge = (move, stamp); recharge = its stamp, on side's mon."""
+        import jax.numpy as j
+        s = self.fixture.facts(b=1)[0]
+        zero = lambda: j.zeros((1, 2, 6), j.int32)
+        leaves = {n: j.zeros((1, 2, 6, 5), j.int32) for n in self.slot_leaves}
+        leaves.update({n: zero() for n in self.mon_leaves}, bide_source=j.full((1, 2, 6), -1, j.int32),
+                      recharge_counter=zero())
+        at = (0, side, mon)
+        if moves is not None:s = s._replace(moves=s.moves.at[at].set(j.asarray(moves, j.int32)))
+        if pp is not None:s = s._replace(pp=s.pp.at[at].set(j.asarray(pp, j.int32)))
+        if m03 is not None:
+            slot, move, stamp = m03
+            for name, value in (('locked_move', move), ('locked_counter', 2), ('locked_aux', 2), ('locked_stamp', stamp)):
+                leaves[name] = leaves[name].at[at + (slot,)].set(value)
+        if charge is not None:
+            s = s._replace(charge_move=s.charge_move.at[at].set(charge[0]))
+            leaves['charge_stamp'] = leaves['charge_stamp'].at[at].set(charge[1])
+        if recharge is not None:
+            leaves['recharge_counter'] = leaves['recharge_counter'].at[at].set(1)
+            leaves['recharge_stamp'] = leaves['recharge_stamp'].at[at].set(recharge)
+        return self.Locked(**s._asdict(), **leaves)
+
+    def encode(self, state, legal=None):
+        import jax.numpy as j
+        _, public, owners, plain = self.fixture.facts(b=1)
+        legal = plain if legal is None else j.asarray([legal], bool)
+        return self.e.encode(state, public, self.fixture.tables, observer_sides=owners, legal_action_mask=legal)
+
+    def check(self, state, name, label, slot):
+        """Every action cell equals the original writer's on the forced request, and action 0 dispatches to `slot`."""
+        import jax.numpy as j
+        from pokezero import showdown as s
+        from gpu_engine.state import usable_moves
+        self.assertEqual(np.asarray(usable_moves(state))[0, 0].tolist(), [k == slot for k in range(4)])
+        out = self.encode(state, [k == slot for k in range(9)])
+        raw = {'side': {'id': 'p1', 'pokemon': [dict(ident='p1: ' + n, details=n + ', L80, M', condition='120/240',
+            active=i == 0, ability='Immunity', item='Leftovers',
+            stats={'atk': 151, 'def': 160, 'spa': 170, 'spd': 180, 'spe': 190}) for i, n in enumerate(('Snorlax', 'Gardevoir'))]},
+            'active': [{'moves': [{'move': label, 'id': name}], 'trapped': True}]}
+        team = s._self_team_from_request(raw, 'p1')
+        source = SimpleNamespace(request=raw, self_team=team, self_active=team[0], legal_action_mask=s._legal_action_mask(raw))
+        self.assertEqual(list(source.legal_action_mask), [True] + [False] * 8)
+        nums = [[0.] * s.V4_PRIVATE_WRITER_NUMERIC_FEATURE_COUNT for _ in range(23)]
+        cats = [[''] * 60 for _ in range(23)]
+        catalog = self.fixture.catalog
+        s._encode_action_tokens(cats, nums, source, dex=catalog.dex)
+        np.testing.assert_allclose(out.numeric_features[0, 13:22], np.asarray(s._project_v4_numeric_rows(nums)[13:22]),
+                                   rtol=0, atol=1e-6)
+        np.testing.assert_array_equal(out.categorical_ids[0, 13:22],
+                                      [[catalog.vocabulary.encode(x) for x in row[:41]] for row in cats[13:22]])
+        self.assertEqual(int(out.categorical_ids[0, 13, 0]), catalog.vocabulary.encode('move:' + name))
+        self.assertEqual(np.asarray(out.numeric_features)[0, 13:17, self.e._index('PRESENT')].tolist(), [1, 0, 0, 0])
+        self.assertEqual(self.e.map_actions(out, state, j.zeros(1, j.int32), j.zeros(1, j.int32)).tolist(), [slot])
+
+    def test_every_m03_lock_in_a_nonzero_physical_slot(self):
+        for slot in range(5):       # lockedmove, rollout, iceball, uproar, bide
+            with self.subTest(lock_slot=slot):
+                self.check(self.state(m03=(slot, 2, 1)), 'bodyslam', 'Body Slam', 1)
+
+    def test_a_locked_move_without_pp_is_not_struggle(self):
+        self.check(self.state(m03=(LOCKEDMOVE_SLOT, 2, 1), pp=[12, 0, 0, 0]), 'bodyslam', 'Body Slam', 1)
+        self.check(self.state(m03=(LOCKEDMOVE_SLOT, 2, 1), pp=[0, 0, 0, 0]), 'bodyslam', 'Body Slam', 1)
+
+    def test_an_absent_locked_move_is_named_and_never_the_slot_0_move(self):
+        """A Baton recipient holds the passer's lock: the row names it, and slot 0 (Surf) is only its transport index."""
+        self.check(self.state(m03=(LOCKEDMOVE_SLOT, 2, 1), moves=[1, 0, 0, 0], pp=[12, 0, 0, 0]), 'bodyslam', 'Body Slam', 0)
+        self.check(self.state(m03=(LOCKEDMOVE_SLOT, 2, 1), moves=[1, 0, 0, 0], pp=[0, 0, 0, 0]), 'bodyslam', 'Body Slam', 0)
+
+    def test_a_concurrent_external_lock_yields_to_the_oldest_stamp_in_both_directions(self):
+        lock_at = lambda stamp: (LOCKEDMOVE_SLOT, 2, stamp)
+        self.check(self.state(m03=lock_at(2), charge=(1, 1)), 'surf', 'Surf', 0)
+        self.check(self.state(m03=lock_at(1), charge=(1, 2)), 'bodyslam', 'Body Slam', 1)
+        self.check(self.state(m03=lock_at(2), recharge=1), 'recharge', 'Recharge', 0)
+        self.check(self.state(m03=lock_at(1), recharge=2), 'bodyslam', 'Body Slam', 1)
+
+    def test_unlocked_output_is_bit_identical_and_only_the_owners_active_lock_is_read(self):
+        """Neutral lock leaves change no cell; neither does the owner's benched mon's lock nor the opponent's."""
+        plain = self.encode(self.fixture.facts(b=1)[0])
+        for state in (self.state(), self.state(mon=0, m03=(LOCKEDMOVE_SLOT, 2, 1), recharge=2),
+                      self.state(side=1, m03=(LOCKEDMOVE_SLOT, 2, 1), recharge=2)):
+            assert_same_carry(self, plain, self.encode(state))
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class LockedRolloutLabelTests(unittest.TestCase):
+    """The device rollout's opponent-action label names the same oldest answerer (the collector fixture of
+    tests/test_gpu_engine_v5_device_rollout.py; here, in the nightly tier, because each case compiles a collector)."""
+
+    def test_semantic_label_uses_the_oldest_locked_answerer(self):
+        """Lane 0's side 1 holds the locks; every slot is Tackle (1) at zero PP. Move classes: Tackle 0, Struggle 1, Solar
+        Beam 2 (engine id 3). Lane 1 holds nothing: Struggle."""
+        import test_gpu_engine_v5_device_rollout as rollout
+        at = (0, 1, 0)
+
+        def held(move, stamp, *, charge=0, charge_stamp=0, recharge_stamp=0):
+            def edit(s):
+                values = dict(locked_move=(at + (0,), move), locked_counter=(at + (0,), 2), locked_stamp=(at + (0,), stamp),
+                              charge_move=(at, charge), charge_stamp=(at, charge_stamp), recharge_stamp=(at, recharge_stamp),
+                              recharge_counter=(at, int(recharge_stamp > 0)))
+                return s._replace(**{n: getattr(s, n).at[index].set(v) for n, (index, v) in values.items()})
+            return edit
+        cases = (('absent slot', held(3, 1), 2), ('zero PP', held(1, 1), 0),
+                 ('M03 before charge', held(1, 1, charge=3, charge_stamp=2), 0),
+                 ('charge before M03', held(1, 2, charge=3, charge_stamp=1), 2),
+                 ('M03 before recharge', held(3, 1, recharge_stamp=2), 2),
+                 ('recharge before M03', held(3, 2, recharge_stamp=1), None))    # Recharge has no move class: masked
+        for name, edit, target in cases:
+            with self.subTest(name):
+                out, _ = rollout.DeviceRolloutTests('run_fake').run_fake(charged_child=True, edit=edit)
+                mask, targets = np.asarray(out.frames.semantic_mask), np.asarray(out.frames.semantic_targets)
+                self.assertEqual(bool(mask[0, 0, 0]), target is not None)
+                self.assertEqual(int(targets[0, 0, 0]), -1 if target is None else target)
+                self.assertEqual((bool(mask[0, 1, 0]), int(targets[0, 1, 0])), (True, 1))
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class LockedContinuationHookTests(unittest.TestCase):
+    """hooks.move(locked_continuation=...) against the retained B2 fold (public_moves, public_tendency) and the host parser
+    (showdown._ReplayParser) on |move|...|[from] lockedmove."""
+
+    @classmethod
+    def setUpClass(cls):
+        import test_gpu_engine_device_observation as fixture
+        from gpu_engine import engine_device_public_hooks as h
+        fixture.DeviceObservationTests.setUpClass()
+        cls.catalog, cls.tables, cls.h = fixture.DeviceObservationTests.catalog, fixture.DeviceObservationTests.tables, h
+
+    def snorlax(self, b):
+        import jax.numpy as j
+        from gpu_engine.state import empty_state
+        shape = (b, 2, 6)
+        return empty_state(b)._replace(done=j.zeros(b, bool), species=j.full(shape, 2, j.int32), hp=j.full(shape, 100, j.int32),
+                                       max_hp=j.full(shape, 100, j.int32), level=j.full(shape, 80, j.int32))
+
+    def device(self, tagged):
+        """Side 1: lane 0 uses Surf then Surf (a lock on its own move), lane 1 Body Slam then Surf (a lock whose move it
+        never showed), lane 2 only Surf (a Baton recipient's first move). A public Choice item arrives before the last."""
+        import jax
+        import jax.numpy as j
+        from gpu_engine import engine_device_trackers as tr
+        yes = j.ones(3, bool)
+
+        def run(s):
+            c = self.h.initialize(s, self.tables.belief)
+            c = self.h.move(c, s, 1, j.asarray([1, 2, 1], j.int32), j.asarray([True, True, False]), pp_use=True)
+            c = self.h.feature(c, 1, s.active[:, 1], 'choice_public', j.ones(3, j.int32), yes)
+            before = c.trackers
+            c = self.h.move(c, s, 1, j.ones(3, j.int32), yes, pp_use=not tagged,
+                            **({'locked_continuation': yes} if tagged else {}))
+            return before, c.trackers, tr.readout(c.trackers, j.zeros(3, j.int32))
+        return jax.jit(run)(self.snorlax(3))
+
+    def retained(self, tagged):
+        import jax.numpy as j
+        from gpu_engine import public_belief, public_mon_state, public_moves
+        catalog = self.catalog;b = 3
+        source, public = catalog.source.species_id('snorlax'), catalog.species.species_id('snorlax')
+        belief = public_belief.initialize(j.zeros((b, 2, 6), j.int32).at[:, 0, 0].set(source), catalog.source.device)
+        mons = public_mon_state.initialize(b, species_binding=catalog.species.device.binding)
+        mons = mons._replace(encounter=mons.encounter.at[:, 1, 0].set(1), active=mons.active.at[:, 1].set(0),
+                             species=mons.species.at[:, 1, 0].set(public), source_species=mons.source_species.at[:, 1, 0].set(source))
+        args = dict(side=j.ones(b, j.int32), slot=j.zeros(b, j.int32), encounter=j.ones(b, j.int32))
+        surf, slam = catalog.moves.move_id('surf'), catalog.moves.move_id('bodyslam')
+        first = public_moves.record_move(public_moves.initialize(b, catalog.moves.device), belief, mons, catalog.moves.device,
+            catalog.source.device, move_id=j.asarray([surf, slam, surf], j.int32), valid=j.asarray([True, True, False]), **args)
+        caller = public_moves.LOCKED_MOVE if tagged else public_moves.NONE
+        second = public_moves.record_move(first.state, first.beliefs, mons, catalog.moves.device, catalog.source.device,
+            move_id=j.full(b, surf, j.int32), caller=j.full(b, caller, j.int32), has_from=j.full(b, tagged), **args)
+        self.assertTrue(bool(second.admitted.all()))
+        return first, second
+
+    def test_reveal_pp_last_move_narrowing_and_choice_match_the_retained_fold(self):
+        for tagged in (True, False):
+            with self.subTest(tagged=tagged):
+                before, after, view = self.device(tagged)
+                first, second = self.retained(tagged)
+                np.testing.assert_array_equal(self.tables.belief.engine_move[view.revealed_moves[:, 0]],
+                                              second.state.move_ids[:, 1, 0, :4])
+                np.testing.assert_array_equal(view.move_pp_used[:, 0], second.state.uses[:, 1, 0, :4])
+                self.assertEqual(view.last_moves[:, 0].tolist(), [1, 2, -1] if tagged else [1, 1, 1])
+                self.assertEqual(np.asarray(after.mon_features['choice_locked'])[:, 1, 0].tolist(), [int(not tagged)] * 3)
+                if tagged:
+                    # Neither fold learns anything: the transferred move is not in the holder's set.
+                    self.assertEqual(view.revealed_moves[:, 0].tolist(), [[1, 0, 0, 0], [2, 0, 0, 0], [0, 0, 0, 0]])
+                    np.testing.assert_array_equal(after.belief_mask, before.belief_mask)
+                    np.testing.assert_array_equal(second.state.last_id, first.state.last_id)
+                    assert_same_carry(self, second.beliefs, first.beliefs)
+                else:
+                    # Control: the same line without the tag narrows (this catalog has a Snorlax set without Surf).
+                    self.assertFalse(np.array_equal(np.asarray(after.belief_mask)[2], np.asarray(before.belief_mask)[2]))
+
+    def test_the_static_default_equals_an_all_false_mask(self):
+        import jax.numpy as j
+        s = self.snorlax(2);yes = j.ones(2, bool);move = j.asarray([1, 2], j.int32)
+        run = lambda **kw: self.h.move(self.h.initialize(s, self.tables.belief), s, 1, move, yes, pp_use=True, **kw).trackers
+        assert_same_carry(self, run(), run(locked_continuation=j.zeros(2, bool)))
+
+    def test_the_move_line_still_ends_a_stall_chain(self):
+        import jax.numpy as j
+        s = self.snorlax(1);yes = j.ones(1, bool);c = self.h.initialize(s, self.tables.belief)
+        c = self.h.feature(c, 1, s.active[:, 1], 'stall_counter', j.ones(1, j.int32), yes)
+        c = self.h.move(c, s, 1, j.ones(1, j.int32), yes, locked_continuation=yes)
+        self.assertEqual(int(c.trackers.mon_features['stall_counter'][0, 1, 0]), 0)
+
+    def test_the_decision_opportunity_matches_public_tendency(self):
+        import jax.numpy as j
+        from gpu_engine import public_tendency as ref
+        catalog = ref.compile_tendency(self.catalog.species, self.catalog.moves, self.catalog.vocabulary)
+        for tag, count in (('|[from] lockedmove', 0), ('', 1)):
+            with self.subTest(tag=tag):
+                r = ref.initialize(1, catalog.device, species_binding=catalog.device.species_binding, complete_prefix=True)
+                for line in ('|switch|p1a: Absol|Absol, L80|100/100', '|switch|p2a: Snorlax|Snorlax, L80|100/100', '|turn|1',
+                             '|move|p2a: Snorlax|Surf|p1a: Absol' + tag):
+                    r, valid = ref.apply(r, catalog.device, ref.decode_line(line, catalog=catalog),
+                                         producer_binding=catalog.device.binding)
+                    self.assertTrue(bool(valid.all()), line)
+                s = self.snorlax(1);yes = j.ones(1, bool)
+                c = self.h.move(self.h.initialize(s, self.tables.belief), s, 1, j.ones(1, j.int32), yes,
+                                locked_continuation=yes if tag else False)
+                self.assertEqual(int(r.opportunities[0, 1]), count)
+                self.assertEqual(int(c.trackers.tendency.opportunities[0, 1]), count)
+
+    def test_the_host_parser_keeps_last_move_and_choice_on_the_tagged_line(self):
+        from pokezero.showdown import _ReplayParser
+        p = _ReplayParser()
+        p.feed(['|gen|3', '|gametype|singles', '|switch|p1a: Snorlax|Snorlax, L80|100/100',
+                '|switch|p2a: Snorlax|Snorlax, L80|100/100', '|turn|1'])
+        p.choice_item_public['p2'] = True
+        p.feed(['|move|p2a: Snorlax|Surf|p1a: Snorlax|[from] lockedmove'])
+        self.assertEqual((p.last_used_move['p2'], p.choice_locked['p2']), ('switch', False))
+        p.feed(['|move|p2a: Snorlax|Surf|p1a: Snorlax'])
+        self.assertEqual((p.last_used_move['p2'], p.choice_locked['p2']), ('surf', True))
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class LockedContinuationStepTests(DeviceHarness, unittest.TestCase):
+    def test_a_continuation_publishes_nothing_through_the_real_step(self):
+        """0 a held Thrash in the holder's slot 0; 1 a transferred Thrash its holder (all Splash) does not know; 2 the
+        first Thrash (control). All three hit; only lane 2's line is a selection."""
+        held = lock(0, LOCKEDMOVE_SLOT, THRASH, 2, aux=3)
+        init, out, _ = self.device([(THRASH, held), (SPLASH, held), (THRASH, {})])
+        self.assertTrue((self.at(out.step.state, 'hp', 1) < 320).all())
+        self.assertEqual(np.asarray(out.trackers.observed_moves)[:, 0, 0].tolist(),
+                         [[0, 0, 0, 0], [0, 0, 0, 0], [THRASH, 0, 0, 0]])
+        self.assertEqual(np.asarray(out.trackers.pp_used)[:, 0, 0].tolist(), [[0, 0, 0, 0], [0, 0, 0, 0], [1, 0, 0, 0]])
+        last, start = (np.asarray(t.last_moves)[:, 0, 0] for t in (out.trackers, init.trackers))
+        self.assertEqual(last.tolist(), [int(start[0]), int(start[1]), THRASH])
+        self.assertNotIn(THRASH, start.tolist())
+
+
 class HypotheticalWorldRefusalTests(unittest.TestCase):
     """Non-initial hypothetical worlds carrying any W06 move refuse by name rather than defaulting lock/Defense-Curl leaves to 0."""
 

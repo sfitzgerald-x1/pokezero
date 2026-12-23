@@ -1751,7 +1751,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         if _device_public is not None:_device_move_before=work
         if _device_public is not None:
             device_public.observe(_device_public,work,eligible)
-            device_public.move(_device_public,work,side,caller_move,caller_acts,
+            device_public.move(_device_public,work,side,caller_move,caller_acts,locked_continuation=charge_locked | _w06_exempt,
                 pp_use=~charge_locked & ~_w06_exempt & ~struggle[rows,side],original=not False,pressure_table=table.pressure)
         # Gen 3 batch W14 (M09c.R2, X3): the move AfterMove names is the one ACTUALLY executed, battle.activeMove
         # (sim/battle-actions.ts:367): the called move after a Sleep Talk call that executes, otherwise the outer move. The

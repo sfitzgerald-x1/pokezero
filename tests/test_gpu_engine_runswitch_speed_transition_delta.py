@@ -53,7 +53,7 @@ PREVIOUS_TRANSITION_SHA256 = 'fc175ee0cc49e82cc3fa957773b0209b0ec7ff07e15c4c87e6
 # wave-3 (W12, then W08) reversal must reach.
 # CURRENT_TRANSITION_SHA256 is UNMEASURED (None): the wave-3 pin step must fill it from the final bytes;
 # test_current_source_is_the_measured_amended_source FAILS until then.
-CURRENT_TRANSITION_SHA256: str | None = '25f8d7774d035b4116f0f52f3a1debac4c1df5b5fe266c00a500b4cf93eb5c0c'
+CURRENT_TRANSITION_SHA256: str | None = '0147e7d9bf133ef535957b9d879be49aa7dab6fa31b0f818758532fd2a13552c'
 BEFORE_WAVE5_TRANSITION_SHA256 = '62cea4ae5167fb105a5a23d69b913def3ce53627f9fe4a0723cb654fcde6addc'  # Wave 4 (W09+W14+W16) on origin/main 3de31269dc
 BEFORE_WAVE4_TRANSITION_SHA256 = '80348e1343ef22ebfdc197bf274027686626818e524529506b527dc925591d9b'  # Wave 3 (W08 + W12) on origin/main 08140498e
 BEFORE_WAVE3_TRANSITION_SHA256 = '166c249af67ef35dd702f48dfc50ac7b44085f1b1a5d3a0e757047c4c0a26506'  # W20 on the Rage / Leppa batch (main 80391ef01)
@@ -1787,7 +1787,7 @@ GEN3_WAVE5_TRANSITION_DELTA = (
      '        old_pp = work.pp[rows, side, active, chosen_slot]\n        acts &= charge_locked | struggle[rows,side] | (old_pp>0)\n        used_pp = 1\n'),
     ('        work = work._replace(pp=work.pp.at[rows, side, active, chosen_slot].set(\n            jnp.where(acts & ~charge_locked & ~_w06_exempt & ~struggle[rows, side], jnp.maximum(0, old_pp - used_pp), old_pp)))\n        work=work._replace(last_move=_set_active(work.last_move,work,side,\n',
      '        work = work._replace(pp=work.pp.at[rows, side, active, chosen_slot].set(\n            jnp.where(acts & ~charge_locked & ~struggle[rows, side], jnp.maximum(0, old_pp - used_pp), old_pp)))\n        work=work._replace(last_move=_set_active(work.last_move,work,side,\n'),
-    ('            device_public.move(_device_public,work,side,caller_move,caller_acts,\n                pp_use=~charge_locked & ~_w06_exempt & ~struggle[rows,side],original=not False,pressure_table=table.pressure)\n        # Gen 3 batch W14 (M09c.R2, X3): the move AfterMove names is the one ACTUALLY executed, battle.activeMove\n',
+    ('            device_public.move(_device_public,work,side,caller_move,caller_acts,locked_continuation=charge_locked | _w06_exempt,\n                pp_use=~charge_locked & ~_w06_exempt & ~struggle[rows,side],original=not False,pressure_table=table.pressure)\n        # Gen 3 batch W14 (M09c.R2, X3): the move AfterMove names is the one ACTUALLY executed, battle.activeMove\n',
      '            device_public.move(_device_public,work,side,caller_move,caller_acts,\n                pp_use=~charge_locked & ~struggle[rows,side],original=not False,pressure_table=table.pressure)\n        # Gen 3 batch W14 (M09c.R2, X3): the move AfterMove names is the one ACTUALLY executed, battle.activeMove\n'),
     ('                work=work._replace(pp=work.pp.at[rows,side,active,chosen_slot].set(\n                    jnp.where(acts & sleep_usable & ~charge_locked & ~_w06_exempt & ~struggle[rows,side],\n                        jnp.maximum(0,caller_pp-called_extra),caller_pp)))\n',
      '                work=work._replace(pp=work.pp.at[rows,side,active,chosen_slot].set(\n                    jnp.where(acts & sleep_usable & ~charge_locked & ~struggle[rows,side],\n                        jnp.maximum(0,caller_pp-called_extra),caller_pp)))\n'),

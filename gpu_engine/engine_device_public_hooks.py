@@ -661,7 +661,7 @@ def transform(c,before,after,side,use):
 
 
 def move(c,state,side,move,use,*,pp_use=False,original=True,count_turn=True,preparation=False,from_tag=False,caller_move=None,target_hp=None,
-         pressure_table=None):
+         pressure_table=None,locked_continuation=False):
     """Actual declarations charge public PP, never hidden physical PP cost.
 
     The ledger for side s is read as opponent knowledge only by seat 1-s.
@@ -693,7 +693,17 @@ def move(c,state,side,move,use,*,pp_use=False,original=True,count_turn=True,prep
     non-Ghost form (pokezero.belief._NEVER_PRESSURED_POOL_MOVES); with the table, a Curse whose user is Ghost by its
     current (public) types is foe-targeted instead, as gpu_engine/pressure.cost decides for the engine's own PP. Without
     it the column alone decides (unchanged).
+
+    locked_continuation: a mask [B] (or the static False: no such row) of rows whose header is |move|...|[from] lockedmove
+    (sim/battle-actions.ts:336-347: every LockMove answerer, a two-turn release included). The player selected nothing and
+    a Baton recipient may not own the move, so these rows reveal no move, charge no PP, narrow no posterior, write no last
+    move, lock no public Choice item, anchor no Truant holder and count no decision opportunity (public_moves.record_move;
+    src/pokezero/belief.py's lockedmove return; showdown.py's tagged-line exits). The rest of the move line still counts:
+    moves_shown, the stay / matchup counters, the stall chain.
     """
+    static=locked_continuation is False
+    chosen=None if static else ~_mask(locked_continuation,len(_r(state)))
+    fresh=lambda mask:mask if static else mask&chosen
     # Gen3 emits cant(slp) even for Sleep Talk/Snore, then an actual usable
     # original MOVE classifies that cant as skippedTime. Called children and
     # preparation-only declarations must not consume it twice.
@@ -715,7 +725,7 @@ def move(c,state,side,move,use,*,pp_use=False,original=True,count_turn=True,prep
     declared=use&(move>0)
     # Struggle is an ordinary MOVE header but is never a real-set reveal or
     # PP charge in the original public_moves.record_move writer.
-    room=has|j.any(old==0,axis=1);use=declared&evidence&room
+    room=has|j.any(old==0,axis=1);use=fresh(declared&evidence&room)
     # Transform (B2 public_moves.record_move: reveal = ~transformed): a transformed actor's move line reveals no move,
     # charges no public PP and narrows nothing; its copied slot's uses go to copied_pp_used below (the last move,
     # tendency and opportunity are unchanged).
@@ -784,23 +794,23 @@ def move(c,state,side,move,use,*,pp_use=False,original=True,count_turn=True,prep
     # reveal a move, but neither is an ordinary MOVE header/decision datum.
     header=count_turn
     if header and not from_tag:
-        c=c._replace(trackers=_write(c.trackers,'last_moves',side,p,move,declared))
-        c=c._replace(trackers=port.anchor(c.trackers,side,declared,loaf=False))
+        c=c._replace(trackers=_write(c.trackers,'last_moves',side,p,move,fresh(declared)))
+        c=c._replace(trackers=port.anchor(c.trackers,side,fresh(declared),loaf=False))
     if not preparation:
         c=feature(c,side,p,'moves_shown',j.ones_like(move),declared,add=True)
     if header and not from_tag and c.trackers.mon_features is not None and 'choice_locked' in c.trackers.mon_features:
         # Fidelity M1: B2's CHOICE_MOVE (public_active) on the holder's own move line (no [from]: not a
         # called child, not a preparation): a publicly received Choice Band now locks (column 40).
         public=_mon_fact(c,'choice_public',side,p)!=0
-        c=feature(c,side,p,'choice_locked',j.ones_like(p),move_line&public&~j.asarray(preparation))
+        c=feature(c,side,p,'choice_locked',j.ones_like(p),fresh(move_line&public&~j.asarray(preparation)))
     if header:
         t=c.trackers;td=t.tendency;first=declared&~_li.take(td.moved,r,side)
         c=feature(c,side,p,'stayed_and_attacked',j.ones_like(move),first,add=True)
         c=matchup(c,side,first,1)
         t=c.trackers;td=t.tendency
         c=c._replace(trackers=t._replace(tendency=td._replace(moved=_li.put(td.moved,r,(side,),_li.take(td.moved,r,side)|declared))))
-        c=opportunity(c,side,declared&(_get(state,'charge_move',side)==0))
-    c=_narrow(c,side,p,move,declared&evidence&~copied_actor,'move') if original else c
+        c=opportunity(c,side,fresh(declared&(_get(state,'charge_move',side)==0)))
+    c=_narrow(c,side,p,move,fresh(declared&evidence&~copied_actor),'move') if original else c
     stall_moves=None if c.belief_tables is None else getattr(c.belief_tables,'stall_moves',None)
     if stall_moves is not None and not preparation:
         # B2's STALL_ATTEMPT 0 (public_active): any declared non-stall move ends the stall chain, including one that then

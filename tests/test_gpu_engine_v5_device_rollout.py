@@ -34,7 +34,7 @@ def fixture():
  return s,carry,labels,config,bindings
 
 class DeviceRolloutTests(unittest.TestCase):
- def run_fake(self,*,bad_actor=False,charged_child=False):
+ def run_fake(self,*,bad_actor=False,charged_child=False,edit=None):
   s,carry,labels,config,bindings=fixture();seen=[]
   if charged_child:
    vocab=replace(config.label_vocabulary,moves=('tackle','struggle','solarbeam'))
@@ -43,6 +43,7 @@ class DeviceRolloutTests(unittest.TestCase):
        'species':['_none','gardevoir','snorlax']}},vocab)
    s=s._replace(pp=j.zeros_like(s.pp),charge_move=s.charge_move.at[0,1,0].set(3),
        forced_switch=j.zeros_like(s.forced_switch))
+   if edit is not None:s=edit(s)
    carry=carry._replace(state=s)
   def encode(state,view,tables,*,observer_sides,legal_action_mask):
    b=len(observer_sides);numeric=j.zeros((b,29,132),j.float32).at[:,0,0].set(state.turn.astype(j.float32))
