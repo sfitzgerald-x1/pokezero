@@ -1312,8 +1312,10 @@ class W2GitHistoryTests(unittest.TestCase):
 
     def test_transition_import_delta_from_k(self):
         k_imports = engine_imports(show(K_COMMIT, manifest.TRANSITION))
+        w05_imports = engine_imports(show(self.structural(), manifest.TRANSITION))
+        self.assertEqual((w05_imports - k_imports, k_imports - w05_imports), (frozenset(W05_MODULES), frozenset()))
         live = engine_imports(manifest.read_tree(manifest.TRANSITION))
-        self.assertEqual((live - k_imports, k_imports - live), (frozenset(W05_MODULES), frozenset()))
+        self.assertEqual((live - k_imports, k_imports - live), (frozenset(W05_MODULES + POST_W2_MODULES), frozenset()))
 
     def test_k_historical_positional_consumers_at_width_10(self):
         k_fields = manifest.class_fields(show(K_COMMIT, manifest.TRANSITION), 'ChanceInputs')
