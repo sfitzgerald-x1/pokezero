@@ -355,6 +355,14 @@ def add_outsider_roots(outsiders, directory, roots):
         roots[outsider.archive_sha256] = directory
 
 
+def check_exported_actor(digest, outsiders, iteration):
+    """Refuse a new actor with a frozen outsider's digest before it enters the roots, the history or a commit."""
+    for outsider in outsiders:
+        if outsider.archive_sha256 == digest:
+            raise ValueError(f'the actor exported by round {iteration} has the archive digest of frozen outsider '
+                             f'{outsider.label}; the round is not committed')
+
+
 def collector_history_slots(plan, count):
     """Reserve the full declared history layout from the first campaign round."""
     from gpu_engine import v2_collector as v2
@@ -741,8 +749,9 @@ def argument_parser():
         help='multi-rank: at most this many ranks compile a collector at once (host memory)')
     parser.add_argument('--restart-cache', choices=('record', 'require'), default=None,
         help='with JAX_COMPILATION_CACHE_DIR: record the persistent cache entries the collector compile used in '
-             '<out>/restart-cache.json; require also refuses to start unless that receipt matches this launch and every '
-             'recorded entry is intact (gpu_engine/restart_compilation_cache.py)')
+             '<out>/restart-cache.json; require refuses to start unless that receipt matches this launch and every '
+             'recorded entry is intact, and stops every rank before collection unless each one compiles its first '
+             'collector from exactly the recorded entries (gpu_engine/restart_compilation_cache.py)')
     parser.add_argument('--audit-every', type=int, default=50)
     parser.add_argument('--torch-memory-fraction', type=float, default=0.45,
         help='Torch per-process GPU memory cap after the runtime probe (V2 also holds the row store in Torch); '
@@ -1332,7 +1341,8 @@ def main(argv=None, *, distribution=None):
     restart_cache = None
     if args.restart_cache:
         from gpu_engine.restart_compilation_cache import RestartCache
-        restart_cache = RestartCache(args, world_size=1 if distribution is None else distribution.world_size)
+        restart_cache = RestartCache(args, world_size=1 if distribution is None else distribution.world_size,
+                                     rank=0 if distribution is None else distribution.rank)
         # A coordinator has already verified the entry bytes, once, before starting its ranks.
         log('RESTART_CACHE', **restart_cache.admit(verify_entries=distribution is None))
     import torch
@@ -1888,7 +1898,10 @@ def main(argv=None, *, distribution=None):
                 run_key = hashlib.sha256(launch.encode()).hexdigest()[:16]
                 stagger = CompileStagger(Path('/tmp') / f'pokezero-compile-{run_key}', distribution.rank,
                                          args.compile_slots, rank0_first=args.compile_rank0_first, key=repr(key))
-            observed = nullcontext() if restart_cache is None else restart_cache.observe(repr(key))
+            observed = nullcontext() if restart_cache is None else _validated_on_all_ranks(
+                distribution, lambda: restart_cache.observe(repr(key)))
+            # A required restart that would compile leaves ``observed`` quietly, so the stagger still releases the other
+            # ranks; every rank then raises the same refusal from the receipt step below, before any collection.
             with stagger if stagger is not None else nullcontext(), observed:
                 compile_timings = collector.compile(tree, threads=args.compile_threads);reused = False
             if restart_cache is not None:
@@ -2001,6 +2014,7 @@ def main(argv=None, *, distribution=None):
             return checkpoint_sha, metadata
 
         checkpoint_sha, metadata = _rank_zero(distribution, 'checkpoint export', export_checkpoint)
+        check_exported_actor(metadata['weights_archive_sha256'], outsiders, iteration)   # the same digest on every rank
         snapshot = runs.Snapshot(iteration=iteration, checkpoint=str(checkpoint.relative_to(out)), checkpoint_sha256=checkpoint_sha,
             archive=str(archive.relative_to(out)), archive_sha256=metadata['weights_archive_sha256'],
             model_sha256=model_sha256)
