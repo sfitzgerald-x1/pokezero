@@ -568,9 +568,9 @@ class LayoutDecodeTests(unittest.TestCase):
         self.assertEqual(np.asarray(ordinary_panel._batched(raw).residual_tie_draws).tolist(), [[0, 1, 0, 1, 0, 1, 0, 1]])
         self.assertEqual(np.asarray(ordinary_panel._batched(raw).multihit_draws).tolist(), [W05_BANK])
         # K's W03b-layout root (no residual_ties copy) predates W05 as well: it carries neither leaf and gains both as zero.
-        # Neither root carries a wave-3 leaf (W08's five, W12's one): those come only after W05's.
+        # Neither root carries a wave-3 or wave-4 leaf (W08's five, W12's one, W16's one): those come only after W05's.
         wave3 = ('future_counter', 'future_move', 'future_damage', 'future_source', 'delayed_accuracy_draws',
-                 'active_move_actions')
+                 'active_move_actions', 'stockpile_layers')
         old = {k: v for k, v in raw.items() if k not in ('residual_tie_draws', 'multihit_draws', *wave3)}
         out = ordinary_panel._batched(old).residual_tie_draws
         self.assertEqual((np.asarray(out).tolist(), np.asarray(out).dtype), ([[0] * 8], np.int32))

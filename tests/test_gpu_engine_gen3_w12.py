@@ -231,8 +231,8 @@ class TableAndLayoutTests(unittest.TestCase):
         cls.table = transition.tables_from_metadata(transition_metadata())
 
     def test_move_table_appends_gated_moves_with_default_none(self):
-        # Fixed positions: W08's future_attack at 43, W12's gated_moves at 44 (after the Rage / Leppa batch's 41, 42).
-        self.assertEqual(self.t.MoveTable._fields[43:], ('future_attack', 'gated_moves'))
+        # Fixed positions: W08's future_attack at 43, W12's gated_moves at 44 (followed by W16's stockpile at 45).
+        self.assertEqual(self.t.MoveTable._fields[43:45], ('future_attack', 'gated_moves'))
         self.assertIsNone(self.t.MoveTable._field_defaults['gated_moves'])
         g = self.table.gated_moves
         for field, name in (('dream_eater', 'dreameater'), ('snore', 'snore'), ('fake_out', 'fakeout'),
@@ -264,7 +264,7 @@ class TableAndLayoutTests(unittest.TestCase):
                 np.testing.assert_array_equal(np.asarray(a), np.asarray(b))
 
     def test_state_appends_active_move_actions_last(self):
-        self.assertEqual(self.State._fields[88:], ('delayed_accuracy_draws', 'active_move_actions'))
+        self.assertEqual(self.State._fields[88:90], ('delayed_accuracy_draws', 'active_move_actions'))
         s = self.empty(3)
         self.assertEqual(s.active_move_actions.shape, (3, 2))
         self.assertEqual(str(s.active_move_actions.dtype), 'int32')
