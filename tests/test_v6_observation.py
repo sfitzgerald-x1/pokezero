@@ -292,6 +292,24 @@ class FactSourceTests(projector_tests.RefusalAssertions, unittest.TestCase):
         np.testing.assert_array_equal(np.asarray(out.blocks['state.side_timers.v1']), self.expected_timers(turns, (0, 1)))
         self.assertEqual(out.addresses.tolist(), addresses((0, 1)).tolist())
 
+    def test_team_guards_fill_the_other_four_side_timers(self):
+        """Safeguard and Mist, (3, 1) on side 0 and (0, 5) on side 1, seen by each side."""
+        guards = np.array([[[3, 1], [0, 5]]] * 2, np.int32)
+        out = assembly().V6Assembler(catalogue()).assemble({'team_guards': guards}, OBSERVERS, MIXED, batch=2)
+        columns = v6.v0_catalogue_block('state.side_timers.v1').v6_columns
+        timers, q = np.asarray(out.blocks['state.side_timers.v1']), ref.quotient_table()
+        for row, (own, opponent) in enumerate((((3, 1), (0, 5)), ((0, 5), (3, 1)))):
+            want = dict(own_safeguard_turns=own[0], own_mist_turns=own[1], opponent_safeguard_turns=opponent[0],
+                        opponent_mist_turns=opponent[1])
+            self.assertLessEqual(set(want), set(columns))
+            for index, column in enumerate(columns):
+                self.assertEqual(timers[row, 0, index], q[5, want.get(column, 0)], column)
+
+    def test_a_fact_written_by_another_component_is_refused_not_dropped(self):
+        assembler = assembly().V6Assembler(catalogue())
+        given = {'opponent_disabled_move': np.zeros((2, 12), np.int32)}
+        self.assertRefuses(ValueError, ref.ELSEWHERE_REFUSAL, assembler._assemble_unbound, given, batch=2)
+
     def test_two_decisions_that_differ_only_by_owner(self):
         """The same stream and frame seen by both players: each row's facts are its own owner's view."""
         turns = np.array([[[5, 2], [3, 0]], [[5, 2], [3, 0]]], np.int32)   # one battle state, both rows
@@ -531,7 +549,7 @@ class SourceTests(unittest.TestCase):
         hits, used = [], {}
         for top in ('src', 'gpu_engine', 'scripts'):
             for path in sorted((REPO / top).rglob('*.py')):
-                if path.name in ('v6_observation.py', 'v6_fact_sources.py'):
+                if path.name in ('v6_observation.py', 'v6_fact_sources.py', 'v6_collection.py'):   # the v6 collector
                     continue
                 for number, line in enumerate(path.read_text(errors='replace').splitlines(), 1):
                     if re.search(r'\bv6_observation\b|\bv6_fact_sources\b', line):
