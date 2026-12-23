@@ -43,6 +43,9 @@ APRIL_BYTES = (b'{"format":"gen3randombattle","mechanics_revision":null,"name":"
                b'"d22c0cc51aa32b983c2946108834418e824b0056a727e121e19dc56919350a01",'
                b'"team_builder":"gpu_engine/regenerate_packed.cjs"}')
 APRIL_SHA256 = '2346a67aec018d907c17578f092fed68763c43e071e623a9d1003de2587bcd5e'
+# Monthly set sources registered beside December, in registry order: (name, canonical bytes, sha256), pasted from the
+# report of tools/register_set_source_snapshot.py after review.
+MONTHLY = ()
 FOULPLAY_BYTES = (b'{"opponent":"foulplay","revision":1,"ruleset":"gen3rb-2026-12","schema":"pokezero.ruleset_opponent.v2",'
                   b'"set_prediction_file_bytes":87194,'
                   b'"set_prediction_file_sha256":"29d2047e869b05d083cee48716fe8bb5ac14a925c8f7cfc6aa3d7143562a4302"}')
@@ -142,7 +145,10 @@ class RegisteredValueTests(RefusalAssertions):
         self.assertEqual(record.simulator_compiled_tree_sha256, proof['compiled_tree'])
 
     def test_every_record_names_its_key_and_a_repository_team_builder(self):
-        self.assertEqual(sorted(rulesets.RULESETS), [APRIL, DEC])
+        self.assertEqual(list(rulesets.RULESETS), [APRIL, DEC, *(name for name, _, _ in MONTHLY)])
+        for name, canonical, digest in MONTHLY:
+            self.assertEqual((_canonical(_view_record(name).identity()), _view_record(name).sha256), (canonical, digest))
+            self.assertEqual(hashlib.sha256(canonical).hexdigest(), digest)
         for name, record in rulesets.RULESETS.items():
             with self.subTest(name=name):
                 self.assertEqual(record.name, name)
@@ -365,7 +371,7 @@ class TrustedBaselineTests(RefusalAssertions):
                                         error=RuleSetOpponentError)
 
     def test_a_record_added_removed_or_repinned(self):
-        april, december = rulesets._RECORDS
+        april, december = rulesets._RECORDS[:2]
         extra = ('gen3rb-2026-13', 'gen3randombattle', DEC_SETS, None, '0' * 64, 'gpu_engine/regenerate_packed.cjs')
         extra_pin = ('gen3rb-2026-13', hashlib.sha256(_canonical(dict(zip(RuleSet._fields, extra),
                                                                           schema='pokezero.ruleset.v1'))).hexdigest())
@@ -459,7 +465,7 @@ class PublicViewTests(RefusalAssertions):
 
     def test_the_views_hold_exactly_the_pinned_records(self):
         self.assertEqual({name: _canonical(r.identity()) for name, r in rulesets.RULESETS.items()},
-                         {APRIL: APRIL_BYTES, DEC: DECEMBER_BYTES})
+                         {APRIL: APRIL_BYTES, DEC: DECEMBER_BYTES, **{name: canonical for name, canonical, _ in MONTHLY}})
         self.assertEqual({key: _canonical(r.identity()) for key, r in ruleset_opponents.OPPONENT_WORLDS.items()},
                          {FOULPLAY_KEY: FOULPLAY_BYTES})
 
@@ -912,7 +918,8 @@ RULESET_READERS = {
     'src/pokezero/evaluation_plan.py',
     'src/pokezero/v5_evaluation.py',        # _require_undeclared_checkout: reads the rule set's compiled-tree pin to authenticate the measured checkout
     'gpu_engine/v2_engine_eval_runner.py',  # the in-engine evaluator's declared path only
-    'gpu_engine/pin_gate.py',               # _engine_compiled_tree_pin: fidelity-harness input authentication, not engine execution or training
+    'gpu_engine/mixture_evaluation.py',     # the target world of a cross-meta checkpoint's evaluation
+    'gpu_engine/pin_gate.py',            # _engine_compiled_tree_pin: fidelity-harness input authentication, not engine execution or training
 }
 OPPONENT_READERS = set()
 

@@ -27,6 +27,49 @@ rank, and unchanged cache and rank logs. An unavailable sample restarts the
 affected observation interval. The finite wall deadline and normal rank-exit
 handling still apply. An accepted idle timeout appears in `rank-exit.json`.
 
+## Checked warm restarts
+
+With `JAX_COMPILATION_CACHE_DIR` set, a restart reuses the collector's compiled
+programs only if nothing they depend on changed. `--restart-cache` (off by
+default) makes that checkable. `record` writes `restart-cache.json` in the
+output after each collector compile: the cache entries used, with their size and
+SHA-256, which of them each rank used, and the launch identity (library
+versions, compiler environment, source digest, collector arguments, world
+size). With `require` the coordinator refuses to start any rank if the receipt
+is missing, the identity differs (the message names the fields), or an entry is
+missing or damaged. Every rank must then compile the first collector layout from
+exactly its recorded entries. An unrecorded key, a missing entry or one JAX
+cannot load stops the compile at that lookup, and every rank exits before
+collection. The accepted receipt is left unchanged. After an intended source or
+flag change, launch once with `record`; it is the only way to accept a changed
+key family.
+
+A layout is recorded only when every rank accounts for every cache lookup of its
+compile with an entry read or written. JAX does not persist programs that compile
+in under a second by default, and one such program leaves the layout unrecorded.
+Set `JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS=0` on both the recording and the
+required launch (it is part of the identity).
+
+The receipt covers XLA compilation of the collector. Tracing, lowering and other
+preparation run again on every restart. `RESTART_CACHE_COMPILED` in the rank log
+reports hits, writes, `cold` entries and the `problem` that kept a layout out of
+the receipt.
+
+## Declared opponent pool
+
+A compact declaration can name a slot rule in `opponent_pool`
+(`src/pokezero/opponent_pool.py`). `diverse_32_8r_16a_8f` has 8 recent slots, 16
+log-aged slots that change only at 50-round boundaries, and 8 frozen outsiders
+bound by archive, checkpoint and model digest. Without the key, a declaration
+keeps its original rule and bytes. Every launch of a run with a pool needs
+`--frozen-outsiders DIRECTORY`, holding `<archive_sha256>.npz` files. Missing or
+changed archives, fewer than 65 lanes per rank, and `--frozen-opponent` are
+refused.
+
+One compiled forward serves every actor. An outsider must therefore have the
+run's exact model configuration, set source, mechanics revision, law and
+calculator commitment. An actor of another shape or set source is refused.
+
 ## Games and batches
 
 A round's declared games divide into equal contiguous rank shards: each of N

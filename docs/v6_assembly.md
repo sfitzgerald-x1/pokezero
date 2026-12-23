@@ -1,6 +1,6 @@
 # v6 state assembly and fact sources
 
-Two modules sit between the engine's trackers and the v6 STATE blocks. Nothing reads them, and every block stays DECLARED_ONLY.
+Two modules sit between the engine's trackers and the v6 STATE blocks. Only the v6 collector reads them, and every block stays DECLARED_ONLY.
 
 ## Assembly (`gpu_engine.v6_observation`)
 
@@ -47,11 +47,17 @@ Only STATE blocks are assembled here.
 
 ## Mandatory admission gate for W5 (collection switch-on)
 
-W5 does not pass review without all three of these:
+W5 does not pass review without all three of these. Each is now in code, tested by `tests/test_v6_live_switch_on.py`:
+
+- one selection: `gpu_engine.v6_collection.V6Collector.decide` takes the whole step and selects rows once, inside, the upstream admission and error of each row included. It is the boundary of one step; no rollout loop calls it yet;
+- int32 at the tracker: `gpu_engine.v6_collection.side_condition_producers` checks each engine leaf it reads;
+- nothing silently unwritten: `pokezero.v6_admission` (see `docs/v6_contract.md`), and the assembler refuses a fact that another component writes.
+
+The requirements themselves:
 
 1. **One selection.** In collection, producer rows, observers and addresses are taken by **one** selection of the rollout: one index applied to all of them in one place, as `gpu_engine/v5_device_rollout.py:423–433` does for the v5 fields. A test on a batch holding several decisions of the **same owner** shows that a selection applied to only some of them cannot occur, or is refused.
 2. **int32 at the tracker.** Every tracker field a source reads is shown to be int32 before its first conversion or compile boundary.
-3. **Nothing declared is silently unwritten.** No v6 declaration is admitted for training or serving while `v6_state_projector.not_projectable_yet(declaration)` is non-empty (`v6_state_projector.ADMISSION_CONDITION`; activation condition 4 in `docs/v6_contract.md`). And when the writer of a declared but not-yet-projectable block arrives, the assembler must carry its named refusal forward: today the assembler filters the inputs it does not know before it calls the projector, so it would drop a pending fact (for example `opponent_disabled_move`) rather than refuse it.
+3. **Nothing declared is silently unwritten.** No v6 declaration is admitted for training or serving while `v6_state_projector.not_projectable_yet(declaration)` is non-empty (`v6_state_projector.ADMISSION_CONDITION`; activation condition 4 in `docs/v6_contract.md`). The assembler carries the projector's named refusal forward: a fact of a declared block that the projectors do not write (for example `opponent_disabled_move`) is refused, not dropped with the unknown keys.
 
 ## Fact sources (`gpu_engine.v6_fact_sources`)
 
@@ -64,8 +70,6 @@ Rules for every source:
 - a row whose observer side is not 0 or 1 gets -1 in every fact, so the projector would mark it bad (the public operation refuses such a row before reading any source);
 - facts are distinct across sources, and each one is a fact name the projector knows.
 
-**Today, screens (#2094).** `Trackers.side_screens` (device) and `ScreenFieldState.screen_turns` (play-time fold) are int32 `[B, 2, 2]`: absolute side, then (Reflect, Light Screen), as turns remaining. They give the four screen facts. Safeguard and Mist come from a later group.
-
-The equality test against #2094's own block (`observation_ext_screens.ScreenBlock`) is added when #2094 merges.
+**Today, two sources.** Both are int32 `[B, 2, 2]`, absolute side then two conditions, as turns remaining. `screens` holds (Reflect, Light Screen) and `team_guards` holds (Safeguard, Mist). `side_condition_producers` stacks each pair from the engine's own counters (`BattleState.reflect_counter`, `light_screen_counter`, `safeguard_counter`, `mist_counter`). Together they give all eight side-timer facts. The tracker field #2094 planned, `Trackers.side_screens`, does not exist in the engine, and nothing reads it.
 
 **Later groups.** Hidden lengths (Disable, locked moves, Uproar) are counted from public information as a 1-based count of turns active at the request: the turn the condition starts reads 1, a mid-turn request included, and 0 means absent (see `docs/v6_contract.md`, the duration fills). Each of those sources must show that two engine states with the same public history and different hidden remaining lengths give byte-identical facts, on the device and on the legacy producer, and that a condition created this turn reads 1 at a mid-turn request. The delayed attack is a countdown of turns until it lands, because its length is fixed and public.

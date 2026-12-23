@@ -193,7 +193,7 @@ class LRStartTests(unittest.TestCase):
     def test_fused_committed_game_ledger_must_match_the_checkpoint(self):
         runtime, store = self.make_runtime()
         trained = v2.Trainer(runtime).train(store, window=FIRST)
-        plan = SimpleNamespace(games=range(40), iterations=((SimpleNamespace(games=range(20)),),))
+        plan = SimpleNamespace(games=range(40), iterations=((SimpleNamespace(games=range(20)),),) * 2)
         report = dict(iteration=0, games=20, training=dict(steps=6, rows=18, updates=6,
             lr_start=trained['lr_start']))
         v2_fused._validate_lr_start_reports(runtime, [report], plan, asdict(POLICY))

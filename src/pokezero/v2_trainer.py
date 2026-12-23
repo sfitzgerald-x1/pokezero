@@ -766,6 +766,7 @@ class Runtime:
     set_source: str | None = None         # a declared set source (pokezero.set_source), recorded in checkpoints
     mechanics_revision: str | None = None  # a declared mechanics revision (pokezero.mechanics_revision), likewise
     v5_calc_sha256: str | None = None      # a declared run's calculator commitment (its plan's), checked at every save
+    set_source_mixture: object | None = None   # a declared mixture (pokezero.set_source_mixture), exclusive with set_source
     # The declaration a DECLARED runtime was created or restored with, as an init field so that copy, deepcopy and
     # dataclasses.replace carry it: a runtime carrying it is saved only if it is the very object the trainer issued.
     declared_origin: tuple | None = field(default=None, repr=False)
@@ -803,7 +804,7 @@ def build_optimizer(parameters, train_config, kind):
 
 def create(model_config, loss_config, train_config, v2_config=None, *, enable_v5=False, device=None, process_group=None,
            self_moves=False, damage_calc=None, set_posterior_law=None, v5_calc=None, set_source=None,
-           mechanics_revision=None, v5_calc_sha256=None):
+           mechanics_revision=None, v5_calc_sha256=None, set_source_mixture=None):
     """Scratch runtime. Model parameters and the RNG state come from ``v5_training.create``.
 
     ``device`` overrides ``train_config.device`` for placement only (for example,
@@ -815,17 +816,18 @@ def create(model_config, loss_config, train_config, v2_config=None, *, enable_v5
     runtime = _create_runtime(model_config, loss_config, train_config, v2_config, enable_v5=enable_v5,
         device=device, process_group=process_group, self_moves=self_moves, damage_calc=damage_calc,
         set_posterior_law=set_posterior_law, v5_calc=v5_calc, set_source=set_source,
-        mechanics_revision=mechanics_revision, v5_calc_sha256=v5_calc_sha256)
+        mechanics_revision=mechanics_revision, v5_calc_sha256=v5_calc_sha256, set_source_mixture=set_source_mixture)
     _broadcast_parameters(runtime)
     return runtime
 
 
 def _create_runtime(model_config, loss_config, train_config, v2_config, *, enable_v5, device, process_group, self_moves,
                     damage_calc=None, set_posterior_law=None, v5_calc=None, set_source=None, mechanics_revision=None,
-                    v5_calc_sha256=None):
+                    v5_calc_sha256=None, set_source_mixture=None):
     """``damage_calc`` = (tables, declaration) adds the zero calc projection before the optimizer is built.
     ``set_posterior_law`` (2, 3 or None) changes no parameter: the learner reads stored rows; checkpoints record it.
-    ``set_source`` (a declared pin, or None) likewise changes no parameter; checkpoints record it."""
+    ``set_source`` (a declared pin, or None) likewise changes no parameter; checkpoints record it.
+    ``set_source_mixture`` (exclusive with it) declares a cross-meta run's formats in the same way."""
     if enable_v5 is not True:
         raise ValueError('explicit v5 trainer enablement required')
     if type(self_moves) is not bool:
@@ -836,7 +838,11 @@ def _create_runtime(model_config, loss_config, train_config, v2_config, *, enabl
     check_set_source(set_source, context='trainer runtime')
     from .mechanics_revision import check as check_mechanics, require_supported
     check_mechanics(mechanics_revision, context='trainer runtime')
-    require_supported(set_source, mechanics_revision, context='trainer runtime')
+    if set_source_mixture is None:
+        require_supported(set_source, mechanics_revision, context='trainer runtime')
+    else:
+        _check_runtime_mixture(set_source_mixture, model_config, set_source, mechanics_revision, set_posterior_law,
+                               v5_calc, context='trainer runtime')
     _refuse_declared_legacy_calculator(damage_calc, set_source, mechanics_revision, v5_calc_sha256,
                                        context='trainer runtime')
     _check_run_calculator(v5_calc, set_source, mechanics_revision, v5_calc_sha256, context='trainer runtime')
@@ -879,7 +885,7 @@ def _create_runtime(model_config, loss_config, train_config, v2_config, *, enabl
         contract.contract_descriptor(), device, world_size, rank, process_group, self_moves=self_moves,
         damage_calc=calc_declared, calc_tables=calc_tables, set_posterior_law=set_posterior_law,
         v5_calc=v5_declared, v5_calc_tables=v5_tables, set_source=set_source,
-        mechanics_revision=mechanics_revision, v5_calc_sha256=v5_calc_sha256)
+        mechanics_revision=mechanics_revision, v5_calc_sha256=v5_calc_sha256, set_source_mixture=set_source_mixture)
     if set_source is not None or mechanics_revision is not None or v5_calc_sha256 is not None:
         runtime.declared_origin = (set_source, mechanics_revision, set_posterior_law, v5_calc_sha256)
         _issue_declared(runtime, runtime.declared_origin)
@@ -899,12 +905,33 @@ _DECLARED_PARTS = {}
 def _issue_declared(runtime, declaration):
     import weakref
     key = id(runtime)
-    config = _sha(runtime.model_config.metadata())   # by value: a later change to the config object is seen
+    config = _issued_config(runtime)   # by value: a later change to the config object is seen
     _DECLARED_RUNTIMES[key] = (weakref.ref(runtime, lambda _, key=key: _DECLARED_RUNTIMES.pop(key, None)),
                                declaration, config)
     for part in (runtime.model, runtime.optimizer):
         part_key = id(part)
         _DECLARED_PARTS[part_key] = (weakref.ref(part, lambda _, k=part_key: _DECLARED_PARTS.pop(k, None)), declaration)
+
+
+def _issued_config(runtime):
+    """The model configuration's digest, with the mixture's when one is declared."""
+    model = _sha(runtime.model_config.metadata())
+    return model if runtime.set_source_mixture is None else (model, runtime.set_source_mixture.sha256)
+
+
+def _check_runtime_mixture(mixture, model_config, set_source, mechanics_revision, set_posterior_law, v5_calc, *, context):
+    """A cross-meta run declares its mixture and one mechanics revision, and its model binds the mixture's shared
+    vocabularies. The law and the v5 calculator are each bound to one set source, so a mixture cannot declare them."""
+    from .set_source_mixture import check as check_mixture
+    check_mixture(mixture, context=context)
+    if set_source is not None:
+        raise ValueError(f'{context}: a set-source mixture and a set source are exclusive')
+    if mechanics_revision is None:
+        raise ValueError(f'{context}: a set-source mixture needs its one declared mechanics revision')
+    if set_posterior_law is not None or v5_calc is not None:
+        raise ValueError(f'{context}: a set-source mixture cannot declare a set-posterior law or v5 calculator yet; both '
+                         f'are bound to one set source')
+    mixture.check_model(model_config, context=context)
 
 
 def _issued_entry(runtime):
@@ -1406,6 +1433,9 @@ def _v5_metadata(runtime):
     declared_source.write_declaration(metadata, runtime.set_source)   # only when declared: undeclared metadata is unchanged
     from . import mechanics_revision as declared_mechanics
     declared_mechanics.write_declaration(metadata, runtime.mechanics_revision)   # likewise
+    if runtime.set_source_mixture is not None:   # likewise
+        from . import set_source_mixture as declared_mixture
+        declared_mixture.write_declaration(metadata, runtime.set_source_mixture)
     return metadata
 
 
@@ -1623,7 +1653,7 @@ def _write_checkpoint(path, runtime, rng_by_rank, run_declaration=None):
         if (type(origin) is not tuple or len(origin) != len(issued)
                 or tuple(map(type, origin)) != tuple(map(type, issued)) or origin != issued):
             raise ValueError('checkpoint save: the runtime\'s declared origin is not the one it was issued with')
-        if _sha(runtime.model_config.metadata()) != entry[1]:
+        if _issued_config(runtime) != entry[1]:
             raise ValueError('checkpoint save: the runtime\'s model configuration is not the one it was created or '
                              'restored with')
         _check_model_vocabularies(runtime.model_config, issued[0], context='checkpoint save')
@@ -1667,7 +1697,7 @@ def load_checkpoint(path, *, enable_v5=False, v2_config=None, expected_model_con
                     off_provenance=None, expected_checkpoint_sha256=None, damage_calc=None, calc_warm_start=False,
                     allow_world_size_change=False, set_posterior_law=None, law_warm_start=False, v5_calc=None,
                     learner_token_backward=None, committed_report=None, set_source=None, mechanics_revision=None,
-                    v5_calc_sha256=None, pre_layer=None):
+                    v5_calc_sha256=None, pre_layer=None, set_source_mixture=None):
     """Resume a V2 checkpoint exactly: model, optimizer, RNG, cursor and counters.
 
     ``v2_config`` may change execution-only choices (mode, check interval,
@@ -1691,7 +1721,8 @@ def load_checkpoint(path, *, enable_v5=False, v2_config=None, expected_model_con
             calc_warm_start=calc_warm_start, allow_world_size_change=allow_world_size_change,
             set_posterior_law=set_posterior_law, law_warm_start=law_warm_start, v5_calc=v5_calc,
             learner_token_backward=learner_token_backward, committed_report=committed_report, set_source=set_source,
-            mechanics_revision=mechanics_revision, v5_calc_sha256=v5_calc_sha256, pre_layer=pre_layer)
+            mechanics_revision=mechanics_revision, v5_calc_sha256=v5_calc_sha256, pre_layer=pre_layer,
+            set_source_mixture=set_source_mixture)
     except Exception as exc:
         if world_size == 1:
             raise
@@ -1716,7 +1747,8 @@ def _restore_checkpoint(path, *, enable_v5, v2_config, expected_model_config, ex
                         off_provenance, expected_checkpoint_sha256, world_size, damage_calc=None,
                         calc_warm_start=False, allow_world_size_change=False, set_posterior_law=None,
                         law_warm_start=False, v5_calc=None, learner_token_backward=None, committed_report=None,
-                        set_source=None, mechanics_revision=None, v5_calc_sha256=None, pre_layer=None):
+                        set_source=None, mechanics_revision=None, v5_calc_sha256=None, pre_layer=None,
+                        set_source_mixture=None):
     """``damage_calc`` = (tables, declaration) or None must equal the checkpoint's own declaration, except that a
     ``calc_warm_start`` (a branch from a parent without the layer) adds a zero projection with fresh AdamW state.
     ``allow_world_size_change`` (branches only) restores a parent saved at another rank count; ranks beyond the
@@ -1797,6 +1829,10 @@ def _restore_checkpoint(path, *, enable_v5, v2_config, expected_model_config, ex
     from . import mechanics_revision as declared_mechanics
     declared_mechanics.require_equal(declared_mechanics.read_declaration(metadata, context='checkpoint'), mechanics_revision,
                                      context='checkpoint resume')
+    # Likewise a set-source mixture: its digest covers every format, weight and the shared vocabularies.
+    from . import set_source_mixture as declared_mixture
+    declared_mixture.require_equal(declared_mixture.read_declaration(metadata, context='checkpoint'), set_source_mixture,
+                                   context='checkpoint resume')
     saved_v5 = metadata.get('v5_calc')
     if saved_v5 is not None:
         from . import v5_calc_model as v5_layer
@@ -1814,7 +1850,8 @@ def _restore_checkpoint(path, *, enable_v5, v2_config, expected_model_config, ex
         raise ValueError('run declares the v5 calculator but the checkpoint has none (not a warm-start branch)')
     runtime = _create_runtime(model, loss, training, v2_config, enable_v5=True, device=device,
         process_group=process_group, self_moves=self_moves, damage_calc=damage_calc, set_posterior_law=set_posterior_law,
-        v5_calc=v5_calc, set_source=set_source, mechanics_revision=mechanics_revision, v5_calc_sha256=v5_calc_sha256)
+        v5_calc=v5_calc, set_source=set_source, mechanics_revision=mechanics_revision, v5_calc_sha256=v5_calc_sha256,
+        set_source_mixture=set_source_mixture)
     if v5_calc is not None and saved_v5 is None:
         from . import v5_calc_model as v5_layer
         missing, unexpected = runtime.model.load_state_dict(payload['state_dict'], strict=False)
@@ -1930,29 +1967,157 @@ def set_learner_dropout(model, probability):
     return changed
 
 
-def load_campaign_cooldown(path, *, parent_checkpoint_sha256, start_game, end_game, rewarm=None, **resume_options):
+def _fork_schedule(runtime, parent_checkpoint_sha256, *, start_game, end_game, rewarm=None, linear_tail=None):
+    """The finite child schedule of a completed campaign parent, anchored at the parent's own counters and rate."""
+    campaign = runtime.v2_config.campaign
+    if (campaign is None or runtime.cursor is None or not runtime.cursor['complete'] or runtime.window is None
+            or runtime.window.end_game != start_game):
+        raise ValueError('cooldown requires the verified completed campaign parent at its declared game')
+    if rewarm is not None and linear_tail is not None:
+        raise ValueError('a fork declares a re-warmed schedule or a linear tail, never both')
+    start = CampaignStart(runtime.v2_config.lr_start, runtime.train_config.learning_rate)
+    anchor = CheckpointAnchor(parent_checkpoint_sha256, start_game, runtime.steps,
+                              runtime.optimizer.param_groups[0]['lr'])
+    if linear_tail is not None:
+        return campaign.fork_linear_tail(start, anchor, end_game=end_game, final_rate=linear_tail)
+    if rewarm is not None:
+        return campaign.fork_rewarm(start, anchor, end_game=end_game, **rewarm)
+    return campaign.fork_cooldown(start, anchor, end_game=end_game)
+
+
+def load_campaign_cooldown(path, *, parent_checkpoint_sha256, start_game, end_game, rewarm=None, linear_tail=None,
+                           **resume_options):
     """Copy verified trainer state into a separate finite cooldown lineage.
 
-    ``rewarm`` (hold_rate, hold_end_game, final_rate) selects the declared re-warmed fork schedule.
+    ``rewarm`` (hold_rate, hold_end_game, final_rate) selects the declared re-warmed fork schedule. ``linear_tail`` (a
+    floor above zero) selects a linear decay from the parent's applied rate to that floor at ``end_game``.
     """
     contract._binding(parent_checkpoint_sha256)
     runtime = load_checkpoint(path, expected_checkpoint_sha256=parent_checkpoint_sha256, **resume_options)
     if runtime.learner_token_backward is not None:
         # Fixed token backward starts only from a scratch initializer or resumes its own run; no cooldown lineage.
         raise ValueError('fixed token backward has no cooldown fork')
-    campaign = runtime.v2_config.campaign
-    if (campaign is None or runtime.cursor is None or not runtime.cursor['complete'] or runtime.window is None
-            or runtime.window.end_game != start_game):
-        raise ValueError('cooldown requires the verified completed campaign parent at its declared game')
-    start = CampaignStart(runtime.v2_config.lr_start, runtime.train_config.learning_rate)
-    anchor = CheckpointAnchor(parent_checkpoint_sha256, start_game, runtime.steps,
-                              runtime.optimizer.param_groups[0]['lr'])
-    if rewarm is None:
-        child = campaign.fork_cooldown(start, anchor, end_game=end_game)
-    else:
-        child = campaign.fork_rewarm(start, anchor, end_game=end_game, **rewarm)
+    child = _fork_schedule(runtime, parent_checkpoint_sha256, start_game=start_game, end_game=end_game, rewarm=rewarm,
+                           linear_tail=linear_tail)
     runtime.v2_config = replace(runtime.v2_config, campaign=child)
     return runtime
+
+
+def check_specialize_models(parent, target):
+    """The weights of ``parent`` mean the same thing in ``target``: every configuration field is equal, down to the
+    category binding, and the label axes hold the same moves and species in the same order. Only the per-species variant
+    counts and their source digest may differ: they describe the new set list, and no weight's shape depends on them."""
+    left, right = parent.metadata(), target.metadata()
+    data = ('label_vocabulary', 'label_vocabulary_sha256')
+    changed = sorted(key for key in left.keys() | right.keys() if key not in data and left.get(key) != right.get(key))
+    if changed:
+        raise ValueError(f'specialize fork: the target model differs from the checkpoint in {changed}')
+    old, new = parent.label_vocabulary, target.label_vocabulary
+    if (old.moves, old.species) != (new.moves, new.species):
+        raise ValueError('specialize fork: the target label vocabulary has other moves or species (or another order)')
+
+
+def load_specialized(path, *, parent_checkpoint_sha256, parent_declaration, optimizer, lr_schedule, model_config,
+                     loss_config, train_config, v2_config, device=None, process_group=None, self_moves,
+                     off_provenance=None, set_source, mechanics_revision, set_posterior_law=None, v5_calc=None,
+                     v5_calc_sha256=None, start_game=None, end_game=None, rewarm=None, linear_tail=None,
+                     set_source_mixture=None):
+    """Fork a trained checkpoint onto one target set source (post-training on a new meta).
+
+    ``set_source_mixture`` replaces ``set_source`` for a target declared on the shared Gen 3 vocabulary (a one-format
+    declaration for one new meta). Its category rows and label axes are the cross-meta parent's own.
+
+    A resume refuses another set source, and still does. This is a separate, explicit transfer. The parent is first
+    restored as what it is, against ``parent_declaration``: a dict with exactly ``set_source``, ``set_source_mixture``,
+    ``mechanics_revision``, ``set_posterior_law`` and ``v5_calc_sha256``, from the parent run's own declaration. Then a
+    new runtime is issued under the target's declarations and takes the parent's weights, strictly.
+
+    ``optimizer``: 'carry' keeps the AdamW moments and step counts; 'reset' starts AdamW fresh.
+    ``lr_schedule``: 'carry' continues the parent's game and update clock into a declared finite child schedule
+    (``rewarm`` or ``linear_tail``, over ``start_game``..``end_game``); 'reset' starts a new clock at zero under
+    ``v2_config``'s own warmup and campaign.
+
+    The dropout stream is the target run's own, from its seed. A legacy damage calculator, a fixed-token-backward parent,
+    and a v5 calculator layer on one side only are refused. On several ranks each rank loads the same verified bytes.
+    """
+    from . import set_source as declared_source, set_source_mixture as declared_mixture
+    from . import mechanics_revision as declared_mechanics
+    from .checkpoint_self_moves import checked_checkpoint
+    contract._binding(parent_checkpoint_sha256)
+    if optimizer not in ('carry', 'reset') or lr_schedule not in ('carry', 'reset'):
+        raise ValueError("specialize fork: optimizer and lr_schedule are each 'carry' or 'reset'")
+    fields_ = {'set_source', 'set_source_mixture', 'mechanics_revision', 'set_posterior_law', 'v5_calc_sha256'}
+    if type(parent_declaration) is not dict or set(parent_declaration) != fields_:
+        raise ValueError(f'specialize fork: the parent declaration states exactly {sorted(fields_)}')
+    if set_source is None and set_source_mixture is None:
+        raise ValueError('specialize fork: the target declares its set source')
+    if type(v2_config) is not V2Config:
+        raise ValueError('explicit V2 configuration required')
+    if v2_config.campaign is not None and v2_config.campaign.cooldown is not None:
+        raise ValueError('specialize fork: a finite child schedule is derived from the parent, not passed in')
+    checked = checked_checkpoint(path, expected_checkpoint_sha256=parent_checkpoint_sha256)
+    metadata = checked.metadata
+    for read, key, equal in ((lambda m: declared_source.read_declaration(m, context='checkpoint')[0], 'set_source',
+                              declared_source.require_equal),
+                             (lambda m: declared_mechanics.read_declaration(m, context='checkpoint'),
+                              'mechanics_revision', declared_mechanics.require_equal)):
+        equal(read(metadata), parent_declaration[key], context='specialize fork parent')
+    if metadata.get('damage_calc') is not None:
+        raise ValueError('specialize fork: a parent with the legacy damage calculator is refused')
+    parent_calc = None
+    if metadata.get('v5_calc') is not None:
+        from . import v5_calc_model as v5_layer
+        parent_calc = (v5_layer.tables_from_payload(checked.payload), metadata['v5_calc'])
+    if (parent_calc is None) != (v5_calc is None):
+        raise ValueError('specialize fork: the parent and the target must both have the v5 calculator layer, or neither')
+    if lr_schedule == 'carry' and _distributed(process_group)[0] != (checked.payload.get('v2') or {}).get('world_size'):
+        raise ValueError("specialize fork: carrying the LR schedule needs the parent's rank count")
+    parent = load_checkpoint(path, enable_v5=True, device=device, expected_self_moves=self_moves,
+                             off_provenance=off_provenance, expected_checkpoint_sha256=parent_checkpoint_sha256,
+                             allow_world_size_change=True, v5_calc=parent_calc, **parent_declaration)
+    if parent.cursor is None or not parent.cursor['complete']:
+        raise ValueError('specialize fork: the parent must be a trained checkpoint at a completed round')
+    check_specialize_models(parent.model_config, model_config)
+    if parent.v2_config.distributed_rows != v2_config.distributed_rows:
+        raise ValueError('specialize fork: the target cannot change distributed row/loss semantics')
+    if lr_schedule == 'carry':
+        if start_game is None or end_game is None or (rewarm is None) == (linear_tail is None):
+            raise ValueError('specialize fork: carrying the LR schedule needs its game range and either a re-warmed '
+                             'schedule or a linear tail')
+        if v2_config.lr_start != parent.v2_config.lr_start:
+            raise ValueError('specialize fork: carrying the LR schedule needs the original LR-start declaration')
+        if replace(parent.train_config, device=train_config.device) != train_config:
+            raise ValueError('specialize fork: carrying the LR schedule needs the original training configuration')
+        campaign = _fork_schedule(parent, parent_checkpoint_sha256, start_game=start_game, end_game=end_game,
+                                  rewarm=rewarm, linear_tail=linear_tail)
+        v2_config = replace(v2_config, campaign=campaign)
+    elif rewarm is not None or linear_tail is not None or start_game is not None or end_game is not None:
+        raise ValueError('specialize fork: a reset LR schedule takes no parent game range, re-warm or linear tail')
+    if optimizer == 'carry' and any(getattr(parent.train_config, name) != getattr(train_config, name)
+                                    for name in ('weight_decay', 'beta1', 'beta2', 'epsilon')):
+        raise ValueError('specialize fork: a carried optimizer needs the original AdamW hyperparameters')
+    child = _create_runtime(model_config, loss_config, train_config, v2_config, enable_v5=True, device=device,
+        process_group=process_group, self_moves=self_moves, set_posterior_law=set_posterior_law, v5_calc=v5_calc,
+        set_source=set_source, mechanics_revision=mechanics_revision, v5_calc_sha256=v5_calc_sha256,
+        **({} if set_source_mixture is None else dict(set_source_mixture=set_source_mixture)))
+    weights = parent.model.state_dict()
+    current = child.model.state_dict()
+    if {name: tuple(value.shape) for name, value in weights.items()} != {
+            name: tuple(value.shape) for name, value in current.items()}:
+        raise ValueError('specialize fork: the target model has other parameters than the checkpoint')
+    child.model.load_state_dict(weights, strict=True)
+    if optimizer == 'carry':
+        _load_optimizer_state(child.optimizer, _canonical_optimizer_state(parent.optimizer))
+    if lr_schedule == 'carry':
+        rate = parent.optimizer.param_groups[0]['lr']
+        child.steps, child.rows = parent.steps, parent.rows
+        child.cursor, child.order, child.window = dict(parent.cursor), parent.order, parent.window
+        child.lr_start_origin = parent.lr_start_origin
+    else:
+        rate = train_config.learning_rate
+    for group in child.optimizer.param_groups:
+        group['lr'] = rate
+    return child
 
 
 _UNSTATED = object()   # export_actor: no law expectation stated (a declared checkpoint then refuses)
@@ -1962,12 +2127,18 @@ def export_actor(checkpoint, out, *, expected_self_moves=None, off_provenance=No
                  expected_mechanics_revision=None, expected_v5_calc_sha256=None, expected_set_posterior_law=_UNSTATED):
     """JAX actor archive from a V2 checkpoint, through ``gpu_engine.v5_model.export``. A declared checkpoint needs the
     admitted run's declarations as its expectations (``expected_*``); its own are only compared with them, the
-    set-posterior law (the run's version, None = off) included."""
+    set-posterior law (the run's version, None = off) included. A set-source mixture checkpoint is refused by name."""
     from gpu_engine import v5_model as actor
+    from .checkpoint_self_moves import checked_checkpoint
+    from .set_source_mixture import refuse_actor_export
+    checked = checked_checkpoint(checkpoint)
+    refuse_actor_export(checked.metadata, context='v5 checkpoint export')
+    digest = checked.sha256   # the export below reads these same bytes, or refuses
+    del checked
     expect = {k: v for k, v in dict(expected_set_source=expected_set_source,
                                     expected_mechanics_revision=expected_mechanics_revision,
                                     expected_v5_calc_sha256=expected_v5_calc_sha256).items() if v is not None}
     if expected_set_posterior_law is not _UNSTATED:
         expect['expected_set_posterior_law'] = expected_set_posterior_law
-    return actor.export(checkpoint, out, expected_checkpoint_sha256=v5_data._file_sha(checkpoint), enable_v5=True,
+    return actor.export(checkpoint, out, expected_checkpoint_sha256=digest, enable_v5=True,
         self_moves=expected_self_moves, off_provenance=off_provenance, **expect)

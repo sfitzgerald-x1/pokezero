@@ -34,7 +34,9 @@ import uuid
 
 import numpy as np
 from pokezero.v2_lr_start import LRStart, SCALING_RULES, scaled_peak_rate
-from pokezero.v2_campaign_schedule import CampaignSchedule, ContinuousSchedule, campaign_from_dict
+from pokezero.run_manifest import LEARNER_MATMUL_PRECISIONS
+from pokezero.v2_campaign_schedule import (LR_TRUNK, LR_TRUNK_NAMES, CampaignSchedule, ContinuousSchedule,
+    campaign_from_dict, is_stable_trunk, stable_trunk, tail_floor)
 from pokezero import v2_fused_state
 
 from gpu_engine.v2_bench_collector import log
@@ -79,6 +81,9 @@ def journal(run):
 # than silently dropping it.
 CONFIG_UNCARRIED_KEYS = ('set_source_sha256', 'set_posterior_law_sha256', 'v5_calc', 'v5_calc_sha256',
                          'learner_token_backward')
+# Likewise the declared learner options and the set-source mixture, which only a compact --declaration run carries.
+CONFIG_UNCARRIED_OPTIONS = ('lr_trunk', 'fork_tail_end_lr', 'learner_matmul_precision', 'set_source_mixture',
+                            'set_source_mixture_sha256')
 
 
 def _refuse_declared_calculator_flags(args, plan):
@@ -116,10 +121,12 @@ def prepare(args):
         from pokezero import mechanics_revision as declared_mechanics
         if type(config) is not dict:raise ValueError('a fused-run config is a JSON object')
         # Declaration keys this branch cannot carry end to end into the plan are refused by name, never dropped.
-        for key in CONFIG_UNCARRIED_KEYS:
+        for key in (*CONFIG_UNCARRIED_KEYS, *CONFIG_UNCARRIED_OPTIONS):
             if key in config:
                 raise ValueError(f'training launch: the config carries {key}, which a --config launch cannot carry into '
                                  f'its plan; declare it in a --declaration run')
+        if 'opponent_pool' in config:   # its own refusal: a diagnostic plan is not compact, so it cannot hold a pool
+            raise ValueError('training launch: the config carries opponent_pool; declare it in a compact --declaration run')
         # A training launch declaring a set source declares its mechanics revision too, refused here before anything is read.
         declared_mechanics.require_launch(config.get('set_source'), config.get('mechanics_revision'), context='training launch')
         runtime = worker._record(config['runtime']);labels = contract.LabelVocabulary(**worker._record(config['labels']))
@@ -152,6 +159,17 @@ def prepare(args):
         require_engine_mechanics_revision(getattr(plan, 'mechanics_revision', None), context='v2_fused.prepare plan')
         declared = dict(declaration_sha256=args.declaration_sha256, runtime_sha256=args.runtime_sha256, plan_arm=args.plan_arm)
     _refuse_declared_calculator_flags(args, plan)
+    mixture = getattr(plan, 'set_source_mixture', None)
+    if mixture is not None:
+        refused = [flag for flag, value in (('--v5-calc', getattr(args, 'v5_calc', None)), ('--material', material),
+            ('--fixed-token-startup', getattr(args, 'fixed_token_startup', False) or None),
+            # Other ranks would wait for rank 0 to compile a format of which it may have drawn no game.
+            ('--compile-rank0-first', getattr(args, 'compile_rank0_first', False) or None),
+            # MixtureCollector compiles per-format collectors without restart_cache observe/commit wiring.
+            ('--restart-cache', getattr(args, 'restart_cache', None))) if value is not None]
+        if refused:
+            # --material names one source's segments; a mixture's runtime document names each format's (pool_segments).
+            raise ValueError(f"training launch: {', '.join(refused)} is refused for a set-source mixture")
     try:worker._probe(runtime)
     except ValueError as error:
         import jax
@@ -171,9 +189,16 @@ def prepare(args):
         # A declared run's mechanics checkout is verified ITSELF (git, Node, a fresh dex) once, here, before any data is
         # read from it; the device runtime and the calculator take that one verified object.
         from pokezero.live_protocol_actor import ActorContract
-        checkout = worker.verify_mechanics_checkout(runtime, ActorContract.for_set_source(plan.set_source,
+        # A mixture's formats share one mechanics revision, so any format's contract names the checkout to verify.
+        pin = plan.set_source if mixture is None else mixture.formats[0].set_source
+        checkout = worker.verify_mechanics_checkout(runtime, ActorContract.for_set_source(pin,
                                                     plan.mechanics_revision), context='training launch')
         options['checkout'] = checkout
+    if mixture is not None:
+        from pokezero.mixture_runtime import prepare_formats
+        begin = time.perf_counter();formats = prepare_formats(inputs, checkout=checkout)
+        return dict(declared=declared, plan=plan, prepared=None, pool=None, gender=gender, material=None, formats=formats,
+            preparation_seconds=time.perf_counter() - begin, checkout=checkout)
     begin = time.perf_counter();prepared, pool, _, _ = worker.prepare_device_runtime(inputs, **options)
     if material is not None and pool.metadata()['completed_teams'] != segment['team_rows']:
         raise ValueError('segment material has an incorrect constructor row count')
@@ -261,12 +286,20 @@ def warm_starts(plan, provenance, snapshot, loads, *, calculator, law):
     return calculator, law
 
 
-def load_actor(plan, snapshot, root, damage_calc=None, v5_calc=None, provenance=None, loads=None):
+def load_actor(plan, snapshot, root, damage_calc=None, v5_calc=None, provenance=None, loads=None, inherited=()):
     from gpu_engine.mechanics_guard import (load_engine_v5_model, refuse_regression_fixture_world,
         require_engine_mechanics_revision)
     refuse_regression_fixture_world(plan, snapshot, context='v2_fused.load_actor')
     mechanics = require_engine_mechanics_revision(getattr(plan, 'mechanics_revision', None),
                                                   context='v2_fused.load_actor')
+    if getattr(plan, 'set_source_mixture', None) is not None:
+        if damage_calc is not None or v5_calc is not None or provenance is not None:
+            raise ValueError('a set-source mixture actor has no calculator layer and no pre-layer history')
+        from gpu_engine import mixture_actor
+        return mixture_actor.load(Path(root, snapshot.archive), plan=plan, expected_archive_sha256=snapshot.archive_sha256,
+                                  expected_checkpoint_sha256=snapshot.checkpoint_sha256, inherited=inherited)[0]
+    if inherited:
+        raise ValueError('only a set-source mixture run states the ancestors whose archives it plays')
     commitment = getattr(plan, 'v5_calc_sha256', None)
     stated = {}
     if _declared(plan):
@@ -321,11 +354,55 @@ def load_actor(plan, snapshot, root, damage_calc=None, v5_calc=None, provenance=
     return calc_model.with_zero_projection(params, damage_calc[0], plan.model.width)
 
 
+def export_run_actor(plan, checkpoint, archive, *, checkpoint_sha256, off_provenance, lineage=None):
+    """The actor archive of one of the run's own checkpoints; a mixture run's is readable by that run only. ``lineage``
+    (``training_lineage``) is stated in a mixture run's archive; None is recorded as not stated."""
+    from gpu_engine import mixture_actor, v5_model
+    if getattr(plan, 'set_source_mixture', None) is not None:
+        return mixture_actor.export(checkpoint, archive, plan=plan, expected_checkpoint_sha256=checkpoint_sha256,
+                                    off_provenance=off_provenance, trained_from=lineage)
+    return v5_model.export(checkpoint, archive, expected_checkpoint_sha256=checkpoint_sha256, enable_v5=True,
+        self_moves=plan.self_moves, **_run_expectations(plan), off_provenance=off_provenance)
+
+
 def history_window(plan, current, past, *, warmup_floor=None):
     """The same finite eligible bank used by the declared assignment."""
     from pokezero.v5_run import opponent_history
     if plan.model.arm == 'A' or plan.historical_fraction == 0:return ()
     return opponent_history(plan,current,past,warmup_floor=warmup_floor)
+
+
+def admit_frozen_outsiders(plan, args):
+    """The directory holding a declared pool's outsider archives, each verified against its declared SHA-256 before
+    anything is loaded; None for a plan without a pool. The flag and the declaration are required together."""
+    pool = getattr(plan, 'opponent_pool', None)
+    directory = getattr(args, 'frozen_outsiders', None)
+    if pool is None:
+        if directory is not None:
+            raise ValueError('--frozen-outsiders requires a declaration with an opponent_pool')
+        return None
+    if directory is None:
+        raise ValueError(f'the declared opponent pool {pool.rule} requires --frozen-outsiders on every launch')
+    if args.frozen_opponent:
+        raise ValueError('--frozen-opponent and a declared opponent pool are exclusive')
+    pool.check_lanes(args.lanes)
+    return pool.verify_archives(directory)
+
+
+def add_outsider_roots(outsiders, directory, roots):
+    """Where each outsider archive is loaded from. One already in the run's own history would fill two slots."""
+    for outsider in outsiders:
+        if outsider.archive_sha256 in roots:
+            raise ValueError(f"frozen outsider {outsider.label} is already an actor of this run's own history")
+        roots[outsider.archive_sha256] = directory
+
+
+def check_exported_actor(digest, outsiders, iteration):
+    """Refuse a new actor with a frozen outsider's digest before it enters the roots, the history or a commit."""
+    for outsider in outsiders:
+        if outsider.archive_sha256 == digest:
+            raise ValueError(f'the actor exported by round {iteration} has the archive digest of frozen outsider '
+                             f'{outsider.label}; the round is not committed')
 
 
 def collector_history_slots(plan, count):
@@ -350,6 +427,10 @@ def construct(context, backend, iteration, current, past, ordinal, *, shard=None
         # so the game is parent vs parent (planner SELFPLAY); either way only the learner seat trains.
         window = () if current.archive_sha256 == frozen.archive_sha256 else (frozen,)
         kinds['FROZEN_PARENT'] = 0
+    pool = getattr(plan, 'opponent_pool', None)
+    outsiders = frozenset() if pool is None else frozenset(item.archive_sha256 for item in pool.frozen)
+    if outsiders:
+        kinds['FROZEN_OUTSIDER'] = 0   # counted within HISTORICAL
     historical = [candidate.archive_sha256 for candidate in window if candidate is not None]
     offset = 0
     for batch in plan.iterations[iteration]:
@@ -370,6 +451,8 @@ def construct(context, backend, iteration, current, past, ordinal, *, shard=None
             if {a['opponent']['archive_sha256'] for a in recorded} != {frozen.archive_sha256}:
                 raise ValueError('frozen-opponent child assigned an opponent other than the frozen parent')
             kinds['FROZEN_PARENT'] += len(recorded)
+        if outsiders:
+            kinds['FROZEN_OUTSIDER'] += sum(a['opponent']['archive_sha256'] in outsiders for a in recorded)
         required = tuple(dict.fromkeys([current.archive_sha256, *(a['opponent']['archive_sha256'] for a in recorded)]))
         bindings = rollout.Bindings(plan.model.category_vocabulary_sha256, plan.model.label_vocabulary, prepared.source_sha256,
             (current.archive_sha256,) * 2, (True, True), backend.declaration_sha256)
@@ -517,6 +600,26 @@ def select_learner_precision(context, precision, *, record_hash=True):
     return plan
 
 
+def select_learner_matmul(context, args, torch):
+    """Bind the stated Torch matmul precision: flag, plan and runtime document must agree, Torch is set to it (the
+    runtime probe sets it only when every other probe passes) and read back, and the contract records it. A launch and
+    plan that state none are unchanged: nothing is set or recorded."""
+    from pokezero.run_manifest import LEARNER_MATMUL_KEY
+    policy = None
+    if args.runtime and args.learner_matmul_precision is not None:
+        blob = Path(args.runtime).read_bytes()
+        if hashlib.sha256(blob).hexdigest() != args.runtime_sha256:
+            raise ValueError('runtime document changed after its binding')
+        policy = json.loads(blob)['precision_policy']['torch_matmul']
+    precision = v2_fused_state.check_learner_matmul(context['plan'], args.learner_matmul_precision, policy, None)
+    if precision is None:
+        return None
+    torch.set_float32_matmul_precision(precision)
+    v2_fused_state.check_learner_matmul(context['plan'], precision, policy, torch.get_float32_matmul_precision())
+    context['declared'] = dict(context['declared'], **{LEARNER_MATMUL_KEY: precision})
+    return precision
+
+
 def select_learner_lr_start(context, lr_start, *, record_hash=True):
     """Override the effective learner recipe after binding the original initializer."""
     plan = context['plan']
@@ -595,8 +698,30 @@ def argument_parser():
         help='re-warmed cooldown child: hold this LR after the parent (with --fork-hold-games/--fork-final-lr)')
     parser.add_argument('--fork-hold-games', type=int, help='declared games after the parent held at --fork-lr')
     parser.add_argument('--fork-final-lr', type=float, help='LR reached linearly at the end of the child')
+    parser.add_argument('--fork-linear-tail', action='store_true',
+        help='cooldown child: decay linearly from the parent\'s applied LR to a floor above zero at the end of the child; '
+             'needs --fork-tail-end-lr or --fork-tail-floor-fraction')
+    parser.add_argument('--fork-tail-end-lr', type=float, help='linear tail: the LR at its end (e.g. 2.5e-5)')
+    parser.add_argument('--fork-tail-floor-fraction', type=float,
+        help='linear tail: its end LR as a fraction of the scaled peak, in (0, 1)')
+    # Post-training: the parent's weights onto another declared set source (the target is this run's declaration).
+    parser.add_argument('--fork-mode', choices=('cooldown', 'specialize'), default='cooldown',
+        help='specialize: fork the --cooldown-child parent onto this declaration\'s set source; every vocabulary, shape '
+             'and architecture field must match')
+    parser.add_argument('--fork-optimizer', choices=v2_fused_state.SPECIALIZE_CHOICES,
+        help='specialize: carry the parent\'s AdamW state, or reset it')
+    parser.add_argument('--fork-lr-schedule', choices=v2_fused_state.SPECIALIZE_CHOICES,
+        help='specialize: carry the parent\'s update and game clock (with --fork-lr or --fork-linear-tail), or reset it '
+             'and use this launch\'s own warmup and schedule')
+    parser.add_argument('--fork-parent-games', type=int,
+        help='specialize: the declared games of the parent checkpoint (its trunk gate); any other checkpoint is refused')
+    parser.add_argument('--fork-parent-identity', metavar='SHA256',
+        help='specialize: the intended trunk\'s declaration identity (v2_fused_state.declaration_identity)')
     parser.add_argument('--frozen-opponent', action='store_true',
         help='cooldown child: every game is against the frozen parent actor; only the learner seat trains')
+    parser.add_argument('--frozen-outsiders', metavar='DIRECTORY',
+        help="the declared opponent pool's frozen outsider archives, named <archive_sha256>.npz; required on every launch "
+             'of a run whose declaration has an opponent_pool, refused otherwise')
     parser.add_argument('--learner-dropout', type=float,
         help='learner-only dropout override (actors never use dropout); must match on resume')
     # Branches: start from a retained mid-run checkpoint, with learner-only overrides.
@@ -673,6 +798,9 @@ def argument_parser():
              'state, and check the restored state against the record before the first resumed update')
     parser.add_argument('--learner-precision', choices=('float32', 'bfloat16'), default=None,
         help='explicit learner precision override; recorded in the effective plan and must match on resume')
+    parser.add_argument('--learner-matmul-precision', choices=LEARNER_MATMUL_PRECISIONS, default=None,
+        help='state the learner\'s Torch float32 matmul precision: highest (FP32, the default) or high (TF32, only for a '
+             'plan that declares it); must equal the plan, the runtime document and Torch\'s setting')
     parser.add_argument('--lr-start', choices=SCALING_RULES,
         help='opt in to global-batch peak LR scaling and optional update warmup')
     parser.add_argument('--lr-warmup-updates', type=int,
@@ -686,6 +814,9 @@ def argument_parser():
         help='with --campaign-anneal: a continuous decay, ContinuousSchedule fields as shape:name=value,... (e.g. '
              'polynomial:end_game=100000000,end_fraction=0.009,exponent=0.6956) or a JSON object; recorded in the '
              'contract and every report; must match on resume')
+    parser.add_argument('--lr-trunk', choices=LR_TRUNK_NAMES,
+        help='with --campaign-anneal: a stable trunk (warmup, then the constant peak) in place of the step cuts and the '
+             'final cooldown; it declares no horizon. The two names mean the same schedule; must be given on resume')
     parser.add_argument('--order', default='ordered')
     parser.add_argument('--row-order', choices=('tick', 'file'), default=None,
         help='tick: collection order; file (default for new runs): the file pipeline cache order (block, frame, row, owner). '
@@ -703,6 +834,11 @@ def argument_parser():
              'the shared persistent compilation cache (host memory; compiled programs are unchanged)')
     parser.add_argument('--compile-slots', type=int, default=None,
         help='multi-rank: at most this many ranks compile a collector at once (host memory)')
+    parser.add_argument('--restart-cache', choices=('record', 'require'), default=None,
+        help='with JAX_COMPILATION_CACHE_DIR: record the persistent cache entries the collector compile used in '
+             '<out>/restart-cache.json; require refuses to start unless that receipt matches this launch and every '
+             'recorded entry is intact, and stops every rank before collection unless each one compiles its first '
+             'collector from exactly the recorded entries (gpu_engine/restart_compilation_cache.py)')
     parser.add_argument('--audit-every', type=int, default=50)
     parser.add_argument('--torch-memory-fraction', type=float, default=0.45,
         help='Torch per-process GPU memory cap after the runtime probe (V2 also holds the row store in Torch); '
@@ -734,13 +870,22 @@ def parse_args(argv=None):
         parser.error('--campaign-anneal requires --lr-start and positive --lr-warmup-updates')
     if args.advance_campaign_step_at is not None and (not args.campaign_anneal or args.advance_campaign_step_at <= 0):
         parser.error('--advance-campaign-step-at requires --campaign-anneal and a positive boundary')
+    specialize = args.fork_mode == 'specialize'
+    own_clock = specialize and args.fork_lr_schedule == 'reset'   # a child with its own schedule, not the parent's
     if args.lr_decay is not None:
-        if not args.campaign_anneal or args.advance_campaign_step_at is not None or args.cooldown_child:
+        if (not args.campaign_anneal or args.advance_campaign_step_at is not None
+                or args.cooldown_child and not own_clock):
             parser.error('--lr-decay requires --campaign-anneal and excludes step advances and cooldown children')
         try:
             args.lr_decay = parse_lr_decay(args.lr_decay)
         except (TypeError, ValueError) as error:
             parser.error(f'--lr-decay: {error}')
+    if args.lr_trunk is not None:
+        if (not args.campaign_anneal or args.lr_decay is not None or args.advance_campaign_step_at is not None
+                or args.cooldown_child and not own_clock):
+            parser.error('--lr-trunk requires --campaign-anneal and excludes --lr-decay, step advances and cooldown '
+                         'children')
+        args.lr_trunk = LR_TRUNK
     if bool(args.cooldown_child) != bool(args.cooldown_parent_sha256):
         parser.error('--cooldown-child and --cooldown-parent-sha256 must be supplied together')
     if args.cooldown_parent_declaration and not args.cooldown_child:
@@ -753,6 +898,35 @@ def parse_args(argv=None):
             parser.error('--fork-lr, --fork-hold-games and --fork-final-lr go together on a cooldown child')
         if not (args.fork_lr > 0 and args.fork_final_lr > 0 and args.fork_hold_games >= 0):
             parser.error('re-warmed fork needs positive rates and a nonnegative hold')
+    floor = (args.fork_tail_end_lr, args.fork_tail_floor_fraction)
+    if args.fork_linear_tail:
+        if not args.cooldown_child or any(value is not None for value in fork):
+            parser.error('--fork-linear-tail needs --cooldown-child and excludes --fork-lr')
+        if sum(value is not None for value in floor) != 1:
+            parser.error('--fork-linear-tail needs exactly one of --fork-tail-end-lr and --fork-tail-floor-fraction')
+        if (args.fork_tail_end_lr is not None and not (np.isfinite(args.fork_tail_end_lr) and args.fork_tail_end_lr > 0)
+                or args.fork_tail_floor_fraction is not None and not 0 < args.fork_tail_floor_fraction < 1):
+            parser.error('a linear tail ends above zero: a finite positive LR or a fraction in (0, 1)')
+    elif any(value is not None for value in floor):
+        parser.error('--fork-tail-end-lr and --fork-tail-floor-fraction require --fork-linear-tail')
+    if specialize:
+        scheduled = args.fork_linear_tail or args.fork_lr is not None
+        if not args.cooldown_child or args.fork_optimizer is None or args.fork_lr_schedule is None:
+            parser.error('--fork-mode specialize needs --cooldown-child, --fork-optimizer and --fork-lr-schedule')
+        if (args.fork_lr_schedule == 'carry') != bool(scheduled):
+            parser.error('--fork-lr-schedule carry needs --fork-lr or --fork-linear-tail; reset takes neither')
+        if (args.fork_parent_games is None or args.fork_parent_games <= 0
+                or not re.fullmatch('[a-f0-9]{64}', args.fork_parent_identity or '')):
+            parser.error('--fork-mode specialize needs its parent gate and trunk: a positive --fork-parent-games and the '
+                         '--fork-parent-identity SHA-256')
+        if (args.fork_ancestor or args.frozen_opponent or args.branch_from or args.learner_token_backward
+                or args.damage_calc or not args.declaration):
+            parser.error('--fork-mode specialize needs a --declaration run and excludes --fork-ancestor, '
+                         '--frozen-opponent, --branch-from, --learner-token-backward and --damage-calc')
+    elif args.fork_optimizer is not None or args.fork_lr_schedule is not None:
+        parser.error('--fork-optimizer and --fork-lr-schedule require --fork-mode specialize')
+    elif args.fork_parent_games is not None or args.fork_parent_identity is not None:
+        parser.error('--fork-parent-games and --fork-parent-identity require --fork-mode specialize')
     if args.fork_ancestor and not args.cooldown_child:
         parser.error('--fork-ancestor requires --cooldown-child')
     if args.frozen_opponent and not args.cooldown_child:
@@ -865,6 +1039,138 @@ def _load_committed_checkpoint(path, checkpoint_sha256, reports, args, **options
     return v2_trainer.load_checkpoint(path, expected_checkpoint_sha256=checkpoint_sha256, **options)
 
 
+def base_campaign_of(args):
+    """The campaign a launch starts from: the declared stable trunk or continuous decay, else the original schedule."""
+    if not args.campaign_anneal:
+        return None
+    if args.lr_trunk is not None:
+        return stable_trunk()
+    return args.lr_decay or CampaignSchedule()
+
+
+def specialize_parent(root, checkpoint_sha256, lr_start_policy, *, child_declaration, parent_declaration_path=None,
+                      carry_schedule, parent_games, parent_declaration_identity):
+    """Resolve the committed parent of a specialize fork: its snapshot, counters, writer receipt and own declarations.
+
+    The model and the set source may differ from the child's (v2_trainer.load_specialized decides what may), so nothing
+    here compares them. A parent that is itself a fork is refused: post-training starts from an uncooled trunk. The
+    checkpoint must be the one at ``parent_games``, of the trunk whose declaration has ``parent_declaration_identity``.
+    """
+    from pokezero.v5_deferred_evaluation import read_evaluation_declaration
+    from pokezero.set_source_mixture import read_declaration as read_mixture
+    from pokezero.v5_run import Snapshot
+
+    root = root.resolve()
+    state = v2_fused_state.read_state(root, include_full_reports=False)
+    if state.get('cooldown_parent') is not None:
+        raise ValueError('a specialize parent must be an uncooled trunk, not itself a fork')
+    if state.get('adopted_prefix') is not None:
+        raise ValueError('a specialize parent cannot carry an adopted prefix')
+    snapshots = [Snapshot(**payload) for payload in state['snapshots']]
+    matches = [snapshot for snapshot in snapshots[1:] if snapshot.checkpoint_sha256 == checkpoint_sha256]
+    if len(matches) != 1:
+        raise ValueError('specialize requires one committed parent round with this checkpoint')
+    snapshot = matches[0]
+    report = state['reports'][snapshot.iteration]
+    training = report['training']
+    if report['iteration'] != snapshot.iteration or 'lr_start' not in training:
+        raise ValueError('specialize requires a committed parent trained under an LR-start declaration')
+    if carry_schedule and state.get('lr_start') != lr_start_policy:
+        raise ValueError('carrying the LR schedule requires the parent LR-start policy')
+    if not (root / snapshot.checkpoint).resolve().is_relative_to(root):
+        raise ValueError('the specialize parent checkpoint must resolve within the parent output')
+    declaration = read_evaluation_declaration(root, state['declaration_sha256'], fallback=parent_declaration_path)
+    completed = len(state['reports'])
+    if len(declaration['iterations']) < completed:
+        raise ValueError('parent declaration does not cover the committed rounds')
+    identity = v2_fused_state.declaration_identity(declaration)
+    if identity != parent_declaration_identity:
+        raise ValueError(f'the parent output was trained under declaration identity {identity}, not the intended trunk '
+                         f'{parent_declaration_identity}')
+    end_game = training['lr_start']['declared_window']['end_game']
+    declared_games = sum(batch['games']['game_count'] for batches in declaration['iterations'][:snapshot.iteration + 1]
+                         for batch in batches)
+    if end_game != parent_games or declared_games != parent_games:
+        raise ValueError(f'the parent checkpoint is at {end_game} games (declared: {declared_games}), not at the requested '
+                         f'parent gate of {parent_games}')
+    # The formats differ, so equal team or seed addresses would still be equal random streams: refuse any reuse. The
+    # trunk may run on past this checkpoint, so its declared rounds are reserved whether or not they are committed.
+    v2_fused_state.verify_disjoint_campaign_addresses(declaration['iterations'], child_declaration['iterations'])
+    declared = {name: declaration.get(name) for name in ('set_source', 'mechanics_revision', 'set_posterior_law',
+                                                         'v5_calc_sha256')}
+    declared['set_source_mixture'] = read_mixture(declaration, context='specialize parent declaration')
+    token_backward = v2_fused_state.token_backward(training.get('mode', {}))
+    check_cooldown_parent_token_backward(dict(learner_token_backward=token_backward))
+    return dict(snapshot=snapshot, snapshot_record=asdict(snapshot), history=(), declaration=declared,
+                origin=(training['steps'], training['rows'], end_game), row_order=state['row_order'],
+                declaration_sha256=state['declaration_sha256'], declaration_identity=identity, parent_games=parent_games,
+                learner_token_backward=token_backward,
+                proof=_parent_proof(root, state, snapshot, checkpoint_sha256), roots={})
+
+
+def training_lineage(parent_root, ancestor_root, *, parent_declaration_path=None):
+    """The runs a child's weights descend from, nearest first, each read from the declaration it committed."""
+    from pokezero.mixture_runtime import ancestor_identity
+    from pokezero.v5_deferred_evaluation import read_evaluation_declaration
+    lineage = []
+    for root, fallback in ((parent_root, parent_declaration_path), (ancestor_root, None)):
+        if root is not None:
+            state = v2_fused_state.read_state(root, include_full_reports=False)
+            lineage.append(ancestor_identity(read_evaluation_declaration(root, state['declaration_sha256'],
+                                                                         fallback=fallback)))
+    return lineage
+
+
+def mixture_scratch_binding(plan, declaration_sha256):
+    """What a fresh mixture run's own initializer receipt is bound to. ``weights_seed`` is the seed ``v5_training.create``
+    initializes the weights from: the train config's, never the plan's selection seed."""
+    return dict(fork_mode='mixture_scratch', declaration_sha256=declaration_sha256,
+                set_source_mixture_sha256=plan.set_source_mixture.sha256, weights_seed=plan.train.seed)
+
+
+def create_mixture_scratch(plan, v2_config, binding, **options):
+    """A fresh mixture run's runtime, initialized from the seed its receipt records."""
+    from pokezero import v2_trainer as v2t
+    runtime = v2t.create(plan.model, plan.loss, plan.train, v2_config, enable_v5=True, self_moves=plan.self_moves,
+                         mechanics_revision=plan.mechanics_revision, set_source_mixture=plan.set_source_mixture, **options)
+    if runtime.train_config.seed != binding['weights_seed']:
+        raise ValueError(f"the weights were initialized from seed {runtime.train_config.seed}, but the receipt records "
+                         f"{binding['weights_seed']}")
+    return runtime
+
+
+def publish_specialized_initializer(out, runtime, plan, binding, distribution, *, model_sha256, run_declaration,
+                                    lineage=None):
+    """Save and export the specialized runtime as the child's own iteration -1 snapshot, then publish its receipt.
+
+    Written once, before the first round. The parent's actor cannot be that snapshot: it declares the parent's set
+    source, and every actor load compares declarations. A fresh mixture run publishes its first snapshot here too: no
+    reference run can declare its mixture.
+    """
+    from pokezero import checkpoint_self_moves as encoding, v2_trainer as v2t
+    from pokezero.v5_deferred_evaluation import sync_actor
+    from pokezero.v5_run import Snapshot, _json, _publish
+    from pokezero.set_source_mixture import refuse_actor_export
+    if getattr(plan, 'set_source_mixture', None) is None:
+        refuse_actor_export(runtime, context='specialized initializer')
+    name = _rank_zero(distribution, 'specialize attempt', lambda: f'specialized-{uuid.uuid4().hex}')
+    checkpoint = out / 'artifacts' / f'{name}.pt'
+    archive = out / 'artifacts' / f'{name}.npz'
+    receipt = v2t.save_checkpoint(checkpoint, runtime, run_declaration=run_declaration)
+
+    def export_initializer():
+        metadata = export_run_actor(plan, checkpoint, archive, checkpoint_sha256=receipt['sha256'], lineage=lineage,
+            off_provenance=None if plan.self_moves else encoding.off_from_receipt(receipt['encoding_receipt']))
+        sync_actor(archive)
+        record = asdict(Snapshot(iteration=-1, checkpoint=str(checkpoint.relative_to(out)),
+            checkpoint_sha256=receipt['sha256'], archive=str(archive.relative_to(out)),
+            archive_sha256=metadata['weights_archive_sha256'], model_sha256=model_sha256))
+        _publish(out / v2_fused_state.SPECIALIZE_RECEIPT, _json(dict(binding=binding, snapshot=record)).encode())
+        return record
+
+    return Snapshot(**_rank_zero(distribution, 'specialized initializer', export_initializer))
+
+
 def _parent_proof(root, state, snapshot, checkpoint_sha256):
     """The parent checkpoint's writer receipt, re-rooted at the parent output."""
     proof = state.get('checkpoint_encoding_receipts', {}).get(checkpoint_sha256)
@@ -958,14 +1264,17 @@ def chained_cooldown_parent(root, state, checkpoint_sha256, model_sha256, lr_sta
 
 
 def cooldown_parent(root, checkpoint_sha256, model_sha256, lr_start_policy, cooldown_games, *,
-                    child_declaration=None, parent_declaration_path=None, ancestor_root=None):
-    """Resolve one committed decision checkpoint and its warmed opponent history."""
-    from pokezero.v5_phasec import CAMPAIGN_COOLDOWN_GAMES_BY_PARENT, CAMPAIGN_GAMES_PER_ROUND
+                    child_declaration=None, parent_declaration_path=None, ancestor_root=None, linear_tail=False):
+    """Resolve one committed decision checkpoint and its warmed opponent history. ``linear_tail`` also admits the
+    declared tail durations (v5_phasec.fork_duration_supported), and only from an uncooled parent."""
+    from pokezero.v5_phasec import CAMPAIGN_GAMES_PER_ROUND, fork_duration_supported
     from pokezero.v5_run import Snapshot
 
     root = root.resolve()
     state = v2_fused_state.read_state(root, include_full_reports=False)
     if state.get('cooldown_parent') is not None:
+        if linear_tail:
+            raise ValueError('a linear tail branches from an uncooled trunk, not from another fork')
         return chained_cooldown_parent(
             root, state, checkpoint_sha256, model_sha256, lr_start_policy, cooldown_games,
             ancestor_root=None if ancestor_root is None else Path(ancestor_root).resolve(),
@@ -981,7 +1290,7 @@ def cooldown_parent(root, checkpoint_sha256, model_sha256, lr_start_policy, cool
     parent_games = CAMPAIGN_GAMES_PER_ROUND * (snapshot.iteration + 1)
     if not reports or len(reports) != snapshot.iteration + 1 or reports[-1]['iteration'] != snapshot.iteration:
         raise ValueError('cooldown parent must be at a committed campaign decision boundary')
-    if CAMPAIGN_COOLDOWN_GAMES_BY_PARENT.get(parent_games) != cooldown_games:
+    if not fork_duration_supported(parent_games, cooldown_games, linear_tail=linear_tail):
         raise ValueError('cooldown duration differs from the declared campaign decision boundary')
     if child_declaration is not None:
         from pokezero.v5_deferred_evaluation import read_evaluation_declaration
@@ -999,7 +1308,7 @@ def cooldown_parent(root, checkpoint_sha256, model_sha256, lr_start_policy, cool
             occupied.extend(original['iterations'][prefix['rounds']:S0_RESERVED_ROUNDS])
         v2_fused_state.verify_disjoint_campaign_addresses(occupied, child_declaration['iterations'])
     training = reports[-1]['training']
-    campaign = CampaignSchedule(**training['campaign_schedule'])
+    campaign = campaign_from_dict(training['campaign_schedule'])   # a continuous-decay parent has its own record type
     start_game = training['lr_start']['declared_window']['end_game']
     if start_game != parent_games or campaign.cooldown is not None:
         raise ValueError('cooldown parent must belong to the uncooled campaign')
@@ -1289,6 +1598,13 @@ def main(argv=None, *, distribution=None):
         from gpu_engine import atomic_compilation_cache
         if not atomic_compilation_cache.install():
             raise RuntimeError(f'cannot safely write the shared JAX cache: {atomic_compilation_cache.STATUS["reason"]}')
+    restart_cache = None
+    if args.restart_cache:
+        from gpu_engine.restart_compilation_cache import RestartCache
+        restart_cache = RestartCache(args, world_size=1 if distribution is None else distribution.world_size,
+                                     rank=0 if distribution is None else distribution.rank)
+        # A coordinator has already verified the entry bytes, once, before starting its ranks.
+        log('RESTART_CACHE', **restart_cache.admit(verify_entries=distribution is None))
     import torch
     from pokezero import v5_run as runs, v2_trainer as v2t
     from gpu_engine import v5_model, v2_collector as v2c
@@ -1296,6 +1612,10 @@ def main(argv=None, *, distribution=None):
     from gpu_engine.v5_device_backend import RuntimeBackend
     context = prepare(args);plan = context['plan']
     check_declared_token_backward(plan, args)
+    select_learner_matmul(context, args, torch)
+    outsider_root = admit_frozen_outsiders(plan, args)
+    outsiders = () if outsider_root is None else plan.opponent_pool.frozen
+    outsider_digests = frozenset(item.archive_sha256 for item in outsiders)
     material = context.get('material')
     both_seats = getattr(plan, 'train_both_seats', False)
     initial_train = plan.train
@@ -1393,10 +1713,16 @@ def main(argv=None, *, distribution=None):
     if (args.recipe is not None or args.learner_precision is not None or lr_start is not None
             or args.frozen_opponent):
         context['declared']['effective_plan_sha256'] = declaration_sha256
-    base_campaign = (args.lr_decay or CampaignSchedule()) if args.campaign_anneal else None
+    base_campaign = base_campaign_of(args)
     model_sha256 = runs._sha(plan.model.metadata())
     parent_binding = parent = None
     rewarm = None
+    specialize = args.fork_mode == 'specialize'
+    # A child on its own clock (specialize with a reset LR schedule) starts at update and game zero, with no cooldown.
+    carried_clock = parent_root is not None and not (specialize and args.fork_lr_schedule == 'reset')
+    tail_end_lr = (tail_floor(plan.train.learning_rate, end_lr=args.fork_tail_end_lr,
+                              floor_fraction=args.fork_tail_floor_fraction) if args.fork_linear_tail else None)
+    v2_fused_state.check_declared_learner_options(plan, lr_trunk=args.lr_trunk, fork_tail_end_lr=tail_end_lr)
     cooldown_end_game = None
     parent_offset = 0
     origin = (0, 0, 0)
@@ -1404,17 +1730,29 @@ def main(argv=None, *, distribution=None):
         if not compact:
             raise ValueError('cooldown child requires a separate compact declaration')
         cooldown_games = plan.game_offsets[-1]
-        parent = _rank_zero(distribution, 'cooldown parent', lambda: cooldown_parent(
-            parent_root, args.cooldown_parent_sha256, model_sha256, lr_start_policy, cooldown_games,
-            child_declaration=manifest, parent_declaration_path=args.cooldown_parent_declaration,
-            ancestor_root=ancestor_root))
+        if specialize:
+            parent = _rank_zero(distribution, 'specialize parent', lambda: specialize_parent(
+                parent_root, args.cooldown_parent_sha256, lr_start_policy, child_declaration=manifest,
+                parent_declaration_path=args.cooldown_parent_declaration, carry_schedule=carried_clock,
+                parent_games=args.fork_parent_games, parent_declaration_identity=args.fork_parent_identity))
+        else:
+            parent = _rank_zero(distribution, 'cooldown parent', lambda: cooldown_parent(
+                parent_root, args.cooldown_parent_sha256, model_sha256, lr_start_policy, cooldown_games,
+                child_declaration=manifest, parent_declaration_path=args.cooldown_parent_declaration,
+                ancestor_root=ancestor_root, linear_tail=args.fork_linear_tail))
         if args.row_order not in (None, parent['row_order']):
             raise ValueError('cooldown child must use the parent row order')
-        parent_offset = parent['snapshot'].iteration + 1
-        origin = parent['origin']
-        cooldown_end_game = origin[2] + cooldown_games
-        parent_binding = dict(snapshot=asdict(parent['snapshot']), origin=list(origin),
-                              history_sha256=runs._sha(parent['history']))
+        if carried_clock:
+            origin = parent['origin']
+            cooldown_end_game = origin[2] + cooldown_games
+        if specialize:
+            # The child's own snapshots are its whole opponent history: the parent's actors play another set source.
+            parent_binding = v2_fused_state.specialize_binding(parent, optimizer=args.fork_optimizer,
+                                                               lr_schedule=args.fork_lr_schedule)
+        else:
+            parent_offset = parent['snapshot'].iteration + 1
+            parent_binding = dict(snapshot=asdict(parent['snapshot']), origin=list(origin),
+                                  history_sha256=runs._sha(parent['history']))
         if 'ancestor' in parent:
             parent_binding['ancestor'] = parent['ancestor']
             log('CHAINED_PARENT', parent_iteration=parent['snapshot'].iteration, history=len(parent['history']),
@@ -1438,6 +1776,8 @@ def main(argv=None, *, distribution=None):
                           final_rate=args.fork_final_lr)
             context['declared'] = dict(context['declared'], fork_schedule=dict(
                 lr=args.fork_lr, hold_games=args.fork_hold_games, final_lr=args.fork_final_lr))
+        if tail_end_lr is not None:
+            context['declared'] = dict(context['declared'], fork_linear_tail=dict(final_lr=tail_end_lr))
         if args.frozen_opponent:
             context['frozen_opponent'] = parent['snapshot']
             log('FROZEN_OPPONENT', iteration=parent['snapshot'].iteration,
@@ -1486,17 +1826,35 @@ def main(argv=None, *, distribution=None):
                 report_observer_error=lambda reason: log('EVALUATION_STOP_READ_ERROR', reason=reason),
                 prior_declarations=prior)
             retention_iterations.update(dispatch.milestones)
-            if parent is None and compact and plan.game_offsets[-1] == 100_000_000:
+            from pokezero.v5_phasec import CAMPAIGN_TRUNK_GAMES
+            if parent is None and compact and plan.game_offsets[-1] in CAMPAIGN_TRUNK_GAMES:
                 from pokezero.v5_phasec import CAMPAIGN_COOLDOWN_GAMES_BY_PARENT, CAMPAIGN_GAMES_PER_ROUND
                 retention_iterations.update(games // CAMPAIGN_GAMES_PER_ROUND - 1
-                                            for games in CAMPAIGN_COOLDOWN_GAMES_BY_PARENT)
+                                            for games in (*CAMPAIGN_COOLDOWN_GAMES_BY_PARENT, *CAMPAIGN_TRUNK_GAMES)
+                                            if games <= max(plan.game_offsets[-1], *CAMPAIGN_COOLDOWN_GAMES_BY_PARENT))
 
     if args.torch_memory_fraction > 0:
         # The runtime probe caps Torch for the file pipeline; V2 holds the row store in Torch too.
         torch.cuda.set_per_process_memory_fraction(args.torch_memory_fraction, 0)
     total_games = sum(len(batch.games) for batches in plan.iterations for batch in batches)
     log('PREPARED', seconds=context['preparation_seconds'], iterations=len(plan.iterations), games=total_games, **context['declared'])
-    if parent is None:
+    mixture = getattr(plan, 'set_source_mixture', None)
+    if (args.reference_run == 'none') != (parent is None and mixture is not None):
+        raise ValueError("--reference-run none is for a fresh set-source mixture run, which makes its own first snapshot, "
+                         "and such a run takes no other value")
+    # Stated in every archive this run exports. Only a cooldown child also plays its ancestors' archives.
+    lineage = [] if mixture is None or parent is None else _rank_zero(distribution, 'training lineage', lambda: (
+        training_lineage(parent_root, ancestor_root, parent_declaration_path=args.cooldown_parent_declaration)))
+    inherited_actors = dict(inherited=lineage) if lineage and not specialize else {}
+    if parent is None and mixture is not None:
+        events = ()
+        scratch_binding = mixture_scratch_binding(plan, declaration_sha256)
+        published = _rank_zero(distribution, 'mixture initializer receipt', lambda: v2_fused_state.read_specialize_receipt(
+            out, scratch_binding, committed=state_path.exists()))
+        first = None if published is None else runs.Snapshot(**published)   # None until the first launch publishes it
+        inherited_history = ()
+        roots = {} if first is None else {first.archive_sha256: out}
+    elif parent is None:
         _, _, events = encoding.verified_run(args.reference_run)
         initial = [e['payload'] for e in events if e['kind'] == 'SNAPSHOT' and e['payload']['iteration'] == -1]
         if len(initial) != 1:raise ValueError('one initial snapshot required in the reference run')
@@ -1504,6 +1862,13 @@ def main(argv=None, *, distribution=None):
         if first.model_sha256 != model_sha256:raise ValueError('initial snapshot model differs from plan')
         inherited_history = ()
         roots = {first.archive_sha256: Path(args.reference_run)}
+    elif specialize:
+        events = ()
+        published = _rank_zero(distribution, 'specialize receipt', lambda: v2_fused_state.read_specialize_receipt(
+            out, parent_binding, committed=state_path.exists()))
+        first = None if published is None else runs.Snapshot(**published)   # None until the first launch publishes it
+        inherited_history = ()
+        roots = {} if first is None else {first.archive_sha256: out}
     else:
         events = ()
         first = replace(parent['snapshot'], iteration=-1)
@@ -1511,13 +1876,16 @@ def main(argv=None, *, distribution=None):
         roots = dict(parent['roots'], **{first.archive_sha256: parent_root})
     check_fixed_startup_anchor(args, first)
     # A declared run's pre-layer exceptions, proved from run declarations (None for every other run).
-    provenance = run_provenance(plan, reference_run=args.reference_run, first=first, parent_root=parent_root,
-                                parent_declaration=args.cooldown_parent_declaration, ancestor_root=ancestor_root)
+    # A specialize fork admits no pre-layer archive: its first snapshot is exported under its own declaration.
+    provenance = None if specialize else run_provenance(
+        plan, reference_run=args.reference_run, first=first, parent_root=parent_root,
+        parent_declaration=args.cooldown_parent_declaration, ancestor_root=ancestor_root)
     run_declaration = _run_declaration(plan)
     v2_config = v2t.V2Config(mode=args.mode, order=args.order, optimizer='fused', check_interval=args.check_interval,
         distributed_rows=distribution is not None, native_embedding_backward=args.native_embedding_backward,
         fallback_random=args.fallback_random, lr_start=lr_start, campaign=base_campaign)
     placement = {} if distribution is None else dict(process_group=distribution.process_group)
+    declared_mixture = {} if mixture is None else dict(set_source_mixture=mixture)
     def read_resume_manifest():
         try:
             pointer_data = state_path.read_bytes()
@@ -1579,15 +1947,18 @@ def main(argv=None, *, distribution=None):
             if args.campaign_anneal and (type(campaign) is ContinuousSchedule or args.lr_decay is not None) and (
                     campaign != base_campaign):
                 raise ValueError('resume requires the original continuous LR decay')
+            if not carried_clock and is_stable_trunk(campaign) != is_stable_trunk(base_campaign):
+                raise ValueError('a stable LR trunk resumes only with --lr-trunk, and that flag resumes nothing else')
             if saved.get('cooldown_parent') != parent_binding:
                 raise ValueError('resume requires its original cooldown parent binding')
             cooldown = campaign.cooldown if campaign is not None else None
-            if (parent is None) != (cooldown is None) or cooldown is not None and (
+            if carried_clock == (cooldown is None) or cooldown is not None and (
                 cooldown.parent.sha256 != args.cooldown_parent_sha256
                 or cooldown.parent.declared_games != origin[2] or cooldown.parent.completed_updates != origin[0]
                 or cooldown.end_game != cooldown_end_game
             ):
                 raise ValueError('resume requires its original finite cooldown')
+            v2_fused_state.check_linear_tail_resume(cooldown, tail_end_lr, rewarmed=args.fork_lr is not None)
             if distribution is not None:
                 binding = saved
                 if adopting:
@@ -1643,7 +2014,7 @@ def main(argv=None, *, distribution=None):
             calc_warm_start=calc_warm_start, allow_world_size_change=branch is not None and not own_checkpoint,
             set_posterior_law=getattr(plan, 'set_posterior_law', None), law_warm_start=law_warm_start,
             set_source=getattr(plan, 'set_source', None), mechanics_revision=getattr(plan, 'mechanics_revision', None),
-            v5_calc_sha256=getattr(plan, 'v5_calc_sha256', None), **proof, **placement)
+            v5_calc_sha256=getattr(plan, 'v5_calc_sha256', None), **declared_mixture, **proof, **placement)
         if args.rank_state_digests:
             check_restored_rank_state(runtime, reports, own_checkpoint, distribution, receipt=dict(
                 out=out, attempt=refusal_attempt, committed_rounds=len(reports),
@@ -1651,7 +2022,7 @@ def main(argv=None, *, distribution=None):
         if lr_start is not None:
             _validated_on_all_ranks(distribution, lambda: _validate_lr_start_reports(
                 runtime, reports, plan, lr_start_policy, origin=origin,
-                initial_campaign=campaign if parent is not None else None, adopted_prefix=adopted_prefix,
+                initial_campaign=campaign if carried_clock else None, adopted_prefix=adopted_prefix,
                 base_campaign=base_campaign))
         if args.advance_campaign_step_at is not None:
             advanced = _validated_on_all_ranks(distribution, lambda: v2t.advance_campaign_step(
@@ -1659,6 +2030,34 @@ def main(argv=None, *, distribution=None):
             log('ADVANCE_CAMPAIGN_STEP', declared_game=args.advance_campaign_step_at,
                 step_down_games=advanced.step_down_games)
         log('RESUMED', completed_iterations=len(reports), checkpoint=str(checkpoint), steps=runtime.steps, row_order=row_order)
+    elif specialize:
+        source = parent['snapshot']
+        proof = encoding.off_from_receipt(parent['proof']) if not plan.self_moves and parent['proof'] is not None else None
+        carried = {} if not carried_clock else dict(start_game=origin[2], end_game=cooldown_end_game, rewarm=rewarm,
+                                                    linear_tail=tail_end_lr)
+        runtime = v2t.load_specialized(parent_root / source.checkpoint,
+            parent_checkpoint_sha256=source.checkpoint_sha256, parent_declaration=parent['declaration'],
+            optimizer=args.fork_optimizer, lr_schedule=args.fork_lr_schedule, model_config=plan.model,
+            loss_config=plan.loss, train_config=plan.train, v2_config=replace(
+                v2_config, campaign=None if carried_clock else base_campaign),
+            device='cuda', self_moves=plan.self_moves, off_provenance=proof, set_source=plan.set_source,
+            mechanics_revision=plan.mechanics_revision, set_posterior_law=getattr(plan, 'set_posterior_law', None),
+            v5_calc=v5_calc, v5_calc_sha256=getattr(plan, 'v5_calc_sha256', None), **declared_mixture, **carried,
+            **placement)
+
+        def check_specialized_origin():
+            if (runtime.steps, runtime.rows, 0 if runtime.window is None else runtime.window.end_game) != origin:
+                raise ValueError('specialize parent checkpoint counters differ from the committed report')
+
+        _validated_on_all_ranks(distribution, check_specialized_origin)
+        _rank_zero(distribution, 'specialize child provenance', lambda: bind_parent(publish=True))
+        if first is None:
+            first = publish_specialized_initializer(out, runtime, plan, parent_binding, distribution, lineage=lineage,
+                                                    model_sha256=model_sha256, run_declaration=run_declaration)
+            roots[first.archive_sha256] = out
+        snapshots = [first]; reports = []; row_order = parent['row_order']; encoding_receipts = {}
+        log('SPECIALIZE_CHILD', parent_checkpoint_sha256=source.checkpoint_sha256, optimizer=args.fork_optimizer,
+            lr_schedule=args.fork_lr_schedule, set_source=plan.set_source, origin=list(origin))
     elif parent is not None:
         check_cooldown_parent_token_backward(parent)
         snapshots = [first]; reports = []; row_order = parent['row_order']; encoding_receipts = {}
@@ -1668,14 +2067,15 @@ def main(argv=None, *, distribution=None):
             enable_v5=True, v2_config=replace(v2_config, campaign=parent['campaign']),
             expected_model_config=plan.model, expected_loss_config=plan.loss, expected_train_config=plan.train,
             device='cuda', expected_self_moves=plan.self_moves, off_provenance=proof, rewarm=rewarm,
-            damage_calc=damage_calc, set_posterior_law=getattr(plan, 'set_posterior_law', None),
+            linear_tail=tail_end_lr, damage_calc=damage_calc, set_posterior_law=getattr(plan, 'set_posterior_law', None),
             calc_warm_start=warm_starts(plan, provenance, first, archive_loads(first.archive_sha256, inherited_history, snapshots),
                                         calculator=True, law=False)[0],
             v5_calc=v5_calc, set_source=getattr(plan, 'set_source', None),
             mechanics_revision=getattr(plan, 'mechanics_revision', None),
             v5_calc_sha256=getattr(plan, 'v5_calc_sha256', None),
             **({} if provenance is None else dict(pre_layer=layer_provenance_for(
-                provenance, archive_loads(first.archive_sha256, inherited_history, snapshots)))), **placement)
+                provenance, archive_loads(first.archive_sha256, inherited_history, snapshots)))),
+            **declared_mixture, **placement)
 
         def check_parent_origin():
             if (runtime.steps, runtime.rows, runtime.window.end_game) != origin:
@@ -1684,6 +2084,24 @@ def main(argv=None, *, distribution=None):
         _validated_on_all_ranks(distribution, check_parent_origin)
         _rank_zero(distribution, 'cooldown child provenance', lambda: bind_parent(publish=True))
         log('COOLDOWN_CHILD', parent_checkpoint_sha256=first.checkpoint_sha256, parent_games=origin[2])
+    elif mixture is not None:
+        if args.advance_campaign_step_at is not None:
+            raise ValueError('campaign advance requires resuming a committed checkpoint')
+        # The train config's seed fixes the first weights, so a launch that stopped before publishing them starts the same.
+        runtime = create_mixture_scratch(plan, v2_config, scratch_binding, device='cuda', **placement)
+        if first is None:
+            first = publish_specialized_initializer(out, runtime, plan, scratch_binding, distribution, lineage=lineage,
+                                                    model_sha256=model_sha256, run_declaration=run_declaration)
+            roots[first.archive_sha256] = out
+        else:   # published by an earlier attempt that committed no round: its exact weights
+            published_checkpoint = encoding.checked_checkpoint(out / first.checkpoint,
+                                                               expected_checkpoint_sha256=first.checkpoint_sha256)
+            runtime.model.load_state_dict(published_checkpoint.payload['state_dict'], strict=True)
+            del published_checkpoint
+        snapshots = [first];reports = [];row_order = args.row_order or 'file'
+        encoding_receipts = {}
+        log('MIXTURE_SCRATCH', set_source_mixture_sha256=mixture.sha256, formats=[x.format_id for x in mixture.formats],
+            checkpoint_sha256=first.checkpoint_sha256, weights_seed=scratch_binding['weights_seed'])
     else:
         if args.advance_campaign_step_at is not None:
             raise ValueError('campaign advance requires resuming a committed checkpoint')
@@ -1722,16 +2140,18 @@ def main(argv=None, *, distribution=None):
     calc_device_tables = None
     loaded_roles = {}
     def actor_params(digest):
-        proof = {}
+        proof = inherited_actors   # empty but for a mixture run's cooldown child, which has no pre-layer proof
         if provenance is not None:
             # A declared run's pre-layer exception follows EVERY role the digest holds now, and the cache with it: a
             # digest never keeps the more permissive role it was first loaded under.
             loads = archive_loads(digest, inherited_history, snapshots)
+            if digest in outsider_digests:
+                loads |= {'own'}   # the role that admits no pre-layer exception
             if loaded_roles.get(digest) != loads:
                 params.pop(digest, None)
             proof = dict(provenance=provenance, loads=loads)
         if digest not in params:
-            snapshot = next(s for s in (*inherited_history, *snapshots) if s.archive_sha256 == digest)
+            snapshot = next(s for s in (*inherited_history, *snapshots, *outsiders) if s.archive_sha256 == digest)
             # Flag off: the original call (test fixtures replace load_actor with the three-argument form).
             if v5_calc is not None:
                 params[digest] = load_actor(plan, snapshot, roots[digest], v5_calc=v5_calc, **proof)
@@ -1741,10 +2161,18 @@ def main(argv=None, *, distribution=None):
             if provenance is not None:
                 loaded_roles[digest] = proof['loads']
         return params[digest]
+    if outsiders:
+        # Loaded now, so an outsider of another shape, set source, mechanics, law or calculator stops the run before
+        # any collection or compile.
+        add_outsider_roots(outsiders, outsider_root, roots)
+        for outsider in outsiders:
+            actor_params(outsider.archive_sha256)
+        log('OPPONENT_POOL', rule=plan.opponent_pool.rule, frozen=[item.label for item in outsiders])
     address = None if material is None else (material[0], material[2]['row_offset'])
-    backend = RuntimeBackend(context['prepared'], context['pool'], gender_policy=context['gender'],
-                             material_address=address)
-    backend.check_plan(plan)
+    if mixture is None:
+        backend = RuntimeBackend(context['prepared'], context['pool'], gender_policy=context['gender'],
+                                 material_address=address)
+        backend.check_plan(plan)
     ordinal = None if compact else {g.stream_id: i for i, g in enumerate(plan.games)}
     collectors = {}
     # Next-run item 2 options (2026-12-02): empty when off, so the collector and finalize calls are the original ones.
@@ -1754,6 +2182,23 @@ def main(argv=None, *, distribution=None):
     item2_finalize = {}
     if args.cap_as_tie:
         item2_finalize['cap_as_tie'] = True
+    def compile_guard(key):
+        """The per-host compile order of this rank, or None without one."""
+        if distribution is None or not (args.compile_rank0_first or args.compile_slots):
+            return None
+        from gpu_engine.compile_stagger import CompileStagger
+        # The launch token keeps a marker left by an earlier attempt on this host from releasing the other ranks
+        # before rank 0 has compiled.
+        launch = f"{out.resolve()}\n{os.environ.get('POKEZERO_LAUNCH_TOKEN', '')}"
+        run_key = hashlib.sha256(launch.encode()).hexdigest()[:16]
+        return CompileStagger(Path('/tmp') / f'pokezero-compile-{run_key}', distribution.rank,
+                              args.compile_slots, rank0_first=args.compile_rank0_first, key=repr(key))
+    if mixture is not None:
+        from gpu_engine.mixture_collection import MixtureCollector
+        mixture_collector = MixtureCollector(plan, *context['formats'], lanes=args.lanes, progress=log,
+            compile_threads=args.compile_threads, compile_guard=compile_guard, collector_options=dict(
+                rows_per_game=v2c.DEFAULT_ROWS_PER_GAME * (2 if both_seats else 1), calc_gate=args.v5_calc_live_gate,
+                skip_dead_actors=args.collector_skip_dead_actors, **item2_collector))
     reference_ends = {e['payload']['stream_id']: e['payload'] for e in events if e['kind'] == 'GAME_END'}
     last = len(plan.iterations) if args.max_iterations is None else min(len(plan.iterations), args.max_iterations)
     def publish_evaluation(snapshot):
@@ -1801,41 +2246,71 @@ def main(argv=None, *, distribution=None):
         if parent is None and getattr(plan, 'compact', False) and lr_start is not None and plan.game_offsets[iteration] >= 1_000_000:
             context['historical_warmup_floor'] = current.iteration if warmup_round is None else warmup_round
         shard = {} if distribution is None else dict(shard=distribution.shard(plan, iteration))
-        roster, kinds, history = construct(context, backend, iteration, current, past, ordinal, **shard);mark('construct')
-        current_params = actor_params(current.archive_sha256)
-        tree = tuple(current_params if digest.startswith(v2c.PAD_PREFIX) else actor_params(digest) for digest in roster.actor_archives)
-        # A frozen-opponent child's first round (learner == parent) has no history: lay its lanes out as
-        # self-play, then recompile once for the frozen-history layout (a distinct collector key).
-        fraction = plan.historical_fraction if history or context.get('frozen_opponent') is None else 0.
-        layout_counts = v2c.expected_counts(roster.groups, roster.games, fraction)
-        if context.get('frozen_opponent') is not None:
-            # Groups the planner never fills (self-play, or the history slot in the first round) keep the
-            # collector's minimum of one lane; its layout check needs positive expectations.
-            layout_counts = tuple(max(1., count) for count in layout_counts)
-        key = (len(roster.groups), roster.games, fraction);compile_timings = None
-        if key in collectors:
-            collector = collectors[key].rebind(roster);reused = True
+        def round_params(roster):
+            current_params = actor_params(current.archive_sha256)
+            return tuple(current_params if digest.startswith(v2c.PAD_PREFIX) else actor_params(digest)
+                         for digest in roster.actor_archives)
+        def round_fraction(history):
+            # A frozen-opponent child's first round (learner == parent) has no history: lay its lanes out as
+            # self-play, then recompile once for the frozen-history layout (a distinct collector key).
+            return plan.historical_fraction if history or context.get('frozen_opponent') is None else 0.
+        if mixture is not None:
+            collected = mixture_collector.collect(
+                lambda prepared, backend: construct(dict(context, prepared=prepared), backend, iteration, current, past,
+                                                    ordinal, **shard),
+                round_params, layout_counts=lambda roster, kinds, history: v2c.expected_counts(
+                    roster.groups, roster.games, round_fraction(history)), **item2_finalize)
+            roster, (kinds, history) = collected.roster, collected.rest
+            rows, loops, records = collected.store, collected.loops, collected.records
+            collection_stats, collection_capacity = collected.stats, collected.row_capacity
+            compile_timings, reused = collected.compile_timings, not collected.compile_timings
+            # The formats run one after another: their construction, compile, play and finalize times are summed.
+            phase.update(collected.phase_seconds);clock = time.perf_counter()
+            format_report = {name: {key: row[key] for key in ('games', 'rows', 'hidden_unknown', 'hidden_live')}
+                             for name, row in collected.formats.items()}
+            result = tree = None
+            del collected
         else:
-            collector = v2c.RefillCollector(context['prepared'].engine_tables, context['prepared'].observation_tables, plan.model,
-                backend.labels, roster, lanes=args.lanes, max_requests=plan.max_requests,
-                rows_per_game=v2c.DEFAULT_ROWS_PER_GAME * (2 if both_seats else 1),
-                layout_counts=layout_counts, calc_gate=args.v5_calc_live_gate,
-                skip_dead_actors=args.collector_skip_dead_actors, **item2_collector)
-            stagger = None
-            if distribution is not None and (args.compile_rank0_first or args.compile_slots):
-                from gpu_engine.compile_stagger import CompileStagger
-                run_key = hashlib.sha256(str(out.resolve()).encode()).hexdigest()[:16]
-                stagger = CompileStagger(Path('/tmp') / f'pokezero-compile-{run_key}', distribution.rank,
-                                         args.compile_slots, rank0_first=args.compile_rank0_first, key=repr(key))
-            with stagger if stagger is not None else nullcontext():
-                compile_timings = collector.compile(tree, threads=args.compile_threads);reused = False
-            if stagger is not None:
-                compile_timings = dict(compile_timings or {}, stagger=stagger.report)
-            collectors.clear();collectors[key] = collector
-        mark('collector_compile')
-        result = collector.run(tree);mark('collect')
-        rows = v2c.finalize(result, loss_config=plan.loss, discount=plan.discount, **item2_finalize);mark('finalize')
-        loops = v2c.loop_summary(result) if args.loop_telemetry else None
+            roster, kinds, history = construct(context, backend, iteration, current, past, ordinal, **shard);mark('construct')
+            tree = round_params(roster)
+            fraction = round_fraction(history)
+            layout_counts = v2c.expected_counts(roster.groups, roster.games, fraction)
+            if context.get('frozen_opponent') is not None:
+                # Groups the planner never fills (self-play, or the history slot in the first round) keep the
+                # collector's minimum of one lane; its layout check needs positive expectations.
+                layout_counts = tuple(max(1., count) for count in layout_counts)
+            key = (len(roster.groups), roster.games, fraction);compile_timings = None
+            if key in collectors:
+                collector = collectors[key].rebind(roster);reused = True
+            else:
+                collector = v2c.RefillCollector(context['prepared'].engine_tables, context['prepared'].observation_tables, plan.model,
+                    backend.labels, roster, lanes=args.lanes, max_requests=plan.max_requests,
+                    rows_per_game=v2c.DEFAULT_ROWS_PER_GAME * (2 if both_seats else 1),
+                    layout_counts=layout_counts, calc_gate=args.v5_calc_live_gate,
+                    skip_dead_actors=args.collector_skip_dead_actors, **item2_collector)
+                stagger = compile_guard(key)
+                observed = nullcontext() if restart_cache is None else _validated_on_all_ranks(
+                    distribution, lambda: restart_cache.observe(repr(key)))
+                # A required restart that would compile leaves ``observed`` quietly, so the stagger still releases the other
+                # ranks; every rank then raises the same refusal from the receipt step below, before any collection.
+                with stagger if stagger is not None else nullcontext(), observed:
+                    compile_timings = collector.compile(tree, threads=args.compile_threads);reused = False
+                if restart_cache is not None:
+                    everyone = [observed.used] if distribution is None else distribution.gather(observed.used)
+                    receipt_report = _rank_zero(distribution, 'restart cache receipt',
+                                                lambda: restart_cache.commit(repr(key), everyone))
+                    log('RESTART_CACHE_COMPILED', layout=repr(key), **receipt_report)
+                if stagger is not None:
+                    compile_timings = dict(compile_timings or {}, stagger=stagger.report)
+                collectors.clear();collectors[key] = collector
+            mark('collector_compile')
+            result = collector.run(tree);mark('collect')
+            rows = v2c.finalize(result, loss_config=plan.loss, discount=plan.discount, **item2_finalize);mark('finalize')
+            loops = v2c.loop_summary(result) if args.loop_telemetry else None
+            records = v2c.game_records(result)
+            collection_stats, collection_capacity = result.stats, collector.row_capacity() if both_seats else None
+            # The row arrays hold their own references; dropping the collector's lets each reordered field free its original.
+            result.segments.clear()
         base = sum(len(plan.iterations[i]) for i in range(iteration));audited = []
         for k, batch in enumerate(plan.iterations[iteration]):
             if (base + k) % args.audit_every == 0:
@@ -1844,7 +2319,7 @@ def main(argv=None, *, distribution=None):
         audit_out.mkdir(parents=True, exist_ok=True)
         audit_options = dict(host_workers=1 if distribution is None else distribution.world_size) if both_seats else {}
         audit_records = audit(rows, audited, audit_out, **audit_options);mark('audit')
-        records = v2c.game_records(result);same = None
+        same = None
         if reference_ends:
             from gpu_engine.v5_device_rollout import STATUS
             same = dict(compared=0, equal=0)
@@ -1854,8 +2329,6 @@ def main(argv=None, *, distribution=None):
                 status = STATUS[int(records['status'][i])];same['compared'] += 1
                 if ref['status'] == status and ref['terminal_frame'] == int(records['terminal_frame'][i]) and (
                         status != 'COMPLETE' or ref['terminal_winner'] == int(records['winner'][i])):same['equal'] += 1
-        # The row arrays hold their own references; dropping the collector's lets each reordered field free its original.
-        result.segments.clear()
         segments = None
         row_keys = rows.keys() if distribution is not None else None
         if row_order == 'file' and distribution is None:
@@ -1903,7 +2376,7 @@ def main(argv=None, *, distribution=None):
             mark('v5_calc_features')
         collection = None
         if both_seats:
-            collection = dict(capacity_per_rank=collector.row_capacity())
+            collection = dict(capacity_per_rank=collection_capacity)
             if distribution is not None:
                 layout = store.distributed_layout
                 collection.update(exchange_rows=sum(layout.counts), exchange_digest=layout.digest)
@@ -1926,21 +2399,21 @@ def main(argv=None, *, distribution=None):
             checkpoint_sha = receipt['sha256']
             encoding_receipt = receipt['encoding_receipt']
             encoding_receipts[checkpoint_sha] = encoding_receipt
-            metadata = v5_model.export(checkpoint, archive, expected_checkpoint_sha256=checkpoint_sha, enable_v5=True,
-                self_moves=plan.self_moves, **_run_expectations(plan),
+            metadata = export_run_actor(plan, checkpoint, archive, checkpoint_sha256=checkpoint_sha, lineage=lineage,
                 off_provenance=encoding.off_from_receipt(encoding_receipt) if not plan.self_moves else None)
             if compact or deferred:
                 sync_actor(archive)
             return checkpoint_sha, metadata
 
         checkpoint_sha, metadata = _rank_zero(distribution, 'checkpoint export', export_checkpoint)
+        check_exported_actor(metadata['weights_archive_sha256'], outsiders, iteration)   # the same digest on every rank
         snapshot = runs.Snapshot(iteration=iteration, checkpoint=str(checkpoint.relative_to(out)), checkpoint_sha256=checkpoint_sha,
             archive=str(archive.relative_to(out)), archive_sha256=metadata['weights_archive_sha256'],
             model_sha256=model_sha256)
         roots[snapshot.archive_sha256] = out;snapshots.append(snapshot);actor_params(snapshot.archive_sha256)
         mark('checkpoint_export_reload')
         games = roster.games;total = time.perf_counter() - start;steady = total - phase['collector_compile'] - phase['audit']
-        stats = result.stats;updates = train_report['updates']
+        stats = collection_stats;updates = train_report['updates']
         report = dict(iteration=iteration, games=games, rows=rows.n, dispositions=rows.stats['dispositions'], opponents=kinds,
             history=history, history_slots=(len(roster.groups) - 1) // 2, lane_groups=len(roster.groups), collector_reused=reused,
             compile_timings=compile_timings, phase_seconds=phase, iteration_seconds=total, steady_seconds=steady,
@@ -1951,6 +2424,8 @@ def main(argv=None, *, distribution=None):
             audit=audit_records, games_matching_reference=same, snapshot=asdict(snapshot), behavior=behavior)
         report['training']['loss_coefficients'] = dict(entropy=runtime.loss_config.entropy_coefficient,
                                                        uniform_kl=runtime.loss_config.uniform_kl_coefficient)
+        if mixture is not None:
+            report['formats'] = format_report
         if layout_stats is not None:
             report['layout'] = layout_stats
         if args.loop_telemetry:
@@ -2022,7 +2497,7 @@ def main(argv=None, *, distribution=None):
 
         committed_bytes = _rank_zero(distribution, 'round commit, outbox and retention', commit_round)
         del rows, result, roster, tree;gc.collect()
-        if getattr(plan, 'historical_anchor_slots', 0):
+        if getattr(plan, 'historical_anchor_slots', 0) or outsiders:
             history_snapshot = replace(snapshot, iteration=snapshot.iteration + parent_offset) if parent is not None else snapshot
             bank = history_window(plan, history_snapshot, (*past, current), warmup_floor=context.get('historical_warmup_floor'))
             keep = {s.archive_sha256 for s in (*bank, snapshot) if s is not None}

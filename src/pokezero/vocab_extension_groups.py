@@ -16,6 +16,8 @@ embedding row ``1 + len(base tokens) + spare rows + k``, so a frozen configurati
   family when every universe string under it names one kind of Gen 3 entity, and the derived ``(prefix, kind)`` tuple
   must equal the declared one. A family that disappears, changes kind or appears is refused. On the v4 configuration
   (feature pack on, turn-merged off) there are six, the six columns of the v6 contract's ``rows.unknown.v1``.
+- **Group 3**: one ``volatile:<move>`` row per two-turn move other than Solar Beam (whose row is in the base), committed
+  as strings, at extension offsets 891-897 on the v4 configuration: the rows of the v6 contract's ``rows.charge.v1``.
 
 Groups after group 1 are declared for the v4 configuration only. A later configuration (turn-merged, or one without the
 v4 feature pack) would need its own family list, group 2 strings and offsets, declared here and in the v6 contract.
@@ -53,9 +55,10 @@ DECLARATIONS_SCHEMA = 'pokezero.vocab_extension_declarations.v1'
 LINEAGE = 'gen3-universe-1'
 UNKNOWN_MARKER = '#unknown'
 V4_CONFIGURATION = (False, True)   # (include_turn_merged, include_feature_pack_v4)
-DECLARED_GROUPS = (1, 2)            # groups 1..k may be selected; k=1 is the default
+DECLARED_GROUPS = (1, 2, 3)         # groups 1..k may be selected; k=1 is the default
+CHARGE_MOVES = ('bounce', 'dig', 'dive', 'fly', 'razorwind', 'skullbash', 'skyattack')   # group 3, sorted
 KINDS = ('ability', 'item', 'move', 'species')
-GROUP_REFUSAL = 'extension groups are declared 1..2, selected as a prefix count'
+GROUP_REFUSAL = 'extension groups are declared 1..3, selected as a prefix count'
 LATER_GROUP_CONFIGURATION_REFUSAL = 'groups after group 1 are declared for the v4 configuration only'
 DRIFT_REFUSAL = 'the simulator tree names a string in no declared extension group; declare a new group, never edit group 1'
 BASE_IDENTITY_REFUSAL = 'frozen extension groups were declared against another base vocabulary; a changed base is a new lineage'
@@ -110,8 +113,8 @@ def _declarations():
         if type(identity) is not str or len(identity) != 64 or any(c not in '0123456789abcdef' for c in identity):
             raise ValueError('each configuration declares its base identity: ' + key)
         later = sorted(set(entry) - {'base_identity_sha256'})
-        if (key, later) not in (('01', ['families', 'group2']), ('00', []), ('10', []), ('11', [])):
-            raise ValueError('group 2 is declared for the v4 configuration only')
+        if (key, later) not in (('01', ['families', 'group2', 'group3']), ('00', []), ('10', []), ('11', [])):
+            raise ValueError('groups 2 and 3 are declared for the v4 configuration only')
         declared = dict(base=identity)
         if later:
             families = entry['families']
@@ -125,7 +128,10 @@ def _declarations():
                 raise ValueError('group 2 is one unknown row per declared family')
             if {prefix for prefix, _ in families} != set(FAMILY_COLUMNS):
                 raise ValueError('declared families must be the contract columns of rows.unknown.v1')
-            declared.update(families=tuple(tuple(f) for f in families), group2=group2)
+            group3 = _sorted_strings(entry['group3'], 'group 3')
+            if group3 != tuple('volatile:' + move for move in CHARGE_MOVES):
+                raise ValueError('group 3 is one volatile row per two-turn move other than Solar Beam')
+            declared.update(families=tuple(tuple(f) for f in families), group2=group2, group3=group3)
         result[key] = declared
     return result
 
@@ -201,6 +207,14 @@ def group2(showdown_root, *, include_turn_merged, include_feature_pack_v4):
     return _declarations()[_key(include_turn_merged, include_feature_pack_v4)]['group2']
 
 
+def group3(*, include_turn_merged, include_feature_pack_v4):
+    """Group 3: the committed charge-turn volatile rows. Declared for the v4 configuration only."""
+    entry = _declarations()[_key(include_turn_merged, include_feature_pack_v4)]
+    if 'group3' not in entry:
+        raise ValueError(LATER_GROUP_CONFIGURATION_REFUSAL)
+    return entry['group3']
+
+
 def declared_groups(showdown_root, *, include_turn_merged, include_feature_pack_v4, groups):
     """Groups 1..``groups`` for one latch configuration, in order, each as a tuple of strings."""
     if type(groups) is not int or groups not in DECLARED_GROUPS:
@@ -209,6 +223,8 @@ def declared_groups(showdown_root, *, include_turn_merged, include_feature_pack_
     if groups >= 2:
         result.append(group2(showdown_root, include_turn_merged=include_turn_merged,
                              include_feature_pack_v4=include_feature_pack_v4))
+    if groups >= 3:
+        result.append(group3(include_turn_merged=include_turn_merged, include_feature_pack_v4=include_feature_pack_v4))
     seen = set()
     for strings in result:
         if seen & set(strings):
