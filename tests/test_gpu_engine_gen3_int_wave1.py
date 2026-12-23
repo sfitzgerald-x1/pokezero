@@ -610,7 +610,7 @@ class LayoutDecodeTests(unittest.TestCase):
             ordinary_panel._batched({k: v for k, v in raw.items() if k != 'stockpile_layers'})
         with self.assertRaisesRegex(ValueError, 'multihit copy on a layout from before W13'):
             ordinary_panel._batched({k: v for k, v in raw.items() if k != 'residual_tie_draws'})
-        with self.assertRaisesRegex(ValueError, 'future-attack leaves on a layout from before W05'):
+        with self.assertRaisesRegex(ValueError, 'delayed-attack leaves on a layout from before W05'):
             ordinary_panel._batched({k: v for k, v in raw.items() if k != 'multihit_draws'})
         for root in (old, {k: v for k, v in raw.items() if k not in w06}):
             restored = ordinary_panel._batched(root)
