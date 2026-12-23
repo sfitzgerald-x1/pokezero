@@ -40,7 +40,7 @@ W12 amendment (reviewer's verdict, section 4):
   phase_d_chance.py, beside Hidden Power's actor type), against the step's hustle_accuracy (which reads `typ` after the
   gated block): WeatherBallHustleStepTests (the step) and WeatherBallHustlePlannerTests (both planners, both seats);
 - item 3: engine_whirlwind_callbacks._departed clears active_move_actions as entry.depart does (phazing.drag):
-  WhirlwindReceiptMirrorTests.
+  WhirlwindReceiptMirrorTests (which also covers W16's stockpile_layers, cleared there for the outgoing member only).
 """
 import ast
 import importlib.util
@@ -231,8 +231,8 @@ class TableAndLayoutTests(unittest.TestCase):
         cls.table = transition.tables_from_metadata(transition_metadata())
 
     def test_move_table_appends_gated_moves_with_default_none(self):
-        # Fixed positions: W08's future_attack at 43, W12's gated_moves at 44 (after the Rage / Leppa batch's 41, 42).
-        self.assertEqual(self.t.MoveTable._fields[43:], ('future_attack', 'gated_moves'))
+        # Fixed positions: W08's future_attack at 43, W12's gated_moves at 44 (followed by W16's stockpile at 45).
+        self.assertEqual(self.t.MoveTable._fields[43:45], ('future_attack', 'gated_moves'))
         self.assertIsNone(self.t.MoveTable._field_defaults['gated_moves'])
         g = self.table.gated_moves
         for field, name in (('dream_eater', 'dreameater'), ('snore', 'snore'), ('fake_out', 'fakeout'),
@@ -264,7 +264,7 @@ class TableAndLayoutTests(unittest.TestCase):
                 np.testing.assert_array_equal(np.asarray(a), np.asarray(b))
 
     def test_state_appends_active_move_actions_last(self):
-        self.assertEqual(self.State._fields[88:], ('delayed_accuracy_draws', 'active_move_actions'))
+        self.assertEqual(self.State._fields[88:90], ('delayed_accuracy_draws', 'active_move_actions'))
         s = self.empty(3)
         self.assertEqual(s.active_move_actions.shape, (3, 2))
         self.assertEqual(str(s.active_move_actions.dtype), 'int32')
@@ -807,6 +807,45 @@ class WhirlwindReceiptMirrorTests(W12Harness, unittest.TestCase):
         self.assertEqual(np.asarray(cb.equal(departed, after)).tolist(), [True] * n)
         stale = departed._replace(active_move_actions=s.active_move_actions)
         self.assertEqual(np.asarray(cb.equal(stale, after)).tolist(), [False, True, False, False])
+
+    def test_departed_reconstruction_clears_only_the_outgoing_members_stockpile_layers(self):
+        """W16 leaf, same capture. entry.depart (gpu_engine/entry.py:144-149) zeroes the outgoing member's Stockpile
+        layers and no other member's. Every lane holds layers on benched members of both sides and on the acting side's
+        active; lanes 0 and 2 drag side 1, lanes 1 and 3 side 0. Mutation controls: without the clear the reconstruction
+        differs exactly where the outgoing member had layers (not lane 3), and clearing the whole side differs in
+        every lane."""
+        from types import SimpleNamespace
+        from unittest import mock
+        import jax.numpy as j
+        from gpu_engine import engine_whirlwind_callbacks as cb, phazing
+        layers = [[[3, 1, 2, 0, 0, 1], [2, 3, 0, 1, 0, 0]], [[1, 2, 0, 0, 3, 0], [3, 0, 1, 0, 0, 2]],
+                  [[2, 0, 0, 3, 0, 0], [3, 1, 1, 0, 2, 0]], [[0, 1, 3, 0, 0, 0], [2, 0, 2, 0, 0, 1]]]
+        n = len(layers)
+        lanes = [(ROAR, {'stockpile_layers': [((side, mon), lane[side][mon]) for side in range(2) for mon in range(6)]})
+                 for lane in layers]
+        s = self.build(lanes)
+        actor = j.asarray([0, 1, 0, 1], j.int32)
+        dragged = 1 - actor
+        captured = {}
+
+        def install(tape, pending, state, changed):
+            captured['after'], captured['changed'] = state, changed
+            return tape, None
+        with mock.patch.object(cb, 'install', install), mock.patch.object(cb, 'finish', lambda tape, rec, state: tape):
+            phazing.drag(s, dragged, j.full((n,), ROAR, j.int32), j.zeros(n, j.int32), self.table.phazing, None,
+                         eligible=j.ones(n, bool), _public_trace=object(), _whirlwind_pending=None)
+        after = captured['after']
+        self.assertEqual(np.asarray(captured['changed']).tolist(), [True] * n)
+        want = np.asarray(layers)
+        want[np.arange(n), np.asarray(dragged), 0] = 0        # the outgoing member is slot 0 in every lane
+        np.testing.assert_array_equal(np.asarray(after.stockpile_layers), want)
+        departed = cb._departed(SimpleNamespace(before=s, side=actor), after.active[j.arange(n), dragged])
+        np.testing.assert_array_equal(np.asarray(departed.stockpile_layers), want)
+        self.assertEqual(np.asarray(cb.equal(departed, after)).tolist(), [True] * n)
+        omitted = departed._replace(stockpile_layers=s.stockpile_layers)
+        self.assertEqual(np.asarray(cb.equal(omitted, after)).tolist(), [False, False, False, True])
+        whole_side = departed._replace(stockpile_layers=departed.stockpile_layers.at[j.arange(n), dragged].set(0))
+        self.assertEqual(np.asarray(cb.equal(whole_side, after)).tolist(), [False] * n)
 
     def test_a_forced_switch_resets_the_count_and_fake_out_then_works(self):
         """Lane 0: turn 1 side 1 Splashes (count 3 -> 4), then side 0's Roar (priority -6) drags in side 1's mon 1 with

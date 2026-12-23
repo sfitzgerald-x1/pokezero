@@ -483,6 +483,11 @@ def _materialize(root, start, tables, recipe, host_keys=None, transform_mapper=N
         weather, turn = int(view['weather'][0]), int(view['turn'][0])
         if not 0 <= weather <= 4 or turn < 1:
             raise ValueError('public weather/turn namespace malformed')
+        stockpile_ids = {tables.namespaces['moves'].get(name, 0) for name in ('stockpile', 'spitup', 'swallow')} - {0}
+        if stockpile_ids and (turn > 1 or int(arrays['active_turns'][0, owner]) > 0 or int(arrays['active_turns'][0, foe]) > 0):
+            for side in (owner, foe):
+                if any(int(m) in stockpile_ids for m in arrays['moves'][0, side, int(arrays['active'][0, side])]):
+                    raise ValueError('public Stockpile layers not materialized')
         arrays['weather'][0] = weather
         if weather:
             remaining = int(fields['weather_turns'][0])

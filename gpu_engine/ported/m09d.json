@@ -1,0 +1,27 @@
+{
+  "schema": "pokezero.ported.fragment.v1",
+  "batch": "W16",
+  "moves": [
+    {"id": "stockpile", "family": "single", "source": "data/mods/gen3/moves.ts:591", "test": "tests/test_gpu_engine_gen3_w16.py",
+     "note": "W16 (M09d, PROVISIONAL write-ahead): onTry fails at 3 layers (data/moves.ts:17976-17978), otherwise one more layer in state.stockpile_layers and NO stat boost (Gen 3 condition, data/mods/gen3/moves.ts:591-610); zeroed on switch-out and faint, never Baton-copied (noCopy), no draw (gpu_engine/stockpile.py)."},
+    {"id": "spitup", "family": "single", "source": "data/moves.ts:17669", "test": "tests/test_gpu_engine_gen3_w16.py",
+     "note": "W16 (M09d.R1, X3): basePowerCallback layers * 100 before the BasePower event (data/moves.ts:17673-17676); onTry fails at 0 layers before accuracy (:17682-17684); onAfterMove removes the layers whenever the move was EXECUTED (a miss, Protect, a Ghost immunity and a Sleep Talk call included), never when a failed Sleep Talk merely selected it (:17685-17687, sim/battle-actions.ts:365-369). Gen 3 category by type: Physical (Normal)."},
+    {"id": "swallow", "family": "single", "source": "data/moves.ts:18580", "test": "tests/test_gpu_engine_gen3_w16.py",
+     "note": "W16 (M09d): onTry fails at 0 layers (data/mods/gen4/moves.ts:1353-1358); heals modify(maxhp, [.25, .5, 1][layers-1]) and removes every layer whether or not the heal succeeded (data/mods/gen7/moves.ts:941-951); no draw."}
+  ],
+  "abilities": [],
+  "items": [],
+  "noop": {"moves": [], "abilities": [], "items": []},
+  "conditional": [
+    {"id": "spitup", "kind": "move", "source": "data/mods/gen3/items.ts:142",
+     "invalid_with": {"items": ["focusband", "kingsrock"]},
+     "reason": "W16 refuses the unwired held-item interactions until I4 (W21), which retires this rule as W16:spitup: King's Rock's Gen 3 ModifyMove list names spitup (data/mods/gen3/items.ts:141-150) and Focus Band's Damage handler (priority -40, data/items.ts:2271-2277) can meet a Spit Up hit (the W15 magnitude pattern)."},
+    {"id": "stockpile", "kind": "move", "source": "data/mods/gen3/moves.ts:591",
+     "invalid_with": {"moves": ["metronome", "snatch"]},
+     "reason": "W16 refuses the later-batch caller and stealer of a self move (flags snatch, metronome): Snatch stealing Stockpile (W27 M15: its PrepareHit precedes this Try and rebinds the effective user to the snatcher, M09d.R2) and Metronome calling it (callers, W25 M12) are not wired. Sleep Talk calling it is wired (the executing user is the effective user). W27 retires the Snatch operand after its stolen-Stockpile test; W25 the Metronome operand."},
+    {"id": "swallow", "kind": "move", "source": "data/moves.ts:18580",
+     "invalid_with": {"moves": ["metronome", "snatch"]},
+     "reason": "As stockpile: Swallow carries flags snatch, heal, metronome (data/moves.ts:18580-18605). A stolen Swallow checks and spends the SNATCHER's layers (M09d.R2), which needs W27's PrepareHit; Metronome calling it needs W25. Sleep Talk calling it is wired."}
+  ],
+  "retires": []
+}

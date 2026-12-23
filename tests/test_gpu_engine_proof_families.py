@@ -166,6 +166,19 @@ W05_MOVES = frozenset(('armthrust', 'barrage', 'bonerush', 'bulletseed', 'cometp
                        'furyattack', 'furyswipes', 'iciclespear', 'pinmissile', 'rockblast', 'spikecannon', 'triplekick',
                        'twineedle'))
 W05_ADMITTED_FAMILIES = ('D03a', 'D03b', 'D03c', 'D04b', 'SG-triplekick', 'SG-twineedle')
+# Gen 3 wave 4: the families W09 (gpu_engine/ported/i1.json), W14 (m09c.json) and W16 (m09d.json) turn TODAY. Rage is wired
+# by W14 but not admitted, so SG-rage still waits at W14.
+WAVE4_ADMITTED_FAMILIES = {
+    'W09': ('I-cureberry', 'I-leppaberry', 'I-persimberry'),
+    'W14': ('S25', 'SG-charge'),
+    'W16': ('SG-spitup', 'SG-stockpile', 'SG-swallow'),
+}
+WAVE4_MEMBERS = {
+    'W09': frozenset(('cheriberry', 'chestoberry', 'pechaberry', 'rawstberry', 'aspearberry', 'persimberry', 'leppaberry')),
+    'W14': frozenset(('charge', 'mudsport', 'watersport')),
+    'W16': frozenset(('stockpile', 'spitup', 'swallow')),
+}
+WAVE4_STILL_WAITING = {'W09': (), 'W14': (), 'W16': ()}
 # The waiting-family fixture of the wire-batch tests (D03a's role until W05 landed): still WAIT, at W27, no admitted
 # member, no owner-decision metadata.
 WAITING_FIXTURE, WAITING_FIXTURE_BATCH = 'SG-magiccoat', 'W27'
@@ -1472,6 +1485,25 @@ class FamilyTableTests(unittest.TestCase):
                          "D03a: waiting family has admitted members ['armthrust', 'cometpunch', 'doubleslap', "
                          "'furyattack', 'furyswipes']")
 
+    def test_wave4_families_are_today(self):
+        """Wave 4 (W09, W14, W16): each batch's families are TODAY, hold exactly its members, and every member is admitted;
+        only Rage's family still waits at a wave-4 batch. Negative control: each family put back to WAIT is flagged."""
+        for batch, fids in WAVE4_ADMITTED_FAMILIES.items():
+            with self.subTest(batch=batch):
+                for fid in fids:
+                    family = fam(self.doc, fid)
+                    self.assertEqual((family['status'], family['wire_batch']), ('TODAY', None), fid)
+                    self.assertTrue(all(k in self.admitted[kind] for kind, k in refs(family)), fid)
+                self.assertEqual({k for fid in fids for _, k in refs(fam(self.doc, fid))}, WAVE4_MEMBERS[batch])
+                self.assertEqual(tuple(fid for fid, f in self.doc['families'].items() if f['wire_batch'] == batch),
+                                 WAVE4_STILL_WAITING[batch])
+                for fid in fids:
+                    doc = self.mutated()
+                    fam(doc, fid).update(status='WAIT', wire_batch=batch)
+                    self.assertFlags(check_status_vs_ported(doc, self.admitted),
+                                     f'{fid}: waiting family has admitted members')
+        self.assertIn('rage', self.admitted['move'])
+
     def test_status_matches_ported_negative(self):
         # Gen 3 batch W05: the unadmitted-member fixture is Beat Up (Double Kick's role until W05 admitted it).
         self.assertNotIn(UNADMITTED_MOVE, self.admitted['move'])
@@ -1490,9 +1522,11 @@ class FamilyTableTests(unittest.TestCase):
                          "D04a: TODAY family has unadmitted members ['doublekick']")
         self.assertIn('doublekick', self.admitted['move'])
         doc = self.mutated()
-        add_member(doc, 'S25', 'move', 'brickbreak')  # admitted today: B00 lists it; M05 retired only its conditional
+        # A waiting family (S25's role until W14 admitted Mud Sport and Water Sport).
+        self.assertEqual(fam(self.doc, 'SG-camouflage')['status'], 'WAIT')
+        add_member(doc, 'SG-camouflage', 'move', 'brickbreak')  # admitted: B00 lists it; M05 retired only its conditional
         self.assertFlags(check_status_vs_ported(doc, self.admitted),
-                         "S25: waiting family has admitted members ['brickbreak']")
+                         "SG-camouflage: waiting family has admitted members ['brickbreak']")
         doc = self.mutated()
         fam(doc, 'S24').update(status='WAIT', wire_batch='W04')  # M05 (W04) admits Reflect and Light Screen
         self.assertFlags(check_status_vs_ported(doc, self.admitted),

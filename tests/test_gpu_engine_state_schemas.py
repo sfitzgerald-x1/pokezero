@@ -58,8 +58,9 @@ class StateSchemaTests(unittest.TestCase):
         # W03b appends random_power_draws (82, PRE_RESIDUAL_TIES_FIELDS), batch W13 appends residual_tie_draws (83, the
         # complete W13 layout, formerly "the current layout", now the fixed historical PRE_MULTIHIT_FIELDS) and batch W05
         # appends multihit_draws (84, PRE_FUTURE_ATTACK_FIELDS). Wave 3: batch W08 appends its five leaves (89,
-        # PRE_ACTIVE_MOVE_ACTIONS_FIELDS) and batch W12 active_move_actions (90, the current layout). Each generation is
-        # spelled out here, not derived from the module's own unions.
+        # PRE_ACTIVE_MOVE_ACTIONS_FIELDS) and batch W12 active_move_actions (90, PRE_STOCKPILE_FIELDS). Wave 4: batch W16
+        # appends stockpile_layers (91, the current layout). Each generation is spelled out here, not derived from the
+        # module's own unions.
         self.assertEqual(g.PRE_RANDOM_POWER_FIELDS,
                          g.PRE_SIDE_CONDITION_FIELDS
                          | {'reflect_counter', 'light_screen_counter', 'safeguard_counter', 'mist_counter'})
@@ -67,19 +68,24 @@ class StateSchemaTests(unittest.TestCase):
         self.assertEqual(g.PRE_MULTIHIT_FIELDS, g.PRE_RESIDUAL_TIES_FIELDS | {'residual_tie_draws'})
         self.assertEqual(g.PRE_FUTURE_ATTACK_FIELDS, g.PRE_MULTIHIT_FIELDS | {'multihit_draws'})
         self.assertEqual(g.PRE_ACTIVE_MOVE_ACTIONS_FIELDS, g.PRE_FUTURE_ATTACK_FIELDS | set(W08_LEAVES))
-        self.assertEqual(g.STATE_FIELDS, g.PRE_ACTIVE_MOVE_ACTIONS_FIELDS | set(W12_LEAVES))
+        self.assertEqual(g.PRE_STOCKPILE_FIELDS, g.PRE_ACTIVE_MOVE_ACTIONS_FIELDS | set(W12_LEAVES))
+        self.assertEqual(g.STATE_FIELDS, g.PRE_STOCKPILE_FIELDS | {'stockpile_layers'})
+        self.assertEqual(g.STATE_FIELDS - {'stockpile_layers'}, g.PRE_STOCKPILE_FIELDS)
         self.assertEqual(g.MULTIHIT_FIELDS, ('multihit_draws',))
         self.assertEqual((g.FUTURE_ATTACK_FIELDS, g.ACTIVE_MOVE_ACTIONS_FIELDS), (W08_LEAVES, W12_LEAVES))
+        self.assertEqual(g.STOCKPILE_FIELDS, ('stockpile_layers',))
         self.assertEqual(len(g.PRE_RANDOM_POWER_FIELDS), 81)
         self.assertEqual(len(g.PRE_RESIDUAL_TIES_FIELDS), 82)
         self.assertEqual(len(g.PRE_MULTIHIT_FIELDS), 83)
         self.assertEqual(len(g.PRE_FUTURE_ATTACK_FIELDS), 84)
         self.assertEqual(len(g.PRE_ACTIVE_MOVE_ACTIONS_FIELDS), 89)
-        self.assertEqual(len(g.STATE_FIELDS), 90)
-        self.assertEqual(len(set(g.STATE_SCHEMAS)), 10)
-        # Newest first, every accepted generation exactly once; K's complete W13 layout is kept as a historical generation.
-        self.assertEqual(g.STATE_SCHEMAS, (g.STATE_FIELDS, g.PRE_ACTIVE_MOVE_ACTIONS_FIELDS, g.PRE_FUTURE_ATTACK_FIELDS,
-                                           g.PRE_MULTIHIT_FIELDS, g.PRE_RESIDUAL_TIES_FIELDS,
+        self.assertEqual(len(g.PRE_STOCKPILE_FIELDS), 90)
+        self.assertEqual(len(g.STATE_FIELDS), 91)
+        self.assertEqual(len(set(g.STATE_SCHEMAS)), 11)
+        # Newest first, every accepted generation exactly once; K's complete W13 layout and Wave 2/3 layouts are kept as
+        # historical generations.
+        self.assertEqual(g.STATE_SCHEMAS, (g.STATE_FIELDS, g.PRE_STOCKPILE_FIELDS, g.PRE_ACTIVE_MOVE_ACTIONS_FIELDS,
+                                           g.PRE_FUTURE_ATTACK_FIELDS, g.PRE_MULTIHIT_FIELDS, g.PRE_RESIDUAL_TIES_FIELDS,
                                            g.PRE_RANDOM_POWER_FIELDS, g.PRE_SIDE_CONDITION_FIELDS,
                                            g.PRE_SUSPENSION_FIELDS, g.PRE_CURE_FIELDS, g.PRE_TRANSFORM_FIELDS))
         self.assertIn(g.PRE_MULTIHIT_FIELDS, g.STATE_SCHEMAS)
@@ -101,10 +107,12 @@ class StateSchemaTests(unittest.TestCase):
             with self.subTest(older=len(older)):
                 self.assertNotIn(older | {'multihit_draws'}, g.STATE_SCHEMAS)
         self.assertNotIn(g.STATE_FIELDS - {'residual_tie_draws'}, g.STATE_SCHEMAS)
+        self.assertNotIn(g.PRE_FUTURE_ATTACK_FIELDS - {'residual_tie_draws'}, g.STATE_SCHEMAS)   # W05's own negative
         # Gen 3 wave 3: no part of W08's five leaves is a layout, nor W12's leaf without them, nor either on an older one.
         for name in W08_LEAVES:
             with self.subTest(w08_leaf=name):
                 self.assertNotIn(g.PRE_ACTIVE_MOVE_ACTIONS_FIELDS - {name}, g.STATE_SCHEMAS)
+                self.assertNotIn(g.PRE_STOCKPILE_FIELDS - {name}, g.STATE_SCHEMAS)
                 self.assertNotIn(g.STATE_FIELDS - {name}, g.STATE_SCHEMAS)
                 self.assertNotIn(g.PRE_FUTURE_ATTACK_FIELDS | {name}, g.STATE_SCHEMAS)
         self.assertNotIn(g.PRE_FUTURE_ATTACK_FIELDS | set(W12_LEAVES), g.STATE_SCHEMAS)
@@ -112,6 +120,14 @@ class StateSchemaTests(unittest.TestCase):
             with self.subTest(older=len(older)):
                 self.assertNotIn(older | set(W08_LEAVES), g.STATE_SCHEMAS)
                 self.assertNotIn(older | set(W08_LEAVES) | set(W12_LEAVES), g.STATE_SCHEMAS)
+        # Gen 3 batch W16: stockpile_layers on any generation older than the complete W12 layout is not an accepted schema,
+        # and neither is the current layout with an earlier wave's leaf removed.
+        for older in (g.PRE_ACTIVE_MOVE_ACTIONS_FIELDS, g.PRE_FUTURE_ATTACK_FIELDS, g.PRE_MULTIHIT_FIELDS,
+                      *(getattr(g, name) for name in OLDER_THAN_K)):
+            with self.subTest(older=len(older), leaf='stockpile_layers'):
+                self.assertNotIn(older | {'stockpile_layers'}, g.STATE_SCHEMAS)
+        self.assertNotIn(g.STATE_FIELDS - {'multihit_draws'}, g.STATE_SCHEMAS)
+        self.assertNotIn(g.STATE_FIELDS - set(W12_LEAVES), g.STATE_SCHEMAS)
 
     def test_pre_suspension_closed_and_suspended_packets_decode_with_neutral_queue_fields(self):
         fields = g.PRE_SUSPENSION_FIELDS
@@ -159,8 +175,8 @@ class StateSchemaTests(unittest.TestCase):
         bad_layout.update(layout(g.SIDE_CONDITION_FIELDS))
         # Gen 3 batches W03b and W13: the complete current layout also carries the two saved chance copies.
         bad_layout.update(layout(('random_power_draws',))); bad_layout.update(layout(('residual_tie_draws',)))
-        # Gen 3 batch W05: and the saved multihit copy; wave 3: and W08's and W12's leaves.
-        bad_layout.update(layout(('multihit_draws', *W08_LEAVES, *W12_LEAVES)))
+        # Gen 3 batch W05: and the saved multihit copy; wave 3: W08's and W12's leaves; wave 4: W16's Stockpile layers.
+        bad_layout.update(layout(('multihit_draws', *W08_LEAVES, *W12_LEAVES, 'stockpile_layers')))
         self.assertEqual(set(bad_layout), g.STATE_FIELDS)
         bad_layout['attract_source']['shape'] = [2]
         with self.assertRaisesRegex(ValueError, 'attract_source'):
@@ -210,7 +226,7 @@ class StateSchemaTests(unittest.TestCase):
         bad_layout.update(layout(g.SUSPENSION_QUEUE_FIELDS)); bad_layout.update(layout(g.ATTRACT_SOURCE_FIELDS))
         bad_layout.update(layout(g.SIDE_CONDITION_FIELDS))   # W04: the complete current layout (see above)
         bad_layout.update(layout(('random_power_draws',))); bad_layout.update(layout(('residual_tie_draws',)))  # W03b, W13
-        bad_layout.update(layout(('multihit_draws', *W08_LEAVES, *W12_LEAVES)))   # W05, W08, W12
+        bad_layout.update(layout(('multihit_draws', *W08_LEAVES, *W12_LEAVES, 'stockpile_layers')))   # W05, W08, W12, W16
         self.assertEqual(set(bad_layout), g.STATE_FIELDS)
         bad_layout['queued_run_switch']['dtype'] = 'int32'
         with self.assertRaisesRegex(ValueError, 'queued_run_switch'):

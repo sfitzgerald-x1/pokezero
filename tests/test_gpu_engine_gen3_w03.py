@@ -232,9 +232,11 @@ class StepSourceTests(unittest.TestCase):
         # Gen 3 batch W05 (wave-2 refit, design ruling Q8): the wave-1 suffix stays at 37-38 (frozen prefix); W05's
         # multihit 39 and held_extra 40 (each None) are declared separately and exactly.
         self.assertEqual(names[37:39], ['residual_volatiles', 'random_power'])
-        # Rage / Leppa batch: power_markers 41, berries 42. Wave 3: future_attack 43 (W08), gated_moves 44 (W12). Each None.
-        self.assertEqual(names[39:], ['multihit', 'held_extra', 'power_markers', 'berries', 'future_attack', 'gated_moves'])
-        for position in (35, 36, 37, 38, 39, 40, 41, 42, 43, 44):
+        # Rage / Leppa batch: power_markers 41, berries 42. Wave 3: future_attack 43 (W08), gated_moves 44 (W12).
+        # Wave 4: stockpile 45 (W16). Each None.
+        self.assertEqual(names[39:], ['multihit', 'held_extra', 'power_markers', 'berries', 'future_attack', 'gated_moves',
+                                      'stockpile'])
+        for position in range(35, 46):
             with self.subTest(position=position, field=names[position]):
                 self.assertIsInstance(fields[position].value, ast.Constant)
                 self.assertIsNone(fields[position].value.value)
@@ -292,9 +294,11 @@ class TableRowTests(unittest.TestCase):
         # multihit 39 and held_extra 40 are declared separately and exactly.
         self.assertEqual(fields[37:39], ('residual_volatiles', 'random_power'))
         # Rage / Leppa batch: power_markers 41, berries 42. Wave 3: future_attack 43 (W08), gated_moves 44 (W12).
-        self.assertEqual(fields[39:], ('multihit', 'held_extra', 'power_markers', 'berries', 'future_attack', 'gated_moves'))
+        # Wave 4: stockpile 45 (W16).
+        self.assertEqual(fields[39:], ('multihit', 'held_extra', 'power_markers', 'berries', 'future_attack', 'gated_moves',
+                                       'stockpile'))
         for name in ('formula_moves', 'side_conditions', 'residual_volatiles', 'random_power', 'multihit', 'held_extra',
-                     'power_markers', 'berries', 'future_attack', 'gated_moves'):
+                     'power_markers', 'berries', 'future_attack', 'gated_moves', 'stockpile'):
             self.assertIsNone(self.transition.MoveTable._field_defaults[name])
         f = self.table.formula_moves
         want = {'hp_scaled': {'eruption', 'waterspout'}, 'endeavor': {'endeavor'}, 'half_hp': {'superfang'},

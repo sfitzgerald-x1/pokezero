@@ -207,15 +207,28 @@ def _batched(raw):
     # FUTURE_ATTACK_FIELDS, [2] each per root) come all together, on a root that carries W05's multihit copy, or not at all
     # (then both slots are empty: no earlier engine admitted Future Sight or Doom Desire). Gen 3 batch W12: the action count
     # (ACTIVE_MOVE_ACTIONS_FIELDS) exists only on a root that carries W08's five leaves; a root without it gains zero (no
-    # earlier engine admitted Fake Out, its only reader). Every present leaf is validated on its own.
+    # earlier engine admitted Fake Out, its only reader). Gen 3 batch W16: W16's Stockpile layers (STOCKPILE_FIELDS, [2][6]
+    # per root, each in [0, 3]) exist only in the current layout, on a root carrying W12's action count; a root without them
+    # gains zero. Every present leaf is validated on its own.
     from .finite_gameplay_comparison import (ACTIVE_MOVE_ACTIONS_FIELDS, FUTURE_ATTACK_FIELDS, MULTIHIT_FIELDS,
                                              MULTIHIT_SHAPE, PRE_SIDE_CONDITION_FIELDS, PRE_SUSPENSION_FIELDS,
                                              RANDOM_POWER_FIELDS, RESIDUAL_TIES_FIELDS, SIDE_CONDITION_FIELDS,
-                                             SUSPENSION_QUEUE_FIELDS, check_future_slots, multihit_bank,
-                                             no_active_move_actions, no_future_attack, wave3_leaf)
+                                             STOCKPILE_FIELDS, STOCKPILE_MAX_LAYERS, SUSPENSION_QUEUE_FIELDS,
+                                             check_future_slots, multihit_bank, no_active_move_actions,
+                                             no_future_attack, wave3_leaf)
     present = [name for name in SIDE_CONDITION_FIELDS if name in raw]
     if present and len(present) != len(SIDE_CONDITION_FIELDS):
         raise ValueError('partial side-condition layout: refused')
+    if any(name in raw for name in STOCKPILE_FIELDS):
+        if not all(name in raw for name in ACTIVE_MOVE_ACTIONS_FIELDS):
+            raise ValueError('stockpile layers on a layout from before W12: refused')
+        for name in STOCKPILE_FIELDS:
+            layers = np.asarray(raw[name])
+            if (layers.shape != (2, 6) or layers.dtype.kind not in 'iu' or np.any(layers < 0)
+                    or np.any(layers > STOCKPILE_MAX_LAYERS)):
+                raise ValueError('stockpile layers outside [0, 3]: refused')
+    else:
+        raw = {**raw, **{name: [[0] * 6, [0] * 6] for name in STOCKPILE_FIELDS}}
     delayed = [name for name in FUTURE_ATTACK_FIELDS if name in raw]
     if delayed and len(delayed) != len(FUTURE_ATTACK_FIELDS):
         raise ValueError('partial delayed-attack layout: refused')
@@ -258,7 +271,7 @@ def _batched(raw):
         if missing:
             raise KeyError(missing[0])   # a required leaf, as indexing it below always raised
         if set(raw) - set((*RANDOM_POWER_FIELDS, *RESIDUAL_TIES_FIELDS, *MULTIHIT_FIELDS, *FUTURE_ATTACK_FIELDS,
-                           *ACTIVE_MOVE_ACTIONS_FIELDS)) not in (
+                           *ACTIVE_MOVE_ACTIONS_FIELDS, *STOCKPILE_FIELDS)) not in (
                 PRE_SIDE_CONDITION_FIELDS, PRE_SUSPENSION_FIELDS, PRE_SUSPENSION_FIELDS | frozenset(SUSPENSION_QUEUE_FIELDS)):
             raise ValueError('saved root is not a recognised historical layout: refused')
         raw = {**raw, **{name: [0, 0] for name in SIDE_CONDITION_FIELDS}}
@@ -274,7 +287,7 @@ def _batched(raw):
     return BattleState(**{name: np.asarray([raw[name]], dtype=np.uint32 if name in ('keys', 'volatile')
         else np.int32 if name in ('queued_switch_target', 'attract_source', *SIDE_CONDITION_FIELDS, *RANDOM_POWER_FIELDS,
                                   *RESIDUAL_TIES_FIELDS, *MULTIHIT_FIELDS, *FUTURE_ATTACK_FIELDS,
-                                  *ACTIVE_MOVE_ACTIONS_FIELDS)
+                                  *ACTIVE_MOVE_ACTIONS_FIELDS, *STOCKPILE_FIELDS)
         else np.bool_ if name == 'queued_run_switch'
         else None)
         for name in BattleState._fields})

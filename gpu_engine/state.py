@@ -152,6 +152,11 @@ class BattleState(NamedTuple):
     # (sim/battle-actions.ts:158: entry.depart, every entrant), never Baton-copied, kept across a suspension. Not
     # active_turns. No chance stream and no saved draw leaf.
     active_move_actions: jax.Array     # [B,2] int32, runMove count of the side's active since its switch-in
+    # Gen 3 batch W16 (WIRE-RULINGS M09d.R1-R3), appended after W12's active_move_actions at the wave-4 integration
+    # (index 90; W09 allocates no pp_ups leaf); read by name only, never by position. Stockpile layers 0..3 of
+    # each party member: gained by Stockpile, spent by an executed Spit Up (AfterMove) or a Swallow (its heal succeeding or
+    # not), zeroed on departure and faint, not Baton-copied, no draw.
+    stockpile_layers: jax.Array        # [B,2,6] int32, Stockpile layers 0..3; 0 for every mon of a game that never used it
 
 
 def empty_state(batch_size: int, *, seed: int = 0) -> BattleState:
@@ -211,7 +216,8 @@ def empty_state(batch_size: int, *, seed: int = 0) -> BattleState:
         future_counter=side(),future_move=side(),future_damage=side(),
         future_source=jnp.full((b,2),-1,jnp.int32),
         delayed_accuracy_draws=side(),
-        active_move_actions=side())
+        active_move_actions=side(),
+        stockpile_layers=mon())
 
 
 def bench_indices(active: jax.Array) -> jax.Array:

@@ -941,25 +941,26 @@ def recharge_turn(c,state,side,use):
 
 
 def destiny_bond(c,state,side,use):
-    """The active's public destinybond bag bit, written from the actual volatile.
+    """The active's public destinybond bag bit, written from the actual volatile, and the end of its 'rage' bit.
 
-    B2 adds it on -singlemove|X|Destiny Bond and expires it (EXPIRE_ACTION) at
-    the holder's next move or cant line or confusion self-hit; the engine
-    clears the bit at that same move attempt and sets it when Destiny Bond
-    executes. FAINT and arrival clears are the existing faint_clear/install.
+    transition.py calls this at every actual move attempt, before any stop (recharge, sleep, flinch, paralysis), and
+    again when Destiny Bond executes. destinybond: B2 expires it (EXPIRE_ACTION) at that attempt's move or cant line
+    or confusion self-hit. rage: its onBeforeMove removes it at the same attempt (data/moves.ts:14578-14582) and
+    rage_start sets it again if a Rage lands. A switch-time Pursuit is no attempt and never calls this, so it keeps
+    'rage'. FAINT and arrival clears are the existing faint_clear/install.
     """
     from .state import DESTINY_BOND
-    held=(_get(state,'volatile',side)&j.uint32(DESTINY_BOND))!=0
-    return volatile(c,state,side,'destinybond',held,_mask(use,len(c.trackers.error)))
+    use=_mask(use,len(c.trackers.error));held=(_get(state,'volatile',side)&j.uint32(DESTINY_BOND))!=0
+    c=volatile(c,state,side,'destinybond',held,use)
+    return volatile(c,state,side,'rage',j.zeros_like(held),use)
 
 
 def rage_start(c,state,side,use):
     """The active's public 'rage' bag bit at -singlemove|X|Rage (src/pokezero/showdown.py _update_volatiles).
 
-    B2 adds the entry but does not expire it: 'rage' is not in showdown._SINGLEMOVE_VOLATILES (its comment: not in the
-    random-battle pool), and the simulator removes the volatile without a line. So B2 keeps the entry until the mon leaves
-    or faints, and passes it on by Baton Pass (baton_copy). This tracker copies B2, stale entry included; the engine's own
-    bit (power_markers.RAGE) is exact. Adding 'rage' to that set needs the clear here at the holder's next attempt."""
+    The holder's next move attempt ends it without a line: destiny_bond above clears it there, as the host reader does.
+    Both therefore agree with the engine's own bit (power_markers.RAGE). The JAX fold (public_active.py) still keeps the
+    entry until the mon leaves or faints: its EXPIRE_ACTION mask lacks 'rage', and adding it would change the encoder."""
     use=_mask(use,len(c.trackers.error))
     return volatile(c,state,side,'rage',j.ones_like(use),use)
 
@@ -1392,7 +1393,7 @@ def baton_copy(c,state,side,outgoing,use):
     # Fidelity M2: perishN and partiallytrapped are Baton-transferred in B2 (src/pokezero/showdown.py
     # _BATON_PASS_TRANSFERRED_VOLATILES); yawn is noCopy and is not. Gen 3 W13: ingrain and curse are transferred there
     # too (showdown.py:5170-5172; baton.py copies ROOTED and CURSED); nightmare is noCopy (data/moves.ts:12718) and is not.
-    # 'rage' is there as well: B2 never expires it (rage_start), so it passes even though the volatile itself has ended.
+    # 'rage' is there as well, but Baton Pass's own attempt has already cleared it (destiny_bond), so none is passed.
     names={'confusion','leechseed','substitute','solarbeam','partiallytrapped','ingrain','curse','rage',*PERISH_BAG}
     allowed=j.asarray([name in names for name in VOLATILE_NAMES])
     bag=_li.take(c.trackers.public_volatiles,r,side,src)&allowed[None,:]
@@ -1435,3 +1436,18 @@ def forecast(c,state,changed):
         c=reveal_ability(c,state,side,use)
         c=c._replace(trackers=_write(c.trackers,'shown_types',side,_li.take(state.active,_r(state),side),_get(state,'types',side),use))
     return c
+
+
+def w09_unprojected(c,use):
+    """Gen 3 batch W09 (WIRE-RULINGS I1; PROVISIONAL): the named refusal for I1 public lines this carry cannot project.
+
+    Two uses, each marking BAD_PUBLIC_VALUE on the lanes in `use` [B] (the observation refuses them), never a silent drop:
+    1. Leppa Berry's -activate|X|item: Leppa Berry|<move>|[consumed] (after its -enditem|X|Leppa Berry|[eat], which
+       item_changes writes). No hook writes a PP restore, and the Python observer marks the holder's own PP unavailable
+       after it (src/pokezero/own_moves.py OWN_PP_NONMOVE_CHANGE_UNAVAILABLE) while the device reads engine PP.
+    2. The residual action's closing Update (transition.step, post-residual): its -enditem / -curestatus / -end lines
+       follow |upkeep, but turn_end observes the state before its upkeep sweep, so the order cannot be projected.
+    W26 (pp_ups) and a later public port retire these uses; until then this is the only W09 device write besides
+    item_changes and the Nightmare volatile end."""
+    t=c.trackers;use=_mask(use,len(t.error))
+    return c._replace(trackers=t._replace(error=t.error|j.where(use,tr.BAD_PUBLIC_VALUE,0)))

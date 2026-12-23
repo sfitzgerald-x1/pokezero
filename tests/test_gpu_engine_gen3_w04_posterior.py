@@ -713,7 +713,10 @@ class MixedRunLawTests(unittest.TestCase):
 
     def test_the_mixed_run_law_drops_only_the_screen_and_is_a_new_identity(self):
         from pokezero import set_posterior_law as LAW
-        self.assertEqual(LAW.MIXED_RUN_UNREACHABLE_REFUSALS, LAW.UNREACHABLE_REFUSALS - {SCREEN})
+        # Gen 3 batch W14 (M09c) makes Charge, Mud Sport and Water Sport reachable too, so the mixed run drops their two
+        # refusals with the screen's; the historical declaration above is unchanged.
+        self.assertEqual(LAW.MIXED_RUN_UNREACHABLE_REFUSALS,
+                         LAW.UNREACHABLE_REFUSALS - {SCREEN, 'unmodelled:charge', 'unmodelled:mud/water-sport'})
         self.assertNotIn(SCREEN, LAW.MIXED_RUN_UNREACHABLE_REFUSALS)
         self.assertIn(SCREEN, LAW.PRECONDITION_REFUSALS)   # still a refusal of the law, now a reachable one
         for law in LAW.LAWS:

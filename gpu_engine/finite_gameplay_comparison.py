@@ -76,11 +76,11 @@ RESIDUAL_TIES_FIELDS = ('residual_tie_draws',)
 # The complete W13 layout (83 fields): the current layout before Gen 3 batch W05's saved multihit copy.
 PRE_MULTIHIT_FIELDS = PRE_RESIDUAL_TIES_FIELDS | frozenset(RESIDUAL_TIES_FIELDS)
 # + Gen 3 batch W05's one saved suspended-turn copy of ChanceInputs.multihit (M01.R5; [B,2,20] int32, column c in
-# [0, multihit.MULTIHIT_BOUNDS[c]), zero when the turn is not suspended; state.multihit_draws): the current layout (84
-# fields; generation identifier `multihit_draws`). Every layout above predates it and decodes with the whole bank zero,
-# which is exact: no engine before W05 ran a multi-hit member's hit loop (the copy's only reader), so no saved turn's
-# later hits depended on it. A layout carrying the leaf must be exactly a complete layout from W05 on; the leaf on any
-# older layout is not accepted and refuses, and a malformed packet refuses (it is never decoded as an older generation).
+# [0, multihit.MULTIHIT_BOUNDS[c]), zero when the turn is not suspended; state.multihit_draws; generation identifier
+# `multihit_draws`). Every layout above predates it and decodes with the whole bank zero, which is exact: no engine
+# before W05 ran a multi-hit member's hit loop (the copy's only reader), so no saved turn's later hits depended on it.
+# A layout carrying the leaf must be a complete layout from W05 on; the leaf on any older layout is not accepted and
+# refuses, and a malformed packet refuses (it is never decoded as an older generation).
 MULTIHIT_FIELDS = ('multihit_draws',)
 # The complete W05 layout (84 fields): the current layout before Gen 3 batch W08's delayed-attack leaves.
 PRE_FUTURE_ATTACK_FIELDS = PRE_MULTIHIT_FIELDS | frozenset(MULTIHIT_FIELDS)
@@ -95,14 +95,24 @@ FUTURE_ATTACK_FIELDS = FUTURE_SLOT_FIELDS + DELAYED_ACCURACY_FIELDS
 # The complete W08 layout (89 fields): the current layout before Gen 3 batch W12's active_move_actions.
 PRE_ACTIVE_MOVE_ACTIONS_FIELDS = PRE_FUTURE_ATTACK_FIELDS | frozenset(FUTURE_ATTACK_FIELDS)
 # + Gen 3 batch W12's active_move_actions ([B,2] int32, the active's runMove count this stint; WIRE-RULINGS M11b.R4): the
-# current layout (90 fields). Every layout above predates it and decodes with it zero. LIMIT of that default: the true
+# complete W12 layout (90 fields). Every layout above predates it and decodes with it zero. LIMIT of that default: the true
 # count of an older mid-stint active is not in its packet, and zero is what a first move action reads. It changed nothing
 # in the saved engine, because Fake Out is the count's only reader and no engine before W12 admitted it; a restored packet
 # whose active nevertheless knows Fake Out has no provenance for the count, so restore_state's caller must not present one
 # (an older table refuses the move before a state exists).
 ACTIVE_MOVE_ACTIONS_FIELDS = ('active_move_actions',)
-STATE_FIELDS = PRE_ACTIVE_MOVE_ACTIONS_FIELDS | frozenset(ACTIVE_MOVE_ACTIONS_FIELDS)
-STATE_SCHEMAS = (STATE_FIELDS, PRE_ACTIVE_MOVE_ACTIONS_FIELDS, PRE_FUTURE_ATTACK_FIELDS, PRE_MULTIHIT_FIELDS,
+# The complete W12 / Wave 3 layout (90 fields): the current layout before Gen 3 batch W16's Stockpile layers.
+PRE_STOCKPILE_FIELDS = PRE_ACTIVE_MOVE_ACTIONS_FIELDS | frozenset(ACTIVE_MOVE_ACTIONS_FIELDS)
+# + Gen 3 batch W16's per-mon Stockpile layers (M09d; [B,2,6] int32, each in [0, 3]; state.stockpile_layers): the current
+# layout (91 fields; generation identifier `stockpile_layers`). Every layout above predates it and decodes with every
+# layer zero, which is exact: no engine before W16 dispatched Stockpile (the only writer), so no saved mon had a layer. A
+# layout carrying the leaf must be exactly the current one; the leaf on any older layout (a partial layout) is not
+# accepted and refuses, and so does a malformed current packet (it is never decoded as an older generation).
+STOCKPILE_FIELDS = ('stockpile_layers',)
+STOCKPILE_MAX_LAYERS = 3   # stockpile.MAX_LAYERS, restated without importing JAX
+STATE_FIELDS = PRE_STOCKPILE_FIELDS | frozenset(STOCKPILE_FIELDS)
+STATE_SCHEMAS = (STATE_FIELDS, PRE_STOCKPILE_FIELDS, PRE_ACTIVE_MOVE_ACTIONS_FIELDS,
+                 PRE_FUTURE_ATTACK_FIELDS, PRE_MULTIHIT_FIELDS,
                  PRE_RESIDUAL_TIES_FIELDS, PRE_RANDOM_POWER_FIELDS,
                  PRE_SIDE_CONDITION_FIELDS, PRE_SUSPENSION_FIELDS,
                  PRE_CURE_FIELDS, PRE_TRANSFORM_FIELDS)
@@ -325,7 +335,8 @@ def _state_values(packet, layout):
                                      *((name, 'int32', (2,)) for name in RANDOM_POWER_FIELDS),
                                      *((name, 'int32', (8,)) for name in RESIDUAL_TIES_FIELDS),
                                      *((name, 'int32', MULTIHIT_SHAPE) for name in MULTIHIT_FIELDS),
-                                     *((name, 'int32', (2,)) for name in FUTURE_ATTACK_FIELDS + ACTIVE_MOVE_ACTIONS_FIELDS)):
+                                     *((name, 'int32', (2,)) for name in FUTURE_ATTACK_FIELDS + ACTIVE_MOVE_ACTIONS_FIELDS),
+                                     *((name, 'int32', (2, 6)) for name in STOCKPILE_FIELDS)):
         if extra in layout:
             spec = layout[extra]
             if tuple(spec['shape']) != extra_shape or np.dtype(spec['dtype']) != np.dtype(kind):
@@ -355,6 +366,10 @@ def _state_values(packet, layout):
         values[name] = value.astype(dtype)
     if set(FUTURE_SLOT_FIELDS) <= fields:
         check_future_slots(values)
+    # Gen 3 batch W16: a Stockpile layer outside [0, 3] is no engine state (stockpile.MAX_LAYERS): refused, never clipped.
+    for name in STOCKPILE_FIELDS:
+        if name in values and (np.any(values[name] < 0) or np.any(values[name] > STOCKPILE_MAX_LAYERS)):
+            raise ValueError('state value outside its domain: '+name)
     return values, fields != STATE_FIELDS
 
 
@@ -460,41 +475,51 @@ def no_active_move_actions():
     return {name: np.zeros((1, 2), np.int32) for name in ACTIVE_MOVE_ACTIONS_FIELDS}
 
 
+def no_stockpile():
+    """W16's Stockpile layers for a recognised layout from before W16 (STATE_SCHEMAS[1:]): zero ([1,2,6] int32). Exact for
+    those layouts: no earlier engine dispatched Stockpile, the leaf's only writer, so no saved mon held a layer. Used only on
+    restore_state's path."""
+    return {name: np.zeros((1, 2, 6), np.int32) for name in STOCKPILE_FIELDS}
+
+
 def _no_suspension_queue(values):
     """A layout from before PR 2's switch-queue suspension leaves: neutral defaults (-1, False), not a missing
     chance operand, so closed and suspended turns both decode. It also predates the infatuation source, bound once
     (or refused) by historical_attract_source, the TRUANT volatile bit, bound once (or refused) by
     historical_truant_volatile, W04's side-condition counters (zero), W03b's saved random_power copy (zero), W13's
-    saved residual_ties copy (zero), W05's saved multihit copy (zero), W08's delayed-attack leaves (empty) and W12's
-    action count (zero)."""
+    saved residual_ties copy (zero), W05's saved multihit copy (zero), W08's delayed-attack leaves (empty), W12's
+    action count (zero) and W16's Stockpile layers (zero)."""
     return {**values, 'volatile': historical_truant_volatile(values),
             'queued_switch_target': np.full((1, 2), -1, np.int32),
             'queued_run_switch': np.zeros((1, 2), np.bool_), 'attract_source': historical_attract_source(values),
             **no_side_conditions(), **no_random_power(), **no_residual_ties(), **no_multihit(), **no_future_attack(),
-            **no_active_move_actions()}
+            **no_active_move_actions(), **no_stockpile()}
 
 
 def restore_state(values):
-    """Decode a validated older layout. The complete W08 layout gains W12's action count as zero; the complete W05 layout
-    also gains W08's five leaves as empty; the complete W13 layout also gains W05's saved multihit copy as zero; the complete
-    W03b layout also gains W13's saved residual_ties copy as zero; the complete W04 layout also gains W03b's saved
-    random_power copy as zero; the complete layout before W04 also gains its four side-condition counters as zero;
-    missing switch-queue suspension leaves are filled as inactive (-1, False); missing saved chance operands (layouts
-    before the Shed Skin bank) decode only on a closed turn. Any other field set refuses."""
+    """Decode a validated older layout. The complete W12 layout gains W16's Stockpile layers as zero; the complete W08
+    layout also gains W12's action count as zero; the complete W05 layout also gains W08's five leaves as empty; the
+    complete W13 layout also gains W05's saved multihit copy as zero; the complete W03b layout also gains W13's saved
+    residual_ties copy as zero; the complete W04 layout also gains W03b's saved random_power copy as zero; the complete
+    layout before W04 also gains its four side-condition counters as zero; missing switch-queue suspension leaves are
+    filled as inactive (-1, False); missing saved chance operands (layouts before the Shed Skin bank) decode only on a
+    closed turn. Any other field set refuses."""
+    if values.keys() == PRE_STOCKPILE_FIELDS:
+        return BattleState(**values, **no_stockpile())
     if values.keys() == PRE_ACTIVE_MOVE_ACTIONS_FIELDS:
-        return BattleState(**values, **no_active_move_actions())
-    wave3 = {**no_future_attack(), **no_active_move_actions()}
+        return BattleState(**values, **no_active_move_actions(), **no_stockpile())
+    wave34 = {**no_future_attack(), **no_active_move_actions(), **no_stockpile()}
     if values.keys() == PRE_FUTURE_ATTACK_FIELDS:
-        return BattleState(**values, **wave3)
+        return BattleState(**values, **wave34)
     if values.keys() == PRE_MULTIHIT_FIELDS:
-        return BattleState(**values, **no_multihit(), **wave3)
+        return BattleState(**values, **no_multihit(), **wave34)
     if values.keys() == PRE_RESIDUAL_TIES_FIELDS:
-        return BattleState(**values, **no_residual_ties(), **no_multihit(), **wave3)
+        return BattleState(**values, **no_residual_ties(), **no_multihit(), **wave34)
     if values.keys() == PRE_RANDOM_POWER_FIELDS:
-        return BattleState(**values, **no_random_power(), **no_residual_ties(), **no_multihit(), **wave3)
+        return BattleState(**values, **no_random_power(), **no_residual_ties(), **no_multihit(), **wave34)
     if values.keys() == PRE_SIDE_CONDITION_FIELDS:
         return BattleState(**values, **no_side_conditions(), **no_random_power(), **no_residual_ties(), **no_multihit(),
-                           **wave3)
+                           **wave34)
     if missing_saved_cure(values.keys()):
         return _restore_closed_state(values)
     if values.keys() != PRE_SUSPENSION_FIELDS:

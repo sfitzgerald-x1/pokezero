@@ -106,6 +106,22 @@ W3_MODULES = ('future_attack', 'gated_moves')
 RAGE_LEPPA_MODULES = ('berries', 'power_markers')      # enrolled on origin/main before this wave
 W3_DOMAIN_MODULES = tuple(sorted((*wave2.K_DOMAIN_MODULES, *wave2.W05_MODULES, *RAGE_LEPPA_MODULES, *W3_MODULES)))
 W3_DOMAIN_COUNT, W3_WITNESS_COUNT = 42, 105
+POST_W3_MODULES = ('stockpile',)      # enrolled after wave 3 (wave 4: W16)
+ENROLLED_DOMAIN_MODULES = tuple(sorted((*W3_DOMAIN_MODULES, *POST_W3_MODULES)))
+ENROLLED_DOMAIN_COUNT, ENROLLED_WITNESS_COUNT = 43, 106
+W3_LAYOUT = manifest.forward(W3_BASE, W3_ORDER, W3_DELTAS)[-1]
+
+
+def prefix_layout3(layout):
+    """The part of a later layout that W12 declared: each appendable structure must BEGIN with W3_LAYOUT's and is cut
+    to that length; an invariant must be equal whole. An edit inside the prefix raises LayoutError."""
+    out = {}
+    for key in W3_STRUCTURES:
+        present, want = tuple(layout[key]), tuple(W3_LAYOUT[key])
+        if (present != want) if key in manifest.INVARIANT else (present[:len(want)] != want):
+            raise manifest.LayoutError(f'{key}: the tree does not keep the W12 layout {want!r} as its prefix')
+        out[key] = present[:len(want)]
+    return out
 
 
 def planner_delayed_coordinates(text):
@@ -121,9 +137,9 @@ def extract3(read):
 
 
 def w3_tree_problems(read):
-    """Everything the two steps require of one tree (forward, latest-first, planner mirror, no keyword default)."""
+    """Everything the two steps require of one tree (forward, latest-first on the W12 prefix, planner mirror, no keyword default)."""
     try:
-        problems = manifest.chain_problems(W3_BASE, extract3(read), W3_ORDER, W3_DELTAS)
+        problems = manifest.chain_problems(W3_BASE, prefix_layout3(extract3(read)), W3_ORDER, W3_DELTAS)
         problems += wave2.mirror_problems(read(PLANNER), read(PLANNER_D))
         if planner_delayed_coordinates(read(PLANNER)) != planner_delayed_coordinates(read(PLANNER_D)):
             problems.append('the planners declare different delayed_accuracy coordinates')
@@ -140,9 +156,9 @@ TEXT_MUTATIONS = (
     ('W08 table row dropped', manifest.TRANSITION, '    future_attack: delayed.FutureTable | None = None\n', ''),
     ('finite-law bound', manifest.FINITE_LAW, 'DELAYED_ACCURACY_BOUND = 100', 'DELAYED_ACCURACY_BOUND = 99'),
     ('suspension field dropped', manifest.BATON, ",'delayed_accuracy_draws')\n", ')\n'),
-    ('storage generations merged', manifest.STORAGE, '(STATE_FIELDS, PRE_ACTIVE_MOVE_ACTIONS_FIELDS, ', '(STATE_FIELDS, '),
-    ('W05 generation dropped', manifest.STORAGE, 'PRE_ACTIVE_MOVE_ACTIONS_FIELDS, PRE_FUTURE_ATTACK_FIELDS, ',
-     'PRE_ACTIVE_MOVE_ACTIONS_FIELDS, '),
+    ('storage generations merged', manifest.STORAGE, 'PRE_STOCKPILE_FIELDS, PRE_ACTIVE_MOVE_ACTIONS_FIELDS,\n', 'PRE_STOCKPILE_FIELDS,\n'),
+    ('W05 generation dropped', manifest.STORAGE, 'PRE_FUTURE_ATTACK_FIELDS, PRE_MULTIHIT_FIELDS,\n',
+     'PRE_MULTIHIT_FIELDS,\n'),
     ('key keyword defaulted', manifest.CONDITIONED, '\n                  saved_delayed_accuracy):',
      '\n                  saved_delayed_accuracy=(0, 0)):'),
     ('bank not keyed', manifest.CONDITIONED, ',\n' + ' ' * 60 + 'SAVED_DELAYED_ACCURACY: saved_delayed_accuracy}', '}'),
@@ -154,14 +170,14 @@ TEXT_MUTATIONS = (
 
 class LayoutTests(unittest.TestCase):
     def test_live_tree_is_w05_plus_the_two_deltas(self):
-        live = extract3(manifest.read_tree)
+        live = prefix_layout3(extract3(manifest.read_tree))
         self.assertEqual(w3_tree_problems(manifest.read_tree), [])
         self.assertEqual(manifest.forward(W3_BASE, W3_ORDER, W3_DELTAS)[-1], live)
         self.assertEqual(manifest.latest_first(live, W3_ORDER, W3_DELTAS)[0], W3_BASE)
         self.assertEqual(wave2.prefix_layout2(live), wave2.W05_LAYOUT)
 
     def test_frozen_positions(self):
-        live = extract3(manifest.read_tree)
+        live = prefix_layout3(extract3(manifest.read_tree))
         self.assertEqual({k: len(live[k]) for k in ('battle_state', 'chance_inputs', 'move_table', 'coordinates')},
                          {'battle_state': 90, 'chance_inputs': 12, 'move_table': 45, 'coordinates': 97})
         self.assertEqual(live['battle_state'][84:], (*W08_LEAVES, *W12_LEAVES))
@@ -175,7 +191,7 @@ class LayoutTests(unittest.TestCase):
                 self.assertEqual(live[key], manifest.BASE[key])
 
     def test_wrong_order_dropped_edits_and_undeclared_appends_are_rejected(self):
-        live = extract3(manifest.read_tree)
+        live = prefix_layout3(extract3(manifest.read_tree))
         for order in ((), ('W08',), ('W12',), ('W12', 'W08')):
             with self.subTest(order=order):
                 self.assertNotEqual(manifest.chain_problems(W3_BASE, live, order, W3_DELTAS), [])
@@ -193,7 +209,7 @@ class LayoutTests(unittest.TestCase):
                                                             W3_ORDER, W3_DELTAS), [])
 
     def test_wave3_before_any_earlier_step_is_rejected(self):
-        live = extract3(manifest.read_tree)
+        live = prefix_layout3(extract3(manifest.read_tree))
         base = {**wave2.W2_BASE, W3_EXTRA: ()}
         # The Rage / Leppa batch's two fields ride on the W05 step here: they directly follow W05's, and only this wave's
         # position after every earlier step is under test.
@@ -216,15 +232,16 @@ class LayoutTests(unittest.TestCase):
 class StorageGenerationTests(unittest.TestCase):
     def test_the_three_newest_generations_and_every_partial(self):
         accepted = manifest.accepted_storage_sets(manifest.read_tree(manifest.STORAGE))
-        self.assertEqual(accepted[-3:], [W05_FIELDS, W08_FIELDS, W12_FIELDS])
-        self.assertEqual([len(s) for s in accepted[-3:]], [84, 89, 90])
-        self.assertEqual(len(accepted), 10)
+        # Wave 4 appends one generation (W16 stockpile_layers) after W12; W05/W08/W12 are kept right before it.
+        self.assertEqual(accepted[-4:-1], [W05_FIELDS, W08_FIELDS, W12_FIELDS])
+        self.assertEqual([len(s) for s in accepted[-4:-1]], [84, 89, 90])
+        self.assertEqual(len(accepted), 11)
         for size in range(1, 7):
             for leaves in itertools.combinations((*W08_LEAVES, *W12_LEAVES), size):
                 fields = W05_FIELDS | set(leaves)
                 with self.subTest(leaves=leaves):
                     self.assertEqual(fields in accepted, fields in (W08_FIELDS, W12_FIELDS))
-        for older in accepted[:-3]:         # no wave-3 leaf on a layout from before W05
+        for older in accepted[:-4]:         # no wave-3 leaf on a layout from before W05
             for leaves in (W08_LEAVES, W12_LEAVES, (*W08_LEAVES, *W12_LEAVES)):
                 self.assertNotIn(older | set(leaves), accepted)
 
@@ -236,7 +253,8 @@ class StorageDecodeTests(unittest.TestCase):
 
     LIVE = {'future_counter': [[2, 0]], 'future_move': [[7, 0]], 'future_damage': [[91, 0]], 'future_source': [[3, -1]],
             'delayed_accuracy_draws': [[99, 0]], 'active_move_actions': [[0, 4]]}
-    NEUTRAL = {name: [[-1, -1]] if name == 'future_source' else [[0, 0]] for name in LIVE}
+    NEUTRAL = {**{name: [[-1, -1]] if name == 'future_source' else [[0, 0]] for name in LIVE},
+               'stockpile_layers': [[[0] * 6] * 2]}
 
     def arrays(self):
         import numpy as np
@@ -307,15 +325,15 @@ class EnrolmentTests(unittest.TestCase):
         state = self.state()
         for site, names in state['lists'].items():
             with self.subTest(site=site):
-                self.assertEqual(names, W3_DOMAIN_MODULES)
+                self.assertEqual(names, ENROLLED_DOMAIN_MODULES)
         for site in wave2.DOMAIN_TABLES:
             with self.subTest(site=site):
-                self.assertEqual(state['tables'][site], tuple(n + '.py' for n in W3_DOMAIN_MODULES))
-                self.assertEqual(state['pin_counts'][site], W3_DOMAIN_COUNT)
+                self.assertEqual(state['tables'][site], tuple(n + '.py' for n in ENROLLED_DOMAIN_MODULES))
+                self.assertEqual(state['pin_counts'][site], ENROLLED_DOMAIN_COUNT)
         witness = state['tables'][wave2.WITNESS_TABLE]
-        self.assertEqual((len(witness), state['pin_counts'][wave2.WITNESS_TABLE]), (W3_WITNESS_COUNT, W3_WITNESS_COUNT))
+        self.assertEqual((len(witness), state['pin_counts'][wave2.WITNESS_TABLE]), (ENROLLED_WITNESS_COUNT, ENROLLED_WITNESS_COUNT))
         self.assertTrue({n + '.py' for n in W3_MODULES} <= set(witness))
-        self.assertEqual(set(wave2.POST_W2_MODULES), {*RAGE_LEPPA_MODULES, *W3_MODULES})
+        self.assertEqual(set(wave2.POST_W2_MODULES), {*RAGE_LEPPA_MODULES, *W3_MODULES, *POST_W3_MODULES})
         self.assertEqual(wave2.enrolment_problems(state), [])
 
     def test_import_census(self):
@@ -367,7 +385,7 @@ class StepRecordTests(unittest.TestCase):
         records = w3_step_records()
         self.assertEqual([r['step'] for r in records], ['W08', 'W12'])
         self.assertEqual(w3_link_problems(records), [])
-        self.assertEqual(records[-1]['layout'], {k: list(v) for k, v in extract3(manifest.read_tree).items()})
+        self.assertEqual(records[-1]['layout'], {k: list(v) for k, v in prefix_layout3(extract3(manifest.read_tree)).items()})
         # The planner partitions and, after W08, the conditioned identity do not move: W08's coordinates stay inactive
         # (its roots are refused whole) and W12 adds no bank.
         self.assertEqual(records[0]['partitions'], manifest.partition_summary(W3_BASE))
@@ -410,7 +428,7 @@ class GitHistoryTests(unittest.TestCase):
         self.assertEqual(extract3(lambda path: wave2.show(BASE_COMMIT, path)), W3_BASE)
         base = manifest.module_constants(wave2.show(BASE_COMMIT, manifest.STORAGE))['STATE_SCHEMAS']
         live = manifest.module_constants(manifest.read_tree(manifest.STORAGE))['STATE_SCHEMAS']
-        self.assertEqual(live[2:], base)            # every generation the base accepted is still accepted, unchanged
+        self.assertEqual(live[-len(base):], base)            # every generation the base accepted is still accepted, unchanged
         dropped = wave2.codes_at(BASE_COMMIT) - manifest.tree_codes()
         self.assertEqual(dropped, frozenset(), 'a named refusal of the base tree was silently dropped')
 

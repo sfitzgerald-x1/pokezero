@@ -105,6 +105,30 @@ class PublicActiveTests(unittest.TestCase):
         for name in sorted(self.s.TRACKED_VOLATILES):events.append('|-end|p1a: Snorlax|'+name)
         self.prefixes(events)
 
+    def test_rage_expiry_matches_parser_across_attempts_pursuit_damp_and_reapplication(self):
+        """public_active.project_line() clears 'rage' via REMOVE on real attempts (preserving switch-time [from] Pursuit,
+        Damp's ability-holder cant, and consecutive Rage reapplication) without altering ActiveTables or the compiled fold."""
+        self.prefixes([
+            '|move|p1a: Snorlax|Rage|p2a: Absol',
+            '|-singlemove|p1a: Snorlax|Rage',
+            # Switch-time Pursuit is tagged [from] Pursuit and must NOT clear Rage.
+            '|move|p1a: Snorlax|Pursuit|p2a: Absol|[from] Pursuit',
+            # Damp's cant names the ability holder, not an attempted move, and must NOT clear Rage.
+            '|cant|p1a: Snorlax|ability: Damp|Self-Destruct',
+            # Consecutive Rage clears at attempt then re-arms via |-singlemove|.
+            '|move|p1a: Snorlax|Rage|p2a: Absol',
+            '|-singlemove|p1a: Snorlax|Rage',
+            # Next real move attempt clears Rage silently.
+            '|move|p1a: Snorlax|Tackle|p2a: Absol',
+            # Immobilization and confusion self-hit also clear Rage silently.
+            '|move|p1a: Snorlax|Rage|p2a: Absol',
+            '|-singlemove|p1a: Snorlax|Rage',
+            '|cant|p1a: Snorlax|flinch',
+            '|move|p1a: Snorlax|Rage|p2a: Absol',
+            '|-singlemove|p1a: Snorlax|Rage',
+            '|-activate|p1a: Snorlax|confusion',
+        ])
+
     def test_single_move_charge_expiry_abort_and_sunny_animation_match_parser(self):
         self.prefixes(['|-singlemove|p1a: Snorlax|Destiny Bond','|-singlemove|p1a: Snorlax|Grudge',
             '|-activate|p1a: Snorlax|confusion','|-singlemove|p1a: Snorlax|Destiny Bond',

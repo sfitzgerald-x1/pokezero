@@ -309,6 +309,9 @@ def project_line(line,*,catalog):
             facts.append((op,side,val))
         if (kind=='move' and len(p)>=4) or kind=='cant' or reference._is_confusion_self_hit(p):
             add(EXPIRE_ACTION)
+            tagged=kind=='move' and any(part.strip().startswith('[from]') for part in p[4:])
+            if not tagged and not (kind=='cant' and name=='damp'):
+                add(REMOVE,catalog.ids['rage'])
         if kind=='move' and len(p)>=4:
             add(STALL_ATTEMPT,int(reference._normalize_identifier(p[3]) in reference._STALL_MOVE_IDS))
             add(CHOICE_MOVE,int(not any(part.startswith('[from]') for part in p[4:])))
