@@ -588,6 +588,9 @@ class SetSourceTables:
     category_vocabulary: Any
     label_vocabulary: Any
     k1_tables: Mapping | None  # set_posterior_tables.build payload, when requested
+    # Set only by a shared-vocabulary load, whose two vocabularies above are the shared ones: the source's own labels,
+    # which its variant census and team truth are read by.
+    source_label_vocabulary: Any = None
 
 
 def measure(pin_name: Any, *, set_source_root: Any, mechanics_root: Any, k1_tables: bool = True,
@@ -639,12 +642,17 @@ def measure(pin_name: Any, *, set_source_root: Any, mechanics_root: Any, k1_tabl
 
 
 def load(name: Any, *, set_source_root: Any, mechanics_root: Any, k1_tables: bool = False,
-         dex: Any = None, node: str = 'node') -> SetSourceTables:
+         dex: Any = None, node: str = 'node', shared_vocabulary: Any = None) -> SetSourceTables:
     """Build every table of a declared pin and compare each with the lineage record; refuse by name on any difference.
-    ``k1_tables`` also rebuilds the K1 class tables (the calculator's), with the mechanics dex."""
+    ``k1_tables`` also rebuilds the K1 class tables (the calculator's), with the mechanics dex.
+
+    ``shared_vocabulary`` (a ``shared_gen3_vocab.SharedGen3Vocabulary``; None by default) returns the same verified
+    tables on the vocabularies every Gen 3 format shares. The pin's own build is still compared with its record first."""
     record = lineage(name)
     if type(k1_tables) is not bool:
         raise _refuse('set source: k1_tables is a bool')
+    if shared_vocabulary is not None and dex is None:   # admission below reads the dex the tables are built with
+        dex = _fresh_dex(mechanics_root, node=node)
     identities, parts = measure(record.pin, set_source_root=set_source_root, mechanics_root=mechanics_root,
                                 k1_tables=k1_tables, dex=dex, node=node)
     # The key set the build must return is the record's own (less its name, and the K1 class tables when not asked):
@@ -661,8 +669,36 @@ def load(name: Any, *, set_source_root: Any, mechanics_root: Any, k1_tables: boo
         if identities[key] != getattr(record, key):
             raise _refuse(f"set source '{record.pin}': the rebuilt {key} is not the registered lineage's")
     vocabulary = checked_lookup(parts['category_vocabulary'])
+    if shared_vocabulary is not None:
+        category, labels = _shared_vocabularies(record, parts, shared_vocabulary, dex)
+        return SetSourceTables(record, parts['world'], parts['generator_weights'], category, labels,
+                               parts['k1_tables'], parts['label_vocabulary'])
     return SetSourceTables(record, parts['world'], parts['generator_weights'], vocabulary,
                            parts['label_vocabulary'], parts['k1_tables'])
+
+
+def _shared_vocabularies(record: SetSourceLineage, parts: Mapping, shared: Any, dex: Any) -> tuple[Any, Any]:
+    """The shared (category, label) vocabularies, once every name the source can deal is known to have its row there.
+    Items without a battle effect share one row by design, so ``require_coverage``'s one-row-per-value rule does not
+    apply; ``SharedGen3Vocabulary.admit_source`` holds the shared rule and refuses the excluded items by name."""
+    from .shared_gen3_vocab import SharedGen3Vocabulary, SharedVocabularyError
+    if type(shared) is not SharedGen3Vocabulary or shared.labels is None:
+        raise _refuse('set source: a shared vocabulary is a complete SharedGen3Vocabulary')
+    if vocabulary_identities(shared.category)[1:] != (shared.binding, shared.size):
+        raise _refuse("set source: the shared vocabulary's binding is not its category vocabulary's")
+    variants = [variant for universe in parts['world'].source.universes.values() for variant in universe.variants]
+    def display(species):
+        info = dex.species_info(species)
+        return info.name if info is not None and info.name else species
+    try:
+        shared.admit_source(species=sorted({display(variant.species) for variant in variants}),
+                            moves=sorted({move for variant in variants for move in variant.moves}),
+                            abilities=sorted({variant.ability for variant in variants}),
+                            items=sorted({variant.item for variant in variants if variant.item}))
+        shared.admit_labels(parts['label_vocabulary'])
+    except SharedVocabularyError as error:
+        raise _refuse(f"set source '{record.pin}': {error}") from None
+    return shared.category, shared.labels
 
 
 def _vocabulary_document(record: SetSourceLineage, vocabulary: Any) -> dict[str, Any]:

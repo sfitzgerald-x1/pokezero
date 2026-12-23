@@ -274,6 +274,7 @@ jobs:
           tests.test_set_source
           tests.test_set_source_run
           tests.test_multimeta_train_foundation
+          tests.test_multimeta_collector
           tests.test_set_source_python_reader
           tests.test_declared_binding
           tests.test_rulesets

@@ -216,9 +216,9 @@ class MixtureTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'no tables'):
             router.for_format('unknown')
 
-    def test_device_collection_refuses_a_mixture_by_name(self):
+    def test_the_single_source_device_route_refuses_a_mixture_by_name(self):
         for declared in (NS(set_source_mixture=self.mixture), mixtures.write_declaration({}, self.mixture)):
-            with self.assertRaisesRegex(ValueError, 'cannot be collected by the device route yet'):
+            with self.assertRaisesRegex(ValueError, 'cannot be collected by this route'):
                 mixtures.refuse_device_collection(declared, context='unit')
         mixtures.refuse_device_collection({'set_source': HISTORICAL}, context='unit')
         mixtures.refuse_device_collection(NS(set_source=HISTORICAL), context='unit')
@@ -339,7 +339,7 @@ class DeclarationTests(unittest.TestCase):
             with self.subTest(literal=changes), self.assertRaisesRegex(ValueError, 'compact plan'):
                 replace(self.fixture.recipe, **changes)
 
-    def test_a_mixture_plan_round_trips_and_the_worker_refuses_to_collect_it(self):
+    def test_a_mixture_plan_round_trips_and_the_worker_refuses_a_single_source_runtime(self):
         from pokezero import v5_worker
         with lineages():
             mixture = mixture_for(self.plan.model)
@@ -358,7 +358,7 @@ class DeclarationTests(unittest.TestCase):
                     replace(declared, **changes)
             path = self.fixture.root / 'mixture.json'
             path.write_text(json.dumps(declared.manifest()))
-            with self.assertRaisesRegex(ValueError, 'cannot be collected by the device route yet'):
+            with self.assertRaisesRegex(ValueError, 'a mixture runtime has exactly its own keys'):
                 v5_worker.load_inputs(declaration=str(path), arm='B0', enable_v5=True,
                     expected_declaration_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
                     runtime=self.fixture.runtime_record['path'],

@@ -194,6 +194,12 @@ def _runtime_metadata(runtime_document,*,expected_pool_sha256, verify_pool_file=
         from .v5_phasec import category_binding
         if category_binding(resolved)!=declared_source.lineage(set_source).category_vocabulary_binding:
             raise ValueError(f"set source '{set_source}': the category vocabulary's rows, spare rows or aliases differ from its lineage")
+    _runtime_policies(runtime_document)
+    return profile,vocabulary,gender,resolved
+
+
+def _runtime_policies(runtime_document):
+    """The version, memory and precision policies every runtime document states (single-source and mixture)."""
     _keys(runtime_document['versions'],('python','jax','numpy','torch','torch_cuda'))
     if any(type(v) is not str or not v for v in runtime_document['versions'].values()):raise ValueError('explicit runtime versions required')
     _memory(runtime_document['memory_policy'],apply=False)
@@ -202,7 +208,6 @@ def _runtime_metadata(runtime_document,*,expected_pool_sha256, verify_pool_file=
             or precision['jax_x64'] is not False or precision['jax_matmul']!='highest'
             or precision['torch_matmul'] not in ('highest','high','medium')):
         raise ValueError('explicit common bf16 precision/runtime arithmetic policy required')
-    return profile,vocabulary,gender,resolved
 
 
 def _declared_plan(document,profile,arm,category_vocabulary):
@@ -235,8 +240,9 @@ def load_inputs(*,declaration,expected_declaration_sha256,runtime,expected_runti
     if enable_v5 is not True:raise ValueError('explicit v5 worker enablement required before artifact access')
     declaration_document=_record(dict(path=str(declaration),sha256=expected_declaration_sha256))
     runtime_document=_record(dict(path=str(runtime),sha256=expected_runtime_sha256))
-    from .set_source_mixture import refuse_device_collection
-    refuse_device_collection(declaration_document,context='v5_worker.load_inputs')
+    from . import set_source_mixture as mixtures
+    if mixtures._declares(declaration_document):
+        return _load_mixture_inputs(declaration_document,runtime_document,arm,expected_declaration_sha256,material=material)
     pool_sha = declaration_document['pool_sha256']
     if material is not None:
         plan_sha, base, segment = material
@@ -267,6 +273,23 @@ def load_inputs(*,declaration,expected_declaration_sha256,runtime,expected_runti
     if uses_gender!=(gender is not None):raise ValueError('explicit gender policy must match declared gender recipe')
     return Inputs(plan,profile,json.dumps(runtime_document,sort_keys=True,allow_nan=False),
         json.dumps(vocabulary,sort_keys=True,allow_nan=False),json.dumps(gender,sort_keys=True,allow_nan=False),expected_declaration_sha256)
+
+
+def _load_mixture_inputs(declaration_document,runtime_document,arm,expected_declaration_sha256,*,material):
+    """load_inputs for a declaration with a set-source mixture (pokezero.mixture_runtime): one runtime record per format."""
+    from . import mixture_runtime, mechanics_revision as declared_mechanics
+    if material is not None:raise ValueError('a set-source mixture cannot use segment material: it binds one constructor pool')
+    profile,vocabulary,genders,resolved=mixture_runtime.metadata(runtime_document,declaration_document)
+    plan=_declared_plan(declaration_document,profile,arm,resolved)
+    mixture_runtime.check_plan(plan,context='v5_worker.load_inputs')
+    from .v2_fused_state import check_runtime_matmul
+    check_runtime_matmul(plan,runtime_document)
+    declared_mechanics.require_equal(declared_mechanics.read_declaration(runtime_document,context='runtime'),
+        plan.mechanics_revision,context='runtime')
+    uses_gender=any(b.gender_seed is not None for iteration in plan.iterations for b in iteration)
+    if uses_gender!=(genders is not None):raise ValueError('explicit gender policy must match declared gender recipe')
+    return Inputs(plan,profile,json.dumps(runtime_document,sort_keys=True,allow_nan=False),
+        json.dumps(vocabulary,sort_keys=True,allow_nan=False),json.dumps(genders,sort_keys=True,allow_nan=False),expected_declaration_sha256)
 
 
 def _memory(policy,*,apply):

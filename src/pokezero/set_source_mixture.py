@@ -95,20 +95,30 @@ class FormatAssignment:
 
 @dataclass(frozen=True)
 class SetSourceMixture:
-    """The whole immutable declaration. ``unknown_per_10000``: games out of 10,000 whose format id is hidden."""
+    """The whole immutable declaration. ``unknown_per_10000`` and ``live_per_10000``: games out of 10,000 whose format id
+    is replaced by ``UNKNOWN_FORMAT`` or ``LIVE_FORMAT``. ``condition``: the model sees format ids (without it no
+    observation changes). The last two are written only when set, so a document without them keeps its digest."""
     formats: tuple[MixtureFormat, ...]
     sampling_seed: int
     category_vocabulary_binding: str
     category_vocab_size: int
     label_vocabulary_sha256: str
     unknown_per_10000: int = 0
+    live_per_10000: int = 0
+    condition: bool = False
 
     def __post_init__(self):
         if type(self.formats) not in (tuple, list) or not all(type(item) is MixtureFormat for item in self.formats):
             raise MixtureError('mixture needs an ordered list of typed formats')
         formats = tuple(self.formats)
-        if not 2 <= len(formats) <= MAX_FORMATS:
-            raise MixtureError(f'mixture needs 2 to {MAX_FORMATS} formats; one format is a plain set_source declaration')
+        # One format: a post-training target on the shared vocabulary. The parent has no row for a later format's own id,
+        # so every game must be shown as one of the two reserved ids.
+        alone = (len(formats) == 1 and self.condition is True and type(self.live_per_10000) is int
+                 and type(self.unknown_per_10000) is int and self.live_per_10000 > 0
+                 and self.live_per_10000 + self.unknown_per_10000 == 10_000)
+        if not alone and not 2 <= len(formats) <= MAX_FORMATS:
+            raise MixtureError(f'mixture needs 2 to {MAX_FORMATS} formats; one format is a plain set_source declaration, '
+                               f'or a conditioned target whose live and unknown rates add up to 10000')
         for what in ('format_id', 'set_source'):
             values = [getattr(item, what) for item in formats]
             if len(set(values)) != len(values):
@@ -118,6 +128,11 @@ class SetSourceMixture:
             raise MixtureError('mixture sampling seed must be a nonnegative 63-bit int')
         if type(self.unknown_per_10000) is not int or not 0 <= self.unknown_per_10000 < 10_000:
             raise MixtureError('mixture unknown_per_10000 must be an int in 0..9999')
+        if (type(self.live_per_10000) is not int or self.live_per_10000 < 0
+                or not alone and self.live_per_10000 + self.unknown_per_10000 >= 10_000):
+            raise MixtureError('mixture live_per_10000 must be a nonnegative int that leaves some games their own format id')
+        if type(self.condition) is not bool or self.live_per_10000 and not self.condition:
+            raise MixtureError('mixture condition is a bool, and live_per_10000 needs it')
         if (not _hex64(self.category_vocabulary_binding) or not _hex64(self.label_vocabulary_sha256)
                 or type(self.category_vocab_size) is not int or self.category_vocab_size <= 0):
             raise MixtureError('mixture needs its shared category binding and size and its label vocabulary digest')
@@ -132,11 +147,22 @@ class SetSourceMixture:
                                     label_vocabulary_sha256=self.label_vocabulary_sha256),
                     formats=[dict(format_id=item.format_id, set_source=item.set_source,
                                   set_source_sha256=declared_source.lineage(item.set_source).sha256, weight=item.weight)
-                             for item in self.formats])
+                             for item in self.formats],
+                    **({'live_per_10000': self.live_per_10000} if self.live_per_10000 else {}),
+                    **({'condition': True} if self.condition else {}))
 
     @property
     def sha256(self) -> str:
         return _sha(self.document())
+
+    @property
+    def conditioning_ids(self) -> tuple[str, ...]:
+        """Every format id a game's observations can carry (none without ``condition``)."""
+        if not self.condition:
+            return ()
+        own = self.unknown_per_10000 + self.live_per_10000 < 10_000
+        return (*(item.format_id for item in self.formats if own),
+                *((UNKNOWN_FORMAT,) if self.unknown_per_10000 else ()), *((LIVE_FORMAT,) if self.live_per_10000 else ()))
 
     @property
     def total_weight(self) -> int:
@@ -161,8 +187,11 @@ class SetSourceMixture:
             if point < item.weight:
                 break
             point -= item.weight
-        hidden = int.from_bytes(digest[8:16], 'big') * 10_000 >> 64 < self.unknown_per_10000
-        return FormatAssignment(index, item.format_id, item.set_source, UNKNOWN_FORMAT if hidden else item.format_id)
+        # One draw, two adjacent intervals: adding a live rate never changes which games are hidden as unknown.
+        draw = int.from_bytes(digest[8:16], 'big') * 10_000 >> 64
+        seen = (UNKNOWN_FORMAT if draw < self.unknown_per_10000 else
+                LIVE_FORMAT if draw < self.unknown_per_10000 + self.live_per_10000 else item.format_id)
+        return FormatAssignment(index, item.format_id, item.set_source, seen)
 
     def lanes(self, stream_ids: Iterable[int]) -> tuple[tuple[int, ...], ...]:
         """Lane positions by format, in declared format order (a format no lane drew has an empty tuple). Each lane
@@ -185,7 +214,8 @@ def from_document(document: Any, *, context: str = KEY) -> SetSourceMixture:
             sampling_seed=document['sampling_seed'], unknown_per_10000=document['unknown_per_10000'],
             category_vocabulary_binding=vocabulary['category_vocabulary_binding'],
             category_vocab_size=vocabulary['category_vocab_size'],
-            label_vocabulary_sha256=vocabulary['label_vocabulary_sha256'])
+            label_vocabulary_sha256=vocabulary['label_vocabulary_sha256'],
+            live_per_10000=document.get('live_per_10000', 0), condition=document.get('condition', False))
     except (KeyError, TypeError) as error:
         raise MixtureError(f'{context}: malformed set-source mixture ({type(error).__name__}: {error})') from None
     if _json(mixture.document()) != _json(document):
@@ -233,10 +263,10 @@ def require_equal(recorded: SetSourceMixture | None, expected: SetSourceMixture 
                            f'{right or "none"}')
 
 
-# The device collector compiles one format's source, pool and belief tables into one program. Running a mixture on it
-# needs one such set per format; until that exists a mixture is refused by name instead of collecting one format of it.
-DEVICE_COLLECTION_REFUSAL = ('a set-source mixture cannot be collected by the device route yet: it prepares one set '
-                             'source, constructor pool and belief table set per run')
+# A route that prepares one format's source, pool and belief tables refuses a mixture by name instead of collecting one
+# format of it. The fused device route collects one through gpu_engine.mixture_collection.
+DEVICE_COLLECTION_REFUSAL = ('a set-source mixture cannot be collected by this route: it prepares one set source, '
+                             'constructor pool and belief table set per run (use gpu_engine.mixture_collection)')
 
 
 def _declares(value: Any) -> bool:

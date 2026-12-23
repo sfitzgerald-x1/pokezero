@@ -157,6 +157,14 @@ def prepare(args):
         require_engine_mechanics_revision(getattr(plan, 'mechanics_revision', None), context='v2_fused.prepare plan')
         declared = dict(declaration_sha256=args.declaration_sha256, runtime_sha256=args.runtime_sha256, plan_arm=args.plan_arm)
     _refuse_declared_calculator_flags(args, plan)
+    mixture = getattr(plan, 'set_source_mixture', None)
+    if mixture is not None:
+        refused = [flag for flag, value in (('--v5-calc', getattr(args, 'v5_calc', None)), ('--material', material),
+            ('--fixed-token-startup', getattr(args, 'fixed_token_startup', False) or None),
+            # Other ranks would wait for rank 0 to compile a format of which it may have drawn no game.
+            ('--compile-rank0-first', getattr(args, 'compile_rank0_first', False) or None)) if value is not None]
+        if refused:
+            raise ValueError(f"training launch: {', '.join(refused)} is refused for a set-source mixture")
     try:worker._probe(runtime)
     except ValueError as error:
         import jax
@@ -176,9 +184,16 @@ def prepare(args):
         # A declared run's mechanics checkout is verified ITSELF (git, Node, a fresh dex) once, here, before any data is
         # read from it; the device runtime and the calculator take that one verified object.
         from pokezero.live_protocol_actor import ActorContract
-        checkout = worker.verify_mechanics_checkout(runtime, ActorContract.for_set_source(plan.set_source,
+        # A mixture's formats share one mechanics revision, so any format's contract names the checkout to verify.
+        pin = plan.set_source if mixture is None else mixture.formats[0].set_source
+        checkout = worker.verify_mechanics_checkout(runtime, ActorContract.for_set_source(pin,
                                                     plan.mechanics_revision), context='training launch')
         options['checkout'] = checkout
+    if mixture is not None:
+        from pokezero.mixture_runtime import prepare_formats
+        begin = time.perf_counter();formats = prepare_formats(inputs, checkout=checkout)
+        return dict(declared=declared, plan=plan, prepared=None, pool=None, gender=gender, material=None, formats=formats,
+            preparation_seconds=time.perf_counter() - begin, checkout=checkout)
     begin = time.perf_counter();prepared, pool, _, _ = worker.prepare_device_runtime(inputs, **options)
     if material is not None and pool.metadata()['completed_teams'] != segment['team_rows']:
         raise ValueError('segment material has an incorrect constructor row count')
@@ -272,6 +287,12 @@ def load_actor(plan, snapshot, root, damage_calc=None, v5_calc=None, provenance=
     refuse_regression_fixture_world(plan, snapshot, context='v2_fused.load_actor')
     mechanics = require_engine_mechanics_revision(getattr(plan, 'mechanics_revision', None),
                                                   context='v2_fused.load_actor')
+    if getattr(plan, 'set_source_mixture', None) is not None:
+        if damage_calc is not None or v5_calc is not None or provenance is not None:
+            raise ValueError('a set-source mixture actor has no calculator layer and no pre-layer history')
+        from gpu_engine import mixture_actor
+        return mixture_actor.load(Path(root, snapshot.archive), plan=plan, expected_archive_sha256=snapshot.archive_sha256,
+                                  expected_checkpoint_sha256=snapshot.checkpoint_sha256)[0]
     commitment = getattr(plan, 'v5_calc_sha256', None)
     stated = {}
     if _declared(plan):
@@ -324,6 +345,16 @@ def load_actor(plan, snapshot, root, damage_calc=None, v5_calc=None, provenance=
     # An archive from before the layer (a branch parent, its history) evaluates with a zero projection: same outputs.
     from pokezero import damage_calc_model as calc_model
     return calc_model.with_zero_projection(params, damage_calc[0], plan.model.width)
+
+
+def export_run_actor(plan, checkpoint, archive, *, checkpoint_sha256, off_provenance):
+    """The actor archive of one of the run's own checkpoints; a mixture run's is readable by that run only."""
+    from gpu_engine import mixture_actor, v5_model
+    if getattr(plan, 'set_source_mixture', None) is not None:
+        return mixture_actor.export(checkpoint, archive, plan=plan, expected_checkpoint_sha256=checkpoint_sha256,
+                                    off_provenance=off_provenance)
+    return v5_model.export(checkpoint, archive, expected_checkpoint_sha256=checkpoint_sha256, enable_v5=True,
+        self_moves=plan.self_moves, **_run_expectations(plan), off_provenance=off_provenance)
 
 
 def history_window(plan, current, past, *, warmup_floor=None):
@@ -1001,26 +1032,32 @@ def specialize_parent(root, checkpoint_sha256, lr_start_policy, *, child_declara
                 proof=_parent_proof(root, state, snapshot, checkpoint_sha256), roots={})
 
 
+def mixture_scratch_binding(plan, declaration_sha256):
+    """What a fresh mixture run's own initializer receipt is bound to."""
+    return dict(fork_mode='mixture_scratch', declaration_sha256=declaration_sha256,
+                set_source_mixture_sha256=plan.set_source_mixture.sha256, weights_seed=plan.selection_seed)
+
+
 def publish_specialized_initializer(out, runtime, plan, binding, distribution, *, model_sha256, run_declaration):
     """Save and export the specialized runtime as the child's own iteration -1 snapshot, then publish its receipt.
 
     Written once, before the first round. The parent's actor cannot be that snapshot: it declares the parent's set
-    source, and every actor load compares declarations.
+    source, and every actor load compares declarations. A fresh mixture run publishes its first snapshot here too: no
+    reference run can declare its mixture.
     """
     from pokezero import checkpoint_self_moves as encoding, v2_trainer as v2t
     from pokezero.v5_deferred_evaluation import sync_actor
     from pokezero.v5_run import Snapshot, _json, _publish
     from pokezero.set_source_mixture import refuse_actor_export
-    from gpu_engine import v5_model
-    refuse_actor_export(runtime, context='specialized initializer')
+    if getattr(plan, 'set_source_mixture', None) is None:
+        refuse_actor_export(runtime, context='specialized initializer')
     name = _rank_zero(distribution, 'specialize attempt', lambda: f'specialized-{uuid.uuid4().hex}')
     checkpoint = out / 'artifacts' / f'{name}.pt'
     archive = out / 'artifacts' / f'{name}.npz'
     receipt = v2t.save_checkpoint(checkpoint, runtime, run_declaration=run_declaration)
 
     def export_initializer():
-        metadata = v5_model.export(checkpoint, archive, expected_checkpoint_sha256=receipt['sha256'], enable_v5=True,
-            self_moves=plan.self_moves, **_run_expectations(plan),
+        metadata = export_run_actor(plan, checkpoint, archive, checkpoint_sha256=receipt['sha256'],
             off_provenance=None if plan.self_moves else encoding.off_from_receipt(receipt['encoding_receipt']))
         sync_actor(archive)
         record = asdict(Snapshot(iteration=-1, checkpoint=str(checkpoint.relative_to(out)),
@@ -1688,7 +1725,19 @@ def main(argv=None, *, distribution=None):
         torch.cuda.set_per_process_memory_fraction(args.torch_memory_fraction, 0)
     total_games = sum(len(batch.games) for batches in plan.iterations for batch in batches)
     log('PREPARED', seconds=context['preparation_seconds'], iterations=len(plan.iterations), games=total_games, **context['declared'])
-    if parent is None:
+    mixture = getattr(plan, 'set_source_mixture', None)
+    if (args.reference_run == 'none') != (parent is None and mixture is not None):
+        raise ValueError("--reference-run none is for a fresh set-source mixture run, which makes its own first snapshot, "
+                         "and such a run takes no other value")
+    if parent is None and mixture is not None:
+        events = ()
+        scratch_binding = mixture_scratch_binding(plan, declaration_sha256)
+        published = _rank_zero(distribution, 'mixture initializer receipt', lambda: v2_fused_state.read_specialize_receipt(
+            out, scratch_binding, committed=state_path.exists()))
+        first = None if published is None else runs.Snapshot(**published)   # None until the first launch publishes it
+        inherited_history = ()
+        roots = {} if first is None else {first.archive_sha256: out}
+    elif parent is None:
         _, _, events = encoding.verified_run(args.reference_run)
         initial = [e['payload'] for e in events if e['kind'] == 'SNAPSHOT' and e['payload']['iteration'] == -1]
         if len(initial) != 1:raise ValueError('one initial snapshot required in the reference run')
@@ -1719,6 +1768,7 @@ def main(argv=None, *, distribution=None):
         distributed_rows=distribution is not None, native_embedding_backward=args.native_embedding_backward,
         fallback_random=args.fallback_random, lr_start=lr_start, campaign=base_campaign)
     placement = {} if distribution is None else dict(process_group=distribution.process_group)
+    declared_mixture = {} if mixture is None else dict(set_source_mixture=mixture)
     def read_resume_manifest():
         try:
             pointer_data = state_path.read_bytes()
@@ -1847,7 +1897,7 @@ def main(argv=None, *, distribution=None):
             calc_warm_start=calc_warm_start, allow_world_size_change=branch is not None and not own_checkpoint,
             set_posterior_law=getattr(plan, 'set_posterior_law', None), law_warm_start=law_warm_start,
             set_source=getattr(plan, 'set_source', None), mechanics_revision=getattr(plan, 'mechanics_revision', None),
-            v5_calc_sha256=getattr(plan, 'v5_calc_sha256', None), **proof, **placement)
+            v5_calc_sha256=getattr(plan, 'v5_calc_sha256', None), **declared_mixture, **proof, **placement)
         if args.rank_state_digests:
             check_restored_rank_state(runtime, reports, own_checkpoint, distribution, receipt=dict(
                 out=out, attempt=refusal_attempt, committed_rounds=len(reports),
@@ -1875,7 +1925,8 @@ def main(argv=None, *, distribution=None):
                 v2_config, campaign=None if carried_clock else base_campaign),
             device='cuda', self_moves=plan.self_moves, off_provenance=proof, set_source=plan.set_source,
             mechanics_revision=plan.mechanics_revision, set_posterior_law=getattr(plan, 'set_posterior_law', None),
-            v5_calc=v5_calc, v5_calc_sha256=getattr(plan, 'v5_calc_sha256', None), **carried, **placement)
+            v5_calc=v5_calc, v5_calc_sha256=getattr(plan, 'v5_calc_sha256', None), **declared_mixture, **carried,
+            **placement)
 
         def check_specialized_origin():
             if (runtime.steps, runtime.rows, 0 if runtime.window is None else runtime.window.end_game) != origin:
@@ -1906,7 +1957,8 @@ def main(argv=None, *, distribution=None):
             mechanics_revision=getattr(plan, 'mechanics_revision', None),
             v5_calc_sha256=getattr(plan, 'v5_calc_sha256', None),
             **({} if provenance is None else dict(pre_layer=layer_provenance_for(
-                provenance, archive_loads(first.archive_sha256, inherited_history, snapshots)))), **placement)
+                provenance, archive_loads(first.archive_sha256, inherited_history, snapshots)))),
+            **declared_mixture, **placement)
 
         def check_parent_origin():
             if (runtime.steps, runtime.rows, runtime.window.end_game) != origin:
@@ -1915,6 +1967,26 @@ def main(argv=None, *, distribution=None):
         _validated_on_all_ranks(distribution, check_parent_origin)
         _rank_zero(distribution, 'cooldown child provenance', lambda: bind_parent(publish=True))
         log('COOLDOWN_CHILD', parent_checkpoint_sha256=first.checkpoint_sha256, parent_games=origin[2])
+    elif mixture is not None:
+        if args.advance_campaign_step_at is not None:
+            raise ValueError('campaign advance requires resuming a committed checkpoint')
+        # The declared seed fixes the first weights, so a launch that stopped before publishing them starts the same.
+        torch.manual_seed(plan.selection_seed)
+        runtime = v2t.create(plan.model, plan.loss, plan.train, v2_config, enable_v5=True, device='cuda',
+            self_moves=plan.self_moves, mechanics_revision=plan.mechanics_revision, **declared_mixture, **placement)
+        if first is None:
+            first = publish_specialized_initializer(out, runtime, plan, scratch_binding, distribution,
+                                                    model_sha256=model_sha256, run_declaration=run_declaration)
+            roots[first.archive_sha256] = out
+        else:   # published by an earlier attempt that committed no round: its exact weights
+            published_checkpoint = encoding.checked_checkpoint(out / first.checkpoint,
+                                                               expected_checkpoint_sha256=first.checkpoint_sha256)
+            runtime.model.load_state_dict(published_checkpoint.payload['state_dict'], strict=True)
+            del published_checkpoint
+        snapshots = [first];reports = [];row_order = args.row_order or 'file'
+        encoding_receipts = {}
+        log('MIXTURE_SCRATCH', set_source_mixture_sha256=mixture.sha256, formats=[x.format_id for x in mixture.formats],
+            checkpoint_sha256=first.checkpoint_sha256)
     else:
         if args.advance_campaign_step_at is not None:
             raise ValueError('campaign advance requires resuming a committed checkpoint')
@@ -1973,9 +2045,10 @@ def main(argv=None, *, distribution=None):
                 loaded_roles[digest] = proof['loads']
         return params[digest]
     address = None if material is None else (material[0], material[2]['row_offset'])
-    backend = RuntimeBackend(context['prepared'], context['pool'], gender_policy=context['gender'],
-                             material_address=address)
-    backend.check_plan(plan)
+    if mixture is None:
+        backend = RuntimeBackend(context['prepared'], context['pool'], gender_policy=context['gender'],
+                                 material_address=address)
+        backend.check_plan(plan)
     ordinal = None if compact else {g.stream_id: i for i, g in enumerate(plan.games)}
     collectors = {}
     # Next-run item 2 options (2026-12-02): empty when off, so the collector and finalize calls are the original ones.
@@ -1985,6 +2058,20 @@ def main(argv=None, *, distribution=None):
     item2_finalize = {}
     if args.cap_as_tie:
         item2_finalize['cap_as_tie'] = True
+    def compile_guard(key):
+        """The per-host compile order of this rank, or None without one."""
+        if distribution is None or not (args.compile_rank0_first or args.compile_slots):
+            return None
+        from gpu_engine.compile_stagger import CompileStagger
+        run_key = hashlib.sha256(str(out.resolve()).encode()).hexdigest()[:16]
+        return CompileStagger(Path('/tmp') / f'pokezero-compile-{run_key}', distribution.rank,
+                              args.compile_slots, rank0_first=args.compile_rank0_first, key=repr(key))
+    if mixture is not None:
+        from gpu_engine.mixture_collection import MixtureCollector
+        mixture_collector = MixtureCollector(plan, *context['formats'], lanes=args.lanes, progress=log,
+            compile_threads=args.compile_threads, compile_guard=compile_guard, collector_options=dict(
+                rows_per_game=v2c.DEFAULT_ROWS_PER_GAME * (2 if both_seats else 1), calc_gate=args.v5_calc_live_gate,
+                skip_dead_actors=args.collector_skip_dead_actors, **item2_collector))
     reference_ends = {e['payload']['stream_id']: e['payload'] for e in events if e['kind'] == 'GAME_END'}
     last = len(plan.iterations) if args.max_iterations is None else min(len(plan.iterations), args.max_iterations)
     def publish_evaluation(snapshot):
@@ -2032,41 +2119,62 @@ def main(argv=None, *, distribution=None):
         if parent is None and getattr(plan, 'compact', False) and lr_start is not None and plan.game_offsets[iteration] >= 1_000_000:
             context['historical_warmup_floor'] = current.iteration if warmup_round is None else warmup_round
         shard = {} if distribution is None else dict(shard=distribution.shard(plan, iteration))
-        roster, kinds, history = construct(context, backend, iteration, current, past, ordinal, **shard);mark('construct')
-        current_params = actor_params(current.archive_sha256)
-        tree = tuple(current_params if digest.startswith(v2c.PAD_PREFIX) else actor_params(digest) for digest in roster.actor_archives)
-        # A frozen-opponent child's first round (learner == parent) has no history: lay its lanes out as
-        # self-play, then recompile once for the frozen-history layout (a distinct collector key).
-        fraction = plan.historical_fraction if history or context.get('frozen_opponent') is None else 0.
-        layout_counts = v2c.expected_counts(roster.groups, roster.games, fraction)
-        if context.get('frozen_opponent') is not None:
-            # Groups the planner never fills (self-play, or the history slot in the first round) keep the
-            # collector's minimum of one lane; its layout check needs positive expectations.
-            layout_counts = tuple(max(1., count) for count in layout_counts)
-        key = (len(roster.groups), roster.games, fraction);compile_timings = None
-        if key in collectors:
-            collector = collectors[key].rebind(roster);reused = True
+        def round_params(roster):
+            current_params = actor_params(current.archive_sha256)
+            return tuple(current_params if digest.startswith(v2c.PAD_PREFIX) else actor_params(digest)
+                         for digest in roster.actor_archives)
+        def round_fraction(history):
+            # A frozen-opponent child's first round (learner == parent) has no history: lay its lanes out as
+            # self-play, then recompile once for the frozen-history layout (a distinct collector key).
+            return plan.historical_fraction if history or context.get('frozen_opponent') is None else 0.
+        if mixture is not None:
+            collected = mixture_collector.collect(
+                lambda prepared, backend: construct(dict(context, prepared=prepared), backend, iteration, current, past,
+                                                    ordinal, **shard),
+                round_params, layout_counts=lambda roster, kinds, history: v2c.expected_counts(
+                    roster.groups, roster.games, round_fraction(history)), **item2_finalize)
+            roster, (kinds, history) = collected.roster, collected.rest
+            rows, loops, records = collected.store, collected.loops, collected.records
+            collection_stats, collection_capacity = collected.stats, collected.row_capacity
+            compile_timings, reused = collected.compile_timings, not collected.compile_timings
+            # The formats run one after another: their construction, compile, play and finalize times are summed.
+            phase.update(collected.phase_seconds);clock = time.perf_counter()
+            format_report = {name: {key: row[key] for key in ('games', 'rows', 'hidden_unknown', 'hidden_live')}
+                             for name, row in collected.formats.items()}
+            result = tree = None
+            del collected
         else:
-            collector = v2c.RefillCollector(context['prepared'].engine_tables, context['prepared'].observation_tables, plan.model,
-                backend.labels, roster, lanes=args.lanes, max_requests=plan.max_requests,
-                rows_per_game=v2c.DEFAULT_ROWS_PER_GAME * (2 if both_seats else 1),
-                layout_counts=layout_counts, calc_gate=args.v5_calc_live_gate,
-                skip_dead_actors=args.collector_skip_dead_actors, **item2_collector)
-            stagger = None
-            if distribution is not None and (args.compile_rank0_first or args.compile_slots):
-                from gpu_engine.compile_stagger import CompileStagger
-                run_key = hashlib.sha256(str(out.resolve()).encode()).hexdigest()[:16]
-                stagger = CompileStagger(Path('/tmp') / f'pokezero-compile-{run_key}', distribution.rank,
-                                         args.compile_slots, rank0_first=args.compile_rank0_first, key=repr(key))
-            with stagger if stagger is not None else nullcontext():
-                compile_timings = collector.compile(tree, threads=args.compile_threads);reused = False
-            if stagger is not None:
-                compile_timings = dict(compile_timings or {}, stagger=stagger.report)
-            collectors.clear();collectors[key] = collector
-        mark('collector_compile')
-        result = collector.run(tree);mark('collect')
-        rows = v2c.finalize(result, loss_config=plan.loss, discount=plan.discount, **item2_finalize);mark('finalize')
-        loops = v2c.loop_summary(result) if args.loop_telemetry else None
+            roster, kinds, history = construct(context, backend, iteration, current, past, ordinal, **shard);mark('construct')
+            tree = round_params(roster)
+            fraction = round_fraction(history)
+            layout_counts = v2c.expected_counts(roster.groups, roster.games, fraction)
+            if context.get('frozen_opponent') is not None:
+                # Groups the planner never fills (self-play, or the history slot in the first round) keep the
+                # collector's minimum of one lane; its layout check needs positive expectations.
+                layout_counts = tuple(max(1., count) for count in layout_counts)
+            key = (len(roster.groups), roster.games, fraction);compile_timings = None
+            if key in collectors:
+                collector = collectors[key].rebind(roster);reused = True
+            else:
+                collector = v2c.RefillCollector(context['prepared'].engine_tables, context['prepared'].observation_tables, plan.model,
+                    backend.labels, roster, lanes=args.lanes, max_requests=plan.max_requests,
+                    rows_per_game=v2c.DEFAULT_ROWS_PER_GAME * (2 if both_seats else 1),
+                    layout_counts=layout_counts, calc_gate=args.v5_calc_live_gate,
+                    skip_dead_actors=args.collector_skip_dead_actors, **item2_collector)
+                stagger = compile_guard(key)
+                with stagger if stagger is not None else nullcontext():
+                    compile_timings = collector.compile(tree, threads=args.compile_threads);reused = False
+                if stagger is not None:
+                    compile_timings = dict(compile_timings or {}, stagger=stagger.report)
+                collectors.clear();collectors[key] = collector
+            mark('collector_compile')
+            result = collector.run(tree);mark('collect')
+            rows = v2c.finalize(result, loss_config=plan.loss, discount=plan.discount, **item2_finalize);mark('finalize')
+            loops = v2c.loop_summary(result) if args.loop_telemetry else None
+            records = v2c.game_records(result)
+            collection_stats, collection_capacity = result.stats, collector.row_capacity() if both_seats else None
+            # The row arrays hold their own references; dropping the collector's lets each reordered field free its original.
+            result.segments.clear()
         base = sum(len(plan.iterations[i]) for i in range(iteration));audited = []
         for k, batch in enumerate(plan.iterations[iteration]):
             if (base + k) % args.audit_every == 0:
@@ -2075,7 +2183,7 @@ def main(argv=None, *, distribution=None):
         audit_out.mkdir(parents=True, exist_ok=True)
         audit_options = dict(host_workers=1 if distribution is None else distribution.world_size) if both_seats else {}
         audit_records = audit(rows, audited, audit_out, **audit_options);mark('audit')
-        records = v2c.game_records(result);same = None
+        same = None
         if reference_ends:
             from gpu_engine.v5_device_rollout import STATUS
             same = dict(compared=0, equal=0)
@@ -2085,8 +2193,6 @@ def main(argv=None, *, distribution=None):
                 status = STATUS[int(records['status'][i])];same['compared'] += 1
                 if ref['status'] == status and ref['terminal_frame'] == int(records['terminal_frame'][i]) and (
                         status != 'COMPLETE' or ref['terminal_winner'] == int(records['winner'][i])):same['equal'] += 1
-        # The row arrays hold their own references; dropping the collector's lets each reordered field free its original.
-        result.segments.clear()
         segments = None
         row_keys = rows.keys() if distribution is not None else None
         if row_order == 'file' and distribution is None:
@@ -2134,7 +2240,7 @@ def main(argv=None, *, distribution=None):
             mark('v5_calc_features')
         collection = None
         if both_seats:
-            collection = dict(capacity_per_rank=collector.row_capacity())
+            collection = dict(capacity_per_rank=collection_capacity)
             if distribution is not None:
                 layout = store.distributed_layout
                 collection.update(exchange_rows=sum(layout.counts), exchange_digest=layout.digest)
@@ -2157,8 +2263,7 @@ def main(argv=None, *, distribution=None):
             checkpoint_sha = receipt['sha256']
             encoding_receipt = receipt['encoding_receipt']
             encoding_receipts[checkpoint_sha] = encoding_receipt
-            metadata = v5_model.export(checkpoint, archive, expected_checkpoint_sha256=checkpoint_sha, enable_v5=True,
-                self_moves=plan.self_moves, **_run_expectations(plan),
+            metadata = export_run_actor(plan, checkpoint, archive, checkpoint_sha256=checkpoint_sha,
                 off_provenance=encoding.off_from_receipt(encoding_receipt) if not plan.self_moves else None)
             if compact or deferred:
                 sync_actor(archive)
@@ -2171,7 +2276,7 @@ def main(argv=None, *, distribution=None):
         roots[snapshot.archive_sha256] = out;snapshots.append(snapshot);actor_params(snapshot.archive_sha256)
         mark('checkpoint_export_reload')
         games = roster.games;total = time.perf_counter() - start;steady = total - phase['collector_compile'] - phase['audit']
-        stats = result.stats;updates = train_report['updates']
+        stats = collection_stats;updates = train_report['updates']
         report = dict(iteration=iteration, games=games, rows=rows.n, dispositions=rows.stats['dispositions'], opponents=kinds,
             history=history, history_slots=(len(roster.groups) - 1) // 2, lane_groups=len(roster.groups), collector_reused=reused,
             compile_timings=compile_timings, phase_seconds=phase, iteration_seconds=total, steady_seconds=steady,
@@ -2182,6 +2287,8 @@ def main(argv=None, *, distribution=None):
             audit=audit_records, games_matching_reference=same, snapshot=asdict(snapshot), behavior=behavior)
         report['training']['loss_coefficients'] = dict(entropy=runtime.loss_config.entropy_coefficient,
                                                        uniform_kl=runtime.loss_config.uniform_kl_coefficient)
+        if mixture is not None:
+            report['formats'] = format_report
         if layout_stats is not None:
             report['layout'] = layout_stats
         if args.loop_telemetry:

@@ -22,11 +22,15 @@ ids always have rows, so a post-training target needs no new row: a new format p
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
+import json
 from typing import Any, Iterable, Mapping
 
 from .category_vocab import CategoryVocabulary, build_category_vocabulary, normalize_category_value
 from .set_source_mixture import RESERVED_FORMATS, check_format_id
 
+DOCUMENT_SCHEMA = 'pokezero.shared_gen3_vocabulary.v1'
+LABEL_SCHEMA = 'pokezero.shared_gen3_label_axes.v1'
 ITEM_FAMILY = 'belief:possible_item:'
 FORMAT_FAMILY = 'format:'
 SHARED_NOEFFECT_ROW = ITEM_FAMILY + '#noeffect'
@@ -71,10 +75,36 @@ class SharedGen3Vocabulary:
     category: CategoryVocabulary
     format_ids: tuple[str, ...]
     binding: str
+    labels: Any = None   # v5_contract.LabelVocabulary: the shared move and species axes (shared_label_vocabulary)
 
     @property
     def size(self) -> int:
         return self.category.size
+
+    def document(self) -> dict[str, Any]:
+        """The runtime vocabulary document: the rows and aliases every format of a run shares. It names no set source."""
+        from .live_protocol_actor import _vocab_sha
+        return dict(schema=DOCUMENT_SCHEMA, tokens=list(self.category.tokens), oov_buckets=self.category.oov_buckets,
+                    aliases=dict(self.category.aliases), category_vocab_sha256=_vocab_sha(self.category),
+                    category_vocabulary_binding=self.binding, format_ids=list(self.format_ids),
+                    label_moves=list(self.labels.moves), label_species=list(self.labels.species),
+                    label_vocabulary_sha256=self.labels.sha256)
+
+    def species_rows(self, species: Iterable[str]) -> tuple[int, ...]:
+        """The shared species-axis index of each source species id, in the given order (a format's own axis)."""
+        index = {name: row for row, name in enumerate(self.labels.species)}
+        species = tuple(species)
+        missing = sorted(set(species) - set(index))
+        if missing:
+            raise SharedVocabularyError(f'species outside the shared species axis: {missing[:8]}')
+        return tuple(index[name] for name in species)
+
+    def admit_labels(self, labels: Any) -> None:
+        """Refuse a format whose own move or species axis is not inside the shared one."""
+        self.species_rows(labels.species)
+        missing = sorted(set(labels.moves) - set(self.labels.moves))
+        if missing:
+            raise SharedVocabularyError(f'moves outside the shared move axis: {missing[:8]}')
 
     def item_row(self, name: Any) -> int:
         return self.category.encode(check_item(name))
@@ -100,6 +130,40 @@ class SharedGen3Vocabulary:
         if missing:
             raise SharedVocabularyError(f'set source names {len(missing)} strings with no shared-vocabulary row: '
                                         f'{missing[:8]}')
+
+
+def shared_label_vocabulary(moves: Iterable[str], species: Iterable[str]) -> Any:
+    """The move and species axes every Gen 3 format shares: all moves (Hidden Power collapsed) with Struggle, and all
+    species, each sorted. No format decides a row or the digest, so a later format has the same axes.
+
+    Every species has the full 64-row variant axis: a variant index means "row k of this game's own source", and the
+    formats' counts differ. The binding names these axes; it is not a set source's census."""
+    from .v5_contract import MAX_VARIANTS, LabelVocabulary
+    names = {'hiddenpower' if move.startswith('hiddenpower') else move for move in moves} | {'struggle'}
+    axes = dict(schema=LABEL_SCHEMA, moves=sorted(names), species=sorted(set(species)), variants=MAX_VARIANTS)
+    binding = hashlib.sha256(json.dumps(axes, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+    return LabelVocabulary(binding, tuple(axes['moves']), tuple((name, MAX_VARIANTS) for name in axes['species']))
+
+
+def from_document(document: Any) -> SharedGen3Vocabulary:
+    """The vocabulary a runtime document records. The document must be exactly the one that vocabulary writes."""
+    if type(document) is not dict or document.get('schema') != DOCUMENT_SCHEMA:
+        raise SharedVocabularyError('not a shared Gen 3 vocabulary document')
+    from .v5_phasec import category_binding
+    try:
+        category = CategoryVocabulary(tokens=tuple(document['tokens']), oov_buckets=document['oov_buckets'],
+                                      aliases=dict(document['aliases']))
+        result = SharedGen3Vocabulary(category, tuple(document['format_ids']), category_binding(category),
+                                      shared_label_vocabulary(document['label_moves'], document['label_species']))
+        exact = result.document() == document
+    except (KeyError, TypeError, ValueError) as error:
+        raise SharedVocabularyError(f'malformed shared vocabulary document ({type(error).__name__}: {error})') from None
+    if not exact:
+        raise SharedVocabularyError('the shared vocabulary document differs from the vocabulary it records')
+    for format_id in result.format_ids:
+        if not category.is_enumerated(FORMAT_FAMILY + format_id):
+            raise SharedVocabularyError(f'the shared vocabulary document has no row for format {format_id!r}')
+    return result
 
 
 def check_universe(universe: Any) -> None:
@@ -160,7 +224,8 @@ def build_shared_gen3_vocabulary(universe: Any, groups: Mapping[str, Iterable[st
         raise SharedVocabularyError(f'aliases point outside the shared vocabulary: {dangling[:8]}')
     merged.update({ITEM_FAMILY + item: SHARED_NOEFFECT_ROW for item in sorted(GEN3_NOEFFECT_ITEMS)})
     category = build_category_vocabulary(tokens, oov_buckets=oov_buckets, aliases=merged)
-    return SharedGen3Vocabulary(category, formats, category_binding(category))
+    return SharedGen3Vocabulary(category, formats, category_binding(category),
+                                shared_label_vocabulary(universe.moves, universe.team_species))
 
 
 def load_shared_gen3_vocabulary(showdown_root: Any, *, format_ids: Iterable[str],

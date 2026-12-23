@@ -1,0 +1,196 @@
+"""The runtime document and device preparation of a run declaring a set-source mixture.
+
+A single-meta runtime names one set source, one constructor pool and one gender policy. A mixture runtime names one of
+each per format, in the declaration's order, and one shared vocabulary document (shared_gen3_vocab). Everything else
+(showdown checkout, versions, memory and precision policy) is the single-meta runtime's and is checked by the same code.
+
+The plan has one ``pool_sha256``. For a mixture it is ``pool_binding``: the digest of every format's pool, in order.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+import hashlib
+import json
+from typing import Any, Mapping
+
+from . import set_source_mixture as mixtures
+
+FORMATS_KEY = 'formats'
+FORMAT_KEYS = ('format_id', 'set_source', 'root', 'constructor_pool', 'gender_policy')
+SHARED_KEYS = ('schema', 'source_commit', 'control_inventory', 'category_vocabulary', 'showdown', 'versions',
+               'memory_policy', 'precision_policy', 'mechanics_revision', mixtures.SHA_KEY, FORMATS_KEY)
+POOL_DOMAIN = 'pokezero.mixture_constructor_pools.v1'
+# Plan options whose tables are built for one set source. A mixture refuses them by name.
+SINGLE_SOURCE_OPTIONS = ('v5_calc_sha256', 'set_posterior_law')
+
+
+def _refuse(message: str) -> mixtures.MixtureError:
+    return mixtures.MixtureError(message)
+
+
+def pool_binding(formats: Any) -> str:
+    """One digest over every format's constructor pool: ``formats`` is the ordered (format id, pool sha256) list."""
+    rows = [[format_id, digest] for format_id, digest in formats]
+    if not rows or any(not mixtures._hex64(digest) for _, digest in rows):
+        raise _refuse('mixture pool binding needs every format and its pool sha256')
+    return hashlib.sha256(json.dumps([POOL_DOMAIN, rows], separators=(',', ':')).encode()).hexdigest()
+
+
+def check_plan(plan: Any, *, context: str) -> mixtures.SetSourceMixture:
+    """The mixture of a plan the device route can collect; refuses what the route does not carry, by name."""
+    mixture = mixtures.check(getattr(plan, mixtures.KEY, None), context=context)
+    if mixture is None:
+        raise _refuse(f'{context}: the plan declares no set-source mixture')
+    single = [name for name in SINGLE_SOURCE_OPTIONS if getattr(plan, name, None) is not None]
+    if single:
+        raise _refuse(f'{context}: {", ".join(single)} binds the tables of one set source; a mixture cannot declare it')
+    if plan.model.arm == 'D':
+        raise _refuse(f'{context}: the mixture route collects arms A and B; arm D needs one public-world teacher')
+    mixture.check_model(plan.model, context=context)
+    return mixture
+
+
+def check_document(runtime: Any, mixture: mixtures.SetSourceMixture, *, context: str = 'runtime') -> None:
+    """The runtime names exactly this mixture and its formats, in order. Reads no file."""
+    if type(runtime) is not dict or set(runtime) != set(SHARED_KEYS):
+        found = set(runtime) if type(runtime) is dict else set()
+        raise _refuse(f'{context}: a mixture runtime has exactly its own keys (missing {sorted(set(SHARED_KEYS) - found)}, '
+                      f'unexpected {sorted(found - set(SHARED_KEYS))})')
+    if runtime[mixtures.SHA_KEY] != mixture.sha256:
+        raise _refuse(f'{context}: the runtime is for another set-source mixture')
+    formats = runtime[FORMATS_KEY]
+    if type(formats) is not list or any(type(item) is not dict or set(item) != set(FORMAT_KEYS) for item in formats):
+        raise _refuse(f'{context}: every format states exactly {FORMAT_KEYS}')
+    found = [(item['format_id'], item['set_source']) for item in formats]
+    if found != [(item.format_id, item.set_source) for item in mixture.formats]:
+        raise _refuse(f'{context}: the runtime formats are not the mixture\'s, in its order')
+
+
+def member_runtime(runtime: Mapping, index: int) -> dict[str, Any]:
+    """Format ``index``'s own single-source runtime document, for the checks and table builds that read one."""
+    item = runtime[FORMATS_KEY][index]
+    member = {key: value for key, value in runtime.items() if key not in (FORMATS_KEY, mixtures.SHA_KEY)}
+    return dict(member, set_source=dict(name=item['set_source'], root=item['root']),
+                constructor_pool=item['constructor_pool'], gender_policy=item['gender_policy'])
+
+
+def metadata(runtime: Any, declaration: Mapping) -> tuple[Any, dict, dict | None, Any]:
+    """``v5_worker._runtime_metadata`` for a mixture: (profile, vocabulary document, gender policies by format id or
+    None, category vocabulary). Files are hashed and read; nothing is compiled."""
+    from gpu_engine.mechanics_guard import refuse_regression_fixture_world, require_metadata_engine_mechanics
+    from . import shared_gen3_vocab as shared_vocab, v5_phasec as phase, v5_worker as worker
+    refuse_regression_fixture_world(runtime, context='mixture_runtime.metadata')
+    mixture = mixtures.read_declaration(declaration, context='declaration')
+    if mixture is None:
+        raise _refuse('runtime: the declaration has no set-source mixture')
+    check_document(runtime, mixture)
+    revision = require_metadata_engine_mechanics(runtime, context='mixture runtime')
+    if runtime['schema'] != worker.SCHEMA:
+        raise _refuse('runtime: explicit original worker schema required')
+    commit = runtime['source_commit']
+    if type(commit) is not str or len(commit) != 40 or any(c not in '0123456789abcdef' for c in commit):
+        raise _refuse('runtime: explicit original worker source commit required')
+    inventory = runtime['control_inventory']
+    worker._record(inventory)
+    profile = phase.ChampionProfile.read(inventory['path'], expected_sha256=inventory['sha256'])
+    vocabulary = worker._record(runtime['category_vocabulary'])
+    shared = shared_vocab.from_document(vocabulary)
+    if (shared.binding, shared.size, shared.labels.sha256) != (
+            mixture.category_vocabulary_binding, mixture.category_vocab_size, mixture.label_vocabulary_sha256):
+        raise _refuse('runtime: the shared vocabulary is not the one the mixture declares')
+    for format_id in mixture.conditioning_ids:   # every id a game can be shown has its own row, or it is refused here
+        shared.format_row(format_id)
+    for item in runtime[FORMATS_KEY]:
+        worker._absolute(item['root'])
+        worker._record(item['constructor_pool'], json_value=False)
+    pools = pool_binding((item['format_id'], item['constructor_pool']['sha256']) for item in runtime[FORMATS_KEY])
+    if pools != declaration['pool_sha256']:
+        raise _refuse('runtime: the declared constructor pools differ')
+    present = {item['gender_policy'] is not None for item in runtime[FORMATS_KEY]}
+    if len(present) != 1:
+        raise _refuse('runtime: every format states a gender policy, or none does')
+    genders = ({item['format_id']: worker._record(item['gender_policy']) for item in runtime[FORMATS_KEY]}
+               if present == {True} else None)
+    show = runtime['showdown']
+    worker._keys(show, ('root', 'commit', 'compiled_tree_sha256', 'node'))
+    worker._absolute(show['root']); worker._digest(show['compiled_tree_sha256'])
+    worker._record(show['node'], json_value=False)
+    if show['commit'] != revision:
+        raise _refuse(f"runtime: the mechanics checkout is at {show['commit']!r}, but the run is built on {revision!r}")
+    worker._runtime_policies(runtime)
+    return profile, vocabulary, genders, shared.category
+
+
+@dataclass(frozen=True, eq=False)
+class FormatDevice:
+    """One format's compiled device tables, pool and label axis."""
+    format_id: str
+    set_source: str
+    prepared: Any
+    pool: Any
+    gender_policy: Any
+    source_labels: Any      # the set source's own label vocabulary (its variant census)
+
+    @property
+    def source_hash(self) -> str:
+        return self.prepared.source.metadata.source_hash
+
+
+def prepare_formats(inputs: Any, *, checkout: Any) -> tuple[Any, mixtures.FormatRouter]:
+    """(shared vocabulary, router of ``FormatDevice``): every format's belief source, encoder tables and pool, each
+    built and admitted on its own, all on the shared vocabularies."""
+    from gpu_engine import device_set_posterior, public_belief, source_provenance, v4_encoder, v5_device_backend
+    from gpu_engine.mechanics_guard import (refuse_regression_fixture_world, require_contract_engine_mechanics,
+                                            require_engine_mechanics_revision)
+    from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+    from . import set_source as declared_source, shared_gen3_vocab as shared_vocab
+    from .declared_binding import check_association, checked_dex, checked_node
+    from .live_protocol_actor import ActorContract
+    context = 'mixture device runtime'
+    refuse_regression_fixture_world(inputs, getattr(inputs, 'plan', None), context=context)
+    plan, runtime = inputs.plan, inputs.runtime
+    mixture = check_plan(plan, context=context)
+    check_document(runtime, mixture)
+    mechanics = require_engine_mechanics_revision(plan.mechanics_revision, context=context)
+    shared = shared_vocab.from_document(inputs.vocabulary)
+    if shared.binding != mixture.category_vocabulary_binding or shared.labels.sha256 != mixture.label_vocabulary_sha256:
+        raise _refuse(f'{context}: the shared vocabulary is not the one the mixture declares')
+    genders = inputs.gender_policy
+    devices = {}
+    teams = set()
+    for index, item in enumerate(mixture.formats):
+        member = member_runtime(runtime, index)
+        name = f'{context}: format {item.format_id!r}'
+        verified = check_association(checkout, member, context=name)
+        contract = replace(ActorContract.for_set_source(item.set_source, mechanics),
+                           self_moves=bool(getattr(plan, 'self_moves', False)))
+        require_contract_engine_mechanics(contract, context=name)
+        if verified.revision != contract.showdown_revision:
+            raise _refuse(f'{name}: the verified checkout is not at the run\'s mechanics revision')
+        tables = declared_source.load(item.set_source, set_source_root=member['set_source']['root'],
+                                      mechanics_root=verified.root, dex=checked_dex(verified, context=name),
+                                      node=checked_node(verified, context=name), shared_vocabulary=shared)
+        checked_node(verified, context=f'{name}, after the build')
+        source = tables.world.source
+        device_set_posterior.register_source(source)
+        catalog = v4_encoder.compile_encoder(public_belief.compile_source(source), checked_dex(verified, context=name),
+                                             shared.category, simulator_revision=ENGINE_MECHANICS_REVISION,
+                                             checkpoint_sha256=contract.checkpoint_sha256,
+                                             feature_masks=contract.encoder_masks())
+        reference = member['constructor_pool']
+        pool = source_provenance.load_constructor_pool(reference['path'])
+        header = pool.metadata()
+        if (source_provenance._pool(pool, rehash=True)['pool_sha256'] != reference['sha256']
+                or header['compiled_tree']['sha256'] != runtime['showdown']['compiled_tree_sha256']):
+            raise _refuse(f'{name}: the constructor pool differs from its declaration')
+        declared_source.check_bank_generator(header, item.set_source, context=name)
+        teams.add(len(pool.arrays['species']))
+        prepared = v5_device_backend.prepare(catalog, source, pool, source_commit=runtime['source_commit'],
+                                             mechanics_revision=contract.mechanics_revision)
+        devices[item.format_id] = FormatDevice(item.format_id, item.set_source, prepared, pool,
+                                               None if genders is None else genders[item.format_id],
+                                               tables.source_label_vocabulary)
+    if len(teams) != 1:
+        # The plan draws team indices once, before a game's format is known to it.
+        raise _refuse(f'{context}: every format\'s pool must hold the same number of teams; found {sorted(teams)}')
+    return shared, mixtures.FormatRouter(mixture, devices)

@@ -2020,8 +2020,12 @@ def check_specialize_models(parent, target):
 def load_specialized(path, *, parent_checkpoint_sha256, parent_declaration, optimizer, lr_schedule, model_config,
                      loss_config, train_config, v2_config, device=None, process_group=None, self_moves,
                      off_provenance=None, set_source, mechanics_revision, set_posterior_law=None, v5_calc=None,
-                     v5_calc_sha256=None, start_game=None, end_game=None, rewarm=None, linear_tail=None):
+                     v5_calc_sha256=None, start_game=None, end_game=None, rewarm=None, linear_tail=None,
+                     set_source_mixture=None):
     """Fork a trained checkpoint onto one target set source (post-training on a new meta).
+
+    ``set_source_mixture`` replaces ``set_source`` for a target declared on the shared Gen 3 vocabulary (a one-format
+    declaration for one new meta). Its category rows and label axes are the cross-meta parent's own.
 
     A resume refuses another set source, and still does. This is a separate, explicit transfer. The parent is first
     restored as what it is, against ``parent_declaration``: a dict with exactly ``set_source``, ``set_source_mixture``,
@@ -2045,7 +2049,7 @@ def load_specialized(path, *, parent_checkpoint_sha256, parent_declaration, opti
     fields_ = {'set_source', 'set_source_mixture', 'mechanics_revision', 'set_posterior_law', 'v5_calc_sha256'}
     if type(parent_declaration) is not dict or set(parent_declaration) != fields_:
         raise ValueError(f'specialize fork: the parent declaration states exactly {sorted(fields_)}')
-    if set_source is None:
+    if set_source is None and set_source_mixture is None:
         raise ValueError('specialize fork: the target declares its set source')
     if type(v2_config) is not V2Config:
         raise ValueError('explicit V2 configuration required')
@@ -2094,7 +2098,8 @@ def load_specialized(path, *, parent_checkpoint_sha256, parent_declaration, opti
         raise ValueError('specialize fork: a carried optimizer needs the original AdamW hyperparameters')
     child = _create_runtime(model_config, loss_config, train_config, v2_config, enable_v5=True, device=device,
         process_group=process_group, self_moves=self_moves, set_posterior_law=set_posterior_law, v5_calc=v5_calc,
-        set_source=set_source, mechanics_revision=mechanics_revision, v5_calc_sha256=v5_calc_sha256)
+        set_source=set_source, mechanics_revision=mechanics_revision, v5_calc_sha256=v5_calc_sha256,
+        **({} if set_source_mixture is None else dict(set_source_mixture=set_source_mixture)))
     weights = parent.model.state_dict()
     current = child.model.state_dict()
     if {name: tuple(value.shape) for name, value in weights.items()} != {

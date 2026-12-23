@@ -85,6 +85,11 @@ class Distribution:
             context='v2_distributed.Distribution.bind')
         if isinstance(context, dict) and 'prepared' in context and context['prepared'] is not None:
             require_admitted_prepared(context['prepared'], context='v2_distributed.Distribution.bind')
+        if isinstance(context, dict) and context.get('formats') is not None:   # a mixture: one Prepared per format
+            _, router = context['formats']
+            for item in router.mixture.formats:
+                require_admitted_prepared(router.for_format(item.format_id).prepared,
+                    context=f'v2_distributed.Distribution.bind format {item.format_id!r}')
         if args.row_order not in (None, 'file') or args.order != 'ordered' or args.mode == 'reference':
             raise ValueError('distributed V2 requires file row order and static ordered learner')
         if plan.train.batch_size % self.world_size:
@@ -135,6 +140,9 @@ class Distribution:
             # Next-run loop telemetry (2026-12-02): per-rank class counts, maxima and longest-game tails.
             from gpu_engine.v2_collector import combine_loops
             combined['loops'] = combine_loops([r['loops'] for r in reports])
+        if 'formats' in report:   # a set-source mixture: per-format counts
+            combined['formats'] = {name: {key: sum(r['formats'][name][key] for r in reports) for key in row}
+                                   for name, row in report['formats'].items()}
         if 'capped_eligible_rows' in report:
             combined['capped_eligible_rows'] = sum(r['capped_eligible_rows'] for r in reports)
         for key in ('iteration_seconds', 'steady_seconds'):
