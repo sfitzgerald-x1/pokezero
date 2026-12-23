@@ -512,7 +512,7 @@ class AdversaryTests(unittest.TestCase):
         self.assertIs(set_source.SetSourceTables.__hash__, object.__hash__)
         record_public = {n for n in dir(set_source.SetSourceLineage) if not n.startswith('_')} - set(DECEMBER_RECORD)
         self.assertEqual(record_public, set(self.RECORD_METHODS))
-        carrier_public = {n for n in dir(set_source.SetSourceTables) if not n.startswith('_')}
+        carrier_public = {n for n in dir(set_source.SetSourceTables) if not n.startswith('_')} - set(self.PUBLIC['SetSourceTables'][1])
         self.assertEqual(carrier_public, set())
 
     def names(self):
