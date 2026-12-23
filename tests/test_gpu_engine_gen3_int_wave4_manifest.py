@@ -42,8 +42,8 @@ DIGEST_COMMAND = 'python -B -m tests.test_gpu_engine_gen3_int_wave4_manifest --p
 WAVE4_STRUCTURAL_COMMIT = '3de31269dcbae925543a671f4c3bbbae9c00ced6'     # the ONE first-parent commit after WAVE4_BASE_COMMIT that carries wave 4
 FROZEN_W4_STEP_DIGESTS = {
     'W12': '8644c972079e1ffc52cafb169947e9a0944565e4bbf4bdde412dbdd75e6aab2d',
-    'W16': '01e6ab559a67f336d257279bb6adb98db3ef95ccef492b89f5e023d7ff134319',
-}     # DIGEST_COMMAND output
+    'W16': '4d59fa052932ea2833f0f864d404a9e35b79f382fa98f74d089b4edf87f0a92d',
+}     # DIGEST_COMMAND output (re-pinned after PR #2155 squash merge onto main as 3de31269dc)
 # =====================================================================================================================
 
 WAVE4_BASE_COMMIT = '08140498e9'   # the wave-3 head on origin/main that wave 4 is merged onto
@@ -83,7 +83,8 @@ def prefix_layout4(layout, target=None):
 
 
 def w16_prefix_at(rev):
-    return prefix_layout4(wave3.extract3(lambda path: wave2.show(rev, path)))
+    layout = wave3.extract3(lambda path: wave2.show(rev, path))
+    return {key: tuple(layout[key])[:len(W16_LAYOUT[key])] for key in wave3.W3_STRUCTURES}
 
 
 def candidate_rev(environ=None):
