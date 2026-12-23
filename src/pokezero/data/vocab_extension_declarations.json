@@ -38,6 +38,15 @@
     "belief:possible_move:#unknown",
     "move:#unknown",
     "species:#unknown"
+   ],
+   "group3": [
+    "volatile:bounce",
+    "volatile:dig",
+    "volatile:dive",
+    "volatile:fly",
+    "volatile:razorwind",
+    "volatile:skullbash",
+    "volatile:skyattack"
    ]
   },
   "10": {

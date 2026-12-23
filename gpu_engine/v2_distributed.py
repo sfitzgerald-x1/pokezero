@@ -23,7 +23,7 @@ import sys
 import tempfile
 import threading
 import time
-from uuid import UUID
+from uuid import UUID, uuid4
 
 
 CHECKPOINT_WRITE_EXIT = 75
@@ -559,6 +559,11 @@ def main(argv=None):
                 print('output lock refused: a fresh launch with rank-state digests found committed state under the '
                       'output lock; resubmit as a resume', file=sys.stderr, flush=True)
                 return OUTPUT_LOCK_EXIT
+        if getattr(fused, 'restart_cache', None):
+            # Before any rank or GPU context exists: a restart that would compile cold is refused here, not an hour later.
+            from gpu_engine.restart_compilation_cache import RestartCache
+            admitted = RestartCache(fused, world_size=args.ranks).admit(verify_entries=True)
+            print('RESTART_CACHE', json.dumps(admitted, sort_keys=True), flush=True)
         return _coordinate(args, fused_args, out, digests, lock_fd, budget_start)
     finally:
         if lock_owned:
@@ -589,11 +594,13 @@ def _coordinate(args, fused_args, out, digests, lock_fd, budget_start):
         rendezvous = str(Path(temporary) / 'store')
         processes = []; logs = []; completed = queue.Queue(); codes = {}; gate = None
         started = time.monotonic(); deadline = budget_start + args.timeout_seconds
+        launch_token = uuid4().hex    # shared by this attempt's ranks only (the compile stagger's marker directory)
         retire = threading.Event() if args.s0_idle_guard else None
         try:
             for rank, identifier in enumerate(identifiers):
                 env = dict(os.environ, CUDA_VISIBLE_DEVICES=identifier, JAX_PLATFORMS='cuda',
-                    OMP_NUM_THREADS='1', MKL_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1')
+                    OMP_NUM_THREADS='1', MKL_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1',
+                    POKEZERO_LAUNCH_TOKEN=launch_token)
                 command = [sys.executable, '-m', __name__ if __name__ != '__main__' else 'gpu_engine.v2_distributed',
                     '--ranks', str(args.ranks), '--rank', str(rank), '--rendezvous', rendezvous,
                     '--timeout-seconds', str(args.timeout_seconds), '--collective-timeout', str(args.collective_timeout), *fused_args]

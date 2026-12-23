@@ -219,6 +219,26 @@ class CommittedGroupTests(RefusalAssertions, unittest.TestCase):
                 self.assertRefuses(ValueError, groups.LATER_GROUP_CONFIGURATION_REFUSAL, groups.declared_families,
                                    include_turn_merged=turn, include_feature_pack_v4=v4_flag)
 
+    def test_group3_is_the_seven_charge_rows(self):
+        rows = ('volatile:bounce', 'volatile:dig', 'volatile:dive', 'volatile:fly', 'volatile:razorwind',
+                'volatile:skullbash', 'volatile:skyattack')
+        self.assertEqual(groups.group3(include_turn_merged=False, include_feature_pack_v4=True), rows)
+        self.assertFalse(set(rows) & set(groups.group1(include_turn_merged=False, include_feature_pack_v4=True)))
+        for turn, v4_flag in LATCHES:
+            if (turn, v4_flag) != V4:
+                self.assertRefuses(ValueError, groups.LATER_GROUP_CONFIGURATION_REFUSAL, groups.group3,
+                                   include_turn_merged=turn, include_feature_pack_v4=v4_flag)
+
+    @unittest.skipUnless(HAS_SHOWDOWN, f'needs a built Showdown checkout under {ROOT}')
+    def test_group3_appends_after_group2(self):
+        two, three = (randbat_vocab.gen3_category_vocabulary(ROOT, include_feature_pack_v4=True, include_gen3_universe=True,
+                                                             extension_groups=count) for count in (2, 3))
+        g3 = groups.group3(include_turn_merged=False, include_feature_pack_v4=True)
+        self.assertEqual(three.extension, two.extension + g3)
+        self.assertEqual(len(two.extension), 891)
+        self.assertEqual(inspection.rows(three, two.extension), inspection.rows(two, two.extension))
+        self.assertEqual(inspection.rows(three, g3), tuple(range(two.size, two.size + 7)))
+
     @unittest.skipUnless(HAS_SHOWDOWN, f'needs a built Showdown checkout under {ROOT}')
     def test_group2_is_read_from_the_declarations(self):
         real = groups._declarations()
@@ -264,7 +284,7 @@ class CommittedGroupTests(RefusalAssertions, unittest.TestCase):
                                         include_feature_pack_v4=True)), 64)   # control
 
     def test_group_selection_refusals(self):
-        for count in (0, 3, -1):
+        for count in (0, 4, -1):
             self.assertRefuses(ValueError, groups.GROUP_REFUSAL, groups.declared_groups, ROOT, include_turn_merged=False,
                                include_feature_pack_v4=True, groups=count)
         for count in (True, 2.0, '2'):
@@ -636,7 +656,7 @@ class ContractFillTests(unittest.TestCase):
 
 
 class SourceScanTests(unittest.TestCase):
-    def test_nothing_existing_imports_the_groups_module_except_the_vocabulary_builder(self):
+    def test_only_the_vocabulary_builder_and_the_v6_vocabulary_boundary_import_the_groups_module(self):
         hits = []
         for top in ('src', 'gpu_engine', 'scripts'):
             for path in sorted((REPO / top).rglob('*.py')):
@@ -646,7 +666,7 @@ class SourceScanTests(unittest.TestCase):
                 if re.search(r'^\s*(from\s+\S*vocab_extension_groups\s+import|import\s+\S*vocab_extension_groups'
                              r'|from\s+\S+\s+import\s+.*\bvocab_extension_groups\b)', text, re.M):
                     hits.append(str(path.relative_to(REPO)))
-        self.assertEqual(hits, ['src/pokezero/randbat_vocab.py'])
+        self.assertEqual(hits, ['src/pokezero/randbat_vocab.py', 'src/pokezero/v6_rows.py'])
 
 
 if __name__ == '__main__':

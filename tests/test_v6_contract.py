@@ -1416,10 +1416,15 @@ class RecordedStateIdentityTests(unittest.TestCase):
 
 
 class SourceScanTests(unittest.TestCase):
-    # The v6 modules themselves: the contract, the training carrier, the two STATE projectors and the assembler (each
-    # reads the contract and is read by nothing). Exactly these may name the contract.
+    # The v6 modules themselves: the contract, the training carrier, the two STATE projectors, the assembler, and the
+    # live switch-on (catalogue, block writers, admission gate, models, training and collection entry points). They are
+    # read only by each other. Exactly these may name the contract.
     V6_MODULES = ('src/pokezero/v6_contract.py', 'src/pokezero/v6_data.py', 'src/pokezero/v6_state_projector.py',
-                  'gpu_engine/v6_state_projector.py', 'gpu_engine/v6_observation.py')
+                  'gpu_engine/v6_state_projector.py', 'gpu_engine/v6_observation.py',
+                  'src/pokezero/v6_catalogue.py', 'src/pokezero/v6_property.py', 'src/pokezero/v6_rows.py',
+                  'src/pokezero/v6_labels.py', 'src/pokezero/v6_slot.py', 'src/pokezero/v6_bags.py',
+                  'src/pokezero/v6_substitute.py', 'src/pokezero/v6_admission.py', 'src/pokezero/v6_model.py',
+                  'src/pokezero/v6_training.py', 'gpu_engine/v6_model.py', 'gpu_engine/v6_collection.py')
 
     # NAMED ALLOWANCES for test_no_existing_source_imports_the_module_or_reads_an_exposed_name, each accepted BY NAME.
     # Key: (file, the hit line's exact stripped text), never a line number, so an unrelated edit above a hit does not

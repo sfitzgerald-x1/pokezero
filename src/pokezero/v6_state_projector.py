@@ -1,5 +1,5 @@
-"""Hand-written state for the v6 contract's STATE blocks: a reference projector (NumPy). Nothing reads it: every block
-stays DECLARED_ONLY, and no encoder, collector, model or actor imports this module.
+"""Hand-written state for the v6 contract's STATE blocks: a reference projector (NumPy). Every block stays DECLARED_ONLY.
+Only v6 modules read it (the device projector, the assembler and the admission gate); no v5 path imports this module.
 
 **Public entry points.** ``project(facts, active, batch=...)`` projects into the canonical catalogue's STATE blocks;
 ``project_declaration(declaration, facts, active, batch=...)`` takes a v6 ``V6Declaration`` instead (for example a copy
@@ -37,12 +37,13 @@ call of a compiled executable. Surgery on this module's private state (``object.
 attributes such as ``FACTS``, ``SCOPES``, ``WRITTEN_ELSEWHERE``, ``PENDING_FACTS`` or the private cache) is outside the
 guarantee.
 
-**Not projectable yet**: every catalogue block that is not a STATE block. No other component writes any v6 block today
-(``WRITTEN_ELSEWHERE`` is empty), so ``not_projectable_yet()`` is the eight others, among them ``bag.overflow.v1`` and
-``bag.disabled_move.v1``. A fact named in ``PENDING_FACTS`` (today ``opponent_disabled_move``) is refused while its block
-is not projectable; other unknown keys are ignored.
+**Written elsewhere**: ``WRITTEN_ELSEWHERE`` names the component that writes each block that is not a STATE block. An
+entry counts only for a closed block, so ``not_projectable_yet()`` of the V0 catalogue is its four blocks with an open
+field, and it is empty for the live catalogue (``pokezero.v6_catalogue``), which fills them. A fact named in
+``PENDING_FACTS`` (today ``opponent_disabled_move``) is refused whenever its block is declared, because these projectors
+never write it; other unknown keys are ignored.
 
-**Projectable**: all six catalogue STATE blocks. The divisors of ``state.delayed.v1``, ``state.restrict.v1`` and
+**Projectable**: all six V0 STATE blocks, and the live catalogue's Substitute evidence block. The divisors of ``state.delayed.v1``, ``state.restrict.v1`` and
 ``state.locked.v1`` were read at Showdown 24c80eef (see their rules). A declaration with an open STATE block still
 refuses that block's facts. ``python -m pokezero.v6_state_projector --durations SHOWDOWN_ROOT`` is an INSPECTION aid
 for such a reading, not a source of values: see docs/v6_contract.md.
@@ -179,15 +180,27 @@ FACTS = MappingProxyType({
                           ('own_move_disabled', 'move_disabled', MOVE)),
     'state.locked.v1': (('locked_move_turns', 'locked_move_turns', MON), ('chain_count', 'chain_count', MON)),
     'state.stockpile.v1': (('stockpile_count', 'stockpile_count', MON),),
+    'state.substitute_evidence.v1': (('substitute_hp_upper', 'substitute_hp_upper', MON),   # the live catalogue's block
+                                     ('substitute_hp_lower', 'substitute_hp_lower', MON)),
 })
 STATE_BLOCKS = tuple(FACTS)
-# Declared blocks written by a component other than these projectors -> that component. Explicit, never inferred.
-# Today no other component writes any v6 block (into an observation, a store or a label column), so it is empty.
-WRITTEN_ELSEWHERE = MappingProxyType({})
-# Fact names a future writer of a declared block will read. While that block is not projectable, a fact named here is
-# refused, so it is never dropped silently; the writer arrives with its fact source and its no-leak test.
+# Declared blocks written by a component other than these projectors -> that component. Explicit, never inferred. A test
+# resolves every name. An entry counts only for a CLOSED block: a block with an open field is written by nothing.
+WRITTEN_ELSEWHERE = MappingProxyType({
+    'rows.universe.v1': 'pokezero.v6_rows.row_index',
+    'rows.unknown.v1': 'pokezero.v6_rows.unknown_row_map',
+    'labels.appended.v1': 'pokezero.v6_labels.opponent_targets',
+    'property.v1': 'pokezero.v6_property.property_table',
+    'slot.v1': 'pokezero.v6_slot.slot_weights',
+    'rows.charge.v1': 'pokezero.v6_rows.row_index',
+    'bag.overflow.v1': 'pokezero.v6_bags.overflow_rows',
+    'bag.disabled_move.v1': 'pokezero.v6_bags.disabled_rows',
+})
+# Fact names of declared blocks these projectors do not write. A projector handed one refuses it, so it is never dropped
+# silently: PENDING_REFUSAL while no component writes the block, ELSEWHERE_REFUSAL when another component does.
 PENDING_FACTS = MappingProxyType({'bag.disabled_move.v1': ('opponent_disabled_move',)})
 PENDING_REFUSAL = 'declared but not projectable yet'
+ELSEWHERE_REFUSAL = 'written by another component, not by the STATE projectors'
 # Activation condition D (docs/v6_contract.md): the admission gate's input is not_projectable_yet(declaration).
 ADMISSION_CONDITION = ('no v6 declaration may be admitted for training or serving while '
                        'v6_state_projector.not_projectable_yet(declaration) is non-empty')
@@ -329,21 +342,25 @@ def _checked_table(table, what, *, names):
 
 def not_projectable_yet(declaration=None):
     """Every block of the declaration (the catalogue's by default) that no component writes, in declaration order:
-    its blocks, minus ``projectable(declaration)``, minus the blocks ``WRITTEN_ELSEWHERE`` names. Computed, never listed
-    by hand; the input of the admission gate (``ADMISSION_CONDITION``)."""
+    its blocks, minus ``projectable(declaration)``, minus the CLOSED blocks ``WRITTEN_ELSEWHERE`` names. Computed, never
+    listed by hand; the input of the admission gate (``ADMISSION_CONDITION``)."""
     declaration = _CATALOGUE if declaration is None else declaration
     projected = set(projectable(declaration))   # revalidates the declaration
     elsewhere = _checked_table(WRITTEN_ELSEWHERE, 'WRITTEN_ELSEWHERE', names=False)
-    return tuple(b.v6_key for b in declaration.v6_blocks if b.v6_key not in projected and b.v6_key not in elsewhere)
+    return tuple(b.v6_key for b in declaration.v6_blocks
+                 if b.v6_key not in projected and (b.v6_is_open or b.v6_key not in elsewhere))
 
 
 def refuse_pending(declaration, facts):
-    """Refuse any fact of a declared block that no component writes yet."""
+    """Refuse any fact of a declared block these projectors do not write: one no component writes yet, and one another
+    component writes (it goes to that component, not here)."""
     pending = _checked_table(PENDING_FACTS, 'PENDING_FACTS', names=True)
-    names = {fact for key in not_projectable_yet(declaration) for fact in pending.get(key, ())}
-    given = sorted(names & set(facts))
-    if given:
-        raise ValueError(PENDING_REFUSAL + ': ' + ', '.join(given))
+    unwritten = set(not_projectable_yet(declaration))
+    declared = set(declaration.v6_keys)
+    for refusal, keys in ((PENDING_REFUSAL, declared & unwritten), (ELSEWHERE_REFUSAL, declared - unwritten)):
+        given = sorted({fact for key in keys for fact in pending.get(key, ())} & set(facts))
+        if given:
+            raise ValueError(refusal + ': ' + ', '.join(given))
 
 
 def check_batch(batch):

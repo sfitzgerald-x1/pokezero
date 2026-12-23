@@ -125,6 +125,8 @@ def prepare(args):
             if key in config:
                 raise ValueError(f'training launch: the config carries {key}, which a --config launch cannot carry into '
                                  f'its plan; declare it in a --declaration run')
+        if 'opponent_pool' in config:   # its own refusal: a diagnostic plan is not compact, so it cannot hold a pool
+            raise ValueError('training launch: the config carries opponent_pool; declare it in a compact --declaration run')
         # A training launch declaring a set source declares its mechanics revision too, refused here before anything is read.
         declared_mechanics.require_launch(config.get('set_source'), config.get('mechanics_revision'), context='training launch')
         runtime = worker._record(config['runtime']);labels = contract.LabelVocabulary(**worker._record(config['labels']))
@@ -368,6 +370,39 @@ def history_window(plan, current, past, *, warmup_floor=None):
     return opponent_history(plan,current,past,warmup_floor=warmup_floor)
 
 
+def admit_frozen_outsiders(plan, args):
+    """The directory holding a declared pool's outsider archives, each verified against its declared SHA-256 before
+    anything is loaded; None for a plan without a pool. The flag and the declaration are required together."""
+    pool = getattr(plan, 'opponent_pool', None)
+    directory = getattr(args, 'frozen_outsiders', None)
+    if pool is None:
+        if directory is not None:
+            raise ValueError('--frozen-outsiders requires a declaration with an opponent_pool')
+        return None
+    if directory is None:
+        raise ValueError(f'the declared opponent pool {pool.rule} requires --frozen-outsiders on every launch')
+    if args.frozen_opponent:
+        raise ValueError('--frozen-opponent and a declared opponent pool are exclusive')
+    pool.check_lanes(args.lanes)
+    return pool.verify_archives(directory)
+
+
+def add_outsider_roots(outsiders, directory, roots):
+    """Where each outsider archive is loaded from. One already in the run's own history would fill two slots."""
+    for outsider in outsiders:
+        if outsider.archive_sha256 in roots:
+            raise ValueError(f"frozen outsider {outsider.label} is already an actor of this run's own history")
+        roots[outsider.archive_sha256] = directory
+
+
+def check_exported_actor(digest, outsiders, iteration):
+    """Refuse a new actor with a frozen outsider's digest before it enters the roots, the history or a commit."""
+    for outsider in outsiders:
+        if outsider.archive_sha256 == digest:
+            raise ValueError(f'the actor exported by round {iteration} has the archive digest of frozen outsider '
+                             f'{outsider.label}; the round is not committed')
+
+
 def collector_history_slots(plan, count):
     """Reserve the full declared history layout from the first campaign round."""
     from gpu_engine import v2_collector as v2
@@ -390,6 +425,10 @@ def construct(context, backend, iteration, current, past, ordinal, *, shard=None
         # so the game is parent vs parent (planner SELFPLAY); either way only the learner seat trains.
         window = () if current.archive_sha256 == frozen.archive_sha256 else (frozen,)
         kinds['FROZEN_PARENT'] = 0
+    pool = getattr(plan, 'opponent_pool', None)
+    outsiders = frozenset() if pool is None else frozenset(item.archive_sha256 for item in pool.frozen)
+    if outsiders:
+        kinds['FROZEN_OUTSIDER'] = 0   # counted within HISTORICAL
     historical = [candidate.archive_sha256 for candidate in window if candidate is not None]
     offset = 0
     for batch in plan.iterations[iteration]:
@@ -410,6 +449,8 @@ def construct(context, backend, iteration, current, past, ordinal, *, shard=None
             if {a['opponent']['archive_sha256'] for a in recorded} != {frozen.archive_sha256}:
                 raise ValueError('frozen-opponent child assigned an opponent other than the frozen parent')
             kinds['FROZEN_PARENT'] += len(recorded)
+        if outsiders:
+            kinds['FROZEN_OUTSIDER'] += sum(a['opponent']['archive_sha256'] in outsiders for a in recorded)
         required = tuple(dict.fromkeys([current.archive_sha256, *(a['opponent']['archive_sha256'] for a in recorded)]))
         bindings = rollout.Bindings(plan.model.category_vocabulary_sha256, plan.model.label_vocabulary, prepared.source_sha256,
             (current.archive_sha256,) * 2, (True, True), backend.declaration_sha256)
@@ -676,6 +717,9 @@ def argument_parser():
         help='specialize: the intended trunk\'s declaration identity (v2_fused_state.declaration_identity)')
     parser.add_argument('--frozen-opponent', action='store_true',
         help='cooldown child: every game is against the frozen parent actor; only the learner seat trains')
+    parser.add_argument('--frozen-outsiders', metavar='DIRECTORY',
+        help="the declared opponent pool's frozen outsider archives, named <archive_sha256>.npz; required on every launch "
+             'of a run whose declaration has an opponent_pool, refused otherwise')
     parser.add_argument('--learner-dropout', type=float,
         help='learner-only dropout override (actors never use dropout); must match on resume')
     # Branches: start from a retained mid-run checkpoint, with learner-only overrides.
@@ -788,6 +832,11 @@ def argument_parser():
              'the shared persistent compilation cache (host memory; compiled programs are unchanged)')
     parser.add_argument('--compile-slots', type=int, default=None,
         help='multi-rank: at most this many ranks compile a collector at once (host memory)')
+    parser.add_argument('--restart-cache', choices=('record', 'require'), default=None,
+        help='with JAX_COMPILATION_CACHE_DIR: record the persistent cache entries the collector compile used in '
+             '<out>/restart-cache.json; require refuses to start unless that receipt matches this launch and every '
+             'recorded entry is intact, and stops every rank before collection unless each one compiles its first '
+             'collector from exactly the recorded entries (gpu_engine/restart_compilation_cache.py)')
     parser.add_argument('--audit-every', type=int, default=50)
     parser.add_argument('--torch-memory-fraction', type=float, default=0.45,
         help='Torch per-process GPU memory cap after the runtime probe (V2 also holds the row store in Torch); '
@@ -1547,6 +1596,13 @@ def main(argv=None, *, distribution=None):
         from gpu_engine import atomic_compilation_cache
         if not atomic_compilation_cache.install():
             raise RuntimeError(f'cannot safely write the shared JAX cache: {atomic_compilation_cache.STATUS["reason"]}')
+    restart_cache = None
+    if args.restart_cache:
+        from gpu_engine.restart_compilation_cache import RestartCache
+        restart_cache = RestartCache(args, world_size=1 if distribution is None else distribution.world_size,
+                                     rank=0 if distribution is None else distribution.rank)
+        # A coordinator has already verified the entry bytes, once, before starting its ranks.
+        log('RESTART_CACHE', **restart_cache.admit(verify_entries=distribution is None))
     import torch
     from pokezero import v5_run as runs, v2_trainer as v2t
     from gpu_engine import v5_model, v2_collector as v2c
@@ -1555,6 +1611,9 @@ def main(argv=None, *, distribution=None):
     context = prepare(args);plan = context['plan']
     check_declared_token_backward(plan, args)
     select_learner_matmul(context, args, torch)
+    outsider_root = admit_frozen_outsiders(plan, args)
+    outsiders = () if outsider_root is None else plan.opponent_pool.frozen
+    outsider_digests = frozenset(item.archive_sha256 for item in outsiders)
     material = context.get('material')
     both_seats = getattr(plan, 'train_both_seats', False)
     initial_train = plan.train
@@ -2084,11 +2143,13 @@ def main(argv=None, *, distribution=None):
             # A declared run's pre-layer exception follows EVERY role the digest holds now, and the cache with it: a
             # digest never keeps the more permissive role it was first loaded under.
             loads = archive_loads(digest, inherited_history, snapshots)
+            if digest in outsider_digests:
+                loads |= {'own'}   # the role that admits no pre-layer exception
             if loaded_roles.get(digest) != loads:
                 params.pop(digest, None)
             proof = dict(provenance=provenance, loads=loads)
         if digest not in params:
-            snapshot = next(s for s in (*inherited_history, *snapshots) if s.archive_sha256 == digest)
+            snapshot = next(s for s in (*inherited_history, *snapshots, *outsiders) if s.archive_sha256 == digest)
             # Flag off: the original call (test fixtures replace load_actor with the three-argument form).
             if v5_calc is not None:
                 params[digest] = load_actor(plan, snapshot, roots[digest], v5_calc=v5_calc, **proof)
@@ -2098,6 +2159,13 @@ def main(argv=None, *, distribution=None):
             if provenance is not None:
                 loaded_roles[digest] = proof['loads']
         return params[digest]
+    if outsiders:
+        # Loaded now, so an outsider of another shape, set source, mechanics, law or calculator stops the run before
+        # any collection or compile.
+        add_outsider_roots(outsiders, outsider_root, roots)
+        for outsider in outsiders:
+            actor_params(outsider.archive_sha256)
+        log('OPPONENT_POOL', rule=plan.opponent_pool.rule, frozen=[item.label for item in outsiders])
     address = None if material is None else (material[0], material[2]['row_offset'])
     if mixture is None:
         backend = RuntimeBackend(context['prepared'], context['pool'], gender_policy=context['gender'],
@@ -2117,7 +2185,10 @@ def main(argv=None, *, distribution=None):
         if distribution is None or not (args.compile_rank0_first or args.compile_slots):
             return None
         from gpu_engine.compile_stagger import CompileStagger
-        run_key = hashlib.sha256(str(out.resolve()).encode()).hexdigest()[:16]
+        # The launch token keeps a marker left by an earlier attempt on this host from releasing the other ranks
+        # before rank 0 has compiled.
+        launch = f"{out.resolve()}\n{os.environ.get('POKEZERO_LAUNCH_TOKEN', '')}"
+        run_key = hashlib.sha256(launch.encode()).hexdigest()[:16]
         return CompileStagger(Path('/tmp') / f'pokezero-compile-{run_key}', distribution.rank,
                               args.compile_slots, rank0_first=args.compile_rank0_first, key=repr(key))
     if mixture is not None:
@@ -2216,8 +2287,17 @@ def main(argv=None, *, distribution=None):
                     layout_counts=layout_counts, calc_gate=args.v5_calc_live_gate,
                     skip_dead_actors=args.collector_skip_dead_actors, **item2_collector)
                 stagger = compile_guard(key)
-                with stagger if stagger is not None else nullcontext():
+                observed = nullcontext() if restart_cache is None else _validated_on_all_ranks(
+                    distribution, lambda: restart_cache.observe(repr(key)))
+                # A required restart that would compile leaves ``observed`` quietly, so the stagger still releases the other
+                # ranks; every rank then raises the same refusal from the receipt step below, before any collection.
+                with stagger if stagger is not None else nullcontext(), observed:
                     compile_timings = collector.compile(tree, threads=args.compile_threads);reused = False
+                if restart_cache is not None:
+                    everyone = [observed.used] if distribution is None else distribution.gather(observed.used)
+                    receipt_report = _rank_zero(distribution, 'restart cache receipt',
+                                                lambda: restart_cache.commit(repr(key), everyone))
+                    log('RESTART_CACHE_COMPILED', layout=repr(key), **receipt_report)
                 if stagger is not None:
                     compile_timings = dict(compile_timings or {}, stagger=stagger.report)
                 collectors.clear();collectors[key] = collector
@@ -2324,6 +2404,7 @@ def main(argv=None, *, distribution=None):
             return checkpoint_sha, metadata
 
         checkpoint_sha, metadata = _rank_zero(distribution, 'checkpoint export', export_checkpoint)
+        check_exported_actor(metadata['weights_archive_sha256'], outsiders, iteration)   # the same digest on every rank
         snapshot = runs.Snapshot(iteration=iteration, checkpoint=str(checkpoint.relative_to(out)), checkpoint_sha256=checkpoint_sha,
             archive=str(archive.relative_to(out)), archive_sha256=metadata['weights_archive_sha256'],
             model_sha256=model_sha256)
@@ -2414,7 +2495,7 @@ def main(argv=None, *, distribution=None):
 
         committed_bytes = _rank_zero(distribution, 'round commit, outbox and retention', commit_round)
         del rows, result, roster, tree;gc.collect()
-        if getattr(plan, 'historical_anchor_slots', 0):
+        if getattr(plan, 'historical_anchor_slots', 0) or outsiders:
             history_snapshot = replace(snapshot, iteration=snapshot.iteration + parent_offset) if parent is not None else snapshot
             bank = history_window(plan, history_snapshot, (*past, current), warmup_floor=context.get('historical_warmup_floor'))
             keep = {s.archive_sha256 for s in (*bank, snapshot) if s is not None}

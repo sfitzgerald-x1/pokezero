@@ -27,6 +27,7 @@ import uuid
 from . import v5_contract as c, v5_training as training
 from .v5_model import V5ModelConfig
 from .v5_loss import V5LossConfig
+from .opponent_pool import OpponentPool
 
 
 SCHEMA = 'pokezero.finite_run.v5'
@@ -462,6 +463,9 @@ class Plan:
     learner_matmul_precision:str|None=None    # 'highest' or 'high' (run_manifest; --learner-matmul-precision)
     # A weighted mixture of set sources (pokezero.set_source_mixture.SetSourceMixture), exclusive with set_source.
     set_source_mixture:object|None=None
+    # A declared opponent pool (pokezero.opponent_pool): a named slot rule and its frozen outsiders, bound by digest.
+    # None = the original rule. Compact plans only; recorded only when declared.
+    opponent_pool:OpponentPool|None=None
 
     def __post_init__(self):
         # The mixture and learner-option checks are written out here, never in a wrapper around this method: the reviewed
@@ -571,6 +575,7 @@ class Plan:
             if self.fork_tail_end_lr is not None and (type(self.fork_tail_end_lr) is not float
                     or not math.isfinite(self.fork_tail_end_lr) or self.fork_tail_end_lr<=0):
                 raise ValueError('plan: fork_tail_end_lr is a finite float above zero when declared')
+        _check_opponent_pool(self)
 
     def evaluation_milestones(self):
         if self.evaluation is None:
@@ -627,7 +632,27 @@ class Plan:
                     if self.compact else 'UNIFORM_24_RECENT_8_LOG_AGE_PAST_SNAPSHOTS_NO_OUTCOME_ADAPTATION')
             value.update(historical_anchor_slots=self.historical_anchor_slots,
                          opponent_rule=rule)
+        if self.opponent_pool is not None:   # written only when declared
+            value.update(opponent_pool=self.opponent_pool.metadata(),opponent_rule=self.opponent_pool.spec.opponent_rule)
         return value
+
+
+def _check_opponent_pool(plan):
+    """What a declared opponent pool needs of its plan. Plan.__post_init__ calls it last, after its other checks."""
+    pool = plan.opponent_pool
+    if pool is None:
+        return
+    if type(pool) is not OpponentPool:
+        raise ValueError('plan: typed opponent pool required')
+    if not plan.compact:
+        raise ValueError('plan: a declared opponent pool requires a compact plan (the fused route)')
+    if not plan.historical_fraction:
+        raise ValueError('plan: a declared opponent pool requires historical games')
+    if plan.historical_anchor_slots:
+        raise ValueError('plan: an opponent pool and historical_anchor_slots are exclusive')
+    if plan.historical_window != pool.spec.slots:
+        raise ValueError(f'plan: opponent pool {pool.rule} needs historical_window {pool.spec.slots}')
+    pool.check_model(_sha(plan.model.metadata()))
 
 
 def _publish(path,blob):
@@ -747,6 +772,8 @@ class Store:
 
 def opponent_history(plan,current,past,*,warmup_floor=None):
     """Select the same bounded bank for construction, assignment and retention."""
+    pool=getattr(plan,'opponent_pool',None)
+    if pool is not None:return pool.select(current,past,warmup_floor=warmup_floor)
     slots=getattr(plan,'historical_anchor_slots',0)
     compact = getattr(plan, 'compact', False)
     if not slots and not compact:return tuple(past[-plan.historical_window:])
