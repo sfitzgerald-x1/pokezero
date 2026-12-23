@@ -489,12 +489,13 @@ class GroupTests(RefusalAssertions, unittest.TestCase):
 
     def test_a_later_group_leaves_every_earlier_row(self):
         original = groups.declared_groups
+        # Built before the patch: a first build inside it would cache a group-1 vocabulary that also has the later row.
+        base = self.one.without_extension()
 
         def with_group3(*args, **kwargs):
             return original(*args, **kwargs) + (('volatile:#laterrow',),)
         with patch.object(groups, 'declared_groups', with_group3):
-            extension = randbat_vocab.gen3_universe_extension(ROOT, include_feature_pack_v4=True, base=self.one.without_extension(),
-                                                              groups=2)
+            extension = randbat_vocab.gen3_universe_extension(ROOT, include_feature_pack_v4=True, base=base, groups=2)
         from pokezero.category_vocab import build_category_vocabulary
         three = build_category_vocabulary(self.one.tokens, oov_buckets=self.one.oov_buckets, aliases=self.one.aliases,
                                           extension=extension)

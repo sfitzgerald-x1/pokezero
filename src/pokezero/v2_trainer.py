@@ -2122,12 +2122,18 @@ def export_actor(checkpoint, out, *, expected_self_moves=None, off_provenance=No
                  expected_mechanics_revision=None, expected_v5_calc_sha256=None, expected_set_posterior_law=_UNSTATED):
     """JAX actor archive from a V2 checkpoint, through ``gpu_engine.v5_model.export``. A declared checkpoint needs the
     admitted run's declarations as its expectations (``expected_*``); its own are only compared with them, the
-    set-posterior law (the run's version, None = off) included."""
+    set-posterior law (the run's version, None = off) included. A set-source mixture checkpoint is refused by name."""
     from gpu_engine import v5_model as actor
+    from .checkpoint_self_moves import checked_checkpoint
+    from .set_source_mixture import refuse_actor_export
+    checked = checked_checkpoint(checkpoint)
+    refuse_actor_export(checked.metadata, context='v5 checkpoint export')
+    digest = checked.sha256   # the export below reads these same bytes, or refuses
+    del checked
     expect = {k: v for k, v in dict(expected_set_source=expected_set_source,
                                     expected_mechanics_revision=expected_mechanics_revision,
                                     expected_v5_calc_sha256=expected_v5_calc_sha256).items() if v is not None}
     if expected_set_posterior_law is not _UNSTATED:
         expect['expected_set_posterior_law'] = expected_set_posterior_law
-    return actor.export(checkpoint, out, expected_checkpoint_sha256=v5_data._file_sha(checkpoint), enable_v5=True,
+    return actor.export(checkpoint, out, expected_checkpoint_sha256=digest, enable_v5=True,
         self_moves=expected_self_moves, off_provenance=off_provenance, **expect)

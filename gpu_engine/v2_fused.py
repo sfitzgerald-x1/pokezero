@@ -1010,7 +1010,9 @@ def publish_specialized_initializer(out, runtime, plan, binding, distribution, *
     from pokezero import checkpoint_self_moves as encoding, v2_trainer as v2t
     from pokezero.v5_deferred_evaluation import sync_actor
     from pokezero.v5_run import Snapshot, _json, _publish
+    from pokezero.set_source_mixture import refuse_actor_export
     from gpu_engine import v5_model
+    refuse_actor_export(runtime, context='specialized initializer')
     name = _rank_zero(distribution, 'specialize attempt', lambda: f'specialized-{uuid.uuid4().hex}')
     checkpoint = out / 'artifacts' / f'{name}.pt'
     archive = out / 'artifacts' / f'{name}.npz'

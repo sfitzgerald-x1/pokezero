@@ -239,11 +239,25 @@ DEVICE_COLLECTION_REFUSAL = ('a set-source mixture cannot be collected by the de
                              'source, constructor pool and belief table set per run')
 
 
+def _declares(value: Any) -> bool:
+    """Whether a document (either key), or a plan or runtime (its field), declares a mixture."""
+    if type(value) is dict:
+        return KEY in value or SHA_KEY in value
+    return getattr(value, KEY, None) is not None
+
+
 def refuse_device_collection(document_or_plan: Any, *, context: str) -> None:
-    declared = (KEY in document_or_plan or SHA_KEY in document_or_plan if type(document_or_plan) is dict
-                else getattr(document_or_plan, KEY, None) is not None)
-    if declared:
+    if _declares(document_or_plan):
         raise MixtureError(f'{context}: {DEVICE_COLLECTION_REFUSAL}')
+
+
+def refuse_actor_export(metadata_or_runtime: Any, *, context: str) -> None:
+    """An actor plays one set source. Called by the exporters' callers, because gpu_engine/v5_model.py is a frozen source;
+    that module's own pairing check (mechanics_revision.require_supported) also refuses a mixture checkpoint, less
+    specifically: a mixture always declares a mechanics revision and never a set source."""
+    if _declares(metadata_or_runtime):
+        raise MixtureError(f'{context}: the checkpoint declares a set-source mixture; an actor plays one set source, so '
+                           f'specialize the checkpoint onto one first')
 
 
 class FormatRouter:

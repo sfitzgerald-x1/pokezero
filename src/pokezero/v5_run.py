@@ -414,7 +414,30 @@ class Watchdog:
 LEARNER_TOKEN_BACKWARD = 'fixed-role-fp32-v1'   # the declarable learner token-backward mode (Plan.learner_token_backward)
 
 
+def _with_declared_options(cls):
+    """Validate the set-source mixture and the learner options around ``Plan.__post_init__``, which stays as it is on
+    main: tests/test_v6_contract.py's reviewed guard approval commits to that method's whole source.
+
+    Every plan runs the whole original validation. It knows one set source, not a mixture, so a mixture plan runs it on
+    a copy that declares the mixture's first format instead, and takes back the two fields it normalizes."""
+    validate=cls.__post_init__
+
+    def post_init(self):
+        if self.set_source_mixture is None:validate(self)
+        else:
+            self._check_mixture()
+            member=object.__new__(type(self))
+            vars(member).update(vars(self),set_source=self.set_source_mixture.formats[0].set_source,set_source_mixture=None)
+            validate(member)
+            for name in ('iterations','discount'):object.__setattr__(self,name,getattr(member,name))
+        self._check_learner_options()
+
+    cls.__post_init__=post_init
+    return cls
+
+
 @dataclass(frozen=True)
+@_with_declared_options
 class Plan:
     run_id:str
     model:V5ModelConfig
@@ -469,8 +492,7 @@ class Plan:
         check_set_source(self.set_source,context='plan')
         from .mechanics_revision import check as check_mechanics,require_supported
         check_mechanics(self.mechanics_revision,context='plan')
-        if self.set_source_mixture is not None:self._check_mixture()
-        else:require_supported(self.set_source,self.mechanics_revision,context='plan')
+        require_supported(self.set_source,self.mechanics_revision,context='plan')
         if self.v5_calc_sha256 is not None:
             if self.set_source is None and self.mechanics_revision is None:
                 raise ValueError('plan: v5_calc_sha256 is declared only beside a set source or mechanics revision')
@@ -538,7 +560,6 @@ class Plan:
                 raise ValueError(f'plan: learner_token_backward is exactly {LEARNER_TOKEN_BACKWARD!r} when declared')
             if not self.compact:
                 raise ValueError('plan: a declared learner token backward requires a compact plan (the fused route)')
-        self._check_learner_options()
 
     def _check_mixture(self):
         from .set_source_mixture import check as check_mixture

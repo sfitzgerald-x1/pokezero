@@ -350,7 +350,9 @@ class DeclarationTests(unittest.TestCase):
             document[mixtures.SHA_KEY] = '0' * 64
             with self.assertRaisesRegex(ValueError, 'digest'):
                 self.fixture.read(document)
-            for changes in (dict(mechanics_revision=None), dict(set_posterior_law=3),
+            self.assertIs(type(replace(declared, discount=1).discount), float)   # normalized as on any plan
+            for changes in (dict(mechanics_revision=None), dict(set_posterior_law=3), dict(set_source=HISTORICAL),
+                            dict(run_id=''), dict(watchdog=None), dict(discount=2.),   # the original validation still runs
                             dict(set_source_mixture=mixture_for(self.plan.model, category_vocab_size=5))):
                 with self.subTest(changes=sorted(changes)), self.assertRaises(ValueError):
                     replace(declared, **changes)
@@ -631,6 +633,15 @@ class SpecializeSmokeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, self.assertRaisesRegex(ValueError, 'specialize the checkpoint'):
             self.v2.export_actor(self.path, Path(directory) / 'actor.npz', expected_self_moves=True,
                                  expected_mechanics_revision=MECHANICS, expected_set_posterior_law=None)
+        # The frozen exporter, called directly, refuses it too: by the registered category binding this fixture shares
+        # with its target, or else because a mixture has a mechanics revision and no set source.
+        from gpu_engine import v5_model
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory) / 'actor.npz'
+            with self.assertRaisesRegex(ValueError, 'the artifact does not declare|the default set source on mechanics'):
+                v5_model.export(self.path, out, expected_checkpoint_sha256=self.receipt['sha256'], enable_v5=True,
+                                self_moves=True, expected_mechanics_revision=MECHANICS, expected_set_posterior_law=None)
+            self.assertFalse(out.exists())
 
     def test_vocabulary_shape_and_architecture_mismatches_fail_closed(self):
         labels = self.target.label_vocabulary
