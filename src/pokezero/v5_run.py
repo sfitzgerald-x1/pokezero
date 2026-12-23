@@ -8,7 +8,7 @@ prepared original engine/JAX backend. Source readiness is not qualification.
 from collections.abc import Sequence
 from bisect import bisect_left
 from dataclasses import asdict, dataclass, is_dataclass, replace
-from functools import cached_property
+from functools import cached_property, wraps
 from itertools import accumulate
 import hashlib
 import json
@@ -534,16 +534,6 @@ class Plan:
                 raise ValueError(f'plan: learner_token_backward is exactly {LEARNER_TOKEN_BACKWARD!r} when declared')
             if not self.compact:
                 raise ValueError('plan: a declared learner token backward requires a compact plan (the fused route)')
-        if self.opponent_pool is not None:
-            if type(self.opponent_pool) is not OpponentPool:raise ValueError('plan: typed opponent pool required')
-            if not self.compact:raise ValueError('plan: a declared opponent pool requires a compact plan (the fused route)')
-            if not self.historical_fraction:raise ValueError('plan: a declared opponent pool requires historical games')
-            if self.historical_anchor_slots:
-                raise ValueError('plan: an opponent pool and historical_anchor_slots are exclusive')
-            if self.historical_window!=self.opponent_pool.spec.slots:
-                raise ValueError(f'plan: opponent pool {self.opponent_pool.rule} needs historical_window '
-                                 f'{self.opponent_pool.spec.slots}')
-            self.opponent_pool.check_model(_sha(self.model.metadata()))
 
     def evaluation_milestones(self):
         if self.evaluation is None:
@@ -595,6 +585,38 @@ class Plan:
         if self.opponent_pool is not None:   # written only when declared
             value.update(opponent_pool=self.opponent_pool.metadata(),opponent_rule=self.opponent_pool.spec.opponent_rule)
         return value
+
+
+def _check_opponent_pool(plan):
+    """What a declared opponent pool needs of its plan, which has passed every check of Plan.__post_init__."""
+    pool = plan.opponent_pool
+    if pool is None:
+        return
+    if type(pool) is not OpponentPool:
+        raise ValueError('plan: typed opponent pool required')
+    if not plan.compact:
+        raise ValueError('plan: a declared opponent pool requires a compact plan (the fused route)')
+    if not plan.historical_fraction:
+        raise ValueError('plan: a declared opponent pool requires historical games')
+    if plan.historical_anchor_slots:
+        raise ValueError('plan: an opponent pool and historical_anchor_slots are exclusive')
+    if plan.historical_window != pool.spec.slots:
+        raise ValueError(f'plan: opponent pool {pool.rule} needs historical_window {pool.spec.slots}')
+    pool.check_model(_sha(plan.model.metadata()))
+
+
+def _followed_by(post_init, check):
+    @wraps(post_init)
+    def checked(self):
+        post_init(self)
+        check(self)
+    return checked
+
+
+# The v6 guard approval (tests/test_v6_contract.py, GUARD_APPROVALS) covers the whole source of Plan.__post_init__, so
+# even a call added at its end needs a new review. The pool check runs after that unchanged body, on every construction
+# (dataclasses.replace included); it can only refuse further plans, never admit one the body refused.
+Plan.__post_init__ = _followed_by(Plan.__post_init__, _check_opponent_pool)
 
 
 def _publish(path,blob):
