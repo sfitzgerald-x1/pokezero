@@ -297,6 +297,8 @@ def compare_lane(view, snapshot, vocab, *, mask, destiny_bond=None, transform=Fa
         check(p + 'destiny_bond', v['destinybond'],
               bool(int(view['volatile'][side, active]) & destiny_bond) if destiny_bond is not None else False)
         check(p + 'attract', v.get('attract', False), bool(int(view['volatile'][side, active]) & 128))
+        if 'names' in v:   # Rage: the raw volatile name against power_markers.RAGE (bit 17); absent from older snapshots
+            check(p + 'rage', 'rage' in v['names'], bool(int(view['volatile'][side, active]) & (1 << 17)))
         if 'attract_source' in view:
             # The recorded source, mapped independently from the simulator's identity (its original party index).
             source = v.get('attract_source')

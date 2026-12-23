@@ -153,7 +153,7 @@ PRE_W13_MOVE_TABLE = (
 W13_TABLE_FIELDS = ('residual_volatiles',)          # transition.py:95-96
 # W15, declared after W13; then Gen 3 batch W05's multihit and held_extra (wave-2 refit, frozen layout: MoveTable
 # positions 39 and 40). Before W05 this was ('random_power',).
-LATER_TABLE_FIELDS = ('random_power', 'multihit', 'held_extra')
+LATER_TABLE_FIELDS = ('random_power', 'multihit', 'held_extra', 'power_markers', 'berries')
 
 
 def appended_layout_problems(names, prefix, own, later=()):

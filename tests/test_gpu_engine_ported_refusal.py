@@ -681,6 +681,8 @@ FRAGMENT_DELTAS = {
     # admitted by B00's own conditional, as brickbreak did; the fragment does not list curse).
     'm09b.json': ('W13', _ids('move', 'ingrain memento nightmare'), ('B00:curse',)),
     'm16.json': ('M16', _ids('move', 'helpinghand followme'), ()),
+    # Rage / Leppa batch (RL): one move and one item; Charge, the Sports and the status berries stay unported.
+    'rage_leppa.json': ('RL', _ids('move', 'rage') | _ids('item', 'leppaberry'), ()),
     'r1.json': ('R1', _ids('move', 'blazekick dragonbreath ember flamewheel heatwave lick poisonfang poisonsting '
                                    'poisontail powdersnow secretpower sludge smog spark thundershock zapcannon astonish '
                                    'bite boneclub extrasensory hyperfang rollingkick stomp twister confusion dizzypunch '

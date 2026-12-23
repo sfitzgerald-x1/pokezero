@@ -231,8 +231,8 @@ class StepSourceTests(unittest.TestCase):
         # Gen 3 batch W05 (wave-2 refit, design ruling Q8): the wave-1 suffix stays at 37-38 (frozen prefix); W05's
         # multihit 39 and held_extra 40 (each None) are declared separately and exactly.
         self.assertEqual(names[37:39], ['residual_volatiles', 'random_power'])
-        self.assertEqual(names[39:], ['multihit', 'held_extra'])
-        for position in (35, 36, 37, 38, 39, 40):
+        self.assertEqual(names[39:], ['multihit', 'held_extra', 'power_markers', 'berries'])   # 41, 42: Rage / Leppa batch
+        for position in (35, 36, 37, 38, 39, 40, 41, 42):
             with self.subTest(position=position, field=names[position]):
                 self.assertIsInstance(fields[position].value, ast.Constant)
                 self.assertIsNone(fields[position].value.value)
@@ -289,8 +289,9 @@ class TableRowTests(unittest.TestCase):
         # Gen 3 batch W05 (wave-2 refit, design ruling Q8): the wave-1 suffix stays at 37-38 (frozen prefix); W05's
         # multihit 39 and held_extra 40 are declared separately and exactly.
         self.assertEqual(fields[37:39], ('residual_volatiles', 'random_power'))
-        self.assertEqual(fields[39:], ('multihit', 'held_extra'))
-        for name in ('formula_moves', 'side_conditions', 'residual_volatiles', 'random_power', 'multihit', 'held_extra'):
+        self.assertEqual(fields[39:], ('multihit', 'held_extra', 'power_markers', 'berries'))   # 41, 42: Rage / Leppa batch
+        for name in ('formula_moves', 'side_conditions', 'residual_volatiles', 'random_power', 'multihit', 'held_extra',
+                     'power_markers', 'berries'):
             self.assertIsNone(self.transition.MoveTable._field_defaults[name])
         f = self.table.formula_moves
         want = {'hp_scaled': {'eruption', 'waterspout'}, 'endeavor': {'endeavor'}, 'half_hp': {'superfang'},
