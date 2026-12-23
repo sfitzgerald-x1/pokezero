@@ -446,7 +446,7 @@ class DelayedImpactRageTests(w13.StepHarness, unittest.TestCase):
             (SPLASH, merge(slot(1), rage_vol)),
             (SPLASH, merge(slot(1), rage_vol)),
             (SPLASH, merge(slot(1), rage_vol, {'substitute_hp': [((1, 0), 80)]})),
-            (SPLASH, merge(slot(1), rage_vol, HP(foe=50))),
+            (SPLASH, merge(slot(1), rage_vol, {'hp': [((1, 0), 50)]})),
         ]
         state = self.build(lanes)
         ch = self.chance(4)._replace(delayed_accuracy=jnp.asarray([[0, 0], [0, 99], [0, 0], [0, 0]], jnp.int32))

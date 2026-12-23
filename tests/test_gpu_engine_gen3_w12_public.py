@@ -280,8 +280,8 @@ class SnoreSleepCounterPublicTests(DeviceHarness, unittest.TestCase):
         an ordinary sleeping move stops at |cant|...|slp. Both device and host public readers credit
         sleep_skipped_turns == [1, 1, 0] matching the engine, keep observed_moves blank, and refund on a following
         switch-out so public net sleep_turns == 3 - engine status_counter on all three lanes."""
-        from pokezero.belief import BeliefEngine
-        from pokezero.showdown import parse_protocol_line
+        from pokezero.belief import PublicBattleBeliefEngine
+        from pokezero.showdown import parse_showdown_replay
         init, out, views = self.interrupted()
         self.assertEqual(self.a(out.trackers.observed_moves)[:, 0, 0, 0].tolist(), [0, 0, 0])
         self.assertEqual(self.engine(out, 'sleep_skipped'), [1, 1, 0])
@@ -290,7 +290,15 @@ class SnoreSleepCounterPublicTests(DeviceHarness, unittest.TestCase):
         # Follow with a switch-out on turn 2: lanes 0 (flinch-interrupted) and 1 (confusion-self-hit-interrupted)
         # refund their skipped turn (status_counter 2 -> 3, public sleep_turns 1 -> 0); lane 2 (ordinary sleep)
         # stays at status_counter 2, public sleep_turns 1.
-        o2, v2 = self.step_carry(out.step.state, out.trackers, self.chance(3), actions=[[4, 0]] * 3)
+        import jax
+        import jax.numpy as j
+        from gpu_engine import engine_device_trackers as tr
+        with jax.disable_jit():
+            o2 = self.t.step_with_public(
+                out.step.state, j.asarray([[4, 0]] * 3, j.int32), self.table, out.trackers,
+                chance_inputs=self.chance(3))
+            self.assertFalse(bool(np.asarray(o2.step.invalid_actions).any()), np.asarray(o2.step.invalid_actions))
+            v2 = tuple(tr.readout(o2.trackers, j.full((3,), o, j.int32)) for o in range(2))
         self.assertEqual(self.a(o2.step.state.active)[:, 0].tolist(), [1, 1, 1])
         self.assertEqual(self.engine(o2, 'status_counter'), [3, 3, 2])
         self.assertEqual(self.engine(o2, 'sleep_skipped'), [0, 0, 0])
@@ -298,7 +306,7 @@ class SnoreSleepCounterPublicTests(DeviceHarness, unittest.TestCase):
         self.assertEqual(got2, dict(sleep_turns=[0, 0, 1], sleep_skipped_turns=[0, 0, 0]))
         self.assertEqual(got2['sleep_turns'], [3 - c for c in self.engine(o2, 'status_counter')])
         self.assert_readouts_agree(o2, v2)
-        # Host BeliefEngine agrees on the exact public Showdown line sequences (including non-double-counting
+        # Host PublicBattleBeliefEngine agrees on the exact public Showdown line sequences (including non-double-counting
         # when confusion activates before an actual Snore |move| line, and switch-out refund on both interruptions).
         rev = '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
         for name, mid_lines, want_skip, want_after_switch in (
@@ -310,17 +318,22 @@ class SnoreSleepCounterPublicTests(DeviceHarness, unittest.TestCase):
             ('ordinary_sleep', ['|cant|p1a: Snorlax|slp'], 0, 1),
         ):
             with self.subTest(host_case=name):
-                eng = BeliefEngine(simulator_revision=rev)
-                lines = ['|switch|p1a: Snorlax|Snorlax, L100|100/100', '|switch|p2a: Blissey|Blissey, L100|100/100',
-                         '|-status|p1a: Snorlax|slp', '|turn|1', *mid_lines, '|upkeep', '|turn|2']
-                for raw in lines:
-                    eng.observe_event(parse_protocol_line(raw))
-                lax = next(b for b in eng.snapshot().values() if b.species == 'Snorlax')
+                base = ['|player|p1|A|1', '|player|p2|B|2',
+                        '|switch|p1a: Snorlax|Snorlax, L100|100/100', '|switch|p2a: Blissey|Blissey, L100|100/100',
+                        '|-status|p1a: Snorlax|slp', '|turn|1', *mid_lines, '|upkeep', '|turn|2']
+                eng = PublicBattleBeliefEngine(simulator_revision=rev)
+                for ev in parse_showdown_replay(base, battle_id='w12-sleep').public_events:
+                    eng.ingest_event(ev)
+                lax = next(b for b in eng.snapshot().sides['p1'] if b.species == 'Snorlax')
                 self.assertEqual((lax.sleep_turns, lax.sleep_skipped_turns), (1, want_skip))
                 if name in ('flinch', 'confusion_self_hit'):
                     self.assertEqual(lax.move_uses, ())
-                eng.observe_event(parse_protocol_line('|switch|p1a: Skarmory|Skarmory, L100|100/100'))
-                lax2 = next(b for b in eng.snapshot().values() if b.species == 'Snorlax')
+                eng2 = PublicBattleBeliefEngine(simulator_revision=rev)
+                for ev in parse_showdown_replay(
+                    [*base, '|switch|p1a: Skarmory|Skarmory, L100|100/100'], battle_id='w12-sleep-sw'
+                ).public_events:
+                    eng2.ingest_event(ev)
+                lax2 = next(b for b in eng2.snapshot().sides['p1'] if b.species == 'Snorlax')
                 self.assertEqual((lax2.sleep_turns, lax2.sleep_skipped_turns), (want_after_switch, 0))
 
 
@@ -819,10 +832,10 @@ class HypotheticalRootFakeOutHistoryTests(unittest.TestCase):
         sp = meta['vocabulary']['species'][1]
         ab = meta['vocabulary']['abilities'][1]
         mon = lambda moves: PokemonSpec(
-            id=sp, hp=320, maxhp=320, stats=(320, 200, 200, 200, 200, 200),
-            types=('normal',), ability=ab, item='none', status='none',
+            id=sp, level=100, types=('normal',), hp=320, maxhp=320,
+            attack=200, defense=200, special_attack=200, special_defense=200, speed=200,
             moves=tuple(MoveSpec(id=m, pp=10, disabled=False) for m in moves),
-            level=100, gender='none',
+            status='none', ability=ab, item='none', gender='none',
         )
         spec = BattleSpec(
             side_one=SideSpec(active_index=0, pokemon=(mon(('fakeout', 'tackle', 'splash', 'protect')),)),

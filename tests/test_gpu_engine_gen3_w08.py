@@ -712,7 +712,7 @@ class CompoundEyesSourceTests(W08Harness, unittest.TestCase):
         })
         state = self.build([base_lane(TRACE, TRACE), base_lane(TRACE, TRACE),
                             base_lane(TRACE, TRACE, psn=True), base_lane(COMPOUNDEYES, COMPOUNDEYES)])
-        t1 = self.play(state, self.chance(4), actions=[[5, 0]] * 4, table=table)
+        t1 = self.play(state, self.chance(4), actions=[[4, 0]] * 4, table=table)
         self.assertEqual(np.asarray(t1.active)[:, 0].tolist(), [1, 1, 1, 1])
         self.assertEqual(np.asarray(t1.ability)[:, 0, 1].tolist(), [COMPOUNDEYES] * 4)
         self.assertEqual(np.asarray(t1.base_ability)[:, 0, 1].tolist(), [TRACE, TRACE, TRACE, COMPOUNDEYES])
