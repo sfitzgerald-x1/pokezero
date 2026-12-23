@@ -823,6 +823,31 @@ class HypotheticalRootFakeOutHistoryTests(unittest.TestCase):
             '|-activate|p2a: Snorlax|confusion', '|-damage|p2a: Snorlax|85/100|[from] confusion',
             '|upkeep', '|turn|2'
         ]), (1, 1))
+        # 6. Switch-in -> Confuse Ray -> Lum Berry cure emits untagged |-end|...|confusion without the entrant acting:
+        #    active_move_actions stays 0 so first Fake Out stays legal!
+        lum_lines = [
+            *lead,
+            '|switch|p1a: Medicham|Medicham, L100|100/100',
+            '|move|p2a: Snorlax|Confuse Ray|p1a: Medicham',
+            '|-start|p1a: Medicham|confusion',
+            '|-enditem|p1a: Medicham|Lum Berry',
+            '|-end|p1a: Medicham|confusion',
+            '|upkeep', '|turn|2',
+        ]
+        self.assertEqual(active_move_actions_from_lines(lum_lines), (0, 1))
+        # 7. Genuine BeforeMove confusion snap-out followed by a move counts 1 via its |move| line (never 2).
+        snap_lines = [
+            *lead,
+            '|move|p2a: Snorlax|Confuse Ray|p1a: Persian',
+            '|-start|p1a: Persian|confusion',
+            '|move|p1a: Persian|Tackle|p2a: Snorlax',
+            '|upkeep', '|turn|2',
+            '|-end|p1a: Persian|confusion',
+            '|move|p1a: Persian|Tackle|p2a: Snorlax',
+            '|move|p2a: Snorlax|Splash|p2a: Snorlax',
+            '|upkeep', '|turn|3',
+        ]
+        self.assertEqual(active_move_actions_from_lines(snap_lines), (2, 2))
 
     @unittest.skipUnless(HAS_JAX, 'requires JAX')
     def test_map_spec_binds_or_refuses_active_move_actions_and_blocks_turn2_fake_out(self):
@@ -876,6 +901,20 @@ class HypotheticalRootFakeOutHistoryTests(unittest.TestCase):
         out_canc = transition.step_with_chance(cancelled.state, act, table, ch).state
         self.assertEqual(int(out_used.hp[0, 1, 0]), 320)       # Fake Out failed on active_move_actions == 1
         self.assertLess(int(out_canc.hp[0, 1, 0]), 320)        # Fake Out succeeded on active_move_actions == 0
+        # End-to-end Lum Berry confusion-cure counterexample: switch-in -> Confuse Ray -> Lum cure leaves
+        # active_move_actions == 0 at turn 2 so first Fake Out hits.
+        lum_counts = hyp.active_move_actions_from_lines([
+            '|switch|p1a: Persian|Persian, L100|100/100', '|switch|p2a: Snorlax|Snorlax, L100|100/100', '|turn|1',
+            '|switch|p1a: Medicham|Medicham, L100|100/100', '|move|p2a: Snorlax|Confuse Ray|p1a: Medicham',
+            '|-start|p1a: Medicham|confusion', '|-enditem|p1a: Medicham|Lum Berry',
+            '|-end|p1a: Medicham|confusion', '|upkeep', '|turn|2',
+        ])
+        self.assertEqual(lum_counts, (0, 1))
+        lum_root = hyp.map_spec(spec, metadata=meta, seed=1, turn=2, active_turns=(1, 1),
+                                active_move_actions=lum_counts, happiness=((255,), (255,)))
+        self.assertEqual(lum_root.refusals, ())
+        out_lum = transition.step_with_chance(lum_root.state, act, table, ch).state
+        self.assertLess(int(out_lum.hp[0, 1, 0]), 320)         # Fake Out succeeded after Lum cure without acting
 
 
 if __name__ == '__main__':

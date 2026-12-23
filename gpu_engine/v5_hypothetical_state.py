@@ -69,7 +69,7 @@ def active_move_actions_from_lines(lines):
             if not acted[seat]:
                 counts[seat] += 1
                 acted[seat] = True
-        elif kind in ('-activate', '-end') and len(p) >= 4 and p[2][:2] in ('p1', 'p2'):
+        elif kind == '-activate' and len(p) >= 4 and p[2][:2] in ('p1', 'p2'):
             if normalize_id(p[3]) == 'confusion' and not any(token.startswith('[from]') for token in p[4:]):
                 seat = int(p[2][1]) - 1
                 if counts[seat] is not None and not acted[seat]:
