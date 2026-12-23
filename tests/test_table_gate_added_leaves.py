@@ -2385,10 +2385,15 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             G.make_trusted_historical_fixture(canon_sha)
 
-        # Positive resolve_snapshot_schema lookups. v3 and v4 (current on the wave-1 and wave-2 heads) now resolve only when
-        # expected.
-        self.assertEqual(G.resolve_snapshot_schema({'snapshot_schema': 'pokezero.table_gate.snapshot.v5'}),
-                         G.make_snapshot_schema('pokezero.table_gate.snapshot.v5', ()))
+        # Positive resolve_snapshot_schema lookups. v3, v4 and v5 (current on waves 1–3) now resolve only when expected.
+        self.assertEqual(G.resolve_snapshot_schema({'snapshot_schema': 'pokezero.table_gate.snapshot.v6'}),
+                         G.make_snapshot_schema('pokezero.table_gate.snapshot.v6', ()))
+        self.assertEqual(
+            G.resolve_snapshot_schema({'snapshot_schema': 'pokezero.table_gate.snapshot.v5'},
+                                      expected_schema='pokezero.table_gate.snapshot.v5'),
+            G.make_snapshot_schema('pokezero.table_gate.snapshot.v5', ('state.stockpile_layers',)))
+        with self.assertRaises(G.Refused):
+            G.resolve_snapshot_schema({'snapshot_schema': 'pokezero.table_gate.snapshot.v5'})
         self.assertEqual(
             G.resolve_snapshot_schema({'snapshot_schema': 'pokezero.table_gate.snapshot.v4'},
                                       expected_schema='pokezero.table_gate.snapshot.v4'),

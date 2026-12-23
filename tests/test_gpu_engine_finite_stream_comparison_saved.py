@@ -192,7 +192,7 @@ class SavedConstructorComparisonTests(unittest.TestCase):
     def test_wave3_intermediate_layouts_decode_neutral_and_partial_or_malformed_ones_refuse(self):
         neutral={name:-1 if name=='future_source' else 0 for name in self.WAVE3}
         w08=tuple(self.WAVE3)[:5]
-        for dropped,count in ((tuple(self.WAVE3),84),(('active_move_actions',),89)):
+        for dropped,count in (((*self.WAVE3,'stockpile_layers'),84),(('active_move_actions','stockpile_layers'),89)):
             packet=self.packet();state_packet=packet['initial_engine_state']
             for name in dropped:state_packet.pop(name)
             state_packet['pending_residual']=[False,False]

@@ -132,11 +132,11 @@ WAVE3_CERTIFIED={
 #  - engine_source_frame_witness.py: MAPPINGS replaced (SOURCE_PINS gains stockpile, 105 -> 106). Body kept.
 #  - ordinary_law.py: MAPPINGS replaced (DOMAIN_PINS gains stockpile; refreshed MAPPING_PINS). Body kept.
 WAVE4_CERTIFIED={
- 'chance_consumers.py':('dc5ca671e94d1e7c8fd71aac6b79e5da2ec0417ad2de4d9f641479f77cce8e64',
+ 'chance_consumers.py':('00b6b20b7064ff54b7dd86082de7a82433db768229803659675b44da793b1743',
                         WAVE3_CERTIFIED['chance_consumers.py'][1]),
  'chance_consumers_pins.py':(WAVE3_CERTIFIED['chance_consumers_pins.py'][0],
                              '73d61e3a3e71f75bfb0d85f670abffeba6870b3f1e7d61e86b4d89dd94be8695'),
- 'phase_d_chance.py':('a0d12f05bd8c57dc0fe0b988418c2636463e7ab02eff4b75847945a090a3fca7',
+ 'phase_d_chance.py':('f893d82e945302a35202e6c8330b90e81cddef6a5b3800fec77d631fcce1cacc',
                       '73d61e3a3e71f75bfb0d85f670abffeba6870b3f1e7d61e86b4d89dd94be8695'),
  'conditional_law.py':('189740fa343cfa7ad304eeb8933385d32b9e037b2facd525b5656c897d9d09c6',
                        '3b09fcfdb32d179bff48855f0fe1731578d1e80f3ee0471eab32eb41b4960c3a'),
