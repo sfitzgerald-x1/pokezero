@@ -641,7 +641,7 @@ class UnchangedTests(W21Harness, unittest.TestCase):
         state = self.build(lanes)
         chance = self.rolls(8, held=np.zeros((8, 2, 15), np.int32), claw=0)
         chance = chance._replace(draws=chance.draws.at[3, 0, 3].set(99))
-        bare = self.table._replace(held_extra=None, multihit=None, special_damage=None)
+        bare = self.table._replace(held_extra=None, multihit=None, special_damage=None, future_attack=None)
         for actions in (None, [[0, 4]] * 8):
             a = self.play(state, chance, actions=actions)
             b = self.play(state, chance, table=bare, actions=actions)
