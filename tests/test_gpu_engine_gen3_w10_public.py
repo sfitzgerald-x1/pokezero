@@ -152,7 +152,7 @@ class CollectorImprisonRetryTests(StepHarness, unittest.TestCase):
         from unittest.mock import patch
         import jax.numpy as j
         import test_gpu_engine_v5_device_rollout as rollout_fixture
-        from test_gpu_engine_gen3_w10 import GRUDGE_MOVE, SPLASH, TRANSITION_MOVES, transition_metadata
+        from test_gpu_engine_gen3_w10 import GRUDGE_MOVE, PROTECT, SPLASH, TRANSITION_MOVES, transition_metadata
         from gpu_engine import engine_device_observation as e, engine_device_public_hooks as h, mechanics_guard
         from gpu_engine import v2_collector as v2, v5_device_rollout as d, v5_model
         from pokezero.v5_model import TOKEN_ROLES

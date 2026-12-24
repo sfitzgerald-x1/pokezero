@@ -197,11 +197,11 @@ WAVE6_CERTIFIED={
 #  - Kept: chance_consumers.py's mappings (no pin table), and the bodies of chance_consumers_pins.py,
 #    engine_source_frame_witness.py and ordinary_law.py (pin keys only).
 WAVE7_CERTIFIED={
- 'chance_consumers.py':('e859908a6368084753dff09fb8b67118336912c689c2cb852522fb6b85d8f281',
+ 'chance_consumers.py':('af6a882767232fee2c02c016de5fabdac41cdb042c1805fcc3bfe4741befd5d1',
                         WAVE6_CERTIFIED['chance_consumers.py'][1]),
  'chance_consumers_pins.py':(WAVE6_CERTIFIED['chance_consumers_pins.py'][0],
                              'c25ecce7a518fb7ebc025ba5d18186a230b9b2ce7f58eba6e1bce90769a7ffb1'),
- 'phase_d_chance.py':('3996c68112b71c7081239363157d52fd27f088778ea5009f68f4b656a1f2262c',
+ 'phase_d_chance.py':('4f4c411d25e5da560e977e1808fbe98bedabcca35f16351359e0071deac5b639',
                       'c25ecce7a518fb7ebc025ba5d18186a230b9b2ce7f58eba6e1bce90769a7ffb1'),
  'conditional_law.py':('391b437d3611f4dd84225b45f4c0b81536be110e545a7553de76c41df852cb4a',
                        '5f1cf7f34791847dd8252df8361e92f9b8500ed759f9c250b5e3358978112635'),
