@@ -4508,7 +4508,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # Gen 3 onDamagingHit follows secondaries: a frozen target cannot
             # receive this Fire hit's burn, then thaws. Original-catalog Fire
             # only (not Hidden Power Fire); Substitute damage does not thaw.
-            thawed = ((dealt > 0) & ~hits_sub & table.absorption.fire_thaws[move]
+            # Focus Band at 1 HP preserves DamagingHit even when it caps damage at zero.
+            thawed = (((dealt > 0) | _w21_band) & ~hits_sub & table.absorption.fire_thaws[move]
                 & (_active(work.status,work,foe) == m.FRZ))
             if _lifecycle_trace:
                 _public_trace=status_callbacks.unknown(_public_trace,thawed)

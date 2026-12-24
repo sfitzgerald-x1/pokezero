@@ -580,6 +580,7 @@ def run_one_game(state,packed_p1,packed_p2,metadata,showdown,node,format_id,adva
         # Retain the addressed constructor genders and the unsplit initial entry coin.
         initial=initial_chance(state,allow_inert_gender=False)
         initial.update(gender_initialization(state))
+        if hasattr(state,'quick_claw_draw'):initial['quick_claw_deferred']=True
         initializing.write_text(json.dumps(initial))
         try:
             # Only the battle format carries the clause; the parsed observation

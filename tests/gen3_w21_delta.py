@@ -261,6 +261,10 @@ GEN3_W21_TRANSITION_DELTA = (
             work,_w21_flinch=_w21_kings_rock(work,1,_w21_single,hits_sub)
             if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w21_flinch)
 ''', ''),
+    ('''            # Focus Band at 1 HP preserves DamagingHit even when it caps damage at zero.
+            thawed = (((dealt > 0) | _w21_band) & ~hits_sub & table.absorption.fire_thaws[move]
+''', '''            thawed = ((dealt > 0) & ~hits_sub & table.absorption.fire_thaws[move]
+'''),
     ('''        if table.held_extra is not None:
             # Gen 3 batch W21 (WIRE-RULINGS I4.R4, X18): Shell Bell at AfterMoveSecondarySelf (data/items.ts:5682-5687), with
             # the user's CURRENT item and its HP after recoil: max(1, total // 8) of the HP the target lost over all hits,

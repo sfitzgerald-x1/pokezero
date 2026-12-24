@@ -10,6 +10,7 @@ Artifacts are streamed/spooled next to the explicit (normally remote) output.
 from collections import Counter
 from dataclasses import replace
 import hashlib
+from itertools import chain
 import json
 from pathlib import Path
 import tempfile
@@ -300,7 +301,7 @@ def held_extra_leaf(name, value, batch=1):
     return leaf.astype(np.int32)
 class ChanceControl:
     """Existing reviewed fidelity bridge/hooks, no new mechanics interception."""
-    def __init__(self, folder, config):
+    def __init__(self, folder, config, *, first_chance=None):
         self.folder=folder; folder.mkdir()
         launcher=folder/'bridge.mjs'
         launcher.write_text('await import('+json.dumps(Path(__file__).with_name('fidelity_bridge.mjs').as_uri())+');\n')
@@ -308,7 +309,10 @@ class ChanceControl:
         self.control=folder/'chance.json';self.audit=folder/'chance-audit.jsonl'
         self.initializing=folder/'initializing.json'
         # All actual genders came from the original accepted pool/start packet.
-        self.initializing.write_text(json.dumps(dict(allow_inert_gender=False)))
+        initial=dict(allow_inert_gender=False)
+        if first_chance is not None and 'quick_claw' in first_chance:
+            initial['quick_claw_deferred']=True
+        self.initializing.write_text(json.dumps(initial))
 
     def take_audit(self):
         rows=[]
@@ -1285,7 +1289,11 @@ def compare_trace(measured, path, pool, catalog, *, expected_trace_sha256, nativ
                         parties = original.pool_sets(pool, cell['team_indices'], state.gender[0], state.happiness[0], original_ivs=original_ivs)
                         packed = original.pack_sets(parties, showdown_root=showdown_root, node=node)
                         original_parties = [[fidelity.toid(mon['species']) for mon in party] for party in parties]
-                        coupling=ChanceControl(folder/f'native-{stream}',env_config)
+                        # Restored historical states also have quick_claw_draw. Only the original tape proves a roll.
+                        decisions = (json.loads(raw)['payload'] for raw in records)
+                        first_decision = next(decisions, None)
+                        coupling=ChanceControl(folder/f'native-{stream}',env_config,
+                            first_chance=first_decision['chance'] if first_decision is not None else None)
                         env = original.OwningShowdownEnv(coupling.config); root['native_started'] = True
                         env.reset_pool_sets(packed, seed=native_seed_start+ordinal)
                         initial_audit=coupling.initialized();root['initial_chance_audit']=initial_audit
@@ -1308,8 +1316,8 @@ def compare_trace(measured, path, pool, catalog, *, expected_trace_sha256, nativ
                             except Exception as error:
                                 owner_errors[side] = str(error)
                         root['initial_owner_reference_errors'] = list(owner_errors)
-                        for raw in records:
-                            captured = json.loads(raw)['payload']; row = dict(stream_id=stream, request=captured['request'],
+                        for captured in chain(() if first_decision is None else (first_decision,), decisions):
+                            row = dict(stream_id=stream, request=captured['request'],
                                 state_status='UNKNOWN', owners=[{},{}], engine_raw=captured['after']['raw'])
                             try:
                                 if stopped: raise ValueError('PRIOR_NATIVE_REFUSAL:'+stopped)

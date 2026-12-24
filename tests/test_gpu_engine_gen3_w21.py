@@ -1012,6 +1012,98 @@ class SimulatorProofTests(unittest.TestCase):
                 self.assertIn(('quick_claw', None, roll), steps[0])
                 self.assertIn(('quick_claw', None, roll), steps[2])
 
+    def test_quick_claw_first_decision_in_both_comparators(self):
+        from types import SimpleNamespace
+        import jax.numpy as j
+        from gpu_engine import fidelity, finite_gameplay_comparison as finite
+
+        teams = [team(snorlax('splash', held='quickclaw')), team(electrode('splash'))]
+        showdown = self.ep.Showdown(NODE, self.root)
+        try:
+            prepared = showdown.ask(cmd='prepare', teams=teams)
+        finally:
+            showdown.close()
+        packed = finite.original.pack_sets(prepared['sets'], showdown_root=self.root, node=NODE)
+        engine = self.ep.Engine(self.metadata, lanes=1)
+        engine.explicit_genders = prepared['genders']
+        state = engine.start(prepared['rows'])
+        sampled = engine.transition.sample_chance_inputs(state)
+        layout = {k: dict(dtype=str(v.dtype), shape=list(v.shape[1:])) for k, v in state._asdict().items()}
+        config = finite.original.LocalShowdownConfig(showdown_root=Path(self.root), node_binary=NODE)
+
+        def check_turn(initial, events, log, roll):
+            self.assertIn('DEFERRED_QUICK_CLAW_ROLL', [e['kind'] for e in initial])
+            self.assertFalse(any(e['kind'] in ('INITIAL_RANDOM', 'UNRESOLVED') for e in initial + events))
+            self.assertEqual([e['raw'] for e in events if e.get('role') == 'quick_claw'], [roll])
+            order = [line.split('|')[2][:2] for line in log if line.startswith('|move|')]
+            self.assertEqual(order, ['p1', 'p2'] if roll == 0 else ['p2', 'p1'])
+
+        for roll in (0, 4, None):
+            with self.subTest(path='fidelity', roll=roll):
+                current = state
+                tape = fidelity.chance_tape(state, 0, 0)
+                if roll is None:
+                    current = SimpleNamespace(**{k: v for k, v in state._asdict().items()
+                                                 if k not in finite.HELD_EXTRA_FIELDS})
+                    del tape['quick_claw'], tape['held_extra']
+                    advance = mock.Mock(side_effect=AssertionError('historical initialization must stop'))
+                else:
+                    tape['quick_claw'] = roll
+                    chance = sampled._replace(quick_claw=j.asarray([roll], j.int32))
+                    advance = lambda s, a: engine.step(s, a, chance)
+                # Select the sole move on each side, leaving legal-action and state comparison intact.
+                with mock.patch.object(fidelity.random.Random, 'choice', side_effect=min), \
+                     mock.patch.object(fidelity, 'chance_tape', return_value=tape):
+                    row = fidelity.run_one_game(current, *packed, self.metadata, Path(self.root), NODE,
+                        fidelity.SLEEP_CLAUSE_FORMAT, advance,
+                        game=0, seed_offset=0, request_cap=1)
+                if roll is None:
+                    self.assertEqual(row['status'], 'UNRESOLVED_INITIAL_CHANCE', row)
+                    self.assertIn('INITIAL_RANDOM', [e['kind'] for e in row['initial_chance_audit']])
+                    self.assertEqual(row['steps'], [])
+                else:
+                    self.assertEqual(row['status'], 'REQUEST_CAP', row)
+                    check_turn(row['initial_chance_audit'], row['steps'][0]['chance_audit'], row['native_log_tail'], roll)
+
+            with self.subTest(path='finite', roll=roll), tempfile.TemporaryDirectory() as folder:
+                raw = {k: v.tolist() for k, v in sampled._asdict().items() if v is not None}
+                if roll is None:
+                    del raw['quick_claw'], raw['held_extra']
+                else:
+                    raw['quick_claw'] = [roll]
+                captured = dict(stream_id=1, request=0, before=dict(state=finite.trace.state_packet(state, 0)), chance=raw)
+                control = finite.ChanceControl(Path(folder) / 'native', config, first_chance=raw)
+                env = finite.original.OwningShowdownEnv(control.config)
+                try:
+                    env.reset_pool_sets(packed, seed=670000000)
+                    initial = control.initialized()
+                    if roll is None:
+                        self.assertIn('INITIAL_RANDOM', [e['kind'] for e in initial])
+                        continue
+                    selected = [dict(requested=True, kind='move', move='splash')] * 2
+                    actions = finite.native_actions(env, env.snapshot(), selected, teams)
+                    control.begin(captured, layout, installations=finite.FRESH_CONSTRUCTION)
+                    env.step(actions)
+                    check_turn(initial, control.end(), env.snapshot().bridge_snapshot['battle']['log'], roll)
+                finally:
+                    env.close()
+
+    def test_focus_band_at_one_hp_preserves_fire_thaw(self):
+        # Ice Beam leaves the slower target frozen at 1 HP. Its thaw roll is 99.
+        # Flamethrower then triggers a second save, this time dealing zero.
+        with mock.patch.object(self.ep, 'compare_lane', wraps=self.ep.compare_lane) as compared:
+            got = self.prove('w21_focusband_thaw', [team(snorlax('icebeam', 'flamethrower')),
+                             team(electrode('splash', held='focusband', level=20))],
+                             [['move 1', 'move 1'], ['move 2', 'move 1']],
+                             tape={'held_extra.0.6': 0, 'secondary.0': 0})
+        self.assertEqual([self.roles(s, 'focus_band') for s in got[()]], [[('focus_band', 0, 0)]] * 2)
+        self.assertEqual(compared.call_count, 3)  # constructor and two turns
+        for call, status, native in zip(compared.call_args_list[1:], (6, 0), ('frz', '')):
+            view, snapshot = call.args[:2]
+            target = snapshot['sides'][1]['mons'][0]
+            self.assertEqual((target['hp'], target['status']), (1, native))
+            self.assertEqual((view['hp'][1, 0], view['status'][1, 0]), (1, status))
+
     def test_focus_band_single_and_multi_hit(self):
         got = self.prove('w21_focusband', [team(snorlax('tackle')), team(electrode('splash', held='focusband'))],
                          [['move 1', 'move 1']], [('held_extra.0.6', (0, 1, 9))])
