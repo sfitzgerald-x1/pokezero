@@ -147,8 +147,8 @@ class HelperTests(unittest.TestCase):
         locked = out._replace(choice_move=out.choice_move.at[:, 0, 0].set(j.asarray([TRANSFORM, TACKLE])))
         unlocked = transform.choice_unlock(locked, True)
         self.assertEqual(np.asarray(unlocked.choice_move)[:, 0, 0].tolist(), [0, TACKLE])
-        plain = s._replace(choice_move=s.choice_move.at[:, 0, 0].set(TACKLE))            # not transformed: untouched
-        self.assertEqual(np.asarray(transform.choice_unlock(plain, True).choice_move)[:, 0, 0].tolist(), [TACKLE, TACKLE])
+        plain = s._replace(choice_move=s.choice_move.at[:, 0, 0].set(TACKLE))  # also absent before Transform
+        self.assertEqual(np.asarray(transform.choice_unlock(plain, True).choice_move)[:, 0, 0].tolist(), [0, 0])
 
 
 class ConstructorTests(unittest.TestCase):

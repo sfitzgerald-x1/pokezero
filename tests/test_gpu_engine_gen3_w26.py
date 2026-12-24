@@ -38,7 +38,8 @@ SPLASH, TACKLE, BATONPASS, PROTECT = MV['splash'], MV['tackle'], MV['batonpass']
 THUNDERBOLT, EMBER = MV['thunderbolt'], MV['ember']
 MIMIC, SKETCH, ROLEPLAY, SKILLSWAP = MV['mimic'], MV['sketch'], MV['roleplay'], MV['skillswap']
 CONVERSION, CONVERSION2, CAMOUFLAGE, PSYCHUP = MV['conversion'], MV['conversion2'], MV['camouflage'], MV['psychup']
-ABILITIES = w13.T_ABILITIES + ['flashfire', 'airlock', 'wonderguard', 'truant', 'intimidate']
+ABILITIES = w13.T_ABILITIES + ['flashfire', 'airlock', 'wonderguard', 'truant', 'intimidate', 'immunity', 'insomnia']
+ITEMS = w13.T_ITEMS + ['choiceband']
 AB = {name: i for i, name in enumerate(ABILITIES)}
 THICKFAT = AB['thickfat']
 W26_STATE_LEAVES = ('mimic_restore', 'pp_ups', 'last_used_move', 'last_used_type', 'conversion_type_draws')
@@ -67,7 +68,7 @@ def metadata():
     for attack, defend, value in ((ELECTRIC, ELECTRIC, .5), (ELECTRIC, GRASS, .5), (ELECTRIC, DRAGON, .5),
                                   (ELECTRIC, GROUND, 0), (NORMAL, ROCK, .5), (NORMAL, STEEL, .5), (NORMAL, GHOST, 0)):
         chart[attack - 1, defend - 1] = value
-    meta['vocabulary'] = dict(meta['vocabulary'], moves=list(MOVES), abilities=list(ABILITIES))
+    meta['vocabulary'] = dict(meta['vocabulary'], moves=list(MOVES), abilities=list(ABILITIES), items=list(ITEMS))
     meta['moves'] = rows
     meta['type_chart'] = chart.tolist()
     return meta
@@ -367,6 +368,20 @@ class LastUsedTests(W26Harness, unittest.TestCase):
 class MimicSketchTests(W26Harness, unittest.TestCase):
     FOE_LAST = {'last_move': [((1, 0), THUNDERBOLT)]}
 
+    def test_choice_band_checks_all_slots_after_mimic_or_sketch(self):
+        from gpu_engine.state import usable_moves
+        band = {'item': [((0, 0), ITEMS.index('choiceband'))]}
+        lanes = [(move, w13.merge(self.FOE_LAST, band, slots(0, [move, second, EMBER, SPLASH])))
+                 for move, second in ((MIMIC, TACKLE), (SKETCH, TACKLE), (MIMIC, MIMIC))]
+        s = self.play(self.build(lanes), self.chance(3))
+        self.assertEqual(self.at(s, 'moves', 0)[:, :2].tolist(),
+                         [[THUNDERBOLT, TACKLE], [THUNDERBOLT, TACKLE], [THUNDERBOLT, MIMIC]])
+        self.assertEqual(self.at(s, 'choice_move', 0).tolist(), [0, 0, MIMIC])
+        self.assertEqual(np.asarray(usable_moves(s))[:, 0].tolist(),
+                         [[True] * 4, [True] * 4, [False, True, False, False]])
+        next_turn = self.play(s, self.chance(3), actions=[[0, 0], [0, 0], [1, 0]])
+        self.assertEqual(self.at(next_turn, 'last_move', 0)[:2].tolist(), [THUNDERBOLT, THUNDERBOLT])
+
     def test_mimic_writes_the_first_mimic_slot_and_its_record(self):
         lanes = [(MIMIC, w13.merge(self.FOE_LAST, slots(0, [MIMIC, TACKLE, EMBER, SPLASH]))),
                  (MIMIC, w13.merge(self.FOE_LAST, slots(0, [MIMIC, TACKLE, EMBER, THUNDERBOLT]))),   # known: fails
@@ -411,8 +426,8 @@ class MimicSketchTests(W26Harness, unittest.TestCase):
                           {'disabled': [((0, 0, 0), True), ((0, 0, 1), True)], 'disable_move': [((0, 0), MIMIC)],
                            'disable_counter': [((0, 0), 3)]})
         state = self.build([(MIMIC, edits)])
-        s, _ = self.t._copy_and_change(state, self.table, j.array([0]), j.array([MIMIC]),
-                                       acts=j.array([True]), hit=j.array([True]), draw=j.array([0]))
+        s, _, _, _ = self.t._copy_and_change(
+            state, self.table, j.array([0]), j.array([MIMIC]), acts=j.array([True]), hit=j.array([True]), draw=j.array([0]))
         self.assertEqual(int(s.moves[0, 0, 0, 0]), THUNDERBOLT)
         self.assertFalse(bool(s.disabled[0, 0, 0, 0]))
         self.assertEqual(int(s.disable_move[0, 0, 0]), MIMIC)

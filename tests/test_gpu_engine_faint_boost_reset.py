@@ -15,7 +15,7 @@ import numpy as np
 from gpu_engine import transition as tr,state,mechanics,multihit,held_extra,party_order,request_law
 from gen3_w21_delta import before_w21_transition
 from gpu_engine_transition_certification import CURRENT_TRANSITION
-from test_gpu_engine_runswitch_speed_transition_delta import GEN3_TRANSITION_DELTA,PART3_TRANSITION_DELTA,SPEED_DELTA,PREVIOUS_TRANSITION_SHA256,undo as undo_transition_delta
+from test_gpu_engine_runswitch_speed_transition_delta import CURRENT_TRANSITION_SHA256,GEN3_TRANSITION_DELTA,PART3_TRANSITION_DELTA,SPEED_DELTA,PREVIOUS_TRANSITION_SHA256,undo as undo_transition_delta
 import test_gpu_engine_self_destruct as destruct
 import test_gpu_engine_weather as weather
 import test_gpu_engine_entry as entry
@@ -185,6 +185,7 @@ class FaintBoostResetTests(unittest.TestCase):
         # accepted GEN3_TRANSITION_DELTA, as the Seismic Toss and direct-KO controls do); the original whole-program
         # comparison, normalisation and HP / RNG mutation controls then run on the restored program. Its identity: the
         # remaining declared reversals reach the anchor.
+        self.assertEqual(hashlib.sha256(source.encode()).hexdigest(),CURRENT_TRANSITION_SHA256)
         restored=undo_transition_delta(before_w21_transition(),GEN3_TRANSITION_DELTA)
         self.assertEqual(hashlib.sha256(undo_transition_delta(restored,PART3_TRANSITION_DELTA+SPEED_DELTA).encode()).hexdigest(),PREVIOUS_TRANSITION_SHA256)
         certified=subprocess.check_output(['git','show',CURRENT_TRANSITION+':gpu_engine/transition.py'])

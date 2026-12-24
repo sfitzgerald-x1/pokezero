@@ -186,11 +186,10 @@ def faint_mimic_departure(state, copy_table):
 
 
 def update_cure(state, side, eligible, entry_table):
-    """Gen < 5 runs eachEvent('Update') after every action (sim/battle.ts:2938). Right after a successful Transform
+    """Gen < 5 runs eachEvent('Update') after every action (sim/battle.ts:2938). After Transform, Role Play or Skill Swap
     (eligible) a copied Immunity, Limber, Insomnia, Vital Spirit, Water Veil or Magma Armor cures the matching status
     (-activate, cureStatus), and a copied Own Tempo ends confusion (data/abilities.ts:2051, 2322, 3098; the same tables as
-    entry.enter's). No other path gives an active a curing ability it did not hold at entry. Returns (state, cured,
-    unconfused), each [B]."""
+    entry.enter's). Returns the state and two [B] masks for status and confusion cures."""
     sides = _sides(state, side, eligible) & (_cells(state, state.hp) > 0)
     ability = _cells(state, state.ability)
     status = _cells(state, state.status)
@@ -209,11 +208,10 @@ def update_cure(state, side, eligible, entry_table):
 
 def choice_unlock(state, eligible):
     """endTurn's DisableMove: choicelock's onDisableMove drops a lock whose move the holder no longer has
-    (data/conditions.ts:350, `!pokemon.hasMove(this.effectState.move)`). Only a transformed active can hold such a lock
-    (a Choice holder's Transform locks on `transform`, then holds the copied moves; it keeps the lock when the donor
-    itself knows Transform), so this is gated on the flag and leaves every other lane bitwise."""
+    (data/conditions.ts:350, `!pokemon.hasMove(this.effectState.move)`). Transform, Mimic and Sketch
+    can replace the locked slot. A duplicate in any other slot keeps the lock, even when out of PP."""
     lock = _cells(state, state.choice_move)
     known = jnp.any(_cells(state, state.moves) == lock[..., None], axis=-1)
     eligible = jnp.broadcast_to(jnp.asarray(eligible), (state.hp.shape[0],))
-    drop = eligible[:, None] & state.transformed & (lock > 0) & ~known
+    drop = eligible[:, None] & (lock > 0) & ~known
     return state._replace(choice_move=jnp.where(_at_active(state, drop), 0, state.choice_move))

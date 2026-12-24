@@ -77,8 +77,8 @@ DOMAIN_PINS = {
     'state.py': 'dcd0297fed94fbd6c8436278897571b7bcb2379d3c0ec15c2872be120e28d558',
     'stockpile.py': '19a1a0c6b28df3591b19272ca9e82b907a93028d586d8fb5aff8efa7c20e713c',
     'sustain.py': '0b575a55f091312679058e0ab990116b1f2348f163654ae777e293c1e7b51b24',
-    'transform.py': '171911ba0f3a47d4456748f6ded826737e1eaafcb9cfa98876c2933964008310',
-    'transition.py': 'd0ee2c115132caa2f6a6494f91c0794853765bacac8775f242413bea27f21037',
+    'transform.py': 'e0f6319372ddcb533d5d5cdc3724461d171b940dd54d3fc16dec855eba90f3f3',
+    'transition.py': '60876dc2f24d94dca3213e8842661c9715b912965363280e1483a644c9bad62d',
     'two_turn.py': 'ff85923a1efa74c18c1d3b7befd0171378d751e88eb34e0a773def30f24d7819',
     'variable_moves.py': '0d3655aac5b547782457be46ebfee0b8b66ece3a360d05d4ec34cebbf801ea6d',
     'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',
@@ -86,7 +86,7 @@ DOMAIN_PINS = {
 # Filled only after reviewed implementation stabilizes; drift must refuse.
 MAPPING_PINS = {
     'carry_law.py': '905b11660d3bd3adfcfa7c98af01b0e1c9261c726769a58a5521b07821f536db',
-    'chance_consumers.py': 'f1f141e50d9bcf1d992dfdb3a1f104acaf76f34ea78793d74107986915ddd484',
+    'chance_consumers.py': '49da29c3927861dd8125cbfb18cfec4fdcf12fb9e0c469346397ae7290b11e3f',
     'conditioned_future.py': 'a9b37c9e87a6ea502bca2879d04f8dbb4bb3b8cd9f9e8f672084099660f239bb',
     'fidelity_panel.py': 'ec399ca76feadbc9cf67188c5d1b21dde614abaffb1001c20385a818fbb0944c',
     'finite_law.py': 'e5c504b121602d1361b251b774a596a20bf39f79eae21acfaa53d5051e2f89f9',

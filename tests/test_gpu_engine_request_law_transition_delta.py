@@ -29,7 +29,7 @@ from tests.test_gpu_engine_runswitch_speed_transition_delta import undo as undo_
 # The wave-1 integration's position-zero anchor amendment, declared once there and undone first of K's deltas; wave 3's,
 # W20's, the Rage / Leppa batch's and wave 2's W05 deltas and K's chain, declared there too, are undone latest first.
 from tests.test_gpu_engine_runswitch_speed_transition_delta import (
-    AFTER_W15_TRANSITION_SHA256, BEFORE_RAGE_LEPPA_TRANSITION_SHA256, BEFORE_W05_TRANSITION_SHA256,
+    CURRENT_TRANSITION_SHA256, AFTER_W15_TRANSITION_SHA256, BEFORE_RAGE_LEPPA_TRANSITION_SHA256, BEFORE_W05_TRANSITION_SHA256,
     BEFORE_W20_TRANSITION_SHA256, BEFORE_WAVE3_CHAIN, BEFORE_WAVE3_TRANSITION_SHA256, BEFORE_WAVE4_TRANSITION_SHA256,
     BEFORE_W17_TRANSITION_SHA256, BEFORE_WAVE5_TRANSITION_SHA256, BEFORE_WAVE6_TRANSITION_SHA256, BEFORE_WAVE7_TRANSITION_SHA256, GEN3_INT1_ANCHOR_MUTANTS,
     GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA, GEN3_K_TRANSITION_DELTA, GEN3_RAGE_LEPPA_TRANSITION_DELTA,
@@ -467,6 +467,7 @@ class DeclaredDeltaTests(unittest.TestCase):
     def test_transition_differs_from_its_previous_certification_only_by_the_declared_edits(self):
         # The later, separately declared Gen 3 W02 and W01, Part-3 and stored-speed deltas are undone first, latest first
         # (declared once in runswitch_speed_transition_delta).
+        self.assertEqual(hashlib.sha256((ROOT / 'gpu_engine/transition.py').read_bytes()).hexdigest(), CURRENT_TRANSITION_SHA256)
         current = undo_stored_speeds(before_w21_transition())
         restored = undo(current, TRANSITION_DELTA)
         self.assertEqual(hashlib.sha256(restored.encode()).hexdigest(), PREVIOUS_TRANSITION_SHA256)

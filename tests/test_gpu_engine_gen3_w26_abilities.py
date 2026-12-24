@@ -5,7 +5,6 @@ WeatherChange run BEFORE the new abilities are installed; Truant's clock is kept
 is synthesised; Wonder Guard fails both. Psych Up copies the seven stages only (never Focus Energy). Stolen members are
 W27's (PENDING-REFIT: W27).
 """
-import importlib.util
 import inspect
 import sys
 import unittest
@@ -20,13 +19,11 @@ if str(HERE) not in sys.path:
 import test_gpu_engine_gen3_w13 as w13  # noqa: E402
 import test_gpu_engine_gen3_w26 as w26  # noqa: E402
 
-HAS_JAX = bool(importlib.util.find_spec('jax'))
 AB = w26.AB
 ROLEPLAY, SKILLSWAP, PSYCHUP, SPLASH = w26.ROLEPLAY, w26.SKILLSWAP, w26.PSYCHUP, w26.SPLASH
 ABILITY = lambda side, name: {'ability': [((side, 0), AB[name])]}
 
 
-@unittest.skipUnless(HAS_JAX, 'requires JAX')
 class OrderSourceTests(unittest.TestCase):
     """The End effects precede the installation in transition._copy_and_change (source order)."""
 
@@ -46,7 +43,6 @@ class OrderSourceTests(unittest.TestCase):
         self.assertNotIn('TRUANT', code)
 
 
-@unittest.skipUnless(HAS_JAX, 'requires JAX')
 class AbilityTests(w26.W26Harness, unittest.TestCase):
     def test_role_play(self):
         """0 Role Play onto Thick Fat from Flash Fire (FLASH_FIRE set): the bit clears, the user gets Thick Fat. 1 the
@@ -86,9 +82,38 @@ class AbilityTests(w26.W26Harness, unittest.TestCase):
         self.assertEqual(np.asarray(s.boosts)[0, 0, 0].tolist(), foe)
         np.testing.assert_array_equal(np.asarray(s.volatile)[0, 0], np.asarray(state.volatile)[0, 0])
 
-    @unittest.skip('PENDING-REFIT: W27 stolen Psych Up (Snatch effective user, X13)')
-    def test_stolen_psych_up(self):
-        pass
+    def test_role_play_immunity_cures_poison_before_residual(self):
+        edits = w13.merge(ABILITY(1, 'immunity'), {'status': [((0, 0), self.m.PSN)]})
+        s = self.play(self.build([(ROLEPLAY, edits)]), self.chance(1))
+        self.assertEqual(int(s.ability[0, 0, 0]), AB['immunity'])
+        self.assertEqual(int(s.status[0, 0, 0]), self.m.NONE)
+        self.assertEqual(int(s.hp[0, 0, 0]), 320)
+
+    def test_skill_swap_wakes_nightmare_target_before_its_action(self):
+        from gpu_engine.residual_volatiles import NIGHTMARE
+        edits = w13.merge(ABILITY(0, 'insomnia'), ABILITY(1, 'immunity'), w13.ASLEEP(1),
+                          w13.bits(1, NIGHTMARE), w26.slots(1, [w26.TACKLE]),
+                          {'status': [((0, 0), self.m.PSN)]})
+        s = self.play(self.build([(SKILLSWAP, edits)]), self.chance(1))
+        self.assertEqual(np.asarray(s.ability)[0, :, 0].tolist(), [AB['immunity'], AB['insomnia']])
+        self.assertEqual(np.asarray(s.status)[0, :, 0].tolist(), [self.m.NONE, self.m.NONE])
+        self.assertEqual(int(s.status_counter[0, 1, 0]), 0)
+        self.assertEqual(int(s.volatile[0, 1, 0]) & int(NIGHTMARE), 0)
+        self.assertEqual(int(s.last_move[0, 1, 0]), w26.TACKLE)
+        self.assertLess(int(s.hp[0, 0, 0]), 320)
+
+
+class SnatchRefusalTests(unittest.TestCase):
+    def test_stolen_psych_up_requires_snatch_admission_in_w27(self):
+        from gpu_engine import ported
+        import test_gpu_engine_ported_refusal as refusal
+
+        plist = ported.load()
+        pool = refusal.Pool(plist)
+        pool.vocabulary = refusal.vocabulary_for(plist, ('moves', 'snatch'))
+        members = [pool.member(0, 0, moves=('psychup',)), pool.member(1, 0, moves=('snatch',))]
+        self.assertEqual(ported.unported(members, pool.vocabulary, ported=plist, require_complete=True),
+                         (ported.Finding(1, 0, 'move', 'snatch', 'unported'),))
 
 
 if __name__ == '__main__':

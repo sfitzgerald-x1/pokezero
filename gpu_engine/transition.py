@@ -481,7 +481,7 @@ def _copy_and_change(work,table,side,move,acts,hit,draw):
       2 reads the TARGET's last_used_move / last_used_type (lastMoveUsed), never last_move.
     - Psych Up (copy_moves.psych_up): the user's seven stages become the target's; no volatile bit (Focus Energy) is read
       or written. The user is this actor; a Snatch-stolen use (X13 effective user) is W27's: PENDING-REFIT: W27.
-    Returns (work, acting [B]): lanes on which a member executed (for the fail-closed public projections)."""
+    Returns work, the public execution mask and the user and foe ability-change masks for Update."""
     copy=table.copy
     rows=jnp.arange(work.hp.shape[0]);foe=1-side
     user_alive=_active(work.hp,work,side)>0
@@ -537,7 +537,7 @@ def _copy_and_change(work,table,side,move,acts,hit,draw):
     # Psych Up: all seven stages, nothing else.
     work=work._replace(boosts=_set_active(work.boosts,work,side,copy_moves.psych_up(copy,move,_active(work.boosts,work,side),
         _active(work.boosts,work,foe),eligible=targeted)))
-    return work,acting
+    return work,acting,played.success | swapped.success,swapped.success
 
 
 def _nightmare_sync(before,after,*,_device_public=None):
@@ -4112,7 +4112,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 # (_copy_and_change). `move` is the post-Sleep-Talk move (a called member included); PP was paid above;
                 # Protect is already in `hit` for the members with the protect flag. Every acting member lane is UNKNOWN
                 # on the lifecycle tape and the device projection (no public owner registered for these lines yet).
-                work,_w26_acting=_copy_and_change(work,table,side,move,acts,hit,conversion_type_draws[rows,side])
+                work,_w26_acting,_user_changed,_foe_changed=_copy_and_change(
+                    work,table,side,move,acts,hit,conversion_type_draws[rows,side])
                 if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w26_acting)
                 if _device_public is not None:device_public.copy_and_change(_device_public,work,side,_w26_acting)
             # Charm's primary boosts (moveHit after TryHit): Protect is already in `hit`; a
@@ -5066,16 +5067,28 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             queue_first=jnp.where(explodes,side,foe),_public_trace=_public_trace,
             _lifecycle=_lifecycle_trace,_device_public=_device_public)
         work=_clear_fainted_boosts(work,_faint_before_hp,eligible=live & move_context)
-        if table.transform is not None and table.effects is not None:
-            # Gen < 5 eachEvent('Update') after the action (sim/battle.ts:2938): a copied curing ability or Own Tempo acts now.
-            _nightmare_before=work   # Gen 3 batch W13: a copied Insomnia / Vital Spirit wakes the user (cureStatus)
-            work,_transform_cured,_transform_unconfused=shift.update_cure(work,side,_transform_copied,table.entry)
-            work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)
-            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_transform_cured|_transform_unconfused)
-            if _device_public is not None:
-                # -activate|X|ability: ... (B2 ignores a transformed mon's ability claim), then -curestatus or -end confusion.
-                device_public.observe(_device_public,work,_transform_cured)
-                device_public.confusion_end(_device_public,work,side,_transform_unconfused)
+        if table.effects is not None and (table.transform is not None or table.copy is not None):
+            # Gen < 5 eachEvent('Update') after this action, before the next mover (sim/battle.ts:465,2938).
+            # Only Skill Swap can change both abilities. Cures are independent on a Speed tie.
+            _user_update=_transform_copied if table.transform is not None else jnp.zeros_like(acts)
+            if table.copy is None:
+                _updates=((side,_user_update),)
+            else:
+                _user_update|=_user_changed
+                _user_first=stored_speed[rows,side]>=stored_speed[rows,foe]
+                _fast=jnp.where(_user_first,side,foe)
+                _updates=((_fast,jnp.where(_user_first,_user_update,_foe_changed)),
+                          (1-_fast,jnp.where(_user_first,_foe_changed,_user_update)))
+            for _holder,_changed in _updates:
+                _nightmare_before=work   # Gen 3 batch W13: a copied Insomnia / Vital Spirit wakes the holder
+                work,_cured,_unconfused=shift.update_cure(work,_holder,_changed,table.entry)
+                work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)
+                if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_cured|_unconfused)
+                if _device_public is not None:
+                    # An acquired ability reveals no original ability. Transform claims are ignored.
+                    device_public.reveal_ability(_device_public,work,_holder,_cured|_unconfused,original=False)
+                    device_public.observe(_device_public,work,_cured)
+                    device_public.confusion_end(_device_public,work,_holder,_unconfused)
         # Gen 3 batch W09 (WIRE-RULINGS X7.16): the move action's closing Update (sim/battle.ts:2988-2990: gen < 5, not
         # 'start', not a switch/instaswitch). It runs only when no replacement request returns first (:2981-2986): both
         # actives alive and no Baton Pass switch; a drag already ran it at the drag site. A cancelled, paused or displaced
@@ -6174,8 +6187,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         _end_turn=~work.done & ~work.pending_residual & ~jnp.any(work.forced_switch,axis=1)
         work=work._replace(choice_move=jnp.where(_end_turn[:,None,None] & ~table.items.choice_band[work.item],
             0,work.choice_move))
-    if table.transform is not None:
-        # The same DisableMove drops a transformed holder's lock on a move it no longer has (transform.choice_unlock).
+    if table.transform is not None or table.copy is not None:
+        # DisableMove checks all four slots after Transform, Mimic or Sketch, including duplicate moves.
         work=shift.choice_unlock(work,~work.done & ~work.pending_residual & ~jnp.any(work.forced_switch,axis=1))
     work = jax.tree.map(lambda old, new: jnp.where(live.reshape((-1,) + (1,) * (old.ndim - 1)), new, old), state, work)
     if _device_public is not None:
