@@ -63,7 +63,7 @@ DOMAIN_PINS = {
     'side_conditions.py': '607a10bdb10c1d92e7354d4df9239b7dbfc103adb741e0a18f248742a65aebfc',
     'sleep_talk.py': '968a78ddde87158b13f68dfcacc2158f07336d82c1be472d2283421e8583c154',
     'solar_beam.py': '5463e103392e24df7cc560003740b7e425aba766a0d1bba90ff4428606849155',
-    'special_damage.py': '7872dd1bda9eee1dae0d80d4ebc3e7090a2f3a0c5c3cf461a6d0ef9d4e1c30ca',
+    'special_damage.py': 'dea5cbd72a435d9b115f20957f87731438ae6b4393bad35a1c84282dabf57bd0',
     'state.py': '15fb5df36b69c5a7357b781b5ddb8067de1163e76312e37f8fe2fea4d14ebf9b',
     'stockpile.py': '19a1a0c6b28df3591b19272ca9e82b907a93028d586d8fb5aff8efa7c20e713c',
     'sustain.py': '0b575a55f091312679058e0ab990116b1f2348f163654ae777e293c1e7b51b24',

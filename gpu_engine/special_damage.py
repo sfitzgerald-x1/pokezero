@@ -111,7 +111,8 @@ SPECIES_SCHEMA = "pokezero.gen3-special-damage-species.v1"
 SIMULATOR_COMMIT = "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7"
 # Vocabulary species that are not National Dex species (number 0, base Def 0): the generator writes no row for them
 # (generate_gen3_special_damage.cjs NON_DEX_SPECIES, the same ids). No team has one, so their table row is all 0, like '_none'.
-NON_DEX_SPECIES = ("missingno", "")
+NON_DEX_SPECIES = ("missingno",)
+SENTINEL_SPECIES = ("_none", "")
 
 
 class SpecialDamageTable(NamedTuple):
@@ -128,8 +129,8 @@ class SpecialDamageTable(NamedTuple):
 
 
 def _missing_species(species, species_data):
-    """The vocabulary species that need a row and have none ('_none' and NON_DEX_SPECIES need none)."""
-    return [name for name in species if name != "_none" and name not in NON_DEX_SPECIES and name not in species_data]
+    """The vocabulary species that need a row and have none (SENTINEL_SPECIES and NON_DEX_SPECIES need none)."""
+    return [name for name in species if name not in SENTINEL_SPECIES and name not in NON_DEX_SPECIES and name not in species_data]
 
 
 def from_metadata(metadata, species_data: Mapping[str, tuple]):
@@ -147,7 +148,7 @@ def from_metadata(metadata, species_data: Mapping[str, tuple]):
         raise ValueError("special_damage: species data missing for vocabulary species: " + ", ".join(missing))
     rows = []
     for name in species:
-        if name == "_none" or name in NON_DEX_SPECIES:
+        if name in SENTINEL_SPECIES or name in NON_DEX_SPECIES:
             rows.append((0, 0, 0))
             continue
         row = species_data[name]
@@ -177,7 +178,7 @@ def load_species_data(path=SPECIES_FILE):
     if (type(doc) is not dict or set(doc) != {"schema", "generator", "simulator_commit", "columns", "species"}
             or doc["schema"] != SPECIES_SCHEMA or doc["simulator_commit"] != SIMULATOR_COMMIT
             or doc["columns"] != ["weighthg", "base_atk", "base_def"] or type(doc["species"]) is not dict
-            or not doc["species"] or any(name in doc["species"] for name in NON_DEX_SPECIES)):
+            or not doc["species"] or any(name in doc["species"] for name in SENTINEL_SPECIES + NON_DEX_SPECIES)):
         raise ValueError(f"special_damage: {path.name} is not a {SPECIES_SCHEMA} file from {SIMULATOR_COMMIT}")
     return doc["species"]
 
