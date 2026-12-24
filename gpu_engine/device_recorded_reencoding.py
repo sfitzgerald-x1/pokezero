@@ -172,8 +172,11 @@ def decode_chance(packet):
     # Gen 3 batch W18 (F-CRIT): crit_third ([1,2,6], each integral cell bound 3) is appended and optional in the same way.
     # Gen 3 batch W26 (M13): conversion_type ([1,2], bound 12252240) is appended and optional in the same way.
     # Gen 3 batch W27 (M15): bounce_accuracy ([1,2], bound 100) is appended and optional in the same way.
+    # Gen 3 batch W25 (M12): caller_pick and metronome ([1,2] each) are appended and optional in the same way.
     from .held_extra import HELD_EXTRA_BOUNDS
-    required=set(ChanceInputs._fields)-{'effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue','item_pick','quick_claw','held_extra','crit_third','conversion_type','bounce_accuracy'}
+    from .callers import CALLER_PICK_BOUND
+    from .caller_wire import METRONOME_BOUND
+    required=set(ChanceInputs._fields)-{'effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue','item_pick','quick_claw','held_extra','crit_third','conversion_type','bounce_accuracy','caller_pick','metronome'}
     if type(packet)is not dict or not required<=set(packet)<=set(ChanceInputs._fields):raise ValueError('all saved ChanceInputs required')
     arrays={}
     for key in ChanceInputs._fields:
@@ -190,7 +193,8 @@ def decode_chance(packet):
             else np.array(MULTIHIT_BOUNDS) if key=='multihit' else np.array(HELD_EXTRA_BOUNDS) if key=='held_extra'
             else 5 if key=='quick_claw'
             else 100 if key in ('secondary','shed_skin','delayed_accuracy','bounce_accuracy') else 2 if key in ('entry_ties','initial_tie','residual_ties')
-            else 3 if key=='crit_third' else 30300 if key=='random_power' else 12252240 if key=='conversion_type' else LOCK_FATIGUE_BOUND if key=='lock_fatigue' else 60)
+            else 3 if key=='crit_third' else 30300 if key=='random_power' else 12252240 if key=='conversion_type' else LOCK_FATIGUE_BOUND if key=='lock_fatigue'
+            else CALLER_PICK_BOUND if key=='caller_pick' else METRONOME_BOUND if key=='metronome' else 60)
         if a.shape!=shape or a.dtype.kind not in 'iu' or np.any(a<0) or np.any(a>=bound):
             raise ValueError('saved chance shape/range differs: '+key)
         arrays[key]=a.astype(np.int32)

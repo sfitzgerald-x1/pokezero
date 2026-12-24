@@ -166,6 +166,11 @@ W26_FIELDS = (MIMIC_RESTORE_FIELD, PP_UPS_FIELD, *LAST_USED_FIELDS, CONVERSION_T
 # without it maps. The two turn-local volatile bits W27 sets (reflect_steal.SNATCH bit 23, MAGIC_COAT bit 24) have no entry
 # in VOLATILES, so a live one is refused by the existing UNMAPPED_VOLATILE_BITS gap.
 BOUNCE_ACCURACY_FIELD = "bounce_accuracy_draws"
+# Gen 3 batch W25 (WIRE-RULINGS P14, M12.R7/R8). Mirror Move alone reads the attackedBy record, and the callers alone read
+# the two streams; DYNAMIC_INVENTORY refuses every party that knows one, so a mapped root never reads any of the six.
+# A historical state without the leaves maps.
+ATTACK_RECORD_FIELDS = ("last_attacked_move", "last_attacker", "prev_attacked_move", "prev_attacker")
+CALLER_STREAM_FIELDS = ("caller_pick_draws", "metronome_draws")
 
 # Every field must have an explicit policy, including external chance addresses.
 FIELD_POLICY = {
@@ -269,6 +274,8 @@ FIELD_POLICY = {
     "last_used_type": "lastMoveUsed type after ModifyMove (W26, P7a); refuses when nonzero with Conversion 2 in the inventory, else inactive",
     CONVERSION_TYPE_FIELD: "future-reused while suspended; otherwise inactive consumed conversion_type draw (Conversion / Conversion 2, W26)",
     BOUNCE_ACCURACY_FIELD: "future-reused while suspended; otherwise inactive consumed bounce_accuracy draw (Magic Coat copy, W27)",
+    **{name: "inactive attackedBy history: only Mirror Move reads it, and its holders are refused (W25)" for name in ATTACK_RECORD_FIELDS},
+    **{name: "future-reused while suspended; otherwise inactive consumed caller draw (Assist / Metronome, W25)" for name in CALLER_STREAM_FIELDS},
 }
 NATIVE_PATHS = {
     "species": ("side[].pokemon[].id",), "level": ("side[].pokemon[].level",),
@@ -368,6 +375,8 @@ NATIVE_PATHS = {
     "last_used_type": ("UNRESOLVED: native lastMoveUsed type not certified (refused when nonzero and Conversion 2 is reachable)",),
     CONVERSION_TYPE_FIELD: ("EXTERNAL_CHANCE: conversion_type (Conversion / Conversion 2) draw, saved while suspended",),
     BOUNCE_ACCURACY_FIELD: ("EXTERNAL_CHANCE: bounce_accuracy (Magic Coat reflected copy's accuracy) draw, saved while suspended",),
+    **{name: ("UNREPRESENTED: attackedBy history (Mirror Move)",) for name in ATTACK_RECORD_FIELDS},
+    **{name: ("EXTERNAL_CHANCE: caller (Assist / Metronome) draw, saved while suspended",) for name in CALLER_STREAM_FIELDS},
 }
 SIDE_NAMES = ("side_one", "side_two")
 BOOST_NAMES = ("attack", "defense", "special_attack", "special_defense", "speed", "accuracy", "evasion")
@@ -408,6 +417,7 @@ SHAPES.update({name: () for name in ("queued_actor", "pending_residual", "replac
 SHAPES.update(types=(2, 6, 2), base_types=(2, 6, 2), stats=(2, 6, 6), moves=(2, 6, 4), pp=(2, 6, 4), disabled=(2, 6, 4),
     boosts=(2, 6, 7), residual_draws=(2, 12), effect_draws=(2, 5), shed_skin_draws=(2,), residual_tie_draws=(8,),
     **{MULTIHIT_FIELD: (2, 20), PARTY_ORDER_FIELD: (2, 6), HELD_EXTRA_FIELD: (2, 15), CRIT_THIRD_FIELD: (2, 6)},
+    **{name: (2, 6) for name in ATTACK_RECORD_FIELDS}, **{name: (2,) for name in CALLER_STREAM_FIELDS},
     transform_stats=(2, 5), transform_moves=(2, 4), transform_pp=(2, 4), transform_hidden_power=(2, 2))
 SHAPES.update({name: (2, 6, 5) for name in LOCK_SLOT_FIELDS})        # Gen 3 batch W06
 SHAPES.update({name: (2, 6) for name in LOCK_MON_FIELDS})
@@ -666,7 +676,7 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
         *FUTURE_SLOT_FIELDS, DELAYED_ACCURACY_FIELD, ACTIVE_MOVE_ACTIONS_FIELD, STOCKPILE_FIELD, *LOCK_FIELDS,
         ITEM_PICK_FIELD, NATURE_FIELD, *RESTRICTION_FIELDS, *LOCK_ON_FIELDS, *FURY_CUTTER_FIELDS,
         QUICK_CLAW_FIELD, HELD_EXTRA_FIELD, CRIT_THIRD_FIELD, LAST_ITEM_FIELD, *W26_FIELDS,
-        BOUNCE_ACCURACY_FIELD}  # legacy fields remain explicitly unknown
+        BOUNCE_ACCURACY_FIELD, *ATTACK_RECORD_FIELDS, *CALLER_STREAM_FIELDS}  # legacy fields remain explicitly unknown
     if set(data) - set(FIELD_POLICY) or expected - set(data):
         add("schema", "UNCLASSIFIED_JAX_FIELD", repr(sorted(set(data) ^ expected)))
         return None, gaps, (), False, False
@@ -1152,7 +1162,8 @@ def _native_input_from_data(data, metadata, *, module=None,
     for name in ("effect_draws", "shed_skin_draws", "queued_switch_target", "queued_run_switch", *SIDE_CONDITION_FIELDS,
                  RANDOM_POWER_FIELD, RESIDUAL_TIES_FIELD, MULTIHIT_FIELD, *FUTURE_SLOT_FIELDS, DELAYED_ACCURACY_FIELD,
                  STOCKPILE_FIELD, LOCK_FATIGUE_FIELD, ITEM_PICK_FIELD, *RESTRICTION_FIELDS, *LOCK_ON_FIELDS,
-                 CRIT_THIRD_FIELD, LAST_ITEM_FIELD, *W26_FIELDS, BOUNCE_ACCURACY_FIELD):
+                 CRIT_THIRD_FIELD, LAST_ITEM_FIELD, *W26_FIELDS, BOUNCE_ACCURACY_FIELD,
+                 *ATTACK_RECORD_FIELDS, *CALLER_STREAM_FIELDS):
         if name in data:inactive += ((name, data[name]),)
     certificate = Certificate(tuple((k, FIELD_POLICY[k]) for k in sorted(data)),
         tuple((k, NATIVE_PATHS[k]) for k in sorted(data)), raw, static, _metadata_sha(metadata), last, damage, inactive)

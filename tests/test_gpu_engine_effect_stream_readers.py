@@ -23,6 +23,7 @@ from gen3_w21_delta import before_w21_transition
 from tests.gpu_engine_gen3_wave9_delta import before_wave9_transition
 from tests.gpu_engine_gen3_wave11_delta import before_wave11_transition
 from tests.gpu_engine_gen3_wave12_delta import before_wave12_transition
+from tests.gpu_engine_gen3_wave13_delta import before_wave13_transition
 
 TRANSITION =Path(__file__).resolve().parents[1] / 'gpu_engine' / 'transition.py'
 # Gen 3 W05: `_w05_effect` is the hit loop's copy of the actor's effect row (effect_draws[rows, side]); it is passed to
@@ -269,7 +270,8 @@ PRE_W21_OPTIONAL_FIELDS = ('effect', 'shed_skin', 'random_power', 'residual_ties
 W21_OPTIONAL_FIELDS = PRE_W21_OPTIONAL_FIELDS + ('quick_claw', 'held_extra')
 W18_OPTIONAL_FIELDS = W21_OPTIONAL_FIELDS + ('crit_third',)
 W26_OPTIONAL_FIELDS = W18_OPTIONAL_FIELDS + ('conversion_type',)
-OPTIONAL_FIELDS = W26_OPTIONAL_FIELDS + ('bounce_accuracy',)
+W27_OPTIONAL_FIELDS = W26_OPTIONAL_FIELDS + ('bounce_accuracy',)
+OPTIONAL_FIELDS = W27_OPTIONAL_FIELDS + ('caller_pick', 'metronome')
 OPTIONAL_FIELDS_STATEMENT = f'OPTIONAL_CHANCE_FIELDS = {OPTIONAL_FIELDS!r}\n'
 SHAPE_LOOP_STATEMENT = '''
 for name, shape in shapes.items():
@@ -396,12 +398,21 @@ class EffectStreamReaderTests(unittest.TestCase):
 
     def test_w27_adds_only_the_bounce_accuracy_reader(self):
         old, _, old_strings = readers(before_wave12_transition(), optional_fields=W26_OPTIONAL_FIELDS)
-        live, statements, live_strings = readers(TRANSITION.read_text())
+        live, statements, live_strings = readers(before_wave13_transition(), optional_fields=W27_OPTIONAL_FIELDS)
         self.assertEqual((old_strings, live_strings), ([], []))
         self.assertFalse(old - live)
         self.assertEqual([(f, a, statements[f, a, d], n) for (f, a, d), n in (live - old).items()],
                          [('step_with_chance', 'chance_inputs.bounce_accuracy',
                            'bounce_accuracy_draws = chance_inputs.bounce_accuracy', 1)])
+
+    def test_w25_adds_only_the_two_caller_readers(self):
+        old, _, old_strings = readers(before_wave13_transition(), optional_fields=W27_OPTIONAL_FIELDS)
+        live, statements, live_strings = readers(TRANSITION.read_text())
+        self.assertEqual((old_strings, live_strings), ([], []))
+        self.assertFalse(old - live)
+        self.assertEqual(sorted((f, a, statements[f, a, d], n) for (f, a, d), n in (live - old).items()),
+                         [('step_with_chance', 'chance_inputs.' + name, name + '_draws = chance_inputs.' + name, 1)
+                          for name in ('caller_pick', 'metronome')])
 
     def test_every_effect_use_in_transition_is_reviewed(self):
         # Gen 3 batch W21: REVIEWED describes the W05 text; test_w21_changes_only_its_declared_uses compares the live one.
@@ -507,7 +518,7 @@ class EffectStreamReaderTests(unittest.TestCase):
             'loop comparison widened': base.replace(compare, "compatible=(name in ('effect',) and"),
             'loop reads the value': base.replace(compare, "compatible=(name=='effect' and value[0,0,0]==0 and"),
             'loop skip widened': base.replace(skip, 'name in OPTIONAL_CHANCE_FIELDS or True:continue'),
-            'optional tuple reverted': base.replace(",'item_pick',\n    'quick_claw','held_extra','crit_third','conversion_type','bounce_accuracy')", ",'item_pick')"),
+            'optional tuple reverted': base.replace(",'item_pick',\n    'quick_claw','held_extra','crit_third','conversion_type','bounce_accuracy','caller_pick','metronome')", ",'item_pick')"),
             'optional tuple extended': base.replace(optional, optional + "'draws',"),
             'optional tuple renamed': base.replace(optional, 'OPTIONAL_FIELDS = ('),
             'optional tuple duplicated': base + OPTIONAL_FIELDS_STATEMENT,

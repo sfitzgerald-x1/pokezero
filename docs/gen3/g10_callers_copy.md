@@ -79,8 +79,8 @@ Fixed in `g07_volatile_bits.md` 1.1 and 1.2. Restated:
 |---|---|---|---|---|
 | `last_attacked_move` | [B,2,6] int32, 0 | `getLastAttackedBy().move` | 0 | 0 |
 | `last_attacker` | [B,2,6] int32, -1 | its `source` as an opposing party index (Mirror Move checks that source's `lastMove` and `hasMove`) | -1 | -1 |
-| `prev_attacked_move` | [B,2,6] int32, 0 | the newest `attackedBy` entry whose source differs from `last_attacker` (M12 amendment, below). **NEEDS ALLOCATION IN g07** | 0 | 0 |
-| `prev_attacker` | [B,2,6] int32, -1 | that entry's source, as an opposing party index. **NEEDS ALLOCATION IN g07** | -1 | -1 |
+| `prev_attacked_move` | [B,2,6] int32, 0 | the newest `attackedBy` entry whose source differs from `last_attacker` (M12 amendment, below). Registered as P14 in g07; allocated by W25 | 0 | 0 |
+| `prev_attacker` | [B,2,6] int32, -1 | that entry's source, as an opposing party index. Registered as P14 in g07; allocated by W25 | -1 | -1 |
 | `mimic_slot` | [B,2,6] int32, -1 | the overwritten slot. **Superseded by `mimic_restore` (2.1), NEEDS ALLOCATION IN g07** | revert: write `mimic` back into `moves[slot]` with `pp = mimic_pp`, then -1 | -1 |
 | `mimic_pp` | [B,2,6] int32, 0 | Mimic's own PP at the time of the overwrite (the base slot object keeps it: `baseMoveSlots` holds the original object, READ `sim/pokemon.ts:1541`, `data/mods/gen4/moves.ts:894`). **Superseded by `mimic_restore` (2.1)** | 0 | 0 |
 | `SNATCH` bit 23, `MAGIC_COAT` bit 24 | volatile | turn-local | cleared | cleared |
@@ -190,7 +190,7 @@ New stream, proposed for `g01_multi_hit.md` 3.3 (**NEEDS ALLOCATION IN g01**):
 - **Suspended actor**: a queued actor whose Conversion runs in a resumed step must replay the same draw, the pattern of `shed_skin_draws`. Write it when the step suspends; on resume use `jnp.where(resuming[:,None], state.conversion_type_draws, chance_inputs.conversion_type)` (READ `transition.py:725-727`).
 - Update the mirrors (`fidelity.py`, `v2e_regress.py`) and the exact-chance planners, per g01 3.2 rules 5-6.
 
-**`gpu_engine/callers.py` needs no code change.** Its `caller_pick` is consumed only by `assist_pick` (READ `callers.py:252-264`, `:315`), and nothing in it samples a type. The wire must pass `conversion_type[s]`, never `caller_pick[s]`, to `copy_moves.conversion` / `conversion2`. One INFERRED, separate point for M12/W25: g01 3.3 says `caller_pick` is not saved, but an Assist in a resumed step has the same suspension exposure as the new stream.
+**`gpu_engine/callers.py` needs no code change.** Its `caller_pick` is consumed only by `assist_pick` (READ `callers.py:252-264`, `:315`), and nothing in it samples a type. The wire must pass `conversion_type[s]`, never `caller_pick[s]`, to `copy_moves.conversion` / `conversion2`. One INFERRED, separate point for M12/W25: g01 3.3 says `caller_pick` is not saved, but an Assist in a resumed step has the same suspension exposure as the new stream. W25 closes it with `caller_pick_draws` and `metronome_draws`.
 
 ---
 
@@ -224,10 +224,10 @@ New stream, proposed for `g01_multi_hit.md` 3.3 (**NEEDS ALLOCATION IN g01**):
 1. **M12-mod** (wave 7): `gpu_engine/callers.py` (Metronome list builder from metadata `flags.metronome` with `N_METRONOME`; Assist pool; `noMirror` table; Nature Power → Swift). Unit tests: eligibility flags.
 2. **M13-mod** (wave 8): `gpu_engine/copy_moves.py`.
 3. **M15-mod** (wave 8): `gpu_engine/reflect_steal.py`.
-4. **W25-M12-wire**:
-   1. `state.py`: `last_attacked_move`, `last_attacker`, and (once g07 allocates them) `prev_attacked_move`, `prev_attacker` (section 2, M12 amendment);
-   2. `transition.py`: the `gotAttacked` write site, called-move dispatch, `ChanceInputs.caller_pick` and `metronome`;
-   3. `request_law.py` / `state.usable_moves` for called charge or lock moves;
+4. **W25-M12-wire** (the battle-state side is `gpu_engine/caller_wire.py`; it admits Nature Power only, see `ported/m12.json`):
+   1. `state.py`: `last_attacked_move`, `last_attacker`, `prev_attacked_move`, `prev_attacker` (section 2, M12 amendment) and the saved `caller_pick_draws`, `metronome_draws`;
+   2. `transition.py`: the `gotAttacked` write site, called-move dispatch, `ChanceInputs.caller_pick` and `metronome`. Hooks for later batches: `caller_wire.party_order` (W17's leaf) and `caller_wire.record_hit`'s docstring (W08's delayed impact);
+   3. `request_law.py` / `state.usable_moves` for called charge or lock moves (**not done in W25**; one reason Metronome and Mirror Move stay refused);
    4. `fidelity.py` / `v2e_regress.py` mirrors;
    5. comparator, module lists.
 5. **W26-M13-wire**:

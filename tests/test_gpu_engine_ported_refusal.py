@@ -727,6 +727,8 @@ FRAGMENT_DELTAS = {
     'm13.json': ('W26', _ids('move', 'mimic sketch roleplay skillswap conversion conversion2 camouflage psychup'), ()),
     # W27 narrows W04's conditionals in place, preserving their caller operands.
     'm15.json': ('W27', _ids('move', 'magiccoat snatch'), ()),
+    # Gen 3 batch W25 (M12; X24 literal delta): Nature Power alone. Metronome, Assist and Mirror Move are wired but unlisted.
+    'm12.json': ('W25', _ids('move', 'naturepower'), ()),
     'm16.json': ('M16', _ids('move', 'helpinghand followme'), ()),
     # Rage / Leppa batch (RL): one move and one item; Charge, the Sports and the status berries stay unported.
     'rage_leppa.json': ('RL', _ids('move', 'rage') | _ids('item', 'leppaberry'), ()),

@@ -65,6 +65,11 @@ const CONVERSION_TYPE_BOUND=12252240;
 // Gen 3 batch W27 (M15.R6 / G9): optional bounce_accuracy [2] in [0,100) on any tape schema, the engine's appended
 // ChanceInputs.bounce_accuracy, indexed by the Magic Coat holder (see the randomChance tryMoveHit branch).
 const BOUNCE_ACCURACY_BOUND=100;
+// Gen 3 batch W25 (M12.R7): optional caller_pick [2] and metronome [2] on any tape schema, the engine's appended
+// ChanceInputs streams. Assist's onHit sample(moves) (data/mods/gen4/moves.ts:64-68) returns moves[caller_pick[s] % length]
+// (length <= 20, which divides the bound); Metronome's sample over its num-sorted candidates (:871-875) returns
+// moves[metronome[s]] and refuses any list but the 336 the engine's rank assumes. Sleep Talk keeps sleep_talk.
+const CALLER_PICK_BOUND=232792560,METRONOME_COUNT=336,ASSIST_MAX=20;
 const hasPhazing=c=>[TAPE_V3,TAPE_V4,TAPE_V5,TAPE_V6].includes(c.schema);
 const hasEntryTies=c=>c.schema===TAPE_V4||c.schema===TAPE_V6;
 const hasInfatuation=c=>c.schema===TAPE_V5||c.schema===TAPE_V6;
@@ -90,7 +95,9 @@ function validTape(c){
     &&(c.crit_third===undefined||Array.isArray(c.crit_third)&&c.crit_third.length===2
       &&c.crit_third.every(x=>row(x,CRIT_THIRD_ROW)))
     &&(c.conversion_type===undefined||row(c.conversion_type,[CONVERSION_TYPE_BOUND,CONVERSION_TYPE_BOUND]))
-    &&(c.bounce_accuracy===undefined||row(c.bounce_accuracy,[BOUNCE_ACCURACY_BOUND,BOUNCE_ACCURACY_BOUND]));
+    &&(c.bounce_accuracy===undefined||row(c.bounce_accuracy,[BOUNCE_ACCURACY_BOUND,BOUNCE_ACCURACY_BOUND]))
+    &&(c.caller_pick===undefined||row(c.caller_pick,[CALLER_PICK_BOUND,CALLER_PICK_BOUND]))
+    &&(c.metronome===undefined||row(c.metronome,[METRONOME_COUNT,METRONOME_COUNT]));
 }
 // Gen 3 batch W18 (F-CRIT): optional crit_third [2][6] in {0,1,2} on any tape schema, the engine's appended
 // ChanceInputs.crit_third. The Gen 3 getDamage critical roll at ratio 4 is randomChance(1, 3) (critMult [0,16,8,4,3,2]):
@@ -609,6 +616,16 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
     if(this.effect?.id==='starfberry')return starfPick(this,c,items);const s=seat(this);if(s!==0&&s!==1)return unknown('MISSING_ACTOR','sample');
     if(this.activeMove?.id==='sleeptalk'&&items.length>=1&&items.length<=4)
       return items[take(c,'sleep_talk',s,c.sleep_talk[s])%items.length];
+    // Gen 3 batch W25: a singleton pool still samples, so it consumes its draw as the engine counts it.
+    if(this.activeMove?.id==='assist'&&items.length>=1&&items.length<=ASSIST_MAX&&caller().includes('onHit')){
+      if(!Array.isArray(c.caller_pick))return unknown('CALLER_PICK_STREAM_ABSENT',{side:s});
+      return items[take(c,'caller_pick',s,c.caller_pick[s])%items.length];
+    }
+    if(this.activeMove?.id==='metronome'&&caller().includes('onHit')){
+      if(!Array.isArray(c.metronome))return unknown('METRONOME_STREAM_ABSENT',{side:s});
+      if(items.length!==METRONOME_COUNT)return unknown('METRONOME_COUNT',{side:s,length:items.length});
+      return items[take(c,'metronome',s,c.metronome[s])];
+    }
     // Gen 3 batch W15: Tri Attack's secondary onHit status = this.sample(['brn', 'par', 'frz']) (data/moves.ts:19863-19864),
     // reached only after its chance-20 secondary roll passed (sim/battle-actions.ts:1403-1408, the 'secondary' role above)
     // through moveHit's singleEvent('Hit', secondary) (:1338). sample is items[random(items.length)] (sim/battle.ts:366-367,

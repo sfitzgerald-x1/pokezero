@@ -60,13 +60,13 @@ class StateSchemaTests(unittest.TestCase):
         self.assertEqual(self.g.PRE_CRIT_THIRD_FIELDS, self.W21_COMPLETE)
         self.assertEqual(self.g.STATE_FIELDS, self.CURRENT)
         self.assertEqual(self.W21_COMPLETE | frozenset(W18), self.g.PRE_LAST_ITEM_FIELDS)
-        self.assertEqual(self.g.STATE_SCHEMAS[:5], (self.CURRENT, self.g.PRE_BOUNCE_ACCURACY_FIELDS,
-                                                    self.g.PRE_COPY_FIELDS, self.g.PRE_LAST_ITEM_FIELDS,
-                                                    self.W21_COMPLETE))
-        for schema in self.g.STATE_SCHEMAS[4:]:
+        self.assertEqual(self.g.STATE_SCHEMAS[:6], (self.CURRENT, self.g.PRE_CALLER_FIELDS,
+                                                    self.g.PRE_BOUNCE_ACCURACY_FIELDS, self.g.PRE_COPY_FIELDS,
+                                                    self.g.PRE_LAST_ITEM_FIELDS, self.W21_COMPLETE))
+        for schema in self.g.STATE_SCHEMAS[5:]:
             with self.subTest(fields=len(schema)):
                 self.assertNotIn('crit_third_draws', schema)
-                self.assertNotIn(schema | frozenset(W18), self.g.STATE_SCHEMAS[4:])
+                self.assertNotIn(schema | frozenset(W18), self.g.STATE_SCHEMAS[5:])
 
     def test_w21_w05_and_w13_roots_decode_with_a_zero_copy(self):
         for complete in (self.W21_COMPLETE, self.W05_COMPLETE, self.W13_COMPLETE):
@@ -81,7 +81,7 @@ class StateSchemaTests(unittest.TestCase):
                         self.assertEqual(np.asarray(getattr(state, name)).tolist(), p[name], name)
 
     def test_every_older_layout_decodes_with_a_zero_copy(self):
-        for fields in self.g.STATE_SCHEMAS[5:]:
+        for fields in self.g.STATE_SCHEMAS[6:]:
             with self.subTest(fields=len(fields)):
                 p, lay = self.w04.packet(fields), self.w04.layout(fields)
                 if fields == self.g.PRE_TRANSFORM_FIELDS:      # the four-column effect generation
@@ -230,7 +230,8 @@ class RegistryTests(unittest.TestCase):
     @unittest.skipUnless(HAS_JAX, 'requires JAX')
     def test_ordinary_law_registration(self):
         from gpu_engine import ordinary_law
-        self.assertEqual(ordinary_law.JAX_ONLY_CHANCE[-4:], ('held_extra', 'crit_third', 'conversion_type', 'bounce_accuracy'))
+        self.assertEqual(ordinary_law.JAX_ONLY_CHANCE[-6:],
+                         ('held_extra', 'crit_third', 'conversion_type', 'bounce_accuracy', 'caller_pick', 'metronome'))
         self.assertEqual(ordinary_law.CRIT_THIRD_REFUSAL, 'ORDINARY_NATIVE_CRIT_THIRD_CONSUMER')
         self.assertEqual(len(ordinary_law.CRIT_THIRD_BANK), 12)
         self.assertEqual(ordinary_law.CRIT_THIRD_BANK[0], ('crit_third_draws.0.0', 'crit_third.0.1', 3))
@@ -243,8 +244,9 @@ class RegistryTests(unittest.TestCase):
         node = next(n for n in ast.parse(source).body if isinstance(n, ast.Assign)
                     and any(isinstance(t, ast.Name) and t.id == 'SUSPENSION_FIELDS' for t in n.targets))
         fields = ast.literal_eval(node.value)
-        self.assertEqual(tuple(fields[-4:]),
-                         ('held_extra_draws', 'crit_third_draws', 'conversion_type_draws', 'bounce_accuracy_draws'))
+        self.assertEqual(tuple(fields[-6:]),
+                         ('held_extra_draws', 'crit_third_draws', 'conversion_type_draws', 'bounce_accuracy_draws',
+                          'caller_pick_draws', 'metronome_draws'))
         self.assertIn("(2,6)if name=='crit_third_draws'", source)
 
     def test_future_state_field(self):
@@ -254,8 +256,12 @@ class RegistryTests(unittest.TestCase):
 
     def test_table_gate_generation(self):
         from gpu_engine import table_gate
-        w26 = ('state.bounce_accuracy_draws', 'state.conversion_type_draws', 'state.last_used_move', 'state.last_used_type', 'state.mimic_restore', 'state.pp_ups')
-        self.assertEqual(table_gate.CURRENT_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v16')
+        w26 = ('state.bounce_accuracy_draws', 'state.caller_pick_draws', 'state.conversion_type_draws',
+               'state.last_attacked_move', 'state.last_attacker', 'state.last_used_move', 'state.last_used_type',
+               'state.metronome_draws', 'state.mimic_restore', 'state.pp_ups',
+               'state.prev_attacked_move', 'state.prev_attacker')
+        self.assertEqual(table_gate.CURRENT_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v17')
+        self.assertEqual(table_gate.V16_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v16')
         self.assertEqual(table_gate.V15_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v15')
         self.assertEqual(table_gate.V14_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v14')
         self.assertEqual(table_gate.V13_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v13')
@@ -269,15 +275,15 @@ class RegistryTests(unittest.TestCase):
     @unittest.skipUnless(HAS_JAX, 'requires JAX')
     def test_pending_tail_operands(self):
         from gpu_engine import pending_chance, phase_d_tail
-        self.assertEqual(phase_d_tail.SAVED_OPERANDS[-3], ('crit_third_draws', 'crit_third'))
-        self.assertEqual(pending_chance._Residual._fields[-3], 'crit_third')
+        self.assertEqual(phase_d_tail.SAVED_OPERANDS[-5], ('crit_third_draws', 'crit_third'))
+        self.assertEqual(pending_chance._Residual._fields[-5], 'crit_third')
 
     @unittest.skipUnless(HAS_JAX, 'requires JAX')
     def test_capsule_readers_accept_the_optional_stream(self):
         from gpu_engine import device_rollout_truth, v5_depth1_provider, v2e_diff
         self.assertIn('crit_third', device_rollout_truth.OPTIONAL_CAPSULE_FIELDS)
         self.assertIn('crit_third', v5_depth1_provider.KEY_DERIVED_CHANCE)
-        self.assertEqual(v2e_diff.CUDA_CHANCE_DEFERRED[-3:], ('crit_third', 'conversion_type', 'bounce_accuracy'))     # registered CUDA gaps
+        self.assertEqual(v2e_diff.CUDA_CHANCE_DEFERRED[-5:], ('crit_third', 'conversion_type', 'bounce_accuracy', 'caller_pick', 'metronome'))     # registered CUDA gaps
 
     def test_simulator_adapter_and_probe(self):
         from gpu_engine import effect_probe as ep

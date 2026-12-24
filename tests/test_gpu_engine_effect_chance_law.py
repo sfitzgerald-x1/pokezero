@@ -89,7 +89,8 @@ class ChanceFieldsTests(unittest.TestCase):
         # The nineteen ChanceInputs fields: through W26's conversion_type plus W27's bounce_accuracy, all always passed.
         self.assertEqual(set(fields), {'draws', 'phazing', 'secondary', 'sleep_talk', 'entry_ties', 'initial_tie', 'effect', 'shed_skin',
                                        'random_power', 'residual_ties', 'multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick',
-                                       'quick_claw', 'held_extra', 'crit_third', 'conversion_type', 'bounce_accuracy'})
+                                       'quick_claw', 'held_extra', 'crit_third', 'conversion_type', 'bounce_accuracy',
+                                       'caller_pick', 'metronome'})
         self.assertEqual(fields['delayed_accuracy'], [0, 0])          # W08, the twelfth: both landing sides, never None
         self.assertEqual(fields['lock_fatigue'], [0, 2])              # W06, the thirteenth: both holder sides, never None
         self.assertEqual(fields['item_pick'], [0, 0])                 # W19, the fourteenth: both residual sides, never None
@@ -98,6 +99,8 @@ class ChanceFieldsTests(unittest.TestCase):
         self.assertEqual(fields['crit_third'], [[0] * 6, [0, 2, 0, 0, 0, 0]])     # W18, the seventeenth (hit 2 is column 1)
         self.assertEqual(fields['conversion_type'], [0, 12252239])    # W26, the eighteenth
         self.assertEqual(fields['bounce_accuracy'], [0, 0])           # W27, the nineteenth
+        # Batch W25's two are not coordinates (the planners refuse their readers by name): constant zeros, never left None.
+        self.assertEqual((fields['caller_pick'], fields['metronome']), ([0, 0], [0, 0]))
         self.assertEqual(fields['random_power'], [0, 0])
         self.assertEqual(fields['residual_ties'], [0] * 8)
         self.assertEqual(fields['multihit'], [[0] * MULTIHIT_WIDTH, [0] * (MULTIHIT_WIDTH - 1) + [3]])

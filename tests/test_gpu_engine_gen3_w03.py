@@ -223,10 +223,13 @@ class StepSourceTests(unittest.TestCase):
         # multihit at CI 10 and W18's crit_third at CI 11 (wave 9), each None by default, are declared separately and exactly.
         self.assertEqual(fields[9:10], ['residual_ties'])
         # Wave 3 (W08): delayed_accuracy 11; Wave 5 (W06): lock_fatigue 12; Wave 6 (W19): item_pick 13;
-        # Wave 8 (W21): quick_claw 14, held_extra 15; Wave 9 (W18): crit_third 16; Wave 11 (W26): conversion_type 17.
-        self.assertEqual(fields[10:], ['multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type'])
+        # Wave 8 (W21): quick_claw 14, held_extra 15; Wave 9 (W18): crit_third 16; Wave 11 (W26): conversion_type 17;
+        # Wave 12 (W27): bounce_accuracy 18; Wave 13 (W25): caller_pick 19, metronome 20.
+        self.assertEqual(fields[10:], ['multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw',
+                                       'held_extra', 'crit_third', 'conversion_type', 'bounce_accuracy',
+                                       'caller_pick', 'metronome'])
         assigns = [s for s in chance.body if isinstance(s, ast.AnnAssign)]
-        for position in (8, 9, 10, 11, 12, 13, 14, 15, 16):
+        for position in range(8, 21):
             with self.subTest(position=position, field=fields[position]):
                 self.assertIsInstance(assigns[position].value, ast.Constant)
                 self.assertIsNone(assigns[position].value.value)
@@ -245,11 +248,12 @@ class StepSourceTests(unittest.TestCase):
         self.assertEqual(names[37:39], ['residual_volatiles', 'random_power'])
         # Rage / Leppa batch: power_markers 41, berries 42. Wave 3: future_attack 43 (W08), gated_moves 44 (W12).
         # Wave 4: stockpile 45 (W16). Wave 5: locked_moves 46 (W06). Wave 6: two_turn 47, move_targets 48 (W07).
-        # Wave 7: restrictions 49 (W10), markers 50 (W11). W17: special_damage 51. Wave 11: copy 52 (W26). Each None.
+        # Wave 7: restrictions 49 (W10), markers 50 (W11). W17: special_damage 51. Wave 11: copy 52 (W26).
+        # Wave 12: reflect_steal 53 (W27). Wave 13: callers 54 (W25). Each None.
         self.assertEqual(names[39:], ['multihit', 'held_extra', 'power_markers', 'berries', 'future_attack', 'gated_moves',
                                       'stockpile', 'locked_moves', 'two_turn', 'move_targets', 'restrictions', 'markers',
-                                      'special_damage', 'copy'])
-        for position in range(35, 53):
+                                      'special_damage', 'copy', 'reflect_steal', 'callers'])
+        for position in range(35, 55):
             with self.subTest(position=position, field=names[position]):
                 self.assertIsInstance(fields[position].value, ast.Constant)
                 self.assertIsNone(fields[position].value.value)
@@ -309,12 +313,14 @@ class TableRowTests(unittest.TestCase):
         # Rage / Leppa batch: power_markers 41, berries 42. Wave 3: future_attack 43 (W08), gated_moves 44 (W12).
         # Wave 4: stockpile 45 (W16). Wave 5: locked_moves 46 (W06). Wave 6: two_turn 47, move_targets 48 (W07).
         # Wave 7: restrictions 49 (W10), markers 50 (W11). W17: special_damage 51. Wave 11: copy 52 (W26).
+        # Wave 12: reflect_steal 53 (W27). Wave 13: callers 54 (W25).
         self.assertEqual(fields[39:], ('multihit', 'held_extra', 'power_markers', 'berries', 'future_attack', 'gated_moves',
                                        'stockpile', 'locked_moves', 'two_turn', 'move_targets', 'restrictions', 'markers',
-                                       'special_damage', 'copy'))
+                                       'special_damage', 'copy', 'reflect_steal', 'callers'))
         for name in ('formula_moves', 'side_conditions', 'residual_volatiles', 'random_power', 'multihit', 'held_extra',
                      'power_markers', 'berries', 'future_attack', 'gated_moves', 'stockpile', 'locked_moves',
-                     'two_turn', 'move_targets', 'restrictions', 'markers', 'special_damage', 'copy'):
+                     'two_turn', 'move_targets', 'restrictions', 'markers', 'special_damage', 'copy',
+                     'reflect_steal', 'callers'):
             self.assertIsNone(self.transition.MoveTable._field_defaults[name])
         f = self.table.formula_moves
         want = {'hp_scaled': {'eruption', 'waterspout'}, 'endeavor': {'endeavor'}, 'half_hp': {'superfang'},
@@ -580,9 +586,9 @@ class UnchangedTests(StepHarness, unittest.TestCase):
         self.assertIsNone(self.t.ChanceInputs._field_defaults['residual_ties'])
         self.assertEqual(self.t.ChanceInputs._fields[10:],
                          ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra',
-                          'crit_third', 'conversion_type', 'bounce_accuracy'))
+                          'crit_third', 'conversion_type', 'bounce_accuracy', 'caller_pick', 'metronome'))
         for name in ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra',
-                     'crit_third', 'conversion_type', 'bounce_accuracy'):
+                     'crit_third', 'conversion_type', 'bounce_accuracy', 'caller_pick', 'metronome'):
             self.assertIsNone(self.t.ChanceInputs._field_defaults[name])
 
     def test_ordinary_moves_are_unchanged_by_the_wiring(self):

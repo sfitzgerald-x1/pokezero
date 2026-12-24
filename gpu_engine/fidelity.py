@@ -80,6 +80,10 @@ CONVERSION_TYPE_SALT,CONVERSION_TYPE_BOUND=4472135,12252240
 # Gen 3 batch W27 (M15.R6 / G9): ChanceInputs.bounce_accuracy, restated here independently of
 # transition.bounce_accuracy_chance (fold_in(split key, 4582575), [2] uniform [0, 100), indexed by the Magic Coat holder).
 BOUNCE_ACCURACY_SALT,BOUNCE_ACCURACY_BOUND=4582575,100
+# Gen 3 batch W25 (M12.R7): ChanceInputs.caller_pick and metronome, restated here independently of callers.py
+# (fold_in(split key, salt), [2] uniform [0, bound)): Assist reads caller_pick % candidates, Metronome its num rank.
+CALLER_PICK_SALT,CALLER_PICK_BOUND=3162277,232792560
+METRONOME_SALT,METRONOME_BOUND=3316624,336
 # The first 50000..50199 panel is immutable historical evidence. Following
 # its authored adapter correction, use one disjoint fixed panel, not a replay.
 FIRST_GAME=50200
@@ -195,6 +199,8 @@ def chance_tape(state,game,index,saved_effect=None):
         CONVERSION_TYPE_BOUND))(split)
     bounce_accuracy=jax.vmap(lambda key:jax.random.randint(jax.random.fold_in(key,BOUNCE_ACCURACY_SALT),(2,),0,
         BOUNCE_ACCURACY_BOUND))(split)
+    caller_pick=jax.vmap(lambda key:jax.random.randint(jax.random.fold_in(key,CALLER_PICK_SALT),(2,),0,CALLER_PICK_BOUND))(split)
+    metronome=jax.vmap(lambda key:jax.random.randint(jax.random.fold_in(key,METRONOME_SALT),(2,),0,METRONOME_BOUND))(split)
     entry=jax.vmap(lambda key,count:jax.random.randint(jax.random.fold_in(
         key,j.uint32(982451653)+count.astype(j.uint32)),(2,),0,2))(state.keys,state.replacement_count)
     resuming=bool(np.asarray(state.pending_residual)[0])
@@ -213,6 +219,7 @@ def chance_tape(state,game,index,saved_effect=None):
         if hasattr(state,'crit_third_draws'):crit_third=state.crit_third_draws
         if hasattr(state,'conversion_type_draws'):conversion_type=state.conversion_type_draws
         if hasattr(state,'bounce_accuracy_draws'):bounce_accuracy=state.bounce_accuracy_draws
+        if hasattr(state,'caller_pick_draws'):caller_pick,metronome=state.caller_pick_draws,state.metronome_draws
         if hasattr(state,'effect_draws'):effect=np.asarray(state.effect_draws)[0].tolist()
         elif saved_effect is not None:effect=[list(row) for row in saved_effect]
     return dict(schema=TAPE_SCHEMA,nonce=f'{game}:{index}',draws=np.asarray(draws)[0].tolist(),
@@ -227,7 +234,8 @@ def chance_tape(state,game,index,saved_effect=None):
         quick_claw=int(np.asarray(quick_claw)[0]),held_extra=np.asarray(held_extra)[0].tolist(),
         crit_third=np.asarray(crit_third)[0].tolist(),
         conversion_type=np.asarray(conversion_type)[0].tolist(),
-        bounce_accuracy=np.asarray(bounce_accuracy)[0].tolist())
+        bounce_accuracy=np.asarray(bounce_accuracy)[0].tolist(),
+        caller_pick=np.asarray(caller_pick)[0].tolist(),metronome=np.asarray(metronome)[0].tolist())
 
 
 def initial_chance(state, *, allow_inert_gender):

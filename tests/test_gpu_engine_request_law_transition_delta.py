@@ -40,8 +40,8 @@ from tests.test_gpu_engine_runswitch_speed_transition_delta import (
 ROOT = Path(__file__).resolve().parents[1]
 PREVIOUS_TRANSITION_SHA256 = '565b242dfba91176d539d908d7340e8dfc6f6d29fdfc46c6c59748413aa2cb8a'  # sha256 of transition.py source text before request law
 PREVIOUS_STATE_SHA256 = 'a4e8b505c4ee5e1a0df143c392f5a9f2897bc0f71176ee413e4140c6dc0bf33c'
-# SHA-256 of the live state.py bytes after W24 appended last_item.
-CURRENT_STATE_SHA256 = '5b04852d79b3942533146507af09352c628e71c069612e0a409a65575e07b23a'
+# SHA-256 of the live state.py bytes after W25 appended the caller fields.
+CURRENT_STATE_SHA256 = '1049eb6fc6edb10490c1bdd5f307cb8025c06305e0755fee4aea0f00cd0c1dee'
 BEFORE_W21_STATE_SHA256 = '15fb5df36b69c5a7357b781b5ddb8067de1163e76312e37f8fe2fea4d14ebf9b'
 BEFORE_W17_STATE_SHA256 = '9c49e9b98f62c995516976cc74bfa60241477837ae2db746c5e3aab52eca7321'
 BEFORE_WAVE7_STATE_SHA256 = '6448d6eaa2e6ab48bc8f5779637e2da4d8378f708220f593a2829d82cd363b8f'
@@ -632,7 +632,9 @@ class DeclaredDeltaTests(unittest.TestCase):
                                                     *GEN3_WAVE7_STATE_FIELDS, *GEN3_W17_STATE_FIELDS,
                                                     *GEN3_W21_STATE_FIELDS, 'crit_third_draws', 'last_item',
                                                     'mimic_restore', 'pp_ups', 'last_used_move', 'last_used_type',
-                                                    'conversion_type_draws', 'bounce_accuracy_draws'))
+                                                    'conversion_type_draws', 'bounce_accuracy_draws',
+                                                    'last_attacked_move', 'last_attacker', 'prev_attacked_move',
+                                                    'prev_attacker', 'caller_pick_draws', 'metronome_draws'))
         for batch in (1, 3):
             with self.subTest(batch=batch):
                 value = np.asarray(empty_state(batch).residual_tie_draws)
@@ -641,13 +643,13 @@ class DeclaredDeltaTests(unittest.TestCase):
                 self.assertFalse(value.any())
 
     def test_w05_initialiser_executes_as_declared(self):
-        # W05's initialiser itself, executed: live position 83 (of 121 since W27), a [B,2,20] int32 array of zeros for any batch size.
+        # W05's initialiser itself, executed: live position 83 (of 127 since W25), a [B,2,20] int32 array of zeros for any batch size.
         import importlib.util
         if not importlib.util.find_spec('jax'):
             self.skipTest('requires JAX')
         import numpy as np
         from gpu_engine.state import BattleState, empty_state
-        self.assertEqual(len(BattleState._fields), 121)
+        self.assertEqual(len(BattleState._fields), 127)
         self.assertEqual(BattleState._fields.index(GEN3_W05_STATE_FIELD), 83)
         for batch in (1, 3):
             with self.subTest(batch=batch):

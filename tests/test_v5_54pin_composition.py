@@ -175,11 +175,18 @@ BOUNCE_ACCURACY_EDITS=(
     (",transition.CONVERSION_TYPE_BOUND)",",transition.CONVERSION_TYPE_BOUND,transition.BOUNCE_ACCURACY_BOUND)"),
     ("'crit_third','conversion_type')","'crit_third','conversion_type','bounce_accuracy')"))
 
-# The declared _chance deltas over SHED_SKIN_CHANCE, in their one accepted order (W27 appended last).
+# Gen 3 batch W25 constructor drift (M12, wave 13), applied over W27's: caller_pick and metronome, the twentieth and
+# twenty-first fields (positions 19, 20), [B,2] integral streams in [0,CALLER_PICK_BOUND) and [0,METRONOME_BOUND).
+CALLER_EDITS=(
+    (",(1,2,transition.crits.CRIT_THIRD_HITS),(1,2),(1,2))",",(1,2,transition.crits.CRIT_THIRD_HITS),(1,2),(1,2),(1,2),(1,2))"),
+    (",transition.BOUNCE_ACCURACY_BOUND)",",transition.BOUNCE_ACCURACY_BOUND,transition.caller_rules.CALLER_PICK_BOUND,transition.caller_wire.METRONOME_BOUND)"),
+    ("'conversion_type','bounce_accuracy')","'conversion_type','bounce_accuracy','caller_pick','metronome')"))
+
+# The declared _chance deltas over SHED_SKIN_CHANCE, in their one accepted order (W25 appended last).
 CHANCE_DELTAS=(('W03b',RANDOM_POWER_EDITS),('W13',RESIDUAL_TIES_EDITS),('W05',MULTIHIT_EDITS),
                ('W08',DELAYED_ACCURACY_EDITS),('W06',LOCK_FATIGUE_EDITS),('W19',ITEM_PICK_EDITS),
                ('W21',HELD_EXTRA_EDITS),('W18',CRIT_THIRD_EDITS),('W26',CONVERSION_TYPE_EDITS),
-               ('W27',BOUNCE_ACCURACY_EDITS))
+               ('W27',BOUNCE_ACCURACY_EDITS),('W25',CALLER_EDITS))
 
 
 def _apply_chance_deltas(deltas,text=SHED_SKIN_CHANCE):
@@ -197,7 +204,8 @@ ITEM_PICK_CHANCE=_apply_chance_deltas(CHANCE_DELTAS[:6])
 HELD_EXTRA_CHANCE=_apply_chance_deltas(CHANCE_DELTAS[:7])
 CRIT_THIRD_CHANCE=_apply_chance_deltas(CHANCE_DELTAS[:8])
 CONVERSION_TYPE_CHANCE=_apply_chance_deltas(CHANCE_DELTAS[:9])
-BOUNCE_ACCURACY_CHANCE=_apply_chance_deltas(CHANCE_DELTAS)   # the current nineteen-field declaration
+BOUNCE_ACCURACY_CHANCE=_apply_chance_deltas(CHANCE_DELTAS[:10])
+CALLER_CHANCE=_apply_chance_deltas(CHANCE_DELTAS)   # the current twenty-one-field declaration
 
 
 def _with_declared_chance(text,declaration=SHED_SKIN_CHANCE):
@@ -241,7 +249,8 @@ class CompositionTests(unittest.TestCase):
             'ohko.py','formula_moves.py','side_conditions.py','random_power.py','residual_volatiles.py',
             'held_extra.py','markers.py','multihit.py',
             'berries.py','power_markers.py','future_attack.py','gated_moves.py','stockpile.py','locked_moves.py','two_turn.py',
-            'restrictions.py','party_order.py','special_damage.py','item_transfer.py','copy_moves.py','reflect_steal.py'})
+            'restrictions.py','party_order.py','special_damage.py','item_transfer.py','copy_moves.py','reflect_steal.py',
+            'caller_wire.py','callers.py'})
         self.assertEqual(set(inherited)-set(witness.SOURCE_PINS),set())
         from test_gpu_engine_direct_hit_span_diagnostics import _apply_inherited
         for file,expected,historical_count in [('engine_full_v4_event_device.py',62,34),('engine_lifecycle_event_device.py',53,41),('engine_kernel_frame_risk.py',107,28)]:
@@ -458,23 +467,30 @@ class CompositionTests(unittest.TestCase):
         w18_declared=_with_declared_chance(expected,CRIT_THIRD_CHANCE)
         self.assertNotEqual(w21_declared,w18_declared)
         self.assertNotEqual(w18_declared,shape(current))
-        # The W26 constructor drift (CONVERSION_TYPE_CHANCE): conversion_type (17), eighteenth field.
+        # The W26 constructor drift (CONVERSION_TYPE_CHANCE): conversion_type (17).
         self.assertEqual(transition.ChanceInputs._fields.index('conversion_type'),17)
         self.assertEqual(transition.CONVERSION_TYPE_BOUND,12252240)
         for before,after in CONVERSION_TYPE_EDITS:self.assertEqual(CONVERSION_TYPE_CHANCE.count(after),1)
         self.assertEqual(_apply_chance_deltas(CHANCE_DELTAS[:9]),CONVERSION_TYPE_CHANCE)
         w26_declared=_with_declared_chance(expected,CONVERSION_TYPE_CHANCE)
         self.assertNotEqual(w18_declared,w26_declared)
-        # The W27 constructor drift (BOUNCE_ACCURACY_CHANCE), declared separately after W26's: bounce_accuracy is the
-        # nineteenth and last ChanceInputs field (position 18), shape (1,2), integral in [0,100), optional key-derived.
+        self.assertNotEqual(w26_declared,shape(current))
+        # The W27 constructor drift (BOUNCE_ACCURACY_CHANCE): bounce_accuracy (18).
         self.assertEqual(transition.ChanceInputs._fields.index('bounce_accuracy'),18)
-        self.assertEqual(len(transition.ChanceInputs._fields),19)
         self.assertEqual(transition.BOUNCE_ACCURACY_BOUND,100)
         for before,after in BOUNCE_ACCURACY_EDITS:self.assertEqual(BOUNCE_ACCURACY_CHANCE.count(after),1)
-        self.assertEqual(_apply_chance_deltas(CHANCE_DELTAS),BOUNCE_ACCURACY_CHANCE)
-        declared=_with_declared_chance(expected,BOUNCE_ACCURACY_CHANCE)
-        self.assertNotEqual(w26_declared,declared)
-        self.assertNotEqual(w26_declared,shape(current))
+        self.assertEqual(_apply_chance_deltas(CHANCE_DELTAS[:10]),BOUNCE_ACCURACY_CHANCE)
+        w27_declared=_with_declared_chance(expected,BOUNCE_ACCURACY_CHANCE)
+        self.assertNotEqual(w26_declared,w27_declared)
+        self.assertNotEqual(w27_declared,shape(current))
+        # The W25 constructor drift (CALLER_CHANCE): caller_pick (19) and metronome (20), twentieth and twenty-first fields.
+        self.assertEqual(transition.ChanceInputs._fields[19:],('caller_pick','metronome'))
+        self.assertEqual((transition.caller_rules.CALLER_PICK_BOUND,transition.caller_wire.METRONOME_BOUND),(232792560,336))
+        self.assertEqual(len(transition.ChanceInputs._fields),21)
+        for before,after in CALLER_EDITS:self.assertEqual(CALLER_CHANCE.count(after),1)
+        self.assertEqual(_apply_chance_deltas(CHANCE_DELTAS),CALLER_CHANCE)
+        declared=_with_declared_chance(expected,CALLER_CHANCE)
+        self.assertNotEqual(w27_declared,declared)
         self.assertNotEqual(w05_declared,shape(current))
         self.assertEqual(declared,shape(current))
         # Reconstruction is order- and membership-exact: dropping any declared delta, or swapping any pair,
@@ -489,13 +505,13 @@ class CompositionTests(unittest.TestCase):
                 try:text=_apply_chance_deltas(deltas)
                 except AssertionError:continue
                 self.assertNotEqual(_with_declared_chance(expected,text),shape(current))
-        names="name in ('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue','item_pick','quick_claw','held_extra','crit_third','conversion_type','bounce_accuracy')"
+        names="name in ('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue','item_pick','quick_claw','held_extra','crit_third','conversion_type','bounce_accuracy','caller_pick','metronome')"
         for before,after,count in (
                 ('(1,2,len(transition.EFFECT_BOUNDS))','(1,2,4)',1),
                 ('np.array(transition.EFFECT_BOUNDS)','np.array(transition.EFFECT_BOUNDS[:-1])',1),
                 ('np.asarray(x)>=limit','np.asarray(x)>limit',1),
                 ("direct_hit_context=r['direct_hit_context']",'direct_hit_context=None',1),
-                # Shed Skin: the None pass, its shape and its limit (same mutations, on the current nineteen-field text).
+                # Shed Skin: the None pass, its shape and its limit (same mutations, on the current twenty-one-field text).
                 (names,names.replace("'shed_skin',",''),1),
                 (',(1,2,len(transition.EFFECT_BOUNDS)),(1,2),(1,2),',',(1,2,len(transition.EFFECT_BOUNDS)),(1,),(1,2),',1),
                 ('np.array(transition.EFFECT_BOUNDS),100,30300,','np.array(transition.EFFECT_BOUNDS),101,30300,',1),
@@ -554,16 +570,23 @@ class CompositionTests(unittest.TestCase):
                 # W26 conversion_type: the None pass, two wrong shapes, an out-of-bound and a non-integral limit, and a
                 # non-integral admission.
                 (names,names.replace("'conversion_type',",''),1),
-                ('transition.crits.CRIT_THIRD_HITS),(1,2),(1,2))','transition.crits.CRIT_THIRD_HITS),(1,),(1,2))',1),
-                ('transition.crits.CRIT_THIRD_HITS),(1,2),(1,2))','transition.crits.CRIT_THIRD_HITS),(1,2,1),(1,2))',1),
+                ('transition.crits.CRIT_THIRD_HITS),(1,2),(1,2),','transition.crits.CRIT_THIRD_HITS),(1,),(1,2),',1),
+                ('transition.crits.CRIT_THIRD_HITS),(1,2),(1,2),','transition.crits.CRIT_THIRD_HITS),(1,2,1),(1,2),',1),
                 (',transition.CONVERSION_TYPE_BOUND,',',transition.CONVERSION_TYPE_BOUND+1,',1),
                 (',transition.CONVERSION_TYPE_BOUND,',',transition.CONVERSION_TYPE_BOUND+.5,',1),
                 ('x.dtype!=j.int32',"(x.dtype!=j.int32 and name!='conversion_type')",1),
                 # W27 bounce_accuracy: the None pass, a wrong shape, an out-of-bound limit and a non-integral admission.
-                (names,names.replace(",'bounce_accuracy'",''),1),
-                ('transition.crits.CRIT_THIRD_HITS),(1,2),(1,2))','transition.crits.CRIT_THIRD_HITS),(1,2),(1,))',1),
-                (',transition.BOUNCE_ACCURACY_BOUND)',',transition.BOUNCE_ACCURACY_BOUND+1)',1),
-                ('x.dtype!=j.int32',"(x.dtype!=j.int32 and name!='bounce_accuracy')",1)):
+                (names,names.replace("'bounce_accuracy',",''),1),
+                ('transition.crits.CRIT_THIRD_HITS),(1,2),(1,2),','transition.crits.CRIT_THIRD_HITS),(1,2),(1,),',1),
+                (',transition.BOUNCE_ACCURACY_BOUND,',',transition.BOUNCE_ACCURACY_BOUND+1,',1),
+                ('x.dtype!=j.int32',"(x.dtype!=j.int32 and name!='bounce_accuracy')",1),
+                # W25 caller_pick and metronome: each None pass, a wrong shape and an out-of-bound limit.
+                (names,names.replace("'caller_pick',",''),1),
+                (names,names.replace(",'metronome'",''),1),
+                ('(1,2),(1,2))','(1,),(1,2))',1),
+                ('(1,2),(1,2))','(1,2),(1,))',1),
+                ('transition.caller_rules.CALLER_PICK_BOUND','transition.caller_rules.CALLER_PICK_BOUND+1',1),
+                ('transition.caller_wire.METRONOME_BOUND','transition.caller_wire.METRONOME_BOUND+1',1)):
             self.assertEqual(current.count(before),count)
             changed=current.replace(before,after)
             self.assertNotEqual(declared,shape(changed))
@@ -578,9 +601,9 @@ class CompositionTests(unittest.TestCase):
                 # drift, W05, W08, W06, W19, W21, W18, W26 and then W27 bounce_accuracy drift, each declared separately;
                 # all else stays bound. No earlier declaration reaches the source any longer.
                 current=normalize(Path('gpu_engine',file).read_text())
-                for earlier in (RANDOM_POWER_CHANCE,RESIDUAL_TIES_CHANCE,MULTIHIT_CHANCE,DELAYED_ACCURACY_CHANCE,LOCK_FATIGUE_CHANCE,ITEM_PICK_CHANCE,HELD_EXTRA_CHANCE,CRIT_THIRD_CHANCE,CONVERSION_TYPE_CHANCE):
+                for earlier in (RANDOM_POWER_CHANCE,RESIDUAL_TIES_CHANCE,MULTIHIT_CHANCE,DELAYED_ACCURACY_CHANCE,LOCK_FATIGUE_CHANCE,ITEM_PICK_CHANCE,HELD_EXTRA_CHANCE,CRIT_THIRD_CHANCE,CONVERSION_TYPE_CHANCE,BOUNCE_ACCURACY_CHANCE):
                     self.assertNotEqual(_with_declared_chance(old,earlier),current)
-                self.assertEqual(_with_declared_chance(old,BOUNCE_ACCURACY_CHANCE),current)
+                self.assertEqual(_with_declared_chance(old,CALLER_CHANCE),current)
                 continue
             if file=='v5_public_branch.py':
                 current=normalize(Path('gpu_engine',file).read_text())

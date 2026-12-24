@@ -661,7 +661,7 @@ def transform(c,before,after,side,use):
 
 
 def move(c,state,side,move,use,*,pp_use=False,original=True,count_turn=True,preparation=False,from_tag=False,caller_move=None,target_hp=None,
-         pressure_table=None,locked_continuation=False):
+         pressure_table=None,locked_continuation=False,reveals=True):
     """Actual declarations charge public PP, never hidden physical PP cost.
 
     The ledger for side s is read as opponent knowledge only by seat 1-s.
@@ -700,6 +700,10 @@ def move(c,state,side,move,use,*,pp_use=False,original=True,count_turn=True,prep
     move, lock no public Choice item, anchor no Truant holder and count no decision opportunity (public_moves.record_move;
     src/pokezero/belief.py's lockedmove return; showdown.py's tagged-line exits). The rest of the move line still counts:
     moves_shown, the stay / matchup counters, the stall chain.
+
+    reveals (a bool or [B]; Gen 3 batch W25): False on a line called by Metronome, Assist, Mirror Move or Nature Power.
+    B2 classes that caller RANDOM_CALLER (public_moves.record_move): the line shows no move of the actor's own set, so it
+    adds no observed move, charges no public PP and narrows nothing.
     """
     static=locked_continuation is False
     chosen=None if static else ~_mask(locked_continuation,len(_r(state)))
@@ -719,6 +723,7 @@ def move(c,state,side,move,use,*,pp_use=False,original=True,count_turn=True,prep
         evidence=valid&c.belief_tables.source_move_evidence[at]
         move=j.where(valid,c.belief_tables.public_move[at],0)
     else:evidence=j.ones_like(use)
+    if reveals is not True:evidence=evidence&j.asarray(reveals)
     t=c.trackers;r=_r(state);p=_li.take(state.active,r,side);slot=j.clip(_li.take(t.physical_to_public,r,side,p),0,5)
     old=_li.take(t.observed_moves,r,side,slot);has=j.any(old==move[:,None],axis=1);empty=j.argmax(old==0,axis=1)
     at=j.where(has,j.argmax(old==move[:,None],axis=1),empty)

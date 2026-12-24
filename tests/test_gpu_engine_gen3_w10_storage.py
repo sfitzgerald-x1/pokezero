@@ -126,8 +126,9 @@ class GameplayStorageTests(unittest.TestCase):
         self.assertEqual(g.PRE_LAST_ITEM_FIELDS, g.PRE_CRIT_THIRD_FIELDS | frozenset(g.CRIT_THIRD_FIELDS))
         self.assertEqual(g.PRE_COPY_FIELDS, g.PRE_LAST_ITEM_FIELDS | frozenset(g.LAST_ITEM_FIELDS))
         self.assertEqual(g.PRE_BOUNCE_ACCURACY_FIELDS, g.PRE_COPY_FIELDS | frozenset(g.COPY_FIELDS))
-        self.assertEqual(g.STATE_FIELDS, g.PRE_BOUNCE_ACCURACY_FIELDS | frozenset(g.BOUNCE_ACCURACY_FIELDS))
-        self.assertEqual(g.STATE_SCHEMAS[7:9], (g.PRE_LOCK_ON_FIELDS, g.PRE_RESTRICTION_FIELDS))
+        self.assertEqual(g.PRE_CALLER_FIELDS, g.PRE_BOUNCE_ACCURACY_FIELDS | frozenset(g.BOUNCE_ACCURACY_FIELDS))
+        self.assertEqual(g.STATE_FIELDS, g.PRE_CALLER_FIELDS | frozenset(g.CALLER_FIELDS))
+        self.assertEqual(g.STATE_SCHEMAS[8:10], (g.PRE_LOCK_ON_FIELDS, g.PRE_RESTRICTION_FIELDS))
         self.assertEqual(g.RESTRICTION_BITS, TORMENT | IMPRISON | GRUDGE)
 
     def test_restored_restrictions_zero_fill_and_refusals(self):
@@ -158,6 +159,8 @@ class TableGateTests(unittest.TestCase):
         w24 = {'state.last_item'}
         w26 = {'state.mimic_restore', 'state.pp_ups', 'state.last_used_move', 'state.last_used_type', 'state.conversion_type_draws'}
         w27 = {'state.bounce_accuracy_draws'}
+        w25 = {'state.last_attacked_move', 'state.last_attacker', 'state.prev_attacked_move', 'state.prev_attacker',
+               'state.caller_pick_draws', 'state.metronome_draws'}
         for name in W10:
             spec = G.get_added_leaf(f'state.{name}')
             self.assertEqual((spec.shape_suffix, spec.dtype, spec.fill), ((2, 6), 'int32', 0), name)
@@ -169,16 +172,18 @@ class TableGateTests(unittest.TestCase):
         self.assertEqual(G.V13_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v13')
         self.assertEqual(G.V14_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v14')
         self.assertEqual(G.V15_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v15')
-        self.assertEqual(G.CURRENT_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v16')
-        # v8 is wave 6 complete; v9 W10; v10 wave 7; v11 W17; v12 W21; v13 W18; v14 W24; v15 W26; v16 W27 (current).
-        self.assertEqual(G.get_snapshot_schema(G.V8_SNAPSHOT_SCHEMA).omitted_leaves, tuple(sorted(w10 | w11 | w17 | w21 | w18 | w24 | w26 | w27)))
-        self.assertEqual(G.get_snapshot_schema(G.V9_SNAPSHOT_SCHEMA).omitted_leaves, tuple(sorted(w11 | w17 | w21 | w18 | w24 | w26 | w27)))
-        self.assertEqual(G.get_snapshot_schema(G.V10_SNAPSHOT_SCHEMA).omitted_leaves, tuple(sorted(w17 | w21 | w18 | w24 | w26 | w27)))
-        self.assertEqual(G.get_snapshot_schema(G.V11_SNAPSHOT_SCHEMA).omitted_leaves, tuple(sorted(w21 | w18 | w24 | w26 | w27)))
-        self.assertEqual(G.get_snapshot_schema(G.V12_SNAPSHOT_SCHEMA).omitted_leaves, tuple(sorted(w18 | w24 | w26 | w27)))
-        self.assertEqual(G.get_snapshot_schema(G.V13_SNAPSHOT_SCHEMA).omitted_leaves, tuple(sorted(w24 | w26 | w27)))
-        self.assertEqual(G.get_snapshot_schema(G.V14_SNAPSHOT_SCHEMA).omitted_leaves, tuple(sorted(w26 | w27)))
-        self.assertEqual(G.get_snapshot_schema(G.V15_SNAPSHOT_SCHEMA).omitted_leaves, tuple(sorted(w27)))
+        self.assertEqual(G.V16_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v16')
+        self.assertEqual(G.CURRENT_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v17')
+        # v8 is wave 6 complete; v9 W10; v10 wave 7; v11 W17; v12 W21; v13 W18; v14 W24; v15 W26; v16 W27; v17 W25 (current).
+        self.assertEqual(G.get_snapshot_schema(G.V8_SNAPSHOT_SCHEMA).omitted_leaves, tuple(sorted(w10 | w11 | w17 | w21 | w18 | w24 | w26 | w27 | w25)))
+        self.assertEqual(G.get_snapshot_schema(G.V9_SNAPSHOT_SCHEMA).omitted_leaves, tuple(sorted(w11 | w17 | w21 | w18 | w24 | w26 | w27 | w25)))
+        self.assertEqual(G.get_snapshot_schema(G.V10_SNAPSHOT_SCHEMA).omitted_leaves, tuple(sorted(w17 | w21 | w18 | w24 | w26 | w27 | w25)))
+        self.assertEqual(G.get_snapshot_schema(G.V11_SNAPSHOT_SCHEMA).omitted_leaves, tuple(sorted(w21 | w18 | w24 | w26 | w27 | w25)))
+        self.assertEqual(G.get_snapshot_schema(G.V12_SNAPSHOT_SCHEMA).omitted_leaves, tuple(sorted(w18 | w24 | w26 | w27 | w25)))
+        self.assertEqual(G.get_snapshot_schema(G.V13_SNAPSHOT_SCHEMA).omitted_leaves, tuple(sorted(w24 | w26 | w27 | w25)))
+        self.assertEqual(G.get_snapshot_schema(G.V14_SNAPSHOT_SCHEMA).omitted_leaves, tuple(sorted(w26 | w27 | w25)))
+        self.assertEqual(G.get_snapshot_schema(G.V15_SNAPSHOT_SCHEMA).omitted_leaves, tuple(sorted(w27 | w25)))
+        self.assertEqual(G.get_snapshot_schema(G.V16_SNAPSHOT_SCHEMA).omitted_leaves, tuple(sorted(w25)))
         self.assertEqual(G.get_snapshot_schema(G.CURRENT_SNAPSHOT_SCHEMA).omitted_leaves, ())
         for older in (G.LEGACY_SNAPSHOT_SCHEMA, G.V2_SNAPSHOT_SCHEMA, G.V3_SNAPSHOT_SCHEMA, G.V4_SNAPSHOT_SCHEMA,
                       G.V5_SNAPSHOT_SCHEMA, G.V6_SNAPSHOT_SCHEMA, G.V7_SNAPSHOT_SCHEMA):
@@ -224,7 +229,8 @@ class OrdinaryPanelTests(unittest.TestCase):
     def test_wave2_root_zero_fills_and_partial_refuses(self):
         import numpy as np
         from gpu_engine import finite_gameplay_comparison as g, ordinary_panel
-        later = g.W17_FIELDS + g.HELD_EXTRA_FIELDS + g.CRIT_THIRD_FIELDS + g.LAST_ITEM_FIELDS + g.COPY_FIELDS + g.BOUNCE_ACCURACY_FIELDS
+        later = (g.W17_FIELDS + g.HELD_EXTRA_FIELDS + g.CRIT_THIRD_FIELDS
+                 + g.LAST_ITEM_FIELDS + g.COPY_FIELDS + g.BOUNCE_ACCURACY_FIELDS + g.CALLER_FIELDS)
         state = ordinary_panel._batched(self.raw(drop=W10 + W11 + later), installations=g.FRESH_CONSTRUCTION)
         for name in W10:
             self.assertEqual(np.asarray(getattr(state, name)).tolist(), [[[0] * 6] * 2], name)

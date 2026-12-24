@@ -101,7 +101,7 @@ class OldStreamTests(unittest.TestCase):
         self.assertEqual(transition.ChanceInputs._fields[:10], (*w13.PREDECESSOR_STREAM_FIELDS, 'residual_ties'))
         self.assertEqual(transition.ChanceInputs._fields[10:],
                          ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra',
-                          'crit_third', 'conversion_type', 'bounce_accuracy'))
+                          'crit_third', 'conversion_type', 'bounce_accuracy', 'caller_pick', 'metronome'))
         for field in w13.PREDECESSOR_STREAM_FIELDS:
             with self.subTest(field=field):
                 got = np.asarray(getattr(sampled, field))
@@ -396,8 +396,8 @@ class LayoutDecodeTests(unittest.TestCase):
         self.assertEqual(g.RESIDUAL_TIES_FIELDS, ('residual_tie_draws',))
         self.assertEqual(g.PRE_RESIDUAL_TIES_FIELDS, g.PRE_RANDOM_POWER_FIELDS | frozenset(g.RANDOM_POWER_FIELDS))
         self.assertEqual(g.STATE_FIELDS, frozenset(BattleState._fields))
-        # W05..W27 monotonic progression (83 -> 84 -> 89 -> 90 -> 91 -> 101 -> 103 -> 106 -> 108 -> 111 -> 113 -> 114 ->
-        # 115 -> 120 -> 121), newest first in STATE_SCHEMAS.
+        # W05..W25 monotonic progression (83 -> 84 -> 89 -> 90 -> 91 -> 101 -> 103 -> 106 -> 108 -> 111 -> 113 -> 114 ->
+        # 115 -> 120 -> 121 -> 127), newest first in STATE_SCHEMAS.
         self.assertEqual(g.MULTIHIT_FIELDS, ('multihit_draws',))
         self.assertEqual(g.ITEM_PICK_FIELDS, ('nature', 'item_pick_draws'))
         self.assertEqual(g.HELD_EXTRA_FIELDS, ('quick_claw_draw', 'held_extra_draws'))
@@ -421,81 +421,87 @@ class LayoutDecodeTests(unittest.TestCase):
         self.assertEqual(g.PRE_LAST_ITEM_FIELDS, g.PRE_CRIT_THIRD_FIELDS | frozenset(g.CRIT_THIRD_FIELDS))
         self.assertEqual(g.PRE_COPY_FIELDS, g.PRE_LAST_ITEM_FIELDS | frozenset(g.LAST_ITEM_FIELDS))
         self.assertEqual(g.PRE_BOUNCE_ACCURACY_FIELDS, g.PRE_COPY_FIELDS | frozenset(g.COPY_FIELDS))
-        self.assertEqual(g.STATE_FIELDS, g.PRE_BOUNCE_ACCURACY_FIELDS | frozenset(g.BOUNCE_ACCURACY_FIELDS))
-        self.assertEqual(tuple(map(len, (g.STATE_FIELDS, g.PRE_BOUNCE_ACCURACY_FIELDS, g.PRE_COPY_FIELDS,
-                                         g.PRE_LAST_ITEM_FIELDS, g.PRE_CRIT_THIRD_FIELDS, g.PRE_HELD_EXTRA_FIELDS,
-                                         g.PRE_PARTY_ORDER_FIELDS, g.PRE_LOCK_ON_FIELDS, g.PRE_RESTRICTION_FIELDS,
-                                         g.PRE_ITEM_PICK_FIELDS, g.PRE_LOCK_FIELDS, g.PRE_STOCKPILE_FIELDS,
-                                         g.PRE_ACTIVE_MOVE_ACTIONS_FIELDS, g.PRE_FUTURE_ATTACK_FIELDS,
-                                         g.PRE_MULTIHIT_FIELDS))),
-                         (121, 120, 115, 114, 113, 111, 108, 106, 103, 101, 91, 90, 89, 84, 83))
-        self.assertEqual(g.STATE_SCHEMAS, (g.STATE_FIELDS, g.PRE_BOUNCE_ACCURACY_FIELDS, g.PRE_COPY_FIELDS,
-                                           g.PRE_LAST_ITEM_FIELDS, g.PRE_CRIT_THIRD_FIELDS, g.PRE_HELD_EXTRA_FIELDS,
-                                           g.PRE_PARTY_ORDER_FIELDS, g.PRE_LOCK_ON_FIELDS, g.PRE_RESTRICTION_FIELDS,
-                                           g.PRE_ITEM_PICK_FIELDS, g.PRE_LOCK_FIELDS, g.PRE_STOCKPILE_FIELDS,
-                                           g.PRE_ACTIVE_MOVE_ACTIONS_FIELDS, g.PRE_FUTURE_ATTACK_FIELDS,
-                                           g.PRE_MULTIHIT_FIELDS, g.PRE_RESIDUAL_TIES_FIELDS,
-                                           g.PRE_RANDOM_POWER_FIELDS, g.PRE_SIDE_CONDITION_FIELDS,
-                                           g.PRE_SUSPENSION_FIELDS, g.PRE_CURE_FIELDS, g.PRE_TRANSFORM_FIELDS))
-        # Monotonic progression, newest first: W03b (15) -> W13 (14) -> W05 (13) -> W08 (12) -> W12 (11) -> W16 (10) ->
-        # W06 (9) -> W19 (8) -> W10 (7) -> W11 (6) -> W17 (5) -> W21 (4) -> W18 (3) -> W24 (2) -> W26 (1) -> W27 (0).
-        self.assertEqual(g.STATE_SCHEMAS[15] | frozenset(g.RESIDUAL_TIES_FIELDS), g.STATE_SCHEMAS[14])
-        self.assertEqual(g.STATE_SCHEMAS[14] | frozenset(g.MULTIHIT_FIELDS), g.STATE_SCHEMAS[13])
-        self.assertEqual(g.STATE_SCHEMAS[13] | frozenset(g.FUTURE_ATTACK_FIELDS), g.STATE_SCHEMAS[12])
-        self.assertEqual(g.STATE_SCHEMAS[12] | frozenset(g.ACTIVE_MOVE_ACTIONS_FIELDS), g.STATE_SCHEMAS[11])
-        self.assertEqual(g.STATE_SCHEMAS[11] | frozenset(g.STOCKPILE_FIELDS), g.STATE_SCHEMAS[10])
-        self.assertEqual(g.STATE_SCHEMAS[10] | frozenset(g.LOCK_FIELDS), g.STATE_SCHEMAS[9])
-        self.assertEqual(g.STATE_SCHEMAS[9] | frozenset(g.ITEM_PICK_FIELDS), g.STATE_SCHEMAS[8])
-        self.assertEqual(g.STATE_SCHEMAS[8] | frozenset(g.RESTRICTION_FIELDS), g.STATE_SCHEMAS[7])
-        self.assertEqual(g.STATE_SCHEMAS[7] | frozenset(g.LOCK_ON_FIELDS), g.STATE_SCHEMAS[6])
-        self.assertEqual(g.STATE_SCHEMAS[6] | frozenset(g.W17_FIELDS), g.STATE_SCHEMAS[5])
-        self.assertEqual(g.STATE_SCHEMAS[5] | frozenset(g.HELD_EXTRA_FIELDS), g.STATE_SCHEMAS[4])
-        self.assertEqual(g.STATE_SCHEMAS[4] | frozenset(g.CRIT_THIRD_FIELDS), g.STATE_SCHEMAS[3])
-        self.assertEqual(g.STATE_SCHEMAS[3] | frozenset(g.LAST_ITEM_FIELDS), g.STATE_SCHEMAS[2])
-        self.assertEqual(g.STATE_SCHEMAS[2] | frozenset(g.COPY_FIELDS), g.STATE_SCHEMAS[1])
-        self.assertEqual(g.STATE_SCHEMAS[1] | frozenset(g.BOUNCE_ACCURACY_FIELDS), g.STATE_FIELDS)
+        self.assertEqual(g.PRE_CALLER_FIELDS, g.PRE_BOUNCE_ACCURACY_FIELDS | frozenset(g.BOUNCE_ACCURACY_FIELDS))
+        self.assertEqual(g.STATE_FIELDS, g.PRE_CALLER_FIELDS | frozenset(g.ATTACK_RECORD_FIELDS)
+                         | frozenset(g.CALLER_STREAM_FIELDS))
+        self.assertEqual(tuple(map(len, (g.STATE_FIELDS, g.PRE_CALLER_FIELDS, g.PRE_BOUNCE_ACCURACY_FIELDS,
+                                         g.PRE_COPY_FIELDS, g.PRE_LAST_ITEM_FIELDS, g.PRE_CRIT_THIRD_FIELDS,
+                                         g.PRE_HELD_EXTRA_FIELDS, g.PRE_PARTY_ORDER_FIELDS, g.PRE_LOCK_ON_FIELDS,
+                                         g.PRE_RESTRICTION_FIELDS, g.PRE_ITEM_PICK_FIELDS, g.PRE_LOCK_FIELDS,
+                                         g.PRE_STOCKPILE_FIELDS, g.PRE_ACTIVE_MOVE_ACTIONS_FIELDS,
+                                         g.PRE_FUTURE_ATTACK_FIELDS, g.PRE_MULTIHIT_FIELDS))),
+                         (127, 121, 120, 115, 114, 113, 111, 108, 106, 103, 101, 91, 90, 89, 84, 83))
+        self.assertEqual(g.STATE_SCHEMAS, (g.STATE_FIELDS, g.PRE_CALLER_FIELDS, g.PRE_BOUNCE_ACCURACY_FIELDS,
+                                           g.PRE_COPY_FIELDS, g.PRE_LAST_ITEM_FIELDS, g.PRE_CRIT_THIRD_FIELDS,
+                                           g.PRE_HELD_EXTRA_FIELDS, g.PRE_PARTY_ORDER_FIELDS, g.PRE_LOCK_ON_FIELDS,
+                                           g.PRE_RESTRICTION_FIELDS, g.PRE_ITEM_PICK_FIELDS, g.PRE_LOCK_FIELDS,
+                                           g.PRE_STOCKPILE_FIELDS, g.PRE_ACTIVE_MOVE_ACTIONS_FIELDS,
+                                           g.PRE_FUTURE_ATTACK_FIELDS, g.PRE_MULTIHIT_FIELDS,
+                                           g.PRE_RESIDUAL_TIES_FIELDS, g.PRE_RANDOM_POWER_FIELDS,
+                                           g.PRE_SIDE_CONDITION_FIELDS, g.PRE_SUSPENSION_FIELDS,
+                                           g.PRE_CURE_FIELDS, g.PRE_TRANSFORM_FIELDS))
+        # Monotonic progression, newest first: W03b (16) -> W13 (15) -> W05 (14) -> W08 (13) -> W12 (12) -> W16 (11) ->
+        # W06 (10) -> W19 (9) -> W10 (8) -> W11 (7) -> W17 (6) -> W21 (5) -> W18 (4) -> W24 (3) -> W26 (2) -> W27 (1) -> W25 (0).
+        self.assertEqual(g.STATE_SCHEMAS[16] | frozenset(g.RESIDUAL_TIES_FIELDS), g.STATE_SCHEMAS[15])
+        self.assertEqual(g.STATE_SCHEMAS[15] | frozenset(g.MULTIHIT_FIELDS), g.STATE_SCHEMAS[14])
+        self.assertEqual(g.STATE_SCHEMAS[14] | frozenset(g.FUTURE_ATTACK_FIELDS), g.STATE_SCHEMAS[13])
+        self.assertEqual(g.STATE_SCHEMAS[13] | frozenset(g.ACTIVE_MOVE_ACTIONS_FIELDS), g.STATE_SCHEMAS[12])
+        self.assertEqual(g.STATE_SCHEMAS[12] | frozenset(g.STOCKPILE_FIELDS), g.STATE_SCHEMAS[11])
+        self.assertEqual(g.STATE_SCHEMAS[11] | frozenset(g.LOCK_FIELDS), g.STATE_SCHEMAS[10])
+        self.assertEqual(g.STATE_SCHEMAS[10] | frozenset(g.ITEM_PICK_FIELDS), g.STATE_SCHEMAS[9])
+        self.assertEqual(g.STATE_SCHEMAS[9] | frozenset(g.RESTRICTION_FIELDS), g.STATE_SCHEMAS[8])
+        self.assertEqual(g.STATE_SCHEMAS[8] | frozenset(g.LOCK_ON_FIELDS), g.STATE_SCHEMAS[7])
+        self.assertEqual(g.STATE_SCHEMAS[7] | frozenset(g.W17_FIELDS), g.STATE_SCHEMAS[6])
+        self.assertEqual(g.STATE_SCHEMAS[6] | frozenset(g.HELD_EXTRA_FIELDS), g.STATE_SCHEMAS[5])
+        self.assertEqual(g.STATE_SCHEMAS[5] | frozenset(g.CRIT_THIRD_FIELDS), g.STATE_SCHEMAS[4])
+        self.assertEqual(g.STATE_SCHEMAS[4] | frozenset(g.LAST_ITEM_FIELDS), g.STATE_SCHEMAS[3])
+        self.assertEqual(g.STATE_SCHEMAS[3] | frozenset(g.COPY_FIELDS), g.STATE_SCHEMAS[2])
+        self.assertEqual(g.STATE_SCHEMAS[2] | frozenset(g.BOUNCE_ACCURACY_FIELDS), g.STATE_SCHEMAS[1])
+        self.assertEqual(g.STATE_SCHEMAS[1] | frozenset(g.CALLER_FIELDS), g.STATE_FIELDS)
         # Monotonic guard negatives: each generation's leaves on any layout older than its immediate predecessor refuse.
-        for schema in g.STATE_SCHEMAS[16:]:
+        for schema in g.STATE_SCHEMAS[17:]:
             self.assertNotIn(schema | frozenset(g.RESIDUAL_TIES_FIELDS), g.STATE_SCHEMAS)
-        for schema in g.STATE_SCHEMAS[15:]:
-            self.assertNotIn(schema | frozenset(g.MULTIHIT_FIELDS), g.STATE_SCHEMAS)
         for schema in g.STATE_SCHEMAS[16:]:
+            self.assertNotIn(schema | frozenset(g.MULTIHIT_FIELDS), g.STATE_SCHEMAS)
+        for schema in g.STATE_SCHEMAS[2:]:
+            self.assertNotIn(schema | frozenset(g.CALLER_FIELDS), g.STATE_SCHEMAS)
+        for schema in g.STATE_SCHEMAS[17:]:
             self.assertNotIn(schema | frozenset(g.RESIDUAL_TIES_FIELDS) | frozenset(g.MULTIHIT_FIELDS), g.STATE_SCHEMAS)
-        for schema in g.STATE_SCHEMAS[14:]:
+        for schema in g.STATE_SCHEMAS[15:]:
             self.assertNotIn(schema | frozenset(g.FUTURE_ATTACK_FIELDS), g.STATE_SCHEMAS)
-        for schema in g.STATE_SCHEMAS[13:]:
+        for schema in g.STATE_SCHEMAS[14:]:
             self.assertNotIn(schema | frozenset(g.ACTIVE_MOVE_ACTIONS_FIELDS), g.STATE_SCHEMAS)
-        for schema in g.STATE_SCHEMAS[12:]:
+        for schema in g.STATE_SCHEMAS[13:]:
             self.assertNotIn(schema | frozenset(g.STOCKPILE_FIELDS), g.STATE_SCHEMAS)
-        for schema in g.STATE_SCHEMAS[11:]:
+        for schema in g.STATE_SCHEMAS[12:]:
             self.assertNotIn(schema | frozenset(g.LOCK_FIELDS), g.STATE_SCHEMAS)
-        for schema in g.STATE_SCHEMAS[10:]:
+        for schema in g.STATE_SCHEMAS[11:]:
             self.assertNotIn(schema | frozenset(g.ITEM_PICK_FIELDS), g.STATE_SCHEMAS)
-        for schema in g.STATE_SCHEMAS[9:]:
+        for schema in g.STATE_SCHEMAS[10:]:
             for leaf in g.ITEM_PICK_FIELDS:
                 self.assertNotIn(schema | {leaf}, g.STATE_SCHEMAS)
-        for schema in g.STATE_SCHEMAS[9:]:
+        for schema in g.STATE_SCHEMAS[10:]:
             self.assertNotIn(schema | frozenset(g.RESTRICTION_FIELDS), g.STATE_SCHEMAS)
-        for schema in g.STATE_SCHEMAS[8:]:
+        for schema in g.STATE_SCHEMAS[9:]:
             self.assertNotIn(schema | frozenset(g.LOCK_ON_FIELDS), g.STATE_SCHEMAS)
-        for schema in g.STATE_SCHEMAS[7:]:
+        for schema in g.STATE_SCHEMAS[8:]:
             self.assertNotIn(schema | frozenset(g.W17_FIELDS), g.STATE_SCHEMAS)
-        for schema in g.STATE_SCHEMAS[5:]:
+        for schema in g.STATE_SCHEMAS[6:]:
             for name in g.HELD_EXTRA_FIELDS:
                 self.assertNotIn(schema | {name}, g.STATE_SCHEMAS)
-        for schema in g.STATE_SCHEMAS[6:]:
+        for schema in g.STATE_SCHEMAS[7:]:
             self.assertNotIn(schema | frozenset(g.HELD_EXTRA_FIELDS), g.STATE_SCHEMAS)
-        for schema in g.STATE_SCHEMAS[5:]:
-            self.assertNotIn(schema | frozenset(g.CRIT_THIRD_FIELDS), g.STATE_SCHEMAS)
         for schema in g.STATE_SCHEMAS[6:]:
+            self.assertNotIn(schema | frozenset(g.CRIT_THIRD_FIELDS), g.STATE_SCHEMAS)
+        for schema in g.STATE_SCHEMAS[7:]:
             self.assertNotIn(schema | frozenset(g.HELD_EXTRA_FIELDS) | frozenset(g.CRIT_THIRD_FIELDS), g.STATE_SCHEMAS)
-        for schema in g.STATE_SCHEMAS[4:]:
+        for schema in g.STATE_SCHEMAS[5:]:
             self.assertNotIn(schema | frozenset(g.LAST_ITEM_FIELDS), g.STATE_SCHEMAS)
-        for schema in g.STATE_SCHEMAS[3:]:
+        for schema in g.STATE_SCHEMAS[4:]:
             self.assertNotIn(schema | frozenset(g.COPY_FIELDS), g.STATE_SCHEMAS)
-        for schema in g.STATE_SCHEMAS[2:]:
-            self.assertNotIn(schema | frozenset(g.BOUNCE_ACCURACY_FIELDS), g.STATE_SCHEMAS)
         for schema in g.STATE_SCHEMAS[3:]:
+            self.assertNotIn(schema | frozenset(g.BOUNCE_ACCURACY_FIELDS), g.STATE_SCHEMAS)
+        for schema in g.STATE_SCHEMAS[4:]:
             self.assertNotIn(schema | frozenset(g.COPY_FIELDS) | frozenset(g.BOUNCE_ACCURACY_FIELDS), g.STATE_SCHEMAS)
 
     def test_the_w03b_layout_and_older_zero_fill(self):
@@ -656,7 +662,7 @@ class LayoutDecodeTests(unittest.TestCase):
         raw = {k: v[0].tolist() for k, v in d.items()}
         self.assertEqual(np.asarray(ordinary_panel._batched(raw).residual_tie_draws).tolist(), [[0, 1, 0, 1, 0, 1, 0, 1]])
         self.assertEqual(np.asarray(ordinary_panel._batched(raw).multihit_draws).tolist(), [W05_BANK])
-        # K's W03b-layout root (no residual_ties copy) predates W05..W27 as well: it carries none of those leaves and
+        # K's W03b-layout root (no residual_ties copy) predates W05..W25 as well: it carries none of those leaves and
         # gains each as zero. (W17: the fresh construction is stated, never assumed.)
         from gpu_engine.state import LOCK_MON_LEAVES, LOCK_SLOT_LEAVES
         w06 = (*LOCK_SLOT_LEAVES, *LOCK_MON_LEAVES, 'lock_fatigue_draws')
@@ -668,7 +674,8 @@ class LayoutDecodeTests(unittest.TestCase):
         w24 = finite.LAST_ITEM_FIELDS
         w26 = finite.COPY_FIELDS
         w27 = finite.BOUNCE_ACCURACY_FIELDS
-        post_w17 = (*held, *w18, *w24, *w26, *w27)
+        w25 = finite.CALLER_FIELDS
+        post_w17 = (*held, *w18, *w24, *w26, *w27, *w25)
         wave34567 = ('future_counter', 'future_move', 'future_damage', 'future_source', 'delayed_accuracy_draws',
                      'active_move_actions', 'stockpile_layers', *w06, *w19, *wave7, *w17, *post_w17)
         old = {k: v for k, v in raw.items() if k not in ('residual_tie_draws', 'multihit_draws', *wave34567)}
@@ -685,18 +692,31 @@ class LayoutDecodeTests(unittest.TestCase):
         # without K's leaf refuses; a malformed current copy refuses.
         k83 = {k: v for k, v in raw.items() if k not in ('multihit_draws', *wave34567)}
         self.assertEqual(len(k83), 83)
+        # W25: caller leaves require W27, are all-or-none, and validate bounds/shapes.
+        with self.assertRaisesRegex(ValueError, 'before W27'):
+            ordinary_panel._batched({k: v for k, v in raw.items() if k != 'bounce_accuracy_draws'})
+        with self.assertRaisesRegex(ValueError, 'partial caller layout'):
+            ordinary_panel._batched({k: v for k, v in raw.items() if k != 'prev_attacker'})
+        for name, broken in (('metronome_draws', [336, 0]), ('caller_pick_draws', [-1, 0]), ('last_attacker', [[0] * 6]),
+                             ('metronome_draws', [0.0, 0])):
+            with self.subTest(name=name, broken=broken), self.assertRaisesRegex(ValueError, name):
+                ordinary_panel._batched(dict(raw, **{name: broken}))
+        w27_root = ordinary_panel._batched({k: v for k, v in raw.items() if k not in w25})
+        self.assertEqual((np.asarray(w27_root.last_attacker).tolist(), np.asarray(w27_root.last_attacker).dtype),
+                         ([[[-1] * 6] * 2], np.int32))
+        self.assertEqual(np.asarray(w27_root.multihit_draws).tolist(), [W05_BANK])
         out = ordinary_panel._batched(k83, installations=fresh)
         self.assertEqual(np.asarray(out.residual_tie_draws).tolist(), [[0, 1, 0, 1, 0, 1, 0, 1]])
         self.assertEqual((np.asarray(out.multihit_draws).tolist(), np.asarray(out.multihit_draws).dtype),
                          ([W05_ZERO], np.int32))
-        # W27: W26's complete root gains the zero bounce copy; the bounce leaf on a root without W26's leaf refuses.
-        w26_root = {k: v for k, v in raw.items() if k not in w27}
+        # W27: W26's complete root gains the zero bounce copy (and W25 defaults); the bounce leaf without W26 refuses.
+        w26_root = {k: v for k, v in raw.items() if k not in (*w27, *w25)}
         out = ordinary_panel._batched(w26_root)
         self.assertEqual(np.asarray(out.multihit_draws).tolist(), [W05_BANK])
         self.assertEqual((np.asarray(out.bounce_accuracy_draws).tolist(), np.asarray(out.bounce_accuracy_draws).dtype),
                          ([[0, 0]], np.int32))
         with self.assertRaisesRegex(ValueError, 'before W26'):
-            ordinary_panel._batched({k: v for k, v in raw.items() if k != 'conversion_type_draws'})
+            ordinary_panel._batched({k: v for k, v in raw.items() if k != 'conversion_type_draws' and k not in w25})
         no_ties = {k: v for k, v in raw.items() if k != 'residual_tie_draws' and k not in wave34567}
         with self.assertRaisesRegex(ValueError, 'multihit copy on a layout from before W13'):
             ordinary_panel._batched(no_ties)
@@ -732,7 +752,7 @@ class LayoutDecodeTests(unittest.TestCase):
             if set(dropped) & set(held) and not set(dropped) & set(w24):
                 dropped = (*dropped, *w18, *w24)
             if set(dropped) & set(w24):
-                dropped = (*dropped, *w26, *w27)
+                dropped = (*dropped, *w26, *w27, *w25)
             with self.subTest(dropped=dropped), self.assertRaisesRegex(ValueError, message):
                 ordinary_panel._batched({k: v for k, v in raw.items() if k not in dropped})
         # Wave 5's complete root keeps its lock leaves and gains the two W19 leaves as zero.
@@ -838,7 +858,7 @@ class W10GenerationLayoutTests(unittest.TestCase):
         raw = {k: v[0].tolist() for k, v in _arrays().items()}
         w19 = {k: v for k, v in raw.items()
                if k not in (*self.W10, 'lock_on_counter', 'lock_on_target', *g.W17_FIELDS, *g.HELD_EXTRA_FIELDS, *g.CRIT_THIRD_FIELDS,
-                            *g.LAST_ITEM_FIELDS, *g.COPY_FIELDS, *g.BOUNCE_ACCURACY_FIELDS)}
+                            *g.LAST_ITEM_FIELDS, *g.COPY_FIELDS, *g.BOUNCE_ACCURACY_FIELDS, *g.CALLER_FIELDS)}
         out = ordinary_panel._batched(w19, installations=g.FRESH_CONSTRUCTION).taunt_counter
         self.assertEqual((np.asarray(out).tolist(), np.asarray(out).dtype), ([[[0] * 6] * 2], np.int32))
         with self.assertRaisesRegex(ValueError, 'partial restriction layout'):
@@ -1127,12 +1147,13 @@ class CallbackAndHookSourceTests(unittest.TestCase):
         node = next(n for n in tree.body if isinstance(n, ast.Assign)
                     and any(isinstance(t, ast.Name) and t.id == 'SUSPENSION_FIELDS' for t in n.targets))
         fields = ast.literal_eval(node.value)
-        # K's two saved copies, in K's order, then W05, W08, W06, W19, W21, W18, W26 and W27 last.
+        # K's two saved copies, in K's order, then W05, W08, W06, W19, W21, W18, W26, W27 and W25 last.
         at = fields.index('random_power_draws')
         self.assertEqual(fields[at:at + 2], ('random_power_draws', 'residual_tie_draws'))
         self.assertEqual(fields[at + 2:], ('multihit_draws', 'delayed_accuracy_draws', 'lock_fatigue_draws',
                                            'item_pick_draws', 'quick_claw_draw', 'held_extra_draws', 'crit_third_draws',
-                                           'conversion_type_draws', 'bounce_accuracy_draws'))
+                                           'conversion_type_draws', 'bounce_accuracy_draws',
+                                           'caller_pick_draws', 'metronome_draws'))
         self.assertIn("(2,15)if name=='held_extra_draws'", source)
         self.assertIn("(2,6)if name=='crit_third_draws'", source)
         self.assertEqual(len(fields), len(set(fields)))

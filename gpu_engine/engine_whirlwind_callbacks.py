@@ -197,6 +197,11 @@ def _departed(p,incoming):
  # Gen 3 batch W26: entry.depart (phazing.drag passes copy_table=None) clears the departing member's lastMoveUsed.
  for n in('last_used_move','last_used_type'):
   if hasattr(s,n):x=getattr(s,n);s=s._replace(**{n:x.at[r,side,old].set(0)})
+ # Gen 3 batch W25 (P14, M12.R8): entry.depart empties the departing member's attackedBy record (moves 0, sources -1).
+ for n in('last_attacked_move','prev_attacked_move'):
+  if hasattr(s,n):x=getattr(s,n);s=s._replace(**{n:x.at[r,side,old].set(0)})
+ for n in('last_attacker','prev_attacker'):
+  if hasattr(s,n):x=getattr(s,n);s=s._replace(**{n:x.at[r,side,old].set(-1)})
  s=party.install_side(s,side,incoming,eligible=j.ones(b,bool))
  return s._replace(active=s.active.at[r,side].set(incoming),active_turns=s.active_turns.at[r,side].set(0),trapped=s.trapped.at[r,side].set(False),baton_pass=s.baton_pass.at[r,side].set(False),last_action_kind=s.last_action_kind.at[r,side].set(1),last_action_index=s.last_action_index.at[r,side].set(incoming))
 

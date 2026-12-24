@@ -154,7 +154,7 @@ class AllocationSourceTests(unittest.TestCase):
         fields = transition.ChanceInputs._fields
         at = fields.index('crit_third')
         self.assertEqual(fields[at:at + 2], ('crit_third', 'conversion_type'))
-        self.assertEqual(fields[at + 1:], ('conversion_type', 'bounce_accuracy'))
+        self.assertEqual(fields[at + 1:], ('conversion_type', 'bounce_accuracy', 'caller_pick', 'metronome'))
         self.assertIsNone(transition.ChanceInputs._field_defaults.get('conversion_type', 'missing'))
 
     def test_move_table_appends_copy_after_w05(self):
@@ -162,7 +162,7 @@ class AllocationSourceTests(unittest.TestCase):
         fields = transition.MoveTable._fields
         at = fields.index('special_damage')
         self.assertEqual(fields[at:at + 2], ('special_damage', 'copy'))
-        self.assertEqual(fields[at + 1:], ('copy', 'reflect_steal'))
+        self.assertEqual(fields[at + 1:], ('copy', 'reflect_steal', 'callers'))
         self.assertEqual(w13.appended_layout_problems(fields, w13.PRE_W13_MOVE_TABLE,
                                                       w13.W13_TABLE_FIELDS, w13.LATER_TABLE_FIELDS), [])
 

@@ -17,21 +17,23 @@ from .fidelity_panel import WholeSlotUnknown, table_snapshot
 from .finite_law import Axis, Case, COORDINATES, Observation, Plan
 
 
-# Gen 3 wave 7 (W10) + W17 + W24 + W26 + W27: restrictions, party_order, special_damage, item_transfer, copy_moves, reflect_steal enrolled in sorted places (equal to the planners' module lists).
-KERNEL_MODULES = tuple("absorption action_history baton berries combat copy_moves critical damage_moves effects encore entry focus_punch forecast formula_moves future_attack gated_moves held_extra infatuation item_transfer items linked_traps locked_moves markers mechanics multihit ohko party_order phazing power_markers pressure pursuit random_power reflect_steal request_law residual_order residual_volatiles restrictions secondary self_destruct side_conditions sleep_talk solar_beam special_damage state stockpile sustain transform transition two_turn variable_moves weather".split())
+# Gen 3 wave 7 (W10) + W17 + W24 + W26 + W27 + W25: restrictions, party_order, special_damage, item_transfer, copy_moves, reflect_steal, caller_wire, callers enrolled in sorted places (equal to the planners' module lists).
+KERNEL_MODULES = tuple("absorption action_history baton berries caller_wire callers combat copy_moves critical damage_moves effects encore entry focus_punch forecast formula_moves future_attack gated_moves held_extra infatuation item_transfer items linked_traps locked_moves markers mechanics multihit ohko party_order phazing power_markers pressure pursuit random_power reflect_steal request_law residual_order residual_volatiles restrictions secondary self_destruct side_conditions sleep_talk solar_beam special_damage state stockpile sustain transform transition two_turn variable_moves weather".split())
 # One whole-file sha256 per kernel module, in KERNEL_MODULES order (it replaced a single KERNEL_SHA256 over them).
 KERNEL_PINS = {
     'absorption.py': '2d684602eb9aa69bc470b215c188533b0e1c4d8495dd5b71ca2508dc38f20623',
     'action_history.py': 'a47bdb2712f7eadaed12d91ede70be2ebe9f1c1ae3f70fe56495437997212407',
     'baton.py': 'e30d896cfda2ff3e6668579d8c35356a22a61050ea0beff6933e19e52b16cb11',
     'berries.py': 'cd6b5d5e4b45ec054051c9d18a5aa45176df9939181c6776149e0c8702410dc4',
+    'caller_wire.py': 'ba6be372c93e6037050e801394c49f8972cdaaf3cf47220853eafddf91b935a0',
+    'callers.py': '0162ef83755b57c4565649a287d3d227ce876ce3c7f68b6c82b73ef296360334',
     'combat.py': 'f687af3b5699e160542eaf7b32bb6fc61d67ff877e77891db150da1e224365b0',
     'copy_moves.py': '5cef75c072f4abe2287d2ca8b36ef1e1a96d9cc41a0824a4d641860641f04c6d',
     'critical.py': '22ff5f703ed351a040c4f9f87adb6657440bdc9c045436fbd786659e074f9831',
     'damage_moves.py': '1c86c187a8fc5b5c2749e5b1e01c1676415889c6d1cb9c7f50c644b54e299101',
     'effects.py': 'e1f6e4ec1498e45d1561c4ff1fbe7853007a74ad83de6f17068daaf2ddba3d44',
     'encore.py': '3d5364dc1536a7a87ada62b9607ec184a61e6f97675df767fdd714f46af71af5',
-    'entry.py': '8f62e1583c45d2ff75cc6f0a4475ea786b776e63487b8c2569b7c4f562c9690b',
+    'entry.py': 'f10bd24fc0b6d9b571d8b7e3bf72ce29cbaf08ea1e15800bbb362b29256f9378',
     'focus_punch.py': '881bd17a84dc22576aa618256ada2b0f67bee29224dbb50508925b55e119585f',
     'forecast.py': '3c08324c4012ab60b8aa33f1a3d217c820783c4b85e0e0f5b0bdc2feade97bcf',
     'formula_moves.py': '6c2ba8c96e753ad6670cccaa0b3d38ff7d8ca2ec18433a417cf09b73aa778cd3',
@@ -64,11 +66,11 @@ KERNEL_PINS = {
     'sleep_talk.py': '968a78ddde87158b13f68dfcacc2158f07336d82c1be472d2283421e8583c154',
     'solar_beam.py': '5463e103392e24df7cc560003740b7e425aba766a0d1bba90ff4428606849155',
     'special_damage.py': 'dea5cbd72a435d9b115f20957f87731438ae6b4393bad35a1c84282dabf57bd0',
-    'state.py': '5b04852d79b3942533146507af09352c628e71c069612e0a409a65575e07b23a',
+    'state.py': '1049eb6fc6edb10490c1bdd5f307cb8025c06305e0755fee4aea0f00cd0c1dee',
     'stockpile.py': '19a1a0c6b28df3591b19272ca9e82b907a93028d586d8fb5aff8efa7c20e713c',
     'sustain.py': '0b575a55f091312679058e0ab990116b1f2348f163654ae777e293c1e7b51b24',
     'transform.py': 'e0f6319372ddcb533d5d5cdc3724461d171b940dd54d3fc16dec855eba90f3f3',
-    'transition.py': 'c6a1ab991422e5bae76120e9a80a1ea4409b2e6a47604633984658bfaecc3aff',
+    'transition.py': 'e3daea0666e81d2ec7c1958e227b8cc3dfe55e9b5414fca694ad67fef8a67a2b',
     'two_turn.py': 'ff85923a1efa74c18c1d3b7befd0171378d751e88eb34e0a773def30f24d7819',
     'variable_moves.py': '0d3655aac5b547782457be46ebfee0b8b66ece3a360d05d4ec34cebbf801ea6d',
     'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',
@@ -76,8 +78,8 @@ KERNEL_PINS = {
 MAPPING_PINS = {
     'conditioned_future.py': '7b853aafc621f309728b3665ae0629e8adeec018ca0f356f4e305f956e44a76e',
     'fidelity_panel.py': 'ec399ca76feadbc9cf67188c5d1b21dde614abaffb1001c20385a818fbb0944c',
-    'finite_law.py': 'f28d48cd38e78f7c57fbf028d67b5b4fc31b11e32f2b631179528082df54b2c5',
-    'future_state.py': 'cbf79d54618c708de6396fa437e34240462448d084db388686fc25e36d8a401b',
+    'finite_law.py': 'f4a6384f506155313f5d6e611eb1404ee9f1de3193d6368ed2aec138c311efb7',
+    'future_state.py': '23ef361c1da103375ed832ae40b24332da97d7fc3ab186007de0f6c624492e72',
 }
 
 

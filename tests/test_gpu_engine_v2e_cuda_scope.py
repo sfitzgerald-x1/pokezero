@@ -29,8 +29,8 @@ from gpu_engine.state import empty_state
 
 # The verdict enumerates these four by name; they are deferred, never compared as equal (K's scope, kept as history).
 PREVIOUS_DEFERRED = ('effect', 'shed_skin', 'random_power', 'residual_ties')
-# VERDICT-W05-DESIGN Q9: multihit (5th), delayed_accuracy (6th), lock_fatigue (7th), item_pick (8th), quick_claw (9th), held_extra (10th), crit_third (11th), conversion_type (12th), bounce_accuracy (13th).
-DEFERRED = PREVIOUS_DEFERRED + ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type', 'bounce_accuracy')
+# VERDICT-W05-DESIGN Q9: multihit (5th), delayed_accuracy (6th), lock_fatigue (7th), item_pick (8th), quick_claw (9th), held_extra (10th), crit_third (11th), conversion_type (12th), bounce_accuracy (13th), caller_pick (14th), metronome (15th).
+DEFERRED = PREVIOUS_DEFERRED + ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type', 'bounce_accuracy', 'caller_pick', 'metronome')
 COMPARED = ('draws', 'phazing', 'secondary', 'sleep_talk', 'entry_ties', 'initial_tie')
 LANES = 8
 
@@ -62,10 +62,10 @@ class CudaChanceScopeInventoryTest(unittest.TestCase):
         self.assertIs(v2e_diff.chance_scope(transition.ChanceInputs(*[None] * 6)).__class__, transition.ChanceInputs)
 
     def test_the_deferred_streams_are_exactly_the_four_named(self):
-        # K's four, in K's order, then W05, W08, W06, W19, W21, W18, W26 and W27.
+        # K's four, in K's order, then W05, W08, W06, W19, W21, W18, W26, W27 and W25.
         self.assertEqual(v2e_diff.CUDA_CHANCE_DEFERRED[:4], PREVIOUS_DEFERRED)
         self.assertEqual(v2e_diff.CUDA_CHANCE_DEFERRED[4:],
-                         ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type', 'bounce_accuracy'))
+                         ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type', 'bounce_accuracy', 'caller_pick', 'metronome'))
         self.assertEqual(v2e_diff.CUDA_CHANCE_DEFERRED, DEFERRED)
 
     def test_the_compared_six_are_the_positional_six_disjoint_from_the_deferred(self):
@@ -76,9 +76,9 @@ class CudaChanceScopeInventoryTest(unittest.TestCase):
         self.assertEqual(set(compared) & set(deferred), set())
         self.assertEqual(len(set(compared + deferred)), len(compared) + len(deferred))
         self.assertEqual(len(transition.ChanceInputs._fields), len(compared) + len(deferred))
-        self.assertEqual(len(transition.ChanceInputs._fields), 19)
+        self.assertEqual(len(transition.ChanceInputs._fields), 21)
         self.assertEqual(transition.ChanceInputs._fields[10:],
-                         ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type', 'bounce_accuracy'))
+                         ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type', 'bounce_accuracy', 'caller_pick', 'metronome'))
         self.assertEqual(v2e_diff.CUDA_CHANCE_KEY_ADVANCE, 'next_keys')
         self.assertEqual(v2e_diff.CUDA_CHANCE_OUTPUTS, len(compared) + 1)
         self.assertEqual(v2e_diff.CUDA_CHANCE_OUTPUTS, 7)                    # the kernel is not widened (Q9)
@@ -100,18 +100,19 @@ class CudaChanceScopeInventoryTest(unittest.TestCase):
                     v2e_diff.chance_scope(shrunk(*[None] * len(fewer)))
 
     def test_ks_ten_field_chance_inputs_is_out_of_the_current_scope(self):
-        """K's ten-field through W26's eighteen-field ChanceInputs are no longer the declared scope: each fails by naming
+        """K's ten-field through W27's nineteen-field ChanceInputs are no longer the declared scope: each fails by naming
         what it lacks."""
         ten = transition.ChanceInputs._fields[:10]
         self.assertEqual(ten, COMPARED + PREVIOUS_DEFERRED)
-        for width, missing in ((10, ['multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type', 'bounce_accuracy']),
-                               (11, ['delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type', 'bounce_accuracy']),
-                               (12, ['lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type', 'bounce_accuracy']),
-                               (13, ['item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type', 'bounce_accuracy']),
-                               (14, ['quick_claw', 'held_extra', 'crit_third', 'conversion_type', 'bounce_accuracy']),
-                               (16, ['crit_third', 'conversion_type', 'bounce_accuracy']),
-                               (17, ['conversion_type', 'bounce_accuracy']),
-                               (18, ['bounce_accuracy'])):
+        for width, missing in ((10, ['multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type', 'bounce_accuracy', 'caller_pick', 'metronome']),
+                               (11, ['delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type', 'bounce_accuracy', 'caller_pick', 'metronome']),
+                               (12, ['lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type', 'bounce_accuracy', 'caller_pick', 'metronome']),
+                               (13, ['item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type', 'bounce_accuracy', 'caller_pick', 'metronome']),
+                               (14, ['quick_claw', 'held_extra', 'crit_third', 'conversion_type', 'bounce_accuracy', 'caller_pick', 'metronome']),
+                               (16, ['crit_third', 'conversion_type', 'bounce_accuracy', 'caller_pick', 'metronome']),
+                               (17, ['conversion_type', 'bounce_accuracy', 'caller_pick', 'metronome']),
+                               (18, ['bounce_accuracy', 'caller_pick', 'metronome']),
+                               (19, ['caller_pick', 'metronome'])):
             with self.subTest(width=width):
                 fields = transition.ChanceInputs._fields[:width]
                 self.assertEqual(v2e_diff.chance_scope_problems(fields), dict(unscoped=[], missing=missing))
@@ -122,7 +123,7 @@ class CudaChanceScopeInventoryTest(unittest.TestCase):
 
 class CudaChanceDeferredSentinelTest(unittest.TestCase):
     """The real v2e_diff chance reference against the real CUDA-side assembly, on CPU, with a bit-exact stand-in
-    for the kernel's seven outputs: only the thirteen deferred leaves may differ, and on every lane."""
+    for the kernel's seven outputs: only the fifteen deferred leaves may differ, and on every lane."""
 
     def test_the_sentinel_is_outside_every_deferred_stream(self):
         x = transition.sample_chance_inputs(_state())
@@ -192,7 +193,7 @@ class CudaChanceDeferredSentinelTest(unittest.TestCase):
         self.assertEqual(result['lane_steps_differing'], LANES)
         self.assertEqual(result['differing_by_leaf'], {_leaf(n): LANES for n in DEFERRED})
         self.assertEqual(result['output_leaves'], len(v2e_diff.CUDA_CHANCE_COMPARED) + 1 + len(DEFERRED))
-        self.assertEqual(result['output_leaves'], 20)                         # 6 compared + key advance + 13 deferred
+        self.assertEqual(result['output_leaves'], 22)                         # 6 compared + key advance + 15 deferred
 
 
 if __name__ == '__main__':

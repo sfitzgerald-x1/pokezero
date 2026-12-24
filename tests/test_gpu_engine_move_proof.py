@@ -3365,7 +3365,7 @@ class DriverRealAdapterSmokeTests(unittest.TestCase):
         for k, j in resumed:
             self.assertGreater(k, 0)
             prev, cur = steps[k - 1]['tapes'][j], steps[k]['tapes'][j]
-            body_streams = (*self.ep.DEFAULT_TAPE, *self.ep.OPTIONAL_TAPE)
+            body_streams = (*self.ep.DEFAULT_TAPE, *mp.LATE_TAPE_STREAMS)
             self.assertEqual({n: cur[n] for n in body_streams}, {n: prev[n] for n in body_streams},
                              f'step {k} lane {j}: the resumed tape is not the saved body')
 

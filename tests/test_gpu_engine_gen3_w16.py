@@ -160,7 +160,7 @@ class LayoutTests(unittest.TestCase):
         from gpu_engine.state import BattleState
         fields = BattleState._fields
         self.assertEqual(fields.count('stockpile_layers'), 1)
-        self.assertEqual((len(fields), fields[82:91]), (121, ('residual_tie_draws', 'multihit_draws', 'future_counter',
+        self.assertEqual((len(fields), fields[82:91]), (127, ('residual_tie_draws', 'multihit_draws', 'future_counter',
                                                              'future_move', 'future_damage', 'future_source',
                                                              'delayed_accuracy_draws', 'active_move_actions',
                                                              'stockpile_layers')))
@@ -172,7 +172,9 @@ class LayoutTests(unittest.TestCase):
                                        'fury_cutter_mult', 'fury_cutter_turns', 'party_order',
                                        'quick_claw_draw', 'held_extra_draws', 'crit_third_draws', 'last_item',
                                        'mimic_restore', 'pp_ups', 'last_used_move', 'last_used_type',
-                                       'conversion_type_draws', 'bounce_accuracy_draws'))
+                                       'conversion_type_draws', 'bounce_accuracy_draws',
+                                       'last_attacked_move', 'last_attacker', 'prev_attacked_move', 'prev_attacker',
+                                       'caller_pick_draws', 'metronome_draws'))
 
     def test_empty_state_and_table(self):
         from gpu_engine import transition
@@ -180,8 +182,8 @@ class LayoutTests(unittest.TestCase):
         layers = np.asarray(empty_state(3).stockpile_layers)
         self.assertEqual((layers.shape, layers.dtype, int(layers.sum())), ((3, 2, 6), np.dtype('int32'), 0))
         self.assertEqual((len(transition.MoveTable._fields), transition.MoveTable._fields[45:]),
-                         (54, ('stockpile', 'locked_moves', 'two_turn', 'move_targets', 'restrictions', 'markers',
-                               'special_damage', 'copy', 'reflect_steal')))
+                         (55, ('stockpile', 'locked_moves', 'two_turn', 'move_targets', 'restrictions', 'markers',
+                               'special_damage', 'copy', 'reflect_steal', 'callers')))
         self.assertIsNone(transition.MoveTable._field_defaults['stockpile'])
         table = transition.tables_from_metadata(metadata())
         self.assertEqual(np.flatnonzero(np.asarray(table.stockpile.stockpile)).tolist(), [STOCKPILE])

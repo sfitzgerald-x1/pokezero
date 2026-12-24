@@ -269,6 +269,17 @@ class BattleState(NamedTuple):
     # conversion_type_draws; never read by position. Saved with the other blocks when a turn is suspended, zero otherwise; a
     # resumed step replays it verbatim, so a repeated suspension keeps the original draw.
     bounce_accuracy_draws: jax.Array   # [B,2] int32, saved ChanceInputs.bounce_accuracy while suspended; 0 otherwise
+    # Gen 3 batch W25 (WIRE-RULINGS P14, M12.R5/R8; g07_volatile_bits.md 1.2): Mirror Move's attackedBy, callers.AttackRecord.
+    # The newest entry and the newest one from another source (a delayed impact's setter and the turn's attacker). Moves
+    # are 0 and sources -1 when absent. Emptied at team build, switch-out (Baton Pass included, never copied) and faint;
+    # trimmed to the opposing active at every actual turn start.
+    last_attacked_move: jax.Array      # [B,2,6] int32, newest entry's executed move
+    last_attacker: jax.Array           # [B,2,6] int32, its source, an opposing party index
+    prev_attacked_move: jax.Array      # [B,2,6] int32, newest entry from another source
+    prev_attacker: jax.Array           # [B,2,6] int32, that source
+    # Gen 3 batch W25 (M12.R7): the saved suspended-turn copies of the two caller streams, like random_power_draws.
+    caller_pick_draws: jax.Array       # [B,2] int32, saved ChanceInputs.caller_pick (Assist) while suspended; 0 otherwise
+    metronome_draws: jax.Array         # [B,2] int32, saved ChanceInputs.metronome while suspended; 0 otherwise
 
 
 # Gen 3 batch W06: the getLockedMove answerer index of the two external answerers in get_locked_move (the module's
@@ -359,7 +370,10 @@ def empty_state(batch_size: int, *, seed: int = 0) -> BattleState:
         mimic_restore=jnp.full((b,2,6,4),-1,jnp.int8),pp_ups=jnp.zeros((b,2,6,4),jnp.int8),
         last_used_move=mon(),last_used_type=jnp.zeros((b,2,6),jnp.int8),
         conversion_type_draws=side(),
-        bounce_accuracy_draws=side())
+        bounce_accuracy_draws=side(),
+        last_attacked_move=mon(),last_attacker=jnp.full((b,2,6),-1,jnp.int32),
+        prev_attacked_move=mon(),prev_attacker=jnp.full((b,2,6),-1,jnp.int32),
+        caller_pick_draws=side(),metronome_draws=side())
 
 
 def bench_indices(active: jax.Array) -> jax.Array:

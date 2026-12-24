@@ -70,12 +70,13 @@ class ComparisonLayoutTests(unittest.TestCase):
         self.assertEqual(f.PRE_COPY_FIELDS - f.PRE_LAST_ITEM_FIELDS, frozenset({'last_item'}))
         self.assertEqual(f.PRE_LAST_ITEM_FIELDS - f.PRE_CRIT_THIRD_FIELDS, frozenset({'crit_third_draws'}))
         self.assertEqual(f.PRE_CRIT_THIRD_FIELDS - f.PRE_HELD_EXTRA_FIELDS, frozenset({'quick_claw_draw', 'held_extra_draws'}))
-        self.assertEqual(f.STATE_SCHEMAS[:6], (f.STATE_FIELDS, f.PRE_BOUNCE_ACCURACY_FIELDS, f.PRE_COPY_FIELDS,
-                                               f.PRE_LAST_ITEM_FIELDS, f.PRE_CRIT_THIRD_FIELDS, f.PRE_HELD_EXTRA_FIELDS))
-        self.assertEqual(len(f.STATE_FIELDS), 121)
-        self.assertEqual(len(f.STATE_SCHEMAS), 21)
+        self.assertEqual(f.STATE_SCHEMAS[:7], (f.STATE_FIELDS, f.PRE_CALLER_FIELDS, f.PRE_BOUNCE_ACCURACY_FIELDS,
+                                               f.PRE_COPY_FIELDS, f.PRE_LAST_ITEM_FIELDS, f.PRE_CRIT_THIRD_FIELDS,
+                                               f.PRE_HELD_EXTRA_FIELDS))
+        self.assertEqual(len(f.STATE_FIELDS), 127)
+        self.assertEqual(len(f.STATE_SCHEMAS), 22)
         self.assertEqual(len(set(f.STATE_SCHEMAS)), len(f.STATE_SCHEMAS))
-        for schema in f.STATE_SCHEMAS[3:]:
+        for schema in f.STATE_SCHEMAS[4:]:
             self.assertNotIn('last_item', schema)
 
     def test_round_trip_of_the_complete_w24_layout(self):
@@ -87,7 +88,7 @@ class ComparisonLayoutTests(unittest.TestCase):
             np.testing.assert_array_equal(np.asarray(getattr(out, name)), np.asarray(packet[name]), name)
 
     def test_fresh_template_of_every_older_layout_zero_fills(self):
-        for schema in self.f.STATE_SCHEMAS[3:]:
+        for schema in self.f.STATE_SCHEMAS[4:]:
             if schema - frozenset(self.State._fields):
                 continue
             with self.subTest(schema=len(schema)):
@@ -223,7 +224,9 @@ class TableGateTests(unittest.TestCase):
         G.save_snapshot(current, snap, schema=G.SCHEMA, games=2)
         v13_drop = {'0/state.last_item', '0/state.mimic_restore', '0/state.pp_ups',
                     '0/state.last_used_move', '0/state.last_used_type', '0/state.conversion_type_draws',
-                    '0/state.bounce_accuracy_draws'}
+                    '0/state.bounce_accuracy_draws', '0/state.last_attacked_move', '0/state.last_attacker',
+                    '0/state.prev_attacked_move', '0/state.prev_attacker',
+                    '0/state.caller_pick_draws', '0/state.metronome_draws'}
         with np.load(current, allow_pickle=False) as data:
             stored = {k: data[k] for k in data.files if k not in v13_drop}
         header = {'schema': G.SCHEMA, 'games': 2, 'snapshot_schema': G.V13_SNAPSHOT_SCHEMA}
@@ -274,8 +277,10 @@ class TableGateTests(unittest.TestCase):
                     self.assertEqual(ident['snapshot_schema'], G.V13_SNAPSHOT_SCHEMA)
                     self.assertEqual(np.asarray(snap.states[0].last_item).tolist(), [[0, 0], [0, 0]])
                     self.assertEqual(snap.historical_fills, (
-                        'state.bounce_accuracy_draws', 'state.conversion_type_draws', 'state.last_item', 'state.last_used_move',
-                        'state.last_used_type', 'state.mimic_restore', 'state.pp_ups'))
+                        'state.bounce_accuracy_draws', 'state.caller_pick_draws', 'state.conversion_type_draws',
+                        'state.last_attacked_move', 'state.last_attacker', 'state.last_item', 'state.last_used_move',
+                        'state.last_used_type', 'state.metronome_draws', 'state.mimic_restore', 'state.pp_ups',
+                        'state.prev_attacked_move', 'state.prev_attacker'))
                     # A proven fill is still never restamped as the current layout, nor a replay root.
                     with self.assertRaisesRegex(G.Refused, G.HISTORICAL_LAST_ITEM_REFUSAL):
                         G.save_snapshot(Path(d) / 'restamped.npz', snap, schema=G.SCHEMA, games=2)
@@ -403,8 +408,12 @@ class TableGateTests(unittest.TestCase):
 
     def test_registry_and_schemas(self):
         G = self.G
-        w26 = ('state.bounce_accuracy_draws', 'state.conversion_type_draws', 'state.last_used_move', 'state.last_used_type', 'state.mimic_restore', 'state.pp_ups')
-        self.assertEqual(G.CURRENT_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v16')
+        w26 = ('state.bounce_accuracy_draws', 'state.caller_pick_draws', 'state.conversion_type_draws',
+               'state.last_attacked_move', 'state.last_attacker', 'state.last_used_move', 'state.last_used_type',
+               'state.metronome_draws', 'state.mimic_restore', 'state.pp_ups',
+               'state.prev_attacked_move', 'state.prev_attacker')
+        self.assertEqual(G.CURRENT_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v17')
+        self.assertEqual(G.V16_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v16')
         self.assertEqual(G.V15_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v15')
         self.assertEqual(G.V14_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v14')
         self.assertEqual(G.V13_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v13')

@@ -52,7 +52,7 @@ def chance(*,k_historical=False):
             else(1,2,6)if key=='crit_third'else(1,2),np.int32).tolist()
         for key in ChanceInputs._fields}
     if k_historical:
-        for key in('multihit','delayed_accuracy','lock_fatigue','item_pick','quick_claw','held_extra','crit_third','conversion_type','bounce_accuracy'):del value[key]
+        for key in('multihit','delayed_accuracy','lock_fatigue','item_pick','quick_claw','held_extra','crit_third','conversion_type','bounce_accuracy','caller_pick','metronome'):del value[key]
     return value
 
 

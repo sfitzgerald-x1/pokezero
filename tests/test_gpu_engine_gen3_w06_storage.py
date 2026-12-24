@@ -121,7 +121,7 @@ class RegistrationTests(unittest.TestCase):
                                                         'initial_tie'))
         self.assertEqual(consts['JAX_ONLY_CHANCE'], ('effect', 'shed_skin', 'random_power', 'residual_ties', 'multihit',
                                                      'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw',
-                                                     'held_extra', 'crit_third', 'conversion_type', 'bounce_accuracy'))
+                                                     'held_extra', 'crit_third', 'conversion_type', 'bounce_accuracy', 'caller_pick', 'metronome'))
         self.assertEqual(consts['LOCK_FATIGUE_REFUSAL'], 'ORDINARY_NATIVE_LOCK_FATIGUE_CONSUMER')
         text = source('ordinary_law.py')
         self.assertIn("(f'{conditioned_future.SAVED_LOCK_FATIGUE}.{s}',coordinate,LOCK_FATIGUE_BOUND)", text)   # bank rows
@@ -138,14 +138,15 @@ class RegistrationTests(unittest.TestCase):
     def test_suspension_fields(self):
         consts = module_constants('engine_baton_pass_callbacks.py')
         fields = consts['SUSPENSION_FIELDS']
-        self.assertEqual(fields[-11:], ('random_power_draws', 'residual_tie_draws', 'multihit_draws',
+        self.assertEqual(fields[-13:], ('random_power_draws', 'residual_tie_draws', 'multihit_draws',
                                         'delayed_accuracy_draws', 'lock_fatigue_draws', 'item_pick_draws',
-                                        'quick_claw_draw', 'held_extra_draws', 'crit_third_draws', 'conversion_type_draws', 'bounce_accuracy_draws'))
+                                        'quick_claw_draw', 'held_extra_draws', 'crit_third_draws', 'conversion_type_draws', 'bounce_accuracy_draws',
+                                        'caller_pick_draws', 'metronome_draws'))
         self.assertEqual(fields.count('lock_fatigue_draws'), 1)
         # Captured with the (2,) per-lane tail like the other saved [B,2] banks.
         text = source('engine_baton_pass_callbacks.py')
         self.assertIn("'random_power_draws','delayed_accuracy_draws','lock_fatigue_draws','item_pick_draws',"
-                      "'conversion_type_draws','bounce_accuracy_draws')else()", text)
+                      "'conversion_type_draws','bounce_accuracy_draws','caller_pick_draws','metronome_draws')else()", text)
 
 
 # ------------------------------------------------------------------------------------------------------- conditioned key
@@ -322,9 +323,9 @@ class StorageGenerationTests(unittest.TestCase):
     def test_generations_newest_first(self):
         f = self.fgc
         self.assertEqual(f.LOCK_FIELDS, LOCK_FIELDS)
-        self.assertEqual(f.STATE_SCHEMAS[:16], (f.STATE_FIELDS, f.PRE_BOUNCE_ACCURACY_FIELDS, f.PRE_COPY_FIELDS,
-                                                f.PRE_LAST_ITEM_FIELDS, f.PRE_CRIT_THIRD_FIELDS, f.PRE_HELD_EXTRA_FIELDS,
-                                                f.PRE_PARTY_ORDER_FIELDS, f.PRE_LOCK_ON_FIELDS,
+        self.assertEqual(f.STATE_SCHEMAS[:17], (f.STATE_FIELDS, f.PRE_CALLER_FIELDS, f.PRE_BOUNCE_ACCURACY_FIELDS,
+                                                f.PRE_COPY_FIELDS, f.PRE_LAST_ITEM_FIELDS, f.PRE_CRIT_THIRD_FIELDS,
+                                                f.PRE_HELD_EXTRA_FIELDS, f.PRE_PARTY_ORDER_FIELDS, f.PRE_LOCK_ON_FIELDS,
                                                 f.PRE_RESTRICTION_FIELDS, f.PRE_ITEM_PICK_FIELDS, f.PRE_LOCK_FIELDS,
                                                 f.PRE_STOCKPILE_FIELDS, f.PRE_ACTIVE_MOVE_ACTIONS_FIELDS,
                                                 f.PRE_FUTURE_ATTACK_FIELDS, f.PRE_MULTIHIT_FIELDS,
@@ -352,7 +353,8 @@ class StorageGenerationTests(unittest.TestCase):
         """Wave 4 (no lock leaf), Wave 3 W12/W08, W05, W13 and W03b: each gains the neutral lock leaves."""
         wave34 = ('stockpile_layers', 'active_move_actions', 'future_counter', 'future_move', 'future_damage',
                   'future_source', 'delayed_accuracy_draws')
-        later = W19_FIELDS + WAVE7_FIELDS + self.fgc.W17_FIELDS + self.fgc.HELD_EXTRA_FIELDS + self.fgc.CRIT_THIRD_FIELDS + self.fgc.LAST_ITEM_FIELDS + self.fgc.COPY_FIELDS + self.fgc.BOUNCE_ACCURACY_FIELDS
+        later = (W19_FIELDS + WAVE7_FIELDS + self.fgc.W17_FIELDS + self.fgc.HELD_EXTRA_FIELDS + self.fgc.CRIT_THIRD_FIELDS
+                 + self.fgc.LAST_ITEM_FIELDS + self.fgc.COPY_FIELDS + self.fgc.BOUNCE_ACCURACY_FIELDS + self.fgc.CALLER_FIELDS)
         post_wave4 = LOCK_FIELDS + later
         generations = [(post_wave4, 'PRE_LOCK_FIELDS'),
                        (post_wave4 + ('stockpile_layers',), 'PRE_STOCKPILE_FIELDS'),
@@ -369,8 +371,8 @@ class StorageGenerationTests(unittest.TestCase):
                 for name in drop:
                     if name == 'quick_claw_draw':
                         self.assertEqual(np.asarray(out.quick_claw_draw).tolist(), [-1])
-                    elif name == 'mimic_restore':
-                        self.assertTrue((np.asarray(out.mimic_restore) == -1).all())
+                    elif name in ('mimic_restore', 'last_attacker', 'prev_attacker'):
+                        self.assertTrue((np.asarray(getattr(out, name)) == -1).all(), name)
                     elif name not in ('bide_source', 'future_source', 'lock_on_target', 'party_order'):
                         self.assertFalse(np.asarray(getattr(out, name)).any(), name)
                     dtype = np.int8 if name in ('mimic_restore', 'pp_ups', 'last_used_type') else np.int32
@@ -379,7 +381,8 @@ class StorageGenerationTests(unittest.TestCase):
     def test_partial_and_ambiguous_layouts_refused(self):
         # Each is refused on the current layout and on wave 5's (without later leaves). The last three are intermediate
         # layouts no complete commit wrote: locks without W05's or W13's copy.
-        later = W19_FIELDS + WAVE7_FIELDS + self.fgc.W17_FIELDS + self.fgc.HELD_EXTRA_FIELDS + self.fgc.CRIT_THIRD_FIELDS + self.fgc.LAST_ITEM_FIELDS + self.fgc.COPY_FIELDS + self.fgc.BOUNCE_ACCURACY_FIELDS
+        later = (W19_FIELDS + WAVE7_FIELDS + self.fgc.W17_FIELDS + self.fgc.HELD_EXTRA_FIELDS + self.fgc.CRIT_THIRD_FIELDS
+                 + self.fgc.LAST_ITEM_FIELDS + self.fgc.COPY_FIELDS + self.fgc.BOUNCE_ACCURACY_FIELDS + self.fgc.CALLER_FIELDS)
         partial = (('lock_fatigue_draws',), ('bide_source',), LOCK_FIELDS[:5], ('multihit_draws',),
                    ('residual_tie_draws',), LOCK_FIELDS + ('residual_tie_draws',))
         for drop in (*partial, *(drop + later for drop in partial), LOCK_FIELDS):
