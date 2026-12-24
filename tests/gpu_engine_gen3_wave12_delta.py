@@ -92,6 +92,11 @@ def undo(text: str, delta) -> str:
 
 
 def live(name: str) -> str:
+    from tests.gpu_engine_gen3_wave13_delta import before_wave13_state, before_wave13_transition
+    if name == 'transition.py':
+        return before_wave13_transition()
+    if name == 'state.py':
+        return before_wave13_state()
     return (ROOT / 'gpu_engine' / name).read_text(encoding='utf-8')
 
 

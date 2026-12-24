@@ -262,9 +262,11 @@ class SourceDeltaTests(unittest.TestCase):
         state = next(n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.name == 'BattleState')
         fields = [s.target.id for s in state.body if isinstance(s, ast.AnnAssign)]
         self.assertEqual((len(fields), fields[111:113], fields[113:]),
-                         (121, ['quick_claw_draw', 'held_extra_draws'],
+                         (127, ['quick_claw_draw', 'held_extra_draws'],
                           ['crit_third_draws', 'last_item', 'mimic_restore', 'pp_ups', 'last_used_move',
-                           'last_used_type', 'conversion_type_draws', 'bounce_accuracy_draws']))
+                           'last_used_type', 'conversion_type_draws', 'bounce_accuracy_draws',
+                           'last_attacked_move', 'last_attacker', 'prev_attacked_move', 'prev_attacker',
+                           'caller_pick_draws', 'metronome_draws']))
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
@@ -279,8 +281,8 @@ class LayoutTests(unittest.TestCase):
         self.assertFalse(np.asarray(s.held_extra_draws).any())
         fields = transition.ChanceInputs._fields
         self.assertEqual((len(fields), fields[10:]),
-                         (19, ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra',
-                               'crit_third', 'conversion_type', 'bounce_accuracy')))
+                         (21, ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra',
+                               'crit_third', 'conversion_type', 'bounce_accuracy', 'caller_pick', 'metronome')))
         for name in ('quick_claw', 'held_extra'):
             self.assertIsNone(transition.ChanceInputs._field_defaults[name])
 

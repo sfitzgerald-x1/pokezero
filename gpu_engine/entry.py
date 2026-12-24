@@ -15,6 +15,7 @@ from . import mechanics as m
 from . import transform as shift
 from . import side_conditions as side_rules
 from . import special_damage
+from . import caller_wire
 from .state import TRUANT, LOCK_SLOT_LEAVES, LOCK_MON_LEAVES
 from .locked_moves import BIDE_SOURCE_NONE
 
@@ -196,6 +197,9 @@ def depart(state,side,table,*,eligible,copy_table=None):
             state.fury_cutter_turns[rows,side,active],eligible=eligible)
         state=state._replace(fury_cutter_mult=state.fury_cutter_mult.at[rows,side,active].set(cleared.multiplier),
             fury_cutter_turns=state.fury_cutter_turns.at[rows,side,active].set(cleared.turns))
+    # Gen 3 batch W25 (P14, M12.R8): clearVolatile empties attackedBy at every departure; Baton Pass copies none of it.
+    if hasattr(state,'prev_attacker'):
+        state=caller_wire.depart(state,side,active,eligible)
     # Remove both ends of linked move traps. A direct Baton remaps/copies its
     # links to the recipient BEFORE departure, so those transferred links stay.
     own=state.trap_source[rows,side,active]

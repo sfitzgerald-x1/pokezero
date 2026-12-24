@@ -207,7 +207,7 @@ class TableRowTests(unittest.TestCase):
         self.assertEqual(transition.MoveTable._fields[39:], ('multihit', 'held_extra', 'power_markers', 'berries',
                                                              'future_attack', 'gated_moves', 'stockpile', 'locked_moves',
                                                              'two_turn', 'move_targets', 'restrictions', 'markers',
-                                                             'special_damage', 'copy', 'reflect_steal'))
+                                                             'special_damage', 'copy', 'reflect_steal', 'callers'))
         self.assertIsNone(transition.MoveTable._field_defaults['side_conditions'])
         codes = {'reflect': sc.REFLECT, 'lightscreen': sc.LIGHT_SCREEN, 'mist': sc.MIST, 'safeguard': sc.SAFEGUARD}
         self.assertEqual(np.asarray(table.side_conditions.sets).tolist(), [codes.get(n, sc.NONE) for n in TRANSITION_MOVES])

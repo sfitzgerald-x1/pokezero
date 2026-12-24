@@ -26,6 +26,8 @@ from .future_attack import DURATION as FUTURE_DURATION
 from .future_state import SHAPES, TRANSFORM_FIELDS
 from .held_extra import HELD_EXTRA_BOUNDS, NO_QUICK_CLAW_ROLL, QUICK_CLAW_BOUND
 from .multihit import MULTIHIT_BOUNDS
+from .callers import CALLER_PICK_BOUND
+from .caller_wire import METRONOME_BOUND
 from .state import BattleState, TRUANT
 from pokezero.replay_rules import engine_rules
 from pokezero.showdown import showdown_choice_for_action
@@ -212,16 +214,27 @@ COPY_FIELD_SPECS = (('mimic_restore', 'int8', (2, 6, 4)), ('pp_ups', 'int8', (2,
 # The complete Wave 11 / W26 layout (120 fields): the layout before Gen 3 batch W27's saved bounce_accuracy copy.
 PRE_BOUNCE_ACCURACY_FIELDS = PRE_COPY_FIELDS | frozenset(COPY_FIELDS)
 # + Gen 3 batch W27 (M15.R6 / G9): the saved suspended-turn copy of ChanceInputs.bounce_accuracy ([2] int32, indexed by
-# the Magic Coat holder): the current layout (121 fields). Every layout above predates it and decodes with
+# the Magic Coat holder): the complete Wave 12 / W27 layout (121 fields). Every layout above predates it and decodes with
 # no_bounce_accuracy() (zero: no earlier engine dispatched Magic Coat, the copy's only reader).
 BOUNCE_ACCURACY_FIELDS = ('bounce_accuracy_draws',)
-STATE_FIELDS = PRE_BOUNCE_ACCURACY_FIELDS | frozenset(BOUNCE_ACCURACY_FIELDS)
-STATE_SCHEMAS = (STATE_FIELDS, PRE_BOUNCE_ACCURACY_FIELDS, PRE_COPY_FIELDS, PRE_LAST_ITEM_FIELDS, PRE_CRIT_THIRD_FIELDS,
-                 PRE_HELD_EXTRA_FIELDS, PRE_PARTY_ORDER_FIELDS, PRE_LOCK_ON_FIELDS, PRE_RESTRICTION_FIELDS,
-                 PRE_ITEM_PICK_FIELDS, PRE_LOCK_FIELDS, PRE_STOCKPILE_FIELDS,
+# The complete Wave 12 / W27 layout (121 fields): the layout before Gen 3 batch W25's six caller leaves.
+PRE_CALLER_FIELDS = PRE_BOUNCE_ACCURACY_FIELDS | frozenset(BOUNCE_ACCURACY_FIELDS)
+# + Gen 3 batch W25 (P14, M12.R7/R8): Mirror Move's attackedBy record ([B,2,6] int32 each; moves 0, sources -1 when empty)
+# and the saved suspended-turn copies of ChanceInputs.caller_pick and metronome ([B,2] int32), all six or none: the
+# current layout (127 fields). Every layout above predates them and decodes with the record empty and both copies zero. The
+# copies are exact: no engine before W25 dispatched a caller. The record is a decode neutral, not that battle's history:
+# only Mirror Move reads it, and no engine before W25 admitted a pool that holds it.
+ATTACK_RECORD_FIELDS = ('last_attacked_move', 'last_attacker', 'prev_attacked_move', 'prev_attacker')
+CALLER_STREAM_FIELDS = ('caller_pick_draws', 'metronome_draws')
+CALLER_FIELDS = ATTACK_RECORD_FIELDS + CALLER_STREAM_FIELDS
+STATE_FIELDS = PRE_CALLER_FIELDS | frozenset(CALLER_FIELDS)
+STATE_SCHEMAS = (STATE_FIELDS, PRE_CALLER_FIELDS, PRE_BOUNCE_ACCURACY_FIELDS, PRE_COPY_FIELDS, PRE_LAST_ITEM_FIELDS,
+                 PRE_CRIT_THIRD_FIELDS, PRE_HELD_EXTRA_FIELDS, PRE_PARTY_ORDER_FIELDS, PRE_LOCK_ON_FIELDS,
+                 PRE_RESTRICTION_FIELDS, PRE_ITEM_PICK_FIELDS, PRE_LOCK_FIELDS, PRE_STOCKPILE_FIELDS,
                  PRE_ACTIVE_MOVE_ACTIONS_FIELDS, PRE_FUTURE_ATTACK_FIELDS, PRE_MULTIHIT_FIELDS,
                  PRE_RESIDUAL_TIES_FIELDS, PRE_RANDOM_POWER_FIELDS, PRE_SIDE_CONDITION_FIELDS,
                  PRE_SUSPENSION_FIELDS, PRE_CURE_FIELDS, PRE_TRANSFORM_FIELDS)
+CALLER_STREAM_BOUNDS = dict(zip(CALLER_STREAM_FIELDS, (CALLER_PICK_BOUND, METRONOME_BOUND)))
 HISTORICAL_I2_NATURE_UNAVAILABLE = 'HISTORICAL_I2_NATURE_UNAVAILABLE'
 HISTORICAL_LAST_ITEM_UNAVAILABLE = 'HISTORICAL_LAST_ITEM_UNAVAILABLE'
 MULTIHIT_SHAPE = (2, 20)   # per lane: [seat, column], the frozen W05 layout of multihit_draws
@@ -385,9 +398,11 @@ class ChanceControl:
         # made after W13 may also carry the appended residual_ties stream; a capture made after W05 may also carry the
         # appended multihit stream; one made after W08 the delayed_accuracy stream; one made after W06 the lock_fatigue
         # stream; one made after W19 the item_pick stream; one made after W21 quick_claw and held_extra; after W18
-        # the appended crit_third stream ([1,2,6], bound 3); and after W26 the appended conversion_type stream (each optional).
+        # the appended crit_third stream ([1,2,6], bound 3); after W26 conversion_type; after W27 bounce_accuracy;
+        # and after W25 caller_pick and metronome (each optional).
         optional=set(raw)-{'random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue','item_pick',
-                           'quick_claw','held_extra','crit_third','conversion_type'}
+                           'quick_claw','held_extra','crit_third','conversion_type','bounce_accuracy',
+                           'caller_pick','metronome'}
         if optional not in (legacy,legacy|{'effect'},legacy|{'shed_skin'},legacy|{'effect','shed_skin'}):
             raise ValueError('complete original ChanceInputs required')
         # These are the original kernel's saved-array selectors on a suspended
@@ -405,7 +420,9 @@ class ChanceControl:
                                    ('quick_claw', (1,), QUICK_CLAW_BOUND),
                                    ('held_extra', (1, *HELD_EXTRA_SHAPE), np.asarray(HELD_EXTRA_BOUNDS)),
                                    ('crit_third', (1, *CRIT_THIRD_SHAPE), CRIT_THIRD_BOUND),
-                                   ('conversion_type', (1, 2), fidelity.CONVERSION_TYPE_BOUND)):
+                                   ('conversion_type', (1, 2), fidelity.CONVERSION_TYPE_BOUND),
+                                   ('bounce_accuracy', (1, 2), fidelity.BOUNCE_ACCURACY_BOUND),
+                                   ('caller_pick', (1, 2), CALLER_PICK_BOUND), ('metronome', (1, 2), METRONOME_BOUND)):
             if name in arrays and (arrays[name].shape != shape or arrays[name].dtype.kind not in 'iu'
                                    or np.any(arrays[name] < 0) or np.any(arrays[name] >= limit)):
                 raise ValueError('actual original finite chance operands required: '+name)
@@ -560,6 +577,26 @@ class ChanceControl:
                     or np.any(pick>=fidelity.CONVERSION_TYPE_BOUND)):
                 raise ValueError('actual original finite chance operands required')
             value['conversion_type']=pick.tolist()
+        if 'bounce_accuracy' in raw:
+            if pending and ('bounce_accuracy_draws' not in captured['before']['state']
+                            or 'bounce_accuracy_draws' not in layout):
+                raise ValueError('actual original finite chance operands required: bounce_accuracy')
+            pick=state.bounce_accuracy_draws[0] if pending else arrays['bounce_accuracy'][0]
+            if (pick.shape!=(2,) or pick.dtype.kind not in 'iu' or np.any(pick<0)
+                    or np.any(pick>=fidelity.BOUNCE_ACCURACY_BOUND)):
+                raise ValueError('actual original finite chance operands required: bounce_accuracy')
+            value['bounce_accuracy']=pick.tolist()
+        for name in ('caller_pick','metronome'):
+            # Gen 3 batch W25: as random_power above, one saved [2] copy per stream.
+            if name not in raw:continue
+            leaf=name+'_draws'
+            if pending and (leaf not in captured['before']['state'] or leaf not in layout):
+                raise ValueError('actual original finite chance operands required: '+name)
+            pick=getattr(state,leaf)[0] if pending else arrays[name][0]
+            if (pick.shape!=(2,) or pick.dtype.kind not in 'iu' or np.any(pick<0)
+                    or np.any(pick>=CALLER_STREAM_BOUNDS[leaf])):
+                raise ValueError('actual original finite chance operands required: '+name)
+            value[name]=pick.tolist()
         self.control.write_text(json.dumps(value));return value
 
     def end(self):
@@ -595,7 +632,9 @@ def _state_values(packet, layout):
                                      *((name, 'int32', CRIT_THIRD_SHAPE) for name in CRIT_THIRD_FIELDS),
                                      ('last_item', 'int32', (2,)),
                                      *COPY_FIELD_SPECS,
-                                     *((name, 'int32', (2,)) for name in BOUNCE_ACCURACY_FIELDS)):
+                                     *((name, 'int32', (2,)) for name in BOUNCE_ACCURACY_FIELDS),
+                                     *((name, 'int32', (2, 6)) for name in ATTACK_RECORD_FIELDS),
+                                     *((name, 'int32', (2,)) for name in CALLER_STREAM_BOUNDS)):
         if extra in layout:
             spec = layout[extra]
             if tuple(spec['shape']) != extra_shape or np.dtype(spec['dtype']) != np.dtype(kind):
@@ -628,6 +667,8 @@ def _state_values(packet, layout):
             held_extra_leaf(name, packet[name])   # W21: likewise
         if name in CRIT_THIRD_FIELDS:
             crit_third_bank(packet[name])   # W18: the same independent check, (1,2,6) cells in [0, 3)
+        if name in CALLER_STREAM_BOUNDS and (np.any(value < 0) or np.any(value >= CALLER_STREAM_BOUNDS[name])):
+            raise ValueError('state integer outside its saved column bounds: '+name)
         values[name] = value.astype(dtype)
     if set(FUTURE_SLOT_FIELDS) <= fields:
         check_future_slots(values)
@@ -934,6 +975,13 @@ def no_bounce_accuracy():
     return {name: np.zeros((1, 2), np.int32) for name in BOUNCE_ACCURACY_FIELDS}
 
 
+def no_callers():
+    """W25's six leaves for a recognised layout from before W25: an empty attackedBy record and zero saved caller copies
+    (see PRE_CALLER_FIELDS). Used only on restore_state's path."""
+    return {**{name: np.full((1, 2, 6), -1 if name.endswith('attacker') else 0, np.int32) for name in ATTACK_RECORD_FIELDS},
+            **{name: np.zeros((1, 2), np.int32) for name in CALLER_STREAM_BOUNDS}}
+
+
 def _no_suspension_queue(values):
     """A layout from before PR 2's switch-queue suspension leaves: neutral defaults (-1, False), not a missing
     chance operand, so closed and suspended turns both decode. It also predates the infatuation source, bound once
@@ -952,46 +1000,51 @@ def _no_suspension_queue(values):
 
 
 def restore_state(values, *, i2_table=None, installations=None, consumed=None):
-    """Decode a validated older layout. The complete Wave 9 / W18 layout gains W24's last_item as zero only where
-    zero_last_item_history holds (else HISTORICAL_LAST_ITEM_UNAVAILABLE), and so does every layout below (`consumed`
-    defaults to `i2_table.consumed` where the item table carries it). The complete W17 layout gains W21's
-    quick_claw_draw as -1 and held_extra_draws as zero, and so does every layout below. The complete Wave 7 layout also
-    gains W17's Fury Cutter leaves as zero and its party order from the supplied complete installation histories
-    (historical_party_order; no histories refuses, never an assumed identity), and so does every layout below. Every
-    layout before W11 also gains W11's empty Lock-On pair (no_lock_on, refusing a historical LOCK_ON bit); the complete
-    Wave 6 layout and every older one also gain W10's three restriction leaves as zero, or refuse where a real value
-    would be needed (restored_restrictions); the complete Wave 5 layout and every older one also gain W19's nature and
-    saved item_pick copy as zero (with `i2_table`, a root predating W19 holding an I2 berry refuses by
-    HISTORICAL_I2_NATURE_UNAVAILABLE); the complete Wave 4 layout also gains W06's ten lock leaves as neutral (refused
-    by name where two answerers' order is unknown), and so does every layout below; the complete W12 layout also gains
-    W16's Stockpile layers as zero; the complete W08 layout also gains W12's action count as zero; the complete W05
-    layout also gains W08's five leaves as empty; the complete W13 layout also gains W05's saved multihit copy as zero;
-    the complete W03b layout also gains W13's saved residual_ties copy as zero; the complete W04 layout also gains W03b's
-    saved random_power copy as zero; the complete layout before W04 also gains its four side-condition counters as zero;
-    missing switch-queue suspension leaves are filled as inactive (-1, False); missing saved chance operands (layouts
-    before the Shed Skin bank) decode only on a closed turn. Any other field set refuses. Gen 3 batch W26: the complete
-    Wave 10 layout (PRE_COPY_FIELDS) and every older one also gain no_copy_leaves()."""
+    """Decode a validated older layout. Every older layout also gains W25's six caller leaves neutral (no_callers), the
+    complete Wave 12 layout (PRE_CALLER_FIELDS) nothing else. The complete Wave 11 layout gains W27's saved
+    bounce_accuracy copy as zero; the complete Wave 10 layout gains W26's five copy/conversion leaves; the complete
+    Wave 9 / W18 layout gains W24's last_item as zero only where zero_last_item_history holds (else
+    HISTORICAL_LAST_ITEM_UNAVAILABLE), and so does every layout below (`consumed` defaults to `i2_table.consumed` where
+    the item table carries it). The complete W17 layout gains W21's quick_claw_draw as -1 and held_extra_draws as zero,
+    and so does every layout below. The complete Wave 7 layout also gains W17's Fury Cutter leaves as zero and its party
+    order from the supplied complete installation histories (historical_party_order; no histories refuses, never an
+    assumed identity), and so does every layout below. Every layout before W11 also gains W11's empty Lock-On pair
+    (no_lock_on, refusing a historical LOCK_ON bit); the complete Wave 6 layout and every older one also gain W10's
+    three restriction leaves as zero, or refuse where a real value would be needed (restored_restrictions); the complete
+    Wave 5 layout and every older one also gain W19's nature and saved item_pick copy as zero (with `i2_table`, a root
+    predating W19 holding an I2 berry refuses by HISTORICAL_I2_NATURE_UNAVAILABLE); the complete Wave 4 layout also
+    gains W06's ten lock leaves as neutral (refused by name where two answerers' order is unknown), and so does every
+    layout below; the complete W12 layout also gains W16's Stockpile layers as zero; the complete W08 layout also gains
+    W12's action count as zero; the complete W05 layout also gains W08's five leaves as empty; the complete W13 layout
+    also gains W05's saved multihit copy as zero; the complete W03b layout also gains W13's saved residual_ties copy as
+    zero; the complete W04 layout also gains W03b's saved random_power copy as zero; the complete layout before W04 also
+    gains its four side-condition counters as zero; missing switch-queue suspension leaves are filled as inactive (-1,
+    False); missing saved chance operands (layouts before the Shed Skin bank) decode only on a closed turn. Any other
+    field set refuses."""
     if consumed is None and i2_table is not None:
         consumed = getattr(i2_table, 'consumed', None)
-    if values.keys() in (PRE_BOUNCE_ACCURACY_FIELDS, PRE_COPY_FIELDS, PRE_LAST_ITEM_FIELDS, PRE_CRIT_THIRD_FIELDS, PRE_HELD_EXTRA_FIELDS):
+    if values.keys() in (PRE_CALLER_FIELDS, PRE_BOUNCE_ACCURACY_FIELDS, PRE_COPY_FIELDS, PRE_LAST_ITEM_FIELDS, PRE_CRIT_THIRD_FIELDS, PRE_HELD_EXTRA_FIELDS):
         refuse_unverified_i2_nature(values, i2_table)
+    if values.keys() == PRE_CALLER_FIELDS:
+        return BattleState(**values, **no_callers())
     if values.keys() == PRE_BOUNCE_ACCURACY_FIELDS:
-        return BattleState(**values, **no_bounce_accuracy())
+        return BattleState(**values, **no_bounce_accuracy(), **no_callers())
     if values.keys() == PRE_COPY_FIELDS:
-        return BattleState(**values, **no_copy_leaves(), **no_bounce_accuracy())
+        return BattleState(**values, **no_copy_leaves(), **no_bounce_accuracy(), **no_callers())
     if values.keys() == PRE_LAST_ITEM_FIELDS:
         return BattleState(**values, **historical_last_item(values, consumed), **no_copy_leaves(),
-                           **no_bounce_accuracy())
+                           **no_bounce_accuracy(), **no_callers())
     if values.keys() == PRE_CRIT_THIRD_FIELDS:
         return BattleState(**values, **no_crit_third(values), **historical_last_item(values, consumed),
-                           **no_copy_leaves(), **no_bounce_accuracy())
+                           **no_copy_leaves(), **no_bounce_accuracy(), **no_callers())
     if values.keys() == PRE_HELD_EXTRA_FIELDS:
         return BattleState(**values, **no_held_extra(), **no_crit_third(values),
-                           **historical_last_item(values, consumed), **no_copy_leaves(), **no_bounce_accuracy())
+                           **historical_last_item(values, consumed), **no_copy_leaves(), **no_bounce_accuracy(),
+                           **no_callers())
     return BattleState(**_restore_wave7_fields(values, i2_table=i2_table), **no_fury_cutter(),
                        party_order=historical_party_order(values, installations), **no_held_extra(),
                        **no_crit_third(values), **historical_last_item(values, consumed), **no_copy_leaves(),
-                       **no_bounce_accuracy())
+                       **no_bounce_accuracy(), **no_callers())
 
 
 def _restore_wave7_fields(values, *, i2_table=None):

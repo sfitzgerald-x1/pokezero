@@ -61,6 +61,8 @@ from . import special_damage   # Gen 3 batch W17: Low Kick, Fury Cutter, Beat Up
 from . import party_order      # Gen 3 batch W17: the one current party order (gate G1)
 from . import copy_moves   # Gen 3 batch W26 (M13 module, frozen: M13.R8 "No further helper algorithm change is required")
 from . import reflect_steal as interception   # Gen 3 batch W27 (M15 module, frozen): Snatch / Magic Coat
+from . import callers as caller_rules
+from . import caller_wire
 from .markers import FORESIGHT as _W05_FORESIGHT
 from . import two_turn as two_turn_rules   # Gen 3 batch W07 (WIRE-RULINGS M04; module two_turn.py frozen)
 from . import markers as marker_rules   # Gen 3 batch W11: Lock-On, Mind Reader, Foresight, Odor Sleuth, Minimize (M09a module, frozen)
@@ -158,6 +160,9 @@ class MoveTable(NamedTuple):
     # Gen 3 batch W27 (WIRE-RULINGS M15): the Snatch / Magic Coat rows (reflect_steal.ReflectStealTable), appended last
     # (index 53). None keeps every old trajectory (no interception, no setter bit).
     reflect_steal: interception.ReflectStealTable | None = None
+    # Gen 3 batch W25 (WIRE-RULINGS M12): the caller rows (Metronome, Assist, Mirror Move, Nature Power) and which moves
+    # reach gotAttacked (index 54). None dispatches no caller and records nothing.
+    callers: caller_wire.CallerWire | None = None
 
 
 # Gen 3 batch W27 (M15.R1-R3, G9): the one-level redirect inside the step relies on two facts of the Gen 3 data
@@ -370,7 +375,8 @@ def tables_from_metadata(metadata: dict) -> MoveTable:
         restrictions=restriction_rules.from_metadata(metadata),markers=marker_rules.from_metadata(metadata),
         special_damage=special_damage.wire_from_metadata(metadata),
         copy=_copy_table(metadata),
-        reflect_steal=interception.from_metadata(metadata))
+        reflect_steal=interception.from_metadata(metadata),
+        callers=caller_wire.from_metadata(metadata))
 
 
 def state_from_pool(pool, team_indices, *, seed=0, table=None) -> BattleState:
@@ -1107,6 +1113,12 @@ class ChanceInputs(NamedTuple):
     # bounced-copy accuracy roll, [B,2] bound 100, salt BOUNCE_ACCURACY_SALT, indexed by the REFLECTING HOLDER. Read only
     # when Magic Coat's fresh hasBounced copy reaches a numeric accuracy roll. Nothing reads this field by position.
     bounce_accuracy: jax.Array | None = None  # [B,2]; None means the value sample_chance_inputs draws
+    # Gen 3 batch W25 (WIRE-RULINGS M12.R7; g01_multi_hit.md 3.3): the ACTING side's caller draws, one stream each.
+    # caller_pick (salt 3162277, bound callers.CALLER_PICK_BOUND = lcm(1..20)): Assist reads draw % candidates.
+    # metronome (salt 3316624, bound caller_wire.METRONOME_BOUND = 336): Metronome's rank in the simulator's num order.
+    # Sleep Talk keeps sleep_talk, and Conversion has its own stream: neither ever reads these.
+    caller_pick: jax.Array | None = None  # [B,2]; None means the value sample_chance_inputs draws
+    metronome: jax.Array | None = None    # [B,2]; None means the value sample_chance_inputs draws
 
 
 # Fidelity patch R (design 2.1): ChanceInputs.effect is fold_in(step key, EFFECT_SALT), drawn from the same
@@ -1162,7 +1174,7 @@ BOUNCE_ACCURACY_BOUND = 100
 # fields are always required. Every name-keyed consumer of ChanceInputs reads this tuple rather than a positional cut.
 OPTIONAL_CHANCE_FIELDS = (
     'effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue','item_pick',
-    'quick_claw','held_extra','crit_third','conversion_type','bounce_accuracy')
+    'quick_claw','held_extra','crit_third','conversion_type','bounce_accuracy','caller_pick','metronome')
 # Gen 3 batch W10 (WIRE-RULINGS M08.R5, X12): Taunt's 10/15 pair reads the frozen column 4. Disable has no residual order
 # in Gen 3 (unnumbered tail, subOrder 2) and its tick is state-inert per holder, so column 5 stays unread (reserved).
 RESIDUAL_TIE_COLUMN = {**RESIDUAL_TIE_COLUMN, "taunt": 4}
@@ -1237,7 +1249,8 @@ def sample_chance_inputs(state: BattleState) -> ChanceInputs:
         quick_claw=held_rules.quick_claw_chance(keys),held_extra=held_rules.held_extra_chance(keys),
         crit_third=crits.crit_third_chance(keys),
         conversion_type=copy_moves.conversion_type_chance(keys),
-        bounce_accuracy=bounce_accuracy_chance(keys))
+        bounce_accuracy=bounce_accuracy_chance(keys),
+        caller_pick=caller_rules.caller_pick_chance(keys),metronome=caller_wire.metronome_chance(keys))
 
 
 def action_mask(state,table):
@@ -1484,14 +1497,14 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     # Name-keyed (Gen 3 batch W19: no positional reads of ChanceInputs); a ChanceInputs field without a declared shape fails.
     # W05's multihit is [B,2,20] (bounds multihit.MULTIHIT_BOUNDS), W08's delayed_accuracy [B,2] (bound DELAYED_ACCURACY_BOUND),
     # W06's lock_fatigue [B,2] (bound LOCK_FATIGUE_BOUND), W19's item_pick [B,2] (bound ITEM_PICK_BOUND), W21's
-    # quick_claw [B] and held_extra [B,2,15], W18's crit_third [B,2,6], W26's conversion_type [B,2], and W27's
-    # bounce_accuracy [B,2], optional like effect / shed_skin / random_power / residual_ties; no bounds table exists here
-    # for any stream, so only the shape is checked.
+    # quick_claw [B] and held_extra [B,2,15], W18's crit_third [B,2,6], W26's conversion_type [B,2], W27's
+    # bounce_accuracy [B,2], and W25's caller_pick / metronome [B,2], optional like effect / shed_skin / random_power /
+    # residual_ties; no bounds table exists here for any stream, so only the shape is checked.
     shapes = dict(draws=(batch,2,12),phazing=(batch,2),secondary=(batch,2),sleep_talk=(batch,2),entry_ties=(batch,2),
         initial_tie=(batch,),effect=(batch,2,5),shed_skin=(batch,2),random_power=(batch,2),residual_ties=(batch,8),
         multihit=(batch,2,multihit_rules.MULTIHIT_WIDTH),delayed_accuracy=(batch,2),lock_fatigue=(batch,2),item_pick=(batch,2),
         quick_claw=(batch,),held_extra=(batch,2,held_rules.HELD_EXTRA_WIDTH),crit_third=(batch,2,crits.CRIT_THIRD_HITS),
-        conversion_type=(batch,2),bounce_accuracy=(batch,2))
+        conversion_type=(batch,2),bounce_accuracy=(batch,2),caller_pick=(batch,2),metronome=(batch,2))
     if getattr(chance_inputs,'_fields',None)!=tuple(shapes):
         raise ValueError('chance inputs must have declared integer batch shapes')
     for name,shape in shapes.items():
@@ -1609,6 +1622,13 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     bounce_accuracy_draws=chance_inputs.bounce_accuracy
     if bounce_accuracy_draws is None:bounce_accuracy_draws=bounce_accuracy_chance(splits[:,1])
     bounce_accuracy_draws=jnp.where(resuming[:,None],state.bounce_accuracy_draws,bounce_accuracy_draws)
+    # Gen 3 batch W25 (M12.R7): the two caller streams, the same way.
+    caller_pick_draws=chance_inputs.caller_pick
+    if caller_pick_draws is None:caller_pick_draws=caller_rules.caller_pick_chance(splits[:,1])
+    caller_pick_draws=jnp.where(resuming[:,None],state.caller_pick_draws,caller_pick_draws)
+    metronome_draws=chance_inputs.metronome
+    if metronome_draws is None:metronome_draws=caller_wire.metronome_chance(splits[:,1])
+    metronome_draws=jnp.where(resuming[:,None],state.metronome_draws,metronome_draws)
     # Replacement requests do not consume another ordinary-turn chance block.
     # A separate counted fold-in distinguishes repeated hazard-KO entry ties.
     entry_ties = chance_inputs.entry_ties
@@ -1630,6 +1650,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     # relation ends (infatuation.update): an ordinary turn's beforeTurn action ends with an Update; a replacement step
     # has none before its runSwitch. The step never rebinds a source; a saved or reconstructed root binds or refuses first.
     _turn_start_update = live & ~replacement
+    # Gen 3 batch W25 (P14, M12.R5): sim/battle.ts:1737-1744 drops the attackedBy entries of a source that is not active,
+    # once per ACTUAL turn start: before this turn's switches, and never on a replacement or a resumed turn.
+    if table.callers is not None:work = caller_wire.turn_start(work,_turn_start_update & ~state.pending_residual)
     if _lifecycle_trace:work,_public_trace=_lum_update(work,table,live,_public_trace,_device_public=_device_public,
         _source_update=_turn_start_update)
     else:work = _lum_update(work,table,live,_device_public=_device_public,_source_update=_turn_start_update)
@@ -2408,8 +2431,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # Gen 3 Pressure + called moves (24c80eef, upstream #12220 / 9b5c760fc;
             # data/mods/gen3/scripts.ts:198-210): when Sleep Talk calls a move targeting
             # a living Pressure foe, deduct +1 extra PP from the caller (Sleep Talk)
-            # before TryMove/Try/accuracy/Protect/Substitute/immunity. Metronome, Mirror
-            # Move, Nature Power and Assist are not implemented and would share this path.
+            # before TryMove/Try/accuracy/Protect/Substitute/immunity. The other four
+            # callers pay in the W25 block below (their immediate caller's own slot).
             if table.pressure is not None:
                 called_extra=pp_cost.cost(table.pressure,move,_active(work.types,work,side),
                     _active(work.ability,work,foe),_active(work.hp,work,foe))-1
@@ -2417,27 +2440,59 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 work=work._replace(pp=work.pp.at[rows,side,active,chosen_slot].set(
                     jnp.where(acts & sleep_usable & ~charge_locked & ~_w06_exempt & ~struggle[rows,side],
                         jnp.maximum(0,caller_pp-called_extra),caller_pp)))
-        if table.locked_moves is not None:
-            # Gen 3 batch W06 (M03): Rollout / Ice Ball onModifyMove in useMoveInner's ModifyMove (data/mods/gen3/scripts.ts:
-            # 163; data/moves.ts:15396-15400, :9270-9274), after BeforeMove and PP, before TryMove and accuracy, for the
-            # EXECUTED move (a Sleep Talk call included): with no volatile of its own id, a user that is not asleep and has a
-            # target adds it (duration 1, hitCount 0), so a miss still leaves it to end at this turn's residual.
-            work=_lock_put(work,side,locks.modify_move(table.locked_moves,move,active_lock(work,side),acts=acts,
-                asleep=_active(work.status,work,side)==m.SLP,has_target=_active(work.hp,work,foe)>0))
-        # Gen 3 batch W16 (M09d.R1, X3): the EXECUTED move reaches runMove's AfterMove (sim/battle-actions.ts:365-369; the
-        # called move is this.battle.activeMove, data/mods/gen3/scripts.ts:161). `acts` here is past BeforeMove, the PP
-        # check and the Sleep Talk dispatch: a Spit Up called by a successful Sleep Talk is executed (its layers go even
-        # after a miss, Protect, a Ghost immunity or its own Try failure), while a zero-PP Spit Up merely SELECTED by a
-        # failed Sleep Talk is not (acts is False there), so its layers stay. Later Try gates must not narrow this mask.
-        _w16_executed=acts
-        # Gen 3 batch W26 (P7a): the lanes whose (possibly called) move reaches its own useMove, captured here, after Sleep
-        # Talk's selection and before the later Try-stage failures (Focus Punch, Counter, Damp, a Solar Beam charge), which
-        # all follow useMove's lastMoveUsed write. Recorded below with the type after ModifyMove.
-        _w26_used=acts
         # BUG G: Gen 3 useMoveInner prints the called move's |move|...|[from] Sleep Talk line right after ModifyMove
         # (data/mods/gen3/scripts.ts:120-165), before its own TryMove/Try gates: Counter's onTry, Damp's TryMove and the like
         # fail it only after the line, so the reveal is decided here, ahead of those gates (B2 reveals it, 0 PP charged).
         _called_line=acts & (move!=caller_move)
+        _line_caller=caller_move          # the immediate caller of the called line printed below
+        _w25_random=jnp.zeros_like(acts)  # that line's caller is one of the four: B2's RANDOM_CALLER reveals no set move
+        _w25_reached=acts
+        if table.callers is not None:
+            # Gen 3 batch W25 (WIRE-RULINGS M12.R2-R4, R7): Metronome, Assist, Mirror Move and Nature Power call from the
+            # caller's own onHit, inside this one move action. Everything above (BeforeMove, PP, last_move, history) was the
+            # SELECTED caller's and stays so (X13: caller_move); everything below runs the executed `move`, with its own
+            # ModifyMove, Snatch PrepareHit, Try, accuracy, Protect, immunity and targeting. A caller that cannot hand off
+            # stops the action here.
+            _w25_locked=charge_locked | _w06_exempt
+            _w25=caller_wire.dispatch(table,work,side,move,acts=acts & ~_w25_locked,
+                metronome_draw=metronome_draws[rows,side],caller_pick_draw=caller_pick_draws[rows,side],
+                accuracy_roll=chance[:,6])
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,
+                acts & ~_w25_locked & (table.callers.table.kind[move]>0))
+            if table.pressure is not None:
+                work=work._replace(pp=caller_wire.charge_pressure(table.pressure,work,side,_w25,
+                    eligible=acts & ~struggle[rows,side]))
+            if _device_public is not None:
+                # Every reached move prints its line, outermost first. The last one is printed after the Try gates below.
+                for _level in range(caller_rules.MAX_CALL_DEPTH):
+                    _outer=caller_move if _level==0 else _w25.chain[:,_level-1]
+                    device_public.move(_device_public,work,side,_w25.chain[:,_level],
+                        _w25_reached & (_w25.depth>_level) & (_w25.chain[:,_level]!=caller_move),pp_use=False,
+                        count_turn=False,caller_move=_outer,reveals=_level==0,original=_level==0,
+                        pressure_table=table.pressure)
+            placeholders += jnp.where(_w25_reached,_w25.depth,0)
+            _w25_random=_w25.depth>0
+            _line_caller=jnp.where(_w25_random,_w25.immediate,caller_move)
+            acts=jnp.where(_w25_locked,acts,_w25.acts)
+            move=_w25.move
+            _w14_executed=jnp.where(_w25_reached,move,_w14_executed)
+            _called_line=_w25_reached & (move!=caller_move)
+        if table.locked_moves is not None:
+            # Gen 3 batch W06 (M03): Rollout / Ice Ball onModifyMove in useMoveInner's ModifyMove (data/mods/gen3/scripts.ts:
+            # 163; data/moves.ts:15396-15400, :9270-9274), after BeforeMove and PP, before TryMove and accuracy, for the
+            # EXECUTED move (a Sleep Talk or W25 caller included): with no volatile of its own id, a user that is not asleep
+            # and has a target adds it (duration 1, hitCount 0), so a miss still leaves it to end at this turn's residual.
+            work=_lock_put(work,side,locks.modify_move(table.locked_moves,move,active_lock(work,side),acts=acts,
+                asleep=_active(work.status,work,side)==m.SLP,has_target=_active(work.hp,work,foe)>0))
+        # Gen 3 batch W16 (M09d.R1, X3): the EXECUTED move reaches runMove's AfterMove (sim/battle-actions.ts:365-369; the
+        # called move is this.battle.activeMove, data/mods/gen3/scripts.ts:161). `acts` here is past BeforeMove, the PP
+        # check and the Sleep Talk / W25 caller dispatch: a Spit Up called by a successful caller is executed (its layers go
+        # even after a miss, Protect, a Ghost immunity or its own Try failure), while a failed caller is not (acts is False).
+        _w16_executed=acts
+        # Gen 3 batch W26 (P7a): the lanes whose (possibly called) move reaches its own useMove, captured here, after Sleep
+        # Talk / W25 caller selection and before the later Try-stage failures (Focus Punch, Counter, Damp, a Solar Beam
+        # charge), which all follow useMove's lastMoveUsed write. `_w25_reached` keeps a failing caller's own useMove.
+        _w26_used=_w25_reached
         explodes=jnp.zeros_like(acts)
         if table.reflect_steal is not None:
             # Gen 3 batch W27 (WIRE-RULINGS M15.R1, R3; X1.1; X7 5.1; X13). SNATCH PREPAREHIT: X7 POSITION 5.1.
@@ -2524,8 +2579,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         # every lane that was not stolen above): its called-move line, Sleep Talk capture, public declaration and Protect
         # count belong to its own runMove, not to the snatcher.
         if _device_public is not None:
-            device_public.move(_device_public,work,_w27_actor,move,_called_line,pp_use=False,count_turn=False,caller_move=caller_move,
-                pressure_table=table.pressure)
+            device_public.move(_device_public,work,_w27_actor,move,_called_line,pp_use=False,count_turn=False,caller_move=_line_caller,
+                reveals=~_w25_random,pressure_table=table.pressure)
         if _lifecycle_trace:
             from . import engine_self_move_callbacks as self_move_callbacks
             _self_move_context=_direct_hit_context if _direct_hit_context is not None and _direct_hit_registered else None
@@ -3451,6 +3506,14 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 source=work.active[rows,side],landed=acts & hit & ~hits_sub & (dealt>0)))
             if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,
                 acts & locks.present(active_lock(work,foe))[:,locks.SLOT_BIDE])
+        if table.callers is not None:
+            # Gen 3 batch W25 (P14, M12.R5): gotAttacked, written with the EXECUTED move and the physical source once `hit`
+            # is final (accuracy, Protect, every TryHit). One record per move: a multi-hit move past hit 1 records once.
+            # A drag or faint below empties the target's record again (entry.depart, caller_wire.faint_clear).
+            _w25_status_immune=(jnp.zeros_like(acts) if table.effects is None or table.effects.immune_type is None else
+                jnp.any(foe_types==table.effects.immune_type[move][:,None],axis=1))
+            work=caller_wire.record_hit(table.callers,work,side,move,landed=acts & hit & (hp>0),natural_immune=immune,
+                status_immune=_w25_status_immune,own_types=own_types,pressure=table.pressure)
         if _device_public is not None:
             device_public.damage(_device_public,work,side,jnp.where(hits_sub,0,dealt),jnp.where(hits_sub,0,dealt),acts)
             if _sp_hit_by is not None:
@@ -6028,8 +6091,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 _w11_delayed_sure=marker_rules.sure_hit_pair(work.volatile,work.lock_on_target,_w08_source_side,
                     _w08_source_slot,work.active[rows,side],targeted=_w08_source_on_field)
                 _w08_invulnerable=_w08_invulnerable & ~_w11_delayed_sure
+            _w08_stored_move=work.future_move[rows,side]
             _w08_r=delayed.residual(_w08_table,delayed_accuracy_draws[rows,side],
-                counter=work.future_counter[rows,side],stored_move=work.future_move[rows,side],
+                counter=work.future_counter[rows,side],stored_move=_w08_stored_move,
                 stored_damage=work.future_damage[rows,side],stored_source=_w08_source,
                 target_hp=_active(work.hp,work,side),target_substitute_hp=_active(work.substitute_hp,work,side),
                 eligible=_w08_continues,invulnerable=_w08_invulnerable,
@@ -6060,6 +6124,12 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                     damage=_w08_dealt,source=_w08_source,landed=_w08_r.hits_mon & (_w08_dealt>0)))
             if table.power_markers is not None:   # Rage: delayed Future Sight / Doom Desire Hit event
                 work,_=_rage_hit(work,table,side,_w08_r.hits_mon,_device_public=_device_public)
+            if table.callers is not None:
+                # Gen 3 batch W25 x W08 (P14, M12.R5): gotAttacked for a landed delayed impact (Substitute included) with
+                # source = the SETTER's party index, active or not (caller_wire.record_hit W08 HOOK); prev_* keeps the
+                # turn's ordinary hit, which turn_start_trim promotes if the setter is no longer active.
+                work=caller_wire.write_record(work,caller_rules.record_attack(caller_wire.read_record(work),side,
+                    work.active[rows,side],_w08_stored_move,_w08_source,_w08_r.hits_mon | _w08_r.hits_sub))
             # A delayed KO joins the faint queue (spreadDamage's faint() only queues it).
             _w08_ko=_w08_r.hits_mon & (_w08_hp>0) & (_w08_dealt>=_w08_hp)
             _w08_queue_first=jnp.where(_w08_ko & ~jnp.any(_w08_pending,axis=1),side,_w08_queue_first)
@@ -6271,6 +6341,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     # until that target's next residual tick releases it silently (data/mods/gen5/conditions.ts:14-20).
     work=work._replace(**{name:jnp.where(work.hp>0,getattr(work,name),0) for name in ("perish_counter","yawn_counter","partial_trap_counter")},
         partial_trap_source=jnp.where(work.hp>0,work.partial_trap_source,-1))
+    # Gen 3 batch W25 (P14, M12.R8): and attackedBy.
+    work=caller_wire.faint_clear(work)
     # Transform: and the copy of a transformed active (transform.faint_revert, gated on the flag), so the replacement's
     # outgoing Speed (_speeds) and every step boundary see its original, as in Showdown.
     if table.transform is not None:work=shift.faint_revert(work)
@@ -6334,6 +6406,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     # bounce_accuracy_draws is already the replayed saved copy on a resumed step, so a repeated suspension keeps the
     # original draw; completion zeroes it; a Baton transfer or a new request never resamples it.
     work = work._replace(bounce_accuracy_draws=jnp.where(defer_residual[:,None],bounce_accuracy_draws,0))
+    # Gen 3 batch W25 (M12.R7): and of the two caller streams, zero otherwise.
+    work = work._replace(caller_pick_draws=jnp.where(defer_residual[:,None],caller_pick_draws,0),
+        metronome_draws=jnp.where(defer_residual[:,None],metronome_draws,0))
     if _lifecycle_trace:
         from . import engine_baton_pass_callbacks as baton_callbacks
         _public_trace=baton_callbacks.finalize_request(_public_trace,work)

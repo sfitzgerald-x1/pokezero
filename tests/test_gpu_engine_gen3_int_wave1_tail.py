@@ -74,7 +74,10 @@ def poisoned(state, reference):
         crit_third_draws=j.asarray((np.asarray(reference.crit_third) + 1) % 3, j.int32),   # W18: every cell differs
         conversion_type_draws=j.asarray((np.asarray(reference.conversion_type) + 1) % W26_BOUND, j.int32),
         # W27 (G9): the saved bounce_accuracy operand, poisoned the same way.
-        bounce_accuracy_draws=j.asarray((np.asarray(reference.bounce_accuracy) + 1) % 100, j.int32))
+        bounce_accuracy_draws=j.asarray((np.asarray(reference.bounce_accuracy) + 1) % 100, j.int32),
+        # Gen 3 batch W25: the two caller streams (bounds 232792560 and 336).
+        caller_pick_draws=j.asarray((np.asarray(reference.caller_pick) + 1) % 232792560, j.int32),
+        metronome_draws=j.asarray((np.asarray(reference.metronome) + 1) % 336, j.int32))
 
 
 class TailSavedOperands(unittest.TestCase):
@@ -93,7 +96,8 @@ class TailSavedOperands(unittest.TestCase):
                              ('lock_fatigue_draws', 'lock_fatigue'), ('item_pick_draws', 'item_pick'),
                              ('quick_claw_draw', 'quick_claw'), ('held_extra_draws', 'held_extra'),
                              ('crit_third_draws', 'crit_third'), ('conversion_type_draws', 'conversion_type'),
-                             ('bounce_accuracy_draws', 'bounce_accuracy')):
+                             ('bounce_accuracy_draws', 'bounce_accuracy'),
+                             ('caller_pick_draws', 'caller_pick'), ('metronome_draws', 'metronome')):
             with self.subTest(leaf=leaf):
                 np.testing.assert_array_equal(np.asarray(getattr(state, leaf)), np.asarray(getattr(sample, stream)))
 
@@ -200,7 +204,12 @@ class TailSavedOperands(unittest.TestCase):
             bounce_accuracy_none=r._replace(bounce_accuracy=None),
             bounce_accuracy_eight_columns=r._replace(bounce_accuracy=j.zeros((1, 8), j.int32)),
             bounce_accuracy_two_rows=r._replace(bounce_accuracy=j.concatenate((r.bounce_accuracy, r.bounce_accuracy))),
-            bounce_accuracy_float=r._replace(bounce_accuracy=r.bounce_accuracy.astype(j.float32)))
+            bounce_accuracy_float=r._replace(bounce_accuracy=r.bounce_accuracy.astype(j.float32)),
+            # Gen 3 batch W25's two operands, the same refusal.
+            caller_pick_none=r._replace(caller_pick=None),
+            metronome_none=r._replace(metronome=None),
+            metronome_one_seat=r._replace(metronome=r.metronome[:, :1]),
+            caller_pick_float=r._replace(caller_pick=r.caller_pick.astype(j.float32)))
         for label, sample in cases.items():
             with self.subTest(sample=label), patch.object(pending_chance, 'sample_chance_inputs', return_value=sample):
                 with self.assertRaisesRegex(ValueError, '^' + tail.SAVED_OPERAND_UNAVAILABLE + '$'):
@@ -325,7 +334,7 @@ class TailSavedOperands(unittest.TestCase):
         self.assertEqual(pending_chance._Residual._fields[6:8], ('random_power', 'residual_ties'))
         self.assertEqual(pending_chance._Residual._fields[8:],
                          ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra',
-                          'crit_third', 'conversion_type', 'bounce_accuracy'))
+                          'crit_third', 'conversion_type', 'bounce_accuracy', 'caller_pick', 'metronome'))
         self.assertTrue(set(pending_chance._Residual._fields) <= set(transition.ChanceInputs._fields))
         self.assertEqual(tail.SAVED_OPERANDS[:2], (('random_power_draws', 'random_power'),
                                                    ('residual_tie_draws', 'residual_ties')))
@@ -337,12 +346,14 @@ class TailSavedOperands(unittest.TestCase):
                                                    ('held_extra_draws', 'held_extra'),
                                                    ('crit_third_draws', 'crit_third'),
                                                    ('conversion_type_draws', 'conversion_type'),
-                                                   ('bounce_accuracy_draws', 'bounce_accuracy')))
+                                                   ('bounce_accuracy_draws', 'bounce_accuracy'),
+                                                   ('caller_pick_draws', 'caller_pick'),
+                                                   ('metronome_draws', 'metronome')))
         self.assertEqual({leaf for leaf, _ in tail.SAVED_OPERANDS},
                          {'random_power_draws', 'residual_tie_draws', 'multihit_draws',
                           'delayed_accuracy_draws', 'lock_fatigue_draws', 'item_pick_draws',
                           'quick_claw_draw', 'held_extra_draws', 'crit_third_draws', 'conversion_type_draws',
-                          'bounce_accuracy_draws'})
+                          'bounce_accuracy_draws', 'caller_pick_draws', 'metronome_draws'})
         consumed = pending_chance.consumed(self.reference)
         for stream in pending_chance._Residual._fields:
             with self.subTest(stream=stream):
@@ -370,7 +381,7 @@ class RegressIntegritySum(unittest.TestCase):
                       lock_fatigue_integrity_failures=0, item_pick_integrity_failures=0,
                       held_extra_integrity_failures=0, quick_claw_integrity_failures=0,
                       crit_third_integrity_failures=0, conversion_type_integrity_failures=0,
-                      bounce_accuracy_integrity_failures=0)
+                      bounce_accuracy_integrity_failures=0, caller_integrity_failures=0)
         counts.update(changed)
         return counts
 
@@ -394,8 +405,10 @@ class RegressIntegritySum(unittest.TestCase):
                                                          'quick_claw_integrity_failures',
                                                          'crit_third_integrity_failures',
                                                          'conversion_type_integrity_failures',
-                                                         'bounce_accuracy_integrity_failures'))     # W08..W27 last
+                                                         'bounce_accuracy_integrity_failures',
+                                                         'caller_integrity_failures'))     # W08..W25 last
         self.assertEqual(v2e_regress.run_failures(self.counts(bounce_accuracy_integrity_failures=1)), 1)
+        self.assertEqual(v2e_regress.run_failures(self.counts(caller_integrity_failures=1)), 1)
 
     def test_a_crit_third_integrity_failure_fails_the_run(self):
         """W18 only: a crit_third integrity failure alone fails the run, adds to the others, and is never a silent zero."""

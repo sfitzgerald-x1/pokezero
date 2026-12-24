@@ -1,0 +1,13 @@
+{
+  "schema": "pokezero.ported.fragment.v1",
+  "batch": "W25",
+  "moves": [
+    {"id": "naturepower", "family": "single", "source": "data/mods/gen3/moves.ts:447", "test": "tests/test_gpu_engine_gen3_w25.py",
+     "note": "W25 (M12): Nature Power rolls 95 against its own user, then calls Swift, which B00 admits. Metronome, Assist and Mirror Move are wired by the same batch but stay unported: Metronome needs its pinned 336-move order and every callee (M12.R1), Assist needs W17's party_order (M12.R9), and Mirror Move can call an admitted charge move (Solar Beam) that its user does not know, which the step's slot-based charge lock cannot carry."}
+  ],
+  "abilities": [],
+  "items": [],
+  "noop": {"moves": [], "abilities": [], "items": []},
+  "conditional": [],
+  "retires": []
+}

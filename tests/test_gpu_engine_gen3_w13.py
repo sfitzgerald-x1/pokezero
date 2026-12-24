@@ -145,7 +145,7 @@ W13_STATE_LEAVES = ('residual_tie_draws',)          # state.py:128-132
 # Gen 3 batch W05 (wave-2 refit, frozen layout): W05's saved multihit copy is the one later leaf declared after W13's
 # (BattleState position 83, after residual_tie_draws at 82). Before W05 this was () ("no later wave's leaf is declared in
 # state.py at this head").
-# Gen 3 wave 3..12 (W26 leaves 115-119, W27 leaf 120).
+# Gen 3 wave 3..13 (W26 leaves 115-119, W27 leaf 120, W25 leaves 121-126).
 LATER_STATE_LEAVES = ('multihit_draws', 'future_counter', 'future_move', 'future_damage', 'future_source',
                       'delayed_accuracy_draws', 'active_move_actions', 'stockpile_layers',
                       'locked_move', 'locked_counter', 'locked_aux', 'bide_damage', 'bide_source',
@@ -155,7 +155,9 @@ LATER_STATE_LEAVES = ('multihit_draws', 'future_counter', 'future_move', 'future
                       'fury_cutter_mult', 'fury_cutter_turns', 'party_order',
                       'quick_claw_draw', 'held_extra_draws', 'crit_third_draws', 'last_item',
                       'mimic_restore', 'pp_ups', 'last_used_move', 'last_used_type', 'conversion_type_draws',
-                      'bounce_accuracy_draws')
+                      'bounce_accuracy_draws',
+                      'last_attacked_move', 'last_attacker', 'prev_attacked_move', 'prev_attacker',
+                      'caller_pick_draws', 'metronome_draws')
 # gpu_engine/transition.py:58-94: MoveTable through Gen 3 batch W04's side_conditions, in declaration order; W13's
 # residual_volatiles follows it (:95-96); W15's random_power is declared after it, "appended last" (:97-98).
 PRE_W13_MOVE_TABLE = (

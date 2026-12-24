@@ -63,7 +63,8 @@ class RegistrationTests(unittest.TestCase):
         from gpu_engine import conditioned_future, ordinary_law
         self.assertEqual(ordinary_law.NATIVE_STEP_CHANCE,
                          ('draws', 'phazing', 'secondary', 'sleep_talk', 'entry_ties', 'initial_tie'))
-        self.assertEqual(ordinary_law.JAX_ONLY_CHANCE[-3:], ('crit_third', 'conversion_type', 'bounce_accuracy'))
+        self.assertEqual(ordinary_law.JAX_ONLY_CHANCE[-5:],
+                         ('crit_third', 'conversion_type', 'bounce_accuracy', 'caller_pick', 'metronome'))
         self.assertEqual(ordinary_law.CONVERSION_TYPE_REFUSAL, 'ORDINARY_NATIVE_CONVERSION_TYPE_CONSUMER')
         self.assertIn(conditioned_future.SAVED_CONVERSION_TYPE, ordinary_law.BANK_FIELDS)
         self.assertEqual(ordinary_law.CAPSULE[-2:],
@@ -106,7 +107,8 @@ class RegistrationTests(unittest.TestCase):
     @unittest.skipUnless(HAS_JAX, 'requires JAX')
     def test_cuda_gap_is_registered(self):
         from gpu_engine import v2e_diff
-        self.assertEqual(v2e_diff.CUDA_CHANCE_DEFERRED[-2:], ('conversion_type', 'bounce_accuracy'))
+        self.assertEqual(v2e_diff.CUDA_CHANCE_DEFERRED[-4:],
+                         ('conversion_type', 'bounce_accuracy', 'caller_pick', 'metronome'))
         self.assertNotIn('conversion_type', v2e_diff.CUDA_CHANCE_COMPARED)
 
 

@@ -51,7 +51,7 @@ class TapeWriterTests(unittest.TestCase):
         src = (ROOT / 'gpu_engine' / 'fidelity.py').read_text(encoding='utf-8')
         self.assertIn('BOUNCE_ACCURACY_SALT,BOUNCE_ACCURACY_BOUND=4582575,100', src)
         self.assertIn("if hasattr(state,'bounce_accuracy_draws'):bounce_accuracy=state.bounce_accuracy_draws", src)
-        self.assertIn('bounce_accuracy=np.asarray(bounce_accuracy)[0].tolist())', src)
+        self.assertIn('bounce_accuracy=np.asarray(bounce_accuracy)[0].tolist(),', src)
 
     def test_effect_probe_carries_the_pair_only_where_a_scenario_names_it(self):
         """An optional bank, as W05's multihit: a tape recorded before W27 (the kernel witnesses') still steps, a scenario

@@ -271,7 +271,7 @@ class BankIdentityTests(unittest.TestCase):
         self.assertFalse(any('multihit' in name or 'multihit' in coordinate for name, coordinate, _ in law.NATIVE_BANK))
         self.assertFalse(any('multihit' in name or 'multihit' in coordinate for name, coordinate, _ in law.EFFECT_BANK))
         self.assertEqual(law.NATIVE_STEP_CHANCE, RUST_STEP_CHANCE)
-        self.assertEqual(law.JAX_ONLY_CHANCE[-9:], ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type', 'bounce_accuracy'))
+        self.assertEqual(law.JAX_ONLY_CHANCE[-11:], ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type', 'bounce_accuracy', 'caller_pick', 'metronome'))
 
     def test_capsule_identity_carries_every_cell_by_seat_and_column_including_dormant(self):
         from gpu_engine import conditioned_future, ordinary_law as law

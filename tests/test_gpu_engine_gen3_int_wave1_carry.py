@@ -131,7 +131,9 @@ class GridBatchChanceTests(unittest.TestCase):
         self.assertEqual(tuple(shapes).index('conversion_type'), 17)
         self.assertEqual(shapes['bounce_accuracy'], (1, 2))                   # W27: CI position 18
         self.assertEqual(tuple(shapes).index('bounce_accuracy'), 18)
-        self.assertEqual(len(shapes), 19)
+        self.assertEqual((shapes['caller_pick'], shapes['metronome']), ((1, 2), (1, 2)))   # W25: CI 19, 20
+        self.assertEqual(tuple(shapes)[19:], ('caller_pick', 'metronome'))
+        self.assertEqual(len(shapes), 21)
         sampled = _sampled_block(1)
         for name in transition.ChanceInputs._fields:
             self.assertEqual(tuple(getattr(sampled, name).shape), shapes[name], name)
@@ -322,10 +324,11 @@ class RolloutTruthCapsuleTests(unittest.TestCase):
 
     def test_current_capsule(self):
         from gpu_engine import transition
-        # The current capsule carries all nineteen fields (through W18's [1,2,6], W26's [1,2], and W27's [1,2]).
+        # The current capsule carries all twenty-one fields (through W27's [1,2] and W25's caller_pick/metronome [1,2]).
         current = _capsule(multihit=[W05_BANK], delayed_accuracy=[[99, 3]], lock_fatigue=[[0, 3]], item_pick=[[3, 59]],
                            quick_claw=[4], held_extra=[[[99] * 6 + [9] * 9, [0] * 15]], crit_third=[W18_BANK],
-                           conversion_type=[[5, 12252239]], bounce_accuracy=[[3, 99]])
+                           conversion_type=[[5, 12252239]], bounce_accuracy=[[3, 99]],
+                           caller_pick=[[232792559, 0]], metronome=[[0, 335]])
         arrays = self.drt.chance_capsule(current)
         self.assertEqual(tuple(arrays), transition.ChanceInputs._fields)
         self.assertTrue(all(a.dtype == np.int32 for a in arrays.values()))
@@ -449,7 +452,10 @@ class RolloutTruthCapsuleTests(unittest.TestCase):
             bounce_bound=(_capsule(bounce_accuracy=[[0, 100]]), 'bounce_accuracy'),
             bounce_negative=(_capsule(bounce_accuracy=[[-1, 0]]), 'bounce_accuracy'),
             bounce_shape=(_capsule(bounce_accuracy=[[0] * 8]), 'bounce_accuracy'),
-            bounce_float=(_capsule(bounce_accuracy=[[0.5, 0.5]]), 'bounce_accuracy'))
+            bounce_float=(_capsule(bounce_accuracy=[[0.5, 0.5]]), 'bounce_accuracy'),
+            # Batch W25: each caller stream at its bound.
+            caller_pick_bound=(_capsule(caller_pick=[[232792560, 0]]), 'caller_pick'),
+            metronome_bound=(_capsule(metronome=[[0, 336]]), 'metronome'))
         for label, (capsule, name) in cases.items():
             with self.subTest(label=label):
                 with self.assertRaisesRegex(ValueError, name):
@@ -468,10 +474,11 @@ class RolloutTruthCapsuleTests(unittest.TestCase):
         self.assertEqual(set(self.drt.OPTIONAL_CAPSULE_FIELDS),
                          {'effect', 'shed_skin', 'random_power', 'residual_ties', 'multihit', 'delayed_accuracy',
                           'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type',
-                          'bounce_accuracy'})
+                          'bounce_accuracy', 'caller_pick', 'metronome'})
         self.assertTrue({'random_power_draws', 'residual_tie_draws', 'multihit_draws', 'delayed_accuracy_draws',
                          'lock_fatigue_draws', 'item_pick_draws', 'quick_claw_draw', 'held_extra_draws',
-                         'crit_third_draws', 'conversion_type_draws', 'bounce_accuracy_draws'}
+                         'crit_third_draws', 'conversion_type_draws', 'bounce_accuracy_draws',
+                         'caller_pick_draws', 'metronome_draws'}
                         <= set(engine_state.BattleState._fields))
         self.assertFalse(set(self.drt.OPTIONAL_CAPSULE_FIELDS) & set(engine_state.BattleState._fields))
         self.assertNotIn('multihit_draws', self.drt.OPTIONAL_CAPSULE_FIELDS)

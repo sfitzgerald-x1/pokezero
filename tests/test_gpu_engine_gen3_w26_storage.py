@@ -53,11 +53,11 @@ class SchemaTests(unittest.TestCase):
         self.assertEqual(g.STATE_FIELDS, self.current)
         self.assertEqual(g.PRE_COPY_FIELDS, self.w24_complete)
         self.assertEqual(len(g.PRE_COPY_FIELDS), 115)
-        self.assertEqual(g.STATE_SCHEMAS[:3], (self.current, g.PRE_BOUNCE_ACCURACY_FIELDS, self.w24_complete))
+        self.assertEqual(g.STATE_SCHEMAS[:4], (self.current, g.PRE_CALLER_FIELDS, g.PRE_BOUNCE_ACCURACY_FIELDS, self.w24_complete))
         self.assertEqual(len(set(g.STATE_SCHEMAS)), len(g.STATE_SCHEMAS))
         carriers = [schema for schema in g.STATE_SCHEMAS if 'mimic_restore' in schema]
-        self.assertEqual(carriers, [self.current, g.PRE_BOUNCE_ACCURACY_FIELDS])
-        for schema in g.STATE_SCHEMAS[2:]:
+        self.assertEqual(carriers, [self.current, g.PRE_CALLER_FIELDS, g.PRE_BOUNCE_ACCURACY_FIELDS])
+        for schema in g.STATE_SCHEMAS[3:]:
             with self.subTest(fields=len(schema)):
                 for name in W26:
                     self.assertNotIn(schema | {name}, g.STATE_SCHEMAS)
@@ -149,14 +149,17 @@ class RegistryTests(unittest.TestCase):
         from gpu_engine import table_gate as G
         self.assertEqual(G.V13_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v13')
         self.assertEqual(G.V14_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v14')
+        w25 = ('state.caller_pick_draws', 'state.last_attacked_move', 'state.last_attacker',
+               'state.metronome_draws', 'state.prev_attacked_move', 'state.prev_attacker')
         self.assertEqual(G.V15_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v15')
-        self.assertEqual(G.CURRENT_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v16')
+        self.assertEqual(G.V16_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v16')
+        self.assertEqual(G.CURRENT_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v17')
         self.assertEqual(G.SNAPSHOT_SCHEMAS[G.V14_SNAPSHOT_SCHEMA].omitted_leaves,
-                         tuple(sorted((*self.PATHS, 'state.bounce_accuracy_draws'))))
+                         tuple(sorted((*self.PATHS, 'state.bounce_accuracy_draws', *w25))))
         self.assertEqual(set(G.SNAPSHOT_SCHEMAS[G.V13_SNAPSHOT_SCHEMA].omitted_leaves),
-                         set(self.PATHS) | {'state.last_item', 'state.bounce_accuracy_draws'})
-        self.assertEqual(tuple(G.SNAPSHOT_SCHEMAS)[-4:], (
-            G.V13_SNAPSHOT_SCHEMA, G.V14_SNAPSHOT_SCHEMA, G.V15_SNAPSHOT_SCHEMA, G.CURRENT_SNAPSHOT_SCHEMA))
+                         set(self.PATHS) | {'state.last_item', 'state.bounce_accuracy_draws', *w25})
+        self.assertEqual(tuple(G.SNAPSHOT_SCHEMAS)[-5:], (
+            G.V13_SNAPSHOT_SCHEMA, G.V14_SNAPSHOT_SCHEMA, G.V15_SNAPSHOT_SCHEMA, G.V16_SNAPSHOT_SCHEMA, G.CURRENT_SNAPSHOT_SCHEMA))
         # A v14-stamped snapshot is a historical downgrade under the default (current) expectation.
         with self.assertRaises(G.Refused) as caught:
             G.resolve_snapshot_schema({'snapshot_schema': G.V14_SNAPSHOT_SCHEMA})
@@ -167,12 +170,16 @@ class RegistryTests(unittest.TestCase):
 
     def test_suspension_carriers(self):
         from gpu_engine import engine_baton_pass_callbacks as cb, pending_chance, phase_d_tail
-        self.assertEqual(cb.SUSPENSION_FIELDS[-3:], ('crit_third_draws', 'conversion_type_draws', 'bounce_accuracy_draws'))
+        self.assertEqual(cb.SUSPENSION_FIELDS[-5:],
+                         ('crit_third_draws', 'conversion_type_draws', 'bounce_accuracy_draws',
+                          'caller_pick_draws', 'metronome_draws'))
         for leaf in ('mimic_restore', 'pp_ups', 'last_used_move', 'last_used_type'):
             self.assertNotIn(leaf, cb.SUSPENSION_FIELDS)        # member leaves, never Baton-copied
-        self.assertEqual(phase_d_tail.SAVED_OPERANDS[-2:],
-                         (('conversion_type_draws', 'conversion_type'), ('bounce_accuracy_draws', 'bounce_accuracy')))
-        self.assertEqual(pending_chance._Residual._fields[-3:], ('crit_third', 'conversion_type', 'bounce_accuracy'))
+        self.assertEqual(phase_d_tail.SAVED_OPERANDS[-4:],
+                         (('conversion_type_draws', 'conversion_type'), ('bounce_accuracy_draws', 'bounce_accuracy'),
+                          ('caller_pick_draws', 'caller_pick'), ('metronome_draws', 'metronome')))
+        self.assertEqual(pending_chance._Residual._fields[-5:],
+                         ('crit_third', 'conversion_type', 'bounce_accuracy', 'caller_pick', 'metronome'))
 
     def test_capsule_validators(self):
         from gpu_engine import device_rollout_truth as drt, v5_depth1_provider as p
@@ -182,8 +189,9 @@ class RegistryTests(unittest.TestCase):
 
     def test_v2e_regress_counter(self):
         from gpu_engine import v2e_regress
-        self.assertEqual(v2e_regress.INTEGRITY_COUNTERS[-2:],
-                         ('conversion_type_integrity_failures', 'bounce_accuracy_integrity_failures'))
+        self.assertEqual(v2e_regress.INTEGRITY_COUNTERS[-3:],
+                         ('conversion_type_integrity_failures', 'bounce_accuracy_integrity_failures',
+                          'caller_integrity_failures'))
         self.assertEqual((v2e_regress.CONVERSION_TYPE_SALT, v2e_regress.CONVERSION_TYPE_BOUND), (4472135, 12252240))
         counts = dict(changed_but_uninvolved=0, changed_involved_unexpected_fields=0,
                       **{name: 0 for name in v2e_regress.INTEGRITY_COUNTERS})

@@ -563,9 +563,11 @@ class DirectHookAttributionTests(unittest.TestCase):
 
     def test_an_unrelated_sample_still_refuses_on_a_bank_tape(self):
         step = self.attack('sample_metronome')
-        self.assertEqual(step['error'], 'SPIKE_UNRESOLVED:SAMPLE')
+        # Gen 3 batch W25 couples Metronome's sample to the tape's own `metronome` stream; this tape has none, so the same
+        # sample still refuses, under that stream's name (it was the generic SAMPLE before W25).
+        self.assertEqual(step['error'], 'SPIKE_UNRESOLVED:METRONOME_STREAM_ABSENT')
         unresolved = [e for e in step['events'] if e.get('kind') == 'UNRESOLVED']
-        self.assertEqual([(e['role'], e['detail'].get('move')) for e in unresolved], [('SAMPLE', 'metronome')])
+        self.assertEqual([(e['role'], e['detail']) for e in unresolved], [('METRONOME_STREAM_ABSENT', {'side': 0})])
 
     # the witness itself refuses weak evidence (real rows, mutated)
 

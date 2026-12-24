@@ -152,6 +152,10 @@ def chance_fields(values: Mapping[str, int]) -> dict:
     And for `quick_claw` (one value) and `held_extra` ([2][15]) (W21): always passed, never left None.
     And for `conversion_type` (W26): both sides are always passed.
     And for `bounce_accuracy` (W27): both holder columns are always passed.
+    `caller_pick` and `metronome` (Gen 3 batch W25, M12.R7) are NOT coordinates: every planner refuses a party that knows
+    Metronome, Assist, Mirror Move or Nature Power before it plans (future_state.DYNAMIC_INVENTORY, whole root), so no
+    planned step reads either stream. They are passed as the constant 0, which keeps a suspended successor's saved copies
+    independent of the state's keys. Registering them as coordinates is required before that refusal is narrowed.
     """
     missing = [name for name, _ in COORDINATES if name not in values]
     if missing:
@@ -174,6 +178,7 @@ def chance_fields(values: Mapping[str, int]) -> dict:
         crit_third=[[values[f"crit_third.{s}.{h}"] for h in range(1, CRIT_THIRD_HITS + 1)] for s in range(2)],
         conversion_type=[values[name] for name in CONVERSION_TYPE_COORDINATES],
         bounce_accuracy=[values[f"bounce_accuracy.{h}"] for h in range(2)],
+        caller_pick=[0, 0], metronome=[0, 0],
         effect=[[values[f"effect.{s}.{c}"] for c in range(len(EFFECT_BOUNDS))] for s in range(2)])
 
 

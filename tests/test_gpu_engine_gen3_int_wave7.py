@@ -54,7 +54,7 @@ ORDER = ('W10', 'W11')
 DELTAS = {'W10': W10_DELTA, 'W11': W11_DELTA}
 BASE = wave6.WAVE6_LAYOUT
 WAVE7_LAYOUT = manifest.forward(BASE, ORDER, DELTAS)[-1]
-ENROLLED_DOMAIN_COUNT, ENROLLED_WITNESS_COUNT = 51, 114
+ENROLLED_DOMAIN_COUNT, ENROLLED_WITNESS_COUNT = 53, 116
 
 
 def prefix_layout7(layout, target=None):
@@ -108,9 +108,11 @@ class ManifestTests(unittest.TestCase):
         oldest, _ = manifest.storage_layout(text)
         live, accepted = live_layout(), manifest.accepted_storage_sets(text)
         self.assertTrue(manifest.storage_complete(live, oldest))
-        self.assertEqual(len(accepted), 21)
-        self.assertEqual([len(fields) for fields in accepted[-9:-5]], [103, 106, 108, 111])
-        wave7, w17, w21, w18, w24, w26, w27 = accepted[-7:]
+        self.assertEqual(len(accepted), 22)
+        self.assertEqual([len(fields) for fields in accepted[-10:-6]], [103, 106, 108, 111])
+        wave7, w17, w21, w18, w24, w26, w27, w25 = accepted[-8:]
+        self.assertEqual(len(w25), 127)
+        self.assertEqual(w25, w27 | set(wave2.W25_DELTA['battle_state']))
         self.assertEqual(len(w27), 121)
         self.assertEqual(w27, w26 | set(wave2.W27_DELTA['battle_state']))
         self.assertEqual(len(w26), 120)

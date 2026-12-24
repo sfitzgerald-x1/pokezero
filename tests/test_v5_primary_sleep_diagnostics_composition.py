@@ -9,11 +9,11 @@ from gpu_engine import engine_outcome_diagnostics as diag,v5_hypothetical_batch 
 
 from gpu_engine_pin_move_deltas import apply_declared  # declared pin-move deltas over the reviewed anchor
 # The accepted _chance declaration (SHED_SKIN_CHANCE, then CHANCE_DELTAS in their one accepted order).
-from test_v5_54pin_composition import BOUNCE_ACCURACY_CHANCE,CHANCE_DELTAS,_apply_chance_deltas,_with_declared_chance
+from test_v5_54pin_composition import CALLER_CHANCE,CHANCE_DELTAS,_apply_chance_deltas,_with_declared_chance
 
-# The inherited Shed Skin, W03b, W13, W05, W08, W06, W19, W21, W18, W26 and W27 drifts inside v5_hypothetical_batch._chance,
+# The inherited Shed Skin, W03b, W13, W05, W08, W06, W19, W21, W18, W26, W27 and W25 drifts inside v5_hypothetical_batch._chance,
 # at BYTE strength over 6caf071b plus the fifth-coordinate extension: (old bytes, new bytes), each occurring exactly once
-# and only inside _chance. The new bytes carry the reviewed comment lines and formatting; their program is BOUNCE_ACCURACY_CHANCE.
+# and only inside _chance. The new bytes carry the reviewed comment lines and formatting; their program is CALLER_CHANCE.
 CHANCE_BYTE_DELTA=(
     (b"    shapes=((1,2,12),(1,2),(1,2),(1,2),(1,2),(1,),(1,2,len(transition.EFFECT_BOUNDS)))\n",
      b"    # Gen 3 batch W03b: the ninth field, random_power [B,2] in [0, 30300) (X10; random_power.RANDOM_POWER_BOUND).\n"
@@ -34,17 +34,19 @@ CHANCE_BYTE_DELTA=(
      b"    # Gen 3 batch W27 (M15): the nineteenth field, bounce_accuracy [B,2] in [0, 100) (transition.BOUNCE_ACCURACY_BOUND).\n"
      b"    shapes=((1,2,12),(1,2),(1,2),(1,2),(1,2),(1,),(1,2,len(transition.EFFECT_BOUNDS)),(1,2),(1,2),\n"
      b"            (1,transition.RESIDUAL_TIES_COLUMNS),(1,2,transition.multihit_rules.MULTIHIT_WIDTH),(1,2),(1,2),(1,2),\n"
-     b"            (1,),(1,2,transition.held_rules.HELD_EXTRA_WIDTH),(1,2,transition.crits.CRIT_THIRD_HITS),(1,2),(1,2))\n"),
+     b"            (1,),(1,2,transition.held_rules.HELD_EXTRA_WIDTH),(1,2,transition.crits.CRIT_THIRD_HITS),(1,2),(1,2),\n"
+     b"            (1,2),(1,2))\n"),
     (b"    limits=(np.array([2,100,100,100,16,16,100,4,8,2,2,2]),60,100,60,2,2,np.array(transition.EFFECT_BOUNDS))\n",
      b"    limits=(np.array([2,100,100,100,16,16,100,4,8,2,2,2]),60,100,60,2,2,np.array(transition.EFFECT_BOUNDS),100,30300,\n"
      b"            transition.RESIDUAL_TIES_BOUND,np.array(transition.multihit_rules.MULTIHIT_BOUNDS),\n"
      b"            transition.DELAYED_ACCURACY_BOUND,transition.LOCK_FATIGUE_BOUND,transition.ITEM_PICK_BOUND,\n"
      b"            transition.held_rules.QUICK_CLAW_BOUND,np.array(transition.held_rules.HELD_EXTRA_BOUNDS),\n"
-     b"            transition.crits.CRIT_THIRD_BOUND,transition.CONVERSION_TYPE_BOUND,transition.BOUNCE_ACCURACY_BOUND)\n"),
+     b"            transition.crits.CRIT_THIRD_BOUND,transition.CONVERSION_TYPE_BOUND,transition.BOUNCE_ACCURACY_BOUND,\n"
+     b"            transition.caller_rules.CALLER_PICK_BOUND,transition.caller_wire.METRONOME_BOUND)\n"),
     (b"    for x,shape,limit in zip(value,shapes,limits,strict=True):\n",
      b"    for name,x,shape,limit in zip(transition.ChanceInputs._fields,value,shapes,limits,strict=True):\n"),
     (b"        if x is None and shape==(1,2,len(transition.EFFECT_BOUNDS)):continue   # the appended effect stream (fidelity R) may be omitted\n",
-     b"        if x is None and name in ('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue','item_pick','quick_claw','held_extra','crit_third','conversion_type','bounce_accuracy'):continue   # appended streams may be key-derived\n"))
+     b"        if x is None and name in ('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue','item_pick','quick_claw','held_extra','crit_third','conversion_type','bounce_accuracy','caller_pick','metronome'):continue   # appended streams may be key-derived\n"))
 
 # The inherited engine_weather_speed_profile drift, from one commit of the branch base, at BYTE strength over 6caf071b:
 # exactly two (old bytes, new bytes) pairs of whole lines, each old and each new sequence occurring exactly once.
@@ -97,15 +99,15 @@ class PrimarySleepCompositionTests(unittest.TestCase):
                         expected=expected.replace(before,after)
                     # Then the inherited _chance drifts (CHANCE_BYTE_DELTA), inside _chance only; the bytes outside
                     # _chance stay those of the extended anchor, and the final comparison binds the whole file.
-                    self.assertEqual([label for label,_ in CHANCE_DELTAS],['W03b','W13','W05','W08','W06','W19','W21','W18','W26','W27'])
-                    self.assertEqual(_apply_chance_deltas(CHANCE_DELTAS),BOUNCE_ACCURACY_CHANCE)
+                    self.assertEqual([label for label,_ in CHANCE_DELTAS],['W03b','W13','W05','W08','W06','W19','W21','W18','W26','W27','W25'])
+                    self.assertEqual(_apply_chance_deltas(CHANCE_DELTAS),CALLER_CHANCE)
                     head,chance,tail=_chance_split(expected)
                     for before,after in CHANCE_BYTE_DELTA:
                         self.assertEqual((expected.count(before),chance.count(before)),(1,1))
                         chance=chance.replace(before,after,1)
                     for before,after in CHANCE_BYTE_DELTA:self.assertEqual(chance.count(after),1)
                     shape=lambda raw:ast.dump(ast.parse(raw),include_attributes=False)
-                    declared=_with_declared_chance(expected,BOUNCE_ACCURACY_CHANCE)
+                    declared=_with_declared_chance(expected,CALLER_CHANCE)
                     self.assertNotEqual(declared,shape(expected))   # the declared drift is real
                     extended,expected=expected,head+chance+tail
                     self.assertEqual(shape(expected),declared)

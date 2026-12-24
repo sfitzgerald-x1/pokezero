@@ -106,7 +106,12 @@ MULTIHIT_ROW = [0] + [15, 0] * 4 + [0, 0, 99] + [59] * 4 + [0] * 4
 # recorded. chance_hooks.cjs answers the reflected copy's tryMoveHit roll from bounce_accuracy[holder] (role
 # 'bounce_accuracy') and refuses a reader of it on a tape without it (BOUNCE_ACCURACY_STREAM_ABSENT). Neutral value 0
 # hits (0 < any positive threshold), like the neutral accuracy draw.
-OPTIONAL_TAPE = dict(multihit=[list(MULTIHIT_ROW), list(MULTIHIT_ROW)], bounce_accuracy=[0, 0])
+# Gen 3 batch W25 (M12.R7): caller_pick [2] and metronome [2], the engine's ChanceInputs of those names, OPTIONAL banks of
+# tape v6 under multihit's rule: a scenario's tapes carry a bank only when it requires the field or names it (fields
+# caller_pick.<side>, metronome.<side>). chance_hooks.cjs answers Assist's sample with the candidate at caller_pick % n and
+# Metronome's with the one at `metronome`; on a tape without the bank that draw stays UNRESOLVED. Neutral value 0.
+OPTIONAL_TAPE = dict(multihit=[list(MULTIHIT_ROW), list(MULTIHIT_ROW)], bounce_accuracy=[0, 0],
+                     caller_pick=[0, 0], metronome=[0, 0])
 MULTIHIT_HIT_SAMPLE = (2, 2, 2, 3, 3, 3, 4, 5)    # data/mods/gen3/scripts.ts:420 (multihit.HIT_SAMPLE)
 MULTIHIT_MAX_HITS = 5                             # multihit.MAX_HITS
 MULTIHIT_BEAT_UP_HITS = 6                         # Gen 3 batch W17: Beat Up's sixth hit has a critical and a damage roll only
@@ -124,7 +129,8 @@ BOUNDS = dict(draws=DRAW_BOUNDS, effect=EFFECT_BOUNDS, secondary=100, sleep_talk
               random_power=RANDOM_POWER_BOUND, residual_ties=2, multihit=MULTIHIT_BOUNDS,
               lock_fatigue=LOCK_FATIGUE_BOUND, item_pick=ITEM_PICK_BOUND,
               quick_claw=QUICK_CLAW_BOUND, held_extra=HELD_EXTRA_BOUNDS,
-              crit_third=CRIT_THIRD_BOUND, conversion_type=CONVERSION_TYPE_BOUND, bounce_accuracy=100)
+              crit_third=CRIT_THIRD_BOUND, conversion_type=CONVERSION_TYPE_BOUND, bounce_accuracy=100,
+              caller_pick=232792560, metronome=336)
 
 
 def psywave_percent(draw):
@@ -154,10 +160,10 @@ OPTIONAL = {
 }
 # require_fields names: the OPTIONAL leaves, item_knocked, destiny_bond (state.DESTINY_BOND),
 # effect (ChanceInputs.effect), transform (the Transform leaves: compare_lane's transform fields), multihit
-# (ChanceInputs.multihit) and held_extra (ChanceInputs.quick_claw and held_extra); a scenario requiring one of the last two
-# also carries its streams on its tapes.
+# (ChanceInputs.multihit), held_extra (ChanceInputs.quick_claw and held_extra), bounce_accuracy, caller_pick and
+# metronome; a scenario requiring an optional bank also carries its streams on its tapes.
 REQUIRABLE = tuple(OPTIONAL) + ('item_knocked', 'destiny_bond', 'effect', 'transform', 'multihit', 'held_extra',
-                                'bounce_accuracy')
+                                'bounce_accuracy', 'caller_pick', 'metronome')
 # Transform's state leaves (gpu_engine/state.py); a scenario requiring 'transform' needs them all.
 TRANSFORM_LEAVES = ('transformed', 'transform_species', 'transform_stats', 'transform_moves', 'transform_pp',
                     'transform_hidden_power')
@@ -225,6 +231,9 @@ def carries_bank(scenario, name):
     """Whether this scenario's tapes carry the optional bank `name` (OPTIONAL_TAPE): it requires the field, or its
     tape, tape_steps or axes name one of the bank's fields. Each bank is decided on its own."""
     return _names_stream(scenario, (name,))
+
+
+carries = carries_bank
 
 
 def carries_multihit(scenario):
@@ -705,6 +714,12 @@ class Engine:
             if any(carried) and not all(carried):
                 raise ValueError('BOUNCE_ACCURACY_BANK_MIXED: every tape of one step carries bounce_accuracy, or none does')
             if all(carried):fields['bounce_accuracy']=stack('bounce_accuracy')
+        for bank in ('caller_pick', 'metronome'):   # Gen 3 batch W25: the same rule
+            if bank not in self.transition.ChanceInputs._fields:continue
+            carried = [bank in t for t in tapes]
+            if any(carried) and not all(carried):
+                raise ValueError(f'CALLER_BANK_MIXED: every tape of one step carries {bank}, or none does')
+            if all(carried):fields[bank]=stack(bank)
         # Gen 3 batch W06: the same explicit lock_fatigue pair the Showdown tape carries (never key-derived here).
         if 'lock_fatigue' in self.transition.ChanceInputs._fields:fields['lock_fatigue']=stack('lock_fatigue')
         # Gen 3 batch W21: the two held-item streams, by the same rule (every tape of the step carries both, or none does).

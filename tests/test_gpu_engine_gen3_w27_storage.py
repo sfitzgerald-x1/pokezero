@@ -37,13 +37,13 @@ class LayoutTests(unittest.TestCase):
         fields = list(BattleState._fields)
         self.assertEqual(fields.count('bounce_accuracy_draws'), 1)
         self.assertEqual(fields.index('bounce_accuracy_draws'), fields.index('conversion_type_draws') + 1)
-        self.assertEqual(fields[-1], 'bounce_accuracy_draws')
+        self.assertEqual(fields[-7], 'bounce_accuracy_draws')
         chance = list(transition.ChanceInputs._fields)
         self.assertEqual(chance.count('bounce_accuracy'), 1)
         self.assertEqual(chance.index('bounce_accuracy'), chance.index('conversion_type') + 1)
-        self.assertEqual(chance[-1], 'bounce_accuracy')
+        self.assertEqual(chance[-3], 'bounce_accuracy')
         self.assertIsNone(transition.ChanceInputs._field_defaults['bounce_accuracy'])
-        self.assertEqual(transition.MoveTable._fields[-1], 'reflect_steal')
+        self.assertEqual(transition.MoveTable._fields[-2], 'reflect_steal')
         self.assertIsNone(transition.MoveTable._field_defaults['reflect_steal'])
 
     def test_empty_state_default(self):
@@ -74,7 +74,7 @@ class ManifestStepTests(unittest.TestCase):
         import test_gpu_engine_gen3_int_wave1_manifest as manifest
         import test_gpu_engine_gen3_int_wave2_manifest as wave2
         cls.manifest, cls.wave2 = manifest, wave2
-        cls.live = wave2.extract2(manifest.read_tree)
+        cls.live = wave2.before_wave13(wave2.extract2(manifest.read_tree))
         cls.before_w27 = {k: (v[:-len(cls.DELTA[k])] if k in cls.DELTA else v) for k, v in cls.live.items()}
 
     def problems(self, delta, live=None):
@@ -265,7 +265,7 @@ class ConditionedFutureTests(unittest.TestCase):
 class RegistrationTests(unittest.TestCase):
     def test_ordinary_law_bank_and_capsule(self):
         from gpu_engine import conditioned_future as c, ordinary_law as o
-        self.assertEqual(o.JAX_ONLY_CHANCE[-1], 'bounce_accuracy')
+        self.assertEqual(o.JAX_ONLY_CHANCE[-3:], ('bounce_accuracy', 'caller_pick', 'metronome'))
         self.assertEqual(o.BOUNCE_ACCURACY_BANK, (('bounce_accuracy_draws.0', 'bounce_accuracy.0', BOUND),
                                                   ('bounce_accuracy_draws.1', 'bounce_accuracy.1', BOUND)))
         self.assertEqual(o.BANK[-2:], o.BOUNCE_ACCURACY_BANK)
@@ -275,9 +275,12 @@ class RegistrationTests(unittest.TestCase):
 
     def test_baton_suspension_and_tail_operands(self):
         from gpu_engine import engine_baton_pass_callbacks as baton, pending_chance, phase_d_tail
-        self.assertEqual(baton.SUSPENSION_FIELDS[-2:], ('conversion_type_draws', 'bounce_accuracy_draws'))
-        self.assertEqual(phase_d_tail.SAVED_OPERANDS[-1], ('bounce_accuracy_draws', 'bounce_accuracy'))
-        self.assertEqual(pending_chance._Residual._fields[-1], 'bounce_accuracy')
+        self.assertEqual(baton.SUSPENSION_FIELDS[-4:],
+                         ('conversion_type_draws', 'bounce_accuracy_draws', 'caller_pick_draws', 'metronome_draws'))
+        self.assertEqual(phase_d_tail.SAVED_OPERANDS[-3:],
+                         (('bounce_accuracy_draws', 'bounce_accuracy'),
+                          ('caller_pick_draws', 'caller_pick'), ('metronome_draws', 'metronome')))
+        self.assertEqual(pending_chance._Residual._fields[-3:], ('bounce_accuracy', 'caller_pick', 'metronome'))
 
     def test_future_state_policy(self):
         from gpu_engine import future_state as f
@@ -295,17 +298,17 @@ class RegistrationTests(unittest.TestCase):
         self.assertEqual(move_proof.LATE_TAPE_STREAMS[-1], 'bounce_accuracy')
         self.assertEqual((effect_probe.OPTIONAL_TAPE['bounce_accuracy'], effect_probe.BOUNDS['bounce_accuracy']),
                          ([0, 0], BOUND))
-        self.assertEqual(v2e_diff.CUDA_CHANCE_DEFERRED[-1], 'bounce_accuracy')     # the CUDA chance gap
-        self.assertEqual(v2e_regress.INTEGRITY_COUNTERS[-1], 'bounce_accuracy_integrity_failures')
+        self.assertEqual(v2e_diff.CUDA_CHANCE_DEFERRED[-3:], ('bounce_accuracy', 'caller_pick', 'metronome'))     # the CUDA chance gap
+        self.assertEqual(v2e_regress.INTEGRITY_COUNTERS[-2:], ('bounce_accuracy_integrity_failures', 'caller_integrity_failures'))
 
     def test_finite_gameplay_layouts_zero_fill_and_refuse(self):
         from gpu_engine import finite_gameplay_comparison as g
         self.assertEqual(g.BOUNCE_ACCURACY_FIELDS, ('bounce_accuracy_draws',))
-        self.assertEqual(g.STATE_FIELDS - g.PRE_BOUNCE_ACCURACY_FIELDS, frozenset(g.BOUNCE_ACCURACY_FIELDS))
-        self.assertEqual(g.STATE_SCHEMAS[:3], (g.STATE_FIELDS, g.PRE_BOUNCE_ACCURACY_FIELDS, g.PRE_COPY_FIELDS))
+        self.assertEqual(g.PRE_CALLER_FIELDS - g.PRE_BOUNCE_ACCURACY_FIELDS, frozenset(g.BOUNCE_ACCURACY_FIELDS))
+        self.assertEqual(g.STATE_SCHEMAS[:4], (g.STATE_FIELDS, g.PRE_CALLER_FIELDS, g.PRE_BOUNCE_ACCURACY_FIELDS, g.PRE_COPY_FIELDS))
         self.assertEqual(g.no_bounce_accuracy()['bounce_accuracy_draws'].tolist(), [[0, 0]])
         # The leaf on any layout older than W26's is not an accepted schema.
-        for older in g.STATE_SCHEMAS[2:]:
+        for older in g.STATE_SCHEMAS[3:]:
             with self.subTest(fields=len(older)):
                 self.assertNotIn(older | frozenset(g.BOUNCE_ACCURACY_FIELDS), g.STATE_SCHEMAS)
 
@@ -321,20 +324,26 @@ class RegistrationTests(unittest.TestCase):
         from gpu_engine import ordinary_panel
         from gpu_engine.state import empty_state
         raw = {k: np.asarray(v)[0].tolist() for k, v in empty_state(1, seed=5)._asdict().items()}
-        older = {k: v for k, v in raw.items() if k != 'bounce_accuracy_draws'}
+        w25 = ('last_attacked_move', 'last_attacker', 'prev_attacked_move', 'prev_attacker',
+               'caller_pick_draws', 'metronome_draws')
+        older = {k: v for k, v in raw.items() if k not in ('bounce_accuracy_draws', *w25)}
         self.assertEqual(np.asarray(ordinary_panel._batched(older).bounce_accuracy_draws).tolist(), [[0, 0]])
-        orphan = {k: v for k, v in raw.items() if k != 'conversion_type_draws'}
+        orphan = {k: v for k, v in raw.items() if k not in ('conversion_type_draws', *w25)}
         with self.assertRaisesRegex(ValueError, 'bounce_accuracy copy on a layout from before W26: refused'):
             ordinary_panel._batched(orphan)
 
     def test_table_gate_leaf_and_generation(self):
-        """Wave 11's current schema v15 becomes a historical generation that omits exactly this leaf; the live schema is v16."""
+        """Wave 11's v15 omits W27+W25, Wave 12's v16 omits W25; the live schema is v17."""
         from gpu_engine import table_gate as G
         leaf = 'state.bounce_accuracy_draws'
-        self.assertEqual(G.CURRENT_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v16')
+        w25 = ('state.caller_pick_draws', 'state.last_attacked_move', 'state.last_attacker',
+               'state.metronome_draws', 'state.prev_attacked_move', 'state.prev_attacker')
+        self.assertEqual(G.CURRENT_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v17')
+        self.assertEqual(G.V16_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v16')
         self.assertEqual(G.V15_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v15')
         self.assertEqual(G.ADDED_LEAVES[leaf], G.make_added_leaf(leaf, (2,), 'int32', 0))
-        self.assertEqual(G.SNAPSHOT_SCHEMAS[G.V15_SNAPSHOT_SCHEMA].omitted_leaves, (leaf,))
+        self.assertEqual(G.SNAPSHOT_SCHEMAS[G.V16_SNAPSHOT_SCHEMA].omitted_leaves, w25)
+        self.assertEqual(G.SNAPSHOT_SCHEMAS[G.V15_SNAPSHOT_SCHEMA].omitted_leaves, tuple(sorted((leaf, *w25))))
         self.assertIn(leaf, G.SNAPSHOT_SCHEMAS[G.V14_SNAPSHOT_SCHEMA].omitted_leaves)
         for name in (G.LEGACY_SNAPSHOT_SCHEMA, G.V2_SNAPSHOT_SCHEMA, G.V3_SNAPSHOT_SCHEMA, G.V4_SNAPSHOT_SCHEMA):
             self.assertIn(leaf, G.SNAPSHOT_SCHEMAS[name].omitted_leaves)

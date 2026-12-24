@@ -48,7 +48,8 @@ Private=NamedTuple('Private',[(n,object)for n in PRIVATE_FIELDS])
 # Baton Pass never copies (clearVolatile resets the Mimic slots and lastMoveUsed; pp_ups is immutable), so they are not here.
 # Gen 3 batch W27 (M15.R6 / G9): bounce_accuracy_draws (the one saved suspended-turn copy of bounce_accuracy, [B,2] int32,
 # indexed by the Magic Coat holder) is appended after conversion_type_draws, so the history binds it too.
-SUSPENSION_FIELDS=('turn','pending_residual','baton_pass','forced_switch','queued_actor','queued_actions','queued_stall','residual_draws','phazing_draws','secondary_draws','sleep_talk_draws','replacement_count','keys','effect_draws','shed_skin_draws','queued_switch_target','queued_run_switch','random_power_draws','residual_tie_draws','multihit_draws','delayed_accuracy_draws','lock_fatigue_draws','item_pick_draws','quick_claw_draw','held_extra_draws','crit_third_draws','conversion_type_draws','bounce_accuracy_draws')
+# Gen 3 batch W25 (M12.R7): caller_pick_draws and metronome_draws ([B,2] int32 each) are appended last.
+SUSPENSION_FIELDS=('turn','pending_residual','baton_pass','forced_switch','queued_actor','queued_actions','queued_stall','residual_draws','phazing_draws','secondary_draws','sleep_talk_draws','replacement_count','keys','effect_draws','shed_skin_draws','queued_switch_target','queued_run_switch','random_power_draws','residual_tie_draws','multihit_draws','delayed_accuracy_draws','lock_fatigue_draws','item_pick_draws','quick_claw_draw','held_extra_draws','crit_third_draws','conversion_type_draws','bounce_accuracy_draws','caller_pick_draws','metronome_draws')
 Suspension=NamedTuple('Suspension',[(n,object)for n in SUSPENSION_FIELDS])
 class Data(NamedTuple):
     binding:object
@@ -180,7 +181,7 @@ def history_shape(h,b):
 def suspension_shape(s,b):
     if type(s)is not Suspension:raise ValueError('typed same-source Baton suspension required')
     for name,v in zip(SUSPENSION_FIELDS,s,strict=True):
-        tail=(2,12)if name=='residual_draws'else(2,5)if name=='effect_draws'else(8,)if name=='residual_tie_draws'else(2,20)if name=='multihit_draws'else(2,15)if name=='held_extra_draws'else(2,6)if name=='crit_third_draws'else(2,)if name in ('baton_pass','forced_switch','queued_actions','queued_stall','phazing_draws','secondary_draws','sleep_talk_draws','shed_skin_draws','queued_switch_target','queued_run_switch','keys','random_power_draws','delayed_accuracy_draws','lock_fatigue_draws','item_pick_draws','conversion_type_draws','bounce_accuracy_draws')else()
+        tail=(2,12)if name=='residual_draws'else(2,5)if name=='effect_draws'else(8,)if name=='residual_tie_draws'else(2,20)if name=='multihit_draws'else(2,15)if name=='held_extra_draws'else(2,6)if name=='crit_third_draws'else(2,)if name in ('baton_pass','forced_switch','queued_actions','queued_stall','phazing_draws','secondary_draws','sleep_talk_draws','shed_skin_draws','queued_switch_target','queued_run_switch','keys','random_power_draws','delayed_accuracy_draws','lock_fatigue_draws','item_pick_draws','conversion_type_draws','bounce_accuracy_draws','caller_pick_draws','metronome_draws')else()
         dtype=j.bool_ if name in ('pending_residual','baton_pass','forced_switch','queued_run_switch')else j.uint32 if name=='keys'else j.int32
         life._typed(v,(b,)+tail,dtype)
 

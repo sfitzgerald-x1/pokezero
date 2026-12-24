@@ -92,14 +92,16 @@ def _chance(value):
     # Gen 3 batch W27 (M15): the nineteenth field, bounce_accuracy [B,2] in [0, 100) (transition.BOUNCE_ACCURACY_BOUND).
     shapes=((1,2,12),(1,2),(1,2),(1,2),(1,2),(1,),(1,2,len(transition.EFFECT_BOUNDS)),(1,2),(1,2),
             (1,transition.RESIDUAL_TIES_COLUMNS),(1,2,transition.multihit_rules.MULTIHIT_WIDTH),(1,2),(1,2),(1,2),
-            (1,),(1,2,transition.held_rules.HELD_EXTRA_WIDTH),(1,2,transition.crits.CRIT_THIRD_HITS),(1,2),(1,2))
+            (1,),(1,2,transition.held_rules.HELD_EXTRA_WIDTH),(1,2,transition.crits.CRIT_THIRD_HITS),(1,2),(1,2),
+            (1,2),(1,2))
     limits=(np.array([2,100,100,100,16,16,100,4,8,2,2,2]),60,100,60,2,2,np.array(transition.EFFECT_BOUNDS),100,30300,
             transition.RESIDUAL_TIES_BOUND,np.array(transition.multihit_rules.MULTIHIT_BOUNDS),
             transition.DELAYED_ACCURACY_BOUND,transition.LOCK_FATIGUE_BOUND,transition.ITEM_PICK_BOUND,
             transition.held_rules.QUICK_CLAW_BOUND,np.array(transition.held_rules.HELD_EXTRA_BOUNDS),
-            transition.crits.CRIT_THIRD_BOUND,transition.CONVERSION_TYPE_BOUND,transition.BOUNCE_ACCURACY_BOUND)
+            transition.crits.CRIT_THIRD_BOUND,transition.CONVERSION_TYPE_BOUND,transition.BOUNCE_ACCURACY_BOUND,
+            transition.caller_rules.CALLER_PICK_BOUND,transition.caller_wire.METRONOME_BOUND)
     for name,x,shape,limit in zip(transition.ChanceInputs._fields,value,shapes,limits,strict=True):
-        if x is None and name in ('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue','item_pick','quick_claw','held_extra','crit_third','conversion_type','bounce_accuracy'):continue   # appended streams may be key-derived
+        if x is None and name in ('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue','item_pick','quick_claw','held_extra','crit_third','conversion_type','bounce_accuracy','caller_pick','metronome'):continue   # appended streams may be key-derived
         if x.shape!=shape or x.dtype!=j.int32 or np.any(np.asarray(x)<0) or np.any(np.asarray(x)>=limit):
             raise ValueError('original lawful B1 finite chance block required')
 
