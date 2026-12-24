@@ -60,8 +60,8 @@ ALL_WAVE4_MODULES = ('berries', 'power_markers', 'stockpile')
 MODULE_IMPORTS = {'berries': {'mechanics'}, 'power_markers': {'mechanics'}, 'stockpile': set()}
 DOMAIN_COUNTS = {'W12': 42, 'W16': 43}
 WITNESS_COUNTS = {'W12': 105, 'W16': 106}
-POST_W4_MODULES = ('locked_moves',)      # enrolled after wave 4 (wave 5: W06)
-ENROLLED_DOMAIN_COUNT, ENROLLED_WITNESS_COUNT = 44, 107
+POST_W4_MODULES = ('locked_moves', 'two_turn')      # enrolled after wave 4 (wave 5: W06; wave 6: W07)
+ENROLLED_DOMAIN_COUNT, ENROLLED_WITNESS_COUNT = 45, 108
 STEPS = ('W12', *ORDER)
 BASE = wave3.W3_LAYOUT
 LAYOUTS = dict(zip(STEPS, manifest.forward(BASE, ORDER, DELTAS)))
@@ -253,7 +253,7 @@ class StorageTests(unittest.TestCase):
 
     def test_planted_edits_are_rejected(self):
         text = manifest.read_tree(manifest.STORAGE)
-        for old, new in (('STATE_SCHEMAS = (STATE_FIELDS, PRE_LOCK_FIELDS, PRE_STOCKPILE_FIELDS,', 'STATE_SCHEMAS = (STATE_FIELDS, PRE_LOCK_FIELDS,'),
+        for old, new in (('PRE_LOCK_FIELDS, PRE_STOCKPILE_FIELDS,', 'PRE_LOCK_FIELDS,'),
                          ("STOCKPILE_FIELDS = ('stockpile_layers',)", "STOCKPILE_FIELDS = ('stockpile_layers', 'extra')"),
                          ('PRE_STOCKPILE_FIELDS = PRE_ACTIVE_MOVE_ACTIONS_FIELDS | frozenset(ACTIVE_MOVE_ACTIONS_FIELDS)',
                           "PRE_STOCKPILE_FIELDS = PRE_ACTIVE_MOVE_ACTIONS_FIELDS | frozenset(('stockpile_layers',))")):

@@ -42,6 +42,7 @@ LOCK_SLOT_FIELDS = ('locked_move', 'locked_counter', 'locked_aux', 'locked_stamp
 LOCK_MON_FIELDS = ('bide_damage', 'bide_source', 'lock_clock', 'charge_stamp', 'recharge_stamp')
 LOCK_FIELDS = ('locked_move', 'locked_counter', 'locked_aux', 'bide_damage', 'bide_source', 'locked_stamp', 'lock_clock',
                'charge_stamp', 'recharge_stamp', 'lock_fatigue_draws')
+W19_FIELDS = ('nature', 'item_pick_draws')      # wave 6's generation, right after W06's: a layout before W06 lacks it too
 SALT, BOUND = 4358898, 4
 FASTER_FOE = {'stats': [((1, 0, 5), 400)]}
 
@@ -87,7 +88,7 @@ class RegistrationTests(unittest.TestCase):
         self.assertEqual(names[at:at + 8], [f'residual_ties.{c}' for c in range(8)])
         self.assertEqual(names[at + 8:at + 48], [f'multihit.{s}.{c}' for s in range(2) for c in range(20)])
         self.assertEqual(names[at + 48:at + 50], ['delayed_accuracy.0', 'delayed_accuracy.1'])
-        self.assertEqual(names[at + 50:], ['lock_fatigue.0', 'lock_fatigue.1'])
+        self.assertEqual(names[at + 50:], ['lock_fatigue.0', 'lock_fatigue.1', 'item_pick.0', 'item_pick.1'])   # then W19's
         for name in names:
             self.assertEqual(names.count(name), 1, name)
 
@@ -114,26 +115,27 @@ class RegistrationTests(unittest.TestCase):
         self.assertEqual(consts['NATIVE_STEP_CHANCE'], ('draws', 'phazing', 'secondary', 'sleep_talk', 'entry_ties',
                                                         'initial_tie'))
         self.assertEqual(consts['JAX_ONLY_CHANCE'], ('effect', 'shed_skin', 'random_power', 'residual_ties', 'multihit',
-                                                     'delayed_accuracy', 'lock_fatigue'))
+                                                     'delayed_accuracy', 'lock_fatigue', 'item_pick'))
         self.assertEqual(consts['LOCK_FATIGUE_REFUSAL'], 'ORDINARY_NATIVE_LOCK_FATIGUE_CONSUMER')
         text = source('ordinary_law.py')
         self.assertIn("(f'{conditioned_future.SAVED_LOCK_FATIGUE}.{s}',coordinate,LOCK_FATIGUE_BOUND)", text)   # bank rows
-        # BANK_FIELDS (a set) and CAPSULE (a tuple) each end with the saved copy, after W13's, W05's and W08's.
+        # BANK_FIELDS (a set) and CAPSULE (a tuple) each hold the saved copy after W13's, W05's and W08's, before W19's.
         flat = re.sub(r'\s+', '', text)
         tail = ('conditioned_future.SAVED_RESIDUAL_TIES,conditioned_future.SAVED_MULTIHIT,'
-                'conditioned_future.SAVED_DELAYED_ACCURACY,conditioned_future.SAVED_LOCK_FATIGUE')
+                'conditioned_future.SAVED_DELAYED_ACCURACY,conditioned_future.SAVED_LOCK_FATIGUE,'
+                'conditioned_future.SAVED_ITEM_PICK')
         self.assertIn(tail + '}', flat)
         self.assertIn(tail + ')', flat)
 
     def test_suspension_fields(self):
         consts = module_constants('engine_baton_pass_callbacks.py')
         fields = consts['SUSPENSION_FIELDS']
-        self.assertEqual(fields[-5:], ('random_power_draws', 'residual_tie_draws', 'multihit_draws',
-                                       'delayed_accuracy_draws', 'lock_fatigue_draws'))
+        self.assertEqual(fields[-6:], ('random_power_draws', 'residual_tie_draws', 'multihit_draws',
+                                       'delayed_accuracy_draws', 'lock_fatigue_draws', 'item_pick_draws'))
         self.assertEqual(fields.count('lock_fatigue_draws'), 1)
         # Captured with the (2,) per-lane tail like the other saved [B,2] banks.
         text = source('engine_baton_pass_callbacks.py')
-        self.assertIn("'random_power_draws','delayed_accuracy_draws','lock_fatigue_draws')else()", text)
+        self.assertIn("'random_power_draws','delayed_accuracy_draws','lock_fatigue_draws','item_pick_draws')else()", text)
 
 
 # ------------------------------------------------------------------------------------------------------- conditioned key
@@ -157,16 +159,17 @@ class ConditionedBankTests(unittest.TestCase):
         physical = mapping.CanonicalFuture(key=(), certificate=None)
         args = (physical, (), cf._NO_BLOCK, (0, 0), (0, 0))
         ties, hits, delayed = (0,) * 8, ((0,) * 20,) * 2, (0, 0)
+        pick = dict(saved_item_pick=(0, 0))                                                     # W19's bank, always given here
+        with self.assertRaisesRegex(TypeError, 'saved_lock_fatigue'):                           # missing
+            cf._complete_key(*args, saved_residual_ties=ties, saved_multihit=hits, saved_delayed_accuracy=delayed, **pick)
+        with self.assertRaisesRegex(TypeError, 'saved_multihit'):                               # W05's bank missing
+            cf._complete_key(*args, saved_residual_ties=ties, saved_delayed_accuracy=delayed, saved_lock_fatigue=(0, 0), **pick)
         with self.assertRaises(TypeError):
-            cf._complete_key(*args, saved_residual_ties=ties, saved_multihit=hits, saved_delayed_accuracy=delayed)  # missing
-        with self.assertRaises(TypeError):
-            cf._complete_key(*args, saved_residual_ties=ties, saved_delayed_accuracy=delayed, saved_lock_fatigue=(0, 0))  # W05's bank missing
-        with self.assertRaises(TypeError):
-            cf._complete_key(*args, ties, hits, delayed, (0, 0))                                    # positional
-        with self.assertRaises(TypeError):
-            cf._complete_key(*args, (0, 0), saved_residual_ties=ties, saved_multihit=hits, saved_delayed_accuracy=delayed)  # positional
+            cf._complete_key(*args, ties, hits, delayed, (0, 0), **pick)                            # positional
+        with self.assertRaises(TypeError):                                                          # positional
+            cf._complete_key(*args, (0, 0), saved_residual_ties=ties, saved_multihit=hits, saved_delayed_accuracy=delayed, **pick)
         key = lambda fatigue, bank=hits: cf._complete_key(*args, saved_residual_ties=ties, saved_multihit=bank,
-                                                          saved_delayed_accuracy=delayed, saved_lock_fatigue=fatigue)
+                                                          saved_delayed_accuracy=delayed, saved_lock_fatigue=fatigue, **pick)
         a, b = key((0, 0)), key((0, 3))
         self.assertNotEqual(a.key, b.key)
         self.assertIn(('saved.lock_fatigue_draws[1]', 3), b.key)
@@ -184,8 +187,9 @@ class ConditionedBankTests(unittest.TestCase):
         self.assertEqual([a.arg for a in fn.args.args],
                          ['physical', 'capsule', 'saved_block', 'saved_cure', 'saved_random_power'])
         self.assertEqual([a.arg for a in fn.args.kwonlyargs],
-                         ['saved_residual_ties', 'saved_multihit', 'saved_delayed_accuracy', 'saved_lock_fatigue'])
-        self.assertEqual(fn.args.kw_defaults, [None] * 4)                                  # no default for any
+                         ['saved_residual_ties', 'saved_multihit', 'saved_delayed_accuracy', 'saved_lock_fatigue',
+                          'saved_item_pick'])
+        self.assertEqual(fn.args.kw_defaults, [None] * 5)                            # no default for any
 
 
 # ------------------------------------------------------------------------------------------------------- future_state
@@ -306,10 +310,12 @@ class StorageGenerationTests(unittest.TestCase):
     def test_generations_newest_first(self):
         f = self.fgc
         self.assertEqual(f.LOCK_FIELDS, LOCK_FIELDS)
-        self.assertEqual(f.STATE_SCHEMAS[:7], (f.STATE_FIELDS, f.PRE_LOCK_FIELDS, f.PRE_STOCKPILE_FIELDS,
-                                               f.PRE_ACTIVE_MOVE_ACTIONS_FIELDS, f.PRE_FUTURE_ATTACK_FIELDS,
-                                               f.PRE_MULTIHIT_FIELDS, f.PRE_RESIDUAL_TIES_FIELDS))
-        self.assertEqual(f.STATE_FIELDS - f.PRE_LOCK_FIELDS, frozenset(LOCK_FIELDS))
+        self.assertEqual(f.STATE_SCHEMAS[:8], (f.STATE_FIELDS, f.PRE_ITEM_PICK_FIELDS, f.PRE_LOCK_FIELDS,
+                                               f.PRE_STOCKPILE_FIELDS, f.PRE_ACTIVE_MOVE_ACTIONS_FIELDS,
+                                               f.PRE_FUTURE_ATTACK_FIELDS, f.PRE_MULTIHIT_FIELDS,
+                                               f.PRE_RESIDUAL_TIES_FIELDS))
+        self.assertEqual(f.STATE_FIELDS - f.PRE_ITEM_PICK_FIELDS, frozenset(W19_FIELDS))
+        self.assertEqual(f.PRE_ITEM_PICK_FIELDS - f.PRE_LOCK_FIELDS, frozenset(LOCK_FIELDS))
         self.assertEqual(f.PRE_LOCK_FIELDS - f.PRE_STOCKPILE_FIELDS, frozenset({'stockpile_layers'}))
         self.assertEqual(f.PRE_FUTURE_ATTACK_FIELDS - f.PRE_MULTIHIT_FIELDS, frozenset({'multihit_draws'}))
         self.assertEqual(f.PRE_MULTIHIT_FIELDS - f.PRE_RESIDUAL_TIES_FIELDS, frozenset({'residual_tie_draws'}))
@@ -331,11 +337,12 @@ class StorageGenerationTests(unittest.TestCase):
         """Wave 4 (no lock leaf), Wave 3 W12/W08, W05, W13 and W03b: each gains the neutral lock leaves."""
         wave34 = ('stockpile_layers', 'active_move_actions', 'future_counter', 'future_move', 'future_damage',
                   'future_source', 'delayed_accuracy_draws')
-        generations = [(LOCK_FIELDS, 'PRE_LOCK_FIELDS'),
-                       (LOCK_FIELDS + ('stockpile_layers',), 'PRE_STOCKPILE_FIELDS'),
-                       (LOCK_FIELDS + wave34, 'PRE_FUTURE_ATTACK_FIELDS'),
-                       (LOCK_FIELDS + wave34 + ('multihit_draws',), 'PRE_MULTIHIT_FIELDS'),
-                       (LOCK_FIELDS + wave34 + ('multihit_draws', 'residual_tie_draws'), 'PRE_RESIDUAL_TIES_FIELDS')]
+        wave56 = LOCK_FIELDS + W19_FIELDS
+        generations = [(wave56, 'PRE_LOCK_FIELDS'),
+                       (wave56 + ('stockpile_layers',), 'PRE_STOCKPILE_FIELDS'),
+                       (wave56 + wave34, 'PRE_FUTURE_ATTACK_FIELDS'),
+                       (wave56 + wave34 + ('multihit_draws',), 'PRE_MULTIHIT_FIELDS'),
+                       (wave56 + wave34 + ('multihit_draws', 'residual_tie_draws'), 'PRE_RESIDUAL_TIES_FIELDS')]
         for drop, schema in generations:
             with self.subTest(schema=schema):
                 values, layout = self.packet(self.empty(1, seed=606), drop=drop)
@@ -349,16 +356,18 @@ class StorageGenerationTests(unittest.TestCase):
                     self.assertEqual(np.asarray(getattr(out, name)).dtype, np.int32, name)
 
     def test_partial_and_ambiguous_layouts_refused(self):
-        # The last three are intermediate layouts no complete commit wrote: locks without W05's or W13's copy.
-        for drop in (('lock_fatigue_draws',), ('bide_source',), LOCK_FIELDS[:5], ('multihit_draws',),
-                     ('residual_tie_draws',), LOCK_FIELDS + ('residual_tie_draws',)):
+        # Each is refused on the current layout and on wave 5's (without W19's two leaves). The last three are intermediate
+        # layouts no complete commit wrote: locks without W05's or W13's copy.
+        partial = (('lock_fatigue_draws',), ('bide_source',), LOCK_FIELDS[:5], ('multihit_draws',),
+                   ('residual_tie_draws',), LOCK_FIELDS + ('residual_tie_draws',))
+        for drop in (*partial, *(drop + W19_FIELDS for drop in partial), LOCK_FIELDS):
             with self.subTest(drop=drop), self.assertRaises(ValueError):
                 self.fgc.decode_state(*self.packet(self.empty(1, seed=606), drop=drop))
         state = self.empty(1, seed=606)
         state = state._replace(charge_move=state.charge_move.at[0, 0, 0].set(5),
                                recharge_counter=state.recharge_counter.at[0, 0, 0].set(1))
         with self.assertRaisesRegex(ValueError, 'ambiguous historical lock order'):
-            self.fgc.decode_state(*self.packet(state, drop=LOCK_FIELDS))
+            self.fgc.decode_state(*self.packet(state, drop=LOCK_FIELDS + W19_FIELDS))
         # A malformed layout entry for a lock leaf refuses even when the packet matches it.
         values, layout = self.packet(self.empty(1, seed=606))
         layout['lock_fatigue_draws'] = {'shape': [3], 'dtype': 'int32'}

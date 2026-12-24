@@ -1,0 +1,13 @@
+{
+  "schema": "pokezero.ported.fragment.v1",
+  "batch": "W23",
+  "moves": [],
+  "abilities": [
+    {"id": "raindish", "family": "A2", "source": "data/mods/gen3/abilities.ts:189", "test": "tests/test_gpu_engine_gen3_w23.py",
+     "note": "W23 (A2): the existing 10/3 ability residual event (onResidualOrder 10, onResidualSubOrder 3, onWeather undefined, data/mods/gen3/abilities.ts:189-199), with Speed Boost and Shed Skin; no new event, tie, stream or state. Effective rain (weather.effective: Air Lock / Cloud Nine suppress) at the handler; a living holder heals min(missing HP, max(1, maxhp // 16)); none at full or 0 HP; no activeTurns gate. A positive heal alone reveals the ability (-heal ... [from] ability: Rain Dish, pre-item)."}
+  ],
+  "items": [],
+  "noop": {"moves": [], "abilities": [], "items": []},
+  "conditional": [],
+  "retires": []
+}

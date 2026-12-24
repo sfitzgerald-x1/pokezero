@@ -165,12 +165,13 @@ def decode_chance(packet):
     # Gen 3 batch W08 (wave 3): delayed_accuracy ([1,2], bound 100, integral cells) is appended and optional the same way.
     # Gen 3 batch W06 (wave 5): lock_fatigue ([1,2], bound LOCK_FATIGUE_BOUND) is appended after delayed_accuracy and
     # optional as well; an older packet without it stays loadable (the step then draws it from the state's keys).
-    required=set(ChanceInputs._fields)-{'effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue'}
+    # Gen 3 batch W19 (wave 6): item_pick ([1,2], bound 60: the default branches below) is appended and optional too.
+    required=set(ChanceInputs._fields)-{'effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue','item_pick'}
     if type(packet)is not dict or not required<=set(packet)<=set(ChanceInputs._fields):raise ValueError('all saved ChanceInputs required')
     arrays={}
     for key in ChanceInputs._fields:
         if key not in packet:continue
-        if key in ('multihit','delayed_accuracy'):
+        if key in ('multihit','delayed_accuracy','item_pick'):
             from .finite_gameplay_comparison import integral_cells
             if not integral_cells(packet[key]):raise ValueError('saved chance shape/range differs: '+key)
         a=np.asarray(packet[key])

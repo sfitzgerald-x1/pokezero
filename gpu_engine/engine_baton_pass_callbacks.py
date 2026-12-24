@@ -36,7 +36,11 @@ Private=NamedTuple('Private',[(n,object)for n in PRIVATE_FIELDS])
 # Gen 3 batch W06 (M03.R8 P4): lock_fatigue_draws (W06's one saved suspended-turn copy of lock_fatigue, [B,2] int32) is
 # appended after delayed_accuracy_draws. It is a SUSPENSION field (a turn bank bound with the other saved chance blocks),
 # not a transferred volatile: a Baton transfer neither copies nor resamples it.
-SUSPENSION_FIELDS=('turn','pending_residual','baton_pass','forced_switch','queued_actor','queued_actions','queued_stall','residual_draws','phazing_draws','secondary_draws','sleep_talk_draws','replacement_count','keys','effect_draws','shed_skin_draws','queued_switch_target','queued_run_switch','random_power_draws','residual_tie_draws','multihit_draws','delayed_accuracy_draws','lock_fatigue_draws')
+# Gen 3 batch W19 (wave 6): item_pick_draws (the one saved suspended-turn copy of item_pick, [B,2] int32) is appended after
+# lock_fatigue_draws, so the history binds it too (a resumed turn's flavour-berry confusion duration replays it). Baton
+# Pass never copies or resamples it: it is a turn bank, not a Pokemon volatile. `nature` is immutable constructor metadata
+# and is not a suspension field.
+SUSPENSION_FIELDS=('turn','pending_residual','baton_pass','forced_switch','queued_actor','queued_actions','queued_stall','residual_draws','phazing_draws','secondary_draws','sleep_talk_draws','replacement_count','keys','effect_draws','shed_skin_draws','queued_switch_target','queued_run_switch','random_power_draws','residual_tie_draws','multihit_draws','delayed_accuracy_draws','lock_fatigue_draws','item_pick_draws')
 Suspension=NamedTuple('Suspension',[(n,object)for n in SUSPENSION_FIELDS])
 class Data(NamedTuple):
     binding:object
@@ -168,7 +172,7 @@ def history_shape(h,b):
 def suspension_shape(s,b):
     if type(s)is not Suspension:raise ValueError('typed same-source Baton suspension required')
     for name,v in zip(SUSPENSION_FIELDS,s,strict=True):
-        tail=(2,12)if name=='residual_draws'else(2,5)if name=='effect_draws'else(8,)if name=='residual_tie_draws'else(2,20)if name=='multihit_draws'else(2,)if name in ('baton_pass','forced_switch','queued_actions','queued_stall','phazing_draws','secondary_draws','sleep_talk_draws','shed_skin_draws','queued_switch_target','queued_run_switch','keys','random_power_draws','delayed_accuracy_draws','lock_fatigue_draws')else()
+        tail=(2,12)if name=='residual_draws'else(2,5)if name=='effect_draws'else(8,)if name=='residual_tie_draws'else(2,20)if name=='multihit_draws'else(2,)if name in ('baton_pass','forced_switch','queued_actions','queued_stall','phazing_draws','secondary_draws','sleep_talk_draws','shed_skin_draws','queued_switch_target','queued_run_switch','keys','random_power_draws','delayed_accuracy_draws','lock_fatigue_draws','item_pick_draws')else()
         dtype=j.bool_ if name in ('pending_residual','baton_pass','forced_switch','queued_run_switch')else j.uint32 if name=='keys'else j.int32
         life._typed(v,(b,)+tail,dtype)
 

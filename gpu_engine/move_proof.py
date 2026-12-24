@@ -775,6 +775,10 @@ POST_BANK_TAPE_STREAMS = ('lock_fatigue',)
 # the appended streams, and only when the loaded engine's ChanceInputs declares it (_engine_tape_banks): every
 # historical draw keeps its value for every seed, and a tape for an engine without the bank is the K tape exactly.
 OPTIONAL_TAPE_BANKS = ('multihit',)
+# Gen 3 batch W19 (wave 6): item_pick is a required body stream like the two above, but it is drawn after the optional
+# banks (last), so every W05 multihit draw also keeps its value for every seed. An engine without the declaration keeps
+# the two-stream body (its ChanceInputs then has no item_pick field either).
+LATER_TAPE_STREAMS = ('item_pick',)
 TAPE_STREAM_MISSING = 'TAPE_STREAM_MISSING'
 TAPE_FORCE_UNCARRIED = 'TAPE_FORCE_UNCARRIED'
 NO_ENGINE_TAPE_STREAMS = ((), ())
@@ -782,7 +786,8 @@ NO_ENGINE_TAPE_STREAMS = ((), ())
 
 def _engine_tape_streams(engine):
     """(appended, chance_fields) for the engine a run drives: appended = ((name, shape, bound), ...) of
-    APPENDED_TAPE_STREAMS from the engine's declarations (random_power [2], one per side as random_power.random_power_chance
+    APPENDED_TAPE_STREAMS, then of the LATER_TAPE_STREAMS the engine declares (item_pick [2] in
+    [0, transition.ITEM_PICK_BOUND)), from the engine's declarations (random_power [2], one per side as random_power.random_power_chance
     draws it, in [0, random_power.RANDOM_POWER_BOUND); residual_ties [transition.RESIDUAL_TIES_COLUMNS] in
     [0, transition.RESIDUAL_TIES_BOUND); lock_fatigue [2], one per side, in [0, transition.LOCK_FATIGUE_BOUND)), and chance_fields = the loaded transition.ChanceInputs._fields. The transition
     is the one effect_probe.Engine loaded (engine.inner.transition); an engine object with no loaded transition (a
@@ -791,10 +796,12 @@ def _engine_tape_streams(engine):
     transition = getattr(getattr(engine, 'inner', None), 'transition', None)
     if transition is None:return NO_ENGINE_TAPE_STREAMS
     from gpu_engine import random_power as power_stream
-    return ((('random_power', (2,), power_stream.RANDOM_POWER_BOUND),
-             ('residual_ties', (transition.RESIDUAL_TIES_COLUMNS,), transition.RESIDUAL_TIES_BOUND),
-             ('lock_fatigue', (2,), transition.LOCK_FATIGUE_BOUND)),
-            tuple(transition.ChanceInputs._fields))
+    declared = (('random_power', (2,), power_stream.RANDOM_POWER_BOUND),
+                ('residual_ties', (transition.RESIDUAL_TIES_COLUMNS,), transition.RESIDUAL_TIES_BOUND),
+                ('lock_fatigue', (2,), transition.LOCK_FATIGUE_BOUND))
+    if 'item_pick' in transition.ChanceInputs._fields:
+        declared += (('item_pick', (2,), transition.ITEM_PICK_BOUND),)
+    return declared, tuple(transition.ChanceInputs._fields)
 
 
 def _engine_tape_banks(engine):
@@ -814,8 +821,8 @@ def _random_tape(ep, scenario, lane, step, streams=NO_ENGINE_TAPE_STREAMS, banks
     body (TAPE_STREAM_MISSING by name). The default draws the historical body only; a lane force on a stream the tape
     does not carry is refused by name (TAPE_FORCE_UNCARRIED). ``banks`` is _engine_tape_banks(engine): each optional
     bank is drawn after the appended streams, one row per side, column by column within its own bound; the
-    POST_BANK_TAPE_STREAMS among the appended streams (W06 lock_fatigue) are drawn after the banks. _run_scenario
-    passes the engine's streams and banks at every call."""
+    POST_BANK_TAPE_STREAMS (W06 lock_fatigue) and then LATER_TAPE_STREAMS (W19 item_pick) are drawn after the banks.
+    _run_scenario passes the engine's streams and banks at every call."""
     appended, chance_fields = streams
     r = random.Random(f'{SEED}|{scenario["move"]}|{scenario["name"]}|{lane}|{step}')
     body = dict(draws=[[r.randrange(b) for b in ep.DRAW_BOUNDS] for _ in range(2)],
@@ -832,8 +839,9 @@ def _random_tape(ep, scenario, lane, step, streams=NO_ENGINE_TAPE_STREAMS, banks
             raise ValueError(f'TAPE_STREAM_DECLARATION_MISMATCH: {name} is {shape} in [0,{bound}) for the engine, '
                              f'{np.shape(ep.DEFAULT_TAPE.get(name))} in [0,{ep.BOUNDS.get(name)}) for effect_probe')
         body[name] = [r.randrange(bound) for _ in range(shape[0])]
+    _post = set(POST_BANK_TAPE_STREAMS) | set(LATER_TAPE_STREAMS)
     for name, shape, bound in appended:
-        if name not in POST_BANK_TAPE_STREAMS:draw_stream(name, shape, bound)
+        if name not in _post:draw_stream(name, shape, bound)
     # The optional banks (W05 multihit), after the appended streams: effect_probe.OPTIONAL_TAPE / BOUNDS and the
     # adapter (chance_hooks.cjs MULTIHIT_BOUNDS) must declare the engine's shape and every column bound.
     for name, shape, bounds in banks:
@@ -844,6 +852,8 @@ def _random_tape(ep, scenario, lane, step, streams=NO_ENGINE_TAPE_STREAMS, banks
         body[name] = [[r.randrange(b) for b in bounds] for _ in range(shape[0])]
     for name, shape, bound in appended:      # W06 lock_fatigue, after the banks (POST_BANK_TAPE_STREAMS)
         if name in POST_BANK_TAPE_STREAMS:draw_stream(name, shape, bound)
+    for name, shape, bound in appended:      # W19 item_pick, last (LATER_TAPE_STREAMS)
+        if name in LATER_TAPE_STREAMS:draw_stream(name, shape, bound)
     missing = [n for n in chance_fields if n in ep.DEFAULT_TAPE and n not in body]
     if missing:
         raise ValueError(f'{TAPE_STREAM_MISSING}: the move-proof tape body lacks {", ".join(missing)} '

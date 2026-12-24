@@ -294,14 +294,21 @@ POSITIONAL_CONSUMERS = {
     ('oracle_anchor.py', 'jax_distribution', 'constructor:ChanceInputs'): {
         'full_width': (),
         'status': 'original six positional, effect by keyword; random_power and residual_ties absent (key-derived)'},
-    ('transition.py', 'step_with_chance', 'zip-instance:ChanceInputs'): {
-        'full_width': ('shapes',),
-        'status': "the step's own shape check: reads every field by position against a full-width strict table"},
+    # transition.py::step_with_chance migrated to name-keyed shapes = dict(...) + OPTIONAL_CHANCE_FIELDS in Gen 3 wave 6 (W19).
     ('v5_hypothetical_batch.py', '_chance', 'zip-fields:ChanceInputs'): {
         'full_width': ('shapes', 'limits'),
         'status': 'hypothetical grid admission: names zipped with full-width strict shape and limit tables '
-                  '(a field beyond the tables raises, unnamed: a thirteenth since W06, an eleventh at K)'},
+                  '(a field beyond the tables raises, unnamed: a fourteenth since W19, thirteenth since W06, eleventh at K)'},
 }
+# The inventory as K's tree holds it (historical; tests/test_gpu_engine_gen3_int_wave2_manifest.py scans K_COMMIT with it):
+# the live rows plus step_with_chance's positional zip, which wave 6 removed from the live tree. Never used on the live tree,
+# where that zip coming back is an undeclared positional consumer.
+K_ONLY_POSITIONAL_CONSUMERS = {
+    ('transition.py', 'step_with_chance', 'zip-instance:ChanceInputs'): {
+        'full_width': ('shapes',),
+        'status': 'per-field shape admission: the instance zipped with a full-width shape table (name-keyed since wave 6)'},
+}
+K_POSITIONAL_CONSUMERS = {**POSITIONAL_CONSUMERS, **K_ONLY_POSITIONAL_CONSUMERS}
 
 
 def _type_name(node):

@@ -1,0 +1,25 @@
+{
+  "schema": "pokezero.ported.fragment.v1",
+  "batch": "W19",
+  "moves": [],
+  "abilities": [],
+  "items": [
+    {"id": "oranberry", "family": "I-oranberry", "source": "data/mods/gen3/items.ts:269", "test": "tests/test_gpu_engine_gen3_w19.py",
+     "note": "W19: residual 10/4 only (onUpdate removed), eats when hp*2 <= max_hp and the holder has HP, heals 10 capped; reads no chance."},
+    {"id": "sitrusberry", "family": "I-sitrusberry", "source": "data/mods/gen3/items.ts:358", "test": "tests/test_gpu_engine_gen3_w19.py",
+     "note": "W19: residual 10/4 only, Gen 3 flat 30 HP heal (onEat heal(30)), capped; reads no chance."},
+    {"id": "figyberry", "family": "I-confuseberry", "source": "data/mods/gen3/items.ts:91", "test": "tests/test_gpu_engine_gen3_w19.py",
+     "note": "W19: residual 10/4 only; heals max(1, max_hp // 8) (onEat inherited, data/mods/gen6/items.ts:32-45); confusion when the nature lowers atk, duration 2 + item_pick[side] % 4, read iff the Start runs."},
+    {"id": "wikiberry", "family": "I-confuseberry", "source": "data/mods/gen3/items.ts:417", "test": "tests/test_gpu_engine_gen3_w19.py",
+     "note": "W19: as Figy, minus stat spa (data/mods/gen6/items.ts:190-203)."},
+    {"id": "magoberry", "family": "I-confuseberry", "source": "data/mods/gen3/items.ts:214", "test": "tests/test_gpu_engine_gen3_w19.py",
+     "note": "W19: as Figy, minus stat spe (data/mods/gen6/items.ts:98-111)."},
+    {"id": "aguavberry", "family": "I-confuseberry", "source": "data/mods/gen3/items.ts:2", "test": "tests/test_gpu_engine_gen3_w19.py",
+     "note": "W19: as Figy, minus stat spd (data/mods/gen6/items.ts:2-15)."},
+    {"id": "iapapaberry", "family": "I-confuseberry", "source": "data/mods/gen3/items.ts:127", "test": "tests/test_gpu_engine_gen3_w19.py",
+     "note": "W19: as Figy, minus stat def (data/mods/gen6/items.ts:50-63)."}
+  ],
+  "noop": {"moves": [], "abilities": [], "items": []},
+  "conditional": [],
+  "retires": []
+}

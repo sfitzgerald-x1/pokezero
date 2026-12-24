@@ -19,8 +19,9 @@ from pathlib import Path
 from . import carry_law as algebra, chance_consumers, conditioned_future, future_state as mapping
 from .fidelity_panel import JaxCaseExecutor, WholeSlotUnknown, chunks
 from .finite_law import (Axis, COORDINATES, DRAW_BOUNDS, EFFECT_BOUNDS, RANDOM_POWER_COORDINATES, CardinalityRefusal,
-    DELAYED_ACCURACY_BOUND, DELAYED_ACCURACY_COORDINATES, LOCK_FATIGUE_BOUND, LOCK_FATIGUE_COORDINATES, MULTIHIT_BOUNDS, MULTIHIT_COORDINATES, Observation, Plan, RESIDUAL_TIES_BOUND, RESIDUAL_TIES_COORDINATES,
-    chance_fields)
+    DELAYED_ACCURACY_BOUND, DELAYED_ACCURACY_COORDINATES, ITEM_PICK_BOUND, ITEM_PICK_COORDINATES, LOCK_FATIGUE_BOUND,
+    LOCK_FATIGUE_COORDINATES, MULTIHIT_BOUNDS, MULTIHIT_COORDINATES, Observation, Plan, RESIDUAL_TIES_BOUND,
+    RESIDUAL_TIES_COORDINATES, chance_fields)
 
 
 # Complete transition-domain proof, including the copy/zero assignments in
@@ -32,13 +33,13 @@ DOMAIN_PINS = {
     'absorption.py': '2d684602eb9aa69bc470b215c188533b0e1c4d8495dd5b71ca2508dc38f20623',
     'action_history.py': 'a47bdb2712f7eadaed12d91ede70be2ebe9f1c1ae3f70fe56495437997212407',
     'baton.py': '5810f8d4aa81cc4b7e7a4147ba5771735cc8114d3077c08638b7f89effe46e43',
-    'berries.py': 'b0caacf0bbbec088494fcdd65c17678614015214ede040cf011e5d604e42ecd2',
+    'berries.py': '4bcb80953693f6dc8f580dae5adde67cd5ef861f4c7505bc228c2cf94b663f64',
     'combat.py': 'f687af3b5699e160542eaf7b32bb6fc61d67ff877e77891db150da1e224365b0',
     'critical.py': '7f8be9394e5a5473df5e6e9e9dcd242947ac0970cf5f46d50e27b27658e58f72',
     'damage_moves.py': '1c86c187a8fc5b5c2749e5b1e01c1676415889c6d1cb9c7f50c644b54e299101',
     'effects.py': 'e1f6e4ec1498e45d1561c4ff1fbe7853007a74ad83de6f17068daaf2ddba3d44',
     'encore.py': '3d5364dc1536a7a87ada62b9607ec184a61e6f97675df767fdd714f46af71af5',
-    'entry.py': 'b9ab5d982e0e4ca8009d414ddf3c65f9f4d9ee45d97653099dc46a721904b1ac',
+    'entry.py': 'acc186b1a0c159bf8016d0c04612b27e679b2d203eb7afdb71b3a9d21ff50a09',
     'focus_punch.py': '881bd17a84dc22576aa618256ada2b0f67bee29224dbb50508925b55e119585f',
     'forecast.py': '3c08324c4012ab60b8aa33f1a3d217c820783c4b85e0e0f5b0bdc2feade97bcf',
     'formula_moves.py': '6c2ba8c96e753ad6670cccaa0b3d38ff7d8ca2ec18433a417cf09b73aa778cd3',
@@ -46,11 +47,11 @@ DOMAIN_PINS = {
     'gated_moves.py': 'c9bf50387857a5b39901243ce85de0dbe0423462b36565e17dc9e6a8301d5c4b',
     'held_extra.py': '4a33360daf90f40a6f36436686c05e061a257535f5c2a500f9fac359ac3a45b7',
     'infatuation.py': 'bef1bdf2adc7e2bdc3f1280871d31d25d8d6092e140ab708db11b1492437d5cd',
-    'items.py': '711940424ede297d7a9ec86aaa8e82ac1146ed21630d76943294a39452294b95',
+    'items.py': '71c5fa402526216004f1b548140816aa835812e5adba9315d0673aadc008cc89',
     'linked_traps.py': '743c01ee69509162e7829ae555b85f069f1c20ec9bd19cec0779d066894bade4',
     'locked_moves.py': '2a89dc8fb4949d19fc8de7dfb00c5a9c14783da6731d405061b25f4fd5d79285',
     'markers.py': '9d41fbeb6fd78b2291773370fbe466cf77acd3634741e2478ad71216d62e5b3d',
-    'mechanics.py': 'fa63643594e8e01cae573c324fbd442fd82ddf63e4514bc23c2e3a4c337e3444',
+    'mechanics.py': '0487c16b182c02853c7ad220cd8414bd98d95a6b693820bbf824629fefe1c7e7',
     'multihit.py': '9667eb093cc72830532c94a82ef60ccc8ed37f8afb728c202d93df9b07b15578',
     'ohko.py': '32b3231a10d2103be0a5c357cec0299933091bf01d03eb0404d8ce7beb6d36aa',
     'phazing.py': '6a8d88029e6a17d0780f4eb5b2cac6393f482904f800485c7aec06a3b039c561',
@@ -66,22 +67,23 @@ DOMAIN_PINS = {
     'side_conditions.py': '607a10bdb10c1d92e7354d4df9239b7dbfc103adb741e0a18f248742a65aebfc',
     'sleep_talk.py': '968a78ddde87158b13f68dfcacc2158f07336d82c1be472d2283421e8583c154',
     'solar_beam.py': '5463e103392e24df7cc560003740b7e425aba766a0d1bba90ff4428606849155',
-    'state.py': '6d534fdcdefa2507d2f8ca8b324f43ce172c2c997b10e5541a284649114fa9d3',
+    'state.py': '6448d6eaa2e6ab48bc8f5779637e2da4d8378f708220f593a2829d82cd363b8f',
     'stockpile.py': '19a1a0c6b28df3591b19272ca9e82b907a93028d586d8fb5aff8efa7c20e713c',
     'sustain.py': '0b575a55f091312679058e0ab990116b1f2348f163654ae777e293c1e7b51b24',
     'transform.py': '5ff5f4613ec84b6ca7a72efec3ffd6b64dcf28d1f1672c633428a8e5dc45e20b',
-    'transition.py': '0147e7d9bf133ef535957b9d879be49aa7dab6fa31b0f818758532fd2a13552c',
+    'transition.py': 'd2a6c6bb4413dd63bacc118ad638ac71d2ec4f5759f9924d3fef00fc55f13627',
+    'two_turn.py': 'ff85923a1efa74c18c1d3b7befd0171378d751e88eb34e0a773def30f24d7819',
     'variable_moves.py': '0d3655aac5b547782457be46ebfee0b8b66ece3a360d05d4ec34cebbf801ea6d',
     'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',
 }
 # Filled only after reviewed implementation stabilizes; drift must refuse.
 MAPPING_PINS = {
     'carry_law.py': '19bb86991bc09212a46d849bdd3d7629044512c1d8b78f0e79487ddeae45237e',
-    'chance_consumers.py': 'e0c0279b38db203e2add3bfb577e6f529a11b11cd7789a5cfc3652be077c9ebd',
-    'conditioned_future.py': '0d41b2b5e1d10a432a32c65642ab3a93c6d30d9af27acd609d75fedcc94b1e98',
+    'chance_consumers.py': 'ff58836f00cb07e4833e71d059f34b0b82e57ae593f7136f8eb681b9761026c8',
+    'conditioned_future.py': 'b06cc5b3365c86eba766c154d21b710d6762294cb34dcafceb7bd5130ef03fe8',
     'fidelity_panel.py': '728c1d14c3cc5e95de63d6d3770d143263d58c0d5d7dec8a444b64c5b829099f',
-    'finite_law.py': '4cbd90856be5adb5073c8f8d32ad9b0065c6da848ea751cbb5243598ed120bce',
-    'future_state.py': 'd2ba51eb7c142783101401d6582f0b55c12cf9975e1f0d8ae1d4b7013b1dae4f',
+    'finite_law.py': 'bf7dc6813e6975a0b6dcb0b9a02c401d0062448723570efdad3661a8c16e6b61',
+    'future_state.py': '77f0bf8beca86c9b59d5d3a5f12c5660e32df7a13ad3c8479c4580425f14167c',
 }
 NATIVE_BANK = tuple([(f'residual_draws.{s}.{i}', f'draws.{s}.{i}', bound)
     for s in range(2) for i,bound in enumerate(DRAW_BOUNDS)]
@@ -118,19 +120,24 @@ DELAYED_ACCURACY_BANK = tuple((f'{conditioned_future.SAVED_DELAYED_ACCURACY}.{s}
 # every earlier row unchanged.
 LOCK_FATIGUE_BANK = tuple((f'{conditioned_future.SAVED_LOCK_FATIGUE}.{s}',coordinate,LOCK_FATIGUE_BOUND)
     for s,coordinate in enumerate(LOCK_FATIGUE_COORDINATES))
-BANK = NATIVE_BANK + EFFECT_BANK + MULTIHIT_BANK + DELAYED_ACCURACY_BANK + LOCK_FATIGUE_BANK
+# Gen 3 batch W19 (wave 6): the saved item_pick copy (transition.py's suspended save of item_pick_draws), JAX-only exactly
+# like multihit above: the two RAW values in [0, 60), its own rows after LOCK_FATIGUE_BANK.
+ITEM_PICK_BANK = tuple((f'{conditioned_future.SAVED_ITEM_PICK}.{s}',coordinate,ITEM_PICK_BOUND)
+    for s,coordinate in enumerate(ITEM_PICK_COORDINATES))
+JAX_ONLY_BANK = EFFECT_BANK + MULTIHIT_BANK + DELAYED_ACCURACY_BANK + LOCK_FATIGUE_BANK + ITEM_PICK_BANK
+BANK = NATIVE_BANK + JAX_ONLY_BANK
 SPACE = algebra.OutputSpace(tuple((name,bound) for name,_,bound in BANK))
 BANK_FIELDS = {'residual_draws','phazing_draws','secondary_draws','sleep_talk_draws',conditioned_future.SAVED_BLOCK,conditioned_future.SAVED_CURE,
     conditioned_future.SAVED_RANDOM_POWER,conditioned_future.SAVED_RESIDUAL_TIES,conditioned_future.SAVED_MULTIHIT,
-    conditioned_future.SAVED_DELAYED_ACCURACY,conditioned_future.SAVED_LOCK_FATIGUE}
+    conditioned_future.SAVED_DELAYED_ACCURACY,conditioned_future.SAVED_LOCK_FATIGUE,conditioned_future.SAVED_ITEM_PICK}
 CAPSULE = (*conditioned_future.CAPSULE_FIELDS,conditioned_future.SAVED_BLOCK,conditioned_future.SAVED_CURE,
     conditioned_future.SAVED_RANDOM_POWER,conditioned_future.SAVED_RESIDUAL_TIES,conditioned_future.SAVED_MULTIHIT,
-    conditioned_future.SAVED_DELAYED_ACCURACY,conditioned_future.SAVED_LOCK_FATIGUE)
+    conditioned_future.SAVED_DELAYED_ACCURACY,conditioned_future.SAVED_LOCK_FATIGUE,conditioned_future.SAVED_ITEM_PICK)
 # The native ordinary-step wire (rust/pokezero-search/src/conditioned_step.rs:21) accepts EXACTLY these six chance fields.
 # Every other ChanceInputs field is a JAX-only bank: the JAX executor receives it from the case, the native output takes its
 # saved carry by the engine's save rule (_native_output).
 NATIVE_STEP_CHANCE = ('draws','phazing','secondary','sleep_talk','entry_ties','initial_tie')
-JAX_ONLY_CHANCE = ('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue')
+JAX_ONLY_CHANCE = ('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue','item_pick')
 # Gen 3 W03b F1: version 1 of the native ordinary step has no random_power operand. A plan whose JAX source domain declares
 # a random_power consumer (chance_consumers: a Psywave in a seat's closed selected set) refuses the whole slot by this
 # name rather than stripping an operand the native successor would need.
@@ -152,6 +159,10 @@ DELAYED_ACCURACY_REFUSAL = 'ORDINARY_NATIVE_DELAYED_ACCURACY_CONSUMER'
 # Gen 3 batch W06 (wave 5), the same rule for lock_fatigue: excluded from the six-field native request, and a plan whose law
 # declares a lock_fatigue axis active refuses the whole slot by this name.
 LOCK_FATIGUE_REFUSAL = 'ORDINARY_NATIVE_LOCK_FATIGUE_CONSUMER'
+# Gen 3 batch W19 (wave 6), the same rule for item_pick: excluded from the six-field native request, and a plan whose law
+# declares an item_pick.{s} axis active (a flavour-berry confusion Start may run) refuses the whole slot by this name. The
+# native engine has no I2 berry and no item_pick operand: no silent native zero.
+ITEM_PICK_REFUSAL = 'ORDINARY_NATIVE_ITEM_PICK_CONSUMER'
 
 
 def _source_certificate():
@@ -298,7 +309,9 @@ def _native_output(branch,certificate,values):
             for c in range(len(MULTIHIT_BOUNDS))] for side in range(2)],
         conditioned_future.SAVED_DELAYED_ACCURACY:[values[name] if pending else 0 for name in DELAYED_ACCURACY_COORDINATES],
         # Gen 3 batch W06 (wave 5): and the case's two raw lock_fatigue values (transition.py's lock_fatigue_draws save).
-        conditioned_future.SAVED_LOCK_FATIGUE:[values[name] if pending else 0 for name in LOCK_FATIGUE_COORDINATES]})
+        conditioned_future.SAVED_LOCK_FATIGUE:[values[name] if pending else 0 for name in LOCK_FATIGUE_COORDINATES],
+        # Gen 3 batch W19 (wave 6): and the case's two raw item_pick values (transition.py's item_pick_draws save).
+        conditioned_future.SAVED_ITEM_PICK:[values[name] if pending else 0 for name in ITEM_PICK_COORDINATES]})
     if type(branch['bank']) is not list or len(branch['bank'])!=len(NATIVE_BANK):
         raise ValueError('COMPLETE_NATIVE_BANK_OUTPUT_REQUIRED')
     expressions=[]
@@ -316,7 +329,7 @@ def _native_output(branch,certificate,values):
             expression=algebra.Constant(row['constant'])
         expressions.append((name,expression))
     expressions.extend((name,algebra.Copy(coordinate) if pending else algebra.Constant(0))
-        for name,coordinate,_ in EFFECT_BANK+MULTIHIT_BANK+DELAYED_ACCURACY_BANK+LOCK_FATIGUE_BANK)
+        for name,coordinate,_ in JAX_ONLY_BANK)
     return Output(physical.key,capsule,tuple(expressions))
 
 
@@ -373,6 +386,12 @@ def _lock_fatigue_consumers(law):
         if axis.coordinate in LOCK_FATIGUE_COORDINATES and axis.observations)
 
 
+def _item_pick_consumers(law):
+    """Gen 3 batch W19: the item_pick coordinates the bound law declares ACTIVE (chance_consumers._item_pick_seats)."""
+    return tuple(axis.coordinate for axis in law.axes
+        if axis.coordinate in ITEM_PICK_COORDINATES and axis.observations)
+
+
 def _native_request(plan,fields):
     """The version-1 native ordinary-step request for one case's chance_fields: exactly NATIVE_STEP_CHANCE.
 
@@ -391,6 +410,8 @@ def _native_request(plan,fields):
     if consumers:raise ValueError(DELAYED_ACCURACY_REFUSAL+': '+','.join(consumers))
     consumers=_lock_fatigue_consumers(plan.law)
     if consumers:raise ValueError(LOCK_FATIGUE_REFUSAL+': '+','.join(consumers))
+    consumers=_item_pick_consumers(plan.law)
+    if consumers:raise ValueError(ITEM_PICK_REFUSAL+': '+','.join(consumers))
     if type(fields) is not dict or set(fields)!={*NATIVE_STEP_CHANCE,*JAX_ONLY_CHANCE}:
         raise ValueError('ORDINARY_CHANCE_FIELDS_DIFFER')
     chance={name:value for name,value in fields.items() if name not in JAX_ONLY_CHANCE}
@@ -481,6 +502,13 @@ def plan_for_state(state,actions,table,metadata,*,cap,native_input):
             'The JAX source domain declares '+','.join(consumers)+' (a lockedmove fatigue confusion that may start at this '
             'residual); the version-1 native ordinary step (six chance fields) cannot receive the lock_fatigue operand'),),
             mapping._freeze(data),raw_actions=slots)
+    consumers=_item_pick_consumers(law)
+    if consumers:
+        # Gen 3 batch W19 (wave 6): the same whole-slot named refusal for a declared item_pick consumer.
+        return mapping.Refused((mapping.Gap('ordinary_plan',ITEM_PICK_REFUSAL,
+            'The JAX source domain declares '+','.join(consumers)+' (a residual 10/4 flavour-berry confusion Start may run); '
+            'the version-1 native ordinary step (six chance fields) cannot receive the item_pick operand'),),
+            mapping._freeze(data),raw_actions=slots)
     import jax
     # Bind advancement before any transition is executed. Never read it from
     # a JAX successor to label a native one.
@@ -527,6 +555,8 @@ def compare_plan(plan,state,actions,table,*,cap,batch_size,max_nodes,retain_evid
         if consumers:raise ValueError(DELAYED_ACCURACY_REFUSAL+': '+','.join(consumers))
         consumers=_lock_fatigue_consumers(plan.law)
         if consumers:raise ValueError(LOCK_FATIGUE_REFUSAL+': '+','.join(consumers))
+        consumers=_item_pick_consumers(plan.law)
+        if consumers:raise ValueError(ITEM_PICK_REFUSAL+': '+','.join(consumers))
         # execution_cells checks the complete cardinality before returning.
         # Keep only the current batch instead of materializing the full grid.
         cells=algebra.execution_cells(plan.law,cap=cap)
@@ -541,8 +571,9 @@ def compare_plan(plan,state,actions,table,*,cap,batch_size,max_nodes,retain_evid
                 v=dict(cell.case.values)
                 # The native ordinary-step wire carries only the six original fields. The JAX executor
                 # receives every JAX-only bank (effect, shed_skin, random_power, residual_ties, multihit,
-                # delayed_accuracy, lock_fatigue) explicitly; their native carry is supplied by _native_output. An active
-                # random_power, residual_ties, multihit, delayed_accuracy or lock_fatigue consumer refuses inside _native_request.
+                # delayed_accuracy, lock_fatigue, item_pick) explicitly; their native carry is supplied by
+                # _native_output. An active random_power, residual_ties, multihit, delayed_accuracy, lock_fatigue or
+                # item_pick consumer refuses inside _native_request.
                 request=_native_request(plan,chance_fields(v))
                 report=json.loads(module.conditioned_step(plan.native_input.raw_native,json.dumps(request)))
                 if set(report)!={'version','schema','branches'} or report['version']!=1 or report['schema']!='pokezero.ordinary-step-result':

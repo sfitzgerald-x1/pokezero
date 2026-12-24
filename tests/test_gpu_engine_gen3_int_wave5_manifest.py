@@ -38,10 +38,10 @@ DIGEST_COMMAND = 'python -B -m tests.test_gpu_engine_gen3_int_wave5_manifest --p
 
 # =====================================================================================================================
 # PLACEHOLDERS, installed at the reviewer-gated pin step right after the single structural commit on origin/main.
-WAVE5_STRUCTURAL_COMMIT = '947745f022aee8f22e8987acb96ad59a39caae56'     # the ONE first-parent commit after WAVE5_BASE_COMMIT that carries wave 5
+WAVE5_STRUCTURAL_COMMIT = '7a7a0a8821f08157db8e6128383dc88de937b770'     # PR #2158 on main: the ONE first-parent commit after WAVE5_BASE_COMMIT that carries wave 5
 FROZEN_W5_STEP_DIGESTS = {
     'W16': 'af24d017d5c7eafd0ed4ad8a34ab31d2d35d2ef85941c5e5b6c3211c5dde4e53',
-    'W06': '2398aa4141916e48b6d88ac974e9d55d9c7a8b5e529c933695f075b4fbfaa78a',
+    'W06': 'c4cdaf65d85dedf24c6ff66f5842405cb81aa9c33d672e00f9e0d143f84f5bf2',
 }     # DIGEST_COMMAND output
 # =====================================================================================================================
 
@@ -61,8 +61,8 @@ DELTAS = {
         'coordinates': ('lock_fatigue.0:4', 'lock_fatigue.1:4'),
         'suspension_fields': ('lock_fatigue_draws',),
         'storage_generations': (W06_GENERATION,),
-        'key_banks': ('lock_fatigue_draws',),
         'complete_key_kwonly': ('saved_lock_fatigue',),
+        'key_banks': ('lock_fatigue_draws',),
         'jax_only_chance': ('lock_fatigue',),
     },
 }
@@ -71,10 +71,30 @@ MODULES = {'W06': 'locked_moves'}
 ALL_WAVE5_MODULES = ('locked_moves',)
 DOMAIN_COUNTS = {'W16': 43, 'W06': 44}
 WITNESS_COUNTS = {'W16': 106, 'W06': 107}
+POST_W5_MODULES = ('two_turn',)      # enrolled after wave 5 (wave 6: W07)
+ENROLLED_DOMAIN_COUNT, ENROLLED_WITNESS_COUNT = 45, 108
 STEPS = ('W16', *ORDER)
 BASE = wave4.W16_LAYOUT
 LAYOUTS = dict(zip(STEPS, manifest.forward(BASE, ORDER, DELTAS)))
 W06_LAYOUT = LAYOUTS['W06']
+
+
+def prefix_layout5(layout, target=None):
+    """The part of a later layout that W06 declared: each appendable structure must BEGIN with target's and is cut
+    to that length; an invariant must be equal whole. An edit inside the prefix raises LayoutError."""
+    target = W06_LAYOUT if target is None else target
+    out = {}
+    for key in wave3.W3_STRUCTURES:
+        present, want = tuple(layout[key]), tuple(target[key])
+        if (present != want) if key in manifest.INVARIANT else (present[:len(want)] != want):
+            raise manifest.LayoutError(f'{key}: the tree does not keep the W06 layout {want!r} as its prefix')
+        out[key] = present[:len(want)]
+    return out
+
+
+def w06_prefix_at(rev):
+    layout = wave3.extract3(lambda path: wave2.show(rev, path))
+    return {key: tuple(layout[key])[:len(W06_LAYOUT[key])] for key in wave3.W3_STRUCTURES}
 
 
 def candidate_rev(environ=None):
@@ -83,14 +103,14 @@ def candidate_rev(environ=None):
 
 
 def live_layout():
-    return wave3.extract3(manifest.read_tree)
+    return prefix_layout5(wave3.extract3(manifest.read_tree))
 
 
 def tree_problems(read, step='W06'):
-    """One tree against the declared layout of `step`: forward, latest first, and the planners' mirror."""
+    """One tree against the declared layout of `step`: forward, latest first on the W06 prefix, and the planners' mirror."""
     steps = ORDER[:STEPS.index(step)]
     try:
-        layout = wave3.extract3(read)
+        layout = prefix_layout5(wave3.extract3(read), LAYOUTS[step])
     except wave2._READ_ERRORS as error:
         return [f'unreadable structure: {error!r}']
     problems = manifest.chain_problems(BASE, layout, steps, DELTAS)
@@ -100,24 +120,27 @@ def tree_problems(read, step='W06'):
 
 
 def storage_problems(text):
-    """STATE_SCHEMAS: W06's 101 fields, then exactly W16's generations; no lock leaf on any older generation."""
+    """STATE_SCHEMAS through W06 (later generations are Wave 6+'s): W06's 101 fields right after W16's 91; no lock leaf on older."""
     problems = []
     try:
         generations = manifest.storage_layout(text)[1]
         accepted = manifest.accepted_storage_sets(text)
     except wave2._READ_ERRORS as error:
         return [f'unreadable STATE_SCHEMAS: {error!r}']
-    if generations != W06_LAYOUT['storage_generations']:
-        problems.append(f'generations {generations!r} are not the declared ones')
-    if accepted[-1] != frozenset(W06_LAYOUT['battle_state']):
-        problems.append("the newest accepted field set is not W06's 101 fields")
-    if len(accepted) < 2 or accepted[-2] != frozenset(BASE['battle_state']):
+    w06_gens = W06_LAYOUT['storage_generations']
+    if generations[:len(w06_gens)] != w06_gens:
+        problems.append(f'generations {generations[:len(w06_gens)]!r} are not the declared ones')
+    through = len(w06_gens) + 1
+    w06_accepted = accepted[:through]
+    if len(w06_accepted) < 2 or w06_accepted[-1] != frozenset(W06_LAYOUT['battle_state']):
+        problems.append("the W06 accepted field set is not W06's 101 fields")
+    if len(w06_accepted) < 2 or w06_accepted[-2] != frozenset(BASE['battle_state']):
         problems.append("the one before it is not W16's 91 fields")
-    for older in accepted[:-1]:
+    for older in w06_accepted[:-1]:
         if set(W06_LEAVES) & older:
             problems.append(f'W06 lock leaf on an older generation ({len(older)} fields)')
     for name in W06_LEAVES:
-        if (accepted[-1] - {name}) in accepted:
+        if (w06_accepted[-1] - {name}) in accepted:
             problems.append(f'partial W06 set without {name} is wrongly accepted')
     return problems
 
@@ -137,7 +160,7 @@ def step_records():
 
 class LayoutTests(unittest.TestCase):
     def test_the_declared_deltas_match_post_w4_enrolment(self):
-        self.assertEqual(tuple(MODULES[s] for s in ORDER), wave4.POST_W4_MODULES)
+        self.assertEqual(tuple(MODULES[s] for s in ORDER) + POST_W5_MODULES, wave4.POST_W4_MODULES)
         self.assertEqual(wave4.prefix_layout4(live_layout()), BASE)
 
     def test_every_step_has_its_declared_widths_and_positions(self):
@@ -170,17 +193,18 @@ class LayoutTests(unittest.TestCase):
 class EnrolmentTests(unittest.TestCase):
     def test_module_lists_and_tables(self):
         w4_modules = tuple(sorted((*wave3.W3_DOMAIN_MODULES, *wave4.MODULES.values())))
-        enrolled = tuple(sorted((*w4_modules, *ALL_WAVE5_MODULES)))
-        self.assertEqual((len(w4_modules), len(enrolled)), (DOMAIN_COUNTS['W16'], DOMAIN_COUNTS['W06']))
+        w5_modules = tuple(sorted((*w4_modules, *ALL_WAVE5_MODULES)))
+        enrolled = tuple(sorted((*w5_modules, *POST_W5_MODULES)))
+        self.assertEqual((len(w4_modules), len(w5_modules)), (DOMAIN_COUNTS['W16'], DOMAIN_COUNTS['W06']))
         for site in wave2.MODULE_LISTS:
             with self.subTest(site=site):
                 self.assertEqual(tuple(pins.modules(*site)), enrolled)
         for site in pins.DOMAIN_TABLES:
             with self.subTest(site=site):
                 self.assertEqual(tuple(pins.table(*site)), tuple(n + '.py' for n in enrolled))
-                self.assertEqual(pins.PIN_COUNTS[site], DOMAIN_COUNTS['W06'])
+                self.assertEqual(pins.PIN_COUNTS[site], ENROLLED_DOMAIN_COUNT)
         witness = pins.table(*wave2.WITNESS_TABLE)
-        self.assertEqual((len(witness), pins.PIN_COUNTS[wave2.WITNESS_TABLE]), (WITNESS_COUNTS['W06'],) * 2)
+        self.assertEqual((len(witness), pins.PIN_COUNTS[wave2.WITNESS_TABLE]), (ENROLLED_WITNESS_COUNT,) * 2)
         self.assertIn('locked_moves.py', set(witness))
 
 
@@ -227,7 +251,7 @@ class GitHistoryTests(unittest.TestCase):
         base = manifest._git('rev-parse', WAVE5_BASE_COMMIT + '^{commit}').strip()
         listed = wave2.first_parent_after(base, self.candidate)
         changed = [rev for previous, rev in zip((base, *listed), listed)
-                   if wave2.layout_at(previous) != wave2.layout_at(rev)]
+                   if w06_prefix_at(previous) != w06_prefix_at(rev)]
         self.assertEqual(changed, [structural])
         self.assertEqual(tree_problems(lambda path: wave2.show(structural, path)), [])
 

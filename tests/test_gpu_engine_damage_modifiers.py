@@ -95,9 +95,11 @@ class TableTests(unittest.TestCase):
         # Appended only: White Herb and the type items keep their positions (13, 14) and order; Gen 3 batch R4 appended
         # four fields after them (gpu_engine/items.py ItemTable), ending with deep_sea_scale and sea_species.
         self.assertEqual(items.ItemTable._fields[13:15], ('white_herb', 'type_boost'))
-        self.assertEqual(items.ItemTable._fields[13:], ('white_herb', 'type_boost', 'boost_q12', 'deep_sea_tooth',
-                                                        'deep_sea_scale', 'sea_species'))
-        self.assertEqual(items.ItemTable._fields[-2:], ('deep_sea_scale', 'sea_species'))
+        # CHANGED EXPECTATION (Gen 3 W19): R4's fields are checked at their fixed positions 13..18 and batch W19's declared
+        # appended suffix (i2_heal, i2_flavour, nature_minus) separately.
+        self.assertEqual(items.ItemTable._fields[13:19], ('white_herb', 'type_boost', 'boost_q12', 'deep_sea_tooth',
+                                                          'deep_sea_scale', 'sea_species'))
+        self.assertEqual(items.ItemTable._fields[19:], ('i2_heal', 'i2_flavour', 'nature_minus'))
         c = combat.from_metadata(meta)
         self.assertEqual(np.flatnonzero(np.asarray(c.marvel_scale)).tolist(), [MARVELSCALE])
         self.assertEqual(np.flatnonzero(np.asarray(c.plus)).tolist(), [PLUS])

@@ -301,21 +301,21 @@ TEXT_MUTATIONS = (
     ('a finite-law bound changed', manifest.FINITE_LAW,
      'MULTIHIT_BOUNDS = (8,) + (16,) * 8 + (100,) * 3 + (60,) * 4 + (4,) * 4',
      'MULTIHIT_BOUNDS = (8,) + (16,) * 8 + (100,) * 3 + (60,) * 3 + (61,) + (4,) * 4'),
-    ('Baton suspension tail swapped', manifest.BATON, "'residual_tie_draws','multihit_draws','delayed_accuracy_draws','lock_fatigue_draws')",
-     "'multihit_draws','residual_tie_draws','delayed_accuracy_draws','lock_fatigue_draws')"),
+    ('Baton suspension tail swapped', manifest.BATON, "'residual_tie_draws','multihit_draws','delayed_accuracy_draws','lock_fatigue_draws','item_pick_draws')",
+     "'multihit_draws','residual_tie_draws','delayed_accuracy_draws','lock_fatigue_draws','item_pick_draws')"),
     ('storage generation merged', manifest.STORAGE, 'PRE_FUTURE_ATTACK_FIELDS, PRE_MULTIHIT_FIELDS,\n',
      'PRE_FUTURE_ATTACK_FIELDS,\n'),
     ('_complete_key keywords swapped', manifest.CONDITIONED,
-     '*, saved_residual_ties, saved_multihit,\n                  saved_delayed_accuracy, saved_lock_fatigue)',
-     '*, saved_multihit, saved_residual_ties,\n                  saved_delayed_accuracy, saved_lock_fatigue)'),
+     '*, saved_residual_ties, saved_multihit,\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick)',
+     '*, saved_multihit, saved_residual_ties,\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick)'),
     ('_complete_key keyword defaulted', manifest.CONDITIONED,
-     '*, saved_residual_ties, saved_multihit,\n                  saved_delayed_accuracy, saved_lock_fatigue)',
-     '*, saved_residual_ties, saved_multihit=None,\n                  saved_delayed_accuracy, saved_lock_fatigue)'),
+     '*, saved_residual_ties, saved_multihit,\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick)',
+     '*, saved_residual_ties, saved_multihit=None,\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick)'),
     ('saved mapping keys a bank twice', manifest.CONDITIONED, 'SAVED_MULTIHIT: saved_multihit,\n',
      'SAVED_RESIDUAL_TIES: saved_multihit,\n'),
     ('JAX-only multihit dropped', manifest.ORDINARY,
-     "JAX_ONLY_CHANCE = ('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue')",
-     "JAX_ONLY_CHANCE = ('effect','shed_skin','random_power','residual_ties','delayed_accuracy','lock_fatigue')"),
+     "JAX_ONLY_CHANCE = ('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue','item_pick')",
+     "JAX_ONLY_CHANCE = ('effect','shed_skin','random_power','residual_ties','delayed_accuracy','lock_fatigue','item_pick')"),
     ('native step chance widened', manifest.ORDINARY,
      "NATIVE_STEP_CHANCE = ('draws','phazing','secondary','sleep_talk','entry_ties','initial_tie')",
      "NATIVE_STEP_CHANCE = ('draws','phazing','secondary','sleep_talk','entry_ties','initial_tie','multihit')"),
@@ -531,10 +531,10 @@ K_DOMAIN_MODULES = tuple(
     'infatuation items linked_traps mechanics ohko phazing pressure pursuit random_power request_law residual_order '
     'residual_volatiles secondary self_destruct side_conditions sleep_talk solar_beam state sustain transform transition '
     'variable_moves weather'.split())
-# Every module enrolled after wave 2: Rage / Leppa (2), wave 3 (W08, W12), wave 4 (W16 stockpile), wave 5 (W06 locked_moves).
-POST_W2_MODULES = ('berries', 'power_markers', 'future_attack', 'gated_moves', 'stockpile', 'locked_moves')
-K_DOMAIN_COUNT, ENROLLED_DOMAIN_COUNT = 35, 44      # ruling Q10: 35 -> 38; then POST_W2_MODULES: 40, 42, 43, 44 (wave 5)
-K_WITNESS_COUNT, ENROLLED_WITNESS_COUNT = 98, 107   # ruling Q10: 98 -> 101; then POST_W2_MODULES: 103, 105, 106, 107
+# Every module enrolled after wave 2: Rage / Leppa (2), wave 3 (W08, W12), wave 4 (W16 stockpile), wave 5 (W06 locked_moves), wave 6 (W07 two_turn).
+POST_W2_MODULES = ('berries', 'power_markers', 'future_attack', 'gated_moves', 'stockpile', 'locked_moves', 'two_turn')
+K_DOMAIN_COUNT, ENROLLED_DOMAIN_COUNT = 35, 45      # ruling Q10: 35 -> 38; then POST_W2_MODULES: 40, 42, 43, 44, 45 (wave 6)
+K_WITNESS_COUNT, ENROLLED_WITNESS_COUNT = 98, 108   # ruling Q10: 98 -> 101; then POST_W2_MODULES: 103, 105, 106, 107, 108
 MODULE_LISTS = (('chance_consumers.py', 'DOMAIN_MODULES'), ('phase_d_chance.py', 'DOMAIN_MODULES'),
                 ('conditional_law.py', 'KERNEL_MODULES'))
 DOMAIN_TABLES = tuple(pins.DOMAIN_TABLES)          # the four per-module pin tables and the list each binds
@@ -1358,7 +1358,11 @@ class W2GitHistoryTests(unittest.TestCase):
         for name in engine_files_at(K_COMMIT):
             if name.endswith('.py'):
                 sites += supplement.scan_source(show(K_COMMIT, name), Path(name).name)
-        self.assertEqual(supplement.audit_problems(sites, supplement.POSITIONAL_CONSUMERS, k_fields), [])
+        # K still zips the ChanceInputs instance in step_with_chance; wave 6 made the live one name-keyed, so that row is in
+        # K's inventory only and the live audit (PositionalConsumerTests) refuses it as undeclared.
+        self.assertEqual(set(supplement.K_POSITIONAL_CONSUMERS) - set(supplement.POSITIONAL_CONSUMERS),
+                         {('transition.py', 'step_with_chance', 'zip-instance:ChanceInputs')})
+        self.assertEqual(supplement.audit_problems(sites, supplement.K_POSITIONAL_CONSUMERS, k_fields), [])
 
     def test_k_refusal_codes_and_none_silently_dropped(self):
         k_codes = codes_at(K_COMMIT)

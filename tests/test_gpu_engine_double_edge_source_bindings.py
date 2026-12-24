@@ -165,6 +165,29 @@ WAVE5_CERTIFIED={
  'ordinary_law.py':('1cf5c3d4ba7ad153793e48928a9652acff33e73409b327b85354ab7549b114ba',
                     '4d44358415e1f80ca4f5dfa30562e2ff944832739ff1a982556a5cacf0c13e5b'),
 }
+# Wave-6 integration (W07, W19, W23 over Wave 5). Declared by what wave 6 really changes in each file:
+#  - chance_consumers.py: BODY replaced (item_pick.* CONSUMERS, frozen-tail guard, item_pick observation; DOMAIN_MODULES
+#    gains two_turn, 44 -> 45). Mappings kept (no pin table there).
+#  - chance_consumers_pins.py: MAPPINGS replaced (DOMAIN_PINS gains two_turn.py, 44 -> 45; SOURCE_PINS keeps 17 keys). Body kept.
+#  - phase_d_chance.py: BODY replaced (mirrored planner declarations and module list) and MAPPINGS replaced (DOMAIN_PINS +two_turn.py).
+#  - conditional_law.py: BODY replaced (saved item_pick copy in suspended key, SAVED_ITEM_PICK_NATIVE_UNSUPPORTED; KERNEL_MODULES +two_turn) and MAPPINGS replaced.
+#  - engine_source_frame_witness.py: MAPPINGS replaced (SOURCE_PINS gains two_turn.py, 107 -> 108). Body kept.
+#  - ordinary_law.py: BODY replaced (ITEM_PICK_BANK, item_pick carry, ORDINARY_NATIVE_ITEM_PICK_CONSUMER) and MAPPINGS replaced.
+WAVE6_REPLACED=WAVE2_REPLACED
+WAVE6_CERTIFIED={
+ 'chance_consumers.py':('ff58836f00cb07e4833e71d059f34b0b82e57ae593f7136f8eb681b9761026c8',
+                        WAVE5_CERTIFIED['chance_consumers.py'][1]),
+ 'chance_consumers_pins.py':(WAVE5_CERTIFIED['chance_consumers_pins.py'][0],
+                             '37c6e0f5217e5aca6c11ae060f910279cdaaf30804f6ac57a5f55fa4c11ef169'),
+ 'phase_d_chance.py':('a79b59163cc1b011be214e53d80fe33f5d26948aa1ec1329b30ae39dd93bdb79',
+                      '37c6e0f5217e5aca6c11ae060f910279cdaaf30804f6ac57a5f55fa4c11ef169'),
+ 'conditional_law.py':('3f85b80b0509de71ff8555ff416c08a519bc6ff297188fb1ee1d57c8022c0c34',
+                       '46855191660300865c1efc832f2ec430c93b7a246c2994a26bdc8f17a855ab93'),
+ 'engine_source_frame_witness.py':(WAVE5_CERTIFIED['engine_source_frame_witness.py'][0],
+                                   'd01f927e46f0f79534666ddfe79745a49292d4a265397cda46fe1eb91a48e0f2'),
+ 'ordinary_law.py':('ad0cccf27a2e6a593fc2877a89d3aa781051c7141b62544efc3c07496aec7418',
+                    '94f9870eff37403b9a472d2f3eb716c8e3a9e3277c9958d39326cec53a0f9609'),
+}
 class DoubleEdgeSourceBindingTests(unittest.TestCase):
  def test_device_port_recertification_keeps_guards_and_inventory(self):
   # Re-certify the already integrated device/driver source, without changing
@@ -201,7 +224,8 @@ class DoubleEdgeSourceBindingTests(unittest.TestCase):
   self.assertEqual(set(WAVE3_CERTIFIED),set(CERTIFIED_FILES))
   self.assertEqual(set(WAVE4_CERTIFIED),set(CERTIFIED_FILES))
   self.assertEqual(set(WAVE5_CERTIFIED),set(CERTIFIED_FILES))
-  self.assertTrue({file for file,_ in WAVE1_REPLACED|WAVE2_REPLACED|WAVE3_REPLACED|WAVE4_REPLACED|WAVE5_REPLACED}<=set(CERTIFIED_FILES))
+  self.assertEqual(set(WAVE6_CERTIFIED),set(CERTIFIED_FILES))
+  self.assertTrue({file for file,_ in WAVE1_REPLACED|WAVE2_REPLACED|WAVE3_REPLACED|WAVE4_REPLACED|WAVE5_REPLACED|WAVE6_REPLACED}<=set(CERTIFIED_FILES))
   actual={file:certified_digests(file) for file in CERTIFIED_FILES}
   # The two planners pin the same file inventories (SOURCE_PINS, DOMAIN_PINS), before and after waves 1-5.
   self.assertEqual(PRE_WAVE1_CERTIFIED['chance_consumers_pins.py'][1],PRE_WAVE1_CERTIFIED['phase_d_chance.py'][1])
@@ -212,9 +236,9 @@ class DoubleEdgeSourceBindingTests(unittest.TestCase):
   self.assertEqual(WAVE5_CERTIFIED['chance_consumers_pins.py'][1],WAVE5_CERTIFIED['phase_d_chance.py'][1])
   self.assertEqual(actual['chance_consumers_pins.py'][1],actual['phase_d_chance.py'][1])
   for file in CERTIFIED_FILES:
-   for name,got,old,wave1,wave2,wave3,wave4,want in zip(('body','mappings'),actual[file],PRE_WAVE1_CERTIFIED[file],
-                                                        WAVE1_CERTIFIED[file],WAVE2_CERTIFIED[file],WAVE3_CERTIFIED[file],
-                                                        WAVE4_CERTIFIED[file],WAVE5_CERTIFIED[file]):
+   for name,got,old,wave1,wave2,wave3,wave4,wave5,want in zip(('body','mappings'),actual[file],PRE_WAVE1_CERTIFIED[file],
+                                                              WAVE1_CERTIFIED[file],WAVE2_CERTIFIED[file],WAVE3_CERTIFIED[file],
+                                                              WAVE4_CERTIFIED[file],WAVE5_CERTIFIED[file],WAVE6_CERTIFIED[file]):
     with self.subTest(file=file,part=name):
      # History: the wave-1 generation's classification against the pre-wave-1 one (both reviewed, both kept).
      if (file,name) in WAVE1_REPLACED:
@@ -239,26 +263,31 @@ class DoubleEdgeSourceBindingTests(unittest.TestCase):
       self.assertNotEqual(wave4,wave3,(file,name))
      else:
       self.assertEqual(wave4,wave3,f'{file} {name}: not a declared wave-4 replacement, so it must keep {wave3}')
-     # Current: the wave-5 generation against the wave-4 one, on the live bytes.
+     # History: the wave-5 generation against the wave-4 one (reviewed, kept).
      if (file,name) in WAVE5_REPLACED:
-      self.assertNotEqual(got,wave4,f'{file} {name}: declared changed by wave 5 but still equals {wave4}')
-      if want==REFERENCE_NEEDED:
-       self.fail(f'PLACEHOLDER NOT INSTALLED (REFERENCE NEEDED): {PRINT_CERTIFIED}  (prints WAVE5_CERTIFIED[{file!r}] '
-                 f'{name}; replaces {wave4})')
-      self.assertNotEqual(want,wave4,(file,name))
+      self.assertNotEqual(wave5,wave4,(file,name))
      else:
-      self.assertEqual(want,wave4,f'{file} {name}: not a declared wave-5 replacement, so it must keep {wave4}')
+      self.assertEqual(wave5,wave4,f'{file} {name}: not a declared wave-5 replacement, so it must keep {wave4}')
+     # Current: the wave-6 generation against the wave-5 one, on the live bytes.
+     if (file,name) in WAVE6_REPLACED:
+      self.assertNotEqual(got,wave5,f'{file} {name}: declared changed by wave 6 but still equals {wave5}')
+      if want==REFERENCE_NEEDED:
+       self.fail(f'PLACEHOLDER NOT INSTALLED (REFERENCE NEEDED): {PRINT_CERTIFIED}  (prints WAVE6_CERTIFIED[{file!r}] '
+                 f'{name}; replaces {wave5})')
+      self.assertNotEqual(want,wave5,(file,name))
+     else:
+      self.assertEqual(want,wave5,f'{file} {name}: not a declared wave-6 replacement, so it must keep {wave5}')
      self.assertEqual(got,want,(file,name))
  def test_all_three_domain_guards_and_every_owned_mapping_pin(self):
   # Gen 3 enrolments, each in its sorted position: formula_moves (W03), ohko (OHKO enrolment), side_conditions (W04),
   # random_power (W03b), residual_volatiles (wave-1 integration, W13: after residual_order), held_extra, markers and
   # multihit (wave-2 integration, W05: 35 -> 38), berries and power_markers (Rage / Leppa batch: 38 -> 40),
-  # future_attack (W08) and gated_moves (W12, wave 3: 40 -> 42), stockpile (W16, wave 4: 42 -> 43), and
-  # locked_moves (W06, wave 5: 43 -> 44).
-  modules='absorption action_history baton berries combat critical damage_moves effects encore entry focus_punch forecast formula_moves future_attack gated_moves held_extra infatuation items linked_traps locked_moves markers mechanics multihit ohko phazing power_markers pressure pursuit random_power request_law residual_order residual_volatiles secondary self_destruct side_conditions sleep_talk solar_beam state stockpile sustain transform transition variable_moves weather'.split()
+  # future_attack (W08) and gated_moves (W12, wave 3: 40 -> 42), stockpile (W16, wave 4: 42 -> 43),
+  # locked_moves (W06, wave 5: 43 -> 44), and two_turn (W07, wave 6: 44 -> 45).
+  modules='absorption action_history baton berries combat critical damage_moves effects encore entry focus_punch forecast formula_moves future_attack gated_moves held_extra infatuation items linked_traps locked_moves markers mechanics multihit ohko phazing power_markers pressure pursuit random_power request_law residual_order residual_volatiles secondary self_destruct side_conditions sleep_talk solar_beam state stockpile sustain transform transition two_turn variable_moves weather'.split()
   self.assertEqual(modules,sorted(modules))
   self.assertEqual(len(modules),len(set(modules)))
-  self.assertEqual(len(modules),44)
+  self.assertEqual(len(modules),45)
   # the production module lists the gates walk name exactly these modules, in this order
   from tests._source_pins import modules as module_list
   for file,name in [('chance_consumers.py','DOMAIN_MODULES'),('phase_d_chance.py','DOMAIN_MODULES'),('conditional_law.py','KERNEL_MODULES')]:self.assertEqual(module_list(file,name),modules,(file,name))
@@ -279,7 +308,7 @@ class DoubleEdgeSourceBindingTests(unittest.TestCase):
 if __name__=='__main__':
  import sys
  if sys.argv[1:]==['--print-certified']:
-  # Prints the current values, one line per certified file: name, body sha256, mappings sha256 (wave 4: the values
-  # WAVE4_CERTIFIED needs; only its declared WAVE4_REPLACED components are new, the others must equal WAVE3_CERTIFIED).
+  # Prints the current values, one line per certified file: name, body sha256, mappings sha256 (wave 6: the values
+  # WAVE6_CERTIFIED needs; only its declared WAVE6_REPLACED components are new, the others must equal WAVE5_CERTIFIED).
   for file in CERTIFIED_FILES:print(file,*certified_digests(file))
  else:unittest.main()

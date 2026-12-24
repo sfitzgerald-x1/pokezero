@@ -171,6 +171,16 @@ class BattleState(NamedTuple):
     charge_stamp: jax.Array            # [B,2,6] int32, twoturnmove (charge_move) insertion stamp; 0 with charge_move
     recharge_stamp: jax.Array          # [B,2,6] int32, mustrecharge (recharge_counter) insertion stamp; 0 with the counter
     lock_fatigue_draws: jax.Array      # [B,2] int32, saved ChanceInputs.lock_fatigue while suspended; 0 otherwise
+    # Gen 3 batch W19 (WIRE-RULINGS "W19: I2", State; g13_nature_quick_claw.md section 2), appended after W06's leaves
+    # (BS 101-102) at the wave-6 integration. No consumer reads these by position.
+    # `nature`: the pool's nature vocabulary id (metadata["vocabulary"]["natures"]), IMMUTABLE constructor metadata. Never
+    # reset; Transform, Baton Pass, switching and ability changes never replace it (sim/pokemon.ts:1988-1990). 0 only for
+    # legacy inactive fixtures: transition.state_from_pool refuses a battle with an I2 berry anywhere in it unless every
+    # member has a verified, known nature (berries.verify_nature_provenance).
+    nature: jax.Array                  # [B,2,6] int32, nature vocabulary id; 0 = no record (legacy inactive fixtures only)
+    # The one saved suspended-turn copy of ChanceInputs.item_pick ([B,2], bound 60, salt 4123105). Saved when a turn first
+    # suspends; a resumed step replays it, so a repeated suspension keeps the original draw; zero otherwise. No Baton.
+    item_pick_draws: jax.Array         # [B,2] int32, saved ChanceInputs.item_pick while suspended; 0 otherwise
 
 
 # Gen 3 batch W06: the getLockedMove answerer index of the two external answerers in get_locked_move (the module's
@@ -245,7 +255,8 @@ def empty_state(batch_size: int, *, seed: int = 0) -> BattleState:
         locked_move=jnp.zeros((b,2,6,5),jnp.int32),locked_counter=jnp.zeros((b,2,6,5),jnp.int32),
         locked_aux=jnp.zeros((b,2,6,5),jnp.int32),bide_damage=mon(),bide_source=jnp.full((b,2,6),-1,jnp.int32),
         locked_stamp=jnp.zeros((b,2,6,5),jnp.int32),lock_clock=mon(),charge_stamp=mon(),recharge_stamp=mon(),
-        lock_fatigue_draws=side())
+        lock_fatigue_draws=side(),
+        nature=mon(),item_pick_draws=side())
 
 
 def bench_indices(active: jax.Array) -> jax.Array:

@@ -494,6 +494,18 @@ def _materialize(root, start, tables, recipe, host_keys=None, transform_mapper=N
             for side in (owner, foe):
                 if any(int(m) in locked_ids for mon in arrays['moves'][0, side] for m in mon):
                     raise ValueError('public locked-move state not materialized')
+        two_turn_ids = {tables.namespaces['moves'].get(name, 0) for name in (
+            'fly', 'dig', 'dive', 'bounce', 'skullbash', 'razorwind', 'skyattack')} - {0}
+        if two_turn_ids and (turn > 1 or int(arrays['active_turns'][0, owner]) > 0 or int(arrays['active_turns'][0, foe]) > 0):
+            for side in (owner, foe):
+                if any(int(m) in two_turn_ids for mon in arrays['moves'][0, side] for m in mon):
+                    raise ValueError('public two-turn charge state not materialized')
+        i2_berry_ids = {tables.namespaces['items'].get(name, 0) for name in (
+            'oranberry', 'sitrusberry', 'figyberry', 'wikiberry', 'magoberry', 'aguavberry', 'iapapaberry')} - {0}
+        if i2_berry_ids:
+            for side in (owner, foe):
+                if any(int(item) in i2_berry_ids for item in arrays['item'][0, side]):
+                    raise ValueError('public I2 berry nature not materialized')
         arrays['weather'][0] = weather
         if weather:
             remaining = int(fields['weather_turns'][0])

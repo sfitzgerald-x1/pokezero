@@ -1212,8 +1212,15 @@ def drag(c,before,after,side,table,use):
     return entry(c,incoming,after,side,table,use) if table is not None else observe(c,after,use)
 
 
-def public_move_state(c,before,after,side,move,use):
-    """Observable volatile starts/ends, not private remaining durations."""
+def public_move_state(c,before,after,side,move,use,*,w07_charge=None):
+    """Observable volatile starts/ends, not private remaining durations.
+
+    Gen 3 batch W07: `w07_charge` is the step's TwoTurnTable.charge ([M] bool, the seven generic twoturnmove members,
+    Solar Beam excluded). The public 'solarbeam' volatile is B2's prepare record of Solar Beam's -prepare
+    (src/pokezero/showdown.py _CHARGE_MOVE_VOLATILES = {"solarbeam"}); the host records no volatile for a Fly / Dig /
+    Dive / Bounce / Skull Bash / Razor Wind / Sky Attack -prepare. A charge_move holding one of those members therefore
+    does not count as the 'solarbeam' volatile here. None (a table without W07 members) keeps the A2 reading, where
+    charge_move can hold Solar Beam only."""
     for target in (side,1-side):
         p=_li.take(after.active,_r(after),target)
         for key,old,new in (
@@ -1229,6 +1236,10 @@ def public_move_state(c,before,after,side,move,use):
     for target in (side,1-side):
         for name,field in (('confusion','confusion_counter'),('encore','encore_counter'),('substitute','substitute_hp'),('solarbeam','charge_move')):
             old=_get(before,field,target)>0;new=_get(after,field,target)>0
+            if name=='solarbeam' and w07_charge is not None:
+                charge=j.asarray(w07_charge,bool);top=charge.shape[0]-1
+                old=old&~charge[j.clip(_get(before,field,target),0,top)]
+                new=new&~charge[j.clip(_get(after,field,target),0,top)]
             c=volatile(c,after,target,name,new,use&(old!=new))
             if name=='substitute' and law3_enabled(c):
                 # Set-posterior law 3: the side's own Substitute starts fresh (set_posterior's fresh_sub, D7's interval fit).

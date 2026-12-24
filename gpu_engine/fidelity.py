@@ -63,6 +63,10 @@ DELAYED_ACCURACY_SALT,DELAYED_ACCURACY_BOUND=3741657,100
 # Gen 3 batch W06 (M03.R8 P4): ChanceInputs.lock_fatigue, restated here independently of transition.lock_fatigue_chance
 # (fold_in(split key, 4358898), [2] uniform [0, 4); the holder side's fatigue confusion lasts 2+v).
 LOCK_FATIGUE_SALT,LOCK_FATIGUE_BOUND=4358898,4
+# Gen 3 batch W19 (wave 6; G01 3.3 amendment mirror): ChanceInputs.item_pick, restated here independently of
+# transition.item_pick_chance (fold_in(split key, ITEM_PICK_SALT), [2] uniform [0, 60); the flavour-berry confusion duration
+# is 2 + item_pick[side] % 4). A suspended turn replays state.item_pick_draws.
+ITEM_PICK_SALT,ITEM_PICK_BOUND=4123105,60
 # The first 50000..50199 panel is immutable historical evidence. Following
 # its authored adapter correction, use one disjoint fixed panel, not a replay.
 FIRST_GAME=50200
@@ -164,6 +168,8 @@ def chance_tape(state,game,index,saved_effect=None):
         DELAYED_ACCURACY_BOUND))(split)
     lock_fatigue=jax.vmap(lambda key:jax.random.randint(jax.random.fold_in(key,LOCK_FATIGUE_SALT),(2,),0,
         LOCK_FATIGUE_BOUND))(split)
+    item_pick=jax.vmap(lambda key:jax.random.randint(jax.random.fold_in(key,ITEM_PICK_SALT),(2,),0,
+        ITEM_PICK_BOUND))(split)
     entry=jax.vmap(lambda key,count:jax.random.randint(jax.random.fold_in(
         key,j.uint32(982451653)+count.astype(j.uint32)),(2,),0,2))(state.keys,state.replacement_count)
     resuming=bool(np.asarray(state.pending_residual)[0])
@@ -176,6 +182,7 @@ def chance_tape(state,game,index,saved_effect=None):
         if hasattr(state,'multihit_draws'):multihit=state.multihit_draws
         if hasattr(state,'delayed_accuracy_draws'):delayed_accuracy=state.delayed_accuracy_draws
         if hasattr(state,'lock_fatigue_draws'):lock_fatigue=state.lock_fatigue_draws
+        if hasattr(state,'item_pick_draws'):item_pick=state.item_pick_draws
         if hasattr(state,'effect_draws'):effect=np.asarray(state.effect_draws)[0].tolist()
         elif saved_effect is not None:effect=[list(row) for row in saved_effect]
     return dict(schema=TAPE_SCHEMA,nonce=f'{game}:{index}',draws=np.asarray(draws)[0].tolist(),
@@ -185,7 +192,8 @@ def chance_tape(state,game,index,saved_effect=None):
         residual_ties=np.asarray(residual_ties)[0].tolist(),
         multihit=np.asarray(multihit)[0].tolist(),
         delayed_accuracy=np.asarray(delayed_accuracy)[0].tolist(),
-        lock_fatigue=np.asarray(lock_fatigue)[0].tolist())
+        lock_fatigue=np.asarray(lock_fatigue)[0].tolist(),
+        item_pick=np.asarray(item_pick)[0].tolist())
 
 
 def initial_chance(state, *, allow_inert_gender):

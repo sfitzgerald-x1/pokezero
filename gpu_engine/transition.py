@@ -22,6 +22,7 @@ from . import residual_volatiles   # Gen 3 batch W13: Ingrain, Nightmare, Ghost 
 from . import mechanics as m
 from . import action_history as history
 from . import items as held
+from . import berries as berry_rules   # Gen 3 batch W19: the I2 residual 10/4 berries and the nature provenance check
 from . import weather as climate
 from . import absorption as absorb
 from . import entry as arrival
@@ -56,6 +57,7 @@ from . import future_attack as delayed
 from . import gated_moves as gated
 from . import stockpile as stockpiling   # Gen 3 batch W16: Stockpile, Spit Up, Swallow (M09d module, frozen)
 from .markers import FORESIGHT as _W05_FORESIGHT
+from . import two_turn as two_turn_rules   # Gen 3 batch W07 (WIRE-RULINGS M04; module two_turn.py frozen)
 from . import request_law
 from .effects import MoveEffects, from_metadata as effects_from_metadata, stall_success, cure_team, weather_healing
 from .state import FLINCH, FOCUS_PUNCH, FOCUS_LOST, BattleState, bench_indices, empty_state, forced_seats, legal_actions, usable_moves
@@ -124,10 +126,16 @@ class MoveTable(NamedTuple):
     # Gen 3 batch W16 (M09d): the Stockpile, Spit Up and Swallow rows (stockpile.StockpileTable). None keeps every old
     # trajectory (no move reads or writes stockpile_layers).
     stockpile: stockpiling.StockpileTable | None = None
-    # Gen 3 batch W06 (WIRE-RULINGS M03): locked_moves.LockTable (kind, slot, Defense Curl), appended last (index 46).
+    # Gen 3 batch W06 (WIRE-RULINGS M03): locked_moves.LockTable (kind, slot, Defense Curl), appended at index 46.
     # None keeps every old trajectory (no lock is ever added); the M03 state leaves then stay neutral apart from the
     # charge / recharge stamps.
     locked_moves: locks.LockTable | None = None
+    # Gen 3 batch W07 (WIRE-RULINGS M04, X6, X9), appended after W06's field (indices 47-48): the two-turn rows
+    # (two_turn.TwoTurnTable) and the complete simulator-derived move-target column (MoveTargets). Both None exactly
+    # when the vocabulary holds no two-turn member (_w07_tables): then no Pokemon can hold a semi-invulnerable charge
+    # and every old trajectory is kept.
+    two_turn: two_turn_rules.TwoTurnTable | None = None
+    move_targets: "MoveTargets | None" = None
 
 
 # Gen 3 batch W09: the I1 member ids; tables_from_metadata builds berries.from_metadata only when the vocabulary names one.
@@ -135,6 +143,98 @@ W09_BERRIES = ("cheriberry", "chestoberry", "pechaberry", "rawstberry", "aspearb
 # Gen 3 batch W14: the table is built when the move vocabulary holds any of the four members (power_markers.from_metadata
 # then needs the Electric and Fire type ids); a fixture vocabulary without them keeps power_markers None.
 W14_MOVES = frozenset(power_markers.USER_VOLATILE_MOVES) | power_markers.RAGE_MOVES
+
+
+class MoveTargets(NamedTuple):
+    """Gen 3 batch W07 (M04.R1): the move-target column the Invulnerability event needs, by vocabulary move id.
+
+    foe: [M] bool, two_turn.foe_targeted over the Showdown `target` strings (Dex.forGen(3) move.target: the metadata
+    row's, emitted by generate_teams.cjs, else the committed simulator census's, _w07_target_column); an absent entry for
+    a real move, an unknown target string or a row / census disagreement raises at table build.
+    retarget: [M] bool, two_turn.retarget_self_unless_ghost (non-Ghost Curse becomes `self` at ModifyMove,
+    data/mods/gen4/moves.ts:271-276; useMoveInner re-picks the target, data/mods/gen3/scripts.ts:163-174).
+    ghost_type: [] int32, the vocabulary's 'ghost' type id (-1 when absent), for the user's CURRENT types at use."""
+    foe: jax.Array
+    retarget: jax.Array
+    ghost_type: jax.Array
+
+
+# Gen 3 batch W07 (M04.R3; design note g03 section 1.2): the release-only 30% secondaries, Showdown 24c80eef. Bounce
+# secondary {chance: 30, status: 'par'} (data/moves.ts:1743-1746); Sky Attack secondary {chance: 30, volatileStatus:
+# 'flinch'} (data/moves.ts:16676-16679). They are rows of the ONE SecondaryTable (secondary.apply reads them like Body
+# Slam's and Rock Slide's), installed only with the two-turn table, so they are reached only by a release: the charge
+# turn removes the move from `acts` before any hit (two_turn.try_move `starts`). (chance, status, flinch)
+W07_SECONDARIES = {"bounce": (30, m.PAR, False), "skyattack": (30, m.NONE, True)}
+
+
+# Gen 3 batch W07 (M04.R1): the committed simulator census of every Gen 3 move key, Dex.forGen(3) (pokezero's
+# damage_calc_extension.MOVE_REGISTRY_PATH; a test there rebuilds it from the pinned simulator and requires the same
+# text). Its `census.target` is the same Showdown move.target generate_teams.cjs now emits per row: the column for a pool
+# generated before the row field existed. Read on the host at table build only.
+W07_MOVE_REGISTRY = ("src", "pokezero", "data", "gen3_move_mechanics.json")   # relative to the repository root
+_W07_REGISTRY_TARGETS = None
+
+
+def _w07_registry_targets():
+    global _W07_REGISTRY_TARGETS
+    if _W07_REGISTRY_TARGETS is None:
+        import json
+        from pathlib import Path
+        path = Path(__file__).resolve().parents[1].joinpath(*W07_MOVE_REGISTRY)
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        if doc.get("schema") != "pokezero.calc_move_registry.v3":
+            raise ValueError(f"TARGET_COLUMN_REQUIRED: {path.name} has schema {doc.get('schema')!r}")
+        _W07_REGISTRY_TARGETS = {key: record["census"].get("target") for key, record in doc["moves"].items()}
+    return _W07_REGISTRY_TARGETS
+
+
+def _w07_target_column(names, rows):
+    """The Showdown move.target column, one entry per vocabulary move. A metadata row's own `target` is used when present
+    (generate_teams.cjs); otherwise the committed simulator census's (W07_MOVE_REGISTRY). A row target that disagrees
+    with the census raises ValueError (TARGET_COLUMN_MISMATCH). A real move in neither stays None, and
+    two_turn.foe_targeted then rejects it: never defaulted (WIRE-RULINGS M04.R1)."""
+    census = _w07_registry_targets()
+    column = []
+    for name, row in zip(names, rows):
+        own = None if row is None else row.get("target")
+        known = census.get(name)
+        if own is not None and known is not None and own != known:
+            raise ValueError(f"TARGET_COLUMN_MISMATCH: move {name!r} row target {own!r} != simulator census {known!r}")
+        column.append(own if own is not None else known)
+    return column
+
+
+def _w07_tables(metadata, secondary):
+    """(two_turn table, MoveTargets, SecondaryTable) for Gen 3 batch W07.
+
+    When the vocabulary holds a two-turn member (two_turn.TWO_TURN_MOVES) the target column is REQUIRED for every real
+    move (M04.R1: a missing target silently disables the invulnerability check, so it is rejected, never defaulted):
+    each row's own `target`, else the committed simulator census's (_w07_target_column); a move in neither makes
+    two_turn.foe_targeted raise ValueError naming it. When no member is in the vocabulary nobody can charge a
+    semi-invulnerable move, so the tables are None (the column is still validated if any row carries one): the step is
+    then exactly the pre-W07 step."""
+    names = list(metadata["vocabulary"]["moves"])
+    rows = metadata["moves"]
+    members = any(name in two_turn_rules.TWO_TURN_MOVES for name in names)
+    supplied = any(row is not None and "target" in row for row in rows)
+    if not members and not supplied:
+        return None, None, secondary
+    column = _w07_target_column(names, rows)
+    foe = two_turn_rules.foe_targeted(column, names)
+    if not members:
+        return None, None, secondary
+    types = list(metadata["vocabulary"].get("types", ()))
+    targets = MoveTargets(foe, two_turn_rules.retarget_self_unless_ghost(names),
+                          jnp.asarray(types.index("ghost") if "ghost" in types else -1, jnp.int32))
+    if secondary is not None:
+        chance, status, flinch = (np.asarray(secondary.chance).copy(), np.asarray(secondary.status).copy(),
+                                  np.asarray(secondary.flinch).copy())
+        for i, name in enumerate(names):
+            if name in W07_SECONDARIES:
+                chance[i], status[i], flinch[i] = W07_SECONDARIES[name]
+        secondary = secondary._replace(chance=jnp.asarray(chance, jnp.int32), status=jnp.asarray(status, jnp.int32),
+                                       flinch=jnp.asarray(flinch, bool))
+    return two_turn_rules.from_metadata(metadata), targets, secondary
 
 
 def tables_from_metadata(metadata: dict) -> MoveTable:
@@ -163,6 +263,9 @@ def tables_from_metadata(metadata: dict) -> MoveTable:
     _secondary_rows = secondaries.from_metadata(metadata)
     if gated_table is not None:
         _secondary_rows = gated.with_flinch_rows(_secondary_rows, gated_table)
+    # Gen 3 batch W07: the two-turn rows, the target column and the release-only secondary rows (_w07_tables), chained
+    # after W12's flinch rows so Fake Out / Snore and Bounce / Sky Attack all share the ONE SecondaryTable.
+    _w07_two_turn,_w07_targets,_secondary_rows=_w07_tables(metadata,_secondary_rows)
     return MoveTable(
         jnp.asarray(field("base_power", 0), jnp.int32),
         jnp.asarray(field("type", 0), jnp.int32),
@@ -193,7 +296,8 @@ def tables_from_metadata(metadata: dict) -> MoveTable:
             if any(name in metadata["vocabulary"].get("items", ()) for name in W09_BERRIES) else None),
         future_attack=delayed.from_metadata(metadata),gated_moves=gated_table,
         stockpile=stockpiling.from_metadata(metadata),
-        locked_moves=locks.from_metadata(metadata))
+        locked_moves=locks.from_metadata(metadata),
+        two_turn=_w07_two_turn,move_targets=_w07_targets)
 
 
 def state_from_pool(pool, team_indices, *, seed=0, table=None) -> BattleState:
@@ -211,6 +315,20 @@ def state_from_pool(pool, team_indices, *, seed=0, table=None) -> BattleState:
     # Pokemon's constructor defaults these to 255 (not Frustration text-import 0).
     if "happiness" in pool:
         values["happiness"] = jnp.asarray(pool["happiness"][indices], jnp.int32)
+    # Gen 3 batch W19 (WIRE-RULINGS "W19: I2", State): `nature` is immutable constructor metadata loaded from the pool
+    # (team_pool.FIELDS "nature", vocabulary "natures"). Unlike happiness above there is NO silent default for a real
+    # holder: any battle holding an I2 berry must carry a verified known nature for every member (any member can
+    # receive the berry by Trick), else berries.verify_nature_provenance raises I2_NATURE_PROVENANCE_MISSING /
+    # I2_NATURE_UNKNOWN. The I2 ids come from the engine table, or from the pool's own metadata when no table is given.
+    # The leaf is loaded for exactly those battles; every other battle keeps 0 (the registered neutral value), so no
+    # existing trajectory, state digest or stored layout changes for a battle without an I2 berry. A pool with neither a
+    # table nor metadata is an authored fixture: its leaf stays 0, which is lawful only while it holds no I2 berry.
+    natures = np.asarray(pool["nature"])[indices] if "nature" in pool else None
+    i2_table = table.items if table is not None and table.items is not None else berry_rules.i2_columns_from_pool(pool)
+    if i2_table is not None:
+        needs = berry_rules.verify_nature_provenance(i2_table, np.asarray(pool["item"])[indices], natures)
+        if needs.any():
+            values["nature"] = jnp.asarray(np.where(needs[:, None, None], natures, 0), jnp.int32)
     hp = values["stats"][..., 0]
     state = state._replace(**values, base_types=values["types"], base_ability=values["ability"], hp=hp, max_hp=hp, done=jnp.zeros_like(state.done),
         entry_pending=jnp.ones_like(state.entry_pending))
@@ -297,6 +415,17 @@ def _nightmare_sync(before,after,*,_device_public=None):
                 & ((_active(volatile,after,side)&jnp.uint32(residual_volatiles.NIGHTMARE))==0))
             device_public.volatile(_device_public,after,side,'nightmare',jnp.zeros_like(ended),ended)
     return after._replace(volatile=volatile)
+
+
+def _w19_i2_eat_site_hook(work,side,result):
+    """Gen 3 batch W19: the ONE named I2 eat site (berries.I2_EAT_SITE), called right after the residual 10/4 I2 item write.
+
+    eatItem sets lastItem (sim/pokemon.ts:1791-1829 as WIRE-RULINGS W19 cites it). W19 precedes W24, so W24 must retrofit
+    its last_item write HERE (WIRE-RULINGS W19 restriction 1; M10.R3; wave plan v3.1 wave 10): `result.eaten` is the [B]
+    mask of holders that ate and `result.berry` the eaten item id, on the active of `side`. Until W24 nothing is written
+    (no last_item leaf exists yet); Recycle is not admitted before W24."""
+    del side,result
+    return work
 
 
 def _lum_update(state,table,eligible,_status_trace=None,*,_device_public=None,_infatuation_update=True,_source_update=None):
@@ -748,6 +877,11 @@ class ChanceInputs(NamedTuple):
     # confusion draw, [B,2] bound 4, salt LOCK_FATIGUE_SALT, indexed by the holder's side. Its confusion lasts 2 + v,
     # independent of the lock-start duration coordinate draws[s][7]; read only when that confusion Start runs.
     lock_fatigue: jax.Array | None = None  # [B,2]; None means the value sample_chance_inputs draws
+    # Gen 3 batch W19 (WIRE-RULINGS "W19: I2", Draws; g01_multi_hit.md 3.3 row item_pick): [B,2] bound ITEM_PICK_BOUND (60),
+    # salt ITEM_PICK_SALT (4123105), indexed by the residual holder's side. A flavour-berry confusion Start at residual 10/4
+    # reads 2 + v % 4 iff the Start runs; Oran and Sitrus read nothing. Appended after W06's lock_fatigue (wave-6
+    # integration, position 13); read by name only. W20's Starf pick reuses this ONE stream.
+    item_pick: jax.Array | None = None  # [B,2]; None means the value sample_chance_inputs draws
 
 
 # Fidelity patch R (design 2.1): ChanceInputs.effect is fold_in(step key, EFFECT_SALT), drawn from the same
@@ -784,6 +918,16 @@ UPROAR_RESIDUAL_TIE_COLUMN = 3
 # (W05's multihit) and 3741657 (W08's delayed_accuracy).
 LOCK_FATIGUE_SALT = 4358898
 LOCK_FATIGUE_BOUND = 4
+# Gen 3 batch W19: ChanceInputs.item_pick, fold_in(step key, ITEM_PICK_SALT) (g01_multi_hit.md 3.3 row item_pick; wave plan v3.1
+# section 4 wave 6), its own fold_in from the same split key, so no existing field and no key advance reads it. Distinct
+# from 271828, 1618033, 1414213, 314159, 982451653+n, 1732050, 2236067, 2449489, 2828427, 3872983, 2645751, 3741657 and
+# 4358898 (lock_fatigue). 60 is divisible by 4, so the confusion duration 2 + v % 4 is unbiased (G01 3.2 rule 3).
+ITEM_PICK_SALT = 4123105
+ITEM_PICK_BOUND = 60
+# The appended, key-derived ChanceInputs streams: None means "the value sample_chance_inputs draws". The six original
+# fields are always required. Every name-keyed consumer of ChanceInputs reads this tuple rather than a positional cut.
+OPTIONAL_CHANCE_FIELDS = (
+    'effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue','item_pick')
 
 
 def shed_skin_chance(keys):
@@ -807,6 +951,11 @@ def lock_fatigue_chance(keys):
     """Gen 3 batch W06: ChanceInputs.lock_fatigue [B,2] in [0,4) from the step's split keys (split(state.keys,2)[:,1])."""
     return jax.vmap(lambda key:jax.random.randint(jax.random.fold_in(key,LOCK_FATIGUE_SALT),(2,),0,
         LOCK_FATIGUE_BOUND))(keys)
+
+
+def item_pick_chance(keys):
+    """Gen 3 batch W19: ChanceInputs.item_pick [B,2] in [0, 60) from the step's split keys (split(state.keys,2)[:,1])."""
+    return jax.vmap(lambda key:jax.random.randint(jax.random.fold_in(key,ITEM_PICK_SALT),(2,),0,ITEM_PICK_BOUND))(keys)
 
 
 def effect_chance(keys):
@@ -838,7 +987,8 @@ def sample_chance_inputs(state: BattleState) -> ChanceInputs:
         residual_ties=residual_ties_chance(keys),
         multihit=multihit_rules.multihit_chance(keys),
         delayed_accuracy=delayed_accuracy_chance(keys),
-        lock_fatigue=lock_fatigue_chance(keys))
+        lock_fatigue=lock_fatigue_chance(keys),
+        item_pick=item_pick_chance(keys))
 
 
 def action_mask(state,table):
@@ -1012,16 +1162,19 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 raise ValueError('owning birth record and original static weather profile required')
             _weather_hp_record=_weather_observer_context[0]
     batch = state.hp.shape[0]
-    # Gen 3 batch W05: the ELEVENTH entry (index 10, after W13's residual_ties (batch,8) at index 9) is ChanceInputs.multihit
-    # [B,2,20] (bounds multihit.MULTIHIT_BOUNDS), optional like effect/shed_skin/random_power/residual_ties; no bounds table
-    # exists here for any stream, so only its shape is checked. Gen 3 batch W08: the TWELFTH (index 11) is
-    # ChanceInputs.delayed_accuracy [B,2] (bound DELAYED_ACCURACY_BOUND), optional the same way. Gen 3 batch W06: the
-    # THIRTEENTH entry (index 12, after W08's delayed_accuracy) is ChanceInputs.lock_fatigue [B,2] (bound LOCK_FATIGUE_BOUND).
-    shapes = ((batch,2,12),(batch,2),(batch,2),(batch,2),(batch,2),(batch,),(batch,2,5),(batch,2),(batch,2),(batch,8),
-              (batch,2,multihit_rules.MULTIHIT_WIDTH),(batch,2),(batch,2))
-    for index,(value,shape) in enumerate(zip(chance_inputs,shapes,strict=True)):
-        if value is None and index>=6:continue   # optional streams derive from keys
-        compatible=(index==6 and value is not None and value.shape==(batch,2,4))
+    # Name-keyed (Gen 3 batch W19: no positional reads of ChanceInputs); a ChanceInputs field without a declared shape fails.
+    # W05's multihit is [B,2,20] (bounds multihit.MULTIHIT_BOUNDS), W08's delayed_accuracy [B,2] (bound DELAYED_ACCURACY_BOUND),
+    # W06's lock_fatigue [B,2] (bound LOCK_FATIGUE_BOUND) and W19's item_pick [B,2] (bound ITEM_PICK_BOUND), optional like
+    # effect / shed_skin / random_power / residual_ties; no bounds table exists here for any stream, so only the shape is checked.
+    shapes = dict(draws=(batch,2,12),phazing=(batch,2),secondary=(batch,2),sleep_talk=(batch,2),entry_ties=(batch,2),
+        initial_tie=(batch,),effect=(batch,2,5),shed_skin=(batch,2),random_power=(batch,2),residual_ties=(batch,8),
+        multihit=(batch,2,multihit_rules.MULTIHIT_WIDTH),delayed_accuracy=(batch,2),lock_fatigue=(batch,2),item_pick=(batch,2))
+    if getattr(chance_inputs,'_fields',None)!=tuple(shapes):
+        raise ValueError('chance inputs must have declared integer batch shapes')
+    for name,shape in shapes.items():
+        value=getattr(chance_inputs,name)
+        if value is None and name in OPTIONAL_CHANCE_FIELDS:continue   # optional streams derive from keys
+        compatible=(name=='effect' and value is not None and value.shape==(batch,2,4))
         if value is None or (value.shape != shape and not compatible) or not jnp.issubdtype(value.dtype,jnp.integer):
             raise ValueError('chance inputs must have declared integer batch shapes')
     if actions.shape != state.active.shape or not jnp.issubdtype(actions.dtype, jnp.integer):
@@ -1099,6 +1252,12 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     lock_fatigue_draws=chance_inputs.lock_fatigue
     if lock_fatigue_draws is None:lock_fatigue_draws=lock_fatigue_chance(splits[:,1])
     lock_fatigue_draws=jnp.where(resuming[:,None],state.lock_fatigue_draws,lock_fatigue_draws)
+    # Gen 3 batch W19: the item_pick stream, the same way. A resumed suspended turn replays its saved copy
+    # (state.item_pick_draws) and the suspension save below re-saves that replayed value, so a turn that suspends, resumes and
+    # suspends again keeps the ORIGINAL draw (wave plan v3.1 section 4, amended "saved" policy); never fresh input on resume.
+    item_pick_draws=chance_inputs.item_pick
+    if item_pick_draws is None:item_pick_draws=item_pick_chance(splits[:,1])
+    item_pick_draws=jnp.where(resuming[:,None],state.item_pick_draws,item_pick_draws)
     # Replacement requests do not consume another ordinary-turn chance block.
     # A separate counted fold-in distinguishes repeated hazard-KO entry ties.
     entry_ties = chance_inputs.entry_ties
@@ -1650,7 +1809,12 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         # Gen 3 singles cancels all queued actions after any faint, not only
         # the fainted mon's move. A confusion self-KO therefore skips the foe.
         moves_cancelled |= eligible & (hp == 0)
-        if table.solar_beam is not None:
+        if table.solar_beam is not None or table.two_turn is not None:
+            # twoturnmove's onMoveAborted (data/conditions.ts:320-322; sim/battle-actions.ts:314): a BeforeMove failure
+            # (sleep, freeze, flinch, Truant, confusion self-hit, attraction, full paralysis) clears the charge. Gen 3 batch
+            # W07 (M04.R2): the same shared leaves and the same clear for the seven two-turn members as for Solar Beam.
+            if _lifecycle_trace and table.two_turn is not None:_public_trace=status_callbacks.unknown(_public_trace,
+                eligible & ~before.can_act & table.two_turn.charge[_active(work.charge_move,work,side)])
             work=charging.clear(work,side,eligible=eligible & ~before.can_act)
         # Gen 3 batch W06 (WIRE-RULINGS M03.R2, R4; X7.2 item 11; X25): Bide's onBeforeMove at priority 0, after every
         # earlier BeforeMove handler (recharge 11, sleep/freeze 10, Truant 9, flinch 8, confusion 3, attraction 2,
@@ -1702,6 +1866,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             _w06_self_boosts=_active(work.boosts,work,side)
             _w06_self_hit=m.accuracy_hit(jnp.full_like(move,100),_w06_self_boosts[:,5],_w06_self_boosts[:,6],chance[:,6],
                 hustle=_w06_self_hustle,compound_eyes=_w06_self_eyes,sand_veil=_w06_self_veil)
+            if table.two_turn is not None:
+                # Gen 3 batch W07 x W06: holder's own Invulnerability event on self-source Bide release.
+                _w06_self_hit=_w06_self_hit & ~two_turn_rules.semi_invulnerable(table.two_turn,_active(work.charge_move,work,side))
             _w06_self_hp=_active(work.hp,work,side)
             _w06_self_dealt=jnp.where(_w06_self & _w06_self_hit & ~_w06_self_immune,
                 jnp.minimum(_w06_self_hp,_w06_bide.damage),0)
@@ -1718,6 +1885,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         # Truant, or Bide's duration-1 fail/release): MoveAborted names the chosen move (sim/battle-actions.ts:312-321).
         # The no-PP return below and a nonfinal Bide beforeMoveCallback stop run neither MoveAborted nor AfterMove.
         _w14_aborted=_w14_aborted | (eligible & ~before.can_act) | _w06_bide_aborted
+        if table.solar_beam is not None or table.two_turn is not None:
+            # Gen 3 batch W07 x W06: Bide duration-1 BeforeMove false runs MoveAborted, clearing any held twoturnmove.
+            work=charging.clear(work,side,eligible=_w06_bide_aborted)
         active = work.active[rows, side]
         old_pp = work.pp[rows, side, active, chosen_slot]
         # Gen 3 batch W06 (M03.R3; locked_moves contract C2): runMove deducts no PP while getLockedMove() is set at the PP
@@ -1822,6 +1992,27 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         if table.solar_beam is not None:
             work,starts=charging.try_move(work,side,move,table.solar_beam,effective_weather,eligible=acts)
             acts &= ~starts
+        if table.two_turn is not None:
+            # Gen 3 batch W07 (M04.R2): each member's onTryMove at the Solar Beam site, after PP and the Sleep Talk / Counter /
+            # Damp gates (data/moves.ts:5912-5922 Fly, :3600-3610 Dig, :3765-3779 Dive, :1718-1728 Bounce, :16639-16650 Skull
+            # Bash, :14795-14805 Razor Wind, :16665-16675 Sky Attack). removeVolatile(move.id) succeeds on the release turn
+            # (both shared leaves clear, the move proceeds, no PP: charge_locked above); otherwise -prepare, twoturnmove
+            # (charge_move = move, charge_counter = CHARGE_DURATION 2) and the move ends (no accuracy, no hit, no secondary).
+            # Solar Beam is not a two_turn row, so the two sites are disjoint. Skull Bash's this.boost({def: 1})
+            # (:16644) runs on the charge turn before twoturnmove, capped at +6. The move-specific release is this
+            # try_move; the two-turn LOCK is the request / PP lock of the same leaves (state.usable_moves).
+            _w07_try=two_turn_rules.try_move(table.two_turn,_active(work.charge_move,work,side),
+                _active(work.charge_counter,work,side),move,eligible=acts)
+            _w07_boosts=_active(work.boosts,work,side)
+            _w07_skull=two_turn_rules.skull_bash_boost(table.two_turn,move,_w07_boosts[:,two_turn_rules.DEF_INDEX],
+                starts=_w07_try.starts)
+            work=work._replace(charge_move=_set_active(work.charge_move,work,side,_w07_try.charge_move),
+                charge_counter=_set_active(work.charge_counter,work,side,_w07_try.charge_counter),
+                boosts=_set_active(work.boosts,work,side,_w07_boosts.at[:,two_turn_rules.DEF_INDEX].set(_w07_skull.stage)))
+            if _device_public is not None:device_public.observe(_device_public,work,_w07_skull.attempted)
+            # -prepare (and Skull Bash's -boost) and the locked release have no owned public event: fail closed.
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w07_try.starts | _w07_try.release)
+            acts &= ~_w07_try.starts
         if table.self_destruct is not None:
             blocked=exploding.blocked(table.self_destruct,move,
                 work.ability[rows[:,None],sides,work.active],work.hp[rows[:,None],sides,work.active])
@@ -2001,6 +2192,22 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         phase1_num,phase1_den = (1,1)
         if table.absorption is not None:
             phase1_num,phase1_den = absorb.damage_phase1(table.absorption,typ,_active(work.volatile,work,side))
+        _w07_final_num,_w07_final_den=(1,1)
+        if table.two_turn is not None:
+            # Gen 3 batch W07 (M04.R4): Bounce's onSourceBasePower chainModify(2) for Gust / Twister (data/moves.ts:1737-1741),
+            # a BasePower change applied before the step's other BasePower handlers (two_turn.base_power's contract); and
+            # the Fly / Dig / Dive onSourceModifyDamage x2 (data/moves.ts:5931-5935, :3622-3626, :3791-3794) as the one X9
+            # final-stage pair mechanics.gen3_damage(final_num=, final_den=) (two_turn.damage_modifier). W11's Minimize
+            # factor MULTIPLIES into _w07_final_num / _w07_final_den here (its join point); no second final scaling.
+            # W15's Magnitude power is already resolved above, so Dig's x2 applies to the drawn power's damage. The step's
+            # later hits (Bonemerang's second hit, W05's hits 2+) read the same power and the same pair.
+            _w07_target_charge=_active(work.charge_move,work,foe)
+            _w07_power=power
+            power=two_turn_rules.base_power(table.two_turn,_w07_target_charge,move,power)
+            _w07_final_num,_w07_final_den=two_turn_rules.damage_modifier(table.two_turn,_w07_target_charge,move)
+            # The lifecycle observers read the static power and no final factor: fail closed on a changed hit.
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,
+                acts & ((power!=_w07_power) | (_w07_final_num!=_w07_final_den)))
         # Gen 3 batch W05: the base power before the BasePower chain, which each later hit of a multi-hit move re-enters
         # (multihit.hit_power, then combat.base_power with the user's HP at that hit).
         _w05_power0=power
@@ -2080,6 +2287,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             typeless=typ == 0,
             burned=_active(work.status, work, side) == m.BRN,
             guts=guts,
+            final_num=_w07_final_num,final_den=_w07_final_den,
             effectiveness_num=num, effectiveness_den=den, immune=immune, roll=85 + chance[:, 5], screen=_w04_screen)
         if table.future_attack is not None:
             # Gen 3 batch W08 (M07): Future Sight / Doom Desire's onTry (data/mods/gen4/moves.ts:558-587,
@@ -2191,6 +2399,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             typeless=typ == 0,
             burned=_active(work.status, work, side) == m.BRN,
             guts=guts,
+            final_num=_w07_final_num,final_den=_w07_final_den,
             effectiveness_num=num, effectiveness_den=den, immune=immune, roll=85 + _effect[:, 1], screen=_w04_screen)
         # The same second hit after a Color Change on hit 1 (gen4 colorchange onDamagingHit, per hit): the target
         # is then the move's type alone, so hit 2's effectiveness is the move's type against [type, none].
@@ -2210,6 +2419,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             typeless=typ == 0,
             burned=_active(work.status, work, side) == m.BRN,
             guts=guts,
+            final_num=_w07_final_num,final_den=_w07_final_den,
             effectiveness_num=_num_cc, effectiveness_den=_den_cc, immune=immune, roll=85 + _effect[:, 1], screen=_w04_screen)
         # Gen3's Hustle accuracy handler checks TYPE, including Status moves.
         # Hidden Power's actor-owned type has already been resolved above.
@@ -2222,6 +2432,25 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         hit = m.accuracy_hit(accuracy, attack_boosts[:, 5], defense_boosts[:, 6],
             chance[:,6],always_hit=always_hit,hustle=hustle_accuracy,
             compound_eyes=compound_eyes,sand_veil=sand_veil)
+        # Gen 3 batch W07 (X7.6, M04.R5, X6): the Invulnerability event (data/mods/gen3/scripts.ts:322-327) for every move
+        # that reaches tryMoveHit's per-target path, read from the target's REAL charging state (charge_move; no new bit).
+        # _w07_semi is the RAW isSemiInvulnerable() (two_turn.semi_invulnerable; sim/pokemon.ts:2185-2188), the operand of
+        # the OHKO block's skip (:369). _w07_invulnerable is the POST-Lock-On result (two_turn.invulnerable_miss): only
+        # `false` misses, and Lock-On / Mind Reader's onSourceInvulnerability returns 0 (data/moves.ts:10420-10423). Lock-On
+        # is W11's: sure_hit stays the module default False here, and W11 passes markers.sure_hit_pair as the SAME
+        # `sure_hit=` keyword to both two_turn.invulnerable_miss and ohko.accuracy below (its join point). The target
+        # column is the effective one: non-Ghost Curse is `self` (two_turn.effective_targeted, the user's CURRENT types).
+        _w07_semi=jnp.zeros_like(acts)
+        _w07_invulnerable=jnp.zeros_like(acts)
+        if table.two_turn is not None:
+            _w07_foe_charge=_active(work.charge_move,work,foe)
+            _w07_semi=two_turn_rules.semi_invulnerable(table.two_turn,_w07_foe_charge)
+            _w07_targeted=(two_turn_rules.effective_targeted(table.move_targets.foe,table.move_targets.retarget,move,
+                jnp.any(own_types==table.move_targets.ghost_type,axis=1)) | _w06_release)
+            _w07_invulnerable=two_turn_rules.invulnerable_miss(table.two_turn,_w07_foe_charge,move,targeted=_w07_targeted)
+            # -miss with no accuracy roll has no owned public event here: fail closed on every such lane.
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & _w07_invulnerable)
+        _w07_ordinary_hit=hit
         if table.ohko is not None:
             # Gen 3 batch W02: an OHKO move's accuracy is 30 + (user level - target level), with no stage, Hustle, Compound
             # Eyes or Sand Veil term; a lower-level user fails (-immune|[ohko]) before the roll (data/mods/gen3/scripts.ts:
@@ -2229,6 +2458,18 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # every tryMoveHit randomChance(n,100) to it). Other moves keep the ordinary result.
             hit=ohko_rules.accuracy(table.ohko,move,_active(work.level,work,side),_active(work.level,work,foe),
                 chance[:,6],ordinary_hit=hit).hit
+            if table.two_turn is not None:
+                # Gen 3 batch W07 (X6): the RAW semi-invulnerable lanes skip the level gate and the 30 + level accuracy
+                # (data/mods/gen3/scripts.ts:369): the same ohko.accuracy call with semi_invulnerable=_w07_semi on those
+                # lanes (the W02 call above is kept verbatim). Without Lock-On (sure_hit False, W11's keyword) such a lane
+                # already missed at the Invulnerability event; W11 adds sure_hit= to this call (its join point).
+                hit=jnp.where(_w07_semi,ohko_rules.accuracy(table.ohko,move,_active(work.level,work,side),
+                    _active(work.level,work,foe),chance[:,6],ordinary_hit=_w07_ordinary_hit,
+                    semi_invulnerable=_w07_semi).hit,hit)
+        # Gen 3 batch W07: the Invulnerability miss removes the hit before Protect, immunity, TryHit and every on-hit
+        # effect (two_turn.invulnerable_miss's caller contract). PP, last_move and the move line already happened. A W05
+        # multi-hit lane is one tryMoveHit, so this one miss stops its whole loop (_w05_ran below reads `hit`).
+        hit &= ~_w07_invulnerable
         if table.formula_moves is not None:
             # Gen 3 batch W03: Endeavor's gen4 onTry prints -fail and returns null when the user's HP is at least the
             # target's (data/mods/gen4/moves.ts:423-428). Try runs at data/mods/gen3/scripts.ts:302, before Invulnerability
@@ -2766,6 +3007,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                     weather_num=weather_num,weather_den=weather_den,phase1_num=phase1_num,phase1_den=phase1_den,
                     stab=jnp.any(own_types==typ[:,None],axis=1) & (typ!=0),typeless=typ==0,
                     burned=_active(work.status,work,side)==m.BRN,guts=guts,
+                    final_num=_w07_final_num,final_den=_w07_final_den,
                     effectiveness_num=_w05_num,effectiveness_den=_w05_den,immune=_w05_num==0,
                     roll=85+_w05_damage_roll,screen=_w04_screen)
                 _w05_hp=_active(work.hp,work,foe);_w05_sub=_active(work.substitute_hp,work,foe)
@@ -3881,7 +4123,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         work,_herb=_white_herb(work,table,foe,caller_acts,_device_public=_device_public)
         if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_herb)
         if _device_public is not None:
-            device_public.public_move_state(_device_public,_device_move_before,work,side,move,caller_acts)
+            device_public.public_move_state(_device_public,_device_move_before,work,side,move,caller_acts,
+                w07_charge=None if table.two_turn is None else table.two_turn.charge)
             _device_drag_before=work
         if table.phazing is not None:
             _forecast_before=work
@@ -4076,9 +4319,17 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         for side in range(2):
             if _lifecycle_trace:_weather_old_hp=_active(work.hp,work,side)
             if _device_public is not None:_device_weather_old_hp=_active(work.hp,work,side)
+            _w07_chip_eligible=ordinary
+            if table.two_turn is not None:
+                # Gen 3 batch W07 (M04.R2): a Dig / Dive holder's onImmunity skips sandstorm and hail damage
+                # (data/moves.ts:3613-3615, :3782-3784; sim/battle.ts:2150), read from its REAL charge_move. The lifecycle
+                # observers do not model the skip: fail closed on a skipped holder in any weather.
+                _w07_weather_immune=two_turn_rules.weather_immune(table.two_turn,_active(work.charge_move,work,side))
+                _w07_chip_eligible=ordinary & ~_w07_weather_immune
+                if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,ordinary & _w07_weather_immune)
             hp = climate.chip(table.weather,effective_weather,_active(work.types,work,side),
                 _active(work.ability,work,side),_active(work.hp,work,side),
-                _active(work.max_hp,work,side),eligible=ordinary)
+                _active(work.max_hp,work,side),eligible=_w07_chip_eligible)
             work = work._replace(hp=_set_active(work.hp,work,side,hp))
             if _device_public is not None:
                 device_public.hp_line(_device_public,work,side,ordinary & (hp<_device_weather_old_hp),
@@ -4186,6 +4437,34 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 if _device_public is not None:
                     device_public.reveal_ability(_device_public,work,side,_shed_skin_cure)
                     device_public.observe(_device_public,work,_shed_skin_cure)
+            # Gen 3 batch W23 (A2; WIRE-RULINGS "W23: A2", X12 "Rain Dish, 10/3"): Rain Dish's onResidual (order 10, subOrder
+            # 3, onWeather undefined: data/mods/gen3/abilities.ts:189-199) is the third handler of this ability pair, no new
+            # event or tie. The weather is evaluated HERE, on the current actives (the order-8 clock above has already run,
+            # so Rain Dance's last turn gives none; a living Air Lock / Cloud Nine on either side suppresses it), as is the
+            # holder's current ability. A living holder in effective rain heals baseMaxhp/16: battle.heal raises it to 1 and
+            # caps it at the missing HP, nothing at full HP (sim/battle.ts:2294-2336). No activeTurns gate. A positive heal
+            # alone prints -heal|X|hp|[from] ability: Rain Dish (pre-item), so it alone reveals the ability.
+            if table.entry is not None and table.entry.rain_dish is not None and table.weather is not None:
+                _rain_dish_weather=climate.effective(table.weather,work.weather,work.ability[rows[:,None],sides,work.active],
+                    work.hp[rows[:,None],sides,work.active])
+                _rain_dish_old=_active(work.hp,work,side);_rain_dish_max=_active(work.max_hp,work,side)
+                _rain_dish_attempt=(eligible & ability_event & (_rain_dish_old>0) & (_rain_dish_weather==climate.RAIN)
+                    & table.entry.rain_dish[_active(work.ability,work,side)])
+                _rain_dish_heal=_rain_dish_attempt & (_rain_dish_old<_rain_dish_max)
+                _rain_dish_new=jnp.where(_rain_dish_heal,
+                    jnp.minimum(_rain_dish_max,_rain_dish_old+jnp.maximum(1,_rain_dish_max//16)),_rain_dish_old)
+                if _lifecycle_trace:
+                    # No owned emitter: the attempt (a full-HP one too) is recorded unhandled, as Speed Boost's is.
+                    _public_trace=execution_accounting.unhandled_attempt(_public_trace,
+                        execution_accounting.Site.RAIN_DISH,side,active=_rain_dish_attempt)
+                work=work._replace(hp=_set_active(work.hp,work,side,_rain_dish_new))
+                # The shared heal/status HP write below stores where(heal_event, healed, hp) at this position (its elif
+                # included): refresh the local so it carries the heal. The identity wherever Rain Dish did not heal. The
+                # holder's 10/4 berry (Gen 3 batch W19) is a LATER event of this loop, so its threshold reads this healed HP.
+                hp=jnp.where(_rain_dish_heal,_rain_dish_new,hp)
+                if _device_public is not None:
+                    device_public.reveal_ability(_device_public,work,side,_rain_dish_heal)
+                    device_public.hp_line(_device_public,work,side,_rain_dish_heal,source_class=device_public.HP_PRE_ITEM)
         healed = hp
         if _leftovers_context is not None:
             # Literal BEFORE values precede both the numerical heal and item
@@ -4233,9 +4512,33 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                     eligible=eligible & heal_event)
                 work=work._replace(item=_set_active(work.item,work,side,item),
                     boosts=_set_active(work.boosts,work,side,boosts))
-                # Gen 3 batch W20 (I3): Lansat and Starf, the same residual 10/4 handler slot (held_extra.consume_pinch_extra).
-                # Starf's draw is the holder's side of W19's item_pick. This base has no such stream, so the pick is None and
-                # Starf is not eaten; at the W19 rebase it becomes item_pick_draws[rows,side] (the saved copy on a resumed turn).
+                # Gen 3 batch W19 (WIRE-RULINGS "W19: I2"; X7 position 17): Oran, Sitrus and the five flavour berries in the
+                # SAME existing residual 10/4 "heal" event pair as Leftovers and the pinch berries (residual_order.py:30-40):
+                # one handler per side, both tied orders, no new event and no new tie. One held item per holder, so this
+                # never meets a Leftovers heal or a pinch eat on the same holder. Eat at hp*2 <= max_hp on a living active;
+                # heal through the shared HP write below; a disliked flavour starts confusion through the existing start
+                # (2 + item_pick[side] % 4, read iff the Start runs; Own Tempo and an existing confusion block it, Safeguard
+                # does not). The item clears through the existing residual item write.
+                _w19_item_before=_active(work.item,work,side)
+                _w19=berry_rules.consume_i2_berry(table.items,_w19_item_before,hp,_active(work.max_hp,work,side),
+                    _active(work.nature,work,side),_active(work.confusion_counter,work,side),
+                    (table.secondary.own_tempo[_active(work.ability,work,side)] if table.secondary is not None
+                        else jnp.zeros(hp.shape,jnp.bool_)),
+                    item_pick_draws[rows,side],eligible=eligible & heal_event)
+                healed=jnp.where(_w19.eaten,_w19.hp,healed)
+                if _device_public is not None:
+                    device_public.reveal_item(_device_public,work,side,_w19_item_before,_w19.eaten)
+                work=work._replace(item=_set_active(work.item,work,side,_w19.item),
+                    confusion_counter=_set_active(work.confusion_counter,work,side,_w19.confusion))
+                work=_w19_i2_eat_site_hook(work,side,_w19)
+                if _device_public is not None:
+                    device_public.volatile(_device_public,work,side,'confusion',jnp.ones_like(_w19.started),_w19.started)
+                if _lifecycle_trace:
+                    # No owning lifecycle receipt exists for the I2 eat lines yet: every eat is UNKNOWN (fail closed).
+                    _public_trace=status_callbacks.unknown(_public_trace,_w19.eaten)
+                # Gen 3 batch W20 (I3, provisional until W18+W24): Lansat and Starf, the same residual 10/4 handler slot
+                # (held_extra.consume_pinch_extra). Kept provisional (_w20_item_pick=None, Starf uneaten) while W20's
+                # fragment refuses all holders and before W18/W24 + planner item_pick Starf cut land.
                 if table.held_extra is not None:
                     _w20_item_pick=None
                     _w20=held_rules.consume_pinch_extra(table.held_extra,_active(work.item,work,side),
@@ -4606,14 +4909,16 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                     work.ability[rows[:,None],sides,work.active],
                     jnp.where(_w08_pending,1,work.hp[rows[:,None],sides,work.active]))
                 _w08_sand_veil=table.weather.sand_veil[_active(work.ability,work,side)] & (_w08_weather==climate.SAND)
-            # No semi-invulnerable state exists at this base (W07, wave 6) and no Lock-On bit (W11, wave 7): the real state
-            # for both is "off". Foresight is read from the occupant's volatile bit, as the W05 loop reads it (no admitted
-            # move sets it at this base either).
+            # Gen 3 batch W07 on W08 (M04 x M07): a semi-invulnerable occupant (Fly / Dig / Dive / Bounce) blocks the
+            # order-11 impact at trySpreadMoveHit's Invulnerability event; no Lock-On bit until W11 (wave 7). Foresight
+            # is read from the occupant's volatile bit, as the W05 loop reads it.
+            _w08_invulnerable=(two_turn_rules.semi_invulnerable(table.two_turn,_active(work.charge_move,work,side))
+                if table.two_turn is not None else jnp.zeros_like(_w08_live))
             _w08_r=delayed.residual(_w08_table,delayed_accuracy_draws[rows,side],
                 counter=work.future_counter[rows,side],stored_move=work.future_move[rows,side],
                 stored_damage=work.future_damage[rows,side],stored_source=_w08_source,
                 target_hp=_active(work.hp,work,side),target_substitute_hp=_active(work.substitute_hp,work,side),
-                eligible=_w08_continues,invulnerable=jnp.zeros_like(_w08_live),
+                eligible=_w08_continues,invulnerable=_w08_invulnerable,
                 target_foresight=(_active(work.volatile,work,side) & jnp.uint32(_W05_FORESIGHT))!=0,
                 held_table=table.held_extra,target_item=_active(work.item,work,side),
                 source_accuracy_stage=_w08_source_accuracy,target_evasion_stage=_active(work.boosts,work,side)[:,6],
@@ -4839,6 +5144,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     # Gen 3 batch W06 (M03.R8 P4): and of the lock_fatigue stream (the original copy through repeated suspension), zero
     # otherwise: a completed turn leaves no stale draw.
     work = work._replace(lock_fatigue_draws=jnp.where(defer_residual[:,None],lock_fatigue_draws,0))
+    # Gen 3 batch W19: and of the item_pick stream (both sides), zero otherwise (turn completion zeroes it).
+    work = work._replace(item_pick_draws=jnp.where(defer_residual[:,None],item_pick_draws,0))
     if _lifecycle_trace:
         from . import engine_baton_pass_callbacks as baton_callbacks
         _public_trace=baton_callbacks.finalize_request(_public_trace,work)
@@ -4861,7 +5168,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             work=work._replace(
                 truant_loaf=work.truant_loaf.at[rows,side,active].set(jnp.where(tick,flipped,old)),
                 volatile=work.volatile.at[rows,side,active].set(jnp.where(tick,next_vol,old_vol)))
-    if table.solar_beam is not None:
+    if table.solar_beam is not None or table.two_turn is not None:
+        # Gen 3 batch W07 (M04.R2): twoturnmove's duration 2 (data/conditions.ts:290) is the same residual tick and expiry
+        # on the shared charge leaves for the seven members as for Solar Beam (no second counter).
         work=charging.residual(work,eligible=ordinary)
     # Gen 3 batch W06 (M03.R10): an external stamp ends with its payload (charge expiry above, recharge tick, faint).
     work=_lock_stamp_ends(work)

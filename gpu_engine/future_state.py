@@ -88,6 +88,13 @@ LOCK_NEUTRAL = {"bide_source": -1}   # every other lock leaf is neutral at 0
 LOCK_FATIGUE_BOUND = 4               # transition.LOCK_FATIGUE_BOUND, restated without importing JAX
 LOCK_REASON = ("Gen 3 M03 locks (lockedmove, Rollout, Ice Ball, Uproar, Bide and their stamps) have no certified native "
     "mapping. Refuse any non-neutral lock leaf.")
+# Gen 3 batch W19 (wave 6; WIRE-RULINGS "W19: I2"): the saved suspended-turn copy of the item_pick stream ([B,2] int32,
+# bound 60, state.py), the same policy as RANDOM_POWER_FIELD; and the immutable constructor `nature` ([B,2,6] int32 nature
+# vocabulary id). A nonzero nature maps to the native mon's nature by name and must agree with any retained constructor
+# evidence; 0 (no record) keeps the retained / default native nature exactly as before W19. A historical state without
+# either leaf maps.
+ITEM_PICK_FIELD = "item_pick_draws"
+NATURE_FIELD = "nature"
 
 # Every field must have an explicit policy, including external chance addresses.
 FIELD_POLICY = {
@@ -174,6 +181,8 @@ FIELD_POLICY = {
     **{name: "Gen 3 M03 lock leaf (W06); refused unless neutral (bide_source -1, every other leaf 0)"
        for name in LOCK_FIELDS if name != LOCK_FATIGUE_FIELD},
     LOCK_FATIGUE_FIELD: "future-reused while suspended; otherwise inactive consumed lock_fatigue draw (lockedmove fatigue confusion 2+v, W06)",
+    ITEM_PICK_FIELD: "future-reused while suspended; otherwise inactive consumed item_pick draws (flavour-berry confusion duration, W19)",
+    NATURE_FIELD: "immutable constructor nature id (W19); nonzero maps to the native nature by name, 0 keeps the retained nature",
 }
 NATIVE_PATHS = {
     "species": ("side[].pokemon[].id",), "level": ("side[].pokemon[].level",),
@@ -254,6 +263,8 @@ NATIVE_PATHS = {
     **{name: ("UNRESOLVED: side[].volatile_statuses.LOCKEDMOVE/ROLLOUT/UPROAR/BIDE + durations (refused unless neutral)",)
        for name in LOCK_FIELDS if name != LOCK_FATIGUE_FIELD},
     LOCK_FATIGUE_FIELD: ("EXTERNAL_CHANCE: lock_fatigue (lockedmove fatigue confusion) draw, saved while suspended",),
+    ITEM_PICK_FIELD: ("EXTERNAL_CHANCE: item_pick (residual 10/4 flavour-berry confusion duration) draws, saved while suspended",),
+    NATURE_FIELD: ("side[].pokemon[].nature",),
 }
 SIDE_NAMES = ("side_one", "side_two")
 BOOST_NAMES = ("attack", "defense", "special_attack", "special_defense", "speed", "accuracy", "evasion")
@@ -286,7 +297,8 @@ SHAPES.update({name: (2,) for name in ("active", "entry_pending", "active_turns"
     "baton_pass", "queued_actions", "queued_stall", "phazing_draws", "secondary_draws", "sleep_talk_draws",
     "spikes", "wish_counter", "wish_amount", "keys", "transformed", "transform_species",
     "queued_switch_target", "queued_run_switch", *SIDE_CONDITION_FIELDS, RANDOM_POWER_FIELD,
-    *FUTURE_SLOT_FIELDS, DELAYED_ACCURACY_FIELD, ACTIVE_MOVE_ACTIONS_FIELD)})
+    *FUTURE_SLOT_FIELDS, DELAYED_ACCURACY_FIELD, ACTIVE_MOVE_ACTIONS_FIELD, ITEM_PICK_FIELD)})
+SHAPES[NATURE_FIELD] = (2, 6)
 SHAPES.update({name: () for name in ("queued_actor", "pending_residual", "replacement_count", "weather",
     "weather_counter", "turn", "done", "winner")})
 SHAPES.update(types=(2, 6, 2), base_types=(2, 6, 2), stats=(2, 6, 6), moves=(2, 6, 4), pp=(2, 6, 4), disabled=(2, 6, 4),
@@ -541,7 +553,8 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
         "perish_counter", "yawn_counter", "partial_trap_counter", "partial_trap_source",
         "queued_switch_target", "queued_run_switch", "attract_source",
         *TRANSFORM_FIELDS, *SIDE_CONDITION_FIELDS, RANDOM_POWER_FIELD, RESIDUAL_TIES_FIELD, MULTIHIT_FIELD,
-        *FUTURE_SLOT_FIELDS, DELAYED_ACCURACY_FIELD, ACTIVE_MOVE_ACTIONS_FIELD, STOCKPILE_FIELD, *LOCK_FIELDS}  # legacy fields remain explicitly unknown
+        *FUTURE_SLOT_FIELDS, DELAYED_ACCURACY_FIELD, ACTIVE_MOVE_ACTIONS_FIELD, STOCKPILE_FIELD, *LOCK_FIELDS,
+        ITEM_PICK_FIELD, NATURE_FIELD}  # legacy fields remain explicitly unknown
     if set(data) - set(FIELD_POLICY) or expected - set(data):
         add("schema", "UNCLASSIFIED_JAX_FIELD", repr(sorted(set(data) ^ expected)))
         return None, gaps, (), False, False
@@ -791,6 +804,14 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
             if certificate is not None and gender != extras[2]:
                 add(path+".gender", "RETAINED_GENDER_CHANGED", "Gender is immutable across admitted Gen3 futures")
             extras = (*extras[:2], gender, *extras[3:])
+            # Gen 3 batch W19: a recorded (nonzero) constructor nature is the native nature, by name; it must agree with
+            # retained constructor evidence. 0 is no record and keeps the retained / default nature unchanged.
+            recorded = data[NATURE_FIELD][side][p] if NATURE_FIELD in data else 0
+            if recorded:
+                named = _vocab(metadata, "natures", recorded)
+                if path in dict(retained_static) and dict(retained_static)[path][0] != named:
+                    add(path+".nature", "RETAINED_NATURE_CHANGED", "Nature is immutable constructor metadata (W19)")
+                extras = (named, *extras[1:])
             if certificate is None and original_static is None and "oracle_species" in metadata:
                 species = _vocab(metadata, "species", data["species"][side][p])
                 extras = (*extras[:3], _f32(metadata["oracle_species"][species]["weight_kg"]), *extras[4:])
@@ -936,7 +957,7 @@ def _native_input_from_data(data, metadata, *, module=None,
     # choice word, and this compares state leaf names, not rule values.)
     for name in ("effect_draws", "shed_skin_draws", "queued_switch_target", "queued_run_switch", *SIDE_CONDITION_FIELDS,
                  RANDOM_POWER_FIELD, RESIDUAL_TIES_FIELD, MULTIHIT_FIELD, *FUTURE_SLOT_FIELDS, DELAYED_ACCURACY_FIELD,
-                 STOCKPILE_FIELD, LOCK_FATIGUE_FIELD):
+                 STOCKPILE_FIELD, LOCK_FATIGUE_FIELD, ITEM_PICK_FIELD):
         if name in data:inactive += ((name, data[name]),)
     certificate = Certificate(tuple((k, FIELD_POLICY[k]) for k in sorted(data)),
         tuple((k, NATIVE_PATHS[k]) for k in sorted(data)), raw, static, _metadata_sha(metadata), last, damage, inactive)

@@ -127,8 +127,8 @@ class AllocationSourceTests(unittest.TestCase):
         self.assertEqual(ast.literal_eval(consts['LOCK_FATIGUE_BOUND']), 4)
         chance = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'ChanceInputs')
         fields = [s for s in chance.body if isinstance(s, ast.AnnAssign)]
-        self.assertEqual([f.target.id for f in fields[-4:]], ['residual_ties', 'multihit', 'delayed_accuracy', 'lock_fatigue'])
-        self.assertIsInstance(fields[-1].value, ast.Constant);self.assertIsNone(fields[-1].value.value)
+        self.assertEqual([f.target.id for f in fields[-5:]], ['residual_ties', 'multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick'])
+        self.assertIsInstance(fields[-2].value, ast.Constant);self.assertIsNone(fields[-2].value.value)
         text = ast.unparse(tree)
         # Amended saved policy: a resume replays the ORIGINAL saved copy; the end of the step saves it on suspension and
         # zeroes it otherwise (the resumed value is carried unchanged through a repeated suspension).
@@ -256,9 +256,9 @@ def merge(*edits):
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
 class TableTests(StepHarness, unittest.TestCase):
     def test_lock_rows_and_appended_fields(self):
-        self.assertEqual(self.t.MoveTable._fields[-3:], ('gated_moves', 'stockpile', 'locked_moves'))
+        self.assertEqual(self.t.MoveTable._fields[44:47], ('gated_moves', 'stockpile', 'locked_moves'))
         self.assertIsNone(self.t.MoveTable._field_defaults['locked_moves'])
-        self.assertEqual(self.t.ChanceInputs._fields[-1], 'lock_fatigue')
+        self.assertEqual(self.t.ChanceInputs._fields[12:], ('lock_fatigue', 'item_pick'))   # W19's stream follows
         L = self.locks
         kinds = np.asarray(self.table.locked_moves.kind).tolist()
         want = {THRASH: L.KIND_LOCKEDMOVE, OUTRAGE: L.KIND_LOCKEDMOVE, PETALDANCE: L.KIND_LOCKEDMOVE,

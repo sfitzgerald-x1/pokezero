@@ -65,6 +65,13 @@ _NO_DELAYED_ACCURACY = (0, 0)
 SAVED_LOCK_FATIGUE = "lock_fatigue_draws"
 LOCK_FATIGUE_BOUND = 4   # transition.LOCK_FATIGUE_BOUND, restated without importing JAX
 _NO_LOCK_FATIGUE = (0, 0)
+# Gen 3 batch W19 (wave 6; WIRE-RULINGS "W19: I2"): the one saved suspended-turn copy of ChanceInputs.item_pick (state.py
+# item_pick_draws [B,2] int32, per lane (2,); each in [0, 60)). JAX-only exactly like SAVED_MULTIHIT: the version-1
+# native wire (CAPSULE_FIELDS, unchanged) has no such field, so the copy joins every suspended key and a native successor
+# takes it by the engine's save rule.
+SAVED_ITEM_PICK = "item_pick_draws"
+ITEM_PICK_BOUND = 60   # transition.ITEM_PICK_BOUND, restated without JAX
+_NO_ITEM_PICK = (0, 0)
 
 
 def _saved_cure(data):
@@ -154,6 +161,20 @@ def _saved_lock_fatigue(data):
     return value
 
 
+def _saved_item_pick(data):
+    """Gen 3 batch W19: the saved item_pick copy, validated without casting: required on a pending root (the resumed step
+    replays both sides), (0, 0) on a closed root without the leaf (historical storage decoders zero-fill it before it
+    reaches here). Integral; exactly (2,); each in [0, 60). A malformed or partial bank refuses; nothing is padded."""
+    if data.get("pending_residual") and SAVED_ITEM_PICK not in data:
+        raise ValueError("MISSING_SAVED_ITEM_PICK_BLOCK")
+    try:
+        value = mapping._freeze(data.get(SAVED_ITEM_PICK, _NO_ITEM_PICK))
+        shape = mapping._shape(value)
+    except (ValueError, TypeError):
+        raise ValueError("INVALID_SAVED_ITEM_PICK_BLOCK") from None
+    if shape != (2,) or any(type(v) is not int or not 0 <= v < ITEM_PICK_BOUND for v in value):
+        raise ValueError("INVALID_SAVED_ITEM_PICK_BLOCK")
+    return value
 _EFFECT_BOUNDS = (16, 16, 4, 2, 2)
 _NO_BLOCK = ((0, 0, 0, 0, 0), (0, 0, 0, 0, 0))
 
@@ -194,6 +215,7 @@ def _check_binding(value):
     _saved_multihit(dict(value.raw_jax))
     _saved_delayed_accuracy(dict(value.raw_jax))
     _saved_lock_fatigue(dict(value.raw_jax))
+    _saved_item_pick(dict(value.raw_jax))
     if (value.integrity_sha256 != _binding_digest(value.raw_native, value.raw_jax,
             value.capsule, value.certificate, value.source_certificate)
             or value.certificate.input_fields != value.raw_jax
@@ -265,6 +287,7 @@ def suspended_input_from_jax(state, index, metadata, *, certificate, module=None
         _saved_multihit(data)
         _saved_delayed_accuracy(data)
         _saved_lock_fatigue(data)
+        _saved_item_pick(data)
         if not isinstance(certificate, mapping.Certificate):
             raise ValueError("SUSPENSION_PROVENANCE_REQUIRED")
         required_static = {f"{side}.pokemon[{p}]" for side in mapping.SIDE_NAMES for p in range(6)}
@@ -314,7 +337,7 @@ def suspended_input_from_jax(state, index, metadata, *, certificate, module=None
                 bound_certificate, raw, native_wire), capsule, _saved_block(data), _saved_cure(data),
                 _saved_random_power(data), saved_residual_ties=_saved_residual_ties(data),
                 saved_multihit=_saved_multihit(data), saved_delayed_accuracy=_saved_delayed_accuracy(data),
-                saved_lock_fatigue=_saved_lock_fatigue(data))
+                saved_lock_fatigue=_saved_lock_fatigue(data), saved_item_pick=_saved_item_pick(data))
             if complete.key != native_successor.key:
                 raise ValueError("NATIVE_SUCCESSOR_KEY_MISMATCH")
         digest = _binding_digest(native_wire, raw, capsule, bound_certificate, certificate)
@@ -324,7 +347,7 @@ def suspended_input_from_jax(state, index, metadata, *, certificate, module=None
 
 
 def _complete_key(physical, capsule, saved_block, saved_cure, saved_random_power, *, saved_residual_ties, saved_multihit,
-                  saved_delayed_accuracy, saved_lock_fatigue):
+                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick):
     if isinstance(physical, mapping.Refused):
         return physical
     # Complete physical state and all future-reused/external carry participate.
@@ -342,13 +365,17 @@ def _complete_key(physical, capsule, saved_block, saved_cure, saved_random_power
     # Gen 3 batch W06: saved_lock_fatigue is a fourth REQUIRED KEYWORD-ONLY argument (no default, no silent zero), after
     # saved_delayed_accuracy, re-validated the same way.
     saved_lock_fatigue = _saved_lock_fatigue({SAVED_LOCK_FATIGUE: saved_lock_fatigue})
+    # Gen 3 batch W19 (wave 6): saved_item_pick likewise, after saved_lock_fatigue: REQUIRED KEYWORD-ONLY (no default, no
+    # silent zero bank), re-validated here and appended to the key's saved banks.
+    saved_item_pick = _saved_item_pick({SAVED_ITEM_PICK: saved_item_pick})
     return ConditionedFuture(tuple(sorted((*physical.key,
         *mapping._flat({"capsule": dict(capsule), "saved": {SAVED_BLOCK: saved_block,SAVED_CURE: saved_cure,
                                                             SAVED_RANDOM_POWER: saved_random_power,
                                                             SAVED_RESIDUAL_TIES: saved_residual_ties,
                                                             SAVED_MULTIHIT: saved_multihit,
                                                             SAVED_DELAYED_ACCURACY: saved_delayed_accuracy,
-                                                            SAVED_LOCK_FATIGUE: saved_lock_fatigue}})))),
+                                                            SAVED_LOCK_FATIGUE: saved_lock_fatigue,
+                                                            SAVED_ITEM_PICK: saved_item_pick}})))),
         physical.certificate, physical.raw_jax, physical.raw_native, capsule)
 
 
@@ -412,7 +439,7 @@ def canonical_resumed_jax(state, index, metadata, *, native_input):
         return _complete_key(physical, _from_data(sampled), _saved_block(sampled), _saved_cure(sampled),
             _saved_random_power(sampled), saved_residual_ties=_saved_residual_ties(sampled),
             saved_multihit=_saved_multihit(sampled), saved_delayed_accuracy=_saved_delayed_accuracy(sampled),
-            saved_lock_fatigue=_saved_lock_fatigue(sampled))
+            saved_lock_fatigue=_saved_lock_fatigue(sampled), saved_item_pick=_saved_item_pick(sampled))
     except (ValueError, TypeError, KeyError, IndexError) as error:
         return mapping.Refused((mapping.Gap("capsule", "INVALID_SUCCESSOR_CAPSULE", str(error)),),
             physical.raw_jax)
@@ -466,6 +493,8 @@ def native_successors(native_input, replacement, entry_ties, *, module=None, rul
         resumed_delayed_accuracy = _saved_delayed_accuracy(dict(native_input.raw_jax))
         # Gen 3 batch W06: and its saved lock_fatigue copy (the original draw through repeated suspension).
         resumed_lock_fatigue = _saved_lock_fatigue(dict(native_input.raw_jax))
+        # Gen 3 batch W19 (wave 6): and the saved item_pick copy, by the same save rule.
+        resumed_item_pick = _saved_item_pick(dict(native_input.raw_jax))
         if choices is None:
             report = json.loads(module.conditioned_resume(native_input.raw_native, json.dumps(capsule), replacement, ties))
         else:
@@ -501,7 +530,9 @@ def native_successors(native_input, replacement, entry_ties, *, module=None, rul
                 saved_delayed_accuracy=(resumed_delayed_accuracy if dict(carry)["pending_residual"]
                                         else _NO_DELAYED_ACCURACY),
                 saved_lock_fatigue=(resumed_lock_fatigue if dict(carry)["pending_residual"]
-                                    else _NO_LOCK_FATIGUE))))
+                                    else _NO_LOCK_FATIGUE),
+                saved_item_pick=(resumed_item_pick if dict(carry)["pending_residual"]
+                                 else _NO_ITEM_PICK))))
         if not results or abs(math.fsum(mass for mass, _ in results) - 1) > 1e-6:
             raise ValueError("CONDITIONAL_MASS_NOT_ONE")
         return tuple(results)

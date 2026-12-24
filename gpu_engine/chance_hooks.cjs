@@ -50,6 +50,16 @@ const MAGNITUDE_SPAN=100,PRESENT_SPAN=10,TRI_ATTACK_STATUSES=['brn','par','frz']
 // 2 + v (locked_moves.fatigue_confusion). Inverse: a simulator t is v = t - 2. A tape without the field leaves the draw
 // unresolved (LOCK_FATIGUE_STREAM_ABSENT); it is never coupled to draws[s][7].
 const LOCK_FATIGUE_BOUND=4,LOCK_FATIGUE_MIN=2;
+// Gen 3 batch W19 (wave 6; WIRE-RULINGS "W19: I2"): optional item_pick [2] in [0,60) on any tape schema, the engine's
+// appended ChanceInputs.item_pick (the saved copy on a resumed turn). A flavour berry's onEat addVolatile('confusion')
+// runs confusion's onStart random(2,6) under the berry's Eat (this.event.effect is the berry, this.event.target the
+// holder); it returns 2 + item_pick[holder side] % 4, the engine's berries.consume_i2_berry duration (role
+// item_pick_confusion). An already-confused or Own Tempo holder never reaches that roll. Each side's column is read at
+// most once per nonce (key item_pick:side), so both holders may start confusion in one residual. A tape without the field
+// leaves the duration unresolved (ITEM_PICK_STREAM_ABSENT). Inverse: a simulator duration t is the engine class
+// {t-2+4k : k=0..14}, least member t-2.
+const ITEM_PICK_BOUND=60,ITEM_PICK_CONFUSION_SPAN=4;
+const FLAVOUR_BERRIES=['figyberry','wikiberry','magoberry','aguavberry','iapapaberry'];
 const hasPhazing=c=>[TAPE_V3,TAPE_V4,TAPE_V5,TAPE_V6].includes(c.schema);
 const hasEntryTies=c=>c.schema===TAPE_V4||c.schema===TAPE_V6;
 const hasInfatuation=c=>c.schema===TAPE_V5||c.schema===TAPE_V6;
@@ -68,7 +78,7 @@ function validTape(c){
     &&(c.shed_skin===undefined||row(c.shed_skin,[100,100]))
     &&(c.random_power===undefined||row(c.random_power,[RANDOM_POWER_BOUND,RANDOM_POWER_BOUND]))&&(c.residual_ties===undefined||row(c.residual_ties,[2,2,2,2,2,2,2,2]))&&(c.multihit===undefined||validMultihit(c.multihit))
     &&(c.lock_fatigue===undefined||row(c.lock_fatigue,[LOCK_FATIGUE_BOUND,LOCK_FATIGUE_BOUND]))
-    &&(c.item_pick===undefined||row(c.item_pick,[60,60]))&&(c.protect_stall_order===undefined||c.protect_stall_order===0||c.protect_stall_order===1);
+    &&(c.item_pick===undefined||row(c.item_pick,[ITEM_PICK_BOUND,ITEM_PICK_BOUND]))&&(c.protect_stall_order===undefined||c.protect_stall_order===0||c.protect_stall_order===1);
 }
 function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',options={}) {
   const strictNoRng=options.strictNoRng===true;
@@ -351,6 +361,13 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
     if(!c)return oldRandom.call(this,m,n);
     const from=caller(),s=seat(this);
     if(m===2&&n===6){const t=yawnSleeper(this);if(t)return 2+sleepColumn(c,'yawn_sleep_duration',t.side.n);}
+    // Gen 3 batch W19: a flavour-berry confusion Start at residual 10/4 (no acting Pokemon: checked before MISSING_ACTOR).
+    if(this.effect?.id==='confusion'&&m===2&&n===6&&FLAVOUR_BERRIES.includes(this.event?.effect?.id)){
+      const side=this.event?.target?.side?.n;
+      if(side!==0&&side!==1)return unknown('ITEM_PICK_CONTEXT',{berry:this.event.effect.id});
+      if(!Array.isArray(c.item_pick))return unknown('ITEM_PICK_STREAM_ABSENT',{side});
+      return 2+take(c,'item_pick_confusion',side,c.item_pick[side],'item_pick:'+side)%ITEM_PICK_CONFUSION_SPAN;
+    }
     // Gen 3 batch W06: the lockedmove fatigue confusion's duration, read from the HOLDER's side (the residual expiry has no
     // acting Pokemon of its own), before the actor check and before the generic confusion_duration role.
     if(m===LOCK_FATIGUE_MIN&&n===6&&this.effect?.id==='confusion'&&this.event?.id==='Start'
@@ -615,10 +632,12 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
         if(group.every(h=>h.effect?.id==='truant'&&h.order===27&&originalCallback(h,'Residual'))){
           audit({kind:'INERT_TRUANT_TIE',nonce:c.nonce});return;
         }
-        const heals=new Set(['leftovers','oranberry','sitrusberry','liechiberry','ganlonberry','salacberry','petayaberry','apicotberry','lansatberry','starfberry']);
+        const heals=new Set(['leftovers','oranberry','sitrusberry',...FLAVOUR_BERRIES,'liechiberry','ganlonberry','salacberry','petayaberry','apicotberry','lansatberry','starfberry']);
         const category=h=>heals.has(h.effect?.id)?['heal_tie',0,9,4]:
           ['psn','tox','brn'].includes(h.effect?.id)?['status_tie',1,9,6]:
-          {speedboost:['ability_tie',1,0,3],shedskin:['ability_tie',1,0,3],leechseed:['seed_tie',0,10,5],encore:['encore_tie',1,11,14]}[h.effect?.id];
+          {speedboost:['ability_tie',1,0,3],shedskin:['ability_tie',1,0,3],raindish:['ability_tie',1,0,3],leechseed:['seed_tie',0,10,5],encore:['encore_tie',1,11,14]}[h.effect?.id];
+        // Gen 3 batch W23: Rain Dish (data/mods/gen3/abilities.ts:189-199, order 10, subOrder 3) is the ability pair's third
+        // handler; an equal-Speed pair with the other side's Speed Boost, Shed Skin or Rain Dish reads the same draws[1][0].
         const row=category(group[0]);
         if(row&&group.every(h=>category(h)?.[0]===row[0]&&h.order===10&&h.subOrder===row[3]&&originalCallback(h,'Residual'))){
           const [role,side,column]=row,first=take(c,role,side,c.draws[side][column]);

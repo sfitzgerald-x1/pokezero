@@ -143,10 +143,12 @@ def default_entry_program(text,*,require_infatuation=False):
  strip_m1_recharge(next(n for n in tree.body if isinstance(n,ast.FunctionDef)and n.name=='depart'))
  strip_m2_volatiles(next(n for n in tree.body if isinstance(n,ast.FunctionDef)and n.name=='depart'))
  fields=('spikes_type_count','spikes_item_count','spikes_boots_item','shed_skin')
+ # Gen 3 batch W23 (A2): the declared suffix, Rain Dish's optional flag, built by the factory's one keyword argument.
+ suffix=('rain_dish',)
  table=next(n for n in tree.body if isinstance(n,ast.ClassDef)and n.name=='EntryTable')
- added=[n for n in table.body if isinstance(n,ast.AnnAssign)and n.target.id in fields]
+ added=[n for n in table.body if isinstance(n,ast.AnnAssign)and n.target.id in fields+suffix]
  if added:
-  assert tuple(n.target.id for n in added)==fields
+  assert tuple(n.target.id for n in added) in (fields,fields+suffix)
   expected=ast.parse("x: jax.Array | None = None").body[0]
   assert all(ast.dump(n.annotation)==ast.dump(expected.annotation)and ast.dump(n.value)==ast.dump(expected.value)for n in added)
   table.body=[n for n in table.body if n not in added]
@@ -155,6 +157,11 @@ def default_entry_program(text,*,require_infatuation=False):
   approved=ast.parse("x(jnp.asarray(len(vocab['types']),jnp.int32),jnp.asarray(len(vocab.get('items',[])),jnp.int32),jnp.asarray(next((i for i,name in enumerate(vocab.get('items',[])) if name=='heavydutyboots'),0),jnp.int32),flag({'shedskin'}))").body[0].value.args
   assert [ast.dump(n)for n in arguments[-4:]]==[ast.dump(n)for n in approved]
   del arguments[-4:]
+  if len(added)==len(fields)+len(suffix):
+   keywords=factory.body[-1].value.keywords
+   approved_keyword=ast.parse("x(rain_dish=flag({'raindish'}))").body[0].value.keywords
+   assert [ast.dump(n)for n in keywords]==[ast.dump(n)for n in approved_keyword]
+   del keywords[:]
  return dump_default_program(tree)
 
 
@@ -214,13 +221,41 @@ def run_switch_intimidate(''',
 )
 
 
-def undo_entry(text,delta=GEN3_W04B_ENTRY_DELTA):
+# Gen 3 batch W23's declared entry delta (wave 6): Rain Dish's optional 10/3 residual flag, the last EntryTable field, and the
+# one keyword argument that builds it. Same rules as the W04b pairs; the two tuples' spans are disjoint.
+GEN3_W23_ENTRY_DELTA=(
+ # 7. the appended EntryTable field and its comment, after shed_skin
+ ('    # Gen 3 batch W23 (A2; WIRE-RULINGS "W23: A2"): Rain Dish\'s 10/3 residual flag, APPENDED after Shed Skin\'s (every\n'
+  "    # earlier position unchanged). None (a legacy hand-built table) keeps every old trajectory.\n"
+  "    rain_dish: jax.Array | None = None\n",
+  ""),
+ # 8. from_metadata's keyword argument, after Shed Skin's positional flag
+ ("flag({'shedskin'}),\n        rain_dish=flag({'raindish'}))\n",
+  "flag({'shedskin'}))\n"),
+)
+# Every declared entry edit on this head, in the order they are undone.
+GEN3_ENTRY_DELTA=GEN3_W04B_ENTRY_DELTA+GEN3_W23_ENTRY_DELTA
+
+
+def undo_entry(text,delta=GEN3_ENTRY_DELTA):
  """`text` with each declared (current, previous) pair undone; refuses a pair not found exactly once."""
  for current,previous in delta:
   if text.count(current)!=1:raise AssertionError(f'declared edit not found exactly once: {current[:60]!r}')
   text=text.replace(current,previous)
  return text
 
+
+# Gen 3 batch W12's declared entry delta (wave 3): switchIn resets active_move_actions to 0 at depart.
+GEN3_W12_ENTRY_DELTA=(
+ ("    # Gen 3 batch W12 (M11b.R2): switchIn sets the entrant's activeMoveActions to 0 (sim/battle-actions.ts:158) in the same\n"
+  "    # call as this outgoing cleanup, for EVERY entrant (voluntary, Baton, faint replacement, drag): the count is kept by\n"
+  "    # active position, so zeroing it with the departure is the switch-in reset. A Baton Pass never copies it (baton.py\n"
+  "    # copies before this call and does not name it). States without the leaf (fixtures) skip it.\n"
+  "    if hasattr(state,'active_move_actions'):\n"
+  "        state=state._replace(active_move_actions=state.active_move_actions.at[rows,side].set(\n"
+  "            jnp.where(eligible,0,state.active_move_actions[rows,side])))\n",
+  ""),
+)
 
 # Gen 3 batch W16's declared entry delta (wave 4): a departing mon's Stockpile layers end with its volatiles. Same
 # (current, previous) form. It is newer than W04b's, so it is undone FIRST; the trailing anchor line fixes its position.
@@ -235,10 +270,28 @@ GEN3_W16_ENTRY_DELTA=(
   "    # Remove both ends of linked move traps. A direct Baton remaps/copies its\n"),
 )
 
+# Gen 3 batch W06's declared entry delta (wave 5): a departing mon's M03 lock slot/mon leaves clear at depart.
+GEN3_W06_ENTRY_DELTA=(
+ ("from .state import TRUANT, LOCK_SLOT_LEAVES, LOCK_MON_LEAVES\n"
+  "from .locked_moves import BIDE_SOURCE_NONE\n",
+  "from .state import TRUANT\n"),
+ ("    # Gen 3 batch W06 (WIRE-RULINGS M03.R10): and every lock volatile (lockedmove, rollout, iceball, uproar, bide) with its\n"
+  "    # payload and stamp, the mon's lock clock, Bide's totalDamage and source (-1), and the external charge / recharge\n"
+  "    # stamps (their payloads are zeroed above). defensecurl goes with the volatile mask above. A Baton target got its\n"
+  "    # copies first (baton.copy_to_recipient). States without the leaves (fixtures) skip it.\n"
+  "    if hasattr(state,'locked_move'):\n"
+  "        for name in LOCK_SLOT_LEAVES+LOCK_MON_LEAVES:\n"
+  "            value=getattr(state,name);old=value[rows,side,active]\n"
+  "            gate=eligible[:,None] if old.ndim==2 else eligible\n"
+  "            state=state._replace(**{name:value.at[rows,side,active].set(jnp.where(gate,\n"
+  "                BIDE_SOURCE_NONE if name=='bide_source' else 0,old))})\n",
+  ""),
+)
+
 
 def undo_w16_entry(text):
- """The entry module as it stood after wave 2 (W04b's delta still in it): `text` with W16's declared edit undone."""
- return undo_entry(text,GEN3_W16_ENTRY_DELTA)
+ """The entry module with waves 3-5 depart clears (W06, W16, W12) undone, leaving W04b + W23."""
+ return undo_entry(undo_entry(undo_entry(text,GEN3_W06_ENTRY_DELTA),GEN3_W16_ENTRY_DELTA),GEN3_W12_ENTRY_DELTA)
 
 
 def _sha256(text):
@@ -250,11 +303,11 @@ def pinned_entry_text():
  return subprocess.check_output(['git','show',CURRENT_TRANSITION+':gpu_engine/entry.py'],text=True)
 
 
-def assert_entry_is_pinned_plus_declared(case,text,old,delta=GEN3_W04B_ENTRY_DELTA):
+def assert_entry_is_pinned_plus_declared(case,text,old,delta=GEN3_ENTRY_DELTA):
  """The guard: `text` with `delta` undone is the pinned blob byte for byte (sha256), and its default program equals
  the pinned one. Any undeclared, missing, repeated or changed edit raises AssertionError."""
  restored=undo_entry(text,delta)
- case.assertEqual(_sha256(restored),_sha256(old),'entry.py minus the declared W04b delta is not the pinned transition')
+ case.assertEqual(_sha256(restored),_sha256(old),'entry.py minus the declared W04b and W23 deltas is not the pinned transition')
  case.assertEqual(default_entry_program(restored,require_infatuation=True),default_entry_program(old,require_infatuation=True))
  return restored
 
@@ -365,7 +418,7 @@ class OrdinaryIntimidateEntryTests(unittest.TestCase):
   # ... and neither unknown bit the guard rows above require appears without a guard (bit 1, UNINSTRUMENTED, is the tape's baseline).
   self.assertFalse(bool((clean.refusal[:7]&512).any()));self.assertFalse(bool((clean.refusal[:7]&256).any()))
  def test_original_default_ast_constructor_api_and_source_callback(self):
-  # The entry module is the pinned transition PLUS exactly GEN3_W04B_ENTRY_DELTA, then GEN3_W16_ENTRY_DELTA (tests below).
+  # The entry module is the pinned transition PLUS W04b, W12, W16, W06 and W23 (see the delta tests below).
   source=undo_w16_entry(Path('gpu_engine/entry.py').read_text());old=pinned_entry_text()
   expected=default_entry_program(old,require_infatuation=True)
   assert_entry_is_pinned_plus_declared(self,source,old)
@@ -382,31 +435,33 @@ class OrdinaryIntimidateEntryTests(unittest.TestCase):
   initial_fixture.InitialIntimidateOwningTests.test_default_entry_ast_unchanged_and_original_gen3_callback_pair(self)
  def test_w16_entry_delta_is_exact_and_non_vacuous(self):
   live=Path('gpu_engine/entry.py').read_text();old=pinned_entry_text()
-  # Positive control: W16 undone, then W04b undone, is the pinned blob.
+  # Positive control: W06, W16, W12 undone, then W04b + W23 undone, is the pinned blob.
   assert_entry_is_pinned_plus_declared(self,undo_w16_entry(live),old)
   self.assertNotEqual(undo_w16_entry(live),live)
-  # Without undoing W16 first, W04b's delta alone does not reach the pinned blob.
+  # Without undoing waves 3-5 first, W04b + W23's delta alone does not reach the pinned blob.
   with self.assertRaises(AssertionError):assert_entry_is_pinned_plus_declared(self,live,old)
+  pre_w06=undo_entry(live,GEN3_W06_ENTRY_DELTA)
   (current,previous),=GEN3_W16_ENTRY_DELTA
-  self.assertEqual(live.count(current),1)
-  for name,changed in (('missing',live.replace(current,previous)),('repeated',live.replace(current,current+current)),
-    ('ungated',live.replace(current,current.replace('jnp.where(eligible,0,','jnp.where(~eligible,0,'))),
-    ('wrong_side',live.replace(current,current.replace('.at[rows,side,active]','.at[rows,1-side,active]'))),
-    ('moved',live.replace(current,previous).replace("    if hasattr(state,'perish_counter'):\n",
+  self.assertEqual(pre_w06.count(current),1)
+  for name,changed in (('missing',pre_w06.replace(current,previous)),('repeated',pre_w06.replace(current,current+current)),
+    ('ungated',pre_w06.replace(current,current.replace('jnp.where(eligible,0,','jnp.where(~eligible,0,'))),
+    ('wrong_side',pre_w06.replace(current,current.replace('.at[rows,side,active]','.at[rows,1-side,active]'))),
+    ('moved',pre_w06.replace(current,previous).replace("    if hasattr(state,'perish_counter'):\n",
      current[:-len(previous)]+"    if hasattr(state,'perish_counter'):\n",1))):
    with self.subTest(module_edit=name):
-    self.assertNotEqual(changed,live)
-    with self.assertRaises(AssertionError):undo_w16_entry(changed)
+    self.assertNotEqual(changed,pre_w06)
+    with self.assertRaises(AssertionError):undo_entry(changed,GEN3_W16_ENTRY_DELTA)
   with self.subTest(module_edit='undeclared line beside it'):
-   changed=live.replace(current,'    counter=counter+0\n'+current);self.assertNotEqual(changed,live)
-   with self.assertRaises(AssertionError):assert_entry_is_pinned_plus_declared(self,undo_w16_entry(changed),old)
+   changed=pre_w06.replace(current,'    counter=counter+0\n'+current);self.assertNotEqual(changed,pre_w06)
+   with self.assertRaises(AssertionError):
+    assert_entry_is_pinned_plus_declared(self,undo_entry(undo_entry(changed,GEN3_W16_ENTRY_DELTA),GEN3_W12_ENTRY_DELTA),old)
  def test_w04b_entry_delta_is_exact_and_non_vacuous(self):
   # W16's later edit is undone first, so this text is the entry module W04b left.
   source=undo_w16_entry(Path('gpu_engine/entry.py').read_text());old=pinned_entry_text()
   # (c) The delta undone from the head text reproduces the pinned blob: sha256 of the restored text equals sha256 of
   # `git show CURRENT_TRANSITION:gpu_engine/entry.py`, and the head itself is not that blob (the delta is not empty).
   self.assertNotEqual(_sha256(source),_sha256(old))
-  for current,previous in GEN3_W04B_ENTRY_DELTA:
+  for current,previous in GEN3_ENTRY_DELTA:
    with self.subTest(edit=current[:60]):
     self.assertEqual(source.count(current),1);self.assertNotEqual(current,previous)
   self.assertEqual(_sha256(undo_entry(source)),_sha256(old))
@@ -414,9 +469,9 @@ class OrdinaryIntimidateEntryTests(unittest.TestCase):
   assert_entry_is_pinned_plus_declared(self,source,old)
   # (a) Removing any one declared edit fails the guard: (a1) from the declaration, the undone text keeps that span;
   # (a2) from the module (that edit already reverted on a copy), the full declaration no longer finds it exactly once.
-  for index,(current,previous) in enumerate(GEN3_W04B_ENTRY_DELTA):
+  for index,(current,previous) in enumerate(GEN3_ENTRY_DELTA):
    with self.subTest(missing_declared_edit=index):
-    fewer=GEN3_W04B_ENTRY_DELTA[:index]+GEN3_W04B_ENTRY_DELTA[index+1:]
+    fewer=GEN3_ENTRY_DELTA[:index]+GEN3_ENTRY_DELTA[index+1:]
     self.assertNotEqual(_sha256(undo_entry(source,fewer)),_sha256(old))
     with self.assertRaises(AssertionError):assert_entry_is_pinned_plus_declared(self,source,old,fewer)
    with self.subTest(missing_module_edit=index):
@@ -429,7 +484,7 @@ class OrdinaryIntimidateEntryTests(unittest.TestCase):
     with self.assertRaises(AssertionError):assert_entry_is_pinned_plus_declared(self,changed,old)
    with self.subTest(repeated_declared_edit=index):
     with self.assertRaises(AssertionError):
-     assert_entry_is_pinned_plus_declared(self,source,old,GEN3_W04B_ENTRY_DELTA+((current,previous),))
+     assert_entry_is_pinned_plus_declared(self,source,old,GEN3_ENTRY_DELTA+((current,previous),))
   # (b) One extra undeclared line on a copy of the module fails the guard: in the default path, as a module global,
   # and inside the observer branch, which the default-program comparison alone erases (so the byte identity is what
   # rejects it).

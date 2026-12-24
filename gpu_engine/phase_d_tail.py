@@ -274,9 +274,11 @@ def _check_requests(state,phase,j):
 # Gen 3 batch W05 (wave-2 refit, VERDICT-W05-DESIGN Q3-Q4 "Missing writer scope"): the multihit copy (BattleState 83
 # multihit_draws, per lane (2,20); ChanceInputs 10 multihit) appended after K's two, in the state's leaf order.
 # Gen 3 batch W08 (wave-3 integration): the delayed_accuracy copy (BattleState 88, per lane (2,); ChanceInputs 11) after it.
-# Gen 3 batch W06 (wave 5): the lock_fatigue copy (BattleState 100, per lane (2,); ChanceInputs 12) appended last.
+# Gen 3 batch W06 (wave 5): the lock_fatigue copy (BattleState 100, per lane (2,); ChanceInputs 12) appended after it.
+# Gen 3 batch W19 (wave 6): the item_pick copy (BattleState 102, per lane (2,); ChanceInputs 13) appended last. `nature`
+# is immutable constructor metadata, not a chance operand.
 SAVED_OPERANDS=(('random_power_draws','random_power'),('residual_tie_draws','residual_ties'),('multihit_draws','multihit'),
-    ('delayed_accuracy_draws','delayed_accuracy'),('lock_fatigue_draws','lock_fatigue'))
+    ('delayed_accuracy_draws','delayed_accuracy'),('lock_fatigue_draws','lock_fatigue'),('item_pick_draws','item_pick'))
 SAVED_OPERAND_UNAVAILABLE='PUBLIC_REPLACEMENT_SAVED_OPERAND_UNAVAILABLE'
 
 

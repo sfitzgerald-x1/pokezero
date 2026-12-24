@@ -110,7 +110,9 @@ class GridBatchChanceTests(unittest.TestCase):
         self.assertEqual(tuple(shapes).index('delayed_accuracy'), 11)
         self.assertEqual(shapes['lock_fatigue'], (1, 2))                      # W06: CI position 12
         self.assertEqual(tuple(shapes).index('lock_fatigue'), 12)
-        self.assertEqual(len(shapes), 13)
+        self.assertEqual(shapes['item_pick'], (1, 2))                         # W19: CI position 13
+        self.assertEqual(tuple(shapes).index('item_pick'), 13)
+        self.assertEqual(len(shapes), 14)
         sampled = _sampled_block(1)
         for name in transition.ChanceInputs._fields:
             self.assertEqual(tuple(getattr(sampled, name).shape), shapes[name], name)
@@ -261,8 +263,8 @@ class RolloutTruthCapsuleTests(unittest.TestCase):
 
     def test_current_capsule(self):
         from gpu_engine import transition
-        # The current capsule carries all thirteen fields (K's ten, W05's [1,2,20] multihit bank, W08's [1,2] roll, W06's [1,2] lock_fatigue).
-        current = _capsule(multihit=[W05_BANK], delayed_accuracy=[[99, 3]], lock_fatigue=[[0, 3]])
+        # The current capsule carries all fourteen fields (K's ten, W05's [1,2,20] multihit bank, W08's [1,2] roll, W06's [1,2] lock_fatigue, W19's [1,2] item_pick).
+        current = _capsule(multihit=[W05_BANK], delayed_accuracy=[[99, 3]], lock_fatigue=[[0, 3]], item_pick=[[3, 59]])
         arrays = self.drt.chance_capsule(current)
         self.assertEqual(tuple(arrays), transition.ChanceInputs._fields)
         self.assertTrue(all(a.dtype == np.int32 for a in arrays.values()))
@@ -273,6 +275,9 @@ class RolloutTruthCapsuleTests(unittest.TestCase):
         self.assertEqual(np.asarray(out.multihit).tolist(), [W05_BANK])
         self.assertEqual(np.asarray(out.delayed_accuracy).tolist(), [[99, 3]])
         self.assertEqual(np.asarray(out.lock_fatigue).tolist(), [[0, 3]])
+        self.assertEqual(np.asarray(out.item_pick).tolist(), [[3, 59]])
+        # W05's eleven-field capsule is now a historical one: item_pick absent, key-derived.
+        self.assertIsNone(self.child(_capsule(multihit=[W05_BANK])).item_pick)
         sampled = {k: np.asarray(v).tolist() for k, v in _sampled_block(1)._asdict().items()}   # as the bank's _host
         self.assertEqual(set(self.drt.chance_capsule(sampled)), set(transition.ChanceInputs._fields))
 
@@ -342,7 +347,13 @@ class RolloutTruthCapsuleTests(unittest.TestCase):
             fatigue_shape=(_capsule(lock_fatigue=[[0] * 8]), 'lock_fatigue'),
             fatigue_two_rows=(_capsule(lock_fatigue=[[0, 0], [0, 0]]), 'lock_fatigue'),
             fatigue_float=(_capsule(lock_fatigue=[[0.5, 0.5]]), 'lock_fatigue'),
-            fatigue_none=(_capsule(lock_fatigue=None), 'lock_fatigue'))
+            fatigue_none=(_capsule(lock_fatigue=None), 'lock_fatigue'),
+            # W19 only: malformed item_pick streams.
+            item_pick_bound=(_capsule(item_pick=[[0, 60]]), 'item_pick'),
+            item_pick_negative=(_capsule(item_pick=[[-1, 0]]), 'item_pick'),
+            item_pick_shape=(_capsule(item_pick=[[0]]), 'item_pick'),
+            item_pick_bool=(_capsule(item_pick=[[True, 0]]), 'item_pick'),
+            item_pick_none=(_capsule(item_pick=None), 'item_pick'))
         for label, (capsule, name) in cases.items():
             with self.subTest(label=label):
                 with self.assertRaisesRegex(ValueError, name):
@@ -359,8 +370,8 @@ class RolloutTruthCapsuleTests(unittest.TestCase):
         from gpu_engine import state as engine_state
         self.assertTrue({'effect', 'shed_skin', 'random_power', 'residual_ties'} <= set(self.drt.OPTIONAL_CAPSULE_FIELDS))
         self.assertEqual(set(self.drt.OPTIONAL_CAPSULE_FIELDS),
-                         {'effect', 'shed_skin', 'random_power', 'residual_ties', 'multihit', 'delayed_accuracy', 'lock_fatigue'})
-        self.assertTrue({'random_power_draws', 'residual_tie_draws', 'multihit_draws', 'delayed_accuracy_draws', 'lock_fatigue_draws'}
+                         {'effect', 'shed_skin', 'random_power', 'residual_ties', 'multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick'})
+        self.assertTrue({'random_power_draws', 'residual_tie_draws', 'multihit_draws', 'delayed_accuracy_draws', 'lock_fatigue_draws', 'item_pick_draws'}
                         <= set(engine_state.BattleState._fields))
         self.assertFalse(set(self.drt.OPTIONAL_CAPSULE_FIELDS) & set(engine_state.BattleState._fields))
         self.assertNotIn('multihit_draws', self.drt.OPTIONAL_CAPSULE_FIELDS)
@@ -535,7 +546,10 @@ class StorageLayoutTests(unittest.TestCase):
                                   ('multihit', [[[0.5] * 20] * 2]), ('multihit', [[[True] + [0] * 19, [0] * 20]]),
                                   # Gen 3 batch W06: finite_gameplay_comparison LOCK_FATIGUE_BOUND (4)
                                   ('lock_fatigue', [[0, 0], [0, 0]]), ('lock_fatigue', [[0] * 8]),
-                                  ('lock_fatigue', [[0, 4]]), ('lock_fatigue', [[0.5, 0.5]])):
+                                  ('lock_fatigue', [[0, 4]]), ('lock_fatigue', [[0.5, 0.5]]),
+                                  # W19 only: malformed item_pick input streams, checked whole on either turn.
+                                  ('item_pick', [[0, 0], [0, 0]]), ('item_pick', [[0]]), ('item_pick', [[0, 60]]),
+                                  ('item_pick', [[-1, 0]]), ('item_pick', [[0.5, 0.5]]), ('item_pick', [[True, 0]])):
                     with self.subTest(pending=pending, name=name, bad=bad):
                         with self.assertRaisesRegex(ValueError, 'actual original finite chance operands required'):
                             control.begin(captured(self.chance(**{name: bad})), layout)

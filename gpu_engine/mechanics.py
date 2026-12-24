@@ -42,7 +42,8 @@ def gen3_damage(*, level, power, attack, defense, attack_stage=0, defense_stage=
                 attack_num=1, attack_den=1, defense_num=1, defense_den=1,
                 halve_defense=False,
                 weather_num=1, weather_den=1, phase1_num=1, phase1_den=1, screen=False,
-                effectiveness_num=1, effectiveness_den=1, immune=False, roll=100):
+                effectiveness_num=1, effectiveness_den=1, immune=False, roll=100,
+                final_num=1, final_den=1):
     """Singles damage with resolved stat/weather/type modifiers and roll 85..100.
 
     Caller resolves move category (by type in Gen 3), item/ability stat modifiers,
@@ -50,6 +51,19 @@ def gen3_damage(*, level, power, attack, defense, attack_stage=0, defense_stage=
     function. Crits ignore only adverse offense and favorable defense stages.
     Mirrors gen3/scripts.ts: burn/screens/weather BEFORE +2, then crit, STAB,
     net type effectiveness and finally the random roll.
+
+    `final_num` / `final_den` (Gen 3 batch W07, WIRE-RULINGS X9; appended last, default 1/1): the ONE final-stage
+    multiplier pair, the Gen 3 final `ModifyDamage` event (data/mods/gen3/scripts.ts:126-127), applied after type
+    effectiveness and before the random factor (:130). With the default the call is the identity modify(base) this
+    function always ran there (modify(value, 1, 1) == modify(value)), so every existing caller is unchanged.
+    Contract for every user of the pair (W07 now, W11 next):
+    - W07 passes two_turn.damage_modifier (2/1 for Fly vs Gust / Twister, Dig vs Earthquake / Magnitude, Dive vs Surf /
+      Whirlpool; 1/1 otherwise). Bounce's doubling is a BasePower change (two_turn.base_power), never this pair.
+    - W11 (Minimize, data/moves.ts:11940-11944) MULTIPLIES its factor into the same pair at the caller:
+      final_num = w07_num * w11_num, final_den = w07_den * w11_den. Every Gen 3 factor here is an integer x2, so the
+      product is exactly Showdown's chained modifier (chainModify keeps (4096*2*4096*2 + 2048) >> 12 = 4096*4 exact).
+      No batch adds a second final-stage keyword, a second scaling of the result or a second randomization.
+    The pair is one Q12 modify (numerator * 4096 // denominator) like every other stage of this function.
     """
     atk_stage = jnp.where(critical & (jnp.asarray(attack_stage) < 0), 0, attack_stage)
     def_stage = jnp.where(critical & (jnp.asarray(defense_stage) > 0), 0, defense_stage)
@@ -84,7 +98,8 @@ def gen3_damage(*, level, power, attack, defense, attack_stage=0, defense_stage=
     # Confusion/Struggle's ??? type skips that event altogether.
     base = jnp.where(typeless, base, modify(base, jnp.where(stab, 3, 1), jnp.where(stab, 2, 1)))
     base = base * effectiveness_num // effectiveness_den
-    base = modify(base)  # final ModifyDamage event before randomization
+    # Final ModifyDamage event before randomization: the one X9 pair (default 1/1 = the former identity modify).
+    base = modify(base, final_num, final_den)
     damage = jnp.maximum(1, (base.astype(jnp.uint32)
                             * jnp.asarray(roll, jnp.uint32) // 100).astype(jnp.int32))
     return jnp.where(immune | (jnp.asarray(power) <= 0), 0, damage)

@@ -63,6 +63,7 @@ from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from . import mechanics as m
 
@@ -211,3 +212,155 @@ def consume_leppa(table, item, moves, pp, max_pp, hp, *, eligible=True):
     hit = jnp.arange(4) == slot[..., None]
     restored = jnp.where(hit, jnp.minimum(pp + LEPPA_PP, max_pp), pp)
     return LeppaResult(jnp.where(eaten, 0, item), restored, eaten, slot)
+
+
+# ------------------------------------------------------------------------------------------------------------------------
+# Gen 3 batch W19 (I2): Oran, Sitrus and the five flavour berries. Binding rules: docs/gen3/WIRE-RULINGS.md "W19: I2"
+# (eighth pass); design docs/gen3/g13_nature_quick_claw.md sections 1.1, 2, 3.1.
+#
+# Simulator (Showdown 24c80eef), READ for this batch: data/mods/gen3/items.ts aguavberry :2-12, oranberry :269-279,
+# sitrusberry :358-371 (onEat this.heal(30)). Each removes onUpdate and eats at onResidualOrder 10, onResidualSubOrder 4
+# when `pokemon.hp <= pokemon.maxhp / 2`. Figy :91-101, Iapapa :127-137, Mago :214-224, Wiki :417-427 as WIRE-RULINGS cites
+# them (not re-read here). Heal amounts and the minus-stat mappings are the module reviewer's confirmed values (WR W19
+# "Required behaviour at the pin"): Oran 10, Sitrus 30, flavour max(1, floor(maxhp/8)); Figy atk, Wiki spa, Mago spe,
+# Aguav spd, Iapapa def. Natures: data/natures.ts:1-117 (READ): the `minus` stat of each nature, neutral natures none.
+#
+# These eat ONLY at the residual 10/4 item event (the engine's existing "heal" pair, shared with Leftovers and the pinch
+# berries; residual_order.py:30-40), never at an Update site. One held item per holder, so at most one of Leftovers, a
+# pinch berry and an I2 berry acts for a holder at that event.
+# ------------------------------------------------------------------------------------------------------------------------
+
+I2_IDS = ("oranberry", "sitrusberry", "figyberry", "wikiberry", "magoberry", "aguavberry", "iapapaberry")
+I2_FIXED_HEAL = {"oranberry": 10, "sitrusberry": 30}
+# The flavour berries' minus stat (confusion when the holder's nature lowers it).
+FLAVOUR_MINUS = {"figyberry": "atk", "wikiberry": "spa", "magoberry": "spe", "aguavberry": "spd", "iapapaberry": "def"}
+# Stat codes for the minus-stat columns; 0 means "no minus stat" (neutral nature / not a flavour berry).
+MINUS_STAT_CODE = {"atk": 1, "def": 2, "spa": 3, "spd": 4, "spe": 5}
+# data/natures.ts:1-117 (READ at the pin): each nature id and its minus stat; None for the five neutral natures.
+NATURE_MINUS = {
+    "adamant": "spa", "bashful": None, "bold": "atk", "brave": "spe", "calm": "atk", "careful": "spa", "docile": None,
+    "gentle": "def", "hardy": None, "hasty": "def", "impish": "spa", "jolly": "spa", "lax": "spd", "lonely": "def",
+    "mild": "def", "modest": "atk", "naive": "spd", "naughty": "spd", "quiet": "spe", "quirky": None, "rash": "spd",
+    "relaxed": "spe", "sassy": "spe", "serious": None, "timid": "atk",
+}
+# W24 retrofits its last_item write HERE (WIRE-RULINGS W19 restriction 1; M10.R3): the one named I2 eat site. The step
+# calls transition._w19_i2_eat_site_hook with this name and the I2Result; until W24 that hook writes nothing.
+I2_EAT_SITE = "w19.residual_10_4.i2_berry_eat"
+# Named refusals of the constructor's nature-provenance check (WR W19 State: missing / unknown metadata is rejected).
+NATURE_PROVENANCE_MISSING = "I2_NATURE_PROVENANCE_MISSING"
+NATURE_UNKNOWN = "I2_NATURE_UNKNOWN"
+
+
+class I2Columns(NamedTuple):
+    i2_heal: jax.Array       # [I] int32, Oran 10 / Sitrus 30; 0 for every other item (flavour berries use i2_flavour)
+    i2_flavour: jax.Array    # [I] int32, the flavour berry's MINUS_STAT_CODE (1..5); 0 for every other item
+    nature_minus: jax.Array  # [N] int32, MINUS_STAT_CODE of each nature vocabulary id; 0 neutral and for id 0 (no record)
+
+
+def i2_columns(vocab):
+    """The I2 item columns and the nature minus table, keyed by NAME (item and nature vocabularies).
+
+    The nature table is checked at table build against the `natures` vocabulary: every id other than '_none' at index 0
+    must be a known Gen 3 nature (NATURE_MINUS), else ValueError. A vocabulary without `natures` gives a one-entry table
+    (only id 0, no record): any battle with an I2 berry then fails the constructor's provenance check, never a silent
+    neutral nature."""
+    items = vocab["items"]
+    natures = vocab.get("natures")
+    if natures is None:
+        minus = [0]
+    else:
+        minus = []
+        for index, name in enumerate(natures):
+            if index == 0 and name == "_none":
+                minus.append(0)
+                continue
+            if name not in NATURE_MINUS:
+                raise ValueError(f"{NATURE_UNKNOWN}: nature vocabulary id {index} {name!r} is not a Gen 3 nature")
+            stat = NATURE_MINUS[name]
+            minus.append(0 if stat is None else MINUS_STAT_CODE[stat])
+    return I2Columns(jnp.asarray([I2_FIXED_HEAL.get(name, 0) for name in items], jnp.int32),
+                     jnp.asarray([MINUS_STAT_CODE[FLAVOUR_MINUS[name]] if name in FLAVOUR_MINUS else 0 for name in items],
+                                 jnp.int32),
+                     jnp.asarray(minus, jnp.int32))
+
+
+class I2Result(NamedTuple):
+    item: jax.Array       # item after the residual (0 where eaten; the existing residual item write stores it)
+    hp: jax.Array         # HP after the heal (capped at max_hp)
+    confusion: jax.Array  # confusion_counter after the Start (2 + item_pick % 4 where it ran)
+    eaten: jax.Array      # bool: -enditem|X|<Berry>|[eat] then -heal|X|<hp>|[from] item: <Berry>
+    started: jax.Array    # bool: the flavour-berry confusion Start ran (-start|X|confusion); item_pick was READ
+    berry: jax.Array      # int32: the eaten item id (W24's last_item value at I2_EAT_SITE); 0 where nothing was eaten
+
+
+def consume_i2_berry(table, item, hp, max_hp, nature, confusion, own_tempo, item_pick, *, eligible=True):
+    """One residual 10/4 I2 item handler for one side's active ([...] lanes, one item each).
+
+    table: an object with the I2Columns fields (items.ItemTable carries them). eligible: the caller's residual mask (the
+    battle continues, this lane's heal event, the side's active). The holder eats when it has HP, holds an I2 berry and
+    hp*2 <= max_hp (integer cross-multiplication of `hp <= maxhp / 2`; exact for odd max HP); never at 0 HP (a lethal
+    earlier residual leaves it uneaten: eatItem refuses at 0 HP, sim/pokemon.ts:1791-1829 as WR W19 cites it).
+
+    Heal: Oran 10, Sitrus 30, flavour max(1, max_hp // 8), capped at max_hp. A flavour berry whose minus stat is the
+    holder's nature's minus stat starts confusion through the existing confusion start: the Start runs iff
+    `eaten & disliked & ~already_confused & ~own_tempo`; Safeguard does NOT block it (self-inflicted). Only then is
+    item_pick read, as 2 + item_pick % 4. Oran and Sitrus read nothing."""
+    item = jnp.asarray(item, jnp.int32)
+    hp, max_hp = jnp.asarray(hp, jnp.int32), jnp.asarray(max_hp, jnp.int32)
+    confusion = jnp.asarray(confusion, jnp.int32)
+    fixed, flavour = table.i2_heal[item], table.i2_flavour[item]
+    eaten = jnp.asarray(eligible) & (hp > 0) & ((fixed > 0) | (flavour > 0)) & (hp * 2 <= max_hp)
+    amount = jnp.where(flavour > 0, jnp.maximum(1, max_hp // 8), fixed)
+    healed = jnp.where(eaten, jnp.minimum(max_hp, hp + amount), hp)
+    size = table.nature_minus.shape[0]
+    nature = jnp.asarray(nature, jnp.int32)
+    disliked = (flavour > 0) & (nature > 0) & (nature < size) & (table.nature_minus[jnp.clip(nature, 0, size - 1)] == flavour)
+    started = eaten & disliked & (confusion == 0) & ~jnp.asarray(own_tempo, bool)
+    confusion = jnp.where(started, 2 + jnp.asarray(item_pick, jnp.int32) % 4, confusion)
+    return I2Result(jnp.where(eaten, 0, item), healed, confusion, eaten, started, jnp.where(eaten, item, 0))
+
+
+def verify_nature_provenance(table, items, natures):
+    """Host-side constructor check (WR W19 State; g13 section 2). `items` [B,2,6] item ids of the battles being built,
+    `natures` [B,2,6] nature ids or None when the pool carries no nature metadata.
+
+    A battle with an I2 berry anywhere in it (held by either side, so receivable by any member through Trick) requires a
+    verified nature for EVERY member: missing metadata raises NATURE_PROVENANCE_MISSING; an id that is 0 (no record) or
+    outside the table's checked nature vocabulary raises NATURE_UNKNOWN. A battle with no I2 berry is a legacy inactive
+    fixture for this purpose and is not checked. Never assigns a neutral nature.
+
+    Returns the [B] bool mask of battles that hold an I2 berry (the battles whose nature the constructor loads)."""
+    items = np.asarray(items)
+    heal, flavour = np.asarray(table.i2_heal), np.asarray(table.i2_flavour)
+    i2 = (heal > 0) | (flavour > 0)
+    none = np.zeros(items.shape[:1], bool)
+    if items.size == 0 or not i2.any():
+        return none
+    inside = (items >= 0) & (items < i2.shape[0])
+    holders = np.where(inside, i2[np.clip(items, 0, i2.shape[0] - 1)], False)
+    battles = holders.reshape(items.shape[0], -1).any(axis=-1)
+    if not battles.any():
+        return battles
+    if natures is None:
+        raise ValueError(f"{NATURE_PROVENANCE_MISSING}: a battle holds an I2 berry but the pool has no nature metadata")
+    natures = np.asarray(natures)
+    if natures.shape != items.shape:
+        raise ValueError(f"{NATURE_PROVENANCE_MISSING}: nature metadata must be shaped like the items {items.shape}")
+    size = int(np.asarray(table.nature_minus).shape[0])
+    chosen = natures[battles]
+    if np.any(chosen <= 0) or np.any(chosen >= size):
+        raise ValueError(f"{NATURE_UNKNOWN}: a battle with an I2 berry has a member without a known nature")
+    return battles
+
+
+def i2_columns_from_pool(pool):
+    """The I2 columns from a packed pool's own metadata (team_pool's `metadata_utf8`), or None when the pool carries no
+    metadata (an authored fixture). Used by the constructor when it is not given the engine table."""
+    if "metadata_utf8" not in pool:
+        return None
+    import json
+    metadata = json.loads(bytes(np.asarray(pool["metadata_utf8"], np.uint8)).decode())
+    vocab = metadata.get("vocabulary") if isinstance(metadata, dict) else None
+    if not isinstance(vocab, dict) or "items" not in vocab:
+        return None
+    return i2_columns(vocab)

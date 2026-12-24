@@ -71,9 +71,13 @@ RESIDUAL_TIES_COLUMNS = 8
 # random(2, 6) with 2 + v (role 'lock_fatigue'). Default 0: a fatigue confusion lasts 2. Column 3 of residual_ties
 # orders a two-handler Uproar Residual group (role 'residual_tie:3').
 LOCK_FATIGUE_BOUND = 4
+# Gen 3 batch W19 (wave 6): item_pick [2] in [0, 60), the engine's ChanceInputs.item_pick (per side: field
+# item_pick.<side>). chance_hooks.cjs answers a flavour-berry confusion Start's duration random(2, 6) with 2 + v % 4
+# (role 'item_pick_confusion'), the value the engine's residual 10/4 handler reads (berries.consume_i2_berry). Default 0.
+ITEM_PICK_BOUND = 60
 DEFAULT_TAPE = dict(draws=[list(DEFAULT_ROW), list(DEFAULT_ROW)], secondary=[99, 99], sleep_talk=[0, 0],
                     effect=[[15, 0, 0, 0, 1], [15, 0, 0, 0, 1]], phazing=[0, 0], shed_skin=[99, 99], random_power=[0, 0],
-                    residual_ties=[0] * RESIDUAL_TIES_COLUMNS, lock_fatigue=[0, 0])
+                    residual_ties=[0] * RESIDUAL_TIES_COLUMNS, lock_fatigue=[0, 0], item_pick=[0, 0])
 # Entry coordinates are authored separately, then shared with the v6 Showdown tape.
 # The initial coin is shared by both initializers; resuming is derived from engine state.
 DEFAULT_AUX = dict(entry_ties=[0, 0], initial_tie=0)
@@ -94,7 +98,7 @@ MULTIHIT_MAX_HITS = 5                             # multihit.MAX_HITS
 RANDOM_POWER_BOUND = 30300
 BOUNDS = dict(draws=DRAW_BOUNDS, effect=EFFECT_BOUNDS, secondary=100, sleep_talk=60, phazing=60, entry_ties=2, initial_tie=2,shed_skin=100,
               random_power=RANDOM_POWER_BOUND, residual_ties=2, multihit=MULTIHIT_BOUNDS,
-              lock_fatigue=LOCK_FATIGUE_BOUND)
+              lock_fatigue=LOCK_FATIGUE_BOUND, item_pick=ITEM_PICK_BOUND)
 
 
 def psywave_percent(draw):
@@ -605,6 +609,8 @@ class Engine:
         if 'random_power' in self.transition.ChanceInputs._fields:fields['random_power']=stack('random_power')
         # Gen 3 batch W13: the same explicit residual_ties row the Showdown tape carries (never key-derived here).
         if 'residual_ties' in self.transition.ChanceInputs._fields:fields['residual_ties']=stack('residual_ties')
+        # Gen 3 batch W19 (wave 6): the same explicit item_pick pair the Showdown tape carries (never key-derived here).
+        if 'item_pick' in self.transition.ChanceInputs._fields:fields['item_pick']=stack('item_pick')
         # Gen 3 batch W05 (ruling Q6): the optional multihit bank, exactly the [2][20] rows the Showdown tape carries, when
         # every tape of the step carries it. A step whose tapes carry none leaves ChanceInputs.multihit to the engine's
         # key-derived stream; chance_hooks.cjs then refuses every simulator reader of it (MULTIHIT_STREAM_ABSENT), so no

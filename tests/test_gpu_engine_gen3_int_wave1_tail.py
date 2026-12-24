@@ -63,7 +63,8 @@ def poisoned(state, reference):
         multihit_draws=j.asarray((np.asarray(reference.multihit) + 1) % W05_BOUNDS, j.int32),
         delayed_accuracy_draws=j.asarray((np.asarray(reference.delayed_accuracy) + 1) % 100, j.int32),
         # Gen 3 batch W06: the fifth saved operand, lock_fatigue_draws, bound transition.LOCK_FATIGUE_BOUND
-        lock_fatigue_draws=j.asarray((np.asarray(reference.lock_fatigue) + 1) % transition.LOCK_FATIGUE_BOUND, j.int32))
+        lock_fatigue_draws=j.asarray((np.asarray(reference.lock_fatigue) + 1) % transition.LOCK_FATIGUE_BOUND, j.int32),
+        item_pick_draws=j.asarray((np.asarray(reference.item_pick) + 1) % 60, j.int32))   # W19: bound 60
 
 
 class TailSavedOperands(unittest.TestCase):
@@ -79,7 +80,7 @@ class TailSavedOperands(unittest.TestCase):
                              ('sleep_talk_draws', 'sleep_talk'), ('effect_draws', 'effect'), ('shed_skin_draws', 'shed_skin'),
                              ('random_power_draws', 'random_power'), ('residual_tie_draws', 'residual_ties'),
                              ('multihit_draws', 'multihit'), ('delayed_accuracy_draws', 'delayed_accuracy'),
-                             ('lock_fatigue_draws', 'lock_fatigue')):   # Gen 3 batch W06: appended last
+                             ('lock_fatigue_draws', 'lock_fatigue'), ('item_pick_draws', 'item_pick')):
             with self.subTest(leaf=leaf):
                 np.testing.assert_array_equal(np.asarray(getattr(state, leaf)), np.asarray(getattr(sample, stream)))
 
@@ -208,6 +209,23 @@ class TailSavedOperands(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, '^' + tail.SAVED_OPERAND_UNAVAILABLE + '$'):
                     restore(poisoned(self.state, self.reference), self.spec, self.cursors, self.phase, self.meta)
 
+    def test_a_sample_that_cannot_carry_the_item_pick_operand_refuses_by_name(self):
+        """W19 only: a sample with the five earlier operands intact but no lawful item_pick refuses by the same name. W06's
+        eleven-field _Residual (no `item_pick`) is an actual historical shape."""
+        r = self.reference
+        w06_residual = namedtuple('W06Residual', 'draws phazing secondary sleep_talk effect shed_skin random_power '
+                                                 'residual_ties multihit delayed_accuracy lock_fatigue')
+        cases = dict(
+            w06_eleven_field_residual=w06_residual(*(getattr(r, name) for name in w06_residual._fields)),
+            item_pick_none=r._replace(item_pick=None),
+            item_pick_one_side=r._replace(item_pick=r.item_pick[:, :1]),
+            item_pick_two_rows=r._replace(item_pick=j.concatenate((r.item_pick, r.item_pick))),
+            item_pick_float=r._replace(item_pick=r.item_pick.astype(j.float32)))
+        for label, sample in cases.items():
+            with self.subTest(sample=label), patch.object(pending_chance, 'sample_chance_inputs', return_value=sample):
+                with self.assertRaisesRegex(ValueError, '^' + tail.SAVED_OPERAND_UNAVAILABLE + '$'):
+                    restore(poisoned(self.state, self.reference), self.spec, self.cursors, self.phase, self.meta)
+
     def test_a_paid_residual_writes_no_operand(self):
         """Control: with the residual already paid the tail samples nothing and leaves every saved leaf untouched."""
         request, payload, lines = fixture(paid=True)
@@ -224,20 +242,21 @@ class TailSavedOperands(unittest.TestCase):
 
     def test_the_optimized_residual_tuple_carries_both_operands(self):
         """Before: _Residual had six fields, so consumed() dropped both operands (AttributeError on .random_power).
-        W05: K's two operands keep their positions 6-7; multihit follows at 8, W08's delayed_accuracy at 9, W06's lock_fatigue at 10."""
+        W05: K's two operands keep their positions 6-7; multihit follows at 8, W08's delayed_accuracy at 9, W06's lock_fatigue at 10, W19's item_pick at 11."""
         self.assertEqual(pending_chance._Residual._fields[:6],
                          ('draws', 'phazing', 'secondary', 'sleep_talk', 'effect', 'shed_skin'))
         self.assertEqual(pending_chance._Residual._fields[6:8], ('random_power', 'residual_ties'))
-        self.assertEqual(pending_chance._Residual._fields[8:], ('multihit', 'delayed_accuracy', 'lock_fatigue'))
+        self.assertEqual(pending_chance._Residual._fields[8:], ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick'))
         self.assertTrue(set(pending_chance._Residual._fields) <= set(transition.ChanceInputs._fields))
         self.assertEqual(tail.SAVED_OPERANDS[:2], (('random_power_draws', 'random_power'),
                                                    ('residual_tie_draws', 'residual_ties')))
         self.assertEqual(tail.SAVED_OPERANDS[2:], (('multihit_draws', 'multihit'),
                                                    ('delayed_accuracy_draws', 'delayed_accuracy'),
-                                                   ('lock_fatigue_draws', 'lock_fatigue')))
+                                                   ('lock_fatigue_draws', 'lock_fatigue'),
+                                                   ('item_pick_draws', 'item_pick')))
         self.assertEqual({leaf for leaf, _ in tail.SAVED_OPERANDS},
                          {'random_power_draws', 'residual_tie_draws', 'multihit_draws',
-                          'delayed_accuracy_draws', 'lock_fatigue_draws'})
+                          'delayed_accuracy_draws', 'lock_fatigue_draws', 'item_pick_draws'})
         consumed = pending_chance.consumed(self.reference)
         for stream in pending_chance._Residual._fields:
             with self.subTest(stream=stream):
@@ -261,7 +280,8 @@ class RegressIntegritySum(unittest.TestCase):
     def counts(self, **changed):
         counts = dict(changed_but_uninvolved=0, changed_involved_unexpected_fields=0, shed_skin_integrity_failures=0,
                       random_power_integrity_failures=0, residual_ties_integrity_failures=0,
-                      multihit_integrity_failures=0, delayed_accuracy_integrity_failures=0, lock_fatigue_integrity_failures=0)
+                      multihit_integrity_failures=0, delayed_accuracy_integrity_failures=0,
+                      lock_fatigue_integrity_failures=0, item_pick_integrity_failures=0)
         counts.update(changed)
         return counts
 
@@ -279,7 +299,8 @@ class RegressIntegritySum(unittest.TestCase):
         self.assertEqual(v2e_regress.INTEGRITY_COUNTERS, ('shed_skin_integrity_failures', 'random_power_integrity_failures',
                                                          'residual_ties_integrity_failures', 'multihit_integrity_failures',
                                                          'delayed_accuracy_integrity_failures',
-                                                         'lock_fatigue_integrity_failures'))     # W08, then W06 last
+                                                         'lock_fatigue_integrity_failures',
+                                                         'item_pick_integrity_failures'))     # W08, W06, W19 last
 
     def test_a_multihit_integrity_failure_fails_the_run(self):
         """W05 only: a multihit integrity failure alone fails the run, and adds to the other counters."""
@@ -291,7 +312,8 @@ class RegressIntegritySum(unittest.TestCase):
         counts = self.counts();del counts['residual_ties_integrity_failures']
         with self.assertRaises(KeyError):
             v2e_regress.run_failures(counts)
-        for name in ('multihit_integrity_failures', 'delayed_accuracy_integrity_failures'):
+        for name in ('multihit_integrity_failures', 'delayed_accuracy_integrity_failures', 'lock_fatigue_integrity_failures',
+                     'item_pick_integrity_failures'):
             counts = self.counts();del counts[name]
             with self.subTest(counter=name), self.assertRaises(KeyError):
                 v2e_regress.run_failures(counts)
@@ -307,10 +329,12 @@ class RegressIntegritySum(unittest.TestCase):
         self.assertIn('multihit_integrity_failures=0', source)
         self.assertIn("counts['multihit_integrity_failures'] +=", source)
         self.assertIn("multihit_ok=None if result.get('multihit_ok') is None", source)
-        # W06: and the lock_fatigue counter.
+        # W06 & W19: and the lock_fatigue and item_pick counters.
         self.assertIn('lock_fatigue_integrity_failures=0', source)
         self.assertIn("counts['lock_fatigue_integrity_failures'] +=", source)
         self.assertIn("lock_fatigue_ok=None if result.get('lock_fatigue_ok') is None", source)
+        self.assertIn('item_pick_integrity_failures=0', source)
+        self.assertIn("counts['item_pick_integrity_failures'] +=", source)
 
 
 class RegressResidualTiesCascade(unittest.TestCase):

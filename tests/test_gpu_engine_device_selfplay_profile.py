@@ -89,6 +89,7 @@ class DeviceSelfplayProfileTests(unittest.TestCase):
                            ChanceInputs(*snapshot.chance[:10]),                      # before W05: no multihit (K)
                            ChanceInputs(*snapshot.chance[:11]),                      # before W08: no delayed_accuracy
                            ChanceInputs(*snapshot.chance[:12]),                      # before W06: no lock_fatigue
+                           ChanceInputs(*snapshot.chance[:13]),                      # before W19: no item_pick
                            snapshot.chance._replace(random_power=None),
                            snapshot.chance._replace(residual_ties=None),
                            snapshot.chance._replace(multihit=None),
@@ -103,7 +104,8 @@ class DeviceSelfplayProfileTests(unittest.TestCase):
                            ('multihit',j.zeros((4,20),j.int32)),
                            ('delayed_accuracy',j.zeros((4,1),j.int32)),('delayed_accuracy',j.zeros((4,8),j.int32)),
                            ('delayed_accuracy',j.zeros((4,2),j.float32)),('delayed_accuracy',j.zeros((4,2),j.bool_)),
-                           ('lock_fatigue',j.zeros((4,1),j.int32)),('lock_fatigue',j.zeros((4,2),j.float32))):
+                           ('lock_fatigue',j.zeros((4,1),j.int32)),('lock_fatigue',j.zeros((4,2),j.float32)),
+                           ('item_pick',j.zeros((4,1),j.int32)),('item_pick',j.zeros((4,2),j.float32))):
             with self.subTest(name=name,shape=value.shape,dtype=str(value.dtype)),self.assertRaisesRegex(ValueError,name):
                 check(snapshot.chance._replace(**{name:value}))
         for name in ('draws','phazing','secondary','sleep_talk','entry_ties','initial_tie'):
