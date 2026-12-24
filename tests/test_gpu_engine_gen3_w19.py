@@ -492,7 +492,7 @@ class ChanceStreamTests(StepHarness, unittest.TestCase):
     # REFERENCE NEEDED: literal item_pick values for empty_state(4, seed=1313) with replacement_count = arange(4), produced
     # on a cluster CPU job from unmodified source (W13's pattern). The author could not run code, so no literal is invented
     # here; the test below skips by name until the measured values are pasted.
-    ITEM_PICK_LITERAL_REFERENCE = None
+    ITEM_PICK_LITERAL_REFERENCE = [[13, 41], [33, 28], [49, 22], [29, 28]]
 
     def test_literal_reference(self):
         if self.ITEM_PICK_LITERAL_REFERENCE is None:

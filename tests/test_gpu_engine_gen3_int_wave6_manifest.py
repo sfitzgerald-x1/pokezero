@@ -44,8 +44,8 @@ DIGEST_COMMAND = 'python -B -m tests.test_gpu_engine_gen3_int_wave6_manifest --p
 # PLACEHOLDERS, installed at the reviewer-gated pin step right after the single structural commit on origin/main.
 WAVE6_STRUCTURAL_COMMIT = '12279eb11c3e5ba7099298781089f86eb01379f3'
 FROZEN_W6_STEP_DIGESTS = {
-    'W06': None,
-    'wave6': None,
+    'W06': '220963b2b45451e673da14ed3857a0460d616b18bc20ac601c2a622931364b7b',
+    'wave6': '4056e9314236a9bde873d74d997fb9848cfb0396b3dc511b9c9cfd92e1b44493',
 }     # DIGEST_COMMAND output
 # =====================================================================================================================
 
