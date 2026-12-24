@@ -209,6 +209,14 @@ class BattleState(NamedTuple):
     # residual tail).
     lock_on_counter: jax.Array         # [B,2,6] int32, volatiles.lockon.duration: 2 when set, -1 per residual; 0 none
     lock_on_target: jax.Array          # [B,2,6] int32, effectState.source as an OPPOSING party index 0..5; -1 none
+    # Gen 3 batch W17 (WIRE-RULINGS M11d; g07_volatile_bits.md 1.2-1.3). Fury Cutter's volatile: multiplier 0 (absent) or
+    # 1..16, and its duration (2 at each start/restart, -1 per residual). Baton Pass copies both; departure and faint clear.
+    fury_cutter_mult: jax.Array        # [B,2,6] int32, furycutter effectState.multiplier; 0 absent
+    fury_cutter_turns: jax.Array       # [B,2,6] int32, furycutter effectState.duration; 0 absent
+    # Gate G1, option (a): the one authoritative current party order (gpu_engine/party_order.py is its only writer and
+    # accessor). party_order[b,s,k] is the physical roster index at side.pokemon[k]; position 0 is the active. A complete
+    # permutation, absent members kept in place. A whole row of -1 is poisoned: never valid and never repaired.
+    party_order: jax.Array             # [B,2,6] int32, completed permutation; identity in a fresh state
 
 
 # Gen 3 batch W06: the getLockedMove answerer index of the two external answerers in get_locked_move (the module's
@@ -286,7 +294,10 @@ def empty_state(batch_size: int, *, seed: int = 0) -> BattleState:
         lock_fatigue_draws=side(),
         nature=mon(),item_pick_draws=side(),
         taunt_counter=mon(),disable_counter=mon(),disable_move=mon(),
-        lock_on_counter=mon(),lock_on_target=jnp.full((b,2,6),-1,jnp.int32))
+        lock_on_counter=mon(),lock_on_target=jnp.full((b,2,6),-1,jnp.int32),
+        fury_cutter_mult=mon(),fury_cutter_turns=mon(),
+        # An empty state is a scaffold before members are populated: no installation has happened, so identity is exact.
+        party_order=jnp.broadcast_to(jnp.arange(6,dtype=jnp.int32),(b,2,6)))
 
 
 def bench_indices(active: jax.Array) -> jax.Array:

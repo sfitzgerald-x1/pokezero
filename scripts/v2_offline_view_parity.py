@@ -500,6 +500,8 @@ def realign(world, sigma, move_maps, owner):
     # Our infatuation's source is a foe physical index too (bound by the materializer to its opposing active).
     infatuation = arrays['attract_source'][0, owner]
     arrays['attract_source'][0, owner] = np.where(infatuation >= 0, sig[np.clip(infatuation, 0, 5)], infatuation)
+    # The foe's party order is indexed by party position; its VALUES are foe physical indices.
+    arrays['party_order'][0, foe] = sig[np.asarray(st.party_order)[0, foe]]
     kind, index = int(st.last_action_kind[0, foe]), int(st.last_action_index[0, foe])
     if kind == 1 and index >= 0:arrays['last_action_index'][0, foe] = sig[index]
     elif kind == 2 and index >= 0:arrays['last_action_index'][0, foe] = move_maps[active].get(index, index)
@@ -514,6 +516,9 @@ def build_true_world(root, real, source, materializer, recipe, keys):
     world = states.materialize_host(root, start, materializer, recipe, keys=keys)
     if world.state is None:raise Skip('materializer refused: ' + ','.join(world.refusals)[:200])
     state, active = realign(world, sigma, move_maps, owner)
+    if 'party_order' in real:   # the true world: the real positions of the members the owner has not seen
+        order = np.array(state.party_order, copy=True);order[0, foe] = real['party_order']
+        state = state._replace(party_order=order)
     public = states._rebase_host(root, assignment, active, state=state)
     notes = []
     for name in ('species', 'level', 'base_ability', 'gender'):
@@ -820,7 +825,7 @@ class Checker:
                 base_ability=real_state.base_ability[0, foe], item=real_state.item[0, foe], gender=real_state.gender[0, foe],
                 hidden_power_type=real_state.hidden_power_type[0, foe], physical_to_public=mapping,
                 stats=real_state.stats[0, foe], max_hp=real_state.max_hp[0, foe], hidden_power_power=real_state.hidden_power_power[0, foe],
-                active=int(real_state.active[0, foe]), truth_probabilities=truth[0][i, foe], truth_known=truth[1][i, foe])
+                active=int(real_state.active[0, foe]), party_order=real_state.party_order[0, foe], truth_probabilities=truth[0][i, foe], truth_known=truth[1][i, foe])
             real_order = [int(x) for x in np.asarray(clone.own_order)[0, foe]]
             owner_order = [int(x) for x in np.asarray(clone.own_order)[0, owner]]
             layout = offline_layout_order(real['active'], mapping)

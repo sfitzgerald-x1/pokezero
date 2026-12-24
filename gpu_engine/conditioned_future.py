@@ -318,6 +318,9 @@ def suspended_input_from_jax(state, index, metadata, *, certificate, module=None
         _pending_context(physical, capsule)
         alive = [any(mon["hp"] > 0 for mon in physical[side]["pokemon"]) for side in mapping.SIDE_NAMES]
         done = not all(alive)
+        # Gen 3 batch W17: the root's party order is a declared external carry; the native wire has no such field. A bound
+        # native successor's own order is checked against it below (NATIVE_SUCCESSOR_KEY_MISMATCH).
+        physical[mapping.PARTY_ORDER_FIELD] = expected[mapping.PARTY_ORDER_FIELD]
         physical.update(derived_done=done,
             derived_winner=-1 if not done else 0 if alive[0] else 1 if alive[1] else 2,
             conditional_last=last, conditional_damage=damage)
@@ -368,6 +371,10 @@ def _complete_key(physical, capsule, saved_block, saved_cure, saved_random_power
     # Gen 3 batch W19 (wave 6): saved_item_pick likewise, after saved_lock_fatigue: REQUIRED KEYWORD-ONLY (no default, no
     # silent zero bank), re-validated here and appended to the key's saved banks.
     saved_item_pick = _saved_item_pick({SAVED_ITEM_PICK: saved_item_pick})
+    # Gen 3 batch W17 (G1): both sides' party order is part of the physical key (future_state), suspended or completed. A
+    # physical key without all twelve entries is not a complete future.
+    if sum(name.startswith(mapping.PARTY_ORDER_FIELD + "[") for name, _ in physical.key) != 12:
+        raise ValueError("PARTY_ORDER_UNAVAILABLE")
     return ConditionedFuture(tuple(sorted((*physical.key,
         *mapping._flat({"capsule": dict(capsule), "saved": {SAVED_BLOCK: saved_block,SAVED_CURE: saved_cure,
                                                             SAVED_RANDOM_POWER: saved_random_power,
@@ -445,6 +452,25 @@ def canonical_resumed_jax(state, index, metadata, *, native_input):
             physical.raw_jax)
 
 
+def _resume_installations(native_input, replacement):
+    """Gen 3 batch W17: the resumed step's installation evidence per side, from the bound request and suspended root.
+
+    A requested side installs its named replacement. The queued actor is the only move user, so only it can drag, and only
+    with a move of its own active (Sleep Talk calls its own moves). No Pursuit can stop a replacement."""
+    from .party_order import InstallEvidence
+    root = dict(native_input.capsule)
+    physical = mapping._native_wire(native_input.raw_native)
+    forced, actor = root["forced_switch"], root["queued_actor"]
+    drag = False
+    if actor in (0, 1):
+        side = physical[mapping.SIDE_NAMES[actor]]
+        drag = bool(mapping.DRAG_MOVES & {move["id"] for move in side["pokemon"][int(side["active_index"])]["moves"]})
+    named = (replacement,) * 2 if type(replacement) is int else tuple(replacement)
+    if any(forced[side] and named[side] is None for side in range(2)):
+        raise ValueError("INVALID_REPLACEMENT_INDICES")
+    return tuple(InstallEvidence(named[side] if forced[side] else None, drag and actor == 1 - side) for side in range(2))
+
+
 def native_successors(native_input, replacement, entry_ties, *, module=None, rules=None):
     """Return every positive successor, or a refusal for the entire request.
 
@@ -482,6 +508,7 @@ def native_successors(native_input, replacement, entry_ties, *, module=None, rul
         if getattr(module, "CONDITIONED_ORACLE_ENABLED", False) is not True:
             raise ValueError("CONDITIONED_ORACLE_REQUIRED")
         capsule = dict(native_input.capsule, version=1, schema="pokezero.suspended-turn")
+        installations = _resume_installations(native_input, replacement if choices is None else choices)
         resumed_block = _saved_block(dict(native_input.raw_jax))
         resumed_random_power = _saved_random_power(dict(native_input.raw_jax))
         # Gen 3 wave-1 integration: the resumed step's saved residual_ties copy, carried by the same save rule.
@@ -512,9 +539,10 @@ def native_successors(native_input, replacement, entry_ties, *, module=None, rul
                 if dict(carry)["pending_residual"]:
                     _pending_context(mapping._native_wire(branch["state"]), carry)
                     physical = mapping._canonical_native_future(branch["state"],
-                        native_input.certificate, boundary="suspended")
+                        native_input.certificate, boundary="suspended", installations=installations)
                 else:
-                    physical = mapping.canonical_native_future(branch["state"], native_input.certificate)
+                    physical = mapping.canonical_native_future(branch["state"], native_input.certificate,
+                        installations=installations)
             except (ValueError, TypeError, KeyError, IndexError) as error:
                 return refuse("UNSUPPORTED_POSITIVE_SUCCESSOR", str(error))
             if isinstance(physical, mapping.Refused):

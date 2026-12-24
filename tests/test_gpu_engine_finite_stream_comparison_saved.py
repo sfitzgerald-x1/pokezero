@@ -98,8 +98,8 @@ class SavedConstructorComparisonTests(unittest.TestCase):
                     saved.comparison.load_original_ivs(path,pool,expected_pool_sha256=sha)
 
     # Gen 3 W05 current layout: the saved multihit copy is [B,2,20] int32 with each column inside its bound (column 0
-    # below 8, column 19 below 4). One in-bound nonzero cell per root so the direct decode is seen to keep the copy.
-    MULTIHIT_DRAWS=[[[5]+[0]*19,[0]*20],[[0]*20,[0]*19+[3]]]
+    # below 8, column 19 below 4). Columns 7 and 8 carry Beat Up's sixth critical and damage rolls.
+    MULTIHIT_DRAWS=[[[5]+[0]*6+[14,15]+[0]*11,[0]*20],[[0]*20,[0]*19+[3]]]
     # Gen 3 wave 3: W08's four slot leaves and saved landing rolls, then W12's action count, each [B,2]. Root 0 has one
     # pending delayed attack on seat 1; every empty slot is exactly 0 / 0 / 0 / -1.
     WAVE3=dict(future_counter=[[0,2],[0,0]],future_move=[[0,7],[0,0]],future_damage=[[0,91],[0,0]],
@@ -111,6 +111,7 @@ class SavedConstructorComparisonTests(unittest.TestCase):
 
     # Gen 3 wave 7: W10's three restriction leaves, then W11's Lock-On pair, each [B,2,6], with their neutral values.
     WAVE7=dict(taunt_counter=0,disable_counter=0,disable_move=0,lock_on_counter=0,lock_on_target=-1)
+    W17=('fury_cutter_mult','fury_cutter_turns','party_order')
 
     def assertNeutralWave7(self,state,names=None):
         for name in self.WAVE7 if names is None else names:
@@ -125,6 +126,12 @@ class SavedConstructorComparisonTests(unittest.TestCase):
         actual['hp']=[[[341]*6,[287]*6],[[193]*6,[211]*6]]
         actual['multihit_draws']=copy.deepcopy(self.MULTIHIT_DRAWS)
         actual.update(copy.deepcopy(self.WAVE3))
+        # Gen 3 W17 current layout: the saved party order is validated against the roster and active it describes.
+        actual['species']=[[[1]*6,[1]*6]]*2
+        actual['active']=[[0,0],[0,0]]
+        actual['party_order']=[[list(range(6)),list(range(6))]]*2
+        for name in self.W17[:2]:
+            actual[name]=np.zeros((2,2,6),np.int32).tolist()
         observations=[]
         for side in (0,1):
             value={name:np.zeros((2,*shape),np.float32 if name=='numeric_features' else
@@ -156,6 +163,8 @@ class SavedConstructorComparisonTests(unittest.TestCase):
             self.assertEqual(kwargs['root_ids'],[101+index])
             self.assertEqual(teams,[packet['cohort'][index]['team_indices']])
             np.testing.assert_array_equal(state.hp,np.asarray(packet['initial_engine_state']['hp'])[index:index+1])
+            for name in self.W17:
+                np.testing.assert_array_equal(getattr(state,name),np.asarray(packet['initial_engine_state'][name])[index:index+1])
             np.testing.assert_array_equal(state.multihit_draws,np.asarray(self.MULTIHIT_DRAWS)[index:index+1])
             for name,value in self.WAVE3.items():
                 np.testing.assert_array_equal(getattr(state,name),np.asarray(value)[index:index+1],err_msg=name)
@@ -174,10 +183,12 @@ class SavedConstructorComparisonTests(unittest.TestCase):
 
     def test_k_layout_without_multihit_copy_decodes_with_zero_bank_and_malformed_current_copy_refuses(self):
         # K's complete 83-field layout (before Gen 3 W05's saved multihit copy) with K's literal [B] bool pending flags.
-        # Wave 3 (self.WAVE3), Wave 4 (W16's stockpile_layers), Wave 5 (self.LOCK_LEAVES), Wave 6 (W19) and Wave 7
-        # (self.WAVE7) postdate K too.
+        # Wave 3 (self.WAVE3), Wave 4 (W16's stockpile_layers), Wave 5 (self.LOCK_LEAVES), Wave 6 (W19), Wave 7 (W10 + W11)
+        # and W17 postdate K too.
         packet=self.packet()
-        for name in ('multihit_draws',*self.WAVE3,'stockpile_layers',*self.LOCK_LEAVES,'nature','item_pick_draws',*self.WAVE7):packet['initial_engine_state'].pop(name)
+        for name in ('multihit_draws',*self.WAVE3,'stockpile_layers',*self.LOCK_LEAVES,'nature','item_pick_draws',
+                     *self.WAVE7,*self.W17):
+            packet['initial_engine_state'].pop(name)
         packet['initial_engine_state']['pending_residual']=[False,False]
         self.assertEqual(len(packet['initial_engine_state']),83)
         self.assertIn('residual_tie_draws',packet['initial_engine_state'])
@@ -192,6 +203,7 @@ class SavedConstructorComparisonTests(unittest.TestCase):
             np.testing.assert_array_equal(state.nature,np.zeros((1,2,6),np.int32))
             np.testing.assert_array_equal(state.item_pick_draws,np.zeros((1,2),np.int32))
             self.assertNeutralWave7(state)
+            np.testing.assert_array_equal(state.party_order,[[list(range(6))]*2])   # a constructor capture: no installs
             return dict(rows=[dict(root_id=101+index,state_status='UNKNOWN',owners=[])])
         with patch.object(saved.comparison,'collect_constructors',side_effect=collect):
             result=saved.compare_saved(packet,None,None,showdown_root='/not-read',node='not-run',native_seed_start=700)
@@ -207,13 +219,21 @@ class SavedConstructorComparisonTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,'multihit_draws'):
                     saved.compare_saved(packet,None,None,showdown_root='/not-read',node='not-run',native_seed_start=700)
                 collect.assert_not_called()
+        # Gen 3 W17: a poisoned, active-mismatched or wrongly shaped current order refuses the same way.
+        good=[list(range(6))]*2
+        for bad in ([good,[[-1]*6,list(range(6))]],[good,[[1,0,2,3,4,5],list(range(6))]],[good],[[0],[0]]):
+            packet=self.packet();packet['initial_engine_state']['party_order']=bad
+            with self.subTest(order=bad),patch.object(saved.comparison,'collect_constructors') as collect:
+                with self.assertRaises(ValueError):
+                    saved.compare_saved(packet,None,None,showdown_root='/not-read',node='not-run',native_seed_start=700)
+                collect.assert_not_called()
 
     def test_wave4_layout_decodes_with_neutral_lock_leaves_and_refuses_an_unordered_lock_pair(self):
         # Gen 3 W06: the complete Wave 4 layout (91 fields) keeps its multihit/wave3/wave4 leaves and gains the ten lock
         # leaves as neutral. A mon with a live charge_move and a live recharge_counter has two locks whose order Wave 4
         # never recorded: refused.
         packet=self.packet()
-        for name in (*self.LOCK_LEAVES,'nature','item_pick_draws',*self.WAVE7):packet['initial_engine_state'].pop(name)
+        for name in (*self.LOCK_LEAVES,'nature','item_pick_draws',*self.WAVE7,*self.W17):packet['initial_engine_state'].pop(name)
         packet['initial_engine_state']['pending_residual']=[False,False]
         self.assertEqual(len(packet['initial_engine_state']),91)
         original=copy.deepcopy(packet);calls=[]
@@ -245,7 +265,7 @@ class SavedConstructorComparisonTests(unittest.TestCase):
     def test_wave3_intermediate_layouts_decode_neutral_and_partial_or_malformed_ones_refuse(self):
         neutral={name:-1 if name=='future_source' else 0 for name in self.WAVE3}
         w08=tuple(self.WAVE3)[:5]
-        later=('stockpile_layers',*self.LOCK_LEAVES,'nature','item_pick_draws',*self.WAVE7)
+        later=('stockpile_layers',*self.LOCK_LEAVES,'nature','item_pick_draws',*self.WAVE7,*self.W17)
         for dropped,count in (((*self.WAVE3,*later),84),(('active_move_actions',*later),89)):
             packet=self.packet();state_packet=packet['initial_engine_state']
             for name in dropped:state_packet.pop(name)
@@ -287,7 +307,8 @@ class SavedConstructorComparisonTests(unittest.TestCase):
         # The complete layouts between Wave 5 and the current one keep every leaf they store and gain the later ones as
         # neutral. No I2 berry is held here, so the unset natures decode.
         w10=('taunt_counter','disable_counter','disable_move');w11=('lock_on_counter','lock_on_target')
-        for dropped,count in ((('nature','item_pick_draws',*self.WAVE7),101),(tuple(self.WAVE7),103),(w11,106)):
+        for dropped,count in ((('nature','item_pick_draws',*self.WAVE7),101),(tuple(self.WAVE7),103),(w11,106),((),108)):
+            dropped+=self.W17
             packet=self.packet();state_packet=packet['initial_engine_state']
             state_packet['item_pick_draws']=[[3,59],[0,1]]
             state_packet['taunt_counter']=np.full((2,2,6),1,np.int32).tolist()
@@ -298,6 +319,9 @@ class SavedConstructorComparisonTests(unittest.TestCase):
             def collect(pool,teams,state,captured,catalog,**kwargs):
                 index=len(calls);calls.append(index)
                 self.assertNeutralWave7(state,[name for name in self.WAVE7 if name in dropped])
+                np.testing.assert_array_equal(state.party_order,[[list(range(6))]*2])
+                for name in self.W17[:2]:
+                    np.testing.assert_array_equal(getattr(state,name),np.zeros((1,2,6),np.int32))
                 if 'taunt_counter' not in dropped:
                     np.testing.assert_array_equal(state.taunt_counter,np.ones((1,2,6),np.int32))
                 np.testing.assert_array_equal(state.item_pick_draws,
@@ -307,7 +331,7 @@ class SavedConstructorComparisonTests(unittest.TestCase):
                 saved.compare_saved(packet,None,None,showdown_root='/not-read',node='not-run',native_seed_start=700)
                 self.assertEqual(calls,[0,1])
         # One leaf of either group missing, or W11's pair without W10's three, is no layout.
-        for dropped in (*((name,) for name in self.WAVE7),w10):
+        for dropped in (*((name,*self.W17) for name in self.WAVE7),(*w10,*self.W17),*((name,) for name in self.W17)):
             packet=self.packet()
             for name in dropped:packet['initial_engine_state'].pop(name)
             with self.subTest(partial=dropped),patch.object(saved.comparison,'collect_constructors') as collect:

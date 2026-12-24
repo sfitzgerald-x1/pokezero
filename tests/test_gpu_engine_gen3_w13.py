@@ -147,13 +147,15 @@ W13_STATE_LEAVES = ('residual_tie_draws',)          # state.py:128-132
 # state.py at this head").
 # Gen 3 wave 3 appends W08's five leaves (84-88) and W12's one (89); wave 4's W16 appends stockpile_layers (90);
 # wave 5's W06 appends its ten M03 lock leaves (91-100); wave 6's W19 appends nature (101) and item_pick_draws (102);
-# wave 7 appends W10's three leaves (103-105) and W11's Lock-On pair (106-107).
+# wave 7 appends W10's three leaves (103-105) and W11's Lock-On pair (106-107); W17 appends fury_cutter_mult (108),
+# fury_cutter_turns (109) and party_order (110).
 LATER_STATE_LEAVES = ('multihit_draws', 'future_counter', 'future_move', 'future_damage', 'future_source',
                       'delayed_accuracy_draws', 'active_move_actions', 'stockpile_layers',
                       'locked_move', 'locked_counter', 'locked_aux', 'bide_damage', 'bide_source',
                       'locked_stamp', 'lock_clock', 'charge_stamp', 'recharge_stamp', 'lock_fatigue_draws',
                       'nature', 'item_pick_draws',
-                      'taunt_counter', 'disable_counter', 'disable_move', 'lock_on_counter', 'lock_on_target')
+                      'taunt_counter', 'disable_counter', 'disable_move', 'lock_on_counter', 'lock_on_target',
+                      'fury_cutter_mult', 'fury_cutter_turns', 'party_order')
 # gpu_engine/transition.py:58-94: MoveTable through Gen 3 batch W04's side_conditions, in declaration order; W13's
 # residual_volatiles follows it (:95-96); W15's random_power is declared after it, "appended last" (:97-98).
 PRE_W13_MOVE_TABLE = (
@@ -166,9 +168,10 @@ W13_TABLE_FIELDS = ('residual_volatiles',)          # transition.py:95-96
 # W15, declared after W13; then Gen 3 batch W05's multihit and held_extra (wave-2 refit, frozen layout: MoveTable
 # positions 39 and 40). Before W05 this was ('random_power',). Rage / Leppa batch: power_markers (41), berries (42).
 # Wave 3: W08's future_attack (43), W12's gated_moves (44). Wave 4: W16's stockpile (45). Wave 5: W06's locked_moves (46).
-# Wave 6: W07's two_turn (47), move_targets (48). Wave 7: W10's restrictions (49), W11's markers (50).
+# Wave 6: W07's two_turn (47), move_targets (48). Wave 7: W10's restrictions (49), W11's markers (50). W17: special_damage (51).
 LATER_TABLE_FIELDS = ('random_power', 'multihit', 'held_extra', 'power_markers', 'berries', 'future_attack',
-                      'gated_moves', 'stockpile', 'locked_moves', 'two_turn', 'move_targets', 'restrictions', 'markers')
+                      'gated_moves', 'stockpile', 'locked_moves', 'two_turn', 'move_targets', 'restrictions', 'markers',
+                      'special_damage')
 
 
 def appended_layout_problems(names, prefix, own, later=()):

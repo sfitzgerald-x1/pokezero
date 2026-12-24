@@ -3177,6 +3177,9 @@ def state_defaults(template_named):
     blank = empty_state(1);defaults = {}
     for name in blank._fields:
         key = f'state.{name}';value = np.asarray(getattr(blank, name))
+        # empty_state's identity party order is a claim that nothing has switched in, which a mid-game capture without the
+        # leaf does not prove. Its default is the unavailable row (party_order.POISON), which no later step repairs.
+        if name == 'party_order':value = np.full_like(value, -1)
         if key in template_named:
             template = template_named[key]
             if value.shape[1:] != template.shape[1:] or value.dtype != template.dtype:

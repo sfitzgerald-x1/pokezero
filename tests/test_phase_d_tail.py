@@ -15,6 +15,10 @@ from gpu_engine.sustain import wish_residual
 from pokezero.poke_engine_adapter import PokemonSpec,MoveSpec,SideSpec,BattleSpec
 
 
+# Both sides' current party order while the lead is still in (the replacement's actual cursor is the fainted lead, member 0).
+LEADS=(tuple(range(6)),)*2
+
+
 def fixture(owner='p1',paid=False):
     party=[dict(ident=owner+': '+n,details=n+', L100',condition='0 fnt' if i==0 else '100/100',active=i==0,moves=['tackle']) for i,n in enumerate('abcdef')]
     request=dict(forceSwitch=[True],side=dict(id=owner,pokemon=party))
@@ -66,7 +70,7 @@ class ReplacementFacts(unittest.TestCase):
         projected,cursors=tail.mapping_spec(spec,phase)
         self.assertEqual(projected.side_one.active_index,1);self.assertEqual(spec.side_one.active_index,0)
         self.assertEqual([mon.hp for mon in projected.side_one.pokemon],[mon.hp for mon in spec.side_one.pokemon])
-        mapped=map_spec(projected,metadata=meta,seed=71,turn=4,active_turns=(1,1),happiness=((255,)*6,)*2)
+        mapped=map_spec(projected,metadata=meta,seed=71,turn=4,active_turns=(1,1),happiness=((255,)*6,)*2,party_order=LEADS,cursors=cursors)
         self.assertIsNotNone(mapped.state,mapped.refusals);keys=np.asarray(mapped.state.keys).copy();checks=[]
         facts=dict(replacement=phase,fresh_substitutes={},wish_set_turns={},turn=4)
         state=tail.restore(mapped.state,spec,cursors,facts,metadata=meta,checks=checks)
@@ -112,7 +116,7 @@ class FreshSubstituteAndWish(unittest.TestCase):
         self.assertEqual(fresh,{'p1':'a'});projected=tail.defer_substitutes(payload,fresh)
         self.assertEqual(projected['sides']['p1']['volatiles'],[]);self.assertEqual(payload,before)
         spec,meta=storage();living=replace(spec.side_one,pokemon=(replace(spec.side_one.pokemon[0],hp=100),)+spec.side_one.pokemon[1:],force_switch=False)
-        mapped=map_spec(replace(spec,side_one=living),metadata=meta,seed=71,turn=4,active_turns=(1,1),happiness=((255,)*6,)*2)
+        mapped=map_spec(replace(spec,side_one=living),metadata=meta,seed=71,turn=4,active_turns=(1,1),happiness=((255,)*6,)*2,party_order=LEADS)
         state=tail.restore(mapped.state,spec,(),dict(replacement=None,fresh_substitutes=fresh,wish_set_turns={},turn=4),metadata=meta,checks=[])
         self.assertEqual(int(state.substitute_hp[0,0,0]),101//4)
         for event in ('|-activate|p1a: a|Substitute|[damage]','|move|p1a: a|Baton Pass|p1a: a','|switch|p1a: b|b, L100|100/100'):
@@ -123,7 +127,7 @@ class FreshSubstituteAndWish(unittest.TestCase):
 
     def test_wish_recipient_half_and_public_timing_no_caster_size_input(self):
         spec,meta=storage();living=replace(spec.side_one,pokemon=(replace(spec.side_one.pokemon[0],hp=10),)+spec.side_one.pokemon[1:],force_switch=False)
-        mapped=map_spec(replace(spec,side_one=living),metadata=meta,seed=71,turn=4,active_turns=(1,1),happiness=((255,)*6,)*2)
+        mapped=map_spec(replace(spec,side_one=living),metadata=meta,seed=71,turn=4,active_turns=(1,1),happiness=((255,)*6,)*2,party_order=LEADS)
         state=tail.restore(mapped.state,spec,(),dict(replacement=None,fresh_substitutes={},wish_set_turns={'p1':3},turn=4),metadata=meta,checks=[])
         self.assertEqual(int(state.wish_counter[0,0]),1);self.assertEqual(int(state.wish_amount[0,0]),50)
         # The frozen residual reads the eventual recipient, not stored caster/amount.
@@ -162,13 +166,15 @@ class FullProtocolTail(unittest.TestCase):
             '|move|p2a: g|Substitute|p2a: g','|-start|p2a: g|Substitute','|turn|3','|move|p2a: g|Tackle|p1a: b','|-damage|p1a: b|0 fnt','|faint|p1a: b',request(forced))
         own=copy.deepcopy(inputs.root.own);own['status'][:]=0;own['hp'][1]=0;own['forced_switch'][()]=True
         own['active_turns'][()]=1;own['wish_counter'][()]=1;own['wish_amount'][()]=50
+        # Member 1 replaced the lead once, and is the fainted active at this request.
+        own['party_order'][:]=[1,0,2,3,4,5]
         carry=inputs.root.public;carry.status[:]=0
         detached=replace(inputs.root,own=own);state=NS(self_request=forced,belief_engine=public.context.public_materialization_state.belief_engine)
         public=replace(public,context=NS(public_materialization_state=state),materialization_payload=payload,
             owner_lines_sha256=hashlib.sha256(''.join(x+'\n' for x in lines).encode()).hexdigest())
         inputs=replace(inputs,root=detached,lines=lines)
         # A live game, as map_spec builds it (the transport fixture's stub state keeps empty_state's done=True).
-        physical=physical._replace(hp=physical.hp.at[0,0,1].set(0),active=physical.active.at[0,0].set(0),done=physical.done.at[0].set(False))
+        physical=physical._replace(party_order=physical.party_order.at[0,0].set(j.array([1,0,2,3,4,5],j.int32)),hp=physical.hp.at[0,0,1].set(0),active=physical.active.at[0,0].set(0),done=physical.done.at[0].set(False))
         physical=edit(physical)
         def member(name,dead=False):
             return PokemonSpec(id=name,level=100,types=('normal',),base_types=('normal',),hp=0 if dead else 100,maxhp=100,
@@ -311,7 +317,7 @@ class SpikesKoReplacementQueue(unittest.TestCase):
         request,payload,lines=fixture();spec,meta=storage()
         phase=dict(tail.replacement_phase(request,payload,lines),queued_run_switch=(False,True))
         projected,cursors=tail.mapping_spec(spec,phase)
-        mapped=map_spec(projected,metadata=meta,seed=71,turn=4,active_turns=(1,1),happiness=((255,)*6,)*2)
+        mapped=map_spec(projected,metadata=meta,seed=71,turn=4,active_turns=(1,1),happiness=((255,)*6,)*2,party_order=LEADS,cursors=cursors)
         facts=dict(replacement=phase,fresh_substitutes={},wish_set_turns={},turn=4)
         state=tail.restore(mapped.state,spec,cursors,facts,metadata=meta,checks=[])
         self.assertEqual(np.asarray(state.queued_run_switch).tolist(),[[False,True]])
@@ -334,7 +340,7 @@ class SpikesKoReplacementQueue(unittest.TestCase):
         phase=tail.replacement_phase(request,payload,lines)
         self.assertEqual(phase['forced_seats'],(True,False))
         projected,cursors=tail.mapping_spec(spec,phase)
-        mapped=map_spec(projected,metadata=meta,seed=71,turn=4,active_turns=(1,1),happiness=((255,)*6,)*2)
+        mapped=map_spec(projected,metadata=meta,seed=71,turn=4,active_turns=(1,1),happiness=((255,)*6,)*2,party_order=LEADS,cursors=cursors)
         facts=dict(replacement=phase,fresh_substitutes={},wish_set_turns={},turn=4)
         state=tail.restore(mapped.state,spec,cursors,facts,metadata=meta,checks=[])
         law=seat_requests(state,done=state.done)

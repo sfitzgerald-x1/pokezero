@@ -283,6 +283,10 @@ def _quiet(s,side,physical,data,*,outgoing_toxic=False,outgoing_paralysis=False,
     # inconsistent lock leaves the transaction UNKNOWN (fail closed), never accepted. The same guard for older fixtures.
     if hasattr(s,'lock_on_counter'):
         good &= (s.lock_on_counter[r,seat,mon]==0)&(s.lock_on_target[r,seat,mon]==-1)
+    # Gen 3 batch W17 (M11d.R3): baton.copy_to_recipient copies fury_cutter_mult and fury_cutter_turns. This receipt owns
+    # no Fury Cutter transfer, so both leaves must be 0 on each checked mon (fail closed). Older fixtures skip the check.
+    for n in ('fury_cutter_mult','fury_cutter_turns'):
+        if hasattr(s,n):good &= getattr(s,n)[r,seat,mon]==0
     return good
 
 def missing_transaction(tape,side,requested):

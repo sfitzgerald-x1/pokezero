@@ -32,14 +32,14 @@ from .finite_law import (Axis, COORDINATES, DRAW_BOUNDS, EFFECT_BOUNDS, RANDOM_P
 DOMAIN_PINS = {
     'absorption.py': '2d684602eb9aa69bc470b215c188533b0e1c4d8495dd5b71ca2508dc38f20623',
     'action_history.py': 'a47bdb2712f7eadaed12d91ede70be2ebe9f1c1ae3f70fe56495437997212407',
-    'baton.py': '9d57515683c277e179dd3ef21e2c09e8858a3a50924829ddb800e3525cad5101',
+    'baton.py': '2c52acac01b9b11f86bbb4033f5292425ea69b9a5c040831259ee1d187033b9b',
     'berries.py': '4bcb80953693f6dc8f580dae5adde67cd5ef861f4c7505bc228c2cf94b663f64',
     'combat.py': 'f687af3b5699e160542eaf7b32bb6fc61d67ff877e77891db150da1e224365b0',
     'critical.py': '7f8be9394e5a5473df5e6e9e9dcd242947ac0970cf5f46d50e27b27658e58f72',
     'damage_moves.py': '1c86c187a8fc5b5c2749e5b1e01c1676415889c6d1cb9c7f50c644b54e299101',
     'effects.py': 'e1f6e4ec1498e45d1561c4ff1fbe7853007a74ad83de6f17068daaf2ddba3d44',
     'encore.py': '3d5364dc1536a7a87ada62b9607ec184a61e6f97675df767fdd714f46af71af5',
-    'entry.py': 'b0bde8d1d8cc05d78357fb3c5025ac34d7e9441510c85039c0fb886eeb2ba52b',
+    'entry.py': 'e945fee4561c19d8ffa91d09e3462f33122851b6074001779136d162f52d4864',
     'focus_punch.py': '881bd17a84dc22576aa618256ada2b0f67bee29224dbb50508925b55e119585f',
     'forecast.py': '3c08324c4012ab60b8aa33f1a3d217c820783c4b85e0e0f5b0bdc2feade97bcf',
     'formula_moves.py': '6c2ba8c96e753ad6670cccaa0b3d38ff7d8ca2ec18433a417cf09b73aa778cd3',
@@ -52,9 +52,10 @@ DOMAIN_PINS = {
     'locked_moves.py': '2a89dc8fb4949d19fc8de7dfb00c5a9c14783da6731d405061b25f4fd5d79285',
     'markers.py': '9d41fbeb6fd78b2291773370fbe466cf77acd3634741e2478ad71216d62e5b3d',
     'mechanics.py': '0487c16b182c02853c7ad220cd8414bd98d95a6b693820bbf824629fefe1c7e7',
-    'multihit.py': '9667eb093cc72830532c94a82ef60ccc8ed37f8afb728c202d93df9b07b15578',
+    'multihit.py': 'c40d2afe349be0490c5472da63e5b5d293c1b3bf78100d34a552c5871b2b490c',
     'ohko.py': '32b3231a10d2103be0a5c357cec0299933091bf01d03eb0404d8ce7beb6d36aa',
-    'phazing.py': '6a8d88029e6a17d0780f4eb5b2cac6393f482904f800485c7aec06a3b039c561',
+    'party_order.py': '7d927e1451f33a76685e737a9c78126af97cbb80b49c214c1daea03c3d9b8e28',
+    'phazing.py': '0a457caedfca6c60272d251da18f619558f4e6a141eb31306020d4d7beaae792',
     'power_markers.py': 'f77d1e9916f3d5f2a6a6396f4f7327e5c1130e351550fd282018610ac25e32c8',
     'pressure.py': '73eefb16678fedf1885a4e11cbc8954d15706592742caa6b0b673fb4d63d698c',
     'pursuit.py': '87391c1ca60823f6725438d7bfea0962036614e8cdd5cc0d8ca5b973e3b0c468',
@@ -68,11 +69,12 @@ DOMAIN_PINS = {
     'side_conditions.py': '607a10bdb10c1d92e7354d4df9239b7dbfc103adb741e0a18f248742a65aebfc',
     'sleep_talk.py': '968a78ddde87158b13f68dfcacc2158f07336d82c1be472d2283421e8583c154',
     'solar_beam.py': '5463e103392e24df7cc560003740b7e425aba766a0d1bba90ff4428606849155',
-    'state.py': '9c49e9b98f62c995516976cc74bfa60241477837ae2db746c5e3aab52eca7321',
+    'special_damage.py': 'a1babc090d59fbdee99516d069229b72171ab9c17d089553e64386f737f21f06',
+    'state.py': '15fb5df36b69c5a7357b781b5ddb8067de1163e76312e37f8fe2fea4d14ebf9b',
     'stockpile.py': '19a1a0c6b28df3591b19272ca9e82b907a93028d586d8fb5aff8efa7c20e713c',
     'sustain.py': '0b575a55f091312679058e0ab990116b1f2348f163654ae777e293c1e7b51b24',
     'transform.py': '5ff5f4613ec84b6ca7a72efec3ffd6b64dcf28d1f1672c633428a8e5dc45e20b',
-    'transition.py': 'c397e7ad13798f9d82855b93265a120fb39d7b23fe674d6e2c5598e80caf9dd1',
+    'transition.py': '7e7c43ab6f2b07295019bbecc801b4b1117b920be8aaf3c2e54067fbf795123e',
     'two_turn.py': 'ff85923a1efa74c18c1d3b7befd0171378d751e88eb34e0a773def30f24d7819',
     'variable_moves.py': '0d3655aac5b547782457be46ebfee0b8b66ece3a360d05d4ec34cebbf801ea6d',
     'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',
@@ -80,11 +82,11 @@ DOMAIN_PINS = {
 # Filled only after reviewed implementation stabilizes; drift must refuse.
 MAPPING_PINS = {
     'carry_law.py': '19bb86991bc09212a46d849bdd3d7629044512c1d8b78f0e79487ddeae45237e',
-    'chance_consumers.py': 'af6a882767232fee2c02c016de5fabdac41cdb042c1805fcc3bfe4741befd5d1',
-    'conditioned_future.py': 'b06cc5b3365c86eba766c154d21b710d6762294cb34dcafceb7bd5130ef03fe8',
-    'fidelity_panel.py': '728c1d14c3cc5e95de63d6d3770d143263d58c0d5d7dec8a444b64c5b829099f',
-    'finite_law.py': 'bf7dc6813e6975a0b6dcb0b9a02c401d0062448723570efdad3661a8c16e6b61',
-    'future_state.py': '61006402f3ca067991022cafb0992d3d0b997d63e429706cae1fa69b6373420d',
+    'chance_consumers.py': '3ef6880c942abea3970d3e7822e89d5930cfdff25cf7a0d4fc33bb76ecc9db3a',
+    'conditioned_future.py': 'bea3b6f6776d9770101a9f9bb334bf1be6d6ce4d0dbb08ecb9cc6df1e635c91e',
+    'fidelity_panel.py': 'ec399ca76feadbc9cf67188c5d1b21dde614abaffb1001c20385a818fbb0944c',
+    'finite_law.py': '23995db7620e6ca89fb859de6f4671826db8c81e459756589c2839fc2f708d76',
+    'future_state.py': 'c730f7a27a11ea4dbff854dada91dd8ca88a5d1caa5c08d8af628e5e32a58914',
 }
 NATIVE_BANK = tuple([(f'residual_draws.{s}.{i}', f'draws.{s}.{i}', bound)
     for s in range(2) for i,bound in enumerate(DRAW_BOUNDS)]
@@ -283,12 +285,15 @@ def _jax_output(state,index,metadata,certificate):
     return Output(tuple(mapping._flat(expected)),capsule,expressions)
 
 
-def _native_output(branch,certificate,values):
+def _native_output(branch,certificate,values,*,installations=None):
     if type(branch) is not dict or set(branch)!={'percentage','state','capsule','bank','instructions'}:
         raise ValueError('ORDINARY_NATIVE_BRANCH_SCHEMA')
     if type(branch['percentage']) not in (int,float) or branch['percentage']!=100:
         raise ValueError('FIXED_NATIVE_CASE_MUST_BE_DETERMINISTIC')
-    physical=mapping._canonical_native_future(branch['state'],certificate,boundary='coupled-output')
+    # Gen 3 batch W17: the projected output binds both sides' party order. The native one is the root carry advanced by the
+    # native installation evidence, never the JAX output's; without that proof the output is refused by name.
+    physical=mapping._canonical_native_future(branch['state'],certificate,boundary='coupled-output',
+        installations=installations)
     if isinstance(physical,mapping.Refused):
         raise WholeSlotUnknown('UNSUPPORTED_POSITIVE_NATIVE_OUTPUT',asdict(physical))
     native_capsule=branch['capsule']
@@ -564,6 +569,7 @@ def compare_plan(plan,state,actions,table,*,cap,batch_size,max_nodes,retain_evid
         execute=JaxCaseExecutor(state,actions,table,plan,batch_size=batch_size)
         require_native_oracle_revision('ordinary_law.compare_plan')
         reference=[];native=[];emissions=[];module=import_module('pokezero_search')
+        installations=mapping.plan_installations(plan.jax_plan)
         for batch in chunks(iter(cells),batch_size):
             outputs=execute(tuple(cell.case for cell in batch))
             for cell,output in zip(batch,outputs,strict=True):
@@ -581,7 +587,8 @@ def compare_plan(plan,state,actions,table,*,cap,batch_size,max_nodes,retain_evid
                     raise ValueError('ORDINARY_NATIVE_REPORT_SCHEMA')
                 if type(report['branches']) is not list or len(report['branches'])!=1:
                     raise ValueError('FIXED_NATIVE_CASE_MUST_BE_DETERMINISTIC')
-                native_output=_native_output(report['branches'][0],plan.native_input.certificate,v)
+                native_output=_native_output(report['branches'][0],plan.native_input.certificate,v,
+                    installations=installations)
                 validate_output_address(native_output,plan.address)
                 native.append(native_output.term(plan.law,cell))
                 if retain_evidence:

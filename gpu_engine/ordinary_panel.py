@@ -114,7 +114,8 @@ def _finite(value):
 
 
 def _physical_schema(plan):
-    parent=mapping.canonical_native_future(plan.native_input.state,plan.native_input.certificate)
+    parent=mapping.canonical_native_future(plan.native_input.state,plan.native_input.certificate,
+        installations=mapping.no_installation())
     if isinstance(parent,mapping.Refused):raise ValueError('INVALID_BOUND_PHYSICAL_SCHEMA')
     return tuple((name,type(value)) for name,value in parent.key)
 
@@ -173,9 +174,22 @@ def audit_evidence(payload,plan,entry):
         max_nodes=cfg['max_output_nodes'])
 
 
-def _batched(raw, *, i2_table=None):
+def _batched(raw, *, i2_table=None, installations=None):
     import numpy as np
     from .state import BattleState
+    # Gen 3 batch W17's three leaves (finite_gameplay_comparison.W17_FIELDS) come all together or not at all, and only on a
+    # layout that carries W11's Lock-On leaves. A root that carries them keeps its own party order, validated here
+    # (INVALID_PARTY_ORDER). A root from before W17 records no order: it decodes only with both sides' complete
+    # installation histories (`installations`), else it refuses PARTY_ORDER_HISTORY_UNAVAILABLE; its Fury Cutter leaves are
+    # zero (no earlier engine admitted the move).
+    from .finite_gameplay_comparison import (FURY_CUTTER_FIELDS, LOCK_ON_FIELDS, W17_FIELDS, historical_party_order,
+                                             no_fury_cutter, party_order_rows)
+    w17 = {name: raw[name] for name in W17_FIELDS if name in raw}
+    if w17 and len(w17) != len(W17_FIELDS):
+        raise ValueError('partial party-order layout: refused')
+    raw = {name: value for name, value in raw.items() if name not in w17}
+    if w17 and not all(name in raw for name in LOCK_ON_FIELDS):
+        raise ValueError('party order on a layout from before W11: refused')
     # A saved root from before PR 2 has no switch-queue suspension fields: neutral defaults (-1, False).
     # Every other field is still required.
     # Such a root also predates attract_source and the TRUANT volatile bit (PR 3): its infatuation relation, if any,
@@ -362,11 +376,16 @@ def _batched(raw, *, i2_table=None):
         volatile = historical_truant_volatile(historical)
         raw = {**raw, 'attract_source': source[0].tolist(), 'volatile': volatile[0].tolist()}
     raw = {**{'queued_switch_target': [-1, -1], 'queued_run_switch': [False, False]}, **raw}
+    roster = dict(active=[raw['active']], species=[raw['species']])
+    order = (party_order_rows([w17['party_order']], **roster) if w17
+             else historical_party_order(roster, installations))
+    fury = {name: w17[name] if w17 else no_fury_cutter()[name][0].tolist() for name in FURY_CUTTER_FIELDS}
+    raw = {**raw, **fury, 'party_order': order[0].tolist()}
     return BattleState(**{name: np.asarray([raw[name]], dtype=np.uint32 if name in ('keys', 'volatile')
         else np.int32 if name in ('queued_switch_target', 'attract_source', *SIDE_CONDITION_FIELDS, *RANDOM_POWER_FIELDS,
                                   *RESIDUAL_TIES_FIELDS, *MULTIHIT_FIELDS, *FUTURE_ATTACK_FIELDS,
                                   *ACTIVE_MOVE_ACTIONS_FIELDS, *STOCKPILE_FIELDS, *lock_leaves, *ITEM_PICK_FIELDS,
-                                  *RESTRICTION_FIELDS, *LOCK_ON_FIELDS)
+                                  *RESTRICTION_FIELDS, *LOCK_ON_FIELDS, *W17_FIELDS)
         else np.bool_ if name == 'queued_run_switch'
         else None)
         for name in BattleState._fields})

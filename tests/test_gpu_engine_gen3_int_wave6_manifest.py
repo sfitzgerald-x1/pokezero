@@ -75,10 +75,10 @@ BASE = wave5.W06_LAYOUT
 LAYOUTS = dict(zip(STEPS, manifest.forward(BASE, ORDER, DELTAS)))
 WAVE6_LAYOUT = LAYOUTS['wave6']
 ALL_WAVE6_MODULES = ('two_turn',)
-POST_W6_MODULES = ('restrictions',)
+POST_W6_MODULES = ('restrictions', 'party_order', 'special_damage')
 DOMAIN_COUNTS = {'W06': 44, 'wave6': 45}
 WITNESS_COUNTS = {'W06': 107, 'wave6': 108}
-ENROLLED_DOMAIN_COUNT, ENROLLED_WITNESS_COUNT = 46, 109
+ENROLLED_DOMAIN_COUNT, ENROLLED_WITNESS_COUNT = 48, 111
 
 # Every named refusal wave 6 adds, and the words that make a code one of the wave's.
 WAVE6_REFUSALS = frozenset({

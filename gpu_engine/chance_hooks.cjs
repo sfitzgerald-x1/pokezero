@@ -1091,7 +1091,9 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
   // real damage (never on a Substitute hit). Columns, per seat s (the attacker), as multihit.py and the engine read them:
   //   0 the [2,5] sample index (hit count HIT_SAMPLE[v]; the engine's multihit.hit_count reads the same index);
   //   1..6 critical / damage of hits 3, 4, 5 (hit h: 2h-5 critical, 2h-4 damage; hits 1 and 2 keep draws[s][4]/[5] and
-  //        effect[s][0]/[1]); 7..8 dormant (Beat Up's sixth hit; a hit beyond 5 is refused, MULTIHIT_HIT_RANGE);
+  //        effect[s][0]/[1]); 7..8 critical / damage of hit 6, read by Beat Up alone (Gen 3 batch W17: one hit per eligible
+  //        party member). A sixth hit of any other move, any other sixth-hit role and a hit beyond 6 are refused
+  //        (MULTIHIT_HIT_RANGE): the bank has no sixth-hit accuracy, secondary, contact or sleep column;
   //   9..10 Triple Kick's re-rolled accuracy of hits 2 and 3 (hit 1 keeps draws[s][6]);
   //   11 Twineedle's second-hit secondary (hit 1 keeps secondary[s]);
   //   12..15 the contact ability roll of hits 2..5 (hit 1 keeps phazing[s]; same law: < 20, Effect Spore < 6, its status
@@ -1127,7 +1129,9 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
   }
   function multihitTake(b,c,role,side,column,hit,threshold,extra,sub){
     if(!Array.isArray(c.multihit))return unknown('MULTIHIT_STREAM_ABSENT',{role,side,hit});
-    if(!b.activeMove?.multihit||!Number.isInteger(hit)||hit<1||hit>MULTIHIT_MAX_HITS
+    const sixth=MULTIHIT_SIXTH_COLUMNS.includes(column);
+    if(!b.activeMove?.multihit||!Number.isInteger(hit)||hit<1||hit>MULTIHIT_BEAT_UP_HITS
+      ||(hit>MULTIHIT_MAX_HITS)!==sixth||(sixth&&b.activeMove.id!=='beatup')
       ||!Number.isInteger(column)||column<0||column>=MULTIHIT_BOUNDS.length)
       return unknown('MULTIHIT_HIT_RANGE',{role,side,hit,column});
     return take(c,role,side,c.multihit[side][column],'multihit:'+side+':'+column,threshold,
@@ -1283,6 +1287,8 @@ const PINNED_SHOWDOWN_ORIGINALS=Object.freeze({
 const MULTIHIT_BOUNDS=Object.freeze([8,16,16,16,16,16,16,16,16,100,100,100,60,60,60,60,4,4,4,4]);
 const MULTIHIT_HIT_SAMPLE=Object.freeze([2,2,2,3,3,3,4,5]);   // data/mods/gen3/scripts.ts:420 (multihit.HIT_SAMPLE)
 const MULTIHIT_MAX_HITS=5,MULTIHIT_SECONDARY_COLUMN=11,MULTIHIT_CONTACT_BASE=10,MULTIHIT_SLEEP_BASE=14;
+// Gen 3 batch W17: Beat Up's sixth hit (critical, damage), the only reader of columns 7 and 8.
+const MULTIHIT_BEAT_UP_HITS=6,MULTIHIT_SIXTH_COLUMNS=Object.freeze([7,8]);
 const MULTIHIT_ACCURACY_COLUMNS=Object.freeze({2:9,3:10});
 function validMultihit(x){
   return Array.isArray(x)&&x.length===2&&x.every(r=>Array.isArray(r)&&r.length===MULTIHIT_BOUNDS.length

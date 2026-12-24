@@ -33,6 +33,7 @@ def fixture():
     data['future_source'] = nested(f.SHAPES['future_source'], -1)   # W08: an empty delayed-attack slot has no source
     data['bide_source'] = nested(f.SHAPES['bide_source'], -1)       # W06: neutral bide_source is -1 (0 is party index 0)
     data['lock_on_target'] = nested(f.SHAPES['lock_on_target'], -1)   # Gen 3 batch W11: no lock is counter 0, target -1
+    data['party_order'] = [list(range(6)), list(range(6))]   # Gen 3 batch W17: both leads, nothing installed since
     metadata = {"vocabulary": {
         "species": ["_none", "ditto"], "types": ["_none", "normal", "fire", "ice"],
         "abilities": ["_none", "truant"], "items": ["_none", "choiceband"],
@@ -519,6 +520,7 @@ class FutureStateTests(unittest.TestCase):
             for active_slot, bench_slot in ((0, 1), (1, 0)):
                 data, meta = fixture()
                 data["active"][side_index] = active_slot
+                data["party_order"][side_index] = [active_slot, 1 - active_slot, 2, 3, 4, 5]   # W17: one swap
                 native = self.construct(data, meta)
                 raw = _raw_with_mon_rest(native.raw_native, side_index, bench_slot, "SLEEP", 2, 0, 4)
                 for boundary in ("ordinary", "suspended", "coupled-output"):
@@ -546,6 +548,7 @@ class FutureStateTests(unittest.TestCase):
             for active_slot, bench_slot in ((0, 1), (1, 0)):
                 data, meta = fixture()
                 data["active"][side_index] = active_slot
+                data["party_order"][side_index] = [active_slot, 1 - active_slot, 2, 3, 4, 5]   # W17: one swap
                 native = self.construct(data, meta)
                 raw = _raw_with_mon_rest(native.raw_native, side_index, bench_slot, "SLEEP", 2, 0, 1)
                 prefix = f"{side_name}.pokemon[{bench_slot}]"

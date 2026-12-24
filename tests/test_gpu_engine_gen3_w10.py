@@ -261,7 +261,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(fields[:len(PRE_W10_BATTLE_STATE)], PRE_W10_BATTLE_STATE)
         self.assertEqual(len(PRE_W10_BATTLE_STATE), 84)                           # wave 2's complete layout
         self.assertEqual(fields[103:106], W10_STATE_LEAVES)                       # after waves 3-6 (84..102)
-        self.assertEqual(len(fields), 108)
+        self.assertEqual(len(fields), 111)
         s = empty_state(3)
         for name in W10_STATE_LEAVES:
             value = np.asarray(getattr(s, name))
@@ -269,7 +269,7 @@ class LayoutTests(unittest.TestCase):
 
     def test_table_and_stream(self):
         from gpu_engine import restrictions, transition
-        self.assertEqual(transition.MoveTable._fields[-2:], ('restrictions', 'markers'))   # W10, then W11
+        self.assertEqual(transition.MoveTable._fields[-3:], ('restrictions', 'markers', 'special_damage'))   # W10, W11, W17
         self.assertIsNone(transition.MoveTable._field_defaults['restrictions'])
         table = transition.tables_from_metadata(transition_metadata())
         kind = np.asarray(table.restrictions.kind)

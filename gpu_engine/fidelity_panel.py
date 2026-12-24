@@ -220,10 +220,12 @@ def native_executor(plan):
     if state.to_string() != before:
         raise RuntimeError("native instruction generation mutated bound parent")
     results = []
+    # Gen 3 batch W17: the native successor's party order comes from the bound request and closed move set.
+    installations = mapping.plan_installations(plan)
     for branch in branches:
         probability = float(branch.percentage) / 100
-        future = (mapping.canonical_native_future(state.apply_instructions(branch),
-                  plan.native_input.certificate) if probability > 0 else None)
+        future = (mapping.canonical_native_future(state.apply_instructions(branch), plan.native_input.certificate,
+                  installations=installations) if probability > 0 else None)
         results.append((probability, future))
     if state.to_string() != before:
         raise RuntimeError("native branch application mutated bound parent")

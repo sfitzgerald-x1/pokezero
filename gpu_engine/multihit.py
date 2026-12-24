@@ -370,8 +370,10 @@ def accuracy_roll_read(table, move, hit, running, *, sure_hit=False):
     return jnp.asarray(running, bool) & table.multiaccuracy[move] & ~jnp.asarray(sure_hit, bool)
 
 
-def next_hit(hit, count, running, *, target_hp, user_hp, user_asleep, sleep_usable=False, accuracy_passed=True):
-    """[B] bool: hit `hit` (2..MAX_HITS) runs, given that hit `hit - 1` ran (`running`).
+def next_hit(hit, count, running, *, target_hp, user_hp, user_asleep, sleep_usable=False, accuracy_passed=True,
+             last=MAX_HITS):
+    """[B] bool: hit `hit` (2..last) runs, given that hit `hit - 1` ran (`running`). `last` is MAX_HITS for this module's
+    members; only Beat Up's caller (Gen 3 batch W17) passes MAX_ROLL_HIT, for its sixth hit.
 
     data/mods/gen3/scripts.ts:431-466: the loop continues while `i < hits && target.hp && pokemon.hp`, breaks when
     the user is asleep and the move is not sleep-usable (Sleep Talk's call is, :429), and breaks on Triple Kick's
@@ -380,7 +382,9 @@ def next_hit(hit, count, running, *, target_hp, user_hp, user_asleep, sleep_usab
     Substitute broken by an earlier hit does not stop it: moveHit returns undefined, not false, for a Substitute hit
     (sim/battle-actions.ts:1123-1126, :1435-1436). Once a hit does not run no later hit runs.
     """
-    _check_hit(hit, MAX_HITS)
+    if last not in (MAX_HITS, MAX_ROLL_HIT):
+        raise ValueError(f"last must be {MAX_HITS} or {MAX_ROLL_HIT}, got {last!r}")
+    _check_hit(hit, last)
     if hit == 1:
         raise ValueError("hit 1 is the step's ordinary hit")
     awake = ~(jnp.asarray(user_asleep, bool) & ~jnp.asarray(sleep_usable, bool))

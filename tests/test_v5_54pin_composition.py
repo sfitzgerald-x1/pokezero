@@ -181,7 +181,7 @@ class CompositionTests(unittest.TestCase):
             'ohko.py','formula_moves.py','side_conditions.py','random_power.py','residual_volatiles.py',
             'held_extra.py','markers.py','multihit.py',
             'berries.py','power_markers.py','future_attack.py','gated_moves.py','stockpile.py','locked_moves.py','two_turn.py',
-            'restrictions.py'})
+            'restrictions.py','party_order.py','special_damage.py'})
         self.assertEqual(set(inherited)-set(witness.SOURCE_PINS),set())
         from test_gpu_engine_direct_hit_span_diagnostics import _apply_inherited
         for file,expected,historical_count in [('engine_full_v4_event_device.py',62,34),('engine_lifecycle_event_device.py',53,41),('engine_kernel_frame_risk.py',107,28)]:

@@ -13,7 +13,7 @@ import numpy as np
 from pokezero.dex import normalize_id
 from pokezero.poke_engine_adapter import BattleSpec
 from .state import BattleState, empty_state, LEECH_SEED, DESTINY_BOND, ATTRACT, TRUANT
-from . import attract_world_source
+from . import attract_world_source, party_order as party_orders
 
 PERISH=('perish1','perish2','perish3')   # Showdown never shows perish4 (the use prints a silent perish3)
 
@@ -133,8 +133,13 @@ def stockpile_layers_from_lines(lines):
 
 
 def map_spec(spec, *, metadata, seed, turn, active_turns, happiness, dex=None, held_volatiles=False, arrays=None, transform_last_moves=None,
-             live_types=False, active_move_actions=None, stockpile_layers=None):
+             live_types=False, active_move_actions=None, stockpile_layers=None, party_order=None, cursors=()):
     """Trusted lower mapping; the public-root factory supplies source inputs.
+
+    ``party_order``: both sides' current party order (gpu_engine/party_order.py) from the caller's own installation
+    evidence. A BattleSpec does not carry it and its active index does not imply it, so a caller without it is refused
+    (PARTY_ORDER_UNAVAILABLE), and one that disagrees with the roster or the active is refused (INVALID_PARTY_ORDER).
+    ``cursors``: the actual actives where the spec's are only storage cursors (phase_d_tail.mapping_spec).
 
     ``live_types`` admits an untransformed mon whose types differ from its original static species types (a public Color
     Change ``typechange`` or Forecast forme the CPU materializer applied, engine_world._apply_live_typechange and
@@ -244,6 +249,8 @@ def map_spec(spec, *, metadata, seed, turn, active_turns, happiness, dex=None, h
                 info=None if dex is None else dex.species_info(mon.id)
                 if info is None or mon.weight_kg!=info.weight_kg:reasons.append(f'custom-weight:{seat}:{slot}')
     if reasons:return Mapping(None,tuple(reasons))
+    if party_order is None:return Mapping(None,(party_orders.UNAVAILABLE,))
+    if len(cursors) not in (0,2):raise ValueError('two actual cursors or none required')
     host=arrays is not None
     if callable(arrays):arrays=arrays()
     if not host:
@@ -419,6 +426,7 @@ def map_spec(spec, *, metadata, seed, turn, active_turns, happiness, dex=None, h
             if type(spec.weather_turns_remaining) is not int or not -1<=spec.weather_turns_remaining<=5:raise ValueError('weather-clock')
             arrays['weather_counter'][0]=max(0,spec.weather_turns_remaining)
         arrays['turn'][0]=turn-1;arrays['done'][0]=False;arrays['winner'][0]=-1
+        arrays['party_order'][0]=party_orders.require_host(party_order,cursors or arrays['active'][0],arrays['species'][0])
         attract_world_source.bind_arrays(arrays)
     except (ValueError,KeyError,IndexError) as error:return Mapping(None,(str(error),))
     if host:return Mapping(BattleState(**arrays),())

@@ -285,12 +285,13 @@ class GameplayReferenceTests(unittest.TestCase):
         captured = dict(stream_id=101, request=1, before={'state':fixture['packet']}, chance=raw)
         with tempfile.TemporaryDirectory() as tmp:
             control = comparison.ChanceControl(Path(tmp)/'native', comparison.original.LocalShowdownConfig())
-            tape = control.begin(captured, fixture['layout'])
+            fresh = comparison.FRESH_CONSTRUCTION   # the fixture is an unpopulated scaffold with no installation
+            tape = control.begin(captured, fixture['layout'], installations=fresh)
             self.assertEqual(tape['schema'], 'pokezero.gpu_chance_tape.v3')
             self.assertEqual(tape['effect'], raw['effect'][0])
             raw['effect'][0][0][3] = 2
             with self.assertRaisesRegex(ValueError, 'actual original finite chance operands required'):
-                control.begin(captured, fixture['layout'])
+                control.begin(captured, fixture['layout'], installations=fresh)
 
     def test_incremental_original_backend_ingests_each_owner_delta_once_and_rejects_peer(self):
         calls=[]

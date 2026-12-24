@@ -677,6 +677,8 @@ FRAGMENT_DELTAS = {
     'm11a_psywave.json': ('W03b', _ids('move', 'psywave'), ()),
     # Gen 3 batch W15 (M11c; X24 literal delta): Magnitude, Present and Tri Attack, no retirement.
     'm11c.json': ('W15', _ids('move', 'magnitude present triattack'), ()),
+    # Gen 3 batch W17 (M11d): the five special-damage moves, no retirement.
+    'm11d.json': ('W17', _ids('move', 'lowkick furycutter highjumpkick jumpkick beatup'), ()),
     # Gen 3 batch W05 (M01): the fourteen multi-hit members and Double Kick (fifteen moves), no retirement.
     'm01.json': ('W05', _ids('move', 'armthrust barrage bonerush bulletseed cometpunch doublekick doubleslap furyattack furyswipes iciclespear pinmissile rockblast spikecannon triplekick twineedle'), ()),
     # Gen 3 batch W04 (M05): the four side-condition setters; Brick Break's B00 conditional is retired (its id stays admitted).

@@ -17,7 +17,7 @@ from pokezero.determinization import _normalize_species_id, _gen3_randbat_fixtur
 from pokezero.engine_world import hidden_power_engine_id
 from pokezero.gen3_damage import gen3_hp_stat, gen3_stat
 from pokezero.v5_gumbel import Recipe
-from . import attract_world_source, device_public_worlds as plans
+from . import attract_world_source, party_order, device_public_worlds as plans
 from .public_active import NAMES as VOLATILES
 from .state import empty_state, BattleState, LEECH_SEED, ROOTED, ATTRACT
 
@@ -516,6 +516,14 @@ def _materialize(root, start, tables, recipe, host_keys=None, transform_mapper=N
         arrays['turn'][0] = turn-1
         arrays['entry_pending'][0] = False
         arrays['done'][0], arrays['winner'][0] = False, -1
+        # The opposing order is public evidence: its encounter slots are this world's physical members (0..n-1), and the
+        # members never shown were never installed, so they keep their own positions.
+        if root.foe_order is None:
+            raise party_order.PartyOrderError(party_order.UNAVAILABLE)
+        if any(slot != physical for slot, physical in assignment.items()):
+            raise party_order.PartyOrderError(party_order.INVALID, 'encounter slots are not physical members')
+        arrays['party_order'][0, foe] = root.foe_order
+        party_order.require_host(arrays['party_order'][0], arrays['active'][0], arrays['species'][0])
         # Recomputed from this world's coordinates, never the donor's (both
         # actives are alive here: replacement boundaries refused above).
         attract_world_source.bind_arrays(arrays)

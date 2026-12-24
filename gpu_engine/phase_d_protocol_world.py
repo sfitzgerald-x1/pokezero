@@ -32,7 +32,7 @@ from pokezero.set_posterior import NON_GAME_LINE_TAGS,game_lines_sha256
 from . import device_public_worlds as public_worlds,device_public_world_state as states
 from . import phase_d_live_worlds as live,phase_d_tail as tail,phase_d_transform as transform_facts
 from . import phase_d_oracle as oracle
-from . import attract_world_source
+from . import attract_world_source,party_order as party_orders
 from .v5_hypothetical_state import active_move_actions_from_lines, map_spec, stockpile_layers_from_lines
 from .phase_d_constructor_rules import public_hp_bin,request_ordered_packed,own_pp_carry,sleep_support
 from .state import BattleState,partially_trapped
@@ -1270,7 +1270,12 @@ def map_protocol_world(root,start,*,inputs,seed,key,diagnostics):
     if own_names!=mapped_names:raise ValueError('same-own-request-physical-order-required')
     mood[owner]=tuple(map(int,detached.own['happiness']))
     mapping_spec,cursors=tail.mapping_spec(world.spec,tail_facts['replacement'])
-    mapped=map_spec(mapping_spec,metadata=metadata,dex=catalog.dex,seed=seed,
+    # Current party order: our members are numbered as our request lists them, which is Showdown's current side.pokemon
+    # order, so ours is the identity; theirs is replayed from the whole public history over this world's sampled party.
+    switched_in=_once(inputs,root,'party_history',lambda:party_orders.host_public_history(inputs.lines))
+    orders=[None,None];orders[owner]=tuple(range(party_orders.PARTY_SIZE))
+    orders[foe]=party_orders.host_history_order(switched_in[foe],world.party_species[f'p{foe+1}'])
+    mapped=map_spec(mapping_spec,metadata=metadata,dex=catalog.dex,seed=seed,party_order=tuple(orders),cursors=cursors,
         transform_last_moves=tuple(projected['sides'][seat].get('lastUsedMove','') for seat in ('p1','p2')),
         turn=root.materialization_payload['turn'],active_turns=_once(inputs,root,'chronology',lambda:_chronology(inputs.lines)),
         active_move_actions=_once(inputs,root,'active_move_actions',lambda:active_move_actions_from_lines(inputs.lines)),

@@ -31,6 +31,7 @@ from _showdown_root import revision_showdown_root
 
 _REVISION_ROOT_STACK=ExitStack()
 atexit.register(_REVISION_ROOT_STACK.close)
+LEADS=(tuple(range(6)),)*2   # both sides' current party order before any switch
 
 
 class TypedMappingTests(unittest.TestCase):
@@ -45,7 +46,7 @@ class TypedMappingTests(unittest.TestCase):
 
     def test_exact_fields_hp_alias_raw_stats_clocks_and_happiness(self):
         spec,metadata=self.fixture()
-        result=mapping.map_spec(spec,metadata=metadata,seed=1,turn=7,active_turns=(2,4),happiness=((7,),(255,)))
+        result=mapping.map_spec(spec,metadata=metadata,seed=1,turn=7,active_turns=(2,4),happiness=((7,),(255,)),party_order=LEADS)
         self.assertFalse(result.refusals)
         state=result.state
         self.assertEqual(state.stats[0,0,0].tolist(),[200,100,101,102,103,104])
@@ -64,7 +65,7 @@ class TypedMappingTests(unittest.TestCase):
         for changed in (replace(spec,side_one=replace(spec.side_one,force_switch=True)),
                 replace(spec,side_one=replace(spec.side_one,volatile_statuses=('encore',))),
                 replace(spec,side_one=replace(spec.side_one,pokemon=(replace(spec.side_one.pokemon[0],rest_turns=2),)))):
-            result=mapping.map_spec(changed,metadata=metadata,seed=1,turn=7,active_turns=(2,4),happiness=((7,),(255,)))
+            result=mapping.map_spec(changed,metadata=metadata,seed=1,turn=7,active_turns=(2,4),happiness=((7,),(255,)),party_order=LEADS)
             self.assertIsNone(result.state);self.assertTrue(result.refusals)
 
     def test_held_volatiles_map_destiny_bond_and_the_perish_count(self):
@@ -72,14 +73,14 @@ class TypedMappingTests(unittest.TestCase):
         on that side's active; off (the default) both still refuse, and two perish counts on one side refuse."""
         from gpu_engine.state import DESTINY_BOND
         spec,metadata=self.fixture();held=replace(spec,side_one=replace(spec.side_one,volatile_statuses=('destinybond','perish3')))
-        result=mapping.map_spec(held,metadata=metadata,seed=1,turn=7,active_turns=(2,4),happiness=((7,),(255,)),held_volatiles=True)
+        result=mapping.map_spec(held,metadata=metadata,seed=1,turn=7,active_turns=(2,4),happiness=((7,),(255,)),party_order=LEADS,held_volatiles=True)
         self.assertFalse(result.refusals)
         self.assertEqual(int(result.state.volatile[0,0,0])&DESTINY_BOND,DESTINY_BOND);self.assertEqual(int(result.state.volatile[0,1,0])&DESTINY_BOND,0)
         self.assertEqual(result.state.perish_counter[0,:,0].tolist(),[3,0])
-        off=mapping.map_spec(held,metadata=metadata,seed=1,turn=7,active_turns=(2,4),happiness=((7,),(255,)))
+        off=mapping.map_spec(held,metadata=metadata,seed=1,turn=7,active_turns=(2,4),happiness=((7,),(255,)),party_order=LEADS)
         self.assertIsNone(off.state);self.assertIn('volatile:0',off.refusals)
         both=replace(spec,side_one=replace(spec.side_one,volatile_statuses=('perish3','perish2')))
-        twice=mapping.map_spec(both,metadata=metadata,seed=1,turn=7,active_turns=(2,4),happiness=((7,),(255,)),held_volatiles=True)
+        twice=mapping.map_spec(both,metadata=metadata,seed=1,turn=7,active_turns=(2,4),happiness=((7,),(255,)),party_order=LEADS,held_volatiles=True)
         self.assertIsNone(twice.state);self.assertIn('perish-count:0',twice.refusals)
 
 

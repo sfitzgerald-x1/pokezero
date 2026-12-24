@@ -118,10 +118,11 @@ class GameplayStorageTests(unittest.TestCase):
         from gpu_engine import finite_gameplay_comparison as g
         self.assertEqual(g.RESTRICTION_FIELDS, W10)
         self.assertEqual(g.PRE_RESTRICTION_FIELDS, g.PRE_ITEM_PICK_FIELDS | frozenset(g.ITEM_PICK_FIELDS))
-        # W10's complete layout is the generation before W11's, not the current one.
+        # W10's complete layout is the generation before W11's, which is before W17's.
         self.assertEqual(g.PRE_LOCK_ON_FIELDS, g.PRE_RESTRICTION_FIELDS | frozenset(W10))
-        self.assertEqual(g.STATE_FIELDS, g.PRE_LOCK_ON_FIELDS | frozenset(W11))
-        self.assertEqual(g.STATE_SCHEMAS[1:3], (g.PRE_LOCK_ON_FIELDS, g.PRE_RESTRICTION_FIELDS))
+        self.assertEqual(g.PRE_PARTY_ORDER_FIELDS, g.PRE_LOCK_ON_FIELDS | frozenset(W11))
+        self.assertEqual(g.STATE_FIELDS, g.PRE_PARTY_ORDER_FIELDS | frozenset(g.W17_FIELDS))
+        self.assertEqual(g.STATE_SCHEMAS[2:4], (g.PRE_LOCK_ON_FIELDS, g.PRE_RESTRICTION_FIELDS))
         self.assertEqual(g.RESTRICTION_BITS, TORMENT | IMPRISON | GRUDGE)
 
     def test_restored_restrictions_zero_fill_and_refusals(self):
@@ -146,15 +147,18 @@ class TableGateTests(unittest.TestCase):
     def test_leaves_and_generations(self):
         from gpu_engine import table_gate as G
         w10, w11 = ({f'state.{name}' for name in names} for names in (W10, W11))
+        w17 = {'state.fury_cutter_mult', 'state.fury_cutter_turns', 'state.party_order'}
         for name in W10:
             spec = G.get_added_leaf(f'state.{name}')
             self.assertEqual((spec.shape_suffix, spec.dtype, spec.fill), ((2, 6), 'int32', 0), name)
         self.assertEqual(G.V8_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v8')
         self.assertEqual(G.V9_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v9')
-        self.assertEqual(G.CURRENT_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v10')
-        # v8 is wave 6 complete (before W10): it omits W10's and W11's leaves. v9 is W10 complete: only W11's.
-        self.assertEqual(G.get_snapshot_schema(G.V8_SNAPSHOT_SCHEMA).omitted_leaves, tuple(sorted(w10 | w11)))
-        self.assertEqual(G.get_snapshot_schema(G.V9_SNAPSHOT_SCHEMA).omitted_leaves, tuple(sorted(w11)))
+        self.assertEqual(G.V10_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v10')
+        self.assertEqual(G.CURRENT_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v11')
+        # v8 is wave 6 complete (before W10); v9 is W10 complete; v10 is wave 7 complete (before W17).
+        self.assertEqual(G.get_snapshot_schema(G.V8_SNAPSHOT_SCHEMA).omitted_leaves, tuple(sorted(w10 | w11 | w17)))
+        self.assertEqual(G.get_snapshot_schema(G.V9_SNAPSHOT_SCHEMA).omitted_leaves, tuple(sorted(w11 | w17)))
+        self.assertEqual(G.get_snapshot_schema(G.V10_SNAPSHOT_SCHEMA).omitted_leaves, tuple(sorted(w17)))
         self.assertEqual(G.get_snapshot_schema(G.CURRENT_SNAPSHOT_SCHEMA).omitted_leaves, ())
         for older in (G.LEGACY_SNAPSHOT_SCHEMA, G.V2_SNAPSHOT_SCHEMA, G.V3_SNAPSHOT_SCHEMA, G.V4_SNAPSHOT_SCHEMA,
                       G.V5_SNAPSHOT_SCHEMA, G.V6_SNAPSHOT_SCHEMA, G.V7_SNAPSHOT_SCHEMA):
@@ -199,17 +203,21 @@ class OrdinaryPanelTests(unittest.TestCase):
 
     def test_wave2_root_zero_fills_and_partial_refuses(self):
         import numpy as np
-        from gpu_engine import ordinary_panel
-        state = ordinary_panel._batched(self.raw(drop=W10 + W11))
+        from gpu_engine import finite_gameplay_comparison as g, ordinary_panel
+        w17 = g.W17_FIELDS
+        state = ordinary_panel._batched(self.raw(drop=W10 + W11 + w17), installations=g.FRESH_CONSTRUCTION)
         for name in W10:
             self.assertEqual(np.asarray(getattr(state, name)).tolist(), [[[0] * 6] * 2], name)
         with self.assertRaisesRegex(ValueError, 'partial restriction layout'):
             ordinary_panel._batched(self.raw(drop=('taunt_counter',)))
         with self.assertRaisesRegex(ValueError, 'delayed-attack leaves on a layout from before W05'):
-            ordinary_panel._batched(self.raw(drop=('multihit_draws',) + W11))
+            ordinary_panel._batched(self.raw(drop=('multihit_draws',) + W11 + w17))
+        with self.assertRaisesRegex(ValueError, 'restriction leaves on a layout from before W19'):
+            ordinary_panel._batched(self.raw(drop=('nature', 'item_pick_draws') + W11 + w17))
         volatile = [[0] * 6, [TORMENT, 0, 0, 0, 0, 0]]
         with self.assertRaisesRegex(ValueError, 'torment/imprison/grudge'):
-            ordinary_panel._batched(self.raw(drop=W10 + W11, volatile=volatile))
+            ordinary_panel._batched(self.raw(drop=W10 + W11 + w17, volatile=volatile),
+                                    installations=g.FRESH_CONSTRUCTION)
 
 
 if __name__ == '__main__':

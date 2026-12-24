@@ -56,6 +56,8 @@ from . import berries   # Gen 3 batch W09 (WIRE-RULINGS I1): status-cure berries
 from . import future_attack as delayed
 from . import gated_moves as gated
 from . import stockpile as stockpiling   # Gen 3 batch W16: Stockpile, Spit Up, Swallow (M09d module, frozen)
+from . import special_damage   # Gen 3 batch W17: Low Kick, Fury Cutter, Beat Up, High Jump Kick, Jump Kick (M11d)
+from . import party_order      # Gen 3 batch W17: the one current party order (gate G1)
 from .markers import FORESIGHT as _W05_FORESIGHT
 from . import two_turn as two_turn_rules   # Gen 3 batch W07 (WIRE-RULINGS M04; module two_turn.py frozen)
 from . import markers as marker_rules   # Gen 3 batch W11: Lock-On, Mind Reader, Foresight, Odor Sleuth, Minimize (M09a module, frozen)
@@ -141,9 +143,11 @@ class MoveTable(NamedTuple):
     # Gen 3 batch W10 (WIRE-RULINGS M08): restrictions.RestrictionTable (kind, is_status, canon with every Hidden Power
     # alias folded, the Struggle id), appended after Wave 6's fields (index 49). None keeps every old trajectory.
     restrictions: restriction_rules.RestrictionTable | None = None
-    # Gen 3 batch W11 (WIRE-RULINGS M09a): the markers module's name-keyed rows, appended last (index 50). None keeps
-    # every old trajectory (no lockon / foresight / minimize read or written).
+    # Gen 3 batch W11 (WIRE-RULINGS M09a): the markers module's name-keyed rows, appended after W10's field (index 50).
+    # None keeps every old trajectory (no lockon / foresight / minimize read or written).
     markers: marker_rules.MarkerTable | None = None
+    # Gen 3 batch W17 (WIRE-RULINGS M11d): the five special-damage rows and their species columns (index 51). None runs none of them.
+    special_damage: special_damage.SpecialDamageTable | None = None
 
 
 # Gen 3 batch W09: the I1 member ids; tables_from_metadata builds berries.from_metadata only when the vocabulary names one.
@@ -322,7 +326,8 @@ def tables_from_metadata(metadata: dict) -> MoveTable:
         stockpile=stockpiling.from_metadata(metadata),
         locked_moves=locks.from_metadata(metadata),
         two_turn=_w07_two_turn,move_targets=_w07_targets,
-        restrictions=restriction_rules.from_metadata(metadata),markers=marker_rules.from_metadata(metadata))
+        restrictions=restriction_rules.from_metadata(metadata),markers=marker_rules.from_metadata(metadata),
+        special_damage=special_damage.wire_from_metadata(metadata))
 
 
 def state_from_pool(pool, team_indices, *, seed=0, table=None) -> BattleState:
@@ -1061,6 +1066,52 @@ def observed_action_mask(state,table):
     return jnp.concatenate((moves,mask[...,4:]),axis=-1),offers.maybe_disabled & ~state.done[:,None]
 
 
+def _reachable_moves(state,table,flag,actions,requested,replacement):
+    """[B,2] bool: a move with `flag` [M] can execute for that seat in this step. Decided before any work or draw.
+
+    A seat acts with its requested move slot, or, on a resumed suspended turn, with its saved one (queued_actor,
+    queued_actions). From there: a charge or M03 lock (get_locked_move), an Encore already in force or landed first by
+    the foe this turn (its last move), and every slot a Sleep Talk may call, whatever the pick would be. A Struggle or a
+    recharge turn runs no such move. W25's callers must extend this function (Assist's candidates lie outside the user's
+    own moves)."""
+    rows=jnp.arange(state.hp.shape[0])[:,None];sides=jnp.arange(2)[None,:];active=state.active
+    resumed=state.pending_residual[:,None] & (state.queued_actor[:,None]==sides)
+    acting=resumed | (~replacement[:,None] & requested & (actions<4))
+    own=state.moves[rows,sides,active]
+    slot=jnp.clip(jnp.where(resumed,state.queued_actions,actions),0,3)
+    lock_choice=get_locked_move(state)
+    chosen=jnp.where(lock_choice.held & (lock_choice.move>0),lock_choice.move,own[rows,sides,slot])
+    acting&=jnp.any(usable_moves(state),axis=-1) & ~(lock_choice.held & (lock_choice.move==0))
+
+    def executes(candidate,wanted):
+        found=wanted[candidate]
+        if table.sleep_talk is not None:
+            called=jnp.any(table.sleep_talk.callable[own] & wanted[own],axis=-1)
+            found|=table.sleep_talk.move[candidate] & called
+        return found
+    reach=executes(chosen,flag)
+    if table.encore is not None:
+        index=state.last_action_index
+        last=own[rows,sides,jnp.clip(index,0,3)]
+        recorded=(state.last_action_kind==2) & (index>=0) & (index<4)
+        foe_encore=(acting & executes(chosen,table.encore.move))[:,::-1]
+        locked=recorded & ((state.encore_counter[rows,sides,active]>0) | (foe_encore & table.encore.allowed_last[last]))
+        reach|=locked & executes(last,flag)
+    return acting & reach
+
+
+def _w17_refused(state,table,actions,requested,replacement):
+    """[B] bool: the step must not run (Gen 3 batch W17; gate G1 ruling 3C). A reachable Beat Up whose side has no valid
+    party order, or a reachable Low Kick / Beat Up without simulator species data. The caller adds it to
+    `invalid_actions`, so the whole row is returned unchanged."""
+    rules=table.special_damage
+    if rules is None:return jnp.zeros(state.hp.shape[0],jnp.bool_)
+    order_reader=_reachable_moves(state,table,rules.beat_up,actions,requested,replacement)
+    species_reader=_reachable_moves(state,table,rules.low_kick|rules.beat_up,actions,requested,replacement)
+    return jnp.any((order_reader & ~party_order.state_valid(state))
+        | (species_reader & ~jnp.asarray(rules.species_ready,bool)),axis=1)
+
+
 def step(state: BattleState, actions: jax.Array, table: MoveTable) -> StepResult:
     """Static-shape request: ordinary turn, pending residual, or replacement.
 
@@ -1239,7 +1290,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     has_queued_sw, forced, replacement, requested = (_requests.suspended, _requests.forced,
         _requests.replacement, _requests.requested)
     valid = jnp.take_along_axis(action_mask(state,table), jnp.clip(actions, 0, 8)[..., None], axis=2)[..., 0]
-    invalid = ~state.done & (jnp.any(requested & (~valid | (actions < 0) | (actions > 8)), axis=1) | _requests.refused)
+    # Gen 3 batch W17 (gate G1): a reachable party-order reader on an invalid order freezes the row like an invalid action.
+    invalid = ~state.done & (jnp.any(requested & (~valid | (actions < 0) | (actions > 8)), axis=1) | _requests.refused
+        | _w17_refused(state,table,actions,requested,replacement))
     live = ~state.done & ~invalid
     if _public_trace is not None:
         from . import engine_public_events as public_callbacks
@@ -1585,6 +1638,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         # before the incoming mon is installed: neither suppresses for this event.
         work,_public_trace=_forecast(work,table,do_switch,departed=(_forecast_before,side),_public_trace=_public_trace,
             _lifecycle=_lifecycle_trace,_device_public=_device_public)
+        # Gen 3 batch W17 (gate G1): this installation (voluntary, replacement, Baton Pass or a resumed queued switch) swaps
+        # the incoming member's party position with position 0 (sim/battle-actions.ts:145, :151-153), once, in this order.
+        work = party_order.install_side(work,side,target[rows,side],eligible=do_switch)
         work = work._replace(active=work.active.at[rows,side].set(jnp.where(do_switch,target[rows,side],old_active)),
             baton_pass=work.baton_pass.at[rows,side].set(work.baton_pass[rows,side] & ~do_switch),
             forced_switch=work.forced_switch.at[rows,side].set(jnp.where(do_switch,False,work.forced_switch[rows,side])),
@@ -2240,6 +2296,31 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 asleep=_active(work.status,work,side)==m.SLP,defense_curl=locks.defense_curl_active(_active(work.volatile,work,side)),
                 eligible=jnp.ones_like(acts))
             if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & (power!=_w06_static_power))
+        # Gen 3 batch W17 (M11d). Low Kick's power reads the target's weight (a Transform's donor weight included) and Fury
+        # Cutter's reads the user's multiplier before this use (data/moves.ts:10453-10471, :6315-6322). Beat Up's
+        # onModifyMove (data/mods/gen3/moves.ts:31-56) freezes the hitters here, once, in current party order, and makes the
+        # move Special and '???': no STAB, type effectiveness, Wonder Guard, absorption or type item applies.
+        _w17=table.special_damage
+        _beat_up=jnp.zeros_like(acts);_beat_up_count=jnp.zeros_like(move)
+        if _w17 is not None:
+            if table.multihit is None or table.damage_moves is None:
+                raise ValueError('W17: MoveTable.special_damage requires multihit and damage_moves (Beat Up hit loop)')
+            power=special_damage.resolve_power(_w17,move,power,
+                target_weight=special_damage.target_weight_hg(_w17,_active(work.species,work,foe),
+                    work.transformed[rows,foe],work.transform_species[rows,foe]),
+                fury_cutter_multiplier=_active(work.fury_cutter_mult,work,side))
+            _beat_up=_w17.beat_up[move]
+            _party=party_order.members(work,side)
+            _hitters=special_damage.beat_up_hitters(jnp.where(_party.present,_party.index,-1),
+                work.hp[rows,side],work.status[rows,side])
+            _beat_up_count=jnp.where(_beat_up,_hitters.count,0)
+            _beat_up_attack,_beat_up_defense=special_damage.beat_up_stats(_w17,work.species[rows,side],_hitters,
+                _active(work.species,work,foe))
+            typ=jnp.where(_beat_up,0,typ)
+            physical=physical & ~_beat_up
+            # No owning public-tape event covers these moves' resolved power, hits or crash: UNKNOWN there (fail closed).
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & (_beat_up
+                | _w17.low_kick[move] | _w17.fury_cutter[move] | _w17.crash[move]))
         # Struggle's ??? (gen4 struggle onModifyMove) is resolved before the stat events: no type item matches it.
         is_struggle = move == table.struggle
         typ = jnp.where(is_struggle, 0, typ)
@@ -2275,6 +2356,14 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 _active(work.volatile,work,foe))
             _w11_negated=(num==0) & (_w11_num!=0)
             num,den=_w11_num,_w11_den
+        if _w17 is not None:
+            # Gen 3 batch W17 (M11d.R5): High Jump Kick and Jump Kick read target.runImmunity('Fighting') after Foresight's
+            # NegateImmunity (sim/pokemon.ts:2272-2275). With table.markers present, num is already Foresight-resolved; when
+            # markers is None (hand-built fixture), resolved_fighting_immunity applies the same rule for the two kicks.
+            _kick_immune=special_damage.resolved_fighting_immunity(num==0,
+                (_active(work.volatile,work,foe) & jnp.uint32(_W05_FORESIGHT))!=0)
+            _kick_num=(jnp.maximum(1,table.type_num[typ,foe_types[:,0]])*jnp.maximum(1,table.type_num[typ,foe_types[:,1]]))
+            num=jnp.where(_w17.crash[move] & (num==0) & ~_kick_immune,_kick_num,num)
         immune = num == 0
         if table.entry is not None:
             immune |= (typ == table.entry.ground_type) & table.entry.levitate[_active(work.ability,work,foe)]
@@ -2380,6 +2469,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # Gen 3 batch W06 (M03.R4): Bide's release moveData carries `damage`, so getDamage returns it before the crit
             # roll (sim/battle-actions.ts:1664-1670): no critical hit.
             critical=critical & ~_w06_release
+        # Gen 3 batch W17: a Beat Up without a hitter returns from getDamage before the crit roll.
+        critical=critical & ~(_beat_up & (_beat_up_count==0))
         _w04_screen=False
         if table.side_conditions is not None:
             # Gen 3 batch W04: Reflect (Physical) / Light Screen (Special) on the defender's side halve the hit in Gen 3's
@@ -2452,6 +2543,24 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             acts=acts & ~_w08_future
             # No lifecycle receipt owns -start|SOURCE|Future Sight or the silent -fail: fail closed.
             if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w08_future)
+        if _w17 is not None:
+            # Gen 3 batch W17. Beat Up hit 1: the first hitter's species base Atk against the target's species base Def; the
+            # stat events replace the whole stat, so stages, items and abilities do not apply. No hitter: no damage.
+            damage=jnp.where(_beat_up,jnp.where(_beat_up_count>0,special_damage.beat_up_hit_damage(
+                level=_active(work.level,work,side),attack=_beat_up_attack[:,0],defense=_beat_up_defense,
+                critical=critical,roll=85+chance[:,5],phase1_num=phase1_num,phase1_den=phase1_den,screen=_w04_screen),0),damage)
+            # The kicks' onMoveFail calls getDamage(source, target, move) itself (data/mods/gen3/moves.ts:357-382). A failed
+            # kick rolled no hit damage, so it reads the same crit and damage draws; TryHit blocks (Wonder Guard) and the
+            # accuracy result do not enter it.
+            _crash_full=m.gen3_damage(level=_active(work.level,work,side),power=power,
+                attack=attack_stats[:,1],defense=defense_stats[:,2],
+                attack_stage=attack_boosts[:,0],defense_stage=defense_boosts[:,1],
+                physical=True,critical=critical,hustle=hustle,
+                attack_num=attack_num,attack_den=attack_den,defense_num=defense_num,defense_den=defense_den,
+                weather_num=weather_num,weather_den=weather_den,phase1_num=phase1_num,phase1_den=phase1_den,
+                stab=jnp.any(own_types==typ[:,None],axis=1) & (typ!=0),typeless=typ==0,
+                burned=_active(work.status,work,side)==m.BRN,guts=guts,
+                effectiveness_num=_kick_num,effectiveness_den=den,roll=85+chance[:,5],screen=_w04_screen)
         if table.damage_moves is not None:
             damage=special_hits.resolve_fixed(table.damage_moves,move,_active(work.level,work,side),
                 damage,immune=immune)
@@ -2800,6 +2909,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                         source_class=device_public.negative_items.HP_ACTION)
                 device_public.observe(_device_public,work,acts)
             hit &= ~absorbed.blocked
+        # Gen 3 batch W17: with no eligible hitter Beat Up's getDamage returns null, so its moveHit fails after accuracy and
+        # TryHit (data/mods/gen3/scripts.ts:415, :477-479): no damage, Substitute damage, Hit event or later roll.
+        hit &= ~(_beat_up & (_beat_up_count==0))
         if table.side_conditions is not None:
             # Gen 3 batch W04: Brick Break's onTryHit (data/mods/gen3/moves.ts:107-115) runs after the accuracy roll, every
             # TryHit (Protect, Wonder Guard, the absorbing abilities above) and the natural-immunity return, and before the
@@ -2998,7 +3110,31 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         # Bonemerang included, keeps the single-hit / second-hit path unchanged. The hit loop needs damage_moves.hits.
         _w05_move=jnp.zeros_like(acts)
         if table.multihit is not None and table.damage_moves is not None:
-            _w05_move=(table.multihit.hits[move]!=0) | table.multihit.contact_per_hit[move]
+            # Gen 3 batch W17: Beat Up runs the same loop; its count is its frozen hitters, never the count draw.
+            _w05_move=(table.multihit.hits[move]!=0) | table.multihit.contact_per_hit[move] | _beat_up
+        if _w17 is not None:
+            # Gen 3 batch W17 (M11d.R3): Fury Cutter's volatile. getDamage ran (a Substitute hit included): it starts at 1.
+            # onHit ran (not on a Substitute hit; a KO still runs it): it doubles, up to 16, and lasts 2 again.
+            _fury_ran=acts & hit & ~immune
+            _fury=special_damage.fury_cutter_use(_w17,move,_active(work.fury_cutter_mult,work,side),
+                _active(work.fury_cutter_turns,work,side),damage_calculated=_fury_ran,on_hit=_fury_ran & ~hits_sub)
+            work=work._replace(fury_cutter_mult=_set_active(work.fury_cutter_mult,work,side,_fury.multiplier),
+                fury_cutter_turns=_set_active(work.fury_cutter_turns,work,side,_fury.turns))
+            # High Jump Kick / Jump Kick (M11d.R5, R6): a kick that reached tryMoveHit and did not land (a miss, Protect or
+            # Wonder Guard) damages its user, unless the target is immune to Fighting. The cap is half the TARGET's max HP.
+            _crash_hp=_active(work.hp,work,side)
+            _w17_crash=special_damage.crash_event(_crash_hp,
+                special_damage.crash_damage(_crash_full,_active(work.max_hp,work,foe)),
+                applies=special_damage.crash_applies(_w17,move,reached_try_move_hit=acts & (hp>0),landed=hit & ~immune,
+                    resolved_fighting_immune=_kick_immune))
+            # Gen 3 batch W06 + W17 (WIRE-RULINGS M03.R7, R9; X25): wire W06's Bide crash seam with this CrashEvent.
+            # Its `applies` (a 0-HP crash included), not a positive HP loss, is the Damage event a Bide accumulator sees.
+            # Focus Band's crash roll is W21's: ported/m11d.json refuses Focus Band with kicks until then.
+            work=_lock_kick_crash(work,side,table,_w17_crash,focus_band=jnp.zeros_like(_w17_crash.applies),user_hp=_crash_hp)
+            _crash_new=jnp.where(_w17_crash.applies,jnp.maximum(0,_crash_hp-_w17_crash.amount),_crash_hp)
+            work=work._replace(hp=_set_active(work.hp,work,side,_crash_new))
+            if _device_public is not None:
+                device_public.hp_line(_device_public,work,side,_w17_crash.applies,source_class=device_public.HP_ACTION)
         if table.damage_moves is not None:
             # Bonemerang (data/moves.ts multihit:2; design R.2). Gen 3's tryMoveHit (data/mods/gen3/scripts.ts)
             # rolls accuracy once, then hits while `i < hits && target.hp && pokemon.hp`: a first-hit KO ends the
@@ -3076,6 +3212,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             _w05_ran=acts & hit & ~immune & _w05_move
             _w05_count=multihit_rules.hit_count(table.multihit,move,_w05_rows[:,multihit_rules.COUNT_COLUMN],
                 default=table.damage_moves.hits[move])
+            _w05_count=jnp.where(_beat_up,_beat_up_count,_w05_count)
             _w05_total_damage=jnp.where(_w05_ran & ~hits_sub,dealt,0)
             _w05_hit_count=_w05_ran.astype(dealt.dtype)
 
@@ -3099,23 +3236,27 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                             effective_weather=effective_weather,substitute_hit=sub_h,item_table=table.items,
                             _device_public=_device_public)
                         work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)
-                    _ce=multihit_rules.contact_event(table.multihit,move,h,ran,dealt_h,sub_h,phazing_draws[rows,side],
-                        _w05_effect,_w05_rows)
-                    _nightmare_before=work   # Gen 3 batch W05 (Q5 site b): a per-hit contact status, an Effect Spore sleep included
-                    work=secondaries.apply_contact(work,side,move,_ce.roll,table.secondary,eligible=_ce.eligible,
-                        item_table=table.items,_device_public=_device_public,sleep_roll=_ce.sleep_roll,
-                        infatuation_table=table.infatuation)
-                    work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)
+                    if h<=multihit_rules.MAX_HITS:   # W17: hit 6 is Beat Up's only; it is no contact move and has no column
+                        _ce=multihit_rules.contact_event(table.multihit,move,h,ran,dealt_h,sub_h,phazing_draws[rows,side],
+                            _w05_effect,_w05_rows)
+                        _nightmare_before=work   # Gen 3 batch W05 (Q5 site b): a per-hit contact status, an Effect Spore sleep included
+                        work=secondaries.apply_contact(work,side,move,_ce.roll,table.secondary,eligible=_ce.eligible,
+                            item_table=table.items,_device_public=_device_public,sleep_roll=_ce.sleep_roll,
+                            infatuation_table=table.infatuation)
+                        work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)
                     work=secondaries.apply_color_change(work,side,typ,table.secondary,
                         eligible=ran & ~sub_h & (dealt_h>0),_device_public=_device_public)
                 return _w05_update(work,table,ran,_device_public=_device_public)
 
             work=_w05_after_hit(work,1,_w05_ran,dealt,hits_sub)
             _w05_running=_w05_ran
-            for _w05_h in range(2,multihit_rules.MAX_HITS+1):
+            # Gen 3 batch W17: a table with Beat Up runs a sixth iteration, on Beat Up lanes only (every W05 count is <= 5).
+            _w05_last=multihit_rules.MAX_HITS if _w17 is None else multihit_rules.MAX_ROLL_HIT
+            for _w05_h in range(2,_w05_last+1):
                 _w05_run=multihit_rules.next_hit(_w05_h,_w05_count,_w05_running,target_hp=_active(work.hp,work,foe),
                     user_hp=_active(work.hp,work,side),user_asleep=_active(work.status,work,side)==m.SLP,
-                    sleep_usable=sleep_usable)
+                    sleep_usable=sleep_usable,last=_w05_last)
+                if _w05_h>multihit_rules.MAX_HITS:_w05_run&=_beat_up
                 if _w05_h<=3:
                     # Gen 3 batch W11 (X11): Lock-On / Mind Reader's sure hit is the SAME (holder, locked target) pair value
                     # hit 1 read (_w11_sure; neither active can change inside the loop), so a covered later hit reads no
@@ -3173,6 +3314,11 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                     final_num=_w07_final_num,final_den=_w07_final_den,
                     effectiveness_num=_w05_num,effectiveness_den=_w05_den,immune=_w05_num==0,
                     roll=85+_w05_damage_roll,screen=_w04_screen)
+                if _w17 is not None:
+                    # Gen 3 batch W17: hit h is the h-th frozen hitter's own getDamage, with this hit's crit and damage rolls.
+                    _w05_damage=jnp.where(_beat_up,special_damage.beat_up_hit_damage(level=_active(work.level,work,side),
+                        attack=_beat_up_attack[:,_w05_h-1],defense=_beat_up_defense,critical=_w05_crit,
+                        roll=85+_w05_damage_roll,phase1_num=phase1_num,phase1_den=phase1_den,screen=_w04_screen),_w05_damage)
                 _w05_hp=_active(work.hp,work,foe);_w05_sub=_active(work.substitute_hp,work,foe)
                 _w05_hits_sub=(_w05_sub>0) & ~bypass_sub
                 _w05_capacity=jnp.where(_w05_hits_sub,_w05_sub,
@@ -5389,6 +5535,11 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     # expires at that residual.
     _w11_tick=marker_rules.residual_tick(work.volatile,work.lock_on_counter,work.lock_on_target,eligible=_recharge_tick)
     work=work._replace(volatile=_w11_tick.volatile,lock_on_counter=_w11_tick.counter,lock_on_target=_w11_tick.target)
+    if table.special_damage is not None:
+        # Gen 3 batch W17 (M11d.R3): Fury Cutter's duration, the same way (no residual handler): at 0 the volatile ends.
+        _fury=special_damage.fury_cutter_residual(work.fury_cutter_mult,work.fury_cutter_turns,
+            eligible=_recharge_tick[:,None,None] & (work.hp>0))
+        work=work._replace(fury_cutter_mult=_fury.multiplier,fury_cutter_turns=_fury.turns)
     work=linking.prune(work)
     work=infatuation.clear_fainted(work,eligible=live)
     work=work._replace(volatile=jnp.where(work.hp>0,work.volatile,
@@ -5436,6 +5587,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         bide_source=jnp.where(work.hp>0,work.bide_source,locks.BIDE_SOURCE_NONE),
         volatile=jnp.where(work.hp>0,work.volatile,work.volatile & jnp.uint32(~locks.DEFENSE_CURL & 0xffffffff)))
     work=_lock_stamp_ends(work)
+    # Gen 3 batch W17: and furycutter. The party order does not change at a faint, only at the next installation.
+    _fury=special_damage.fury_cutter_clear(work.fury_cutter_mult,work.fury_cutter_turns,eligible=work.hp<=0)
+    work=work._replace(fury_cutter_mult=_fury.multiplier,fury_cutter_turns=_fury.turns)
     # Fidelity M2: and perishsong, yawn and partiallytrapped (design 2.4). A trapper's faint leaves its target's trap
     # until that target's next residual tick releases it silently (data/mods/gen5/conditions.ts:14-20).
     work=work._replace(**{name:jnp.where(work.hp>0,getattr(work,name),0) for name in ("perish_counter","yawn_counter","partial_trap_counter")},

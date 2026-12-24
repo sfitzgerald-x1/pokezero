@@ -242,10 +242,11 @@ class StepSourceTests(unittest.TestCase):
         self.assertEqual(names[37:39], ['residual_volatiles', 'random_power'])
         # Rage / Leppa batch: power_markers 41, berries 42. Wave 3: future_attack 43 (W08), gated_moves 44 (W12).
         # Wave 4: stockpile 45 (W16). Wave 5: locked_moves 46 (W06). Wave 6: two_turn 47, move_targets 48 (W07).
-        # Wave 7: restrictions 49 (W10), markers 50 (W11). Each None.
+        # Wave 7: restrictions 49 (W10), markers 50 (W11). W17: special_damage 51. Each None.
         self.assertEqual(names[39:], ['multihit', 'held_extra', 'power_markers', 'berries', 'future_attack', 'gated_moves',
-                                      'stockpile', 'locked_moves', 'two_turn', 'move_targets', 'restrictions', 'markers'])
-        for position in range(35, 51):
+                                      'stockpile', 'locked_moves', 'two_turn', 'move_targets', 'restrictions', 'markers',
+                                      'special_damage'])
+        for position in range(35, 52):
             with self.subTest(position=position, field=names[position]):
                 self.assertIsInstance(fields[position].value, ast.Constant)
                 self.assertIsNone(fields[position].value.value)
@@ -304,12 +305,13 @@ class TableRowTests(unittest.TestCase):
         self.assertEqual(fields[37:39], ('residual_volatiles', 'random_power'))
         # Rage / Leppa batch: power_markers 41, berries 42. Wave 3: future_attack 43 (W08), gated_moves 44 (W12).
         # Wave 4: stockpile 45 (W16). Wave 5: locked_moves 46 (W06). Wave 6: two_turn 47, move_targets 48 (W07).
-        # Wave 7: restrictions 49 (W10), markers 50 (W11).
+        # Wave 7: restrictions 49 (W10), markers 50 (W11). W17: special_damage 51.
         self.assertEqual(fields[39:], ('multihit', 'held_extra', 'power_markers', 'berries', 'future_attack', 'gated_moves',
-                                       'stockpile', 'locked_moves', 'two_turn', 'move_targets', 'restrictions', 'markers'))
+                                       'stockpile', 'locked_moves', 'two_turn', 'move_targets', 'restrictions', 'markers',
+                                       'special_damage'))
         for name in ('formula_moves', 'side_conditions', 'residual_volatiles', 'random_power', 'multihit', 'held_extra',
                      'power_markers', 'berries', 'future_attack', 'gated_moves', 'stockpile', 'locked_moves',
-                     'two_turn', 'move_targets', 'restrictions', 'markers'):
+                     'two_turn', 'move_targets', 'restrictions', 'markers', 'special_damage'):
             self.assertIsNone(self.transition.MoveTable._field_defaults[name])
         f = self.table.formula_moves
         want = {'hp_scaled': {'eruption', 'waterspout'}, 'endeavor': {'endeavor'}, 'half_hp': {'superfang'},

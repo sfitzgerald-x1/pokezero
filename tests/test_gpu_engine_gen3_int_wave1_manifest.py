@@ -980,7 +980,8 @@ class IntermediateLayoutDecodeTests(unittest.TestCase):
         for fields in distinct:
             with self.subTest(fields=len(fields)):
                 self.assertIn(fields, g.STATE_SCHEMAS)
-                state = g.decode_state(*self.packet(arrays, fields))
+                # W17: a layout without party_order decodes only with its complete installation histories (here: a scaffold).
+                state = g.decode_state(*self.packet(arrays, fields), installations=g.FRESH_CONSTRUCTION)
                 for name in BattleState._fields:          # stored leaves verbatim, the rest at their neutral value
                     np.testing.assert_array_equal(np.asarray(getattr(state, name)), arrays[name])
                 again = {name: np.asarray(getattr(state, name)) for name in BattleState._fields}

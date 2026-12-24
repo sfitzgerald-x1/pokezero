@@ -161,6 +161,7 @@ class JaxRecordedAdapter:
         # V2 self_moves: the owner's protocol history (fed lines plus the requests it encodes, in order) and an explicit
         # override a caller sets for one block (literal_history); both read only under masks.self_moves.
         self._own_log=[];self._own_requests=[];self.own_lines=None
+        self._switch_log=[]   # every fed line that shows an installation or orders one (switch_history)
         from .own_moves import OwnMoveHistory, pressure_species
         self._move_history=(OwnMoveHistory(simulator_revision=self.simulator_revision,
                                            pressure_species=pressure_species(self.catalog.source))
@@ -199,8 +200,14 @@ class JaxRecordedAdapter:
         # A late host/device failure leaves both previous public cursors intact.
         self.state,self.host,self.bindings=state,host,bindings
         self._root_set_posterior=None
+        self._switch_log.extend(line for line in lines if line.split('|')[1:2] and line.split('|')[1] in ('switch','drag','replace','turn','move'))
         if getattr(self.catalog,'self_moves',None) is not None:self._own_log.extend(lines)
         if getattr(self.catalog.masks,'set_posterior_law',None) is not None:self._law_log.extend(lines)
+
+    def switch_history(self):
+        """This stream's switch, drag, turn and move lines since reset, in order: the whole installation history of the
+        folded state, which a B2 root's public party order is replayed from (gpu_engine/party_order.host_public_history)."""
+        return tuple(self._switch_log)
 
     def own_history(self,request):
         """V2 self_moves: the owner's protocol history up to and including `request`: the caller's literal own_lines inside

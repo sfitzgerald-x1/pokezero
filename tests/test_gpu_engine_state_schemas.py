@@ -62,7 +62,7 @@ class StateSchemaTests(unittest.TestCase):
         # appends stockpile_layers (91, PRE_LOCK_FIELDS). Wave 5: batch W06 appends its ten M03 lock leaves (101,
         # PRE_ITEM_PICK_FIELDS). Wave 6: batch W19 appends nature and item_pick_draws together (103,
         # PRE_RESTRICTION_FIELDS). Wave 7: batch W10 appends its three restriction leaves (106, PRE_LOCK_ON_FIELDS) and
-        # batch W11 its Lock-On pair (108, the current layout). Each generation is spelled out here, not derived from the
+        # batch W11 its Lock-On pair (108), then W17 its three leaves (111, current). Each generation is spelled out here, not derived from the
         # module's own unions.
         self.assertEqual(g.PRE_RANDOM_POWER_FIELDS,
                          g.PRE_SIDE_CONDITION_FIELDS
@@ -81,7 +81,9 @@ class StateSchemaTests(unittest.TestCase):
         self.assertEqual(g.ITEM_PICK_FIELDS, ('nature', 'item_pick_draws'))
         self.assertEqual(g.PRE_LOCK_ON_FIELDS,
                          g.PRE_RESTRICTION_FIELDS | {'taunt_counter', 'disable_counter', 'disable_move'})
-        self.assertEqual(g.STATE_FIELDS, g.PRE_LOCK_ON_FIELDS | {'lock_on_counter', 'lock_on_target'})
+        self.assertEqual(g.PRE_PARTY_ORDER_FIELDS, g.PRE_LOCK_ON_FIELDS | {'lock_on_counter', 'lock_on_target'})
+        self.assertEqual(g.STATE_FIELDS,
+                         g.PRE_PARTY_ORDER_FIELDS | {'fury_cutter_mult', 'fury_cutter_turns', 'party_order'})
         self.assertEqual(g.MULTIHIT_FIELDS, ('multihit_draws',))
         self.assertEqual((g.FUTURE_ATTACK_FIELDS, g.ACTIVE_MOVE_ACTIONS_FIELDS), (W08_LEAVES, W12_LEAVES))
         self.assertEqual(g.STOCKPILE_FIELDS, ('stockpile_layers',))
@@ -95,20 +97,22 @@ class StateSchemaTests(unittest.TestCase):
         self.assertEqual(len(g.PRE_ITEM_PICK_FIELDS), 101)
         self.assertEqual(len(g.PRE_RESTRICTION_FIELDS), 103)
         self.assertEqual(len(g.PRE_LOCK_ON_FIELDS), 106)
-        self.assertEqual(len(g.STATE_FIELDS), 108)
-        self.assertEqual(len(set(g.STATE_SCHEMAS)), 15)
-        # Newest first, every accepted generation exactly once; K's complete W13 layout and Wave 2..6 + W10 layouts are
+        self.assertEqual(len(g.PRE_PARTY_ORDER_FIELDS), 108)
+        self.assertEqual(len(g.STATE_FIELDS), 111)
+        self.assertEqual(len(set(g.STATE_SCHEMAS)), 16)
+        # Newest first, every accepted generation exactly once; K's complete W13 layout and Wave 2..7 layouts are
         # kept as historical generations.
-        self.assertEqual(g.STATE_SCHEMAS, (g.STATE_FIELDS, g.PRE_LOCK_ON_FIELDS, g.PRE_RESTRICTION_FIELDS,
-                                           g.PRE_ITEM_PICK_FIELDS, g.PRE_LOCK_FIELDS, g.PRE_STOCKPILE_FIELDS,
-                                           g.PRE_ACTIVE_MOVE_ACTIONS_FIELDS, g.PRE_FUTURE_ATTACK_FIELDS,
+        self.assertEqual(g.STATE_SCHEMAS, (g.STATE_FIELDS, g.PRE_PARTY_ORDER_FIELDS, g.PRE_LOCK_ON_FIELDS,
+                                           g.PRE_RESTRICTION_FIELDS, g.PRE_ITEM_PICK_FIELDS, g.PRE_LOCK_FIELDS,
+                                           g.PRE_STOCKPILE_FIELDS, g.PRE_ACTIVE_MOVE_ACTIONS_FIELDS,
+                                           g.PRE_FUTURE_ATTACK_FIELDS,
                                            g.PRE_MULTIHIT_FIELDS, g.PRE_RESIDUAL_TIES_FIELDS,
                                            g.PRE_RANDOM_POWER_FIELDS, g.PRE_SIDE_CONDITION_FIELDS,
                                            g.PRE_SUSPENSION_FIELDS, g.PRE_CURE_FIELDS, g.PRE_TRANSFORM_FIELDS))
         # W19: one of its leaves alone, or both on an older layout than W06's, is not an accepted schema.
         for leaf in g.ITEM_PICK_FIELDS:
             self.assertNotIn(g.PRE_ITEM_PICK_FIELDS | {leaf}, g.STATE_SCHEMAS)
-        for older in g.STATE_SCHEMAS[4:]:
+        for older in g.STATE_SCHEMAS[5:]:
             self.assertNotIn(older | set(g.ITEM_PICK_FIELDS), g.STATE_SCHEMAS)
         self.assertNotIn(g.STATE_FIELDS - {'multihit_draws'}, g.STATE_SCHEMAS)
         self.assertIn(g.PRE_MULTIHIT_FIELDS, g.STATE_SCHEMAS)
@@ -159,27 +163,31 @@ class StateSchemaTests(unittest.TestCase):
                 self.assertNotIn(g.PRE_ITEM_PICK_FIELDS - {name}, g.STATE_SCHEMAS)
                 self.assertNotIn(g.PRE_LOCK_FIELDS | {name}, g.STATE_SCHEMAS)
         # All ten on the complete Wave 4 layout ARE the complete Wave 5 layout; on anything older they are a partial one.
-        self.assertEqual(g.STATE_SCHEMAS[4], g.PRE_LOCK_FIELDS)
+        self.assertEqual(g.STATE_SCHEMAS[5], g.PRE_LOCK_FIELDS)
         self.assertEqual(g.PRE_LOCK_FIELDS | set(g.LOCK_FIELDS), g.PRE_ITEM_PICK_FIELDS)
         self.assertIn(g.PRE_ITEM_PICK_FIELDS, g.STATE_SCHEMAS)
-        for older in g.STATE_SCHEMAS[5:]:
+        for older in g.STATE_SCHEMAS[6:]:
             with self.subTest(locks_on_older=len(older)):
                 self.assertNotIn(older | set(g.LOCK_FIELDS), g.STATE_SCHEMAS)
         self.assertNotIn(g.STATE_FIELDS - {'multihit_draws'}, g.STATE_SCHEMAS)
         self.assertNotIn(g.STATE_FIELDS - set(W12_LEAVES), g.STATE_SCHEMAS)
-        # Wave 7: W10's three leaves come together and only on Wave 6's layout; W11's pair together and only on W10's.
-        for leaf in ('taunt_counter', 'disable_counter', 'disable_move', 'lock_on_counter', 'lock_on_target'):
+        # Wave 7 + W17: W10's three leaves come together and only on Wave 6's layout; W11's pair together and only on W10's;
+        # W17's three leaves come together and only on Wave 7's layout.
+        for leaf in ('taunt_counter', 'disable_counter', 'disable_move', 'lock_on_counter', 'lock_on_target',
+                     *g.W17_FIELDS):
             with self.subTest(partial=leaf):
                 self.assertNotIn(g.STATE_FIELDS - {leaf}, g.STATE_SCHEMAS)
         self.assertNotIn(g.PRE_RESTRICTION_FIELDS | {'lock_on_counter', 'lock_on_target'}, g.STATE_SCHEMAS)
         self.assertNotIn(g.PRE_ITEM_PICK_FIELDS | {'taunt_counter', 'disable_counter', 'disable_move'}, g.STATE_SCHEMAS)
+        for older in g.STATE_SCHEMAS[2:]:
+            self.assertNotIn(older | set(g.W17_FIELDS), g.STATE_SCHEMAS)
 
     def test_pre_suspension_closed_and_suspended_packets_decode_with_neutral_queue_fields(self):
         fields = g.PRE_SUSPENSION_FIELDS
         for pending in (False, True):
             p = packet(fields, pending_residual=[pending], shed_skin_draws=[[17, 83]], hp=[[[123] * 6] * 2])
             for lay in (layout(fields), dict(r._state_layout())):
-                state = g.decode_state(p, lay)
+                state = g.decode_state(p, lay, installations=g.FRESH_CONSTRUCTION)
                 self.assertIsInstance(state, BattleState)
                 self.assertEqual(state.queued_switch_target.dtype, np.dtype('int32'))
                 self.assertEqual(state.queued_switch_target.tolist(), [[-1, -1]])
@@ -220,9 +228,9 @@ class StateSchemaTests(unittest.TestCase):
         bad_layout.update(layout(g.SIDE_CONDITION_FIELDS))
         # Gen 3 batches W03b and W13: the complete current layout also carries the two saved chance copies.
         bad_layout.update(layout(('random_power_draws',))); bad_layout.update(layout(('residual_tie_draws',)))
-        # Gen 3 batch W05: multihit; wave 3: W08/W12; wave 4: W16; wave 5: W06; wave 6: W19; wave 7: W10, W11.
+        # Gen 3 batch W05: multihit; wave 3: W08/W12; wave 4: W16; wave 5: W06; wave 6: W19; wave 7: W10, W11; W17.
         bad_layout.update(layout(('multihit_draws', *W08_LEAVES, *W12_LEAVES, 'stockpile_layers', *g.LOCK_FIELDS,
-                                  *g.ITEM_PICK_FIELDS, *g.RESTRICTION_FIELDS, *g.LOCK_ON_FIELDS)))
+                                  *g.ITEM_PICK_FIELDS, *g.RESTRICTION_FIELDS, *g.LOCK_ON_FIELDS, *g.W17_FIELDS)))
         self.assertEqual(set(bad_layout), g.STATE_FIELDS)
         bad_layout['attract_source']['shape'] = [2]
         with self.assertRaisesRegex(ValueError, 'attract_source'):
@@ -231,7 +239,11 @@ class StateSchemaTests(unittest.TestCase):
     def test_historical_infatuation_binds_the_living_opposing_active_once_or_refuses(self):
         fields = g.PRE_SUSPENSION_FIELDS; lay = layout(fields)
         volatile = [[[0] * 6, [0] * 6]]; volatile[0][0][1] = 128
-        bound = g.decode_state(packet(fields, volatile=volatile, active=[[1, 3]], hp=[[[100] * 6] * 2]), lay)
+        # Gen 3 batch W17: the actives are not the leads, so this layout decodes only with its complete installation history.
+        roster, history = [[[1] * 6] * 2], ((1,), (3,))
+        bound = g.decode_state(packet(fields, volatile=volatile, active=[[1, 3]], hp=[[[100] * 6] * 2], species=roster), lay,
+                               installations=history)
+        self.assertEqual(bound.party_order.tolist(), [[[1, 0, 2, 3, 4, 5], [3, 1, 2, 0, 4, 5]]])
         expected = [[[-1] * 6, [-1] * 6]]; expected[0][0][1] = 3
         self.assertEqual(bound.attract_source.tolist(), expected)
         dead = [[[100] * 6, [100] * 6]]; dead[0][1][3] = 0
@@ -241,8 +253,10 @@ class StateSchemaTests(unittest.TestCase):
             g.decode_state(packet(fields, volatile=volatile, active=[[2, 3]], hp=[[[100] * 6] * 2]), lay)
         template = empty_state(1)
         raw = {name: np.asarray(getattr(template, name))[0].tolist() for name in fields}
-        raw.update(volatile=volatile[0], active=[1, 3], hp=[[100] * 6] * 2)
-        self.assertEqual(np.asarray(ordinary_panel._batched(raw).attract_source).tolist(), expected)
+        raw.update(volatile=volatile[0], active=[1, 3], hp=[[100] * 6] * 2, species=roster[0])
+        self.assertEqual(np.asarray(ordinary_panel._batched(raw, installations=history).attract_source).tolist(), expected)
+        with self.assertRaisesRegex(ValueError, 'PARTY_ORDER_HISTORY_UNAVAILABLE'):
+            ordinary_panel._batched(raw)
         raw.update(hp=dead[0])
         with self.assertRaisesRegex(ValueError, 'ambiguous historical infatuation source'):
             ordinary_panel._batched(raw)
@@ -251,7 +265,7 @@ class StateSchemaTests(unittest.TestCase):
         p = packet(g.PRE_CURE_FIELDS, pending_residual=[True])
         with self.assertRaisesRegex(ValueError, 'legacy suspended state lacks saved Shed Skin draws'):
             g.decode_state(p, layout(g.PRE_CURE_FIELDS))
-        closed = g.decode_state(packet(g.PRE_CURE_FIELDS), layout(g.PRE_CURE_FIELDS))
+        closed = g.decode_state(packet(g.PRE_CURE_FIELDS), layout(g.PRE_CURE_FIELDS), installations=g.FRESH_CONSTRUCTION)
         self.assertEqual(closed.shed_skin_draws.tolist(), [[0, 0]])
         self.assertEqual(closed.queued_switch_target.tolist(), [[-1, -1]])
         self.assertEqual(closed.queued_run_switch.tolist(), [[False, False]])
@@ -273,7 +287,7 @@ class StateSchemaTests(unittest.TestCase):
         bad_layout.update(layout(g.SIDE_CONDITION_FIELDS))   # W04: the complete current layout (see above)
         bad_layout.update(layout(('random_power_draws',))); bad_layout.update(layout(('residual_tie_draws',)))  # W03b, W13
         bad_layout.update(layout(('multihit_draws', *W08_LEAVES, *W12_LEAVES, 'stockpile_layers', *g.LOCK_FIELDS,
-                                  *g.ITEM_PICK_FIELDS, *g.RESTRICTION_FIELDS, *g.LOCK_ON_FIELDS)))   # W05..W11
+                                  *g.ITEM_PICK_FIELDS, *g.RESTRICTION_FIELDS, *g.LOCK_ON_FIELDS, *g.W17_FIELDS)))   # W05..W17
         self.assertEqual(set(bad_layout), g.STATE_FIELDS)
         bad_layout['queued_run_switch']['dtype'] = 'int32'
         with self.assertRaisesRegex(ValueError, 'queued_run_switch'):
@@ -287,7 +301,8 @@ class StateSchemaTests(unittest.TestCase):
         # Positive controls: the complete current packet decodes, and a historical packet under the complete current
         # layout decodes with the four counters zero (restore_state).
         current = g.decode_state(packet(g.STATE_FIELDS), lay)
-        historical = g.decode_state(packet(g.PRE_SUSPENSION_FIELDS), layout(g.STATE_FIELDS))
+        historical = g.decode_state(packet(g.PRE_SUSPENSION_FIELDS), layout(g.STATE_FIELDS),
+                                    installations=g.FRESH_CONSTRUCTION)
         for name in g.SIDE_CONDITION_FIELDS:
             self.assertEqual(np.asarray(getattr(current, name)).tolist(), [[0, 0]], name)
             self.assertEqual(np.asarray(getattr(historical, name)).dtype, np.dtype('int32'), name)
@@ -323,7 +338,7 @@ class StateSchemaTests(unittest.TestCase):
             k_packet = packet(g.PRE_MULTIHIT_FIELDS, pending_residual=[pending], residual_tie_draws=ties)
             for k_layout in (layout(g.PRE_MULTIHIT_FIELDS), lay):
                 with self.subTest(pending=pending, layout=len(k_layout)):
-                    historical = g.decode_state(k_packet, k_layout)
+                    historical = g.decode_state(k_packet, k_layout, installations=g.FRESH_CONSTRUCTION)
                     self.assertIsInstance(historical, BattleState)
                     self.assertEqual(historical.multihit_draws.dtype, np.dtype('int32'))
                     self.assertEqual(historical.multihit_draws.tolist(), [[[0] * 20] * 2])
@@ -358,7 +373,8 @@ class StateSchemaTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'actual state shape/type changed: multihit_draws'):
                     g.decode_state(packet(g.STATE_FIELDS, multihit_draws=value), lay)
         # The complete W05 packet (PRE_LOCK_FIELDS) keeps its own bank and gains neutral lock leaves (W06).
-        w05 = g.decode_state(packet(g.PRE_LOCK_FIELDS, multihit_draws=bank), layout(g.PRE_LOCK_FIELDS))
+        w05 = g.decode_state(packet(g.PRE_LOCK_FIELDS, multihit_draws=bank), layout(g.PRE_LOCK_FIELDS),
+                             installations=g.FRESH_CONSTRUCTION)
         self.assertEqual(w05.multihit_draws.tolist(), bank)
         self.assertEqual(w05.bide_source.tolist(), [[[-1] * 6] * 2])
         self.assertEqual(w05.lock_fatigue_draws.tolist(), [[0, 0]])
@@ -381,13 +397,13 @@ class OrdinaryPanelRootTests(unittest.TestCase):
     def test_saved_root_without_suspension_queue_fields_batches_with_neutral_defaults(self):
         template = empty_state(1)
         raw = {name: np.asarray(getattr(template, name))[0].tolist() for name in g.PRE_SUSPENSION_FIELDS}
-        state = ordinary_panel._batched(raw)
+        state = ordinary_panel._batched(raw, installations=g.FRESH_CONSTRUCTION)
         self.assertEqual(np.asarray(state.queued_switch_target).dtype, np.dtype('int32'))
         self.assertEqual(np.asarray(state.queued_switch_target).tolist(), [[-1, -1]])
         self.assertEqual(np.asarray(state.queued_run_switch).dtype, np.dtype('bool'))
         self.assertEqual(np.asarray(state.queued_run_switch).tolist(), [[False, False]])
         current = dict(raw, queued_switch_target=[2, -1], queued_run_switch=[False, True])
-        state = ordinary_panel._batched(current)
+        state = ordinary_panel._batched(current, installations=g.FRESH_CONSTRUCTION)
         self.assertEqual(np.asarray(state.queued_switch_target).tolist(), [[2, -1]])
         self.assertEqual(np.asarray(state.queued_run_switch).tolist(), [[False, True]])
         missing = dict(raw); del missing['hp']
@@ -585,7 +601,8 @@ class HistoricalTruantTests(unittest.TestCase):
         base = self._live_slaking(move_id=2, ability=1, base_ability=1, truant_loaf=True, volatile=0)
         for fields in (g.PRE_SUSPENSION_FIELDS, g.PRE_CURE_FIELDS, g.PRE_TRANSFORM_FIELDS):
             with self.subTest(route='decode_state', schema=len(fields)):
-                restored = g.decode_state(self._packet_from(base, fields), self._layout_for(fields))
+                restored = g.decode_state(self._packet_from(base, fields), self._layout_for(fields),
+                                          installations=g.FRESH_CONSTRUCTION)
                 self.assertEqual(int(restored.volatile[0, 0, 0]), TRUANT)
                 self.assertTrue(bool(restored.truant_loaf[0, 0, 0]))
                 after_loaf = transition.step(to_device(restored), j.array([[0, 0]]), table).state
@@ -599,7 +616,7 @@ class HistoricalTruantTests(unittest.TestCase):
 
         # 2. ordinary_panel._batched: same loafing native Slaking root without attract_source binds TRUANT and loafs.
         raw = {name: np.asarray(getattr(base, name))[0].tolist() for name in g.PRE_SUSPENSION_FIELDS}
-        batched = ordinary_panel._batched(raw)
+        batched = ordinary_panel._batched(raw, installations=g.FRESH_CONSTRUCTION)
         self.assertEqual(int(batched.volatile[0, 0, 0]), TRUANT)
         after_panel = transition.step(to_device(batched), j.array([[0, 0]]), table).state
         self.assertEqual((int(after_panel.hp[0, 0, 0]), int(after_panel.pp[0, 0, 0, 0])), (100, 8))
@@ -607,7 +624,8 @@ class HistoricalTruantTests(unittest.TestCase):
         # 3. Pursuit: restored historical loafing Slaking must NOT intercept a switching foe.
         pursuit_base = self._live_slaking(move_id=4, ability=1, base_ability=1, truant_loaf=True, volatile=0)
         restored_p = g.decode_state(
-            self._packet_from(pursuit_base, g.PRE_SUSPENSION_FIELDS), self._layout_for(g.PRE_SUSPENSION_FIELDS))
+            self._packet_from(pursuit_base, g.PRE_SUSPENSION_FIELDS), self._layout_for(g.PRE_SUSPENSION_FIELDS),
+            installations=g.FRESH_CONSTRUCTION)
         self.assertEqual(int(restored_p.volatile[0, 0, 0]), TRUANT)
         after_p = transition.step(to_device(restored_p), j.array([[0, 4]]), table).state
         self.assertEqual(int(after_p.pp[0, 0, 0, 0]), 8)
@@ -626,7 +644,8 @@ class HistoricalTruantTests(unittest.TestCase):
         seeded = self._live_slaking(move_id=2, ability=1, base_ability=1, truant_loaf=True,
                                     volatile=LEECH_SEED | ATTRACT)
         restored_seeded = g.decode_state(
-            self._packet_from(seeded, g.PRE_SUSPENSION_FIELDS), self._layout_for(g.PRE_SUSPENSION_FIELDS))
+            self._packet_from(seeded, g.PRE_SUSPENSION_FIELDS), self._layout_for(g.PRE_SUSPENSION_FIELDS),
+            installations=g.FRESH_CONSTRUCTION)
         self.assertEqual(int(restored_seeded.volatile[0, 0, 0]), LEECH_SEED | ATTRACT | TRUANT)
         self.assertEqual(int(restored_seeded.attract_source[0, 0, 0]), 0)
 
@@ -639,7 +658,8 @@ class HistoricalTruantTests(unittest.TestCase):
             hp=bench_and_dead.hp.at[0, 1, 0].set(0),
         )
         restored_bd = g.decode_state(
-            self._packet_from(bench_and_dead, g.PRE_SUSPENSION_FIELDS), self._layout_for(g.PRE_SUSPENSION_FIELDS))
+            self._packet_from(bench_and_dead, g.PRE_SUSPENSION_FIELDS), self._layout_for(g.PRE_SUSPENSION_FIELDS),
+            installations=g.FRESH_CONSTRUCTION)
         self.assertEqual(int(restored_bd.volatile[0, 0, 1]) & TRUANT, 0)
         self.assertEqual(int(restored_bd.volatile[0, 1, 0]) & TRUANT, 0)
 
@@ -729,7 +749,7 @@ class HistoricalTruantTests(unittest.TestCase):
         for fields in (g.PRE_SUSPENSION_FIELDS, g.PRE_CURE_FIELDS, g.PRE_TRANSFORM_FIELDS):
             with self.subTest(route='decode_state', schema=len(fields)):
                 p = self._packet_from(base, fields)
-                restored = g.decode_state(p, self._layout_for(fields))
+                restored = g.decode_state(p, self._layout_for(fields), installations=g.FRESH_CONSTRUCTION)
                 for name in fields:
                     expected = np.asarray(getattr(base, name))
                     actual = np.asarray(getattr(restored, name))
@@ -739,7 +759,7 @@ class HistoricalTruantTests(unittest.TestCase):
                     self.assertEqual(actual.dtype, expected.dtype, name)
                     self.assertEqual(actual.tobytes(), expected.tobytes(), name)
         raw = {name: np.asarray(getattr(base, name))[0].tolist() for name in g.PRE_SUSPENSION_FIELDS}
-        batched = ordinary_panel._batched(raw)
+        batched = ordinary_panel._batched(raw, installations=g.FRESH_CONSTRUCTION)
         self.assertEqual(batched.volatile.dtype, np.dtype('uint32'))
         self.assertEqual(batched.volatile.tobytes(), np.asarray(base.volatile, dtype=np.uint32).tobytes())
         for name in g.PRE_SUSPENSION_FIELDS:
@@ -750,7 +770,7 @@ class HistoricalTruantTests(unittest.TestCase):
 
         # Real committed pre-Shed-Skin historical fixture decodes with unchanged volatile bytes.
         fixture = json.loads((Path(__file__).parent / 'fixtures/state_schemas/pre_shed_skin_6caf071b.json').read_text())
-        decoded = g.decode_state(fixture['packet'], fixture['layout'])
+        decoded = g.decode_state(fixture['packet'], fixture['layout'], installations=g.FRESH_CONSTRUCTION)
         expected_vol = np.asarray(fixture['packet']['volatile'], dtype=np.uint32)
         self.assertEqual(decoded.volatile.tobytes(), expected_vol.tobytes())
 

@@ -533,10 +533,10 @@ K_DOMAIN_MODULES = tuple(
     'infatuation items linked_traps mechanics ohko phazing pressure pursuit random_power request_law residual_order '
     'residual_volatiles secondary self_destruct side_conditions sleep_talk solar_beam state sustain transform transition '
     'variable_moves weather'.split())
-# Every module enrolled after wave 2: Rage / Leppa (2), wave 3 (W08, W12), wave 4 (W16 stockpile), wave 5 (W06 locked_moves), wave 6 (W07 two_turn), wave 7 (W10 restrictions).
-POST_W2_MODULES = ('berries', 'power_markers', 'future_attack', 'gated_moves', 'stockpile', 'locked_moves', 'two_turn', 'restrictions')
-K_DOMAIN_COUNT, ENROLLED_DOMAIN_COUNT = 35, 46      # ruling Q10: 35 -> 38; then POST_W2_MODULES: 40, 42, 43, 44, 45, 46 (wave 7)
-K_WITNESS_COUNT, ENROLLED_WITNESS_COUNT = 98, 109   # ruling Q10: 98 -> 101; then POST_W2_MODULES: 103, 105, 106, 107, 108, 109
+# Every module enrolled after wave 2: Rage / Leppa (2), wave 3 (W08, W12), wave 4 (W16 stockpile), wave 5 (W06 locked_moves), wave 6 (W07 two_turn), wave 7 (W10 restrictions), W17 (party_order, special_damage).
+POST_W2_MODULES = ('berries', 'power_markers', 'future_attack', 'gated_moves', 'stockpile', 'locked_moves', 'two_turn', 'restrictions', 'party_order', 'special_damage')
+K_DOMAIN_COUNT, ENROLLED_DOMAIN_COUNT = 35, 48      # ruling Q10: 35 -> 38; then POST_W2_MODULES: 40, 42, 43, 44, 45, 46, 48 (W17)
+K_WITNESS_COUNT, ENROLLED_WITNESS_COUNT = 98, 111   # ruling Q10: 98 -> 101; then POST_W2_MODULES: 103, 105, 106, 107, 108, 109, 111
 MODULE_LISTS = (('chance_consumers.py', 'DOMAIN_MODULES'), ('phase_d_chance.py', 'DOMAIN_MODULES'),
                 ('conditional_law.py', 'KERNEL_MODULES'))
 DOMAIN_TABLES = tuple(pins.DOMAIN_TABLES)          # the four per-module pin tables and the list each binds
@@ -877,7 +877,7 @@ class StorageDecodeTests(unittest.TestCase):
         for fields in (k_fields, current):
             with self.subTest(fields=len(fields)):
                 self.assertIn(fields, g.STATE_SCHEMAS)
-                state = g.decode_state(*self.packet(arrays, fields))
+                state = g.decode_state(*self.packet(arrays, fields), installations=g.FRESH_CONSTRUCTION)
                 for name in BattleState._fields:
                     # K's generation: the neutral zero bank. Wave-3..7 leaves: empty_state's values, which `arrays` holds.
                     zero = name == 'multihit_draws' and name not in fields
@@ -909,7 +909,8 @@ class StorageDecodeTests(unittest.TestCase):
             g.decode_state(packet, layout)
         # The control: the same packet WITHOUT the leaf is K's generation and decodes, so the refusals above come from
         # the malformed current leaf, never from a fallback to the historical layout.
-        state = g.decode_state(*self.packet(arrays, frozenset(K_LAYOUT['battle_state'])))
+        state = g.decode_state(*self.packet(arrays, frozenset(K_LAYOUT['battle_state'])),
+                               installations=g.FRESH_CONSTRUCTION)
         np.testing.assert_array_equal(np.asarray(state.multihit_draws), np.zeros_like(good))
 
     def test_misplaced_or_partial_layouts_refuse(self):

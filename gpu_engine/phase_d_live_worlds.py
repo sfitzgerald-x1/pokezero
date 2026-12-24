@@ -27,7 +27,7 @@ from pokezero.engine_world import hidden_power_engine_id
 from pokezero.v5_contract import DecisionAddress
 from pokezero.v5_gumbel import Recipe
 from . import device_public_worlds as original, device_public_world_state as materializer
-from . import engine_device_trackers as trackers, engine_device_public_hooks as hooks
+from . import engine_device_trackers as trackers, engine_device_public_hooks as hooks, party_order as party_orders
 from . import engine_device_public_port as port, engine_device_damage_history as damage
 from .state import empty_state, LEECH_SEED, ROOTED, DESTINY_BOND, ATTRACT, TRUANT
 from pokezero.replay_rules import described_rules
@@ -181,6 +181,11 @@ def _exact_own(request, state, catalog, source, metadata, owner, *, defer_sleep=
     if len(active) != 1:
         raise Refusal('OWN_ACTIVE_UNAVAILABLE')
     own['active'][()] = active[0]
+    # The request lists our party in Showdown's current side.pokemon order, active first, and our physical members are
+    # numbered as it lists them: this numbering's current party order is the identity.
+    if active[0] != 0:
+        raise Refusal(party_orders.INVALID, 'the own request does not list its active first')
+    own['party_order'][...] = np.arange(party_orders.PARTY_SIZE)
     current = {} if replacement else request['active'][0]
     own['forced_switch'][()] = _own_forced(party[active[0]], owner, replacement)
     # The side-level flag stays False for every request trap. `trapped` (a known trap) and `maybeTrapped` (Showdown's
@@ -399,6 +404,19 @@ def own_truant_phase(known, loaf, traced, simulator_revision):
     if traced and simulator_revision is not None and described_rules(simulator_revision).truant_state=='clock_and_volatile':
         raise Refusal('OWN_TRACED_TRUANT_TWO_STATE_UNAVAILABLE')
     return bool(loaf)
+
+
+def _public_foe_order(lines, foe, shown, active):
+    """original.Root.foe_order from the owner's complete public history, or None where there is none (its worlds then
+    refuse by name). The replay must reproduce B2's own encounter count and active slot."""
+    try:
+        names = party_orders.host_public_history(lines)[foe]
+        order = party_orders.host_encounter_order(names)
+    except party_orders.PartyOrderError:
+        return None
+    if len(set(names)) != shown or order[0] != active:
+        raise Refusal(party_orders.INVALID, 'the public installation history and B2 disagree')
+    return order
 
 
 def from_b2(adapter, request, source, metadata, *, address, defer_sleep=False, protocol_facts=None, lines=(),
@@ -655,7 +673,8 @@ def from_b2(adapter, request, source, metadata, *, address, defer_sleep=False, p
     view=read(t,j.asarray([owner],j.int32))
     snapshot=original._freeze({**view._asdict(),'hp_percent':j.asarray(percent[:,foe]),'_b2_root_inputs':expected_inputs})
     return original.Root(address,original._freeze(own),snapshot,original._redact_peer_private(t,owner),
-        source.binding_sha256,owning_wire=owning_wire)
+        source.binding_sha256,owning_wire=owning_wire,
+        foe_order=_public_foe_order(lines or getattr(adapter,'switch_history',lambda:())(),foe,int(present[0,foe].sum()),int(active_slots[0,foe])))
 
 
 @dataclass(frozen=True)

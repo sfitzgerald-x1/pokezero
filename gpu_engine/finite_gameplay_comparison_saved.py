@@ -33,13 +33,13 @@ def _records(path):
             yield json.loads(raw)
 
 
-def _differences(boundary, evidence, parties, vocabulary, layout):
-    """Data-only adapters around the ORIGINAL represented-state predicate."""
+def _differences(boundary, evidence, parties, vocabulary, layout, *, installations=None):
+    """Data-only adapters around the ORIGINAL represented-state predicate. `installations`: see comparison.restore_state."""
     snapshot = SimpleNamespace(bridge_snapshot={'battle': evidence['battle']})
     terminal = evidence['terminal']
     env = SimpleNamespace(requested_players=lambda: tuple(evidence['requested_players']),
         terminal=lambda: None if terminal is None else SimpleNamespace(**terminal))
-    return comparison.state_differences(boundary, snapshot, env, parties, vocabulary, layout)
+    return comparison.state_differences(boundary, snapshot, env, parties, vocabulary, layout, installations=installations)
 
 
 def reanalyse(*, measurement_path, expected_measurement_sha256, trace_path, expected_trace_sha256,
@@ -98,7 +98,8 @@ def reanalyse(*, measurement_path, expected_measurement_sha256, trace_path, expe
                         evidence = saved['native_compared_state']
                         parties = [[comparison.fidelity.toid(mon['set']['species']) for mon in side['pokemon']]
                             for side in evidence['battle']['sides']]
-                        differences = _differences(initial, evidence, parties, vocabulary, header['state_layout'])
+                        differences = _differences(initial, evidence, parties, vocabulary, header['state_layout'],
+                            installations=comparison.FRESH_CONSTRUCTION)   # the trace's one constructor record (_spool)
                         initial_unknown = any(item['kind'] in ('UNRESOLVED', 'INITIAL_RANDOM')
                             for item in root['initial_chance_audit'])
                         continuous = not differences and not initial_unknown
@@ -134,7 +135,8 @@ def reanalyse(*, measurement_path, expected_measurement_sha256, trace_path, expe
                                     raise ValueError('saved Native continuation after global refusal')
                                 if old['native_before_state_sha256'] != comparison.original._sha(evidence):
                                     raise ValueError('saved Native before/after snapshot chain changed')
-                                pre = _differences(captured['before'], evidence, parties, vocabulary, header['state_layout'])
+                                pre = _differences(captured['before'], evidence, parties, vocabulary, header['state_layout'],
+                                    installations=comparison.FRESH_CONSTRUCTION if captured['request'] == 0 else None)
                                 evidence = old['native_compared_state']
                                 post = _differences(captured['after'], evidence, parties, vocabulary, header['state_layout'])
                                 unresolved = any(item['kind'] in ('UNRESOLVED', 'INITIAL_RANDOM') for item in old['chance_audit'])

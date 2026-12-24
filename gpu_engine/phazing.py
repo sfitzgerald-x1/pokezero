@@ -6,6 +6,7 @@ import jax.numpy as jnp
 
 from . import entry
 from . import action_history as history
+from . import party_order
 from .state import ROOTED
 
 
@@ -64,6 +65,9 @@ def drag(state,side,move,roll,table,entry_table,*,eligible,_public_trace=None,_w
     blocked |= (state.volatile[rows,side,old] & jnp.uint32(ROOTED))!=0
     changed=eligible & table.move[move] & exists & ~blocked & (state.hp[rows,side,old]>0)
     state=entry.depart(state,side,entry_table,eligible=changed)
+    # W17 (gate G1): the drag installs `target`, so it swaps party positions with the member it displaces. The selection
+    # law above is unchanged (physical-order ranks).
+    state=party_order.install_side(state,side,target,eligible=changed)
     state=state._replace(active=state.active.at[rows,side].set(jnp.where(changed,target,old)),
         active_turns=state.active_turns.at[rows,side].set(jnp.where(changed,0,state.active_turns[rows,side])),
         trapped=state.trapped.at[rows,side].set(state.trapped[rows,side] & ~changed),

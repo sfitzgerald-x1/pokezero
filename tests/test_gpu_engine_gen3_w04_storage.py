@@ -155,7 +155,7 @@ class DecodeStateTests(unittest.TestCase):
                    shed_skin_draws=[[17, 83]])
         for lay in (layout(PRE_W04), dict(r._state_layout())):
             with self.subTest(layout=len(lay)):
-                state = g.decode_state(p, lay)
+                state = g.decode_state(p, lay, installations=g.FRESH_CONSTRUCTION)
                 self.assertIsInstance(state, BattleState)
                 self.assert_zero_counters(state)
                 # The later generations' saved copies are restored zero too (W03b [1,2], W13 [1,8]).
@@ -169,13 +169,14 @@ class DecodeStateTests(unittest.TestCase):
                     self.assertEqual(np.asarray(getattr(state, name)).tolist(), p[name], name)
 
     def test_older_historical_layouts_also_restore_with_four_zero_counters(self):
-        self.assert_zero_counters(g.decode_state(packet(g.PRE_SUSPENSION_FIELDS), layout(g.PRE_SUSPENSION_FIELDS)))
-        self.assert_zero_counters(g.decode_state(packet(g.PRE_CURE_FIELDS), layout(g.PRE_CURE_FIELDS)))
+        for fields in (g.PRE_SUSPENSION_FIELDS, g.PRE_CURE_FIELDS):
+            self.assert_zero_counters(g.decode_state(packet(fields), layout(fields),
+                                                     installations=g.FRESH_CONSTRUCTION))
 
     def test_restore_state_restores_only_complete_recognised_layouts(self):
         values, old = g._state_values(packet(PRE_W04), layout(PRE_W04))
         self.assertTrue(old)
-        self.assert_zero_counters(g.restore_state(values))
+        self.assert_zero_counters(g.restore_state(values, installations=g.FRESH_CONSTRUCTION))
         partial = dict(values, reflect_counter=np.zeros((1, 2), np.int32))
         with self.assertRaisesRegex(ValueError, 'literal complete actual state packet required'):
             g.restore_state(partial)
@@ -234,10 +235,11 @@ class OrdinaryPanelTests(unittest.TestCase):
 
     def test_a_historical_root_batches_with_four_zero_counters(self):
         raw = root(PRE_W04, queued_switch_target=[2, -1])
-        state = ordinary_panel._batched(raw)
+        state = ordinary_panel._batched(raw, installations=g.FRESH_CONSTRUCTION)
         self.assert_zero_counters(state)
         self.assertEqual(np.asarray(state.queued_switch_target).tolist(), [[2, -1]])
-        self.assert_zero_counters(ordinary_panel._batched(root(g.PRE_SUSPENSION_FIELDS)))
+        self.assert_zero_counters(ordinary_panel._batched(root(g.PRE_SUSPENSION_FIELDS),
+                                                          installations=g.FRESH_CONSTRUCTION))
 
     def test_a_partial_root_refuses(self):
         for present in (W04[:1], W04[:3], W04[2:]):

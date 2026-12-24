@@ -53,11 +53,25 @@ W11_DELTA = {
 ORDER = ('W10', 'W11')
 DELTAS = {'W10': W10_DELTA, 'W11': W11_DELTA}
 BASE = wave6.WAVE6_LAYOUT
-ENROLLED_DOMAIN_COUNT, ENROLLED_WITNESS_COUNT = 46, 109
+WAVE7_LAYOUT = manifest.forward(BASE, ORDER, DELTAS)[-1]
+ENROLLED_DOMAIN_COUNT, ENROLLED_WITNESS_COUNT = 48, 111
+
+
+def prefix_layout7(layout, target=None):
+    """The part of a later layout that wave 7 declared: each appendable structure must BEGIN with target's and is cut
+    to that length; an invariant must be equal whole."""
+    target = WAVE7_LAYOUT if target is None else target
+    out = {}
+    for key in wave3.W3_STRUCTURES:
+        present, want = tuple(layout[key]), tuple(target[key])
+        if (present != want) if key in manifest.INVARIANT else (present[:len(want)] != want):
+            raise manifest.LayoutError(f'{key}: the tree does not keep the wave-7 layout {want!r} as its prefix')
+        out[key] = present[:len(want)]
+    return out
 
 
 def live_layout():
-    return wave3.extract3(manifest.read_tree)
+    return prefix_layout7(wave3.extract3(manifest.read_tree))
 
 
 def full_enrolment():
@@ -94,13 +108,13 @@ class ManifestTests(unittest.TestCase):
         oldest, _ = manifest.storage_layout(text)
         live, accepted = live_layout(), manifest.accepted_storage_sets(text)
         self.assertTrue(manifest.storage_complete(live, oldest))
-        self.assertEqual([len(fields) for fields in accepted[-3:]], [103, 106, 108])
-        self.assertEqual(accepted[-1], frozenset(live['battle_state']))
+        self.assertEqual([len(fields) for fields in accepted[-4:]], [103, 106, 108, 111])
+        self.assertEqual(accepted[-2], frozenset(live['battle_state']))
         # Each batch's leaves come together or not at all, and W11's never without W10's.
         for name in W10_DELTA['battle_state'] + W11_DELTA['battle_state']:
             with self.subTest(without=name):
-                self.assertNotIn(accepted[-1] - {name}, accepted)
-        self.assertNotIn(accepted[-1] - set(W10_DELTA['battle_state']), accepted)
+                self.assertNotIn(accepted[-2] - {name}, accepted)
+        self.assertNotIn(accepted[-2] - set(W10_DELTA['battle_state']), accepted)
 
     def test_restrictions_enrolment(self):
         state = full_enrolment()

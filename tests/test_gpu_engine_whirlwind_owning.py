@@ -15,7 +15,8 @@ BASE='e481228626c9cfdfe2a2989871672392aa3e5859'
 
 # (current text, previous text): the reviewed Gen 3 batch W01 as amended (Roar's Soundproof block by the pinned
 # flags.sound with the name term kept, moved into soundproof_blocks for the blocked-Roar reveal), the only Gen 3 batch
-# that edits phazing.py, in file order, each with leading context. undo_text_delta requires each current text exactly once.
+# before W17 that edits phazing.py, in file order, each with leading context. undo_text_delta requires each current text
+# exactly once.
 GEN3_PHAZING_DELTA=(
  ("    suction_cups: jax.Array\n"
   "    # Gen 3 batch W01 (appended, default None): the move's pinned flags.sound from the metadata rows.\n"
@@ -48,6 +49,14 @@ GEN3_PHAZING_DELTA=(
   "def drag("),
  ("    blocked=table.suction_cups[ability] | soundproof_blocks(table,move,ability)\n",
   "    blocked=table.suction_cups[ability] | (table.roar[move] & table.soundproof[ability])\n"),
+)
+# Gen 3 batch W17's phazing.py edits (gate G1: the drag's one party-order swap), undone before W01's: the import and the
+# installation. choose_bench, the drag's selection law, is not edited.
+GEN3_W17_PHAZING_DELTA=(
+ ("from . import party_order\n",""),
+ ("    # W17 (gate G1): the drag installs `target`, so it swaps party positions with the member it displaces. The selection\n"
+  "    # law above is unchanged (physical-order ranks).\n"
+  "    state=party_order.install_side(state,side,target,eligible=changed)\n",""),
 )
 
 class WhirlwindOwningTests(unittest.TestCase):
@@ -156,8 +165,8 @@ console.log(JSON.stringify(out));"""
   historical=subprocess.check_output(['git','show',BASE+':gpu_engine/phazing.py'],text=True)
   self.assertEqual(historical.count('entry.restore_sleep('),1)
   old=ast.parse(historical.replace('entry.restore_sleep(','entry.switch_in_status('))
-  # The reviewed Gen 3 batch after BASE (W01 as amended) is undone first by its exact declared text delta.
-  new=ast.parse(undo_text_delta(Path('gpu_engine/phazing.py').read_text(),GEN3_PHAZING_DELTA))
+  # The reviewed Gen 3 batches after BASE (W17, then W01 as amended) are undone first by their exact declared text deltas.
+  new=ast.parse(undo_text_delta(Path('gpu_engine/phazing.py').read_text(),GEN3_W17_PHAZING_DELTA+GEN3_PHAZING_DELTA))
   class Strip(ast.NodeTransformer):
    def visit_If(self,n):
     if ast.unparse(n.test)=='_public_trace is not None':return n.orelse

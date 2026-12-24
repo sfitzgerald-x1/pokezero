@@ -106,9 +106,9 @@ W3_MODULES = ('future_attack', 'gated_moves')
 RAGE_LEPPA_MODULES = ('berries', 'power_markers')      # enrolled on origin/main before this wave
 W3_DOMAIN_MODULES = tuple(sorted((*wave2.K_DOMAIN_MODULES, *wave2.W05_MODULES, *RAGE_LEPPA_MODULES, *W3_MODULES)))
 W3_DOMAIN_COUNT, W3_WITNESS_COUNT = 42, 105
-POST_W3_MODULES = ('stockpile', 'locked_moves', 'two_turn', 'restrictions')   # enrolled after wave 3 (waves 4..7)
+POST_W3_MODULES = ('stockpile', 'locked_moves', 'two_turn', 'restrictions', 'party_order', 'special_damage')   # enrolled after wave 3 (waves 4..7 + W17)
 ENROLLED_DOMAIN_MODULES = tuple(sorted((*W3_DOMAIN_MODULES, *POST_W3_MODULES)))
-ENROLLED_DOMAIN_COUNT, ENROLLED_WITNESS_COUNT = 46, 109
+ENROLLED_DOMAIN_COUNT, ENROLLED_WITNESS_COUNT = 48, 111
 W3_LAYOUT = manifest.forward(W3_BASE, W3_ORDER, W3_DELTAS)[-1]
 
 
@@ -234,16 +234,16 @@ class LayoutTests(unittest.TestCase):
 class StorageGenerationTests(unittest.TestCase):
     def test_the_three_newest_generations_and_every_partial(self):
         accepted = manifest.accepted_storage_sets(manifest.read_tree(manifest.STORAGE))
-        # Waves 4-7 append five generations (W16, W06, W19, W10, W11) after W12.
-        self.assertEqual(accepted[-8:-5], [W05_FIELDS, W08_FIELDS, W12_FIELDS])
-        self.assertEqual([len(s) for s in accepted[-8:-5]], [84, 89, 90])
-        self.assertEqual(len(accepted), 15)
+        # Waves 4-7 + W17 append six generations (W16, W06, W19, W10, W11, W17) after W12.
+        self.assertEqual(accepted[-9:-6], [W05_FIELDS, W08_FIELDS, W12_FIELDS])
+        self.assertEqual([len(s) for s in accepted[-9:-6]], [84, 89, 90])
+        self.assertEqual(len(accepted), 16)
         for size in range(1, 7):
             for leaves in itertools.combinations((*W08_LEAVES, *W12_LEAVES), size):
                 fields = W05_FIELDS | set(leaves)
                 with self.subTest(leaves=leaves):
                     self.assertEqual(fields in accepted, fields in (W08_FIELDS, W12_FIELDS))
-        for older in accepted[:-8]:         # no wave-3 leaf on a layout from before W05
+        for older in accepted[:-9]:         # no wave-3 leaf on a layout from before W05
             for leaves in (W08_LEAVES, W12_LEAVES, (*W08_LEAVES, *W12_LEAVES)):
                 self.assertNotIn(older | set(leaves), accepted)
 
@@ -262,7 +262,9 @@ class StorageDecodeTests(unittest.TestCase):
                'lock_fatigue_draws': [[0, 0]],
                'nature': [[[0] * 6] * 2], 'item_pick_draws': [[0, 0]],
                'taunt_counter': [[[0] * 6] * 2], 'disable_counter': [[[0] * 6] * 2], 'disable_move': [[[0] * 6] * 2],
-               'lock_on_counter': [[[0] * 6] * 2], 'lock_on_target': [[[-1] * 6] * 2]}
+               'lock_on_counter': [[[0] * 6] * 2], 'lock_on_target': [[[-1] * 6] * 2],
+               'fury_cutter_mult': [[[0] * 6] * 2], 'fury_cutter_turns': [[[0] * 6] * 2],
+               'party_order': [[list(range(6)), list(range(6))]]}
 
     def arrays(self):
         import numpy as np
@@ -279,7 +281,7 @@ class StorageDecodeTests(unittest.TestCase):
         arrays = self.arrays()
         for fields in (W05_FIELDS, W08_FIELDS, W12_FIELDS):
             with self.subTest(fields=len(fields)):
-                state = g.decode_state(*self.packet(arrays, fields))
+                state = g.decode_state(*self.packet(arrays, fields), installations=g.FRESH_CONSTRUCTION)
                 for name in BattleState._fields:
                     want = arrays[name] if name in fields else np.asarray(self.NEUTRAL[name], np.int32)
                     np.testing.assert_array_equal(np.asarray(getattr(state, name)), want, err_msg=name)

@@ -168,7 +168,8 @@ class DeviceRecordedPrefixTests(unittest.TestCase):
         self.assertEqual(dump(requested.body[-1]),dump(ast.parse("return decode_state(packet['state']),requested").body[0]))
         requested.body[-1]=ast.parse('return requested').body[0]
         self.assertEqual(dump(current['_requested']),dump(requested))
-        boundary=ast.parse("def _boundary(packet):\n requested=_requested(packet)\n return decode_state(packet['state']),requested").body[0]
+        # Gen 3 batch W17: an older layout decodes only with its installation histories, passed through unchanged.
+        boundary=ast.parse("def _boundary(packet,*,installations=None):\n requested=_requested(packet)\n return decode_state(packet['state'],installations=installations),requested").body[0]
         self.assertEqual(dump(current['_boundary']),dump(boundary))
 
 

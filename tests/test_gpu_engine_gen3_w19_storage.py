@@ -72,10 +72,10 @@ class ComparisonLayoutTests(unittest.TestCase):
         self.assertEqual(f.STATE_FIELDS, frozenset(self.State._fields))
         self.assertEqual(f.PRE_RESTRICTION_FIELDS - f.PRE_ITEM_PICK_FIELDS, frozenset(W19_LEAVES))
         self.assertEqual(f.PRE_ITEM_PICK_FIELDS - f.PRE_LOCK_FIELDS, frozenset(f.LOCK_FIELDS))
-        self.assertEqual(f.STATE_SCHEMAS[:5], (f.STATE_FIELDS, f.PRE_LOCK_ON_FIELDS, f.PRE_RESTRICTION_FIELDS,
-                                               f.PRE_ITEM_PICK_FIELDS, f.PRE_LOCK_FIELDS))
+        self.assertEqual(f.STATE_SCHEMAS[:6], (f.STATE_FIELDS, f.PRE_PARTY_ORDER_FIELDS, f.PRE_LOCK_ON_FIELDS,
+                                               f.PRE_RESTRICTION_FIELDS, f.PRE_ITEM_PICK_FIELDS, f.PRE_LOCK_FIELDS))
         self.assertEqual(len(set(f.STATE_SCHEMAS)), len(f.STATE_SCHEMAS))
-        for schema in f.STATE_SCHEMAS[3:]:
+        for schema in f.STATE_SCHEMAS[4:]:
             self.assertFalse(set(W19_LEAVES) & schema, 'an older layout carries a W19 leaf')
 
     def test_round_trip_of_the_complete_w19_layout(self):
@@ -90,11 +90,11 @@ class ComparisonLayoutTests(unittest.TestCase):
 
     def test_every_older_complete_layout_decodes_with_zero_w19_leaves(self):
         decoded = 0
-        for schema in self.f.STATE_SCHEMAS[3:]:
+        for schema in self.f.STATE_SCHEMAS[4:]:
             with self.subTest(schema=len(schema)):
                 _, packet, layout = _layout_and_packet([n for n in self.State._fields if n in schema])
                 try:
-                    out = self.f.decode_state(packet, layout)
+                    out = self.f.decode_state(packet, layout, installations=self.f.FRESH_CONSTRUCTION)
                 except ValueError as error:
                     # The oldest layouts refuse on their own named grounds (e.g. effect_draws' old width); never on W19.
                     self.assertNotIn('nature', str(error));self.assertNotIn('item_pick', str(error))
@@ -103,7 +103,7 @@ class ComparisonLayoutTests(unittest.TestCase):
                 self.assertEqual(np.asarray(out.nature).tolist(), [[[0] * 6] * 2])
                 self.assertEqual(np.asarray(out.item_pick_draws).tolist(), [[0, 0]])
         # Every generation from the suspension layouts on really decodes here: only PRE_TRANSFORM_FIELDS may refuse.
-        self.assertGreaterEqual(decoded, len(self.f.STATE_SCHEMAS) - 4)
+        self.assertGreaterEqual(decoded, len(self.f.STATE_SCHEMAS) - 5)
 
     def test_the_w05_layout_against_the_complete_layout_declaration(self):
         _, packet, layout = _layout_and_packet(sorted(self.f.PRE_ITEM_PICK_FIELDS))
@@ -112,7 +112,7 @@ class ComparisonLayoutTests(unittest.TestCase):
         _, _, full = _layout_and_packet(self.State._fields)
         for label, declared in (('own', layout), ('complete', full)):
             with self.subTest(layout=label):
-                out = self.f.decode_state(packet, declared)
+                out = self.f.decode_state(packet, declared, installations=self.f.FRESH_CONSTRUCTION)
                 self.assertEqual(np.asarray(out.item_pick_draws).tolist(), [[0, 0]])
                 np.testing.assert_array_equal(np.asarray(out.multihit_draws), bank)   # W05's own copy is kept
 
@@ -148,9 +148,9 @@ class ComparisonLayoutTests(unittest.TestCase):
         _, packet, layout = _layout_and_packet(sorted(self.f.PRE_ITEM_PICK_FIELDS))
         packet['item'] = np.zeros((1, 2, 6), np.int32);packet['item'][0, 1, 4] = FIGY
         with self.assertRaisesRegex(ValueError, self.f.HISTORICAL_I2_NATURE_UNAVAILABLE):
-            self.f.decode_state(packet, layout, i2_table=table)
+            self.f.decode_state(packet, layout, i2_table=table, installations=self.f.FRESH_CONSTRUCTION)
         packet['item'][0, 1, 4] = LEFTOVERS
-        out = self.f.decode_state(packet, layout, i2_table=table)
+        out = self.f.decode_state(packet, layout, i2_table=table, installations=self.f.FRESH_CONSTRUCTION)
         self.assertEqual(np.asarray(out.nature).tolist(), [[[0] * 6] * 2])
 
     def test_a_root_storing_nature_with_an_i2_berry_needs_a_known_nature_on_every_member(self):
@@ -192,7 +192,8 @@ class ChanceControlTests(unittest.TestCase):
             control = object.__new__(g.ChanceControl)
             control.control = Path(folder) / 'chance.json'
             try:
-                value = control.begin(dict(before=dict(state=packet), chance=chance, stream_id=1, request=2), layout)
+                kw = {} if frozenset(fields) == g.STATE_FIELDS else {'installations': g.FRESH_CONSTRUCTION}
+                value = control.begin(dict(before=dict(state=packet), chance=chance, stream_id=1, request=2), layout, **kw)
             except ValueError:
                 self.assertFalse(control.control.exists())       # nothing is written for a refused turn
                 raise
@@ -251,14 +252,15 @@ class OrdinaryPanelLayoutTests(unittest.TestCase):
         raw = _root(sorted(self.f.PRE_ITEM_PICK_FIELDS), item=[[LEFTOVERS] * 6, [0] * 6])
         for table in (self.table, None):
             with self.subTest(table=table is not None):
-                out = self.panel._batched(raw, i2_table=table)
+                out = self.panel._batched(raw, i2_table=table, installations=self.f.FRESH_CONSTRUCTION)
                 self.assertEqual(np.asarray(out.nature).tolist(), [[[0] * 6] * 2])
                 self.assertEqual(np.asarray(out.item_pick_draws).tolist(), [[0, 0]])
                 self.assertEqual(np.asarray(out.item_pick_draws).dtype, np.int32)
         # Older complete layouts (W13, W03b) zero-fill the later copies and both W19 leaves too.
         for fields in (self.f.PRE_MULTIHIT_FIELDS, self.f.PRE_RESIDUAL_TIES_FIELDS):
             with self.subTest(fields=len(fields)):
-                out = self.panel._batched(_root(sorted(fields)), i2_table=self.table)
+                out = self.panel._batched(_root(sorted(fields)), i2_table=self.table,
+                                          installations=self.f.FRESH_CONSTRUCTION)
                 self.assertEqual(np.asarray(out.nature).tolist(), [[[0] * 6] * 2])
                 self.assertEqual(np.asarray(out.item_pick_draws).tolist(), [[0, 0]])
                 self.assertEqual(np.asarray(out.multihit_draws).tolist(), [[[0] * 20] * 2])
@@ -432,7 +434,7 @@ class TableGateTests(unittest.TestCase):
 
     def test_registry_and_schemas(self):
         G = self.G
-        self.assertEqual(G.CURRENT_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v10')
+        self.assertEqual(G.CURRENT_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v11')
         self.assertEqual(G.V7_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v7')
         self.assertEqual(G.V8_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v8')
         for path, suffix in (('state.nature', (2, 6)), ('state.item_pick_draws', (2,))):

@@ -1,5 +1,5 @@
 """Gen 3 Low Kick, Fury Cutter, Beat Up, High Jump Kick and Jump Kick (batch M11d-mod): table builder and pure
-functions, not yet wired into the step.
+functions, called by the step since batch W17 (transition.py; the party order is gpu_engine/party_order.py).
 
 Design notes: docs/gen3/g11_low_kick_weight.md (Low Kick weight data), docs/gen3/g07_volatile_bits.md 1.2 and 2 (the
 Fury Cutter counter leaves), docs/gen3/g01_multi_hit.md 1.2 and 3.3 (Beat Up's hits and chance columns).
@@ -83,6 +83,8 @@ Simulator (Pokemon Showdown at the pinned commit; Gen 3 view):
   failure (data/mods/gen4/abilities.ts:586-599), not part of runImmunity, so a kick blocked only by Wonder Guard
   (for example a Foresight'd Shedinja) does crash.
 """
+import json
+from pathlib import Path
 from typing import Mapping, NamedTuple
 
 import jax
@@ -100,6 +102,13 @@ FURY_CUTTER_POWER_CAP = 160        # data/moves.ts:6319 clampIntRange(..., 1, 16
 BEAT_UP_POWER = 10                 # data/mods/gen4/moves.ts:74-78
 MAX_BEAT_UP_HITS = 6               # a side has at most six Pokemon
 CRASH_MOVES = ("highjumpkick", "jumpkick")
+# The generated species rows (W17; docs/gen3/g11_low_kick_weight.md section 2).
+SPECIES_FILE = Path(__file__).with_name("gen3_special_damage_species.json")
+SPECIES_SCHEMA = "pokezero.gen3-special-damage-species.v1"
+SIMULATOR_COMMIT = "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7"
+# Vocabulary species that are not National Dex species (number 0, base Def 0): the generator writes no row for them
+# (generate_gen3_special_damage.cjs NON_DEX_SPECIES, the same ids). No team has one, so their table row is all 0, like '_none'.
+NON_DEX_SPECIES = ("missingno",)
 
 
 class SpecialDamageTable(NamedTuple):
@@ -107,25 +116,33 @@ class SpecialDamageTable(NamedTuple):
     fury_cutter: jax.Array  # [M] bool, Fury Cutter
     beat_up: jax.Array      # [M] bool, Beat Up
     crash: jax.Array        # [M] bool, High Jump Kick and Jump Kick (Gen 3 onMoveFail crash)
-    weight_hg: jax.Array    # [S] int32, Gen 3 species weighthg; 0 only for the '_none' row
-    base_atk: jax.Array     # [S] int32, Gen 3 species base Atk; 0 only for the '_none' row
-    base_def: jax.Array     # [S] int32, Gen 3 species base Def; 0 only for the '_none' row
+    weight_hg: jax.Array    # [S] int32, Gen 3 species weighthg; 0 only for the '_none' and NON_DEX_SPECIES rows
+    base_atk: jax.Array     # [S] int32, Gen 3 species base Atk; 0 only for the '_none' and NON_DEX_SPECIES rows
+    base_def: jax.Array     # [S] int32, Gen 3 species base Def; 0 only for the '_none' and NON_DEX_SPECIES rows
+    # Gen 3 batch W17 (appended): False when the three species columns are not simulator data (all 0). The step then
+    # refuses a reachable Low Kick or Beat Up before any work; it never reads a default weight or stat.
+    species_ready: jax.Array | bool = True
+
+
+def _missing_species(species, species_data):
+    """The vocabulary species that need a row and have none ('_none' and NON_DEX_SPECIES need none)."""
+    return [name for name in species if name != "_none" and name not in NON_DEX_SPECIES and name not in species_data]
 
 
 def from_metadata(metadata, species_data: Mapping[str, tuple]):
     """Move flags from vocabulary names; species columns from `species_data` (id -> (weighthg, atk, def)).
 
-    Fails closed: raises ValueError if a vocabulary species other than '_none' is missing from species_data or has a
-    value that is not a positive int (g11 section 2: no default weight).
+    Fails closed: raises ValueError if a vocabulary species other than '_none' and NON_DEX_SPECIES is missing from
+    species_data, or has a value that is not a positive int (g11 section 2: no default weight).
     """
     moves = metadata["vocabulary"]["moves"]
     species = metadata["vocabulary"]["species"]
-    missing = [name for name in species if name != "_none" and name not in species_data]
+    missing = _missing_species(species, species_data)
     if missing:
         raise ValueError("special_damage: species data missing for vocabulary species: " + ", ".join(missing))
     rows = []
     for name in species:
-        if name == "_none":
+        if name == "_none" or name not in species_data:   # absent here: NON_DEX_SPECIES only, the rest refused above
             rows.append((0, 0, 0))
             continue
         row = tuple(species_data[name])
@@ -138,7 +155,40 @@ def from_metadata(metadata, species_data: Mapping[str, tuple]):
         jnp.asarray([name == "furycutter" for name in moves]),
         jnp.asarray([name == "beatup" for name in moves]),
         jnp.asarray([name in CRASH_MOVES for name in moves]),
-        jnp.asarray(weight, jnp.int32), jnp.asarray(atk, jnp.int32), jnp.asarray(dfn, jnp.int32))
+        jnp.asarray(weight, jnp.int32), jnp.asarray(atk, jnp.int32), jnp.asarray(dfn, jnp.int32), jnp.asarray(True))
+
+
+def load_species_data(path=SPECIES_FILE):
+    """The generated species rows (id -> [weighthg, base atk, base def]), or None when the file has not been generated.
+
+    gpu_engine/generate_gen3_special_damage.cjs writes it from a built simulator (Dex.mod('gen3')). A file with another
+    schema, simulator revision or shape raises: a partly wrong file is never read as missing."""
+    if not path.exists():
+        return None
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    if (type(doc) is not dict or set(doc) != {"schema", "generator", "simulator_commit", "columns", "species"}
+            or doc["schema"] != SPECIES_SCHEMA or doc["simulator_commit"] != SIMULATOR_COMMIT
+            or doc["columns"] != ["weighthg", "base_atk", "base_def"] or type(doc["species"]) is not dict
+            or not doc["species"] or any(name in doc["species"] for name in NON_DEX_SPECIES)):
+        raise ValueError(f"special_damage: {path.name} is not a {SPECIES_SCHEMA} file from {SIMULATOR_COMMIT}")
+    return doc["species"]
+
+
+def wire_from_metadata(metadata):
+    """The step's table (Gen 3 batch W17). Species rows come from metadata['special_damage_species'] when the caller
+    supplies them (an authored pool), else from the generated file. If they are absent or lack a vocabulary species,
+    the move flags are kept and `species_ready` is False: Fury Cutter and the two kicks need no species data, and the
+    step refuses Low Kick and Beat Up."""
+    data = metadata.get("special_damage_species")
+    if data is None:
+        data = load_species_data()
+    species = metadata["vocabulary"].get("species", ("_none",))
+    if data is not None and not _missing_species(species, data):
+        return from_metadata(metadata, data)
+    moves, zero = metadata["vocabulary"]["moves"], jnp.zeros(len(species), jnp.int32)
+    flag = lambda names: jnp.asarray([name in names for name in moves])
+    return SpecialDamageTable(flag(("lowkick",)), flag(("furycutter",)), flag(("beatup",)), flag(CRASH_MOVES),
+                              zero, zero, zero, jnp.asarray(False))
 
 
 # ---------------------------------------------------------------- Low Kick

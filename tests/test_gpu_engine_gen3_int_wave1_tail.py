@@ -43,7 +43,8 @@ def tail_inputs():
     phase = tail.replacement_phase(request, payload, lines)
     spec, meta = storage()
     projected, cursors = tail.mapping_spec(spec, phase)
-    mapped = map_spec(projected, metadata=meta, seed=71, turn=4, active_turns=(1, 1), happiness=((255,) * 6,) * 2)
+    mapped = map_spec(projected, metadata=meta, seed=71, turn=4, active_turns=(1, 1), happiness=((255,) * 6,) * 2,
+                      party_order=(tuple(range(6)),) * 2, cursors=cursors)
     assert mapped.state is not None, mapped.refusals
     return mapped.state, spec, cursors, phase, meta
 

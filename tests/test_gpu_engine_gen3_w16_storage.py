@@ -65,19 +65,19 @@ class SchemaDeclarationTests(unittest.TestCase):
         self.assertEqual(g.PRE_FUTURE_ATTACK_FIELDS, W05_COMPLETE)
         self.assertEqual(g.PRE_MULTIHIT_FIELDS, W13_COMPLETE)
         self.assertEqual(g.PRE_RESIDUAL_TIES_FIELDS, W03B_COMPLETE)
-        self.assertEqual(g.STATE_SCHEMAS[:10], (CURRENT, g.PRE_LOCK_ON_FIELDS, g.PRE_RESTRICTION_FIELDS,
-                                                g.PRE_ITEM_PICK_FIELDS, g.PRE_LOCK_FIELDS, W12_COMPLETE, W08_COMPLETE,
-                                                W05_COMPLETE, W13_COMPLETE, W03B_COMPLETE))
+        self.assertEqual(g.STATE_SCHEMAS[:11], (CURRENT, g.PRE_PARTY_ORDER_FIELDS, g.PRE_LOCK_ON_FIELDS,
+                                                g.PRE_RESTRICTION_FIELDS, g.PRE_ITEM_PICK_FIELDS, g.PRE_LOCK_FIELDS,
+                                                W12_COMPLETE, W08_COMPLETE, W05_COMPLETE, W13_COMPLETE, W03B_COMPLETE))
         self.assertEqual(g.PRE_LOCK_FIELDS - W12_COMPLETE, frozenset(W16))
         self.assertEqual(len(set(g.STATE_SCHEMAS)), len(g.STATE_SCHEMAS))
 
     def test_only_the_current_layout_carries_the_leaf(self):
         carriers = [schema for schema in g.STATE_SCHEMAS if 'stockpile_layers' in schema]
-        self.assertEqual(carriers, [CURRENT, g.PRE_LOCK_ON_FIELDS, g.PRE_RESTRICTION_FIELDS,
+        self.assertEqual(carriers, [CURRENT, g.PRE_PARTY_ORDER_FIELDS, g.PRE_LOCK_ON_FIELDS, g.PRE_RESTRICTION_FIELDS,
                                     g.PRE_ITEM_PICK_FIELDS, g.PRE_LOCK_FIELDS])
         # A partial layout: the leaf added to any historical generation older than W12 is not a schema,
         # nor is W16's complete layout without an earlier batch's copy it must follow.
-        for schema in g.STATE_SCHEMAS[6:]:
+        for schema in g.STATE_SCHEMAS[7:]:
             with self.subTest(fields=len(schema)):
                 self.assertNotIn(schema | frozenset(W16), g.STATE_SCHEMAS)
         self.assertEqual(W12_COMPLETE | frozenset(W16), g.PRE_LOCK_FIELDS)
@@ -93,7 +93,7 @@ class DecodeTests(unittest.TestCase):
         for lay in (layout(W05_COMPLETE), dict(r._state_layout())):
             with self.subTest(layout=len(lay)):
                 with patch.object(g, 'restore_state', wraps=g.restore_state) as restore:
-                    state = g.decode_state(p, lay)
+                    state = g.decode_state(p, lay, installations=g.FRESH_CONSTRUCTION)
                 self.assertEqual(restore.call_count, 1)
                 assert_zero_layers(self, state)
                 for name in W05_COMPLETE:   # every stored leaf, the saved W13 and W05 copies included, is kept literally
@@ -103,13 +103,14 @@ class DecodeTests(unittest.TestCase):
         for fields in (W13_COMPLETE, W03B_COMPLETE, g.PRE_RANDOM_POWER_FIELDS, g.PRE_SIDE_CONDITION_FIELDS,
                        g.PRE_SUSPENSION_FIELDS, g.PRE_CURE_FIELDS):
             with self.subTest(fields=len(fields)):
-                assert_zero_layers(self, g.decode_state(packet(fields), layout(fields)))
+                assert_zero_layers(self, g.decode_state(packet(fields), layout(fields),
+                                                        installations=g.FRESH_CONSTRUCTION))
 
     def test_restore_state_fills_only_the_layers_on_the_w05_layout(self):
         values, old = g._state_values(packet(W05_COMPLETE, pending_residual=[True], residual_tie_draws=TIES,
                                              multihit_draws=HITS), layout(W05_COMPLETE))
         self.assertTrue(old)
-        state = g.restore_state(values)
+        state = g.restore_state(values, installations=g.FRESH_CONSTRUCTION)
         assert_zero_layers(self, state)
         self.assertEqual(np.asarray(state.residual_tie_draws).tolist(), TIES)
         self.assertEqual(np.asarray(state.multihit_draws).tolist(), HITS)
@@ -176,7 +177,7 @@ class OrdinaryPanelTests(unittest.TestCase):
     def test_older_roots_batch_with_zero_layers(self):
         for fields in (W12_COMPLETE, W08_COMPLETE, W05_COMPLETE, W13_COMPLETE, W03B_COMPLETE, PRE_W04, g.PRE_SUSPENSION_FIELDS):
             with self.subTest(fields=len(fields)):
-                assert_zero_layers(self, ordinary_panel._batched(root(fields)))
+                assert_zero_layers(self, ordinary_panel._batched(root(fields), installations=g.FRESH_CONSTRUCTION))
 
     def test_a_current_root_round_trips(self):
         raw = root(CURRENT, stockpile_layers=LIVE[0], residual_tie_draws=TIES[0], multihit_draws=HITS[0])
@@ -205,7 +206,7 @@ class TableGateRegistryTests(unittest.TestCase):
         spec = tg.ADDED_LEAVES['state.stockpile_layers']
         self.assertEqual((spec.path, tuple(spec.shape_suffix), spec.dtype, spec.fill),
                          ('state.stockpile_layers', (2, 6), 'int32', 0))
-        self.assertEqual(tg.CURRENT_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v10')
+        self.assertEqual(tg.CURRENT_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v11')
         self.assertEqual(tg.V5_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v5')
         self.assertEqual(tg.V4_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v4')
         self.assertIn('state.stockpile_layers', tg.SNAPSHOT_SCHEMAS[tg.V5_SNAPSHOT_SCHEMA].omitted_leaves)

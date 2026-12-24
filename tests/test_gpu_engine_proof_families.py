@@ -62,7 +62,8 @@ Gen 3 batch W05 (wave-2 refit on K): the waiting-family fixtures that used D03a 
 SG-magiccoat, a family that is still WAIT (at W27) with the same shape for these checks: one status / wire_batch pair
 that check_wire_batches and the verifier read, no owner-decision metadata, and no admitted member. Each such test also
 keeps D03a's history: the same mutation on D03a, TODAY now, is flagged as a TODAY family naming a wire batch. The
-unadmitted-member fixture on D04a uses Beat Up (SG-beatup, WAIT at W17) instead of Double Kick, which W05 admits; the
+unadmitted-member fixture on D04a uses Assist (SG-assist, WAIT at W25; Beat Up until W17 admitted it) instead of
+Double Kick, which W05 admits; the
 Double Kick case is kept against the pre-W05 admission set.
 
 Run: python -B -m unittest tests.test_gpu_engine_proof_families
@@ -188,8 +189,12 @@ W11_ADMITTED_FAMILIES = ('S22', 'S23', 'SG-minimize')
 # The waiting-family fixture of the wire-batch tests (D03a's role until W05 landed): still WAIT, at W27, no admitted
 # member, no owner-decision metadata.
 WAITING_FIXTURE, WAITING_FIXTURE_BATCH = 'SG-magiccoat', 'W27'
-# The unadmitted-member fixture of the status test (Double Kick's role until W05 admitted it): Beat Up, WAIT at W17.
-UNADMITTED_MOVE, UNADMITTED_MOVE_FAMILY = 'beatup', 'SG-beatup'
+# Gen 3 batch W17 (gpu_engine/ported/m11d.json) admits the five special-damage moves; their four families are TODAY.
+W17_MOVES = frozenset(('lowkick', 'furycutter', 'highjumpkick', 'jumpkick', 'beatup'))
+W17_ADMITTED_FAMILIES = ('S20', 'SG-lowkick', 'SG-furycutter', 'SG-beatup')
+# The unadmitted-member fixture of the status test (Double Kick's role until W05, Beat Up's until W17): Assist, WAIT at
+# W25.
+UNADMITTED_MOVE, UNADMITTED_MOVE_FAMILY = 'assist', 'SG-assist'
 # The spec keys only a WAIT_OWNER_DECISION family may carry (mechanic_proof_verify._FAMILY_SPEC_OWNER_DECISION).
 OWNER_DECISION_SPEC_KEYS = frozenset(('decision', 'candidate_wire_batch'))
 # X23 is decided and W03b admits Psywave (gpu_engine/ported/m11a_psywave.json:3, :5): SG-psywave is TODAY, and no live
@@ -1553,8 +1558,17 @@ class FamilyTableTests(unittest.TestCase):
         self.assertFlags(check_status_vs_ported(doc, self.admitted),
                          "SG-taunt: waiting family has admitted members ['taunt']")
 
+    def test_w17_families_are_today(self):
+        """Gen 3 batch W17 admits exactly the members of its four families, and no family waits at W17 any more."""
+        self.assertLessEqual(W17_MOVES, self.admitted['move'])
+        for fid in W17_ADMITTED_FAMILIES:
+            family = fam(self.doc, fid)
+            self.assertEqual((family['status'], family['wire_batch']), ('TODAY', None), fid)
+        self.assertEqual({k for fid in W17_ADMITTED_FAMILIES for _, k in refs(fam(self.doc, fid))}, W17_MOVES)
+        self.assertNotIn('W17', {f['wire_batch'] for f in self.doc['families'].values()})
+
     def test_status_matches_ported_negative(self):
-        # Gen 3 batch W05: the unadmitted-member fixture is Beat Up (Double Kick's role until W05 admitted it).
+        # The unadmitted-member fixture is Assist (Double Kick's role until W05, Beat Up's until W17).
         self.assertNotIn(UNADMITTED_MOVE, self.admitted['move'])
         self.assertEqual(fam(self.doc, UNADMITTED_MOVE_FAMILY)['status'], 'WAIT')
         doc = self.mutated()

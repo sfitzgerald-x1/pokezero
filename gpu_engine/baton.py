@@ -116,4 +116,12 @@ def copy_to_recipient(state, side, target, *, eligible):
     # remap, unlike the own-side trap links above). Every BattleState carries both leaves (state.py): no fallback.
     counter, locked = markers.baton_copy(state.lock_on_counter, state.lock_on_target, side, old, target,
                                          eligible=eligible)
-    return state._replace(lock_on_counter=counter, lock_on_target=locked)
+    state = state._replace(lock_on_counter=counter, lock_on_target=locked)
+    # Gen 3 batch W17 (M11d.R3): furycutter has no noCopy, so its multiplier and duration pass (data/moves.ts:6328-6339;
+    # sim/pokemon.ts:1267-1274). party_order is not a volatile: the installation that follows swaps positions.
+    if hasattr(state, "fury_cutter_mult"):
+        for name in ("fury_cutter_mult", "fury_cutter_turns"):
+            value = getattr(state, name)
+            state = state._replace(**{name: value.at[rows, side, target].set(jnp.where(
+                eligible, value[rows, side, old], value[rows, side, target]))})
+    return state

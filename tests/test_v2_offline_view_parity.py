@@ -122,7 +122,7 @@ def scripted_step(state, actions, table, trackers, *, belief_tables=None, chance
     (fixed, no PP use), a faint forces a replacement, an empty side loses. Trackers follow through the real public
     hooks: the outgoing/damaged active is observed (legacy _observe) and each installation runs hooks.install
     (its own swap-with-slot-0 own_order rule)."""
-    from gpu_engine import engine_device_public_hooks as hooks, engine_device_trackers as trackers_module, transition
+    from gpu_engine import engine_device_public_hooks as hooks, engine_device_trackers as trackers_module, party_order, transition
     from gpu_engine.state import bench_indices
     b = state.done.shape[0];r = j.arange(b)[:, None];sides = j.arange(2)[None, :];live = ~state.done
     hp_active = state.hp[r, sides, state.active];forced = state.forced_switch | (hp_active <= 0);any_forced = j.any(forced, axis=1)
@@ -136,7 +136,11 @@ def scripted_step(state, actions, table, trackers, *, belief_tables=None, chance
     out = ~j.any(hp > 0, axis=2);done = state.done | (live & j.any(out, axis=1))
     winner = j.where(live & out[:, 0] & out[:, 1], 2, j.where(live & out[:, 0], 1, j.where(live & out[:, 1], 0, state.winner)))
     turn = state.turn + (live & ~any_forced).astype(j.int32)
-    after = state._replace(active=active, hp=hp, forced_switch=live[:, None] & ~done[:, None] & hit & (after_hp <= 0), done=done,
+    # Gate G1: each installation swaps party positions; a world built from a state without the swap would be refused.
+    ordered = state
+    for side in range(2):
+        ordered = party_order.install_side(ordered, j.full(b, side, j.int32), active[:, side], eligible=switching[:, side])
+    after = ordered._replace(active=active, hp=hp, forced_switch=live[:, None] & ~done[:, None] & hit & (after_hp <= 0), done=done,
         winner=winner, turn=turn)
     t = trackers
     for side in range(2):t = trackers_module._observe(t, after, side, state.active[:, side], live, identity=False)

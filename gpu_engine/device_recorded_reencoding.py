@@ -146,9 +146,11 @@ def _state_layout():
         dtype=str(getattr(template,k).dtype)))for k in template._fields})
 
 
-def decode_state(packet):
+def decode_state(packet,*,installations=None):
+    # Gen 3 batch W17: a packet from before party_order decodes only with both sides' complete installation histories
+    # (finite_gameplay_comparison.restore_state); without them it refuses PARTY_ORDER_HISTORY_UNAVAILABLE.
     from .finite_gameplay_comparison import decode_state as original_decode
-    return original_decode(packet,_state_layout())
+    return original_decode(packet,_state_layout(),installations=installations)
 
 
 def decode_chance(packet):
@@ -210,9 +212,9 @@ def _requested(packet):
     return requested
 
 
-def _boundary(packet):
+def _boundary(packet,*,installations=None):
     requested=_requested(packet)
-    return decode_state(packet['state']),requested
+    return decode_state(packet['state'],installations=installations),requested
 
 
 def _load_row(root,row):
@@ -238,10 +240,15 @@ def _refusal(reason,fields=None):
 
 class Replay:
     """One root's public continuity. All numeric targets come from saved data."""
-    def __init__(self,runtime):self.runtime=runtime;self.state=None;self.public=None;self.stop=None
+    def __init__(self,runtime):self.runtime=runtime;self.state=None;self.public=None;self.stop=None;self.stepped=False
     def constructor(self,record):
         try:
-            raw,_=_boundary(record['raw']);expected,requested=_boundary(record['initialized'])
+            # The CONSTRUCTOR record precedes every step, so its two boundaries, and the first STEP's before (the same
+            # boundary, compared with the initialized state), have a proved empty installation history; any later
+            # boundary from before party_order has none recorded and refuses.
+            from .finite_gameplay_comparison import FRESH_CONSTRUCTION
+            raw,_=_boundary(record['raw'],installations=FRESH_CONSTRUCTION)
+            expected,requested=_boundary(record['initialized'],installations=FRESH_CONSTRUCTION)
             current=self.runtime.initialize(raw)
             bad=differences(current.state,expected)
             if not np.array_equal(self.runtime.boundary(current.state)['requested'],requested):bad=['REQUESTED_SEATS']+bad
@@ -253,8 +260,10 @@ class Replay:
     def step(self,record):
         candidate=[None,None];error_bits=[None,None];pre_error=self.stop;post_error=None
         if self.stop is not None:return candidate,error_bits,pre_error,post_error
+        from .finite_gameplay_comparison import FRESH_CONSTRUCTION
+        fresh=None if self.stepped else FRESH_CONSTRUCTION;self.stepped=True
         try:
-            before,requested=_boundary(record['before']);bad=differences(self.state,before)
+            before,requested=_boundary(record['before'],installations=fresh);bad=differences(self.state,before)
             if bad:raise ValueError('PRE_STATE_CHANGED:'+','.join(bad))
             _,actual_requested,_,observations=self.runtime.observe(before,self.public)
             if not np.array_equal(np.asarray(actual_requested)[0],requested):raise ValueError('REQUESTED_SEATS_CHANGED')

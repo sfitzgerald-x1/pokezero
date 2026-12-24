@@ -911,7 +911,8 @@ class HypotheticalSpecTests(unittest.TestCase):
         from gpu_engine.state import TRUANT
         from test_gpu_engine_v5_public_world import TypedMappingTests
         spec, metadata = TypedMappingTests().fixture()
-        args = dict(metadata=metadata, seed=7, turn=2, active_turns=(1, 1), happiness=((255,), (255,)))
+        args = dict(metadata=metadata, seed=7, turn=2, active_turns=(1, 1), happiness=((255,), (255,)),
+                    party_order=(tuple(range(6)),) * 2)
         checked = 0
         for revision in REVISIONS:
             for run, i, side, observed, clock, volatile in truant_rows(revision):
