@@ -36,6 +36,7 @@ NIGHTMARE, CURSED = 1 << 18, 1 << 19
 # ruling (not read from the implementation under test); [seat][column] is 2 x 20.
 W05_BOUNDS = np.asarray((8,) + (16,) * 8 + (100,) * 3 + (60,) * 4 + (4,) * 4)
 W21_BOUNDS = np.asarray((100,) * 6 + (10,) * 9)     # Gen 3 batch W21: the held_extra columns, from the ruling (I4.R5, X22)
+W26_BOUND = 12252240   # Gen 3 batch W26's conversion_type [B,2], the tail's tenth saved operand
 
 
 def tail_inputs():
@@ -70,7 +71,8 @@ def poisoned(state, reference):
         # Gen 3 batch W21: the Quick Claw roll and the held_extra copy, likewise different everywhere and in bound.
         quick_claw_draw=j.asarray((np.asarray(reference.quick_claw) + 1) % 5, j.int32),
         held_extra_draws=j.asarray((np.asarray(reference.held_extra) + 1) % W21_BOUNDS, j.int32),
-        crit_third_draws=j.asarray((np.asarray(reference.crit_third) + 1) % 3, j.int32))   # W18: every cell differs
+        crit_third_draws=j.asarray((np.asarray(reference.crit_third) + 1) % 3, j.int32),   # W18: every cell differs
+        conversion_type_draws=j.asarray((np.asarray(reference.conversion_type) + 1) % W26_BOUND, j.int32))
 
 
 class TailSavedOperands(unittest.TestCase):
@@ -88,7 +90,7 @@ class TailSavedOperands(unittest.TestCase):
                              ('multihit_draws', 'multihit'), ('delayed_accuracy_draws', 'delayed_accuracy'),
                              ('lock_fatigue_draws', 'lock_fatigue'), ('item_pick_draws', 'item_pick'),
                              ('quick_claw_draw', 'quick_claw'), ('held_extra_draws', 'held_extra'),
-                             ('crit_third_draws', 'crit_third')):
+                             ('crit_third_draws', 'crit_third'), ('conversion_type_draws', 'conversion_type')):
             with self.subTest(leaf=leaf):
                 np.testing.assert_array_equal(np.asarray(getattr(state, leaf)), np.asarray(getattr(sample, stream)))
 
@@ -112,6 +114,7 @@ class TailSavedOperands(unittest.TestCase):
                                   == np.asarray(self.reference.delayed_accuracy)).any())
                 self.assertFalse((np.asarray(start.lock_fatigue_draws) == np.asarray(self.reference.lock_fatigue)).any())
                 self.assertFalse((np.asarray(start.crit_third_draws) == np.asarray(self.reference.crit_third)).any())
+                self.assertFalse((np.asarray(start.conversion_type_draws) == np.asarray(self.reference.conversion_type)).any())
                 state, checks = restore(start, self.spec, self.cursors, self.phase, self.meta)
                 self.assertTrue(bool(np.asarray(state.pending_residual)[0]))
                 self.assertEqual(int(np.asarray(state.queued_actor)[0]), -1)
@@ -129,7 +132,8 @@ class TailSavedOperands(unittest.TestCase):
                                           delayed_accuracy=(self.reference.delayed_accuracy + 7) % 100,
                                           lock_fatigue=(self.reference.lock_fatigue + 2) % transition.LOCK_FATIGUE_BOUND,
                                           # +2: neither the reference (+0) nor the poisoned prior leaf (+1) mod 3
-                                          crit_third=j.asarray((np.asarray(self.reference.crit_third) + 2) % 3, j.int32))
+                                          crit_third=j.asarray((np.asarray(self.reference.crit_third) + 2) % 3, j.int32),
+                                          conversion_type=(self.reference.conversion_type + 5) % W26_BOUND)
         with patch.object(pending_chance, 'sample_chance_inputs', return_value=mutated):
             state, _ = restore(poisoned(self.state, self.reference), self.spec, self.cursors, self.phase, self.meta)
         self.assert_carried(state, mutated)
@@ -269,6 +273,23 @@ class TailSavedOperands(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, '^' + tail.SAVED_OPERAND_UNAVAILABLE + '$'):
                     restore(poisoned(self.state, self.reference), self.spec, self.cursors, self.phase, self.meta)
 
+    def test_a_sample_that_cannot_carry_the_conversion_type_operand_refuses_by_name(self):
+        """W26 only: every earlier operand intact but no lawful conversion_type one (W05's nine-field _Residual, an absent
+        stream, a malformed one) refuses by the same name and never keeps the poisoned prior leaf."""
+        r = self.reference
+        w05_residual = namedtuple('W05Residual', 'draws phazing secondary sleep_talk effect shed_skin random_power '
+                                                 'residual_ties multihit')
+        cases = dict(
+            w05_nine_field_residual=w05_residual(*(getattr(r, name) for name in w05_residual._fields)),
+            none=r._replace(conversion_type=None),
+            one_column=r._replace(conversion_type=r.conversion_type[:, :1]),
+            two_rows=r._replace(conversion_type=j.concatenate((r.conversion_type, r.conversion_type))),
+            floats=r._replace(conversion_type=r.conversion_type.astype(j.float32)))
+        for label, sample in cases.items():
+            with self.subTest(sample=label), patch.object(pending_chance, 'sample_chance_inputs', return_value=sample):
+                with self.assertRaisesRegex(ValueError, '^' + tail.SAVED_OPERAND_UNAVAILABLE + '$'):
+                    restore(poisoned(self.state, self.reference), self.spec, self.cursors, self.phase, self.meta)
+
     def test_a_paid_residual_writes_no_operand(self):
         """Control: with the residual already paid the tail samples nothing and leaves every saved leaf untouched."""
         request, payload, lines = fixture(paid=True)
@@ -285,15 +306,17 @@ class TailSavedOperands(unittest.TestCase):
         np.testing.assert_array_equal(np.asarray(state.quick_claw_draw), np.asarray(start.quick_claw_draw))
         np.testing.assert_array_equal(np.asarray(state.held_extra_draws), np.asarray(start.held_extra_draws))
         np.testing.assert_array_equal(np.asarray(state.crit_third_draws), np.asarray(start.crit_third_draws))
+        np.testing.assert_array_equal(np.asarray(state.conversion_type_draws), np.asarray(start.conversion_type_draws))
 
     def test_the_optimized_residual_tuple_carries_both_operands(self):
         """Before: _Residual had six fields, so consumed() dropped both operands (AttributeError on .random_power).
-        W05..W18 append their saved operands in exact order."""
+        W05..W26 append their saved operands in exact order."""
         self.assertEqual(pending_chance._Residual._fields[:6],
                          ('draws', 'phazing', 'secondary', 'sleep_talk', 'effect', 'shed_skin'))
         self.assertEqual(pending_chance._Residual._fields[6:8], ('random_power', 'residual_ties'))
         self.assertEqual(pending_chance._Residual._fields[8:],
-                         ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third'))
+                         ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra',
+                          'crit_third', 'conversion_type'))
         self.assertTrue(set(pending_chance._Residual._fields) <= set(transition.ChanceInputs._fields))
         self.assertEqual(tail.SAVED_OPERANDS[:2], (('random_power_draws', 'random_power'),
                                                    ('residual_tie_draws', 'residual_ties')))
@@ -303,11 +326,12 @@ class TailSavedOperands(unittest.TestCase):
                                                    ('item_pick_draws', 'item_pick'),
                                                    ('quick_claw_draw', 'quick_claw'),
                                                    ('held_extra_draws', 'held_extra'),
-                                                   ('crit_third_draws', 'crit_third')))
+                                                   ('crit_third_draws', 'crit_third'),
+                                                   ('conversion_type_draws', 'conversion_type')))
         self.assertEqual({leaf for leaf, _ in tail.SAVED_OPERANDS},
                          {'random_power_draws', 'residual_tie_draws', 'multihit_draws',
                           'delayed_accuracy_draws', 'lock_fatigue_draws', 'item_pick_draws',
-                          'quick_claw_draw', 'held_extra_draws', 'crit_third_draws'})
+                          'quick_claw_draw', 'held_extra_draws', 'crit_third_draws', 'conversion_type_draws'})
         consumed = pending_chance.consumed(self.reference)
         for stream in pending_chance._Residual._fields:
             with self.subTest(stream=stream):
@@ -334,7 +358,7 @@ class RegressIntegritySum(unittest.TestCase):
                       multihit_integrity_failures=0, delayed_accuracy_integrity_failures=0,
                       lock_fatigue_integrity_failures=0, item_pick_integrity_failures=0,
                       held_extra_integrity_failures=0, quick_claw_integrity_failures=0,
-                      crit_third_integrity_failures=0)
+                      crit_third_integrity_failures=0, conversion_type_integrity_failures=0)
         counts.update(changed)
         return counts
 
@@ -356,7 +380,8 @@ class RegressIntegritySum(unittest.TestCase):
                                                          'item_pick_integrity_failures',
                                                          'held_extra_integrity_failures',
                                                          'quick_claw_integrity_failures',
-                                                         'crit_third_integrity_failures'))     # W08..W18 last
+                                                         'crit_third_integrity_failures',
+                                                         'conversion_type_integrity_failures'))     # W08..W26 last
 
     def test_a_crit_third_integrity_failure_fails_the_run(self):
         """W18 only: a crit_third integrity failure alone fails the run, adds to the others, and is never a silent zero."""
@@ -394,7 +419,7 @@ class RegressIntegritySum(unittest.TestCase):
         self.assertIn('multihit_integrity_failures=0', source)
         self.assertIn("counts['multihit_integrity_failures'] +=", source)
         self.assertIn("multihit_ok=None if result.get('multihit_ok') is None", source)
-        # W06, W19 & W18: and the lock_fatigue, item_pick and crit_third counters.
+        # W06, W19, W18 & W26: and the lock_fatigue, item_pick, crit_third and conversion_type counters.
         self.assertIn('lock_fatigue_integrity_failures=0', source)
         self.assertIn("counts['lock_fatigue_integrity_failures'] +=", source)
         self.assertIn("lock_fatigue_ok=None if result.get('lock_fatigue_ok') is None", source)
@@ -403,6 +428,8 @@ class RegressIntegritySum(unittest.TestCase):
         self.assertIn('crit_third_integrity_failures=0', source)
         self.assertIn("counts['crit_third_integrity_failures'] +=", source)
         self.assertIn("crit_third_ok=None if result.get('crit_third_ok') is None", source)
+        self.assertIn('conversion_type_integrity_failures=0', source)
+        self.assertIn("counts['conversion_type_integrity_failures'] +=", source)
 
 
 class RegressResidualTiesCascade(unittest.TestCase):

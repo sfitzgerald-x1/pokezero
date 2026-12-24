@@ -73,11 +73,14 @@ def speed_modifier(table,ability,effective_weather,speed):
     return speed * jnp.where(doubled,2,1)
 
 
-def depart(state,side,table,*,eligible):
+def depart(state,side,table,*,eligible,copy_table=None):
     """Selected outgoing cleanup shared by voluntary, Baton and drag switches.
 
     Baton copies its supported fields before calling this. This does not run
     BeforeSwitchOut/Pursuit, which does not apply to a drag or direct Baton.
+    Gen 3 batch W26 (M13.R5): copy_table (MoveTable.copy) reverts the temporary Mimic copies AFTER the Transform revert
+    below, and lastMoveUsed is cleared on every departure of a state with the leaves (transform.mimic_departure). A caller
+    that passes no copy_table (phazing.drag) gets its Mimic revert from transition right after the call.
     """
     # The departing mon's own infatuation ends with its volatiles (and its recorded source, below). An infatuation whose
     # SOURCE departs is not ended here: the attract condition's onUpdate ends it at the next Update that runs
@@ -97,6 +100,10 @@ def depart(state,side,table,*,eligible):
     # zeroed below as clearVolatile's this.volatiles = {}.
     if hasattr(state,'transformed'):
         state,_=shift.revert(state,side,eligible)
+    # Gen 3 batch W26 (M13.R5): Transform is reverted FIRST (above), then the Mimic copies and lastMoveUsed. States without
+    # the W26 leaves (request fixtures) skip it, like the other fixture-guarded leaves in this function.
+    if hasattr(state,'mimic_restore'):
+        state=shift.mimic_departure(state,side,active,eligible,copy_table)
     # Departure consumers see the current ability first (including a copied
     # Natural Cure). Restore the immutable constructor ability afterwards.
     state=state._replace(ability=state.ability.at[rows,side,active].set(jnp.where(

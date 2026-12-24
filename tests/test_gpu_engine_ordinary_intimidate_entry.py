@@ -260,8 +260,26 @@ GEN3_W11_ENTRY_DELTA=(
     state=state._replace(lock_on_counter=counter,lock_on_target=target)
 ''',''),
 )
-# Every declared entry edit left after undo_w16_entry (W04b + W23 + W10), in the order they are undone.
-GEN3_ENTRY_DELTA=GEN3_W04B_ENTRY_DELTA+GEN3_W23_ENTRY_DELTA+GEN3_W10_ENTRY_DELTA
+# Gen 3 batch W26's declared entry delta (M13.R5): depart reverts the temporary Mimic copies and clears lastMoveUsed after
+# the Transform revert. Same form and rules as the W04b tuple; the spans of the two tuples are disjoint.
+GEN3_W26_ENTRY_DELTA=(
+ # 1. depart's optional copy_table argument
+ ("def depart(state,side,table,*,eligible,copy_table=None):\n",
+  "def depart(state,side,table,*,eligible):\n"),
+ # 2. its docstring paragraph
+ ("    Gen 3 batch W26 (M13.R5): copy_table (MoveTable.copy) reverts the temporary Mimic copies AFTER the Transform revert\n"
+  "    below, and lastMoveUsed is cleared on every departure of a state with the leaves (transform.mimic_departure). A caller\n"
+  "    that passes no copy_table (phazing.drag) gets its Mimic revert from transition right after the call.\n",
+  ""),
+ # 3. the revert, after the Transform revert
+ ("    # Gen 3 batch W26 (M13.R5): Transform is reverted FIRST (above), then the Mimic copies and lastMoveUsed. States without\n"
+  "    # the W26 leaves (request fixtures) skip it, like the other fixture-guarded leaves in this function.\n"
+  "    if hasattr(state,'mimic_restore'):\n"
+  "        state=shift.mimic_departure(state,side,active,eligible,copy_table)\n",
+  ""),
+)
+# Every declared entry edit left after undo_w16_entry (W04b + W23 + W10 + W26), in the order they are undone.
+GEN3_ENTRY_DELTA=GEN3_W04B_ENTRY_DELTA+GEN3_W23_ENTRY_DELTA+GEN3_W10_ENTRY_DELTA+GEN3_W26_ENTRY_DELTA
 
 
 def undo_entry(text,delta=GEN3_ENTRY_DELTA):
@@ -316,9 +334,23 @@ GEN3_W06_ENTRY_DELTA=(
 )
 
 
+# Gen 3 batch W17's declared entry delta: depart clears Fury Cutter (M11d).
+GEN3_W17_ENTRY_DELTA=(
+ ("from . import special_damage\n", ""),
+ ("    # Gen 3 batch W17 (M11d): clearVolatile also ends furycutter (a Baton target got its copy first). party_order does not\n"
+  "    # change here: only an installation moves a member.\n"
+  "    if hasattr(state,'fury_cutter_mult'):\n"
+  "        cleared=special_damage.fury_cutter_clear(state.fury_cutter_mult[rows,side,active],\n"
+  "            state.fury_cutter_turns[rows,side,active],eligible=eligible)\n"
+  "        state=state._replace(fury_cutter_mult=state.fury_cutter_mult.at[rows,side,active].set(cleared.multiplier),\n"
+  "            fury_cutter_turns=state.fury_cutter_turns.at[rows,side,active].set(cleared.turns))\n",
+  ""),
+)
+
+
 def undo_w16_entry(text):
- """The entry module with depart clears W11, W06, W16, W12 undone, leaving W04b + W23 + W10."""
- return undo_entry(undo_entry(undo_entry(undo_entry(text,GEN3_W11_ENTRY_DELTA),GEN3_W06_ENTRY_DELTA),GEN3_W16_ENTRY_DELTA),GEN3_W12_ENTRY_DELTA)
+ """The entry module with depart clears W17, W11, W06, W16, W12 undone, leaving W04b + W23 + W10 + W26."""
+ return undo_entry(undo_entry(undo_entry(undo_entry(undo_entry(text,GEN3_W17_ENTRY_DELTA),GEN3_W11_ENTRY_DELTA),GEN3_W06_ENTRY_DELTA),GEN3_W16_ENTRY_DELTA),GEN3_W12_ENTRY_DELTA)
 
 
 def _sha256(text):
@@ -334,7 +366,7 @@ def assert_entry_is_pinned_plus_declared(case,text,old,delta=GEN3_ENTRY_DELTA):
  """The guard: `text` with `delta` undone is the pinned blob byte for byte (sha256), and its default program equals
  the pinned one. Any undeclared, missing, repeated or changed edit raises AssertionError."""
  restored=undo_entry(text,delta)
- case.assertEqual(_sha256(restored),_sha256(old),'entry.py minus the declared W04b, W23 and W10 deltas is not the pinned transition')
+ case.assertEqual(_sha256(restored),_sha256(old),'entry.py minus the declared W04b, W23, W10 and W26 deltas is not the pinned transition')
  case.assertEqual(default_entry_program(restored,require_infatuation=True),default_entry_program(old,require_infatuation=True))
  return restored
 
@@ -445,7 +477,7 @@ class OrdinaryIntimidateEntryTests(unittest.TestCase):
   # ... and neither unknown bit the guard rows above require appears without a guard (bit 1, UNINSTRUMENTED, is the tape's baseline).
   self.assertFalse(bool((clean.refusal[:7]&512).any()));self.assertFalse(bool((clean.refusal[:7]&256).any()))
  def test_original_default_ast_constructor_api_and_source_callback(self):
-  # The entry module is the pinned transition PLUS W04b, W12, W16, W06, W23, W10 and W11 (see the delta tests below).
+  # The entry module is the pinned transition PLUS W04b, W12, W16, W06, W23, W10, W11 and W26 (see the delta tests below).
   source=undo_w16_entry(Path('gpu_engine/entry.py').read_text());old=pinned_entry_text()
   expected=default_entry_program(old,require_infatuation=True)
   assert_entry_is_pinned_plus_declared(self,source,old)
@@ -462,12 +494,12 @@ class OrdinaryIntimidateEntryTests(unittest.TestCase):
   initial_fixture.InitialIntimidateOwningTests.test_default_entry_ast_unchanged_and_original_gen3_callback_pair(self)
  def test_w16_entry_delta_is_exact_and_non_vacuous(self):
   live=Path('gpu_engine/entry.py').read_text();old=pinned_entry_text()
-  # Positive control: W06, W16, W12 undone, then W04b + W23 undone, is the pinned blob.
+  # Positive control: W11, W06, W16, W12 undone, then W04b + W23 + W10 + W26 undone, is the pinned blob.
   assert_entry_is_pinned_plus_declared(self,undo_w16_entry(live),old)
   self.assertNotEqual(undo_w16_entry(live),live)
-  # Without undoing waves 3-5 first, W04b + W23's delta alone does not reach the pinned blob.
+  # Without undoing waves 3-5 first, GEN3_ENTRY_DELTA alone does not reach the pinned blob.
   with self.assertRaises(AssertionError):assert_entry_is_pinned_plus_declared(self,live,old)
-  pre_w06=undo_entry(undo_entry(live,GEN3_W11_ENTRY_DELTA),GEN3_W06_ENTRY_DELTA)
+  pre_w06=undo_entry(undo_entry(undo_entry(live,GEN3_W17_ENTRY_DELTA),GEN3_W11_ENTRY_DELTA),GEN3_W06_ENTRY_DELTA)
   (current,previous),=GEN3_W16_ENTRY_DELTA
   self.assertEqual(pre_w06.count(current),1)
   for name,changed in (('missing',pre_w06.replace(current,previous)),('repeated',pre_w06.replace(current,current+current)),
@@ -483,8 +515,10 @@ class OrdinaryIntimidateEntryTests(unittest.TestCase):
    with self.assertRaises(AssertionError):
     assert_entry_is_pinned_plus_declared(self,undo_entry(undo_entry(changed,GEN3_W16_ENTRY_DELTA),GEN3_W12_ENTRY_DELTA),old)
  def test_w04b_entry_delta_is_exact_and_non_vacuous(self):
-  # W16's later edit is undone first, so this text is the entry module W04b left.
+  # W11/W06/W16/W12 edits are undone first, leaving W04b + W23 + W10 + W26.
   source=undo_w16_entry(Path('gpu_engine/entry.py').read_text());old=pinned_entry_text()
+  for alone in (GEN3_W04B_ENTRY_DELTA,GEN3_W26_ENTRY_DELTA):
+   self.assertNotEqual(_sha256(undo_entry(source,alone)),_sha256(old))
   # (c) The delta undone from the head text reproduces the pinned blob: sha256 of the restored text equals sha256 of
   # `git show CURRENT_TRANSITION:gpu_engine/entry.py`, and the head itself is not that blob (the delta is not empty).
   self.assertNotEqual(_sha256(source),_sha256(old))

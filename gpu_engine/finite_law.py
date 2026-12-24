@@ -69,6 +69,10 @@ HELD_EXTRA_WIDTH = len(HELD_EXTRA_BOUNDS)   # 15 = held_extra.HELD_EXTRA_WIDTH
 # actor's column h-1; it is read only at crit ratio 4, where the crit is crit_third.{s}.{h} == 0 (1 of 3 cells).
 CRIT_THIRD_HITS = 6
 CRIT_THIRD_BOUND = 3
+# Gen 3 batch W26 (WIRE-RULINGS M13.R2, R8, X17; P7b): copy_moves.CONVERSION_TYPE_BOUND restated without importing JAX.
+# ChanceInputs.conversion_type [B,2] in [0, 12252240), salt 4472135; 12252240 = lcm(1..17), so Observation("modulo", n) is
+# exact for every candidate count n <= 17 (Conversion n <= 4, Conversion 2 n <= 17). Its cells are ResidueDomains (below).
+CONVERSION_TYPE_BOUND = 12252240
 # Names follow ChanceInputs, without importing JAX or mutating a native flag. The effect stream is appended last
 # (§6), so every earlier coordinate keeps its position.
 COORDINATES = tuple(
@@ -109,6 +113,9 @@ COORDINATES = tuple(
     # Gen 3 batch W18 (G8; wave-9 integration): ChanceInputs.crit_third, appended after held_extra.* so every earlier
     # coordinate keeps its position. One coordinate per side and 1-based hit index.
     + [(f"crit_third.{side}.{hit}", CRIT_THIRD_BOUND) for side in range(2) for hit in range(1, CRIT_THIRD_HITS + 1)]
+    # Gen 3 batch W26 (P7b): ChanceInputs.conversion_type, appended after crit_third.* so every earlier coordinate keeps its
+    # position. One coordinate per side (the actor's column).
+    + [(f"conversion_type.{side}", CONVERSION_TYPE_BOUND) for side in range(2)]
 )
 EFFECT_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("effect."))
 RANDOM_POWER_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("random_power."))
@@ -119,6 +126,7 @@ LOCK_FATIGUE_COORDINATES = tuple(name for name, _ in COORDINATES if name.startsw
 ITEM_PICK_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("item_pick."))
 HELD_EXTRA_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("held_extra."))
 CRIT_THIRD_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("crit_third."))
+CONVERSION_TYPE_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("conversion_type."))
 
 
 def chance_fields(values: Mapping[str, int]) -> dict:
@@ -135,6 +143,7 @@ def chance_fields(values: Mapping[str, int]) -> dict:
     And for `lock_fatigue` (W06, registered at wave 5): both holder sides are always passed.
     And for `item_pick` (W19, registered at wave 6): both sides are always passed.
     And for `quick_claw` (one value) and `held_extra` ([2][15]) (W21): always passed, never left None.
+    And for `conversion_type` (W26): both sides are always passed.
     """
     missing = [name for name, _ in COORDINATES if name not in values]
     if missing:
@@ -155,6 +164,7 @@ def chance_fields(values: Mapping[str, int]) -> dict:
         held_extra=[[values[f"held_extra.{s}.{c}"] for c in range(HELD_EXTRA_WIDTH)] for s in range(2)],
         # Gen 3 batch W18: all twelve crit_third coordinates are always passed, never left None.
         crit_third=[[values[f"crit_third.{s}.{h}"] for h in range(1, CRIT_THIRD_HITS + 1)] for s in range(2)],
+        conversion_type=[values[name] for name in CONVERSION_TYPE_COORDINATES],
         effect=[[values[f"effect.{s}.{c}"] for c in range(len(EFFECT_BOUNDS))] for s in range(2)])
 
 
@@ -190,9 +200,51 @@ class Observation:
 
 
 @dataclass(frozen=True)
+class ResidueDomain:
+    """The exact set {v in [0, bound) : v % modulus in residues}, without listing it.
+
+    Gen 3 batch W26: conversion_type has 12252240 primitive values per side, and every axis is partitioned on every plan
+    even when inactive. A residue class of a modulus that divides the bound is the same set as the listed tuple, so
+    masses and equality stay exact. Iteration, membership, length and indexing agree with that ascending tuple."""
+    bound: int
+    modulus: int
+    residues: tuple[int, ...]
+
+    def __post_init__(self):
+        _positive_integer(self.bound, "bound")
+        _positive_integer(self.modulus, "modulus")
+        if self.bound % self.modulus:
+            raise ValueError("a residue domain's modulus must divide its bound")
+        if (type(self.residues) is not tuple or not self.residues or any(type(r) is not int for r in self.residues)
+                or tuple(sorted(set(self.residues))) != self.residues
+                or not 0 <= self.residues[0] <= self.residues[-1] < self.modulus):
+            raise ValueError("residues must be a nonempty ascending tuple inside the modulus")
+
+    def __len__(self):
+        return self.bound // self.modulus * len(self.residues)
+
+    def __contains__(self, value):
+        return type(value) is int and 0 <= value < self.bound and value % self.modulus in self.residues
+
+    def __getitem__(self, index):
+        if type(index) is not int or not 0 <= index < len(self):
+            raise IndexError("residue domain index")
+        period, residue = divmod(index, len(self.residues))
+        return period * self.modulus + self.residues[residue]
+
+    def __iter__(self):
+        return (start + r for start in range(0, self.bound, self.modulus) for r in self.residues)
+
+
+# Bounds above this are partitioned by residue class when only modulo observations read them. Every bound older than W26
+# (the largest is RANDOM_POWER_BOUND, 30300) is below it and keeps its listed tuple.
+LISTED_BOUND_LIMIT = 65536
+
+
+@dataclass(frozen=True)
 class Cell:
     representative: int
-    members: tuple[int, ...]
+    members: tuple[int, ...] | ResidueDomain
     mass: Fraction
 
 
@@ -201,6 +253,12 @@ def partition(bound: int, observations: tuple[Observation, ...]) -> tuple[Cell, 
     _positive_integer(bound, "bound")
     if not isinstance(observations, tuple) or any(not isinstance(o, Observation) for o in observations):
         raise ValueError("observations must be an immutable tuple of Observation")
+    if bound > LISTED_BOUND_LIMIT and all(o.kind == "modulo" for o in observations):
+        # Every observation is a function of v % period, and the period divides the bound: one period decides the cells.
+        period = math.lcm(*(o.argument for o in observations))
+        if bound % period == 0 and period <= LISTED_BOUND_LIMIT:
+            return tuple(Cell(cell.representative, ResidueDomain(bound, period, cell.members), cell.mass)
+                         for cell in partition(period, observations))
     groups = defaultdict(list)
     for value in range(bound):
         groups[tuple(observer.value(value) for observer in observations)].append(value)

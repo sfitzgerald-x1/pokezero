@@ -15,7 +15,7 @@ import numpy as np
 from gpu_engine import transition as tr,state,mechanics,multihit,held_extra,party_order,request_law
 from gen3_w21_delta import before_w21_transition
 from gpu_engine_transition_certification import CURRENT_TRANSITION
-from test_gpu_engine_runswitch_speed_transition_delta import GEN3_TRANSITION_DELTA,PART3_TRANSITION_DELTA,SPEED_DELTA,PREVIOUS_TRANSITION_SHA256,undo as undo_transition_delta
+from test_gpu_engine_runswitch_speed_transition_delta import CURRENT_TRANSITION_SHA256,GEN3_TRANSITION_DELTA,PART3_TRANSITION_DELTA,SPEED_DELTA,PREVIOUS_TRANSITION_SHA256,undo as undo_transition_delta
 import test_gpu_engine_self_destruct as destruct
 import test_gpu_engine_weather as weather
 import test_gpu_engine_entry as entry
@@ -61,7 +61,8 @@ class FaintBoostResetTests(unittest.TestCase):
             quick_claw=j.full(b,3,j.int32),
             held_extra=j.broadcast_to(j.array(held_extra.HELD_EXTRA_BOUNDS,j.int32)-1,(b,2,held_extra.HELD_EXTRA_WIDTH)),
             # W18 crit_third: nonzero in every cell (and never a ratio-4 critical, which these roots cannot reach).
-            crit_third=j.broadcast_to(j.array([[1,2,1,2,1,2],[2,1,2,1,2,1]],j.int32),(b,2,6)))
+            crit_third=j.broadcast_to(j.array([[1,2,1,2,1,2],[2,1,2,1,2,1]],j.int32),(b,2,6)),
+            conversion_type=j.broadcast_to(j.array([7,12252239],j.int32),(b,2)))   # Gen 3 batch W26
 
     def compare_original(self,before,table,actions):
         chance=self.chance(len(actions))
@@ -72,7 +73,8 @@ class FaintBoostResetTests(unittest.TestCase):
         locks=(*state.LOCK_SLOT_LEAVES,*state.LOCK_MON_LEAVES)
         for name in actual.state._fields:
             if name not in ('boosts','effect_draws','shed_skin_draws','queued_switch_target','queued_run_switch','attract_source','random_power_draws','residual_tie_draws','multihit_draws',
-                            'delayed_accuracy_draws','active_move_actions','stockpile_layers','lock_fatigue_draws','item_pick_draws',*locks,'party_order','quick_claw_draw','held_extra_draws','crit_third_draws','last_item'):
+                            'delayed_accuracy_draws','active_move_actions','stockpile_layers','lock_fatigue_draws','item_pick_draws',*locks,'party_order','quick_claw_draw','held_extra_draws','crit_third_draws','last_item',
+                            'mimic_restore','pp_ups','last_used_move','last_used_type','conversion_type_draws'):
                 np.testing.assert_array_equal(getattr(actual.state,name),getattr(old.state,name),err_msg=name)
         np.testing.assert_array_equal(actual.state.shed_skin_draws,
             j.where(actual.state.pending_residual[:,None],chance.shed_skin,0))
@@ -113,6 +115,14 @@ class FaintBoostResetTests(unittest.TestCase):
         np.testing.assert_array_equal(actual.state.crit_third_draws,
             j.where(actual.state.pending_residual[:,None,None],chance.crit_third,0),err_msg='crit_third_draws')
         np.testing.assert_array_equal(actual.state.last_item,before.last_item,err_msg='last_item')
+        # Gen 3 batch W26: the saved conversion_type copy by the same rule; no M13 member acts here, so the Mimic record and
+        # the constructor PP Ups are the input's; lastMoveUsed is clear on every fainted member.
+        np.testing.assert_array_equal(actual.state.conversion_type_draws,
+            j.where(actual.state.pending_residual[:,None],chance.conversion_type,0),err_msg='conversion_type_draws')
+        for name in ('mimic_restore','pp_ups'):
+            np.testing.assert_array_equal(getattr(actual.state,name),getattr(before,name),err_msg=name)
+        for name in ('last_used_move','last_used_type'):
+            self.assertFalse(bool(np.asarray(getattr(actual.state,name))[np.asarray(actual.state.hp)<=0].any()),name)
         np.testing.assert_array_equal(actual.state.queued_switch_target,j.full((len(actions),2),-1,j.int32))
         np.testing.assert_array_equal(actual.state.queued_run_switch,j.zeros((len(actions),2),j.bool_))
         np.testing.assert_array_equal(actual.state.attract_source,j.full((len(actions),2,6),-1,j.int32))
@@ -175,6 +185,7 @@ class FaintBoostResetTests(unittest.TestCase):
         # accepted GEN3_TRANSITION_DELTA, as the Seismic Toss and direct-KO controls do); the original whole-program
         # comparison, normalisation and HP / RNG mutation controls then run on the restored program. Its identity: the
         # remaining declared reversals reach the anchor.
+        self.assertEqual(hashlib.sha256(source.encode()).hexdigest(),CURRENT_TRANSITION_SHA256)
         restored=undo_transition_delta(before_w21_transition(),GEN3_TRANSITION_DELTA)
         self.assertEqual(hashlib.sha256(undo_transition_delta(restored,PART3_TRANSITION_DELTA+SPEED_DELTA).encode()).hexdigest(),PREVIOUS_TRANSITION_SHA256)
         certified=subprocess.check_output(['git','show',CURRENT_TRANSITION+':gpu_engine/transition.py'])

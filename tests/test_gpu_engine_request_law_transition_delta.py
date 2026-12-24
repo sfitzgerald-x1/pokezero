@@ -29,7 +29,7 @@ from tests.test_gpu_engine_runswitch_speed_transition_delta import undo as undo_
 # The wave-1 integration's position-zero anchor amendment, declared once there and undone first of K's deltas; wave 3's,
 # W20's, the Rage / Leppa batch's and wave 2's W05 deltas and K's chain, declared there too, are undone latest first.
 from tests.test_gpu_engine_runswitch_speed_transition_delta import (
-    AFTER_W15_TRANSITION_SHA256, BEFORE_RAGE_LEPPA_TRANSITION_SHA256, BEFORE_W05_TRANSITION_SHA256,
+    CURRENT_TRANSITION_SHA256, AFTER_W15_TRANSITION_SHA256, BEFORE_RAGE_LEPPA_TRANSITION_SHA256, BEFORE_W05_TRANSITION_SHA256,
     BEFORE_W20_TRANSITION_SHA256, BEFORE_WAVE3_CHAIN, BEFORE_WAVE3_TRANSITION_SHA256, BEFORE_WAVE4_TRANSITION_SHA256,
     BEFORE_W17_TRANSITION_SHA256, BEFORE_WAVE5_TRANSITION_SHA256, BEFORE_WAVE6_TRANSITION_SHA256, BEFORE_WAVE7_TRANSITION_SHA256, GEN3_INT1_ANCHOR_MUTANTS,
     GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA, GEN3_K_TRANSITION_DELTA, GEN3_RAGE_LEPPA_TRANSITION_DELTA,
@@ -41,7 +41,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PREVIOUS_TRANSITION_SHA256 = '565b242dfba91176d539d908d7340e8dfc6f6d29fdfc46c6c59748413aa2cb8a'  # sha256 of transition.py source text before request law
 PREVIOUS_STATE_SHA256 = 'a4e8b505c4ee5e1a0df143c392f5a9f2897bc0f71176ee413e4140c6dc0bf33c'
 # SHA-256 of the live state.py bytes after W24 appended last_item.
-CURRENT_STATE_SHA256 = 'fa634f6ff76148f8ee6ccf59bd1094a0165805c2e75a5eaf5f41f2e15212a91a'
+CURRENT_STATE_SHA256 = 'dcd0297fed94fbd6c8436278897571b7bcb2379d3c0ec15c2872be120e28d558'
 BEFORE_W21_STATE_SHA256 = '15fb5df36b69c5a7357b781b5ddb8067de1163e76312e37f8fe2fea4d14ebf9b'
 BEFORE_W17_STATE_SHA256 = '9c49e9b98f62c995516976cc74bfa60241477837ae2db746c5e3aab52eca7321'
 BEFORE_WAVE7_STATE_SHA256 = '6448d6eaa2e6ab48bc8f5779637e2da4d8378f708220f593a2829d82cd363b8f'
@@ -467,6 +467,7 @@ class DeclaredDeltaTests(unittest.TestCase):
     def test_transition_differs_from_its_previous_certification_only_by_the_declared_edits(self):
         # The later, separately declared Gen 3 W02 and W01, Part-3 and stored-speed deltas are undone first, latest first
         # (declared once in runswitch_speed_transition_delta).
+        self.assertEqual(hashlib.sha256((ROOT / 'gpu_engine/transition.py').read_bytes()).hexdigest(), CURRENT_TRANSITION_SHA256)
         current = undo_stored_speeds(before_w21_transition())
         restored = undo(current, TRANSITION_DELTA)
         self.assertEqual(hashlib.sha256(restored.encode()).hexdigest(), PREVIOUS_TRANSITION_SHA256)
@@ -629,7 +630,9 @@ class DeclaredDeltaTests(unittest.TestCase):
         self.assertEqual(BattleState._fields[83:], (GEN3_W05_STATE_FIELD, *GEN3_W08_STATE_FIELDS, GEN3_W12_STATE_FIELD,
                                                     GEN3_W16_STATE_FIELD, *GEN3_W06_STATE_FIELDS, *GEN3_W19_STATE_FIELDS,
                                                     *GEN3_WAVE7_STATE_FIELDS, *GEN3_W17_STATE_FIELDS,
-                                                    *GEN3_W21_STATE_FIELDS, 'crit_third_draws', 'last_item'))
+                                                    *GEN3_W21_STATE_FIELDS, 'crit_third_draws', 'last_item',
+                                                    'mimic_restore', 'pp_ups', 'last_used_move', 'last_used_type',
+                                                    'conversion_type_draws'))
         for batch in (1, 3):
             with self.subTest(batch=batch):
                 value = np.asarray(empty_state(batch).residual_tie_draws)
@@ -638,13 +641,13 @@ class DeclaredDeltaTests(unittest.TestCase):
                 self.assertFalse(value.any())
 
     def test_w05_initialiser_executes_as_declared(self):
-        # W05's initialiser itself, executed: live position 83 (of 114 since W21), a [B,2,20] int32 array of zeros for any batch size.
+        # W05's initialiser itself, executed: live position 83 (of 120 since W26), a [B,2,20] int32 array of zeros for any batch size.
         import importlib.util
         if not importlib.util.find_spec('jax'):
             self.skipTest('requires JAX')
         import numpy as np
         from gpu_engine.state import BattleState, empty_state
-        self.assertEqual(len(BattleState._fields), 115)
+        self.assertEqual(len(BattleState._fields), 120)
         self.assertEqual(BattleState._fields.index(GEN3_W05_STATE_FIELD), 83)
         for batch in (1, 3):
             with self.subTest(batch=batch):

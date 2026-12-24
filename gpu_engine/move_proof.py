@@ -773,13 +773,16 @@ def lane_teams(scenario, lane):
 # its row after entry_ties; residual_ties is appended after it; Gen 3 batch W06's lock_fatigue is appended after that).
 # Shapes and bounds are the loaded engine's own declarations (_engine_tape_streams), never literals here.
 # Gen 3 batch W18 (F-CRIT): crit_third [2, critical.CRIT_THIRD_HITS] in [0, critical.CRIT_THIRD_BOUND) is appended last
-# (row-major: side 0's six hits, then side 1's). It is drawn after the optional banks too (DRAWN_AFTER_BANKS), so every
-# earlier wave's draws keep their value for every seed.
+# in APPENDED_TAPE_STREAMS (row-major: side 0's six hits, then side 1's). It is drawn after the optional banks too
+# (DRAWN_AFTER_BANKS), so every earlier wave's draws keep their value for every seed.
+# Gen 3 batch W26 (M13), PROVISIONAL: conversion_type [2] in [0, transition.CONVERSION_TYPE_BOUND) is a LATE_TAPE_STREAMS
+# row, drawn after DRAWN_AFTER_BANKS so every earlier wave's seeded draws stay identical.
 APPENDED_TAPE_STREAMS = ('random_power', 'residual_ties', 'lock_fatigue', 'crit_third')
 # The appended streams that landed after the optional W05 bank below: drawn after the banks, so the multihit rows (and every
 # other earlier draw) keep their value for every seed.
 POST_BANK_TAPE_STREAMS = ('lock_fatigue',)
 DRAWN_AFTER_BANKS = ('crit_third',)
+LATE_TAPE_STREAMS = ('conversion_type',)
 # Gen 3 batch W05: the OPTIONAL per-hit bank (chance_hooks.cjs validMultihit; effect_probe.OPTIONAL_TAPE), drawn after
 # the appended streams, and only when the loaded engine's ChanceInputs declares it (_engine_tape_banks): every
 # historical draw keeps its value for every seed, and a tape for an engine without the bank is the K tape exactly.
@@ -804,20 +807,24 @@ def _engine_tape_streams(engine):
     [0, transition.RESIDUAL_TIES_BOUND); lock_fatigue [2], one per side, in [0, transition.LOCK_FATIGUE_BOUND)), and chance_fields = the loaded transition.ChanceInputs._fields. The transition
     is the one effect_probe.Engine loaded (engine.inner.transition); an engine object with no loaded transition (a
     simulator-free, JAX-free stand-in) declares no ChanceInputs and gets NO_ENGINE_TAPE_STREAMS: the historical body.
-    The optional W05 bank is not an appended stream: _engine_tape_banks declares it."""
+    The optional W05 bank is not an appended stream: _engine_tape_banks declares it. conversion_type [2] in
+    [0, transition.CONVERSION_TYPE_BOUND) (W26) follows when the loaded ChanceInputs declares it."""
     transition = getattr(getattr(engine, 'inner', None), 'transition', None)
     if transition is None:return NO_ENGINE_TAPE_STREAMS
     from gpu_engine import random_power as power_stream
+    fields = tuple(transition.ChanceInputs._fields)
     declared = (('random_power', (2,), power_stream.RANDOM_POWER_BOUND),
                 ('residual_ties', (transition.RESIDUAL_TIES_COLUMNS,), transition.RESIDUAL_TIES_BOUND),
                 ('lock_fatigue', (2,), transition.LOCK_FATIGUE_BOUND))
-    if 'item_pick' in transition.ChanceInputs._fields:
+    if 'item_pick' in fields:
         declared += (('item_pick', (2,), transition.ITEM_PICK_BOUND),)
-    if 'crit_third' in transition.ChanceInputs._fields:
+    if 'crit_third' in fields:
         # Gen 3 batch W18: declared by the loaded engine's critical module (an engine before W18 has no such field).
         from gpu_engine import critical as crits
         declared += (('crit_third', (2, crits.CRIT_THIRD_HITS), crits.CRIT_THIRD_BOUND),)
-    return declared, tuple(transition.ChanceInputs._fields)
+    if 'conversion_type' in fields:
+        declared += (('conversion_type', (2,), transition.CONVERSION_TYPE_BOUND),)
+    return declared, fields
 
 
 def _engine_tape_banks(engine):
@@ -862,7 +869,7 @@ def _random_tape(ep, scenario, lane, step, streams=NO_ENGINE_TAPE_STREAMS, banks
                              f'{np.shape(ep.DEFAULT_TAPE.get(name))} in [0,{ep.BOUNDS.get(name)}) for effect_probe')
         if len(shape) == 1:body[name] = [r.randrange(bound) for _ in range(shape[0])]
         else:body[name] = [[r.randrange(bound) for _ in range(shape[1])] for _ in range(shape[0])]   # W18 crit_third [2,6]
-    _post = set(POST_BANK_TAPE_STREAMS) | set(LATER_TAPE_STREAMS) | set(DRAWN_AFTER_BANKS)
+    _post = set(POST_BANK_TAPE_STREAMS) | set(LATER_TAPE_STREAMS) | set(DRAWN_AFTER_BANKS) | set(LATE_TAPE_STREAMS)
     for name, shape, bound in appended:
         if name not in _post:draw_stream(name, shape, bound)
     def draw_bank(name, shape, bounds):
@@ -888,6 +895,8 @@ def _random_tape(ep, scenario, lane, step, streams=NO_ENGINE_TAPE_STREAMS, banks
         if name in _later_banks:draw_bank(name, shape, bounds)
     for name, shape, bound in appended:      # W18 crit_third, after all earlier waves (DRAWN_AFTER_BANKS)
         if name in DRAWN_AFTER_BANKS:draw_stream(name, shape, bound)
+    for name, shape, bound in appended:      # W26 conversion_type, after crit_third (LATE_TAPE_STREAMS)
+        if name in LATE_TAPE_STREAMS:draw_stream(name, shape, bound)
     missing = [n for n in chance_fields if n in ep.DEFAULT_TAPE and n not in body]
     if missing:
         raise ValueError(f'{TAPE_STREAM_MISSING}: the move-proof tape body lacks {", ".join(missing)} '

@@ -1575,3 +1575,14 @@ def w09_unprojected(c,use):
     item_changes and the Nightmare volatile end."""
     t=c.trackers;use=_mask(use,len(t.error))
     return c._replace(trackers=t._replace(error=t.error|j.where(use,tr.BAD_PUBLIC_VALUE,0)))
+
+
+def copy_and_change(c,state,side,use):
+    """Gen 3 batch W26 (WIRE-RULINGS M13), PROVISIONAL: an executed Mimic, Sketch, Role Play, Skill Swap, Conversion,
+    Conversion 2, Camouflage or Psych Up (transition._copy_and_change's `acting`). No B2 fold is registered for their public
+    lines yet (-activate|X|move: Mimic|..., -start|X|typechange|..., the silent Skill Swap, -copyboost), so each acting lane
+    is marked BAD_PUBLIC_VALUE (fail closed) instead of carrying a guessed public fact. The actual numerical state is
+    observed so the stage / HP readers stay current."""
+    b=len(c.trackers.error);use=_mask(use,b)
+    c=c._replace(trackers=c.trackers._replace(error=c.trackers.error|j.where(use,tr.BAD_PUBLIC_VALUE,0)))
+    return observe(c,state,use)

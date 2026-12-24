@@ -301,7 +301,7 @@ POSITIONAL_CONSUMERS = {
     ('v5_hypothetical_batch.py', '_chance', 'zip-fields:ChanceInputs'): {
         'full_width': ('shapes', 'limits'),
         'status': 'hypothetical grid admission: names zipped with full-width strict shape and limit tables '
-                  '(a field beyond the tables raises, unnamed: a fourteenth since W19, thirteenth since W06, eleventh at K)'},
+                  '(a field beyond the tables raises, unnamed: a nineteenth since W26, eighteenth since W18, eleventh at K)'},
 }
 # The inventory as K's tree holds it (historical; tests/test_gpu_engine_gen3_int_wave2_manifest.py scans K_COMMIT with it):
 # the live rows plus step_with_chance's positional zip, which wave 6 removed from the live tree. Never used on the live tree,

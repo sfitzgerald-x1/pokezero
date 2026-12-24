@@ -31,6 +31,12 @@ GENERATIONS:
    value supplied, each side, registered column or crit_third cell of the absent streams is perturbed alone, and the
    whole StepResult (the state with its saved banks and keys, and every other leaf) must be unchanged.
 
+Gen 3 batch W26: every recording, current or historical, predates the conversion_type stream (LATER_ABSENT). It is not
+filled: effect_probe.Engine.chance leaves the field to the engine's key-derived stream when no tape of the step carries it,
+as it does for multihit. Its only readers are Conversion and Conversion 2, so a step whose tapes lack it is refused by name
+when either side holds one of them (conversion_type_readers), before anything steps. Neither name of the two generations
+above covers any other later stream.
+
 A recorded value is never replaced. The two module copies this replaces are gone; both modules call this one.
 """
 from __future__ import annotations
@@ -50,6 +56,9 @@ GENERATIONS = {CURRENT: (), PRE_CRIT_THIRD: PRE_CRIT_THIRD_ABSENT, HISTORICAL: H
 # Gen 3 wave 10 (W19 + W20): item_pick is absent from every committed recording; filled with the neutral pair only when
 # no Pokemon holds and no active position's last_item names a flavour berry or Starf Berry.
 ITEM_PICK = 'item_pick'
+# Gen 3 batch W26: the one later stream a recording may also lack, with the only moves that read it.
+LATER_ABSENT = ('conversion_type',)
+CONVERSION_TYPE_READERS = ('conversion', 'conversion2')
 
 # BattleState leaves that hold move ids (gpu_engine/state.py:48-57, :107) and ability ids (:60-61). Every move a side
 # can execute in a step, its Sleep Talk callables and an Encore lock included, is one of its party's move slots, so the
@@ -119,7 +128,7 @@ def tape_generation(tapes, auxes, transition, probe):
     for lane, (tape, aux) in enumerate(zip(tapes, auxes)):
         if not isinstance(tape, dict) or not isinstance(aux, dict):
             _refuse(f'recorded lane {lane}: the tape and the auxiliary inputs must be mappings')
-        missing = [name for name in current if name not in tape]
+        missing = [name for name in current if name not in tape and name not in LATER_ABSENT]
         named = [name for name, absent in GENERATIONS.items() if set(missing) == set(absent)]
         if named:
             seen.add(named[0])
@@ -246,6 +255,22 @@ def non_reachability(host, vocabulary, state, absent=HISTORICAL_ABSENT):
     return findings
 
 
+def conversion_type_readers(vocabulary, state):
+    """Named findings, [] when neither side of any lane holds Conversion or Conversion 2 in any _MOVE_LEAVES leaf."""
+    moves = list(vocabulary['moves'])
+    readers = {moves.index(name): name for name in CONVERSION_TYPE_READERS if name in moves}
+    if not readers:
+        return []
+    findings = []
+    for leaf in _MOVE_LEAVES:
+        values = np.asarray(getattr(state, leaf))
+        for lane in range(values.shape[0]):
+            held = sorted({readers[int(x)] for x in values[lane].ravel() if int(x) in readers})
+            if held:
+                findings.append(f'lane {lane}: {leaf} holds {held}')
+    return findings
+
+
 def same_step(engine, left, right):
     """The whole StepResult pytree is identical: structure, and every leaf's shape, dtype and values."""
     tree_util = engine.jax.tree_util
@@ -317,6 +342,11 @@ def advance_recorded(engine, state, actions, tapes, auxes, *, vocabulary):
     from gpu_engine import effect_probe as probe
     generation = tape_generation(tapes, auxes, engine.transition, probe)
     absent = GENERATIONS[generation]
+    if any(name not in tape for tape in tapes for name in LATER_ABSENT):
+        readers = conversion_type_readers(vocabulary, state)
+        if readers:
+            _refuse('recorded tape lacks conversion_type and a reader of it is held: ' + '; '.join(readers)
+                    + '; re-record the witness with the stream')
     if lacks_item_pick(tapes):
         findings = item_pick_findings(host_table(engine), state)
         if findings:

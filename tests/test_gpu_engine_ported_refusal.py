@@ -723,6 +723,8 @@ FRAGMENT_DELTAS = {
                     ('B00:stick', 'B00:trick')),
     # Gen 3 batch W22 (I6): Metal Powder, no retirement.
     'i6.json': ('W22', _ids('item', 'metalpowder'), ()),
+    # Gen 3 batch W26 (M13): the eight copy moves, no retirement.
+    'm13.json': ('W26', _ids('move', 'mimic sketch roleplay skillswap conversion conversion2 camouflage psychup'), ()),
     'm16.json': ('M16', _ids('move', 'helpinghand followme'), ()),
     # Rage / Leppa batch (RL): one move and one item; Charge, the Sports and the status berries stay unported.
     'rage_leppa.json': ('RL', _ids('move', 'rage') | _ids('item', 'leppaberry'), ()),

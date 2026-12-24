@@ -262,7 +262,9 @@ class SourceDeltaTests(unittest.TestCase):
         state = next(n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.name == 'BattleState')
         fields = [s.target.id for s in state.body if isinstance(s, ast.AnnAssign)]
         self.assertEqual((len(fields), fields[111:113], fields[113:]),
-                         (115, ['quick_claw_draw', 'held_extra_draws'], ['crit_third_draws', 'last_item']))
+                         (120, ['quick_claw_draw', 'held_extra_draws'],
+                          ['crit_third_draws', 'last_item', 'mimic_restore', 'pp_ups', 'last_used_move',
+                           'last_used_type', 'conversion_type_draws']))
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
@@ -277,7 +279,8 @@ class LayoutTests(unittest.TestCase):
         self.assertFalse(np.asarray(s.held_extra_draws).any())
         fields = transition.ChanceInputs._fields
         self.assertEqual((len(fields), fields[10:]),
-                         (17, ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third')))
+                         (18, ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra',
+                               'crit_third', 'conversion_type')))
         for name in ('quick_claw', 'held_extra'):
             self.assertIsNone(transition.ChanceInputs._field_defaults[name])
 

@@ -67,15 +67,15 @@ class ComparisonLayoutTests(unittest.TestCase):
         f = self.f
         self.assertEqual(f.LAST_ITEM_FIELDS, ('last_item',))
         self.assertEqual(f.STATE_FIELDS, frozenset(self.State._fields))
-        self.assertEqual(f.STATE_FIELDS - f.PRE_LAST_ITEM_FIELDS, frozenset({'last_item'}))
+        self.assertEqual(f.PRE_COPY_FIELDS - f.PRE_LAST_ITEM_FIELDS, frozenset({'last_item'}))
         self.assertEqual(f.PRE_LAST_ITEM_FIELDS - f.PRE_CRIT_THIRD_FIELDS, frozenset({'crit_third_draws'}))
         self.assertEqual(f.PRE_CRIT_THIRD_FIELDS - f.PRE_HELD_EXTRA_FIELDS, frozenset({'quick_claw_draw', 'held_extra_draws'}))
-        self.assertEqual(f.STATE_SCHEMAS[:4], (f.STATE_FIELDS, f.PRE_LAST_ITEM_FIELDS, f.PRE_CRIT_THIRD_FIELDS,
-                                               f.PRE_HELD_EXTRA_FIELDS))
-        self.assertEqual(len(f.STATE_FIELDS), 115)
-        self.assertEqual(len(f.STATE_SCHEMAS), 19)
-        self.assertEqual(len(set(f.STATE_SCHEMAS)), 19)
-        for schema in f.STATE_SCHEMAS[1:]:
+        self.assertEqual(f.STATE_SCHEMAS[:5], (f.STATE_FIELDS, f.PRE_COPY_FIELDS, f.PRE_LAST_ITEM_FIELDS,
+                                               f.PRE_CRIT_THIRD_FIELDS, f.PRE_HELD_EXTRA_FIELDS))
+        self.assertEqual(len(f.STATE_FIELDS), 120)
+        self.assertEqual(len(f.STATE_SCHEMAS), 20)
+        self.assertEqual(len(set(f.STATE_SCHEMAS)), len(f.STATE_SCHEMAS))
+        for schema in f.STATE_SCHEMAS[2:]:
             self.assertNotIn('last_item', schema)
 
     def test_round_trip_of_the_complete_w24_layout(self):
@@ -87,7 +87,7 @@ class ComparisonLayoutTests(unittest.TestCase):
             np.testing.assert_array_equal(np.asarray(getattr(out, name)), np.asarray(packet[name]), name)
 
     def test_fresh_template_of_every_older_layout_zero_fills(self):
-        for schema in self.f.STATE_SCHEMAS[1:]:
+        for schema in self.f.STATE_SCHEMAS[2:]:
             if schema - frozenset(self.State._fields):
                 continue
             with self.subTest(schema=len(schema)):
@@ -179,7 +179,7 @@ class OrdinaryPanelLayoutTests(unittest.TestCase):
             self.p._batched(root, i2_table=self.table)
 
     def test_a_wave9_root_zero_fills_only_with_zero_history(self):
-        fields = [n for n in self.State._fields if n != 'last_item']
+        fields = [n for n in self.State._fields if n in self.f.PRE_LAST_ITEM_FIELDS]
         out = self.p._batched(_root(fields), i2_table=self.table)
         self.assertEqual(np.asarray(out.last_item).tolist(), [[0, 0]])
         started = _root(fields, turn=3, done=False, entry_pending=[False, False])
@@ -221,8 +221,10 @@ class TableGateTests(unittest.TestCase):
         snap = G.Snapshot(np.zeros(1, np.int32), np.zeros((1, 2, 2), np.bool_), [state], [P(np.full((2,), 3, np.int32))])
         current = Path(d) / f'{name}_current.npz'
         G.save_snapshot(current, snap, schema=G.SCHEMA, games=2)
+        v13_drop = {'0/state.last_item', '0/state.mimic_restore', '0/state.pp_ups',
+                    '0/state.last_used_move', '0/state.last_used_type', '0/state.conversion_type_draws'}
         with np.load(current, allow_pickle=False) as data:
-            stored = {k: data[k] for k in data.files if k != '0/state.last_item'}
+            stored = {k: data[k] for k in data.files if k not in v13_drop}
         header = {'schema': G.SCHEMA, 'games': 2, 'snapshot_schema': G.V13_SNAPSHOT_SCHEMA}
         if metadata is not None:
             header['metadata_sha256'] = G.metadata_digest(metadata)
@@ -270,7 +272,9 @@ class TableGateTests(unittest.TestCase):
                                                   world_metadata=metadata)
                     self.assertEqual(ident['snapshot_schema'], G.V13_SNAPSHOT_SCHEMA)
                     self.assertEqual(np.asarray(snap.states[0].last_item).tolist(), [[0, 0], [0, 0]])
-                    self.assertEqual(snap.historical_fills, ('state.last_item',))
+                    self.assertEqual(snap.historical_fills, (
+                        'state.conversion_type_draws', 'state.last_item', 'state.last_used_move',
+                        'state.last_used_type', 'state.mimic_restore', 'state.pp_ups'))
                     # A proven fill is still never restamped as the current layout, nor a replay root.
                     with self.assertRaisesRegex(G.Refused, G.HISTORICAL_LAST_ITEM_REFUSAL):
                         G.save_snapshot(Path(d) / 'restamped.npz', snap, schema=G.SCHEMA, games=2)
@@ -398,11 +402,14 @@ class TableGateTests(unittest.TestCase):
 
     def test_registry_and_schemas(self):
         G = self.G
-        self.assertEqual(G.CURRENT_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v14')
+        w26 = ('state.conversion_type_draws', 'state.last_used_move', 'state.last_used_type', 'state.mimic_restore', 'state.pp_ups')
+        self.assertEqual(G.CURRENT_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v15')
+        self.assertEqual(G.V14_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v14')
         self.assertEqual(G.V13_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v13')
         spec = G.ADDED_LEAVES['state.last_item']
         self.assertEqual((spec.path, tuple(spec.shape_suffix), spec.dtype, spec.fill), ('state.last_item', (2,), 'int32', 0))
-        self.assertEqual(tuple(G.SNAPSHOT_SCHEMAS[G.V13_SNAPSHOT_SCHEMA].omitted_leaves), ('state.last_item',))
+        self.assertEqual(tuple(G.SNAPSHOT_SCHEMAS[G.V13_SNAPSHOT_SCHEMA].omitted_leaves), tuple(sorted(('state.last_item',) + w26)))
+        self.assertEqual(tuple(G.SNAPSHOT_SCHEMAS[G.V14_SNAPSHOT_SCHEMA].omitted_leaves), w26)
         self.assertEqual(tuple(G.SNAPSHOT_SCHEMAS[G.CURRENT_SNAPSHOT_SCHEMA].omitted_leaves), ())
         for name in (G.LEGACY_SNAPSHOT_SCHEMA, G.V2_SNAPSHOT_SCHEMA, G.V3_SNAPSHOT_SCHEMA, G.V4_SNAPSHOT_SCHEMA,
                      G.V5_SNAPSHOT_SCHEMA, G.V6_SNAPSHOT_SCHEMA, G.V7_SNAPSHOT_SCHEMA, G.V8_SNAPSHOT_SCHEMA,
@@ -557,7 +564,8 @@ class ConditionedKeyTests(unittest.TestCase):
         return dict(saved_residual_ties=c._NO_RESIDUAL_TIES, saved_multihit=c._NO_MULTIHIT,
                     saved_delayed_accuracy=(0, 0), saved_lock_fatigue=(0, 0),
                     saved_item_pick=c._NO_ITEM_PICK, saved_quick_claw=c.NO_QUICK_CLAW_ROLL,
-                    saved_held_extra=c._NO_HELD_EXTRA, saved_crit_third=c._NO_CRIT_THIRD)
+                    saved_held_extra=c._NO_HELD_EXTRA, saved_crit_third=c._NO_CRIT_THIRD,
+                    saved_conversion_type=c._NO_CONVERSION_TYPE)
 
     def key(self, last_item):
         c = self.c

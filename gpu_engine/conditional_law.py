@@ -17,20 +17,21 @@ from .fidelity_panel import WholeSlotUnknown, table_snapshot
 from .finite_law import Axis, Case, COORDINATES, Observation, Plan
 
 
-# Gen 3 wave 7 (W10) + W17 + W24: restrictions, party_order, special_damage, item_transfer enrolled in sorted places (equal to the planners' module lists).
-KERNEL_MODULES = tuple("absorption action_history baton berries combat critical damage_moves effects encore entry focus_punch forecast formula_moves future_attack gated_moves held_extra infatuation item_transfer items linked_traps locked_moves markers mechanics multihit ohko party_order phazing power_markers pressure pursuit random_power request_law residual_order residual_volatiles restrictions secondary self_destruct side_conditions sleep_talk solar_beam special_damage state stockpile sustain transform transition two_turn variable_moves weather".split())
+# Gen 3 wave 7 (W10) + W17 + W24 + W26: restrictions, party_order, special_damage, item_transfer, copy_moves enrolled in sorted places (equal to the planners' module lists).
+KERNEL_MODULES = tuple("absorption action_history baton berries combat copy_moves critical damage_moves effects encore entry focus_punch forecast formula_moves future_attack gated_moves held_extra infatuation item_transfer items linked_traps locked_moves markers mechanics multihit ohko party_order phazing power_markers pressure pursuit random_power request_law residual_order residual_volatiles restrictions secondary self_destruct side_conditions sleep_talk solar_beam special_damage state stockpile sustain transform transition two_turn variable_moves weather".split())
 # One whole-file sha256 per kernel module, in KERNEL_MODULES order (it replaced a single KERNEL_SHA256 over them).
 KERNEL_PINS = {
     'absorption.py': '2d684602eb9aa69bc470b215c188533b0e1c4d8495dd5b71ca2508dc38f20623',
     'action_history.py': 'a47bdb2712f7eadaed12d91ede70be2ebe9f1c1ae3f70fe56495437997212407',
     'baton.py': 'e30d896cfda2ff3e6668579d8c35356a22a61050ea0beff6933e19e52b16cb11',
-    'berries.py': '4bcb80953693f6dc8f580dae5adde67cd5ef861f4c7505bc228c2cf94b663f64',
+    'berries.py': 'cd6b5d5e4b45ec054051c9d18a5aa45176df9939181c6776149e0c8702410dc4',
     'combat.py': 'f687af3b5699e160542eaf7b32bb6fc61d67ff877e77891db150da1e224365b0',
+    'copy_moves.py': '5cef75c072f4abe2287d2ca8b36ef1e1a96d9cc41a0824a4d641860641f04c6d',
     'critical.py': '22ff5f703ed351a040c4f9f87adb6657440bdc9c045436fbd786659e074f9831',
     'damage_moves.py': '1c86c187a8fc5b5c2749e5b1e01c1676415889c6d1cb9c7f50c644b54e299101',
     'effects.py': 'e1f6e4ec1498e45d1561c4ff1fbe7853007a74ad83de6f17068daaf2ddba3d44',
     'encore.py': '3d5364dc1536a7a87ada62b9607ec184a61e6f97675df767fdd714f46af71af5',
-    'entry.py': 'e945fee4561c19d8ffa91d09e3462f33122851b6074001779136d162f52d4864',
+    'entry.py': '8f62e1583c45d2ff75cc6f0a4475ea786b776e63487b8c2569b7c4f562c9690b',
     'focus_punch.py': '881bd17a84dc22576aa618256ada2b0f67bee29224dbb50508925b55e119585f',
     'forecast.py': '3c08324c4012ab60b8aa33f1a3d217c820783c4b85e0e0f5b0bdc2feade97bcf',
     'formula_moves.py': '6c2ba8c96e753ad6670cccaa0b3d38ff7d8ca2ec18433a417cf09b73aa778cd3',
@@ -62,20 +63,20 @@ KERNEL_PINS = {
     'sleep_talk.py': '968a78ddde87158b13f68dfcacc2158f07336d82c1be472d2283421e8583c154',
     'solar_beam.py': '5463e103392e24df7cc560003740b7e425aba766a0d1bba90ff4428606849155',
     'special_damage.py': 'dea5cbd72a435d9b115f20957f87731438ae6b4393bad35a1c84282dabf57bd0',
-    'state.py': 'fa634f6ff76148f8ee6ccf59bd1094a0165805c2e75a5eaf5f41f2e15212a91a',
+    'state.py': 'dcd0297fed94fbd6c8436278897571b7bcb2379d3c0ec15c2872be120e28d558',
     'stockpile.py': '19a1a0c6b28df3591b19272ca9e82b907a93028d586d8fb5aff8efa7c20e713c',
     'sustain.py': '0b575a55f091312679058e0ab990116b1f2348f163654ae777e293c1e7b51b24',
-    'transform.py': '5ff5f4613ec84b6ca7a72efec3ffd6b64dcf28d1f1672c633428a8e5dc45e20b',
-    'transition.py': 'c0cdf4ae2b1e7508d4ac0c6228be31538426462773111f42e8d0f8369da13274',
+    'transform.py': 'e0f6319372ddcb533d5d5cdc3724461d171b940dd54d3fc16dec855eba90f3f3',
+    'transition.py': '60876dc2f24d94dca3213e8842661c9715b912965363280e1483a644c9bad62d',
     'two_turn.py': 'ff85923a1efa74c18c1d3b7befd0171378d751e88eb34e0a773def30f24d7819',
     'variable_moves.py': '0d3655aac5b547782457be46ebfee0b8b66ece3a360d05d4ec34cebbf801ea6d',
     'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',
 }
 MAPPING_PINS = {
-    'conditioned_future.py': '58f82514a8c4475fbd3a34470b84387dc9c9e72ad79124f5498e1740c85972a4',
+    'conditioned_future.py': 'a9b37c9e87a6ea502bca2879d04f8dbb4bb3b8cd9f9e8f672084099660f239bb',
     'fidelity_panel.py': 'ec399ca76feadbc9cf67188c5d1b21dde614abaffb1001c20385a818fbb0944c',
-    'finite_law.py': '2f19018d37ecdf3598d1eea69b6f1b63284d251275681dc63ee092d91cac3705',
-    'future_state.py': '6a471795fb89ad23cc64ed5b2360dd2dc8055299845ee9231cb89d22c8e57b51',
+    'finite_law.py': 'e5c504b121602d1361b251b774a596a20bf39f79eae21acfaa53d5051e2f89f9',
+    'future_state.py': '19580128606f563ff4fc8c142c3246e7c3626778806fef44e3dede4c389977bb',
 }
 
 
@@ -159,6 +160,12 @@ def _law():
             # suspended key (conditioned_future.SAVED_CRIT_THIRD). A queued ratio-4 actor refuses below.
             axes.append(Axis(name, (), inactive_reason="A legal live pending-residual request replays its saved "
                 "crit_third copy (state.crit_third_draws), overriding this fresh coordinate"))
+        elif name.startswith("conversion_type."):
+            # Gen 3 batch W26 (P7b): the resumed step reads state.conversion_type_draws (transition.py,
+            # where(resuming, state.conversion_type_draws, ..)); the copy joins every suspended key
+            # (conditioned_future.SAVED_CONVERSION_TYPE).
+            axes.append(Axis(name, (), inactive_reason="A legal live pending-residual request replays its saved "
+                "conversion_type copy (state.conversion_type_draws), overriding this fresh coordinate"))
         else:
             reason = ("No unresolved initial entry; initial_tie is not consumed" if name == "initial_tie"
                 else "A legal live pending-residual request uses its saved capsule, overriding this fresh coordinate")
@@ -314,7 +321,26 @@ def _queued_random_power_reachable(table, data):
 SAVED_RESIDUAL_TIES_NATIVE_ORDER = "SAVED_RESIDUAL_TIES_NATIVE_ORDER_UNSUPPORTED"
 SAVED_RESIDUAL_TIES_ORDER_KINDS = (("nightmare", 1 << 18), ("curse", 1 << 19))
 SAVED_RESIDUAL_TIES_GHOST_ABILITIES = frozenset(("colorchange", "trace"))
-SAVED_RESIDUAL_TIES_GHOST_MOVES = frozenset(("transform",))
+# Gen 3 batch W26: Conversion / Conversion 2 can make the queued actor Ghost-type in the resumed step.
+SAVED_RESIDUAL_TIES_GHOST_MOVES = frozenset(("transform", "conversion", "conversion2"))
+# Gen 3 batch W26 (P7b): the saved conversion_type copy. A resumed step replays state.conversion_type_draws (transition.py:
+# where(resuming, state.conversion_type_draws, fresh)); conditioned_future binds it into every suspended key
+# (SAVED_CONVERSION_TYPE, the required keyword-only `saved_conversion_type` of _complete_key). The version-1 native resume
+# wire cannot carry it, so a queued actor whose active knows Conversion or Conversion 2 refuses by this name (the same
+# conservative active-moves predicate as SAVED_RANDOM_POWER_QUEUED_MOVE).
+SAVED_CONVERSION_TYPE_QUEUED_MOVE = "SAVED_CONVERSION_TYPE_QUEUED_MOVE"
+CONVERSION_TYPE_MOVES = frozenset(("conversion", "conversion2"))
+
+
+def _queued_conversion_type_reachable(metadata, data):
+    """Gen 3 batch W26: whether the resumed step's only actor (queued_actor 0/1) has Conversion or Conversion 2 among its
+    active's moves (a Sleep Talk callable and an Encore lock included, conservatively)."""
+    actor = data["queued_actor"]
+    if actor not in (0, 1):
+        return False
+    names = metadata["vocabulary"]["moves"]
+    active = data["active"][actor]
+    return any(0 <= move < len(names) and names[move] in CONVERSION_TYPE_MOVES for move in data["moves"][actor][active])
 
 
 def _saved_residual_ties_native_order(metadata, data):
@@ -664,6 +690,10 @@ def plan_for_suspension(state, index, actions, table, metadata, *, certificate,
             return refuse(SAVED_CRIT_THIRD_QUEUED_RATIO_FOUR, "The queued actor can hit at crit ratio 4 (its current item, "
                 "species and Focus Energy with a move its active knows), which reads the saved crit_third_draws copy in "
                 "the resumed step; the version-1 native resume wire (CAPSULE_FIELDS) cannot carry it")
+        if _queued_conversion_type_reachable(metadata, data):
+            return refuse(SAVED_CONVERSION_TYPE_QUEUED_MOVE, "The queued actor's active knows Conversion or Conversion 2, "
+                "which reads the saved conversion_type_draws copy in the resumed step (W26, P7b); the version-1 native "
+                "resume wire (CAPSULE_FIELDS) cannot carry it, so the native successor cannot be conditioned on the same draw")
         from .transition import action_mask
         # The actual supplied table participates in legality. No native-value
         # equality test is used to hide deterministic table divergences.

@@ -18,9 +18,9 @@ ten-field block (multihit absent / None) and K's complete 83-field layout are ke
 earlier admitted widths, and malformed multihit banks refuse. The optional raw `multihit` input stream never becomes an
 optional saved-state operand: a suspended root's saved copy is its own state leaf.
 
-Gen 3 wave 3 (W08 delayed attacks, W12 action count): appends delayed_accuracy [B,2] at position 11; wave 4 (W16
-Stockpile) brings state to 91 leaves; wave 5 (W06 locked moves) appends lock_fatigue [B,2] at position 12 (thirteen
-fields) and brings state to 101 leaves. W05's eleven-field and W08's twelve-field blocks become HISTORICAL cases.
+Gen 3 wave 3..11: appends delayed_accuracy (11), lock_fatigue (12), item_pick (13), quick_claw (14), held_extra (15),
+crit_third (16), and conversion_type (17) -> 18 ChanceInputs fields; state reaches 120 leaves. Earlier blocks remain
+admitted as historical cases beside K's.
 
 Nothing in this file has been run by its author.
 """
@@ -126,7 +126,9 @@ class GridBatchChanceTests(unittest.TestCase):
         self.assertEqual((shapes['quick_claw'], shapes['held_extra']), ((1,), (1, 2, 15)))  # W21: CI 14, 15
         self.assertEqual(shapes['crit_third'], (1, 2, 6))                     # W18: CI position 16
         self.assertEqual(tuple(shapes).index('crit_third'), 16)
-        self.assertEqual(len(shapes), 17)
+        self.assertEqual(shapes['conversion_type'], (1, 2))                   # W26: CI position 17
+        self.assertEqual(tuple(shapes).index('conversion_type'), 17)
+        self.assertEqual(len(shapes), 18)
         sampled = _sampled_block(1)
         for name in transition.ChanceInputs._fields:
             self.assertEqual(tuple(getattr(sampled, name).shape), shapes[name], name)
@@ -134,8 +136,10 @@ class GridBatchChanceTests(unittest.TestCase):
 
     def test_current_block_passes(self):
         # Before the repair: zip(chance, eight shapes, strict=True) raised for every ten-field block.
-        # The current block (zero banks and nonzero W05 / W18 banks) and a real sample.
-        for chance in (_current_block(), _current_block(bank=W05_BANK, third=W18_BANK), _sampled_block(1)):
+        # The current block (zero banks, nonzero W05 / W18 banks, explicit W26 conversion_type) and a real sample.
+        import jax.numpy as j
+        for chance in (_current_block(), _current_block(bank=W05_BANK, third=W18_BANK),
+                       _current_block()._replace(conversion_type=j.asarray([[5, 12252239]], j.int32)), _sampled_block(1)):
             self.p.check_grid_chance(chance)
             with self.assertRaisesRegex(ValueError, 'typed in-bounds grid root index'):
                 self.grid(chance)
@@ -218,6 +222,16 @@ class GridBatchChanceTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'chance layout required: crit_third'):
                     self.grid(chance)
 
+    def test_malformed_conversion_type_refuses_by_name(self):
+        """W26 only: a wrong-shape or non-int32 conversion_type refuses by name (bounds are _chance's)."""
+        import jax.numpy as j
+        block = _current_block()
+        for value in (j.zeros((1, 3), j.int32), j.zeros((2,), j.int32), j.zeros((2, 2), j.int32),
+                      j.zeros((1, 2), j.float32), j.zeros((1, 2), j.int16)):
+            with self.subTest(shape=value.shape, dtype=str(value.dtype)):
+                with self.assertRaisesRegex(ValueError, 'chance layout required: conversion_type'):
+                    self.p.check_grid_chance(block._replace(conversion_type=value))
+
     def test_an_undeclared_appended_field_refuses_by_name(self):
         shapes = self.p.grid_chance_shapes()
         with patch.object(self.p, 'grid_chance_shapes',
@@ -246,10 +260,12 @@ class GridBatchChanceTests(unittest.TestCase):
         self.p.check_grid_chance_presence((_w05_block(), _w05_block(bank=W05_BANK)))
         self.p.check_grid_chance_presence((_w08_block(), _w08_block(bank=W05_BANK)))
         self.p.check_grid_chance_presence((_w06_block(), _w06_block(bank=W05_BANK)))
+        import jax.numpy as j
         for older, newer, names in ((_zeros_block(), _w05_block(), 'multihit'),
                                     (_w05_block(), _w08_block(), 'delayed_accuracy'),
                                     (_w08_block(), _w06_block(), 'lock_fatigue'),
                                     (_w06_block(), _current_block(), 'crit_third'),
+                                    (_current_block(), _current_block()._replace(conversion_type=j.zeros((1, 2), j.int32)), 'conversion_type'),
                                     (_w05_block(), _w06_block(), 'delayed_accuracy,lock_fatigue'),
                                     (_zeros_block(), _w06_block(), 'multihit,delayed_accuracy,lock_fatigue')):
             with self.subTest(names=names):
@@ -295,9 +311,10 @@ class RolloutTruthCapsuleTests(unittest.TestCase):
 
     def test_current_capsule(self):
         from gpu_engine import transition
-        # The current capsule carries all seventeen fields (K's ten, W05's [1,2,20], W08's [1,2], W06's [1,2], W19's [1,2], W21's quick_claw + held_extra, W18's [1,2,6]).
+        # The current capsule carries all eighteen fields (through W18's [1,2,6] and W26's [1,2]).
         current = _capsule(multihit=[W05_BANK], delayed_accuracy=[[99, 3]], lock_fatigue=[[0, 3]], item_pick=[[3, 59]],
-                           quick_claw=[4], held_extra=[[[99] * 6 + [9] * 9, [0] * 15]], crit_third=[W18_BANK])
+                           quick_claw=[4], held_extra=[[[99] * 6 + [9] * 9, [0] * 15]], crit_third=[W18_BANK],
+                           conversion_type=[[5, 12252239]])
         arrays = self.drt.chance_capsule(current)
         self.assertEqual(tuple(arrays), transition.ChanceInputs._fields)
         self.assertTrue(all(a.dtype == np.int32 for a in arrays.values()))
@@ -312,9 +329,11 @@ class RolloutTruthCapsuleTests(unittest.TestCase):
         self.assertEqual((np.asarray(out.quick_claw).tolist(), np.asarray(out.held_extra).tolist()),
                          ([4], [[[99] * 6 + [9] * 9, [0] * 15]]))
         self.assertEqual(np.asarray(out.crit_third).tolist(), [W18_BANK])
+        self.assertEqual(np.asarray(out.conversion_type).tolist(), [[5, 12252239]])
         # W05's eleven-field capsule is now a historical one: later fields absent, key-derived.
         w05 = self.child(_capsule(multihit=[W05_BANK]))
-        self.assertIsNone(w05.item_pick); self.assertIsNone(w05.quick_claw); self.assertIsNone(w05.held_extra); self.assertIsNone(w05.crit_third)
+        self.assertIsNone(w05.item_pick); self.assertIsNone(w05.quick_claw); self.assertIsNone(w05.held_extra)
+        self.assertIsNone(w05.crit_third); self.assertIsNone(w05.conversion_type)
         sampled = {k: np.asarray(v).tolist() for k, v in _sampled_block(1)._asdict().items()}   # as the bank's _host
         self.assertEqual(set(self.drt.chance_capsule(sampled)), set(transition.ChanceInputs._fields))
 
@@ -328,7 +347,7 @@ class RolloutTruthCapsuleTests(unittest.TestCase):
                 self.assertNotIn('multihit', capsule)
                 self.assertEqual(set(self.drt.chance_capsule(capsule)), set(capsule))
                 out = self.child(capsule)
-                for name in (*absent, 'multihit', 'delayed_accuracy', 'lock_fatigue', 'crit_third'):
+                for name in (*absent, 'multihit', 'delayed_accuracy', 'lock_fatigue', 'crit_third', 'conversion_type'):
                     self.assertIsNone(getattr(out, name), name)       # the step derives it from the keys
         # W05's eleven-field capture keeps its bank; later streams are derived.
         out = self.child(_capsule(multihit=[W05_BANK]))
@@ -406,7 +425,13 @@ class RolloutTruthCapsuleTests(unittest.TestCase):
             third_five_hits=(_capsule(crit_third=[[[0] * 5] * 2]), 'crit_third'),
             third_float=(_capsule(crit_third=[[[0.5] * 6] * 2]), 'crit_third'),
             third_bool_cell=(_capsule(crit_third=[[[True] + [0] * 5, [0] * 6]]), 'crit_third'),
-            third_none=(_capsule(crit_third=None), 'crit_third'))
+            third_none=(_capsule(crit_third=None), 'crit_third'),
+            # W26 only: malformed conversion_type inputs.
+            conversion_bound=(_capsule(conversion_type=[[0, 12252240]]), 'conversion_type'),
+            conversion_negative=(_capsule(conversion_type=[[-1, 0]]), 'conversion_type'),
+            conversion_shape=(_capsule(conversion_type=[[0, 0, 0]]), 'conversion_type'),
+            conversion_float=(_capsule(conversion_type=[[0.5, 0.5]]), 'conversion_type'),
+            conversion_none=(_capsule(conversion_type=None), 'conversion_type'))
         for label, (capsule, name) in cases.items():
             with self.subTest(label=label):
                 with self.assertRaisesRegex(ValueError, name):
@@ -424,10 +449,10 @@ class RolloutTruthCapsuleTests(unittest.TestCase):
         self.assertTrue({'effect', 'shed_skin', 'random_power', 'residual_ties'} <= set(self.drt.OPTIONAL_CAPSULE_FIELDS))
         self.assertEqual(set(self.drt.OPTIONAL_CAPSULE_FIELDS),
                          {'effect', 'shed_skin', 'random_power', 'residual_ties', 'multihit', 'delayed_accuracy',
-                          'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third'})
+                          'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type'})
         self.assertTrue({'random_power_draws', 'residual_tie_draws', 'multihit_draws', 'delayed_accuracy_draws',
                          'lock_fatigue_draws', 'item_pick_draws', 'quick_claw_draw', 'held_extra_draws',
-                         'crit_third_draws'}
+                         'crit_third_draws', 'conversion_type_draws'}
                         <= set(engine_state.BattleState._fields))
         self.assertFalse(set(self.drt.OPTIONAL_CAPSULE_FIELDS) & set(engine_state.BattleState._fields))
         self.assertNotIn('multihit_draws', self.drt.OPTIONAL_CAPSULE_FIELDS)

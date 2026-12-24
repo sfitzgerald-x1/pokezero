@@ -245,6 +245,25 @@ class BattleState(NamedTuple):
     # the incoming Pokemon, sim/battle-actions.ts:145-150): no departure, faint or Baton handler touches it. PERSISTENT
     # state, not turn-local.
     last_item: jax.Array               # [B,2] int32, item id of the position's lastItem; 0 = none
+    # Gen 3 batch W26 (WIRE-RULINGS M13.R3-R5, R8; Open design questions P5, P6, P7a, P7b), appended after W24's
+    # last_item. NO consumer reads a field by position. There was never a `mimic_slot` / `mimic_pp` leaf in this tree,
+    # so `mimic_restore` is a pure append, not a replacement.
+    # P5: one temporary Mimic restore record per slot: -1 none, otherwise the PP the slot returns to Mimic with (0..16).
+    # int8 (copy_moves.MIMIC_RESTORE_DTYPE); every write is cast. Reverted after transform.revert at switch-out and faint.
+    # Not Baton-copied.
+    mimic_restore: jax.Array           # [B,2,6,4] int8, -1 none
+    # P6 (allocated here because no earlier integrated batch allocated it; never two pp_ups leaves in one tree): the
+    # immutable constructor PP Ups per slot (copy_moves.constructor_pp_ups: 3, or 0 for a noPPBoosts move or an empty
+    # slot), written once at team build; never reset, never Baton-copied, unchanged by Sketch, Transform and switch.
+    pp_ups: jax.Array                  # [B,2,6,4] int8, values {0, 3}
+    # P7a: Showdown's pokemon.lastMoveUsed and its type after ModifyMove, use-time history distinct from `last_move`:
+    # written at each actual use, ending on the deepest use reached; 0 at switch-out and faint; not Baton-copied. 0 = no
+    # record / '???'.
+    last_used_move: jax.Array          # [B,2,6] int32, 0 none
+    last_used_type: jax.Array          # [B,2,6] int8, 0 = '???'
+    # P7b: the saved suspended-turn copy of ChanceInputs.conversion_type ([B,2], bound 12252240, salt 4472135): the fresh
+    # value at the first suspension, kept through repeated suspension, replayed on resume, zero otherwise.
+    conversion_type_draws: jax.Array   # [B,2] int32, saved ChanceInputs.conversion_type while suspended; 0 otherwise
 
 
 # Gen 3 batch W06: the getLockedMove answerer index of the two external answerers in get_locked_move (the module's
@@ -329,7 +348,12 @@ def empty_state(batch_size: int, *, seed: int = 0) -> BattleState:
         quick_claw_draw=jnp.full((b,),-1,jnp.int32),
         held_extra_draws=jnp.zeros((b,2,15),jnp.int32),
         crit_third_draws=jnp.zeros((b,2,6),jnp.int32),
-        last_item=side())
+        last_item=side(),
+        # Gen 3 batch W26 (P5-P7b). pp_ups is 0 here: empty_state holds no moves (an empty slot's ppUps is 0); a team
+        # constructor writes copy_moves.constructor_pp_ups from the set moves.
+        mimic_restore=jnp.full((b,2,6,4),-1,jnp.int8),pp_ups=jnp.zeros((b,2,6,4),jnp.int8),
+        last_used_move=mon(),last_used_type=jnp.zeros((b,2,6),jnp.int8),
+        conversion_type_draws=side())
 
 
 def bench_indices(active: jax.Array) -> jax.Array:

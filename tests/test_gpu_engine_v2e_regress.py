@@ -885,10 +885,12 @@ def saved_cure_block(state, post):
 
 # The appended saved chance copies a deferring step keeps. K (Gen 3 wave 1): W03b random_power and W13 residual_ties.
 # Gen 3 wave 2 appends W05 multihit, wave 3 W08 delayed_accuracy, wave 5 W06 lock_fatigue, wave 6 W19 item_pick,
-# wave 8 W21 held_extra ([B,2,15]) and wave 9 W18 crit_third ([B,2,6]) by the same rule, plus quick_claw_draw by its own (kept_quick_claw).
+# wave 8 W21 held_extra ([B,2,15]), wave 9 W18 crit_third ([B,2,6]), and wave 11 W26 conversion_type ([B,2]) by the
+# same rule, plus quick_claw_draw by its own (kept_quick_claw).
 K_SAVED_OPERANDS = ('random_power_draws', 'residual_tie_draws')
 W05_SAVED_OPERANDS = K_SAVED_OPERANDS + ('multihit_draws',)
-SAVED_OPERANDS = W05_SAVED_OPERANDS + ('delayed_accuracy_draws', 'lock_fatigue_draws', 'item_pick_draws', 'held_extra_draws', 'crit_third_draws')
+SAVED_OPERANDS = W05_SAVED_OPERANDS + ('delayed_accuracy_draws', 'lock_fatigue_draws', 'item_pick_draws',
+                                       'held_extra_draws', 'crit_third_draws', 'conversion_type_draws')
 
 
 def kept_quick_claw(state):
@@ -910,6 +912,7 @@ def saved_operand_copies(state, post, operands=None):
     import jax
     import jax.numpy as j
     from gpu_engine import transition
+    from gpu_engine.copy_moves import conversion_type_chance
     from gpu_engine.critical import crit_third_chance
     from gpu_engine.held_extra import held_extra_chance
     from gpu_engine.multihit import multihit_chance
@@ -918,7 +921,8 @@ def saved_operand_copies(state, post, operands=None):
     law={'random_power_draws':random_power_chance,'residual_tie_draws':transition.residual_ties_chance,
          'multihit_draws':multihit_chance,'delayed_accuracy_draws':transition.delayed_accuracy_chance,
          'lock_fatigue_draws':transition.lock_fatigue_chance,'item_pick_draws':transition.item_pick_chance,
-         'held_extra_draws':held_extra_chance,'crit_third_draws':crit_third_chance}
+         'held_extra_draws':held_extra_chance,'crit_third_draws':crit_third_chance,
+         'conversion_type_draws':conversion_type_chance}
     copies={}
     for name in (SAVED_OPERANDS if operands is None else operands):
         fresh=law[name](keys)
@@ -1010,9 +1014,10 @@ class EffectAndResidualRuleTests(unittest.TestCase):
         # Gen 3 wave 2 (W05): K's stand-in, which saves only K's two appended copies, leaves the deferred lanes' multihit
         # copy at zero; the multihit integrity counter catches it and fails the run, the effect block still passes.
         code, report, _ = self.patched('effect-k-operands', clocked(lambda s, a, t: saving(s, a, t, operands=K_SAVED_OPERANDS), even))
+        # Gen 3 batch W26: the stand-in saves no conversion_type copy either; its own counter catches it too.
         self.assertEqual(code, 1);self.assertGreater(report['counts']['multihit_integrity_failures'], 0)
-        # Batch W21: that stand-in also leaves both W21 leaves unsaved, and each has its own counter.
-        for counter in ('held_extra_integrity_failures', 'quick_claw_integrity_failures'):
+        # Batch W21 + W26: that stand-in also leaves both W21 leaves and W26's conversion_type unsaved.
+        for counter in ('held_extra_integrity_failures', 'quick_claw_integrity_failures', 'conversion_type_integrity_failures'):
             self.assertGreater(report['counts'][counter], 0)
         for counter in ('shed_skin_integrity_failures', 'random_power_integrity_failures', 'residual_ties_integrity_failures'):
             self.assertEqual(report['counts'][counter], 0)

@@ -59,6 +59,7 @@ from . import gated_moves as gated
 from . import stockpile as stockpiling   # Gen 3 batch W16: Stockpile, Spit Up, Swallow (M09d module, frozen)
 from . import special_damage   # Gen 3 batch W17: Low Kick, Fury Cutter, Beat Up, High Jump Kick, Jump Kick (M11d)
 from . import party_order      # Gen 3 batch W17: the one current party order (gate G1)
+from . import copy_moves   # Gen 3 batch W26 (M13 module, frozen: M13.R8 "No further helper algorithm change is required")
 from .markers import FORESIGHT as _W05_FORESIGHT
 from . import two_turn as two_turn_rules   # Gen 3 batch W07 (WIRE-RULINGS M04; module two_turn.py frozen)
 from . import markers as marker_rules   # Gen 3 batch W11: Lock-On, Mind Reader, Foresight, Odor Sleuth, Minimize (M09a module, frozen)
@@ -150,6 +151,9 @@ class MoveTable(NamedTuple):
     markers: marker_rules.MarkerTable | None = None
     # Gen 3 batch W17 (WIRE-RULINGS M11d): the five special-damage rows and their species columns (index 51). None runs none of them.
     special_damage: special_damage.SpecialDamageTable | None = None
+    # Gen 3 batch W26 (WIRE-RULINGS M13), PROVISIONAL: copy_moves.CopyTable, appended last (index 52). None (no M13 member
+    # in the vocabulary) keeps every old trajectory: no copy, ability, type or stage write is reachable.
+    copy: copy_moves.CopyTable | None = None
 
 
 # Gen 3 batch W09: the I1 member ids; tables_from_metadata builds berries.from_metadata only when the vocabulary names one.
@@ -267,6 +271,14 @@ def minimize_final_pair(table, move, target_volatile):
     return num, den, num != den
 
 
+def _copy_table(metadata):
+    """Gen 3 batch W26: copy_moves.from_metadata when the vocabulary holds any M13 member, else None. Its own refusals
+    (type vocabulary, typeless candidates) propagate: a pool with an M13 member and an unusable table is not silently
+    built without the M13 rows."""
+    names = metadata["vocabulary"]["moves"]
+    return copy_moves.from_metadata(metadata) if any(name in names for name in copy_moves.MEMBERS) else None
+
+
 def tables_from_metadata(metadata: dict) -> MoveTable:
     """Load static pool tables once on the host, never inside the device step."""
     moves = metadata["moves"]
@@ -329,7 +341,8 @@ def tables_from_metadata(metadata: dict) -> MoveTable:
         locked_moves=locks.from_metadata(metadata),
         two_turn=_w07_two_turn,move_targets=_w07_targets,
         restrictions=restriction_rules.from_metadata(metadata),markers=marker_rules.from_metadata(metadata),
-        special_damage=special_damage.wire_from_metadata(metadata))
+        special_damage=special_damage.wire_from_metadata(metadata),
+        copy=_copy_table(metadata))
 
 
 def state_from_pool(pool, team_indices, *, seed=0, table=None) -> BattleState:
@@ -364,6 +377,17 @@ def state_from_pool(pool, team_indices, *, seed=0, table=None) -> BattleState:
     hp = values["stats"][..., 0]
     state = state._replace(**values, base_types=values["types"], base_ability=values["ability"], hp=hp, max_hp=hp, done=jnp.zeros_like(state.done),
         entry_pending=jnp.ones_like(state.entry_pending))
+    # Gen 3 batch W26 (P6, conditional on W09): the immutable constructor PP Ups, written ONCE here from the team's set moves
+    # (copy_moves.constructor_pp_ups), never inferred from current PP. A pool row that carries its own `pp_ups` provenance
+    # is taken verbatim (int8, {0, 3} checked on the host). Without either source the leaf keeps empty_state's 0: its only
+    # reader (copy_moves.slot_max_pp, Leppa's cap, unwired) must then refuse rather than read it as provenance.
+    if "pp_ups" in pool:
+        ups = np.asarray(pool["pp_ups"])[indices]
+        if ups.shape != tuple(values["moves"].shape) or not np.all(np.isin(ups, (0, copy_moves.PP_UPS))):
+            raise ValueError("pool pp_ups must be [N,6,4] with values in {0, 3}")
+        state = state._replace(pp_ups=jnp.asarray(ups, jnp.int8))
+    elif table is not None and table.copy is not None:
+        state = state._replace(pp_ups=copy_moves.constructor_pp_ups(table.copy, values["moves"]))
     return initialize(state,table) if table is not None else state
 
 
@@ -434,6 +458,86 @@ def _lock_kick_crash(state, side, table, crash_event, *, focus_band, user_hp):
     lock = locks.bide_crash(table.locked_moves, active_lock(state, side), crash=crash_event.amount, hp=user_hp,
         focus_band=focus_band, crashed=crash_event.applies)
     return _lock_put(state, side, lock)
+
+
+def _copy_and_change(work,table,side,move,acts,hit,draw):
+    """Gen 3 batch W26 (WIRE-RULINGS M13.R1-R7; X13, X16, X17, X26), PROVISIONAL: one actor's M13 member on its active.
+
+    acts: the move executes (PP paid); hit: accuracy and, for protect-flag members (Mimic, Sketch, Skill Swap), Protect.
+    Target members (Mimic, Sketch, Role Play, Skill Swap, Conversion 2, Psych Up) also need both actives alive; self members
+    (Conversion, Camouflage) need the user alive. `draw` is the actor's conversion_type column ([B]), never caller_pick.
+
+    Writes, in Showdown's order:
+    - Mimic / Sketch (copy_moves.mimic, .sketch): moves, pp, mimic_restore (int8). The written slot is the Hidden Power
+      family's canonical id (CopyTable.copy_key), so the donor's typed alias never reaches the slot (X26); it clears that
+      slot's `disabled` bit and, when the side's action-history slot names it, invalidates that slot (-1), as Transform
+      does, so a later Encore / history reader never reinterprets it (X16). W10's recorded Disable identity
+      (`disable_move`, P11) is NOT allocated here and is not touched: PENDING-REFIT: W10 disable_move.
+    - Role Play / Skill Swap (copy_moves.role_play, .skill_swap): Flash Fire's End (FLASH_FIRE cleared) and the Air Lock /
+      Cloud Nine End's WeatherChange (forecast.update with the ending suppressor excluded, both actives eligible) run
+      BEFORE the new abilities are installed (M13.R6). truant_loaf and the TRUANT bit are untouched (Truant's clock kept);
+      no SwitchIn, Intimidate or Trace Start is synthesised.
+    - Conversion / Conversion 2 / Camouflage (copy_moves.conversion, .conversion2, .camouflage): the user's types. Conversion
+      2 reads the TARGET's last_used_move / last_used_type (lastMoveUsed), never last_move.
+    - Psych Up (copy_moves.psych_up): the user's seven stages become the target's; no volatile bit (Focus Energy) is read
+      or written. The user is this actor; a Snatch-stolen use (X13 effective user) is W27's: PENDING-REFIT: W27.
+    Returns work, the public execution mask and the user and foe ability-change masks for Update."""
+    copy=table.copy
+    rows=jnp.arange(work.hp.shape[0]);foe=1-side
+    user_alive=_active(work.hp,work,side)>0
+    targeted=acts & hit & user_alive & (_active(work.hp,work,foe)>0)
+    selfish=acts & user_alive
+    member=(copy.mimic[move] | copy.sketch[move] | copy.role_play[move] | copy.skill_swap[move] | copy.conversion[move]
+        | copy.conversion2[move] | copy.camouflage[move] | copy.psych_up[move])
+    acting=acts & member
+    # Mimic and Sketch (exclusive by move; Sketch runs on Mimic's pass-through result).
+    moves=_active(work.moves,work,side);pp=_active(work.pp,work,side)
+    restore=_active(work.mimic_restore,work,side).astype(copy_moves.MIMIC_RESTORE_DTYPE)
+    transformed=work.transformed[rows,side]
+    target_last=_active(work.last_move,work,foe);target_sub=_active(work.substitute_hp,work,foe)
+    mimicked=copy_moves.mimic(copy,move,moves,pp,restore,transformed,target_last,target_sub,eligible=targeted)
+    sketched=copy_moves.sketch(copy,move,mimicked.moves,mimicked.pp,mimicked.mimic_restore,transformed,target_last,
+        target_sub,eligible=targeted)
+    written=mimicked.written | sketched.written
+    new_moves=jnp.where(written,copy.copy_key[sketched.moves],sketched.moves).astype(moves.dtype)
+    work=work._replace(moves=_set_active(work.moves,work,side,new_moves),
+        pp=_set_active(work.pp,work,side,sketched.pp.astype(pp.dtype)),
+        mimic_restore=_set_active(work.mimic_restore,work,side,sketched.mimic_restore.astype(copy_moves.MIMIC_RESTORE_DTYPE)),
+        disabled=_set_active(work.disabled,work,side,_active(work.disabled,work,side) & ~written))
+    slot,valid=history.move_slot(work,side)
+    stale=valid & jnp.any(written & (jnp.arange(4)==slot[:,None]),axis=1)
+    work=work._replace(last_action_index=work.last_action_index.at[rows,side].set(
+        jnp.where(stale,-1,work.last_action_index[rows,side])))
+    # Role Play and Skill Swap: End effects first, then the installation.
+    user_ability=_active(work.ability,work,side);target_ability=_active(work.ability,work,foe)
+    played=copy_moves.role_play(copy,move,user_ability,target_ability,eligible=targeted)
+    swapped=copy_moves.skill_swap(copy,move,played.user_ability,played.target_ability,eligible=targeted)
+    user_ff=played.user_flash_fire_ends | swapped.user_flash_fire_ends
+    target_ff=played.target_flash_fire_ends | swapped.target_flash_fire_ends
+    work=work._replace(volatile=_set_active(work.volatile,work,side,
+        copy_moves.clear_flash_fire(_active(work.volatile,work,side),user_ff)))
+    work=work._replace(volatile=_set_active(work.volatile,work,foe,
+        copy_moves.clear_flash_fire(_active(work.volatile,work,foe),target_ff)))
+    weather_change=played.weather_change | swapped.weather_change
+    if table.forecast is not None and table.weather is not None:
+        sides=jnp.arange(2)[None,:];own=jnp.broadcast_to(jnp.asarray(side),rows.shape)[:,None]
+        ending=(((sides==own) & (copy.ends_weather[user_ability] & (played.success | swapped.success))[:,None])
+            | ((sides==1-own) & (copy.ends_weather[target_ability] & swapped.success)[:,None]))
+        work,_=forecasting.update(work,table.forecast,table.weather,eligible=jnp.broadcast_to(weather_change[:,None],
+            ending.shape),ending=ending)
+    work=work._replace(ability=_set_active(work.ability,work,side,swapped.user_ability))
+    work=work._replace(ability=_set_active(work.ability,work,foe,swapped.target_ability))
+    # Conversion, Conversion 2, Camouflage: the user's types (exclusive by move).
+    types=_active(work.types,work,side)
+    converted=copy_moves.conversion(copy,move,_active(work.moves,work,side),types,draw,eligible=selfish)
+    converted2=copy_moves.conversion2(copy,move,converted.types,_active(work.last_used_move,work,foe),
+        _active(work.last_used_type,work,foe),draw,eligible=targeted)
+    camouflaged=copy_moves.camouflage(copy,move,converted2.types,eligible=selfish)
+    work=work._replace(types=_set_active(work.types,work,side,camouflaged.types.astype(types.dtype)))
+    # Psych Up: all seven stages, nothing else.
+    work=work._replace(boosts=_set_active(work.boosts,work,side,copy_moves.psych_up(copy,move,_active(work.boosts,work,side),
+        _active(work.boosts,work,foe),eligible=targeted)))
+    return work,acting,played.success | swapped.success,swapped.success
 
 
 def _nightmare_sync(before,after,*,_device_public=None):
@@ -968,6 +1072,9 @@ class ChanceInputs(NamedTuple):
     # critical.CRIT_THIRD_SALT (3605551). Read only at crit ratio 4, actor row, column hit-1: crit_third[s][h-1] == 0.
     # Appended after held_extra (wave-9 integration); never read by position.
     crit_third: jax.Array | None = None  # [B,2,6]; None means the value sample_chance_inputs draws
+    # Gen 3 batch W26 (WIRE-RULINGS M13.R2, R8, X17; P7b), PROVISIONAL: Conversion / Conversion 2's own type draw, [B,2]
+    # bound 12252240 = lcm(1..17), salt 4472135 (copy_moves.conversion_type_chance), the actor's column. Never caller_pick.
+    conversion_type: jax.Array | None = None  # [B,2]; None means the value sample_chance_inputs draws
 
 
 # Fidelity patch R (design 2.1): ChanceInputs.effect is fold_in(step key, EFFECT_SALT), drawn from the same
@@ -1010,11 +1117,15 @@ LOCK_FATIGUE_BOUND = 4
 # 4358898 (lock_fatigue). 60 is divisible by 4, so the confusion duration 2 + v % 4 is unbiased (G01 3.2 rule 3).
 ITEM_PICK_SALT = 4123105
 ITEM_PICK_BOUND = 60
+# Gen 3 batch W26 (P7b), PROVISIONAL: ChanceInputs.conversion_type, fold_in(step key, 4472135) from the same split key
+# (copy_moves.conversion_type_chance), so no existing field and no key advance reads it. Distinct from every salt above.
+CONVERSION_TYPE_SALT = copy_moves.CONVERSION_TYPE_SALT
+CONVERSION_TYPE_BOUND = copy_moves.CONVERSION_TYPE_BOUND
 # The appended, key-derived ChanceInputs streams: None means "the value sample_chance_inputs draws". The six original
 # fields are always required. Every name-keyed consumer of ChanceInputs reads this tuple rather than a positional cut.
 OPTIONAL_CHANCE_FIELDS = (
     'effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue','item_pick',
-    'quick_claw','held_extra','crit_third')
+    'quick_claw','held_extra','crit_third','conversion_type')
 # Gen 3 batch W10 (WIRE-RULINGS M08.R5, X12): Taunt's 10/15 pair reads the frozen column 4. Disable has no residual order
 # in Gen 3 (unnumbered tail, subOrder 2) and its tick is state-inert per holder, so column 5 stays unread (reserved).
 RESIDUAL_TIE_COLUMN = {**RESIDUAL_TIE_COLUMN, "taunt": 4}
@@ -1080,7 +1191,8 @@ def sample_chance_inputs(state: BattleState) -> ChanceInputs:
         lock_fatigue=lock_fatigue_chance(keys),
         item_pick=item_pick_chance(keys),
         quick_claw=held_rules.quick_claw_chance(keys),held_extra=held_rules.held_extra_chance(keys),
-        crit_third=crits.crit_third_chance(keys))
+        crit_third=crits.crit_third_chance(keys),
+        conversion_type=copy_moves.conversion_type_chance(keys))
 
 
 def action_mask(state,table):
@@ -1327,12 +1439,13 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     # Name-keyed (Gen 3 batch W19: no positional reads of ChanceInputs); a ChanceInputs field without a declared shape fails.
     # W05's multihit is [B,2,20] (bounds multihit.MULTIHIT_BOUNDS), W08's delayed_accuracy [B,2] (bound DELAYED_ACCURACY_BOUND),
     # W06's lock_fatigue [B,2] (bound LOCK_FATIGUE_BOUND), W19's item_pick [B,2] (bound ITEM_PICK_BOUND), W21's
-    # quick_claw [B] and held_extra [B,2,15], and W18's crit_third [B,2,6], optional like effect / shed_skin / random_power /
-    # residual_ties; no bounds table exists here for any stream, so only the shape is checked.
+    # quick_claw [B] and held_extra [B,2,15], W18's crit_third [B,2,6], and W26's conversion_type [B,2], optional like
+    # effect / shed_skin / random_power / residual_ties; no bounds table exists here for any stream, so only the shape is checked.
     shapes = dict(draws=(batch,2,12),phazing=(batch,2),secondary=(batch,2),sleep_talk=(batch,2),entry_ties=(batch,2),
         initial_tie=(batch,),effect=(batch,2,5),shed_skin=(batch,2),random_power=(batch,2),residual_ties=(batch,8),
         multihit=(batch,2,multihit_rules.MULTIHIT_WIDTH),delayed_accuracy=(batch,2),lock_fatigue=(batch,2),item_pick=(batch,2),
-        quick_claw=(batch,),held_extra=(batch,2,held_rules.HELD_EXTRA_WIDTH),crit_third=(batch,2,crits.CRIT_THIRD_HITS))
+        quick_claw=(batch,),held_extra=(batch,2,held_rules.HELD_EXTRA_WIDTH),crit_third=(batch,2,crits.CRIT_THIRD_HITS),
+        conversion_type=(batch,2))
     if getattr(chance_inputs,'_fields',None)!=tuple(shapes):
         raise ValueError('chance inputs must have declared integer batch shapes')
     for name,shape in shapes.items():
@@ -1439,6 +1552,11 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     crit_third_draws=chance_inputs.crit_third
     if crit_third_draws is None:crit_third_draws=crits.crit_third_chance(splits[:,1])
     crit_third_draws=jnp.where(resuming[:,None,None],state.crit_third_draws,crit_third_draws)
+    # Gen 3 batch W26 (P7b): the conversion_type stream, the same way: sampled from these keys when absent, and a resumed
+    # suspended turn replays its saved copy (state.conversion_type_draws), never a fresh or Baton-supplied value.
+    conversion_type_draws=chance_inputs.conversion_type
+    if conversion_type_draws is None:conversion_type_draws=copy_moves.conversion_type_chance(splits[:,1])
+    conversion_type_draws=jnp.where(resuming[:,None],state.conversion_type_draws,conversion_type_draws)
     # Replacement requests do not consume another ordinary-turn chance block.
     # A separate counted fold-in distinguishes repeated hazard-KO entry ties.
     entry_ties = chance_inputs.entry_ties
@@ -1545,6 +1663,14 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 critical=_pursuit_crit)
             _w21_pursuit_band,_w21_pursuit_bell=(_contact_reveals[2:] if len(_contact_reveals)==4
                 else (jnp.zeros_like(used),jnp.zeros_like(used)))
+            # Gen 3 batch W26 (P7a): the intercept is Pursuit's own useMove (gen3/moves.ts:513-516), so lastMoveUsed records
+            # Pursuit with its type (Dark; no ModifyMove changes it) on the pursuer, as pursuit.py records last_move.
+            _w26_pursuer=work.active[:,side]
+            work=work._replace(last_used_move=work.last_used_move.at[jnp.arange(work.hp.shape[0]),side,_w26_pursuer].set(
+                    jnp.where(used,moves[:,side],work.last_used_move[jnp.arange(work.hp.shape[0]),side,_w26_pursuer])),
+                last_used_type=work.last_used_type.at[jnp.arange(work.hp.shape[0]),side,_w26_pursuer].set(
+                    jnp.where(used,table.type[moves[:,side]].astype(jnp.int8),
+                        work.last_used_type[jnp.arange(work.hp.shape[0]),side,_w26_pursuer])))
             work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)
             if _device_public is not None and device_public.set_posterior_enabled(_device_public):
                 # Use the hard support after the tagged move declaration, before contact ability or item reveals.
@@ -1714,7 +1840,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             _device_baton=work.baton_pass[rows,side]
             device_public.switch_decision(_device_public,work,side,do_switch & ~replacement,baton=_device_baton)
         _forecast_before=work
-        work=arrival.depart(work,side,table.entry,eligible=do_switch)
+        work=arrival.depart(work,side,table.entry,eligible=do_switch,copy_table=table.copy)   # W26: Mimic after Transform
         if _device_public is not None:device_public.depart(_device_public,_device_depart_before,work,side,table.entry,do_switch)
         if _lifecycle_trace:
             _public_trace=natural_cure_callbacks.finish(_public_trace,_natural_cure_pending,work)
@@ -2182,6 +2308,14 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         # accuracy, Protect or immunity, so none of those can undo it. Struggle records its own id.
         work=work._replace(last_move=_set_active(work.last_move,work,side,
             jnp.where(acts,caller_move,_active(work.last_move,work,side))))
+        # Gen 3 batch W26 (M13.R5, P7a; VERDICT-WRITE-AHEAD-EXTENSION section 3): lastMoveUsed is separate use-time history.
+        # The outer move's useMove (data/mods/gen3/scripts.ts:145) records it here, after BeforeMove and the PP gate; a
+        # called move overwrites it below at its own useMove ("ending on the deepest use reached"). Never read from or
+        # written to last_move.
+        work=work._replace(last_used_move=_set_active(work.last_used_move,work,side,
+                jnp.where(acts,caller_move,_active(work.last_used_move,work,side))),
+            last_used_type=_set_active(work.last_used_type,work,side,
+                jnp.where(acts,table.type[caller_move].astype(jnp.int8),_active(work.last_used_type,work,side))))
         work=history.record_move(work,side,chosen_slot,eligible=acts,struggle=struggle[rows,side])
         placeholders += acts.astype(jnp.int32)
         caller_acts=acts
@@ -2238,6 +2372,10 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         # after a miss, Protect, a Ghost immunity or its own Try failure), while a zero-PP Spit Up merely SELECTED by a
         # failed Sleep Talk is not (acts is False there), so its layers stay. Later Try gates must not narrow this mask.
         _w16_executed=acts
+        # Gen 3 batch W26 (P7a): the lanes whose (possibly called) move reaches its own useMove, captured here, after Sleep
+        # Talk's selection and before the later Try-stage failures (Focus Punch, Counter, Damp, a Solar Beam charge), which
+        # all follow useMove's lastMoveUsed write. Recorded below with the type after ModifyMove.
+        _w26_used=acts
         # BUG G: Gen 3 useMoveInner prints the called move's |move|...|[from] Sleep Talk line right after ModifyMove
         # (data/mods/gen3/scripts.ts:120-165), before its own TryMove/Try gates: Counter's onTry, Damp's TryMove and the like
         # fail it only after the line, so the reveal is decided here, ahead of those gates (B2 reveals it, 0 PP charged).
@@ -2444,6 +2582,13 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         # Struggle's ??? (gen4 struggle onModifyMove) is resolved before the stat events: no type item matches it.
         is_struggle = move == table.struggle
         typ = jnp.where(is_struggle, 0, typ)
+        # Gen 3 batch W26 (M13.R5, P7a): the deepest use reached. `move` is the called move for a caller and `typ` its type
+        # after every ModifyMove (Hidden Power via variable.resolve, Weather Ball via gated.weather_ball, Beat Up '???' via
+        # W17, Struggle '???' above — Conversion 2 reads Struggle as Normal via copy_moves.conversion2).
+        work=work._replace(last_used_move=_set_active(work.last_used_move,work,side,
+                jnp.where(_w26_used,move,_active(work.last_used_move,work,side))),
+            last_used_type=_set_active(work.last_used_type,work,side,
+                jnp.where(_w26_used,typ.astype(jnp.int8),_active(work.last_used_type,work,side))))
         attack_num,attack_den = (1,1)
         if table.items is not None:
             # Damage modifiers: Silk Scarf's Atk factor reads the resolved type (items.attack_modifier).
@@ -3961,6 +4106,16 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_transform_used)
                 if _device_public is not None:
                     device_public.transform(_device_public,_device_transform_before,work,side,_transform_copied)
+            if table.copy is not None:
+                # Gen 3 batch W26 (WIRE-RULINGS M13.R1-R7, X13, X16, X17, X26), PROVISIONAL: Mimic, Sketch, Role Play, Skill
+                # Swap, Conversion, Conversion 2, Camouflage and Psych Up through the frozen copy_moves helpers
+                # (_copy_and_change). `move` is the post-Sleep-Talk move (a called member included); PP was paid above;
+                # Protect is already in `hit` for the members with the protect flag. Every acting member lane is UNKNOWN
+                # on the lifecycle tape and the device projection (no public owner registered for these lines yet).
+                work,_w26_acting,_user_changed,_foe_changed=_copy_and_change(
+                    work,table,side,move,acts,hit,conversion_type_draws[rows,side])
+                if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w26_acting)
+                if _device_public is not None:device_public.copy_and_change(_device_public,work,side,_w26_acting)
             # Charm's primary boosts (moveHit after TryHit): Protect is already in `hit`; a
             # Substitute fails it (TryPrimaryHit); status moves ignore type immunity
             # (tryMoveHit sets ignoreImmunity for Status). The drop is capped first, then
@@ -4844,12 +4999,18 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 # ability: Soundproof, which reveals the ability as the generic gate above does. The drag's own eligibility.
                 device_public.reveal_ability(_device_public,work,foe,acts & hit & (hp>0) & table.phazing.move[move]
                     & dragging.soundproof_blocks(table.phazing,move,_active(work.ability,work,foe)) & (_active(work.hp,work,foe)>0))
+            _w26_dragged_member=work.active[rows,foe]   # Gen 3 batch W26: the mon a successful drag removes
             if _whirlwind_pending is not None:
                 work,changed,hazard_ko,_public_trace=dragging.drag(work,foe,move,phazing_draws[rows,side],
                     table.phazing,table.entry,eligible=acts & hit & (hp>0),_public_trace=_public_trace,_whirlwind_pending=_whirlwind_pending)
             else:
                 work,changed,hazard_ko=dragging.drag(work,foe,move,phazing_draws[rows,side],
                     table.phazing,table.entry,eligible=acts & hit & (hp>0))
+            if table.copy is not None:
+                # Gen 3 batch W26 (M13.R5): phazing.drag's entry.depart passes no copy table (phazing.py is outside this
+                # batch), so the dragged-out mon's Mimic copies revert here, after that depart's Transform revert and before
+                # anything can bring it back in this step. lastMoveUsed was already cleared by that depart.
+                work=shift.mimic_departure(work,foe,_w26_dragged_member,changed,table.copy)
             if table.items is not None:
                 # Target pin 24c80eef (#12374): dragIn calls switchIn (sim/battle-actions.ts:226 -> 162-166),
                 # stripping any held item from a knocked-off entrant before Update/AfterMove (_lum_update/_white_herb).
@@ -4906,16 +5067,28 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             queue_first=jnp.where(explodes,side,foe),_public_trace=_public_trace,
             _lifecycle=_lifecycle_trace,_device_public=_device_public)
         work=_clear_fainted_boosts(work,_faint_before_hp,eligible=live & move_context)
-        if table.transform is not None and table.effects is not None:
-            # Gen < 5 eachEvent('Update') after the action (sim/battle.ts:2938): a copied curing ability or Own Tempo acts now.
-            _nightmare_before=work   # Gen 3 batch W13: a copied Insomnia / Vital Spirit wakes the user (cureStatus)
-            work,_transform_cured,_transform_unconfused=shift.update_cure(work,side,_transform_copied,table.entry)
-            work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)
-            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_transform_cured|_transform_unconfused)
-            if _device_public is not None:
-                # -activate|X|ability: ... (B2 ignores a transformed mon's ability claim), then -curestatus or -end confusion.
-                device_public.observe(_device_public,work,_transform_cured)
-                device_public.confusion_end(_device_public,work,side,_transform_unconfused)
+        if table.effects is not None and (table.transform is not None or table.copy is not None):
+            # Gen < 5 eachEvent('Update') after this action, before the next mover (sim/battle.ts:465,2938).
+            # Only Skill Swap can change both abilities. Cures are independent on a Speed tie.
+            _user_update=_transform_copied if table.transform is not None else jnp.zeros_like(acts)
+            if table.copy is None:
+                _updates=((side,_user_update),)
+            else:
+                _user_update|=_user_changed
+                _user_first=stored_speed[rows,side]>=stored_speed[rows,foe]
+                _fast=jnp.where(_user_first,side,foe)
+                _updates=((_fast,jnp.where(_user_first,_user_update,_foe_changed)),
+                          (1-_fast,jnp.where(_user_first,_foe_changed,_user_update)))
+            for _holder,_changed in _updates:
+                _nightmare_before=work   # Gen 3 batch W13: a copied Insomnia / Vital Spirit wakes the holder
+                work,_cured,_unconfused=shift.update_cure(work,_holder,_changed,table.entry)
+                work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)
+                if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_cured|_unconfused)
+                if _device_public is not None:
+                    # An acquired ability reveals no original ability. Transform claims are ignored.
+                    device_public.reveal_ability(_device_public,work,_holder,_cured|_unconfused,original=False)
+                    device_public.observe(_device_public,work,_cured)
+                    device_public.confusion_end(_device_public,work,_holder,_unconfused)
         # Gen 3 batch W09 (WIRE-RULINGS X7.16): the move action's closing Update (sim/battle.ts:2988-2990: gen < 5, not
         # 'start', not a switch/instaswitch). It runs only when no replacement request returns first (:2981-2986): both
         # actives alive and no Baton Pass switch; a drag already ran it at the drag site. A cancelled, paused or displaced
@@ -5900,6 +6073,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     # Gen 3 batch W16 (M09d.R3): and stockpile (onEnd layers 0, data/mods/gen3/moves.ts:605-608; stockpile.clear). No
     # draw. Ungated by table.stockpile: a game that never used Stockpile has every layer 0 already (bitwise no-op).
     work=work._replace(stockpile_layers=stockpiling.clear(work.stockpile_layers,eligible=work.hp<=0))
+    # Gen 3 batch W26 (M13.R5; P5, P7a): then the fainted active's Mimic copies and lastMoveUsed (the same clearVolatile),
+    # always after the Transform revert above. Without a copy table only lastMoveUsed is cleared (no record can exist).
+    work=shift.faint_mimic_departure(work,table.copy)
     alive = jnp.any(work.hp > 0, axis=2)
     done = ~jnp.all(alive, axis=1)
     winner = jnp.where(alive[:, 0], 0, jnp.where(alive[:, 1], 1, 2))
@@ -5946,6 +6122,10 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     # Gen 3 batch W18 (G8): and of the crit_third stream (both rows, all six hit columns, verbatim), zero otherwise. On a
     # resumed pause crit_third_draws IS state.crit_third_draws (restored above), so the original block survives.
     work = work._replace(crit_third_draws=jnp.where(defer_residual[:,None,None],crit_third_draws,0))
+    # Gen 3 batch W26 (P7b; wave plan v3.1 section 4 amended "saved" policy): and of the conversion_type stream. At the first
+    # suspension it is this step's fresh value; on a resumed step it is the replayed saved value (above), so a repeated
+    # suspension keeps the original draw; completion (no deferral) zeroes it.
+    work = work._replace(conversion_type_draws=jnp.where(defer_residual[:,None],conversion_type_draws,0))
     if _lifecycle_trace:
         from . import engine_baton_pass_callbacks as baton_callbacks
         _public_trace=baton_callbacks.finalize_request(_public_trace,work)
@@ -6007,8 +6187,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         _end_turn=~work.done & ~work.pending_residual & ~jnp.any(work.forced_switch,axis=1)
         work=work._replace(choice_move=jnp.where(_end_turn[:,None,None] & ~table.items.choice_band[work.item],
             0,work.choice_move))
-    if table.transform is not None:
-        # The same DisableMove drops a transformed holder's lock on a move it no longer has (transform.choice_unlock).
+    if table.transform is not None or table.copy is not None:
+        # DisableMove checks all four slots after Transform, Mimic or Sketch, including duplicate moves.
         work=shift.choice_unlock(work,~work.done & ~work.pending_residual & ~jnp.any(work.forced_switch,axis=1))
     work = jax.tree.map(lambda old, new: jnp.where(live.reshape((-1,) + (1,) * (old.ndim - 1)), new, old), state, work)
     if _device_public is not None:

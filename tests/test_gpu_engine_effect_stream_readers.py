@@ -21,6 +21,7 @@ import unittest
 
 from gen3_w21_delta import before_w21_transition
 from tests.gpu_engine_gen3_wave9_delta import before_wave9_transition
+from tests.gpu_engine_gen3_wave11_delta import before_wave11_transition
 
 TRANSITION =Path(__file__).resolve().parents[1] / 'gpu_engine' / 'transition.py'
 # Gen 3 W05: `_w05_effect` is the hit loop's copy of the actor's effect row (effect_draws[rows, side]); it is passed to
@@ -63,7 +64,10 @@ W05_E1_SITES = (
 W05_ACTOR_ROW = ('step_with_chance', 'effect_draws[rows, side]', '98170396438285bd')
 W05_ALIAS_DEFINITION = ('step_with_chance', '_w05_effect = effect_draws[rows, side]', W05_ACTOR_ROW[2])
 
-# Snapshot rendering is CI's Python 3.13 ast.unparse format on every Python version (_unparse).
+# Gen 3 W26: the fingerprint of `conversion_type_draws = chance_inputs.conversion_type`, measured with --print at 5d8340adb2.
+W26_CONVERSION_TYPE_DIGEST = '44835d20e6c9c7a0'
+
+# Snapshot rendering uses the CI Python 3.13 ast.unparse formatter.
 # (enclosing function, the expression around the use, digest of the enclosing statement) -> count
 # Infatuation review: old columns/saved replay are unchanged, the independent
 # fifth column is observed for an existing relation or same-turn opposing Attract.
@@ -262,7 +266,8 @@ OPTIONAL_FIELDS_NAME = 'OPTIONAL_CHANCE_FIELDS'
 PRE_W21_OPTIONAL_FIELDS = ('effect', 'shed_skin', 'random_power', 'residual_ties', 'multihit', 'delayed_accuracy',
                            'lock_fatigue', 'item_pick')
 W21_OPTIONAL_FIELDS = PRE_W21_OPTIONAL_FIELDS + ('quick_claw', 'held_extra')
-OPTIONAL_FIELDS = W21_OPTIONAL_FIELDS + ('crit_third',)
+W18_OPTIONAL_FIELDS = W21_OPTIONAL_FIELDS + ('crit_third',)
+OPTIONAL_FIELDS = W18_OPTIONAL_FIELDS + ('conversion_type',)
 OPTIONAL_FIELDS_STATEMENT = f'OPTIONAL_CHANCE_FIELDS = {OPTIONAL_FIELDS!r}\n'
 SHAPE_LOOP_STATEMENT = '''
 for name, shape in shapes.items():
@@ -356,11 +361,11 @@ class EffectStreamReaderTests(unittest.TestCase):
             (function, 'chance_inputs.quick_claw', 'quick_claw_draw = chance_inputs.quick_claw', 1)]))
 
     def test_wave9_changes_only_its_declared_uses(self):
-        """Gen 3 wave 9 (W18 F-CRIT): compares W21's exact transition.py (before_wave9_transition) against live.
+        """Gen 3 wave 9 (W18 F-CRIT): compares W21's exact transition.py (before_wave9_transition) against Wave 10.
         Only three exact changes: reading chance_inputs.crit_third, Bonemerang hit-2 crit passing third + _crit_holder,
         and Pursuit's intercept call passing critical=_pursuit_crit."""
         old, old_text, old_strings = readers(before_wave9_transition(), optional_fields=W21_OPTIONAL_FIELDS)
-        new, new_text, new_strings = readers(TRANSITION.read_text())
+        new, new_text, new_strings = readers(before_wave11_transition(), optional_fields=W18_OPTIONAL_FIELDS)
         self.assertEqual((old_strings, new_strings), ([], []))
         gone = sorted((k[0], k[1], old_text[k], n) for k, n in (old - new).items())
         added = sorted((k[0], k[1], new_text[k], n) for k, n in (new - old).items())
@@ -379,6 +384,13 @@ class EffectStreamReaderTests(unittest.TestCase):
             ('step_with_chance', 'chance_inputs.crit_third', 'crit_third_draws = chance_inputs.crit_third', 1),
             ('step_with_chance', 'effect_draws[:, side, 2]', pursuit_old[:-1] + ', critical=_pursuit_crit)', 1),
         ]))
+
+    def test_w26_adds_only_the_conversion_type_reader(self):
+        old, _, old_strings = readers(before_wave11_transition(), optional_fields=W18_OPTIONAL_FIELDS)
+        live, _, live_strings = readers(TRANSITION.read_text())
+        self.assertEqual((old_strings, live_strings), ([], []))
+        old['step_with_chance', 'chance_inputs.conversion_type', W26_CONVERSION_TYPE_DIGEST] += 1
+        self.assertEqual(live, old)
 
     def test_every_effect_use_in_transition_is_reviewed(self):
         # Gen 3 batch W21: REVIEWED describes the W05 text; test_w21_changes_only_its_declared_uses compares the live one.
@@ -484,7 +496,7 @@ class EffectStreamReaderTests(unittest.TestCase):
             'loop comparison widened': base.replace(compare, "compatible=(name in ('effect',) and"),
             'loop reads the value': base.replace(compare, "compatible=(name=='effect' and value[0,0,0]==0 and"),
             'loop skip widened': base.replace(skip, 'name in OPTIONAL_CHANCE_FIELDS or True:continue'),
-            'optional tuple reverted': base.replace(",'item_pick',\n    'quick_claw','held_extra','crit_third')", ",'item_pick')"),
+            'optional tuple reverted': base.replace(",'item_pick',\n    'quick_claw','held_extra','crit_third','conversion_type')", ",'item_pick')"),
             'optional tuple extended': base.replace(optional, optional + "'draws',"),
             'optional tuple renamed': base.replace(optional, 'OPTIONAL_FIELDS = ('),
             'optional tuple duplicated': base + OPTIONAL_FIELDS_STATEMENT,

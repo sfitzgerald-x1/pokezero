@@ -785,14 +785,15 @@ class SavedCopyBindingTests(unittest.TestCase):
         fatigue = (0, 0)
         self.assertEqual(c._NO_RESIDUAL_TIES, NO_RESIDUAL_TIES)
         self.assertEqual(c._NO_MULTIHIT, NO_MULTIHIT)
-        # Gen 3 batch W08, W06, W19, W21 and W18: the required keyword-only banks.
+        # Gen 3 batch W08, W06, W19, W21, W18, W24 and W26: the required keyword-only banks.
         self.assertEqual(c._NO_DELAYED_ACCURACY, (0, 0))
         self.assertEqual(c._NO_LOCK_FATIGUE, fatigue)
         self.assertEqual(c._NO_ITEM_PICK, (0, 0))
         w21 = dict(saved_quick_claw=-1, saved_held_extra=((0,) * 15,) * 2)
         self.assertEqual(c._NO_HELD_EXTRA, w21['saved_held_extra'])
         self.assertEqual(c._NO_CRIT_THIRD, ((0,) * 6,) * 2)
-        third = dict(saved_crit_third=c._NO_CRIT_THIRD, last_item=(0, 0))
+        self.assertEqual(c._NO_CONVERSION_TYPE, (0, 0))
+        third = dict(saved_crit_third=c._NO_CRIT_THIRD, last_item=(0, 0), saved_conversion_type=(0, 0))
         a = c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
                             saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=(0, 0), saved_lock_fatigue=fatigue,
                             saved_item_pick=(0, 0), **w21, **third)
@@ -819,6 +820,10 @@ class SavedCopyBindingTests(unittest.TestCase):
         with self.assertRaises(TypeError):     # ... even when it supplies all keyword banks
             c._complete_key(physical, (), block, cure, saved_residual_ties=NO_RESIDUAL_TIES, saved_multihit=NO_MULTIHIT,
                             saved_delayed_accuracy=(0, 0), saved_lock_fatigue=fatigue, saved_item_pick=(0, 0), **w21, **third)
+        with self.assertRaises(TypeError):     # W26 only: no conversion_type bank
+            c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
+                            saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=(0, 0), saved_lock_fatigue=fatigue,
+                            saved_item_pick=(0, 0), **w21, saved_crit_third=c._NO_CRIT_THIRD, last_item=(0, 0))
         # A caller predating the W13 binding (five positional arguments, no bank) also fails loudly: the bank is
         # keyword-only and has no default, so it is never silently zero.
         with self.assertRaises(TypeError):
@@ -852,7 +857,7 @@ class SavedCopyBindingTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
                             saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=(0, 0), saved_lock_fatigue=fatigue,
-                            saved_item_pick=(0, 0), **w21, last_item=(0, 0))
+                            saved_item_pick=(0, 0), **w21, last_item=(0, 0), saved_conversion_type=(0, 0))
         # Only the multihit bank differs (one cell, seat 1 column 11, bound 100): the key changes, and the cell is keyed
         # by its own path in both keys.
         cell = [list(row) for row in NO_MULTIHIT];cell[1][11] = 57
