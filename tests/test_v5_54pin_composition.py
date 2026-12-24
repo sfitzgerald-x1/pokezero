@@ -17,6 +17,26 @@ BASE='6caf071b'  # reviewed ordinary source inherited by this branch
 
 CONTEXTS=('direct_hit','substitute','toxic','recoil','calm_mind','swords_dance','spikes','thunder_wave','sleep_powder')
 
+# Declared W17 drift in v5_public_branch.py: imports party_order and refuses any hypothetical root whose state.party_order
+# disagrees with its replayed public permutation history; every other statement of v5_public_branch.py stays bound.
+W17_PUBLIC_BRANCH_EDITS=(
+    ("from . import v5_owning_history as capture\n",
+     "from . import v5_owning_history as capture, party_order\n"),
+    ("    if any(permutations[side][0]!=int(state.active[0,side]) for side in (0,1)):\n"
+     "        raise ValueError('current-hypothetical-active-history')\n",
+     "    if any(permutations[side][0]!=int(state.active[0,side]) for side in (0,1)):\n"
+     "        raise ValueError('current-hypothetical-active-history')\n"
+     "    if np.asarray(state.party_order)[0].tolist()!=permutations:   # the state's order and this replay are one history\n"
+     "        raise party_order.PartyOrderError(party_order.INVALID,'the state order differs from its public history')\n"),
+)
+
+
+def _with_declared_public_branch_w17(text):
+    for before,after in W17_PUBLIC_BRANCH_EDITS:
+        if text.count(before)!=1:raise AssertionError(f'W17 v5_public_branch delta site not unique: {before!r}')
+        text=text.replace(before,after)
+    return text
+
 # Inherited Shed Skin drift in v5_hypothetical_batch._chance, declared separately from the fifth-coordinate extension
 # below: transition.ChanceInputs gained the appended shed_skin stream ([B,2], uniform [0,100)), so the original-chance
 # check takes its shape (1,2) and limit 100, and lets it be None (key-derived) as it already let effect be. The
@@ -304,9 +324,12 @@ class CompositionTests(unittest.TestCase):
     def test_current_assembly_preserves_the_reviewed_driver_and_only_extends_chance_width(self):
         from gpu_engine import transition
         self.assertEqual(transition.EFFECT_BOUNDS,(16,16,4,2,2))
-        for file in ('engine_retained_encoder_driver.py','v5_public_branch.py'):
-            self.assertEqual(Path('gpu_engine',file).read_bytes(),
-                subprocess.check_output(['git','show',BASE+':gpu_engine/'+file]))
+        self.assertEqual(Path('gpu_engine/engine_retained_encoder_driver.py').read_bytes(),
+            subprocess.check_output(['git','show',BASE+':gpu_engine/engine_retained_encoder_driver.py']))
+        old_branch=subprocess.check_output(['git','show',BASE+':gpu_engine/v5_public_branch.py'],text=True)
+        cur_branch=Path('gpu_engine/v5_public_branch.py').read_text()
+        self.assertNotEqual(cur_branch,old_branch)
+        self.assertEqual(cur_branch,_with_declared_public_branch_w17(old_branch))
         old=subprocess.check_output(['git','show',BASE+':gpu_engine/v5_hypothetical_batch.py'],text=True)
         functions=[n for n in ast.parse(old).body if isinstance(n,ast.FunctionDef) and n.name=='_chance']
         self.assertEqual(len(functions),1)
@@ -457,6 +480,11 @@ class CompositionTests(unittest.TestCase):
                 for earlier in (RANDOM_POWER_CHANCE,RESIDUAL_TIES_CHANCE,MULTIHIT_CHANCE,DELAYED_ACCURACY_CHANCE,LOCK_FATIGUE_CHANCE):
                     self.assertNotEqual(_with_declared_chance(old,earlier),current)
                 self.assertEqual(_with_declared_chance(old,ITEM_PICK_CHANCE),current)
+                continue
+            if file=='v5_public_branch.py':
+                current=normalize(Path('gpu_engine',file).read_text())
+                self.assertNotEqual(normalize(old),current)
+                self.assertEqual(normalize(_with_declared_public_branch_w17(old)),current)
                 continue
             self.assertEqual(normalize(old),normalize(Path('gpu_engine',file).read_text()))
 

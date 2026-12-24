@@ -590,7 +590,14 @@ class RefusalTests(W17Harness, unittest.TestCase):
 
     def test_production_pool_species_and_both_readers(self):
         meta = json.loads((HERE / 'fixtures/kernel_witness/part1_pool_metadata.json').read_text())
-        table = self.t.tables_from_metadata(meta)
+        # Unmodified production pool metadata carries no species weight/base-stat columns; wire_from_metadata binds the committed dex table directly.
+        self.assertTrue(bool(self.sd.wire_from_metadata(meta).species_ready))
+        # part1_pool_metadata.json predates W07's per-move Showdown target column; supply only move targets (never species data) for full tables_from_metadata.
+        meta_with_targets = dict(meta, moves=[
+            (dict(row, target='normal') if isinstance(row, dict) and not row.get('target') else row)
+            for row in meta['moves']
+        ])
+        table = self.t.tables_from_metadata(meta_with_targets)
         rules = table.special_damage
         self.assertTrue(bool(rules.species_ready))
         names = meta['vocabulary']['species']
