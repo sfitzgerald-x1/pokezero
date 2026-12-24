@@ -238,8 +238,11 @@ def _lookup(table, ids):
     return table[j.clip(ids, 0, table.shape[0] - 1)]
 
 
-def encode(state, public, tables, *, observer_sides, legal_action_mask, self_moves=None):
+def encode(state, public, tables, *, observer_sides, legal_action_mask, self_moves=None, known_disabled=None):
     """Pure device view for one owner per batch row; no host/protocol calls.
+
+    ``known_disabled`` (Gen 3 W10, [B,4] bool or None): the owner's move slots that refused choices have disclosed as
+    disabled this turn (request_view.imprison_rejection). The re-sent request marks exactly those slots disabled.
 
     ``self_moves`` (V2, static): None follows the tables (engine_device_belief.Tables.self_moves); False forces the own
     move/PP cells off for this view (a reply prior whose model does not declare self_moves). It never turns them on.
@@ -253,6 +256,8 @@ def encode(state, public, tables, *, observer_sides, legal_action_mask, self_mov
     if (observer_sides.shape != (b,) or observer_sides.dtype != j.int32
             or legal_action_mask.shape != (b, 9) or legal_action_mask.dtype != j.bool_):
         raise ValueError('B int32 owners and Bx9 bool actual request mask required')
+    if known_disabled is not None and (known_disabled.shape != (b, 4) or known_disabled.dtype != j.bool_):
+        raise ValueError('Bx4 bool disclosed move slots required')
     rows = j.arange(b); owner = j.clip(observer_sides, 0, 1)
     # Select the owner before inspecting any private contents.
     own = {name: getattr(state, name)[rows, owner] for name in
@@ -397,6 +402,8 @@ def encode(state, public, tables, *, observer_sides, legal_action_mask, self_mov
             volatile=own_active('volatile'), last_move=own_active('last_move'), foe_volatile=j.zeros(b, j.uint32),
             foe_moves=j.zeros((b, 4), j.int32), foe_alive=False, base_usable=usable, hard_locked=hard)
         usable = j.where(hard[:, None], usable, terms.observed_request)
+    if known_disabled is not None:
+        usable = usable & ~known_disabled
     struggle = ~j.any(usable, axis=-1)
     # The forced move id of this request (0: none, or the Recharge pseudo-move, which has no dex move).
     charge_move = request.charge_move[:, 0][rows, actor] if locked is None else locked.move[:, 0]

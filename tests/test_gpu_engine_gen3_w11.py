@@ -36,7 +36,10 @@ accuracy draw as stated, side 1's 0).
 import ast
 import importlib.util
 import json
+import os
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 import unittest
 
@@ -465,6 +468,77 @@ class ForesightTests(StepHarness, unittest.TestCase):
         hp = self.at(s, 'hp', 1).tolist()
         self.assertLess(hp[0], 320);self.assertEqual(hp[1], 320);self.assertLess(hp[2], 320)
         self.assertEqual(np.asarray(s.boosts)[:, 1, 0, 6].tolist(), [1, 1, -1])
+
+
+# Using Bide is the one self-targeted move with a Gen 3 accuracy roll (100): its target is the user, so the user's OWN
+# evasion and OWN foresight count, and a lock on the FOE does not (data/moves.ts:10421-10426 compare the hit's target).
+# (label, own evasion, Lock-On on the foe, own foresight, the foe's foresight, Bide starts), accuracy draw 90.
+BIDE_CASES = (
+    ('+6 with Lock-On', 6, True, False, False, False), ('+6 without', 6, False, False, False, False),
+    ('+2 with Lock-On', 2, True, False, False, False), ('+2 without', 2, False, False, False, False),
+    ('+6, own foresight', 6, False, True, False, True), ('+6, own foresight, Lock-On', 6, True, True, False, True),
+    ('+2, own foresight', 2, False, True, False, True), ('+6, only the foe has foresight', 6, False, False, True, False),
+    ('+0', 0, False, False, False, True), ('+0 with Lock-On', 0, True, False, False, True))
+BIDE_DRAW = 90
+BIDE_ORACLE = r'''
+const path=require('node:path');const {Battle}=require(path.join(process.argv[1],'dist/sim/battle.js'));
+const cases=JSON.parse(process.argv[2]),draw=Number(process.argv[3]);
+const out=cases.map(([label,evasion,lock,own,foe])=>{
+  const b=new Battle({formatid:'gen3customgame',seed:[1,2,3,4]});
+  const team=move=>[{name:'Snorlax',species:'Snorlax',ability:'Immunity',item:'',moves:[move],level:100,nature:'Hardy',
+    evs:{hp:0,atk:0,def:0,spa:0,spd:0,spe:0},ivs:{hp:31,atk:31,def:31,spa:31,spd:31,spe:31}}];
+  b.setPlayer('p1',{name:'A',team:team('bide')});b.setPlayer('p2',{name:'B',team:team('splash')});
+  if(b.requestState==='teampreview')b.makeChoices('team 1','team 1');
+  const p=b.p1.active[0],q=b.p2.active[0];
+  p.boosts.evasion=evasion;
+  if(lock&&!p.addVolatile('lockon',q))throw Error('lockon not set');
+  if(own&&!p.addVolatile('foresight',q))throw Error('foresight not set');
+  if(foe&&!q.addVolatile('foresight',p))throw Error('foresight not set');
+  let rolls=0;b.randomChance=(n,d)=>{if(d!==100)return false;rolls++;return draw<n;};
+  b.makeChoices('move bide','move splash');
+  return [label,!!p.volatiles.bide,rolls];
+});
+process.stdout.write(JSON.stringify(out));
+'''
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class BideSelfAccuracyTests(StepHarness, unittest.TestCase):
+    """The PR #2160 review finding, engine side and simulator side of the same BIDE_CASES."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        meta = transition_metadata()
+        meta['moves'] = [*meta['moves'], dict(id='bide', base_power=0, type=NORMAL, source_type='Normal', category='Physical',
+                                              pp=10, accuracy=100, priority=0,           # data/mods/gen3/moves.ts:57
+                                              flags={'protect': 1, 'mirror': 1, 'contact': 1})]
+        meta['vocabulary'] = dict(meta['vocabulary'], moves=[*W11_MOVES, 'bide'])
+        cls.table = cls.t.tables_from_metadata(meta)
+
+    def test_engine(self):
+        from gpu_engine import locked_moves
+        bide = len(W11_MOVES)
+        lanes = [(bide, merge({'boosts': [((0, 0, 6), evasion)]},
+                              LOCK(0, 0, extra=FORESIGHT_BIT if own else 0) if lock else BITS(0, FORESIGHT_BIT if own else 0),
+                              BITS(1, FORESIGHT_BIT if foe else 0)))
+                 for _, evasion, lock, own, foe, _ in BIDE_CASES]
+        s = self.play(self.build(lanes), self.chance(len(lanes), accuracy=BIDE_DRAW))
+        started = np.asarray(s.locked_move)[:, 0, 0, locked_moves.SLOT_BIDE] == bide
+        self.assertEqual([(case[0], bool(hit)) for case, hit in zip(BIDE_CASES, started)],
+                         [(case[0], case[-1]) for case in BIDE_CASES])
+        self.assertEqual(np.asarray(s.pp)[:, 0, 0, 0].tolist(), [9] * len(lanes))
+        self.assertEqual(np.asarray(s.boosts)[:, 0, 0, 6].tolist(), [case[1] for case in BIDE_CASES])   # stored stage kept
+
+    def test_simulator(self):
+        """The pinned December simulator on the same cases: one accuracy roll per case, and the same outcomes."""
+        node = os.environ.get('NODE') or shutil.which('node')
+        if node is None:
+            self.skipTest('node unavailable')
+        from _showdown_root import engine_showdown_root_str
+        got = json.loads(subprocess.check_output([node, '-e', BIDE_ORACLE, engine_showdown_root_str(),
+                                                  json.dumps(BIDE_CASES), str(BIDE_DRAW)], text=True))
+        self.assertEqual(got, [[case[0], case[-1], 1] for case in BIDE_CASES])
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')

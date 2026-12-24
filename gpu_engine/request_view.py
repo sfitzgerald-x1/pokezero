@@ -3,6 +3,7 @@
 The engine kernel keeps execution legality (``transition.action_mask``) as its validity check.
 Wrappers for declared December contracts show the model the simulator's request mask until a
 hidden-trap switch attempt is refused, then show execution legality for that seat's retry tick.
+A move refused by a foe's hidden Imprison is retried the same way, with only the refused slot disclosed.
 No table constructor, no source selection, and no admission flag lives here.
 
 Module import is pure stdlib (no JAX or engine transition import until ``request_mask`` or
@@ -90,18 +91,56 @@ def shown_mask(
     state: state_module.BattleState,
     table: transition.MoveTable,
     switch_rejected: jax.Array,
+    known_disabled: jax.Array | None = None,
 ) -> jax.Array:
     """Per-seat shown mask: the execution mask's switch lanes after a hidden-trap refusal this turn, else the
     request mask. Gen 3 batch W10 (WIRE-RULINGS M08.R1): the move lanes are always the request's. A refused
     switch reveals the trap only, so the execution mask's private Imprison set must not appear in the retry
-    (without the restriction table both masks have the same move lanes, so nothing changes there)."""
+    (without the restriction table both masks have the same move lanes, so nothing changes there).
+
+    ``known_disabled`` [B,2,4]: the move slots a refused choice has already disclosed to that seat this turn
+    (``imprison_rejection``); only those leave the shown move lanes. The simulator never refuses the last legal
+    slot, so they cannot exhaust a request; if they ever did, slot 0 (Struggle) is shown, never an empty request."""
     import jax.numpy as jnp
     from . import transition as transition_mod
 
     flag = jnp.asarray(switch_rejected, dtype=bool)
     shown = request_mask(state, table)
     retry = jnp.concatenate((shown[..., :4], transition_mod.action_mask(state, table)[..., 4:]), axis=-1)
-    return jnp.where(flag[..., None], retry, shown)
+    mask = jnp.where(flag[..., None], retry, shown)
+    if known_disabled is None:
+        return mask
+    moves = mask[..., :4] & ~known_disabled
+    exhausted = jnp.any(mask[..., :4], axis=-1) & ~jnp.any(moves, axis=-1)
+    moves = moves.at[..., 0].set(moves[..., 0] | exhausted)
+    return jnp.concatenate((moves, mask[..., 4:]), axis=-1)
+
+
+def imprison_rejection(
+    state: state_module.BattleState,
+    table: transition.MoveTable,
+    eligible: jax.Array,
+    dispatch: jax.Array,
+) -> tuple[jax.Array, jax.Array]:
+    """The seats whose move choice the simulator refuses for a foe's hidden Imprison, and what that discloses.
+
+    ``eligible`` [B,2]: seats deciding this tick whose shown-legal choice the engine would not accept;
+    ``dispatch`` [B,2]: their engine actions. Returns (rejected [B,2], disclosed [B,2,4]); ``disclosed`` holds the
+    chosen slot alone (request_law.rejected_update, sim/side.ts:741-771), so no other imprisoned slot leaks.
+    A seat with no legal slot is never rejected: its first choice becomes Struggle (sim/side.ts:709-720). Without
+    the restriction table nothing is rejected."""
+    import jax.numpy as jnp
+    from . import request_law
+    from .state import usable_moves
+
+    restrictions = getattr(table, 'restrictions', None)
+    if restrictions is None:
+        return jnp.zeros(dispatch.shape, bool), jnp.zeros(dispatch.shape + (4,), bool)
+    offers = request_law.move_offers(state, restrictions, usable=usable_moves(state))
+    chosen = jnp.take_along_axis(offers.rejected, jnp.clip(dispatch, 0, 3)[..., None], axis=-1)[..., 0]
+    rejected = eligible & (dispatch >= 0) & (dispatch < 4) & chosen
+    updated = request_law.rejected_update(offers, jnp.where(rejected, dispatch, -1))
+    return rejected, offers.observed & ~updated
 
 
 def require_execution_view(observation_tables: object, *, context: str = 'request_view') -> str:

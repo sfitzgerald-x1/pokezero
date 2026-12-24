@@ -20,7 +20,7 @@ SOURCE_PINS = {
     'secondary.py': 'f1a5a39b3d3721b2f4bc35075feaa4c6b44ba8d7fa508ceaa97c278cfbf818ba',
     'sleep_talk.py': '968a78ddde87158b13f68dfcacc2158f07336d82c1be472d2283421e8583c154',
     'state.py': '9c49e9b98f62c995516976cc74bfa60241477837ae2db746c5e3aab52eca7321',
-    'transition.py': '6350be4eb11eb8962bd77f7eb6c9ac166235a075849af90f12e730505b9e36a3',
+    'transition.py': 'c397e7ad13798f9d82855b93265a120fb39d7b23fe674d6e2c5598e80caf9dd1',
     'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',
 }
 DOMAIN_PINS = {
@@ -66,7 +66,7 @@ DOMAIN_PINS = {
     'stockpile.py': '19a1a0c6b28df3591b19272ca9e82b907a93028d586d8fb5aff8efa7c20e713c',
     'sustain.py': '0b575a55f091312679058e0ab990116b1f2348f163654ae777e293c1e7b51b24',
     'transform.py': '5ff5f4613ec84b6ca7a72efec3ffd6b64dcf28d1f1672c633428a8e5dc45e20b',
-    'transition.py': '6350be4eb11eb8962bd77f7eb6c9ac166235a075849af90f12e730505b9e36a3',
+    'transition.py': 'c397e7ad13798f9d82855b93265a120fb39d7b23fe674d6e2c5598e80caf9dd1',
     'two_turn.py': 'ff85923a1efa74c18c1d3b7befd0171378d751e88eb34e0a773def30f24d7819',
     'variable_moves.py': '0d3655aac5b547782457be46ebfee0b8b66ece3a360d05d4ec34cebbf801ea6d',
     'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',

@@ -2543,13 +2543,13 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             if table.combat is not None else jnp.zeros_like(acts))
         sand_veil = (table.weather.sand_veil[_active(work.ability,work,foe)]
             & (effective_weather == climate.SAND) if table.weather is not None else jnp.zeros_like(acts))
-        _w11_sure=jnp.zeros_like(acts)
-        _w11_evasion=defense_boosts[:, 6]
+        _w11_sure,_self_always_hit=jnp.zeros_like(acts),always_hit   # always_hit BEFORE the foe-pair lock: Bide's self check
+        _w11_evasion,_self_evasion=defense_boosts[:, 6],attack_boosts[:, 6]
         if table.markers is not None:
             # Gen 3 batch W11 (WIRE-RULINGS M09a.R1, X6, X7.6-7, X11). Sure-hit BY PAIR: the acting user's own lockon,
             # read from the whole-state leaves at (side, its party index), covers this hit only when its locked target is
-            # the party index the hit lands on (data/moves.ts:10421-10426); never a side flag. `targeted` is True: every
-            # move whose target is not the foe is accuracy true in Gen 3, so OR-ing the value there changes nothing.
+            # the party index the hit lands on (data/moves.ts:10421-10426); never a side flag. `targeted` is True: the
+            # one self-targeted move with a Gen 3 accuracy roll, using Bide, reads `_self_always_hit` below instead.
             # - The Accuracy event (X7 position 7, after ModifyBoost and ModifyAccuracy): onSourceAccuracy returns true,
             #   so the roll draws[s][6] is not read (OR-ed into always_hit below; the planners declare it, X20).
             # - The Invulnerability bypass (X7 position 6): onSourceInvulnerability returns 0. JOIN POINT for W07: the
@@ -2560,8 +2560,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             #   markers.sure_hit_pair with the stored future_source).
             _w11_sure=marker_rules.sure_hit_pair(work.volatile,work.lock_on_target,side,work.active[rows,side],
                 work.active[rows,foe],targeted=jnp.ones_like(acts))
-            # ModifyBoost (data/mods/gen3/scripts.ts:358-366): foresight reads a positive evasion stage as 0 for the
-            # accuracy check only (markers.evasion_stage); the stored stage is unchanged and a negative stage stays.
+            # ModifyBoost (data/mods/gen3/scripts.ts:358-366): the hit target's own foresight reads its positive stage as 0.
+            _self_evasion=marker_rules.evasion_stage(_active(work.volatile,work,side),attack_boosts[:, 6])
             _w11_evasion=marker_rules.evasion_stage(_active(work.volatile,work,foe),defense_boosts[:, 6])
             always_hit=always_hit | _w11_sure
             if _lifecycle_trace:
@@ -2655,7 +2655,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             _w06_bide_use=acts & ~_w06_release & (table.locked_moves.kind[move]==locks.KIND_BIDE)
             _w06_bide_veil=(table.weather.sand_veil[_active(work.ability,work,side)] & (effective_weather==climate.SAND)
                 if table.weather is not None else jnp.zeros_like(acts))
-            _w06_bide_hit=m.accuracy_hit(accuracy,attack_boosts[:,5],attack_boosts[:,6],chance[:,6],always_hit=always_hit,
+            _w06_bide_hit=m.accuracy_hit(accuracy,attack_boosts[:,5],_self_evasion,chance[:,6],always_hit=_self_always_hit,
                 hustle=hustle_accuracy,compound_eyes=compound_eyes,sand_veil=_w06_bide_veil)
             hit&=~_w06_bide_use
             if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w06_bide_use)

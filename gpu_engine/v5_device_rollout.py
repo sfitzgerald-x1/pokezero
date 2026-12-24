@@ -120,6 +120,7 @@ class Carry(NamedTuple):
     switch_rejected:object
     held_valid:object
     held_engine_action:object
+    known_disabled:object # [B,2,4] bool: move slots a refused choice disclosed to that seat this turn (hidden Imprison)
 
 class Frames(NamedTuple):
     numeric_features:object
@@ -150,7 +151,7 @@ class Frames(NamedTuple):
     learner_mask:object=None  # bank only; [B,2], historical seats never become PPO rows
     raw_policy_logits:object=None # D only: original PRE actor logits, never resampled
     request_refused:object=None # [B] live boundary the request law refuses (only suspended seats forced)
-    choice_rejected:object=None # [B,2] bool: hidden-trap switch attempt refused this tick
+    choice_rejected:object=None # [B,2] bool: choice refused this tick (hidden-trap switch or hidden-Imprison move)
 
 class Rollout(NamedTuple):
     carry:object
@@ -190,7 +191,7 @@ def initialize(initialized,streams,*,truth=None):
     z=j.zeros(b,j.int32)
     return Carry(state,public,j.asarray(ids,j.int32),z,z,j.full(b,-1,j.int32),z,
         j.zeros_like(state.hp),j.zeros_like(state.max_hp),truth,
-        j.zeros((b,2),bool),j.zeros((b,2),bool),j.full((b,2),-1,j.int32))
+        j.zeros((b,2),bool),j.zeros((b,2),bool),j.full((b,2),-1,j.int32),j.zeros((b,2,4),bool))
 
 
 def _physical(public):
@@ -224,6 +225,8 @@ def make_collector(engine_tables,observation_tables,model_config,labels,bindings
         raise ValueError('same immutable actor bank/bindings required')
     require_admitted_tables(engine_tables, observation_tables, context='v5_device_rollout.make_collector')
     use_request_view=request_view.switch_legality_of(observation_tables,context='v5_device_rollout.make_collector')==request_view.REQUEST
+    # Gen 3 W10: only the restriction table can refuse a shown move (a foe's hidden Imprison).
+    move_retry=use_request_view and getattr(engine_tables,'restrictions',None) is not None
     # Known indices are grouped ONCE before the device loop. Every real
     # (row,seat) appears in exactly one group. No padding or per-game weights.
     groups=() if actor_bank is None else tuple((actor,tuple(2*row+side for row,pair in enumerate(actor_bank.actor_indices)
@@ -241,9 +244,10 @@ def make_collector(engine_tables,observation_tables,model_config,labels,bindings
         active_requested=raw_requested&~c.held_valid
         physical=_physical(c.public)
         exec_masks=transition.action_mask(state,engine_tables)
-        masks=request_view.shown_mask(state,engine_tables,c.switch_rejected) if use_request_view else exec_masks
+        masks=request_view.shown_mask(state,engine_tables,c.switch_rejected,c.known_disabled) if use_request_view else exec_masks
+        disclosed=lambda s:dict(known_disabled=c.known_disabled[:,s]) if move_retry else {}
         observations=[encoder.encode(state,trackers.readout(c.public,j.full(b,s,j.int32)),observation_tables,
-            observer_sides=j.full(b,s,j.int32),legal_action_mask=masks[:,s]) for s in range(2)]
+            observer_sides=j.full(b,s,j.int32),legal_action_mask=masks[:,s],**disclosed(s)) for s in range(2)]
         def output_finite(o):
             return o.valid&j.isfinite(o.value)&(j.abs(o.value)<=1)&j.all(j.isfinite(o.policy_logits),axis=-1)\
                 &(j.all(j.isfinite(o.value_logits),axis=-1) if o.value_logits is not None else True)
@@ -280,12 +284,17 @@ def make_collector(engine_tables,observation_tables,model_config,labels,bindings
         if actor_bank is not None:input_refused=input_refused|(live&(c.streams!=j.asarray(actor_bank.streams,j.int32)))
         forced=state_module.forced_seats(state)
         if use_request_view:
-            candidate=active_requested&~forced&~c.switch_rejected&(dispatch>=4)&shown_ok&~exec_ok
+            # A shown choice the simulator refuses is re-requested, any number of times in one turn (each refusal discloses
+            # one more fact). The other seat's committed choice stays held; any other invalid action still ends REFUSED.
+            refusable=active_requested&~forced&shown_ok&~exec_ok
+            switch_candidate=refusable&~c.switch_rejected&(dispatch>=4)
+            move_candidate,new_disabled=request_view.imprison_rejection(state,engine_tables,refusable,dispatch)
+            candidate=switch_candidate|move_candidate
             other_fail=j.any(raw_requested&~exec_ok&~candidate,axis=1)
-            pending=j.any(c.switch_rejected|c.held_valid,axis=1)
-            row_rejected=live&j.any(candidate,axis=1)&~input_refused&~request_refused&~other_fail&~pending
+            row_rejected=live&j.any(candidate,axis=1)&~input_refused&~request_refused&~other_fail
         else:
-            candidate=j.zeros((b,2),bool)
+            candidate=switch_candidate=j.zeros((b,2),bool)
+            new_disabled=j.zeros((b,2,4),bool)
             row_rejected=j.zeros(b,bool)
         # A training collector does not label fallback behavior as the named
         # raw actor. Bad input/actor ends that declared cell without retry.
@@ -300,14 +309,17 @@ def make_collector(engine_tables,observation_tables,model_config,labels,bindings
         ended=completed|capped|refused
         status=j.where(refused,REFUSED,j.where(completed,COMPLETE,j.where(capped,CAPPED,c.status)))
         keep=row_rejected&~ended
-        next_rejected=keep[:,None]&candidate
+        # Disclosed facts accumulate over one turn's retries and clear when the step advances.
+        next_rejected=keep[:,None]&(c.switch_rejected|switch_candidate)
+        next_disabled=keep[:,None,None]&(c.known_disabled|new_disabled)
         next_held_valid=keep[:,None]&raw_requested&~candidate
         next_held_action=j.where(next_held_valid,dispatch,-1)
         carry=c._replace(state=after,public=next_public,frames=frame,status=status,
             winner=j.where(completed,after.winner,c.winner),terminal_frame=j.where(ended,frame,c.terminal_frame),
             terminal_hp=j.where(completed[:,None,None],after.hp,c.terminal_hp),
             terminal_max_hp=j.where(completed[:,None,None],after.max_hp,c.terminal_max_hp),
-            switch_rejected=next_rejected,held_valid=next_held_valid,held_engine_action=next_held_action)
+            switch_rejected=next_rejected,held_valid=next_held_valid,held_engine_action=next_held_action,
+            known_disabled=next_disabled)
         # These training-only values are computed AFTER actor inference. None
         # of ConstructorTruth, peer choices, or terminal data enter encode.
         slot=j.clip(dispatch,0,3);move=state.moves[r,sides,state.active,slot]
