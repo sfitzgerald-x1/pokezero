@@ -220,13 +220,13 @@ class StepSourceTests(unittest.TestCase):
         self.assertEqual(fields[:9], ['draws', 'phazing', 'secondary', 'sleep_talk', 'entry_ties', 'initial_tie',
                                       'effect', 'shed_skin', 'random_power'])
         # Gen 3 batch W05 (wave-2 refit, design ruling Q8): W13's residual_ties stays at CI 9 (frozen prefix); W05's
-        # multihit at CI 10 (None default) is declared separately and exactly.
+        # multihit at CI 10 and W18's crit_third at CI 11 (wave 9), each None by default, are declared separately and exactly.
         self.assertEqual(fields[9:10], ['residual_ties'])
         # Wave 3 (W08): delayed_accuracy 11; Wave 5 (W06): lock_fatigue 12; Wave 6 (W19): item_pick 13;
-        # Wave 8 (W21): quick_claw 14, held_extra 15 (each None default).
-        self.assertEqual(fields[10:], ['multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra'])
+        # Wave 8 (W21): quick_claw 14, held_extra 15; Wave 9 (W18): crit_third 16 (each None default).
+        self.assertEqual(fields[10:], ['multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third'])
         assigns = [s for s in chance.body if isinstance(s, ast.AnnAssign)]
-        for position in (8, 9, 10, 11, 12, 13, 14, 15):
+        for position in (8, 9, 10, 11, 12, 13, 14, 15, 16):
             with self.subTest(position=position, field=fields[position]):
                 self.assertIsInstance(assigns[position].value, ast.Constant)
                 self.assertIsNone(assigns[position].value.value)
@@ -579,8 +579,8 @@ class UnchangedTests(StepHarness, unittest.TestCase):
         self.assertEqual(self.t.ChanceInputs._fields[9:10], ('residual_ties',))
         self.assertIsNone(self.t.ChanceInputs._field_defaults['residual_ties'])
         self.assertEqual(self.t.ChanceInputs._fields[10:],
-                         ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra'))
-        for name in ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra'):
+                         ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third'))
+        for name in ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third'):
             self.assertIsNone(self.t.ChanceInputs._field_defaults[name])
 
     def test_ordinary_moves_are_unchanged_by_the_wiring(self):

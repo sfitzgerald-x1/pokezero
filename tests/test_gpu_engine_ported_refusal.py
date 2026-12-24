@@ -717,6 +717,12 @@ FRAGMENT_DELTAS = {
                  'W16:spitup', 'RL:rage',
                  'W06:thrash', 'W06:outrage', 'W06:petaldance', 'W06:rollout', 'W06:iceball', 'W06:uproar', 'W06:bide',
                  'W17:lowkick', 'W17:furycutter', 'W17:highjumpkick', 'W17:jumpkick', 'W17:beatup')),
+    # Gen 3 batch W18 (F-CRIT): Focus Energy, Scope Lens, Lucky Punch; the two B00 rules that kept Stick away from a
+    # high-crit Farfetch'd are retired (stick and trick stay admitted by B00).
+    'f_crit.json': ('W18', _ids('move', 'focusenergy') | _ids('item', 'scopelens luckypunch'),
+                    ('B00:stick', 'B00:trick')),
+    # Gen 3 batch W22 (I6): Metal Powder, no retirement.
+    'i6.json': ('W22', _ids('item', 'metalpowder'), ()),
     'm16.json': ('M16', _ids('move', 'helpinghand followme'), ()),
     # Rage / Leppa batch (RL): one move and one item; Charge, the Sports and the status berries stay unported.
     'rage_leppa.json': ('RL', _ids('move', 'rage') | _ids('item', 'leppaberry'), ()),

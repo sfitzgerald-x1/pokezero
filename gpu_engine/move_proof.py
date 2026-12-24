@@ -330,13 +330,18 @@ def effectiveness(facts, move_type, types):
 
 
 # Gen <= 5 critical thresholds on the tape's [0,16) roll by crit ratio (gpu_engine/critical.py CRIT_THRESHOLD).
+# Gen 3 batch W18 (F-CRIT): ratio 4 is 1/3 and is read from crit_third, not from the [0,16) roll; its index here is never
+# used as a threshold (the historical tuple value is kept, as in critical.py).
 CRIT_THRESHOLD = (0, 1, 2, 4, 5, 8)
+RATIO_FOUR = 4
 
 
 def _crit_threshold(move):
-    """The [0,16) critical threshold of a damaging move (None for a status or fixed-damage move)."""
+    """The [0,16) critical threshold of a damaging move (None for a status or fixed-damage move, and None at ratio 4,
+    whose roll is crit_third[s][h-1] == 0 rather than a [0,16) threshold)."""
     if move['category'] == 'Status' or move['damage'] is not None or move['ohko']:return None
-    return CRIT_THRESHOLD[min(5, max(1, int(move['critRatio'])))]
+    ratio = min(5, max(1, int(move['critRatio'])))
+    return None if ratio == RATIO_FOUR else CRIT_THRESHOLD[ratio]
 
 
 def _usable_pool(facts, species, exclude=None):
@@ -767,10 +772,14 @@ def lane_teams(scenario, lane):
 # own generator). Names and order are those of the gen3-wave1 branch's proof_driver.TAPE_STREAM_SPEC (random_power is
 # its row after entry_ties; residual_ties is appended after it; Gen 3 batch W06's lock_fatigue is appended after that).
 # Shapes and bounds are the loaded engine's own declarations (_engine_tape_streams), never literals here.
-APPENDED_TAPE_STREAMS = ('random_power', 'residual_ties', 'lock_fatigue')
+# Gen 3 batch W18 (F-CRIT): crit_third [2, critical.CRIT_THIRD_HITS] in [0, critical.CRIT_THIRD_BOUND) is appended last
+# (row-major: side 0's six hits, then side 1's). It is drawn after the optional banks too (DRAWN_AFTER_BANKS), so every
+# earlier wave's draws keep their value for every seed.
+APPENDED_TAPE_STREAMS = ('random_power', 'residual_ties', 'lock_fatigue', 'crit_third')
 # The appended streams that landed after the optional W05 bank below: drawn after the banks, so the multihit rows (and every
 # other earlier draw) keep their value for every seed.
 POST_BANK_TAPE_STREAMS = ('lock_fatigue',)
+DRAWN_AFTER_BANKS = ('crit_third',)
 # Gen 3 batch W05: the OPTIONAL per-hit bank (chance_hooks.cjs validMultihit; effect_probe.OPTIONAL_TAPE), drawn after
 # the appended streams, and only when the loaded engine's ChanceInputs declares it (_engine_tape_banks): every
 # historical draw keeps its value for every seed, and a tape for an engine without the bank is the K tape exactly.
@@ -804,6 +813,10 @@ def _engine_tape_streams(engine):
                 ('lock_fatigue', (2,), transition.LOCK_FATIGUE_BOUND))
     if 'item_pick' in transition.ChanceInputs._fields:
         declared += (('item_pick', (2,), transition.ITEM_PICK_BOUND),)
+    if 'crit_third' in transition.ChanceInputs._fields:
+        # Gen 3 batch W18: declared by the loaded engine's critical module (an engine before W18 has no such field).
+        from gpu_engine import critical as crits
+        declared += (('crit_third', (2, crits.CRIT_THIRD_HITS), crits.CRIT_THIRD_BOUND),)
     return declared, tuple(transition.ChanceInputs._fields)
 
 
@@ -847,8 +860,9 @@ def _random_tape(ep, scenario, lane, step, streams=NO_ENGINE_TAPE_STREAMS, banks
         if np.shape(ep.DEFAULT_TAPE.get(name)) != shape or ep.BOUNDS.get(name) != bound:
             raise ValueError(f'TAPE_STREAM_DECLARATION_MISMATCH: {name} is {shape} in [0,{bound}) for the engine, '
                              f'{np.shape(ep.DEFAULT_TAPE.get(name))} in [0,{ep.BOUNDS.get(name)}) for effect_probe')
-        body[name] = [r.randrange(bound) for _ in range(shape[0])]
-    _post = set(POST_BANK_TAPE_STREAMS) | set(LATER_TAPE_STREAMS)
+        if len(shape) == 1:body[name] = [r.randrange(bound) for _ in range(shape[0])]
+        else:body[name] = [[r.randrange(bound) for _ in range(shape[1])] for _ in range(shape[0])]   # W18 crit_third [2,6]
+    _post = set(POST_BANK_TAPE_STREAMS) | set(LATER_TAPE_STREAMS) | set(DRAWN_AFTER_BANKS)
     for name, shape, bound in appended:
         if name not in _post:draw_stream(name, shape, bound)
     def draw_bank(name, shape, bounds):
@@ -872,6 +886,8 @@ def _random_tape(ep, scenario, lane, step, streams=NO_ENGINE_TAPE_STREAMS, banks
         if name in LATER_TAPE_STREAMS:draw_stream(name, shape, bound)
     for name, shape, bounds in banks:        # W21 quick_claw / held_extra, after item_pick (LATER_TAPE_BANKS)
         if name in _later_banks:draw_bank(name, shape, bounds)
+    for name, shape, bound in appended:      # W18 crit_third, after all earlier waves (DRAWN_AFTER_BANKS)
+        if name in DRAWN_AFTER_BANKS:draw_stream(name, shape, bound)
     missing = [n for n in chance_fields if n in ep.DEFAULT_TAPE and n not in body]
     if missing:
         raise ValueError(f'{TAPE_STREAM_MISSING}: the move-proof tape body lacks {", ".join(missing)} '
@@ -1062,6 +1078,8 @@ VOLATILE_MAP = MappingProxyType({
     'confusion': lambda v, s, k: int(v['confusion_counter'][s, k]) > 0,
     'flinch': _bit(1), 'flashfire': _bit(2), 'leechseed': _bit(4), 'ingrain': _bit(8), 'destinybond': _bit(64),
     'attract': _bit(128),
+    # Gen 3 batch W18 (F-CRIT): Focus Energy is volatile bit 9 (state.FOCUS_ENERGY = 512).
+    'focusenergy': _bit(512),
     'choicelock': lambda v, s, k: int(v['choice_move'][s, k]) > 0,
     'encore': lambda v, s, k: int(v['encore_counter'][s, k]) > 0,
     'perishsong': lambda v, s, k: int(v['perish_counter'][s, k]) > 0,
@@ -1225,7 +1243,7 @@ def encounters(contract, use, outcome, pre_target, pre_user, control=False, move
     u_ability = (pre_user or {}).get('transform', {}).get('ability', '')
     t_types = [x.capitalize() for x in (pre_target or {}).get('transform', {}).get('types', [])]
     damaged = any(p.split('|')[1:2] == ['-damage'] and '[from]' not in p for p in use['lines'])
-    crit = rolls.get('critical')
+    crit = rolls.get('critical') or rolls.get('critical_third')   # W18: a ratio-4 roll is crit_third's (threshold 1)
     ability_changed, type_changed = _before_state_changes(use)
     def ctx(holder):
         types = [x.capitalize() for x in (holder or {}).get('transform', {}).get('types', [])]

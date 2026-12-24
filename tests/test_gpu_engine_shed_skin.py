@@ -128,14 +128,17 @@ class ExactLawTests(unittest.TestCase):
         # Fixed positions (finite_law.COORDINATES): the shed_skin pair at 43-44, Gen 3 batch W03b's (X10) random_power pair
         # immediately after it at 45-46, then exactly the eight residual_ties columns the wave-1 integration (W13 binding)
         # appended at 47-54, then exactly the forty multihit columns the wave-2 refit (W05) appended at 55-94, seat-major,
-        # each with its frozen finite_law.MULTIHIT_BOUNDS bound, then W06's two lock_fatigue axes at 95-96.
+        # each with its frozen finite_law.MULTIHIT_BOUNDS bound, then W08/W06/W19/W21, then W18's twelve crit_third columns.
         self.assertEqual(COORDINATES[43:45],(('shed_skin.0',100),('shed_skin.1',100)))
         self.assertEqual(COORDINATES[45:47],(('random_power.0',30300),('random_power.1',30300)))
         self.assertEqual(COORDINATES[47:55],tuple((f'residual_ties.{c}',2) for c in range(8)))
         self.assertEqual(COORDINATES[55:95],tuple((f'multihit.{s}.{c}',b) for s in range(2) for c,b in enumerate(MULTIHIT_BOUNDS)))
-        # Then exactly wave 3's (W08) landing-side accuracy pair at 95-96 and wave 5's (W06) lock_fatigue pair at 97-98.
+        # Then wave 3 (W08), wave 5 (W06), wave 6 (W19), wave 8 (W21) and wave 9 (W18) in exact order.
         self.assertEqual(COORDINATES[95:97],(('delayed_accuracy.0',100),('delayed_accuracy.1',100)))
-        self.assertEqual(COORDINATES[97:],(('lock_fatigue.0',4),('lock_fatigue.1',4)))
+        self.assertEqual(COORDINATES[97:99],(('lock_fatigue.0',4),('lock_fatigue.1',4)))
+        self.assertEqual(COORDINATES[99:101],(('item_pick.0',60),('item_pick.1',60)))
+        self.assertEqual(COORDINATES[101:132],(('quick_claw',5),)+tuple((f'held_extra.{s}.{c}',100 if c<6 else 10) for s in range(2) for c in range(15)))
+        self.assertEqual(COORDINATES[132:],tuple((f'crit_third.{s}.{h}',3) for s in range(2) for h in range(1,7)))
         self.assertEqual(len(chance_fields(dict(cases[0].values))['shed_skin']),2)
 
 if __name__=='__main__':unittest.main()

@@ -45,6 +45,8 @@ W05_COORDINATES = tuple((f'multihit.{seat}.{column}', bound)
 # rolls (100) and nine Focus Band rolls (10: hits 1-6, a delayed impact, the confusion self-hit, the kick crash).
 W21_COORDINATES = (('quick_claw', 5),) + tuple((f'held_extra.{seat}.{column}', 100 if column < 6 else 10)
                                                for seat in range(2) for column in range(15))
+# Gen 3 batch W18 (G8): crit_third, side-major, hits 1..6, bound 3, appended after the W21 coordinates.
+W18_COORDINATES = tuple((f'crit_third.{side}.{hit}', 3) for side in range(2) for hit in range(1, 7))
 
 
 class FiniteLawTests(unittest.TestCase):
@@ -56,30 +58,31 @@ class FiniteLawTests(unittest.TestCase):
         # secondary, sleep_talk, entry_ties x 2 sides = 8 (24-31); initial_tie 1 (32); effect 2 x 4 + 2 = 10 (33-42);
         # shed_skin 2 (43-44); random_power 2 (45-46); residual_ties 8 (47-54).
         # Gen 3 batch W05 (wave-2 refit) then appends the multihit stream, 2 seats x 20 columns = 40 (55-94): 55 + 40 = 95.
-        # Gen 3 batch W06 (wave 5) then appends lock_fatigue, one axis per seat (95-96): 95 + 2 = 97.
+        # Gen 3 batch W06 (wave 5) appends lock_fatigue, W19 item_pick, W21 quick_claw + held_extra, and W18 crit_third.
         # The historical 55-coordinate layout stays checked as the frozen prefix.
         self.assertEqual(len(WAVE1_COORDINATES), 55)
         self.assertEqual(len(dict(WAVE1_COORDINATES)), 55)
         self.assertEqual(len(W05_COLUMN_BOUNDS), 20)
         self.assertEqual(len(W05_COORDINATES), 40)
         # Wave 3 (W08) appends delayed_accuracy (95-96), Wave 5 (W06) lock_fatigue (97-98), Wave 6 (W19) item_pick
-        # (99-100), and Gen 3 batch W21 quick_claw + 30 held_extra (101-131): 95 + 6 + 31 = 132.
+        # (99-100), Gen 3 batch W21 quick_claw + 30 held_extra (101-131), and Wave 9 (W18) 12 crit_third (132-143): 144.
         self.assertEqual(len(W21_COORDINATES), 31)
-        self.assertEqual(len(COORDINATES), 132)
-        self.assertEqual(len(dict(COORDINATES)), 132)
+        self.assertEqual(len(COORDINATES), 144)
+        self.assertEqual(len(dict(COORDINATES)), 144)
         self.assertEqual(COORDINATES[:55], WAVE1_COORDINATES)
         self.assertEqual(COORDINATES[43:45], (('shed_skin.0', 100), ('shed_skin.1', 100)))
         # W03b's pair at its fixed position, then the exact later slice the W13 binding added.
         self.assertEqual(COORDINATES[45:47], (('random_power.0', 30300), ('random_power.1', 30300)))
         self.assertEqual(COORDINATES[47:55], tuple((f'residual_ties.{c}', 2) for c in range(8)))
-        # The exact W05 slice, then the exact W08, W06, W19 and W21 suffixes, and nothing after them.
+        # The exact W05 slice, then the exact W08, W06, W19, W21 and W18 suffixes, and nothing after them.
         self.assertEqual(COORDINATES[55:95], W05_COORDINATES)
         self.assertEqual(COORDINATES[95:97], (('delayed_accuracy.0', 100), ('delayed_accuracy.1', 100)))
         self.assertEqual(COORDINATES[97:99], (('lock_fatigue.0', 4), ('lock_fatigue.1', 4)))
         self.assertEqual(COORDINATES[99:101], (('item_pick.0', 60), ('item_pick.1', 60)))
-        self.assertEqual(COORDINATES[101:], W21_COORDINATES)
+        self.assertEqual(COORDINATES[101:132], W21_COORDINATES)
         self.assertEqual((COORDINATES[101], COORDINATES[102], COORDINATES[131]),
                          (('quick_claw', 5), ('held_extra.0.0', 100), ('held_extra.1.14', 10)))
+        self.assertEqual(COORDINATES[132:], W18_COORDINATES)
         self.assertEqual(COORDINATES[55], ('multihit.0.0', 8))
         self.assertEqual(COORDINATES[74], ('multihit.0.19', 4))
         self.assertEqual(COORDINATES[75], ('multihit.1.0', 8))

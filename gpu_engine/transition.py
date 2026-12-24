@@ -69,6 +69,7 @@ from .state import DESTINY_BOND, ATTRACT, TRUANT
 # Gen 3 batch W06 (WIRE-RULINGS M03): the frozen locked-moves module and the one getLockedMove (state.get_locked_move).
 from . import locked_moves as locks
 from .state import get_locked_move, active_lock, LOCK_SLOT_LEAVES, LOCK_MON_LEAVES
+from .state import FOCUS_ENERGY   # Gen 3 batch W18: volatiles.focusenergy, bit 9
 
 
 class MoveTable(NamedTuple):
@@ -368,6 +369,14 @@ def state_from_pool(pool, team_indices, *, seed=0, table=None) -> BattleState:
 def _active(value, state, side):
     rows = jnp.arange(state.hp.shape[0])
     return value[rows, side, state.active[rows, side]]
+
+
+def _crit_holder(state, side):
+    """Gen 3 batch W18 (condition 2, one crit function): the attacker's crit operands for critical.is_critical, read from
+    ONE state: dict(item=current item, species=current species (transform_species while transformed), focus_energy=its
+    FOCUS_ENERGY bit). Every crit site in this module (hit 1, hit 2, the W05 hit loop, the Pursuit interception) passes
+    exactly these (critical.attacker, shared with pursuit.intercept_critical)."""
+    return crits.attacker(state,side)
 
 
 def _set_active(value, state, side, update):
@@ -933,6 +942,10 @@ class ChanceInputs(NamedTuple):
     # held_extra.HELD_EXTRA_BOUNDS. The ACTING side's row: 0-5 King's Rock hits 1-6, 6-11 its target's Focus Band hits 1-6;
     # the holder's own row: 12 a delayed impact (W08), 13 its confusion self-hit, 14 its kick crash (W17).
     held_extra: jax.Array | None = None  # [B,2,15]; None means the value sample_chance_inputs draws
+    # Gen 3 batch W18 (G8 binding text; WIRE-RULINGS W18 "Draws"): the crit_third stream, [B,2,6] bound 3, salt
+    # critical.CRIT_THIRD_SALT (3605551). Read only at crit ratio 4, actor row, column hit-1: crit_third[s][h-1] == 0.
+    # Appended after held_extra (wave-9 integration); never read by position.
+    crit_third: jax.Array | None = None  # [B,2,6]; None means the value sample_chance_inputs draws
 
 
 # Fidelity patch R (design 2.1): ChanceInputs.effect is fold_in(step key, EFFECT_SALT), drawn from the same
@@ -979,7 +992,7 @@ ITEM_PICK_BOUND = 60
 # fields are always required. Every name-keyed consumer of ChanceInputs reads this tuple rather than a positional cut.
 OPTIONAL_CHANCE_FIELDS = (
     'effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue','item_pick',
-    'quick_claw','held_extra')
+    'quick_claw','held_extra','crit_third')
 # Gen 3 batch W10 (WIRE-RULINGS M08.R5, X12): Taunt's 10/15 pair reads the frozen column 4. Disable has no residual order
 # in Gen 3 (unnumbered tail, subOrder 2) and its tick is state-inert per holder, so column 5 stays unread (reserved).
 RESIDUAL_TIE_COLUMN = {**RESIDUAL_TIE_COLUMN, "taunt": 4}
@@ -1044,7 +1057,8 @@ def sample_chance_inputs(state: BattleState) -> ChanceInputs:
         delayed_accuracy=delayed_accuracy_chance(keys),
         lock_fatigue=lock_fatigue_chance(keys),
         item_pick=item_pick_chance(keys),
-        quick_claw=held_rules.quick_claw_chance(keys),held_extra=held_rules.held_extra_chance(keys))
+        quick_claw=held_rules.quick_claw_chance(keys),held_extra=held_rules.held_extra_chance(keys),
+        crit_third=crits.crit_third_chance(keys))
 
 
 def action_mask(state,table):
@@ -1290,13 +1304,13 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     batch = state.hp.shape[0]
     # Name-keyed (Gen 3 batch W19: no positional reads of ChanceInputs); a ChanceInputs field without a declared shape fails.
     # W05's multihit is [B,2,20] (bounds multihit.MULTIHIT_BOUNDS), W08's delayed_accuracy [B,2] (bound DELAYED_ACCURACY_BOUND),
-    # W06's lock_fatigue [B,2] (bound LOCK_FATIGUE_BOUND), W19's item_pick [B,2] (bound ITEM_PICK_BOUND), and W21's
-    # quick_claw [B] and held_extra [B,2,15], optional like effect / shed_skin / random_power / residual_ties; no bounds
-    # table exists here for any stream, so only the shape is checked.
+    # W06's lock_fatigue [B,2] (bound LOCK_FATIGUE_BOUND), W19's item_pick [B,2] (bound ITEM_PICK_BOUND), W21's
+    # quick_claw [B] and held_extra [B,2,15], and W18's crit_third [B,2,6], optional like effect / shed_skin / random_power /
+    # residual_ties; no bounds table exists here for any stream, so only the shape is checked.
     shapes = dict(draws=(batch,2,12),phazing=(batch,2),secondary=(batch,2),sleep_talk=(batch,2),entry_ties=(batch,2),
         initial_tie=(batch,),effect=(batch,2,5),shed_skin=(batch,2),random_power=(batch,2),residual_ties=(batch,8),
         multihit=(batch,2,multihit_rules.MULTIHIT_WIDTH),delayed_accuracy=(batch,2),lock_fatigue=(batch,2),item_pick=(batch,2),
-        quick_claw=(batch,),held_extra=(batch,2,held_rules.HELD_EXTRA_WIDTH))
+        quick_claw=(batch,),held_extra=(batch,2,held_rules.HELD_EXTRA_WIDTH),crit_third=(batch,2,crits.CRIT_THIRD_HITS))
     if getattr(chance_inputs,'_fields',None)!=tuple(shapes):
         raise ValueError('chance inputs must have declared integer batch shapes')
     for name,shape in shapes.items():
@@ -1396,6 +1410,13 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     quick_claw_draw=chance_inputs.quick_claw
     if quick_claw_draw is None:quick_claw_draw=held_rules.quick_claw_chance(splits[:,1])
     quick_claw_draw=held_rules.turn_quick_claw_draw(state.quick_claw_draw,quick_claw_draw,ordinary_turn=live & ~replacement)
+    # Gen 3 batch W18 (G8 binding text): the crit_third stream, the same way: sampled from these keys when absent, and a
+    # resumed suspended turn replays its saved copy (state.crit_third_draws) verbatim, never a fresh or supplied value, so
+    # a queued ratio-4 actor (the faster-Baton / slower-Focus-Energy counterexample) reads the draw it would have read
+    # unsuspended, through any number of repeated replacement / hazard pauses.
+    crit_third_draws=chance_inputs.crit_third
+    if crit_third_draws is None:crit_third_draws=crits.crit_third_chance(splits[:,1])
+    crit_third_draws=jnp.where(resuming[:,None,None],state.crit_third_draws,crit_third_draws)
     # Replacement requests do not consume another ordinary-turn chance block.
     # A separate counted fold-in distinguishes repeated hazard-KO entry ties.
     entry_ties = chance_inputs.entry_ties
@@ -1491,10 +1512,15 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             _faint_before_hp=work.hp
             if _device_public is not None:_device_pursuit_before=work
             _nightmare_before=work   # Gen 3 batch W13: the intercept's Effect Spore sleep on the pursuer
+            # Gen 3 batch W18 (WIRE-RULINGS W18 "Order"): the interception's crit, computed ONCE on this pre-interception
+            # state with the full ratio and handed to the intercept and to both device consumers below.
+            _pursuit_crit=intercepts.intercept_critical(work,side,moves[:,side],draws[:,side],table,
+                crit_third=crit_third_draws[:,side,0])
             work,used,fainted,_contact_reveals = intercepts.intercept(work,side,slot[:,side],moves[:,side],
                 draws[:,side],table,eligible=eligible,contact_roll=phazing_draws[:,side],
                 sleep_roll=effect_draws[:,side,2],_reveal_masks=True,   # tier D: an Effect Spore sleep's 2+effect[s][2]
-                held_row=held_extra_draws[:,side])   # Gen 3 batch W21 (I4.R4): Focus Band hit 1, then Shell Bell
+                held_row=held_extra_draws[:,side],   # Gen 3 batch W21 (I4.R4): Focus Band hit 1, then Shell Bell
+                critical=_pursuit_crit)
             _w21_pursuit_band,_w21_pursuit_bell=(_contact_reveals[2:] if len(_contact_reveals)==4
                 else (jnp.zeros_like(used),jnp.zeros_like(used)))
             work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)
@@ -1502,9 +1528,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 # Use the hard support after the tagged move declaration, before contact ability or item reveals.
                 # The read-only snapshot preserves the normal tracker write order, including with narrowing enabled.
                 _sp_before=_device_pursuit_before;_sp_move=moves[:,side]
-                _sp_crit=draws[:,side][:,4]==0
-                if table.critical is not None:
-                    _sp_crit=crits.is_critical(table.critical,_sp_move,_active(_sp_before.ability,_sp_before,1-side),draws[:,side][:,4])
+                _sp_crit=_pursuit_crit   # Gen 3 batch W18: the intercept's own resolved crit, not a recomputation
                 _,_sp_num,_sp_den=intercepts._effectiveness(_sp_before,side,_sp_move,table)
                 _sp_hp,_sp_after=_active(_sp_before.hp,_sp_before,1-side),_active(work.hp,work,1-side)
                 _sp_sub=_active(_sp_before.substitute_hp,_sp_before,1-side)>0
@@ -1517,9 +1541,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 # Set-posterior law 3: the intercept's damage reveal (engine_device_law.strike), on the hard support after
                 # the tagged move declaration, as narrowing A reads it.
                 _lw_before=_device_pursuit_before;_lw_move=moves[:,side]
-                _lw_crit=draws[:,side][:,4]==0
-                if table.critical is not None:
-                    _lw_crit=crits.is_critical(table.critical,_lw_move,_active(_lw_before.ability,_lw_before,1-side),draws[:,side][:,4])
+                _lw_crit=_pursuit_crit   # Gen 3 batch W18: the intercept's own resolved crit, not a recomputation
                 _,_lw_num,_lw_den=intercepts._effectiveness(_lw_before,side,_lw_move,table)
                 _lw_hp,_lw_after=_active(_lw_before.hp,_lw_before,1-side),_active(work.hp,work,1-side)
                 _lw_sub0=_active(_lw_before.substitute_hp,_lw_before,1-side);_lw_sub1=_active(work.substitute_hp,work,1-side)
@@ -1978,6 +2000,14 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         guts = jnp.zeros_like(eligible)
         hustle = jnp.zeros_like(eligible)
         confusion_defense_num,confusion_defense_den = (1,1)
+        if table.items is not None:
+            # Gen 3 batch W22 (I6): the self-hit is getDamage(pokemon, pokemon, 40), a Physical hit on the user itself
+            # (data/mods/gen4/conditions.ts:77; sim/battle-actions.ts:1649-1655), so the holder's own Def item applies
+            # (Metal Powder on an untransformed Ditto), chained with its ability below through the same Q12 ModifyDef
+            # chain as an ordinary hit. The flag is the acting side's own pokemon.transformed.
+            confusion_defense_num,confusion_defense_den = held.defense_modifier(table.items,
+                _active(work.item,work,side),_active(work.species,work,side),jnp.ones_like(eligible),
+                transformed=work.transformed[rows,side])
         if table.combat is not None:
             ability = _active(work.ability,work,side)
             guts = table.combat.guts[ability]
@@ -1987,7 +2017,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # Damage modifiers: the self-hit is getDamage(pokemon, pokemon, 40), so a statused Marvel Scale holder's own
             # ModifyDef applies (combat.defense_modifier); the typeless move takes no type item.
             confusion_defense_num,confusion_defense_den = traits.defense_modifier(table.combat,ability,
-                _active(work.status,work,side),True)
+                _active(work.status,work,side),True,item_num=confusion_defense_num,item_den=confusion_defense_den)
         confusion_damage = m.gen3_damage(level=_active(work.level, work, side), power=40,
             attack=own_stats[:, 1], defense=own_stats[:, 2],
             attack_stage=own_boosts[:, 0], defense_stage=own_boosts[:, 1],
@@ -2399,8 +2429,11 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 _active(work.item,work,side),_active(work.species,work,side),physical,move_type=typ)
         defense_num,defense_den = (1,1)
         if table.items is not None:
+            # Gen 3 batch W22 (I6): the target's CURRENT item (X18) with the target side's own pokemon.transformed
+            # (items.defense_modifier: Metal Powder needs an untransformed Ditto).
             defense_num,defense_den = held.defense_modifier(table.items,
-                _active(work.item,work,foe),_active(work.species,work,foe),physical)
+                _active(work.item,work,foe),_active(work.species,work,foe),physical,
+                transformed=work.transformed[rows,foe])
         if table.combat is not None:
             hustle = table.combat.hustle[_active(work.ability,work,side)]
             # Damage modifiers: the ability and item chain in Q12; Gen 3's Plus/Minus read the foe active (combat.attack_modifier).
@@ -2513,9 +2546,11 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             power=power_markers.apply_base_power(power,_w14_marker_q)
         critical = chance[:,4] == 0
         if table.critical is not None:
-            # Stick: the attacker's ModifyCritRatio +2 when a Farfetch'd holds it (critical.ratio; 1/4 is roll < 4).
+            # Gen 3 batch W18 (conditions 2, 3): the full ModifyCritRatio of the attacker's current item, current
+            # (transformed) species and Focus Energy; hit 1 reads draws[s][4] at ratios 1, 2, 3, 5 and crit_third[s][0]
+            # at ratio 4. The roll is consumed even when armor then vetoes it.
             critical = crits.is_critical(table.critical,move,_active(work.ability,work,foe),chance[:,4],
-                item=_active(work.item,work,side),species=_active(work.species,work,side))
+                third=crit_third_draws[rows,side,0],**_crit_holder(work,side))
         if table.ohko is not None:
             # Gen 3 batch W02: an OHKO move's getDamage returns the target's HP before the crit roll
             # (sim/battle-actions.ts:1664), so it never crits (ohko.critical; the flag feeds the public damage reveals).
@@ -2582,7 +2617,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 _w08_attack_num,_w08_attack_den=held.attack_modifier(table.items,
                     _active(work.item,work,side),_active(work.species,work,side),_w08_physical,move_type=_w08_typeless)
                 _w08_defense_num,_w08_defense_den=held.defense_modifier(table.items,
-                    _active(work.item,work,foe),_active(work.species,work,foe),_w08_physical)
+                    _active(work.item,work,foe),_active(work.species,work,foe),_w08_physical,
+                    transformed=work.transformed[rows,foe])
             if table.combat is not None:
                 _w08_attack_num,_w08_attack_den=traits.attack_modifier(table.combat,_active(work.ability,work,side),
                     _active(work.status,work,side),_w08_physical,item_num=_w08_attack_num,item_den=_w08_attack_den,
@@ -2674,8 +2710,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         _effect=effect_draws[rows,side]
         critical2=_effect[:,0]==0
         if table.critical is not None:
+            # Gen 3 batch W18: hit 2 reads effect[s][0] at ratios 1, 2, 3, 5 and crit_third[s][1] at ratio 4.
             critical2=crits.is_critical(table.critical,move,_active(work.ability,work,foe),_effect[:,0],
-                item=_active(work.item,work,side),species=_active(work.species,work,side))
+                third=crit_third_draws[rows,side,1],**_crit_holder(work,side))
         damage2=m.gen3_damage(level=_active(work.level, work, side), power=power,
             attack=jnp.where(physical, attack_stats[:, 1], attack_stats[:, 3]),
             defense=jnp.where(physical, defense_stats[:, 2], defense_stats[:, 4]),
@@ -3408,8 +3445,10 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 if table.items is not None:
                     _w05_an,_w05_ad=held.attack_modifier(table.items,_active(work.item,work,side),
                         _active(work.species,work,side),physical,move_type=typ)
+                    # Gen 3 batch W22 x W05: every hit runs its own getDamage, so Metal Powder is read per hit from the
+                    # target's CURRENT item and transformed flag.
                     _w05_dn,_w05_dd=held.defense_modifier(table.items,_active(work.item,work,foe),
-                        _active(work.species,work,foe),physical)
+                        _active(work.species,work,foe),physical,transformed=work.transformed[rows,foe])
                 if table.combat is not None:
                     _w05_power=traits.base_power(table.combat,_active(work.ability,work,foe),typ,_w05_power,
                         attacker_ability=_active(work.ability,work,side),hp=_active(work.hp,work,side),
@@ -3434,8 +3473,10 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 _w05_crit_roll,_w05_damage_roll=multihit_rules.hit_rolls(_w05_h,chance,_w05_effect,_w05_rows)
                 _w05_crit=_w05_crit_roll==0
                 if table.critical is not None:
+                    # Gen 3 batch W18 x W05: hit h at the full ratio of the attacker as it stands at this hit; its own
+                    # 16-way roll (multihit.hit_rolls) at ratios 1, 2, 3, 5 and crit_third[s][h-1] at ratio 4.
                     _w05_crit=crits.is_critical(table.critical,move,_active(work.ability,work,foe),_w05_crit_roll,
-                        item=_active(work.item,work,side),species=_active(work.species,work,side))
+                        third=crit_third_draws[rows,side,_w05_h-1],**_crit_holder(work,side))
                 _w05_damage=m.gen3_damage(level=_active(work.level,work,side),power=_w05_power,
                     attack=jnp.where(physical,_w05_as[:,1],_w05_as[:,3]),
                     defense=jnp.where(physical,_w05_ds[:,2],_w05_ds[:,4]),
@@ -4100,6 +4141,22 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 _active(work.volatile,work,side)|jnp.uint32(DESTINY_BOND),_active(work.volatile,work,side))))
             if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_bond)
             if _device_public is not None:device_public.destiny_bond(_device_public,work,side,_bond)
+            if table.critical is not None and table.critical.focus_energy is not None:
+                # Gen 3 batch W18 (WIRE-RULINGS W18; data/moves.ts:5977-6006): Focus Energy, target self, accuracy true
+                # (no accuracy draw is read), volatileStatus focusenergy: -start|X|move: Focus Energy. No onRestart, so a
+                # holder that already has the volatile fails (sim/pokemon.ts:2006-2007; -fail). Protect and a Substitute
+                # do not apply to a self-target move; `acts` is the executing-move gate, as for Destiny Bond above. It
+                # creates no same-turn later draw (X20): its user has no second action this turn.
+                _fe_use=acts & table.critical.focus_energy[move]
+                _fe_had=(_active(work.volatile,work,side)&jnp.uint32(FOCUS_ENERGY))!=0
+                _fe_start=_fe_use & ~_fe_had
+                work=work._replace(volatile=_set_active(work.volatile,work,side,jnp.where(_fe_start,
+                    _active(work.volatile,work,side)|jnp.uint32(FOCUS_ENERGY),_active(work.volatile,work,side))))
+                # No owning lifecycle receipt exists for the -start / -fail lines yet: fail closed (UNKNOWN), as Destiny Bond.
+                if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_fe_use)
+                if _device_public is not None:
+                    device_public.volatile(_device_public,work,side,'focusenergy',
+                        (_active(work.volatile,work,side)&jnp.uint32(FOCUS_ENERGY))!=0,_fe_use)
             # Fidelity M2: Perish Song (data/moves.ts:13241-13270 onHitField; data/mods/gen4/moves.ts:993-999 order 12).
             # Accuracy true and target 'all': no accuracy roll, and neither Protect nor a Substitute blocks it. For each
             # active: Soundproof's onTryHit returns null (-immune [from] ability: Soundproof; data/mods/gen7/abilities.ts:
@@ -5725,9 +5782,10 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     # lock (choicelock), so a forced-replacement request sees neither; departure clears both later anyway.
     work=work._replace(**{name:jnp.where(work.hp>0,getattr(work,name),0) for name in ("confusion_counter","choice_move")})
     # clearVolatile at the faint also ends Destiny Bond (design 2.4) and volatiles['truant'] (24c80eef), and (Gen 3 batch
-    # W13, g07_volatile_bits.md bits 3, 18, 19) ingrain, nightmare and curse: residual_volatiles.FAINT_CLEAR.
+    # W13, g07_volatile_bits.md bits 3, 18, 19) ingrain, nightmare and curse: residual_volatiles.FAINT_CLEAR; and (Gen 3
+    # batch W18, X8 F-CRIT row) focusenergy, bit 9.
     work=work._replace(volatile=jnp.where(work.hp>0,work.volatile,
-        work.volatile & jnp.uint32(~(DESTINY_BOND|TRUANT|residual_volatiles.FAINT_CLEAR)&0xffffffff)))
+        work.volatile & jnp.uint32(~(DESTINY_BOND|TRUANT|residual_volatiles.FAINT_CLEAR|FOCUS_ENERGY)&0xffffffff)))
     # Gen 3 batch W14 (M09c.R4; X8 faint union; g07_volatile_bits.md bits 14-17): and charge, mudsport, watersport, rage.
     work=work._replace(volatile=power_markers.clear_all(work.volatile,where=work.hp<=0))
     if table.restrictions is not None:
@@ -5814,6 +5872,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     # Gen 3 batch W21 (P9, X28): and of the held_extra stream, zero otherwise. quick_claw_draw is not reset here (P8): the
     # turn's roll stays until the next step that answers a move request.
     work = work._replace(held_extra_draws=jnp.where(defer_residual[:,None,None],held_extra_draws,0))
+    # Gen 3 batch W18 (G8): and of the crit_third stream (both rows, all six hit columns, verbatim), zero otherwise. On a
+    # resumed pause crit_third_draws IS state.crit_third_draws (restored above), so the original block survives.
+    work = work._replace(crit_third_draws=jnp.where(defer_residual[:,None,None],crit_third_draws,0))
     if _lifecycle_trace:
         from . import engine_baton_pass_callbacks as baton_callbacks
         _public_trace=baton_callbacks.finalize_request(_public_trace,work)

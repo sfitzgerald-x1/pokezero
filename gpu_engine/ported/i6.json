@@ -1,0 +1,12 @@
+{
+  "schema": "pokezero.ported.fragment.v1",
+  "batch": "W22",
+  "moves": [],
+  "abilities": [],
+  "items": [
+    {"id": "metalpowder", "family": "I6", "source": "data/items.ts:3996", "test": "tests/test_gpu_engine_gen3_w22.py", "note": "Gen 3 batch W22: Defense x2 for an untransformed Ditto holding it now, physical hits only (never Special Defense, never Beat Up); gpu_engine/items.py defense_modifier with the required transformed keyword."}
+  ],
+  "noop": {"moves": [], "abilities": [], "items": []},
+  "conditional": [],
+  "retires": []
+}

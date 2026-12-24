@@ -45,8 +45,22 @@ def wonder_guard_blocked(state, side, move, table):
     return traits.wonder_guard_blocks(table.combat, state.ability[rows,foe,state.active[:,foe]], move, typ, num, den)
 
 
+def intercept_critical(state, side, move, chance, table, *, crit_third):
+    """[B] bool, Gen 3 batch W18 (WIRE-RULINGS W18 "Order"; condition 2): the interception's crit, computed ONCE from the
+    pre-interception state with the full ratio (the pursuer's current item, current (transformed) species and Focus
+    Energy; critical.attacker) and the outgoing target's armor. Hit 1 coordinates: draws[s][4] at ratios 1, 2, 3, 5;
+    crit_third[s][0] at ratio 4 (`crit_third` is that [B] column). The transition passes this one value to intercept()
+    and to both device consumers (set_posterior_strike, law_strike), so all three sites read the identical result."""
+    if table.critical is None:
+        return chance[:,4]==0
+    rows = jnp.arange(state.hp.shape[0]); foe = 1-side
+    target_ability = state.ability[rows,foe,state.active[rows,foe]]
+    return crits.is_critical(table.critical,move,target_ability,chance[:,4],third=crit_third,
+        **crits.attacker(state,side))
+
+
 def intercept(state, side, slot, move, chance, table, *, eligible, contact_roll, sleep_roll=None, _reveal_masks=False,
-              held_row=None):
+              held_row=None, critical=None, crit_third=None):
     """Hit the outgoing target before switch clearing/entry, consuming one move.
 
     Caller snapshots beforeTurn registration (sleep/freeze/Truant exclude it), excludes
@@ -60,6 +74,9 @@ def intercept(state, side, slot, move, chance, table, *, eligible, contact_roll,
     its move, so the switching target's Focus Band reads column 6, and the pursuer's Shell Bell heals from the HP the
     target lost, after the contact event. Pursuit is not on King's Rock's list. No row, or a table without held_extra:
     neither item acts. The fourth value then gains (Focus Band activated, Shell Bell healed) as its last two masks.
+    Gen 3 batch W18: `critical` is the resolved crit from intercept_critical on this same pre-interception state (the
+    transition passes it). A direct caller may instead pass `crit_third` (the pursuer's crit_third[s][0] column) and the
+    crit is computed here by the same function; with a critical table and neither, it is a TypeError (no shortcut).
     """
     rows = jnp.arange(state.hp.shape[0])
     foe = 1-side
@@ -82,11 +99,14 @@ def intercept(state, side, slot, move, chance, table, *, eligible, contact_roll,
             get(state.species,side,own),False,move_type=typ)
     defense_num,defense_den = (1,1)
     if table.items is not None:
+        # Gen 3 batch W22 (I6): the outgoing target's own pokemon.transformed. Dark is Special in Gen 3, so Metal
+        # Powder (physical Defense only) never applies here; the flag is still the target's actual one.
         defense_num,defense_den = held.defense_modifier(table.items,get(state.item,foe,target),
-            get(state.species,foe,target),False)
-    critical=chance[:,4]==0
-    if table.critical is not None:
-        critical=crits.is_critical(table.critical,move,get(state.ability,foe,target),chance[:,4])
+            get(state.species,foe,target),False,transformed=state.transformed[rows,foe])
+    if critical is None:
+        if table.critical is not None and crit_third is None:
+            raise TypeError("pursuit.intercept: pass critical= (intercept_critical) or crit_third= (W18 condition 2)")
+        critical=intercept_critical(state,side,move,chance,table,crit_third=crit_third)
     # Gen 3 batch W04b: Light Screen on the outgoing target's side (data/mods/gen4/moves.ts:750-757, the Special test;
     # Dark is Special in Gen 3, data/mods/gen3/scripts.ts:5-13) halves the interception in ModifyDamagePhase1
     # (data/mods/gen3/scripts.ts:63-64); gen3_damage ignores it on a crit. Reflect never applies (physical=False).

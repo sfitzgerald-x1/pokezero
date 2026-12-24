@@ -342,10 +342,16 @@ def undo(text, delta):
 
 
 def before_w21_transition(text=None):
-    """The W17 transition.py: the live source (or `text`) with GEN3_W21_TRANSITION_DELTA undone."""
-    return undo((ROOT / 'gpu_engine/transition.py').read_text() if text is None else text, GEN3_W21_TRANSITION_DELTA)
+    """The W17 transition.py: the live source (with wave 9 undone first) or `text` with GEN3_W21_TRANSITION_DELTA undone."""
+    if text is None:
+        from tests.gpu_engine_gen3_wave9_delta import before_wave9_transition
+        text = before_wave9_transition()
+    return undo(text, GEN3_W21_TRANSITION_DELTA)
 
 
 def before_w21_state(text=None):
-    """The W17 state.py: the live source (or `text`) with GEN3_W21_STATE_DELTA undone."""
-    return undo((ROOT / 'gpu_engine/state.py').read_text() if text is None else text, GEN3_W21_STATE_DELTA)
+    """The W17 state.py: the live source (with wave 9 undone first) or `text` with GEN3_W21_STATE_DELTA undone."""
+    if text is None:
+        from tests.gpu_engine_gen3_wave9_delta import before_wave9_state
+        text = before_wave9_state()
+    return undo(text, GEN3_W21_STATE_DELTA)

@@ -43,8 +43,8 @@ law_valid, law_logp, law_p1 and law_count and the calculator's K1 class tables),
 are reported as their own family.
 
 Before any comparison, each side on its own must match the committed **leaf manifest**
-(`gpu_engine/table_gate_manifest.json`, version 2): exactly its leaf paths per family (version 2: 179 observation leaves,
-129 calculator leaves and 1 binding leaf, 309 in all; 27 are rank 0), each of its rank, dtype and whole shape (every
+(`gpu_engine/table_gate_manifest.json`, version 3): exactly its leaf paths per family (version 3: 184 observation leaves,
+129 calculator leaves and 1 binding leaf, 314 in all; 27 are rank 0), each of its rank, dtype and whole shape (every
 dimension). A leaf missing on both sides is refused there, as is any extra leaf. Every leaf must be nonempty (a
 zero-byte leaf refuses, and so does a comparison of zero bytes), and the 80 leaves the manifest puts on the source
 species axis must have its 221 rows (padding row 0 and the 220 species), so a zero-length species axis refuses. A
@@ -68,6 +68,13 @@ that the other 305 are version 1's counts per family, and that a dump missing on
 or holding one of another dtype or shape still refuses. A base tree that still carries version 1 is refused by the
 identity profile (it lists other leaves); that refusal is kept, and the comparison across the two versions is the
 mapping, not an identity run.
+
+**Version 3** retains all 309 version 2 leaves and adds five rank-1 leaves under `.belief.law_strike.posterior.items`.
+W19 adds `.i2_heal` (HP restored) and `.i2_flavour` (minus-stat code), both `int32 [130]` indexed by item.
+Its `.nature_minus` column is `int32 [26]`, one entry for `_none` and one for each of the 25 natures.
+W22 adds `.metal_powder` (`bool [130]` per item) and `.ditto_species` (`bool [421]` per engine species).
+The 80 source species axis leaves and 27 rank-0 leaves are unchanged. `tests/test_table_gate.py` checks all five
+additions by name and verifies that removing them restores the wave-2 digest.
 
 ## The gate command: a comparison and nothing else
 

@@ -108,9 +108,11 @@ class ManifestTests(unittest.TestCase):
         oldest, _ = manifest.storage_layout(text)
         live, accepted = live_layout(), manifest.accepted_storage_sets(text)
         self.assertTrue(manifest.storage_complete(live, oldest))
-        self.assertEqual(len(accepted), 17)
-        self.assertEqual([len(fields) for fields in accepted[-5:-1]], [103, 106, 108, 111])
-        wave7, w17, w21 = accepted[-3:]
+        self.assertEqual(len(accepted), 18)
+        self.assertEqual([len(fields) for fields in accepted[-6:-2]], [103, 106, 108, 111])
+        wave7, w17, w21, w18 = accepted[-4:]
+        self.assertEqual(len(w18), 114)
+        self.assertEqual(w18, w21 | {'crit_third_draws'})
         self.assertEqual(len(w21), 113)
         self.assertEqual(w21, w17 | {'quick_claw_draw', 'held_extra_draws'})
         self.assertEqual(wave7, frozenset(live['battle_state']))

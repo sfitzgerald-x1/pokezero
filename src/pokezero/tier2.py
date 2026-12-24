@@ -848,6 +848,19 @@ def _strike_damage(
         and defender.species_key in {"latias", "latios"}
     ):
         defense_mods.append((1.5, 1))
+    # Gen 3 batch W22 (I6), host parity with gpu_engine.items.defense_modifier: Metal Powder (data/items.ts:3996-4012,
+    # onModifyDefPriority 2) is chainModify(2) on Defense when pokemon.species.name === 'Ditto' && !pokemon.transformed.
+    # Physical only (never Special Defense). Every caller of this core refuses a transformed defender first
+    # (tier2 / investment 'transformed-defender', set_posterior's transform refusal); the flag is read here as well so
+    # the core never applies the factor to a transformed holder. Both factors are exact (Marvel Scale x1.5 * x2), so
+    # the chain order does not change the product.
+    if (
+        defender.item == "metalpowder"
+        and category == "Physical"
+        and defender.species_key == "ditto"
+        and not context.defender_transformed
+    ):
+        defense_mods.append((2, 1))
 
     weather_mod: Optional[tuple[float, float]] = None
     if not suppressed:

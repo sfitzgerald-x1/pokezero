@@ -5,7 +5,7 @@ import jax
 import jax.numpy as jnp
 
 from . import markers
-from .state import LEECH_SEED, TRUANT, LOCK_SLOT_LEAVES, LOCK_MON_LEAVES
+from .state import LEECH_SEED, TRUANT, FOCUS_ENERGY, LOCK_SLOT_LEAVES, LOCK_MON_LEAVES
 from .markers import BATON_BITS as MARKER_BATON_COPY
 from .residual_volatiles import BATON_COPY as RESIDUAL_BATON_COPY
 from .power_markers import BATON_COPY as POWER_MARKER_BATON_COPY
@@ -16,6 +16,10 @@ from . import locked_moves as locks
 # defensecurl (locked_moves.DEFENSE_CURL, bit 11), which is noCopy (data/moves.ts:3442), so this is empty: the five lock
 # volatiles live in their own leaves (copied below), not in the mask.
 M03_BATON_COPY = 0
+
+# Gen 3 batch W18 (WIRE-RULINGS X8 F-CRIT row; condition 5): focusenergy has no noCopy (data/moves.ts:5977-6006), so
+# copyVolatileFrom carries it to the recipient silently (no -start line on a Baton transfer).
+FOCUS_ENERGY_BATON_COPY = FOCUS_ENERGY
 
 # The volatile bits copyVolatileFrom carries (sim/pokemon.ts:1267-1274 skips only noCopy conditions). Gen 3 batch W13
 # (WIRE-RULINGS X8, M09b.R1): ingrain (ROOTED, bit 3) and curse (CURSED, bit 19) pass; nightmare (bit 18) is noCopy
@@ -29,7 +33,7 @@ M03_BATON_COPY = 0
 # 763-768) passes; minimize (bit 10) and foresight (bit 12) are noCopy and do not. Each group's named constant is ORed in;
 # no literal mask, and no earlier group's bit is removed.
 BATON_VOLATILE_COPY = (LEECH_SEED | TRUANT | RESIDUAL_BATON_COPY | POWER_MARKER_BATON_COPY | M03_BATON_COPY
-                       | RESTRICTION_BATON_COPY | MARKER_BATON_COPY)
+                       | RESTRICTION_BATON_COPY | MARKER_BATON_COPY | FOCUS_ENERGY_BATON_COPY)
 
 
 class BatonTable(NamedTuple):

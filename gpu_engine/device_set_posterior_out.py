@@ -158,7 +158,11 @@ def strike_out(tables, out, y):
     item_den = j.where(typeboost, item_den * tables.boost_den[item], item_den)
     attack_num, attack_den = traits.attack_modifier(tables.combat, attacker_ability, col(y.attacker_status), physical,
         item_num=item_num, item_den=item_den, foe_ability=defender_ability, foe_hp=max_hp)
-    defense_num, defense_den = held.defense_modifier(tables.items, defender_item, col(tables.engine_species[s]), physical)
+    # Gen 3 batch W22 (I6): transformed=False only on the proven untransformed domain: engine_device_law.strike's D8
+    # precondition carries the 'transform' refusal whenever either active is transformed (its `common`), and
+    # law_reduce refuses every row with a nonzero precondition. The refusal itself is unchanged.
+    defense_num, defense_den = held.defense_modifier(tables.items, defender_item, col(tables.engine_species[s]), physical,
+        transformed=False)
     defense_num, defense_den = traits.defense_modifier(tables.combat, defender_ability, col(y.defender_status), physical,
         item_num=defense_num, item_den=defense_den)
     weather_num, weather_den = climate.damage_modifier(tables.weather, effective, typ)

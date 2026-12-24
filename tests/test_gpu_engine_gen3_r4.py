@@ -103,10 +103,13 @@ OTHER_ITEMS = ('leftovers', 'lumberry', 'choiceband', 'thickclub', 'lightball', 
 ITEMS = ['_none', *OTHER_ITEMS, *BATCH]
 SPECIES = ['_none', 'mew', 'marowak', 'cubone', 'pikachu', 'latias', 'latios', 'clamperl']
 ABILITIES = ['_none', 'hugepower', 'guts', 'plus', 'minus']
-SPECIES_FIELDS = frozenset({'club_species', 'ball_species', 'dew_species', 'sea_species'})
+# Gen 3 batch W22 (I6) appends the [S] field ditto_species; it is a species field, not an item field.
+SPECIES_FIELDS = frozenset({'club_species', 'ball_species', 'dew_species', 'sea_species', 'ditto_species'})
 OLD_FIELDS = ('leftovers', 'lum', 'choice_band', 'thick_club', 'light_ball', 'club_species', 'ball_species', 'soul_dew',
               'dew_species', 'pinch_stat', 'knock_off', 'sticky_hold', 'trick', 'white_herb', 'type_boost')
 NEW_FIELDS = ('boost_q12', 'deep_sea_tooth', 'deep_sea_scale', 'sea_species')
+# Gen 3 batch W22 (I6) appended two fields after R4's (gpu_engine/items.py ItemTable); R4's positions are unchanged.
+W22_FIELDS = ('metal_powder', 'ditto_species')
 
 
 def metadata(items=ITEMS, species=SPECIES):
@@ -143,10 +146,11 @@ class IdentityTests(unittest.TestCase):
 
     def test_fields_are_appended_and_old_rows_hold(self):
         from gpu_engine import items
-        # CHANGED EXPECTATION (Gen 3 W19): R4's fields keep their positions; batch W19's declared suffix is appended after
-        # them. Was: _fields == OLD_FIELDS + NEW_FIELDS.
+        # CHANGED EXPECTATION (Gen 3 W19 + W22): R4's fields keep their positions; batch W19's declared suffix
+        # ('i2_heal', 'i2_flavour', 'nature_minus') and batch W22's (W22_FIELDS) are appended after them.
         self.assertEqual(items.ItemTable._fields[:len(OLD_FIELDS + NEW_FIELDS)], OLD_FIELDS + NEW_FIELDS)
-        self.assertEqual(items.ItemTable._fields, OLD_FIELDS + NEW_FIELDS + ('i2_heal', 'i2_flavour', 'nature_minus'))
+        self.assertEqual(items.ItemTable._fields,
+                         OLD_FIELDS + NEW_FIELDS + ('i2_heal', 'i2_flavour', 'nature_minus') + W22_FIELDS)
         t = items.from_metadata(metadata())
         row = lambda field, name: int(np.asarray(getattr(t, field))[ITEMS.index(name)])
         # Silk Scarf and Twisted Spoon: unchanged type and factor (4505 was the hard-coded value before R4).
@@ -374,7 +378,7 @@ class ModifierTests(unittest.TestCase):
         # Deep Sea Scale: SpD x2 on Clamperl only (data/mods/gen4/items.ts:102-109); it modifies no attack stat.
         self.assertEqual(self.item_pair('deepseascale', 'clamperl', False, water), (1, 1))
         defense = lambda item, species, physical: [int(x) for x in items.defense_modifier(
-            self.items_t, j.asarray(ITEMS.index(item)), j.asarray(SPECIES.index(species)), physical)]
+            self.items_t, j.asarray(ITEMS.index(item)), j.asarray(SPECIES.index(species)), physical, transformed=False)]
         self.assertEqual(defense('deepseascale', 'clamperl', False), [2, 1])
         self.assertEqual(defense('deepseascale', 'clamperl', True), [1, 1])
         self.assertEqual(defense('deepseascale', 'mew', False), [1, 1])
@@ -558,7 +562,8 @@ class PursuitTransferTests(unittest.TestCase):
         # Turn 2: side 0's Pursuit intercepts side 1's switch; no crit (chance[:, 4] != 0), top roll.
         chance = j.zeros((b, 12), j.int32).at[:, 4].set(1).at[:, 5].set(15)
         r, used, _ = self.p.intercept(s, 0, j.zeros(b, j.int32), j.full(b, self.NAMES.index('pursuit')), chance,
-                                      self.table, eligible=True, contact_roll=j.zeros(b, j.int32))
+                                      self.table, eligible=True, contact_roll=j.zeros(b, j.int32),
+                                      crit_third=j.ones(b, j.int32))
         self.assertTrue(bool(j.all(used)))
         boosted, plain = self.expected(4505, 4096), self.expected(1, 1)
         self.assertNotEqual(boosted, plain)

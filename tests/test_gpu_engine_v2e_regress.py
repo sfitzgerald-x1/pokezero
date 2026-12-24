@@ -884,11 +884,11 @@ def saved_cure_block(state, post):
 
 
 # The appended saved chance copies a deferring step keeps. K (Gen 3 wave 1): W03b random_power and W13 residual_ties.
-# Gen 3 wave 2 appends W05 multihit, wave 3 W08 delayed_accuracy, wave 5 W06 lock_fatigue, wave 6 W19 item_pick, and
-# wave 8 W21 held_extra ([B,2,15]) by the same rule, plus quick_claw_draw by its own (kept_quick_claw).
+# Gen 3 wave 2 appends W05 multihit, wave 3 W08 delayed_accuracy, wave 5 W06 lock_fatigue, wave 6 W19 item_pick,
+# wave 8 W21 held_extra ([B,2,15]) and wave 9 W18 crit_third ([B,2,6]) by the same rule, plus quick_claw_draw by its own (kept_quick_claw).
 K_SAVED_OPERANDS = ('random_power_draws', 'residual_tie_draws')
 W05_SAVED_OPERANDS = K_SAVED_OPERANDS + ('multihit_draws',)
-SAVED_OPERANDS = W05_SAVED_OPERANDS + ('delayed_accuracy_draws', 'lock_fatigue_draws', 'item_pick_draws', 'held_extra_draws')
+SAVED_OPERANDS = W05_SAVED_OPERANDS + ('delayed_accuracy_draws', 'lock_fatigue_draws', 'item_pick_draws', 'held_extra_draws', 'crit_third_draws')
 
 
 def kept_quick_claw(state):
@@ -903,12 +903,14 @@ def kept_quick_claw(state):
 
 def saved_operand_copies(state, post, operands=None):
     """Synthetic steps save the W03b random_power, W13 residual_ties, W05 multihit, W08 delayed_accuracy, W06
-    lock_fatigue and W19 item_pick copies too, by the engine's rule (transition.py, the sample from split(keys,2)[:,1]
-    or a resumed turn's saved copy, kept exactly where the step defers, else 0) that the Stepper's *_ok checks verify
-    independently. operands=K_SAVED_OPERANDS gives K's two copies only (the wave-1 stand-in), W05_SAVED_OPERANDS W05's three."""
+    lock_fatigue, W19 item_pick, W21 held_extra and W18 crit_third copies too, by the engine's rule (transition.py, the
+    sample from split(keys,2)[:,1] or a resumed turn's saved copy, kept exactly where the step defers, else 0) that the
+    Stepper's *_ok checks verify independently. operands=K_SAVED_OPERANDS gives K's two copies only (the wave-1 stand-in),
+    W05_SAVED_OPERANDS W05's three."""
     import jax
     import jax.numpy as j
     from gpu_engine import transition
+    from gpu_engine.critical import crit_third_chance
     from gpu_engine.held_extra import held_extra_chance
     from gpu_engine.multihit import multihit_chance
     from gpu_engine.random_power import random_power_chance
@@ -916,11 +918,11 @@ def saved_operand_copies(state, post, operands=None):
     law={'random_power_draws':random_power_chance,'residual_tie_draws':transition.residual_ties_chance,
          'multihit_draws':multihit_chance,'delayed_accuracy_draws':transition.delayed_accuracy_chance,
          'lock_fatigue_draws':transition.lock_fatigue_chance,'item_pick_draws':transition.item_pick_chance,
-         'held_extra_draws':held_extra_chance}
+         'held_extra_draws':held_extra_chance,'crit_third_draws':crit_third_chance}
     copies={}
     for name in (SAVED_OPERANDS if operands is None else operands):
         fresh=law[name](keys)
-        lane=(slice(None),)+(None,)*(fresh.ndim-1)       # [:,None] for [B,2] / [B,8]; [:,None,None] for [B,2,20]
+        lane=(slice(None),)+(None,)*(fresh.ndim-1)       # [:,None] for [B,2] / [B,8]; [:,None,None] for [B,2,20] / [B,2,6]
         used=j.where(state.pending_residual[lane],getattr(state,name),fresh)
         copies[name]=j.where(post.pending_residual[lane],used,0)
     return copies
@@ -1015,15 +1017,19 @@ class EffectAndResidualRuleTests(unittest.TestCase):
         for counter in ('shed_skin_integrity_failures', 'random_power_integrity_failures', 'residual_ties_integrity_failures'):
             self.assertEqual(report['counts'][counter], 0)
         self.assertNotIn('state.effect_draws', report['uninvolved_leaves'])
-        # Gen 3 wave 5 (W06): K's stand-in leaves the lock_fatigue copy at zero too; W05's stand-in (its three copies) leaves
-        # only that one, and only the lock_fatigue integrity counter fails.
+        # Gen 3 wave 5..9: K's stand-in leaves later copies at zero too; W05's stand-in (its three copies) leaves
+        # lock_fatigue / crit_third failing, while the four earlier counters stay 0.
         self.assertGreater(report['counts']['lock_fatigue_integrity_failures'], 0)
+        self.assertGreater(report['counts']['crit_third_integrity_failures'], 0)
         code, report, _ = self.patched('effect-w05-operands',
                                        clocked(lambda s, a, t: saving(s, a, t, operands=W05_SAVED_OPERANDS), even))
-        self.assertEqual(code, 1);self.assertGreater(report['counts']['lock_fatigue_integrity_failures'], 0)
+        self.assertEqual(code, 1)
+        self.assertGreater(report['counts']['lock_fatigue_integrity_failures'], 0)
+        self.assertGreater(report['counts']['crit_third_integrity_failures'], 0)
         for counter in ('shed_skin_integrity_failures', 'random_power_integrity_failures', 'residual_ties_integrity_failures',
                         'multihit_integrity_failures'):
             self.assertEqual(report['counts'][counter], 0)
+        self.assertNotIn('state.effect_draws', report['uninvolved_leaves'])
 
     def test_strict_baseline_reports_saved_draw_changes_on_done_lanes(self):
         import jax.numpy as j

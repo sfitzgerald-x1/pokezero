@@ -69,13 +69,15 @@ class CriticalTests(unittest.TestCase):
         chances=j.zeros((16,12),j.int32).at[:,4].set(j.arange(16))
         # Interception precedes switching, so only the outgoing holder vetoes.
         armed=s._replace(ability=s.ability.at[:,1,0].set(2))
+        # Gen 3 batch W18: a direct caller passes the pursuer's crit_third[s][0] column (1 = no crit at ratio 4; the ratio
+        # here is 1, so the column is not read).
         r,used,_=pursuit.intercept(armed,0,j.zeros(16,j.int32),j.full(16,4),chances,
-            self.table,eligible=j.ones(16,bool),contact_roll=j.full(16,59,j.int32))
+            self.table,eligible=j.ones(16,bool),contact_roll=j.full(16,59,j.int32),crit_third=j.ones(16,j.int32))
         self.assertTrue(bool(j.all(used)))
         self.assertEqual(len(set(r.hp[:,1,0].tolist())),1)
         bench=s._replace(ability=s.ability.at[:,1,1].set(2))
         r,_,_=pursuit.intercept(bench,0,j.zeros(16,j.int32),j.full(16,4),chances,
-            self.table,eligible=j.ones(16,bool),contact_roll=j.full(16,59,j.int32))
+            self.table,eligible=j.ones(16,bool),contact_roll=j.full(16,59,j.int32),crit_third=j.ones(16,j.int32))
         self.assertLess(int(r.hp[0,1,0]),int(r.hp[1,1,0]))
 
     def test_jit_batch_prefix_and_invalid_terminal_identity(self):
@@ -92,20 +94,35 @@ class CriticalTests(unittest.TestCase):
 
     def test_stick_ratio_threshold_and_species(self):
         """Stick (critical.ratio): 1 + high-crit + 2 for a Farfetch'd holding it; thresholds 1, 2, 4 on the [0,16) draw
-        (ratio 4, 1/3, reads 5: documented as not exact and refused by the planners; ratio 5 reads 8, exact)."""
+        (Gen 3 batch W18: ratio 4, 1/3, does not read the [0,16) draw at all: it reads crit_third == 0, exact; ratio 5
+        reads 8, exact)."""
         j=self.j
         meta={"vocabulary":{"moves":["_none","return","slash"],"abilities":["_none","battlearmor"],
             "items":["_none","stick","leftovers"],"species":["_none","farfetchd","mew"]}}
         t=self.c.from_metadata(meta);roll=j.arange(16)
         self.assertEqual(self.c.CRIT_THRESHOLD,(0,1,2,4,5,8))
-        for move,item,species,ratio,count in ((1,0,1,1,1),(1,1,1,3,4),(1,1,2,1,1),(1,2,1,1,1),(2,0,1,2,2),(2,1,1,4,5),
+        no_third,crit_third=j.ones_like(roll),j.zeros_like(roll)
+        for move,item,species,ratio,count in ((1,0,1,1,1),(1,1,1,3,4),(1,1,2,1,1),(1,2,1,1,1),(2,0,1,2,2),(2,1,1,4,None),
                                                (2,1,2,2,2)):
             self.assertEqual(int(self.c.ratio(t,move,item=j.asarray(item),species=j.asarray(species))),ratio)
-            hits=self.c.is_critical(t,move,0,roll,item=j.asarray(item),species=j.asarray(species))
-            self.assertEqual(int(hits.sum()),count,(move,item,species))
-            self.assertEqual(hits.tolist(),[r<count for r in range(16)])
-            self.assertFalse(bool(j.any(self.c.is_critical(t,move,1,roll,item=j.asarray(item),species=j.asarray(species)))))
-        # Without the attacker's item (Pursuit's intercept) there is no Stick; a table without the vocabularies has none.
+            hits=self.c.is_critical(t,move,0,roll,item=j.asarray(item),species=j.asarray(species),third=no_third)
+            with_zero=self.c.is_critical(t,move,0,roll,item=j.asarray(item),species=j.asarray(species),third=crit_third)
+            if count is None:
+                # Ratio 4: crit exactly when crit_third == 0, whatever the 16-way roll.
+                self.assertEqual(hits.tolist(),[False]*16,(move,item,species))
+                self.assertEqual(with_zero.tolist(),[True]*16,(move,item,species))
+            else:
+                self.assertEqual(int(hits.sum()),count,(move,item,species))
+                self.assertEqual(hits.tolist(),[r<count for r in range(16)])
+                self.assertEqual(with_zero.tolist(),hits.tolist(),(move,item,species))
+            for third in (no_third,crit_third):
+                self.assertFalse(bool(j.any(self.c.is_critical(t,move,1,roll,item=j.asarray(item),
+                    species=j.asarray(species),third=third))))
+        # A holder-aware call without crit_third is refused, never approximated.
+        with self.assertRaises(TypeError):
+            self.c.is_critical(t,2,0,roll,item=j.asarray(1),species=j.asarray(1))
+        # The holder-free unit (move and armor only; no engine crit site calls it since W18) has no Stick; a table without
+        # the vocabularies has none.
         self.assertEqual(int(self.c.is_critical(t,1,0,roll).sum()),1)
         bare=self.c.from_metadata({"vocabulary":{"moves":["_none","return"],"abilities":["_none"]}})
         self.assertEqual(bare.stick.tolist(),[False]);self.assertEqual(bare.farfetchd.tolist(),[False])
@@ -132,8 +149,8 @@ class CriticalTests(unittest.TestCase):
 
 @unittest.skipUnless(SHOWDOWN,"requires the pinned Showdown checkout")
 class StickReachTests(unittest.TestCase):
-    """No Gen 3 randbats state reaches critRatio 4 or 5, which the [0,16) draw cannot hold exactly (ratio 4) or which
-    the planners refuse: a pool change that makes one reachable trips this. Pure Python over the pinned sources."""
+    """No Gen 3 randbats state reaches critRatio 4 or 5 (since batch W18 the engine and planners resolve both exactly; this
+    records pool reach only): a pool change that makes one reachable trips this. Pure Python over the pinned sources."""
     def test_no_pool_set_reaches_ratio_four(self):
         import re
         from gpu_engine import critical as c

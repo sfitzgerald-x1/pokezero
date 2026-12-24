@@ -39,7 +39,7 @@ def _metadata(name, sha256):
 
 # ---- recorded tapes as the engine step takes them -------------------------------------------------------------
 #
-# The witnesses were recorded before ChanceInputs gained random_power and residual_ties. Every step goes through the
+# The witnesses were recorded before ChanceInputs gained random_power, residual_ties and crit_third. Every step goes through the
 # shared compatibility path tests/_kernel_witness_tape.py advance_recorded (reviewed historical generation only;
 # non-reachability established on the actual state first; no supplied operand may survive suspension; mutation control).
 
@@ -216,7 +216,8 @@ class Part1KernelWitnessTests(unittest.TestCase):
 
 _OBSERVE = {PRESSURE: (observe_party_pp, ('pp',)), ENCORE: (observe_active_encore, ('encore',)),
             KNOCKED: (observe_party_items, ('item', 'item_knocked'))}
-_FakeState = collections.namedtuple('_FakeState', ('pending_residual', 'random_power_draws', 'residual_tie_draws'))
+_FakeState = collections.namedtuple('_FakeState', ('pending_residual', 'random_power_draws', 'residual_tie_draws',
+                                                   'crit_third_draws'))
 _FakeResult = collections.namedtuple('_FakeResult', ('state', 'invalid_actions'))
 
 
@@ -236,22 +237,29 @@ class _FakeEngine:
         bank = lambda name, width: (np.asarray([t[name] for t in tapes]) if self.reads
                                     else np.zeros((lanes, width), np.int64))
         return _FakeResult(_FakeState(np.asarray([self.suspend] * lanes), bank('random_power', 2),
-                                      bank('residual_ties', 8)), np.zeros(lanes, bool))
+                                      bank('residual_ties', 8), bank('crit_third', 12)), np.zeros(lanes, bool))
 
 
 def _synthetic_state(vocabulary, moves=((), ()), types=((), ()), abilities=((), ()), volatile=((), ()),
-                     encore=((), ()), transform=((), ())):
+                     encore=((), ()), transform=((), ()), items=((), ()), species=((), ()), transform_species=(0, 0)):
     """A one-lane state of the leaves non_reachability reads. moves[side] is [(member, slot, name)], types[side]
     [(member, type)], abilities[side] [(member, ability)], volatile[side] [(member, bit)], encore[side]
-    [(member, move)], transform[side] [(slot, move)]; every other move slot is Tackle, every type Normal, every
-    ability and every other move leaf empty (vocabulary index 0)."""
+    [(member, move)], transform[side] [(slot, move)], items[side] and species[side] [(member, vocabulary index)],
+    transform_species the two recorded species indices; every other move slot is Tackle, every type Normal, every
+    ability, item, species and other move leaf empty (vocabulary index 0)."""
     move_id, type_id = vocabulary['moves'].index, vocabulary['types'].index
     leaves = dict(moves=np.full((1, 2, 6, 4), move_id('tackle'), np.int64),
                   transform_moves=np.zeros((1, 2, 4), np.int64), encore_move=np.zeros((1, 2, 6), np.int64),
                   charge_move=np.zeros((1, 2, 6), np.int64), choice_move=np.zeros((1, 2, 6), np.int64),
                   types=np.full((1, 2, 6, 2), type_id('normal'), np.int64), ability=np.zeros((1, 2, 6), np.int64),
-                  base_ability=np.zeros((1, 2, 6), np.int64), volatile=np.zeros((1, 2, 6), np.uint32))
+                  base_ability=np.zeros((1, 2, 6), np.int64), volatile=np.zeros((1, 2, 6), np.uint32),
+                  item=np.zeros((1, 2, 6), np.int64), species=np.zeros((1, 2, 6), np.int64),
+                  transform_species=np.asarray([transform_species], np.int64))
     for side in range(2):
+        for member, index in items[side]:
+            leaves['item'][0, side, member] = index
+        for member, index in species[side]:
+            leaves['species'][0, side, member] = index
         for member, slot, name in moves[side]:
             leaves['moves'][0, side, member, slot] = move_id(name)
         for member, name in types[side]:

@@ -18,6 +18,7 @@ from . import mechanics
 from .chance_consumers_pins import DOMAIN_PINS, SOURCE_PINS
 from .finite_law import (Axis, COORDINATES, ITEM_PICK_BOUND, ITEM_PICK_CONFUSION_MODULUS, Observation, PSYWAVE_MODULUS,
                          RESIDUAL_TIES_COLUMNS, Plan as FinitePlan)
+from .finite_law import CRIT_THIRD_BOUND, CRIT_THIRD_HITS   # Gen 3 batch W18 (G8)
 from .residual_volatiles import FAINT_CLEAR as RESIDUAL_VOLATILE_BITS   # Gen 3 batch W13 (_residual_tie_holders)
 
 
@@ -28,7 +29,7 @@ CONSUMERS = {
         (1, "mechanics.before_move: thaw<20"),
         (2, "mechanics.before_move: paralysis<25"),
         (3, "mechanics.before_move: confusion>=50 (a confusion the foe's Signal Beam or effects.confuse primary confusion set earlier this step included; its self-hit reads draw 5)"),
-        (4, "transition/pursuit: critical<1 or<2, or <4 for a Farfetch'd holding Stick (critical.ratio 3); formula_moves: not read by Endeavor or Super Fang (damageCallback), read by Eruption, Water Spout and False Swipe"),
+        (4, "transition/pursuit: hit-1 critical at the full ratio (critical.is_critical; Gen 3 batch W18): <1, <2, <4, <8 for ratios 1, 2, 3, 5; not read at ratio 4 (crit_third.s.1); formula_moves: not read by Endeavor or Super Fang (damageCallback), read by Eruption, Water Spout and False Swipe"),
         (5, "transition/pursuit: damage85+draw; confusion damage reuses draw; formula_moves: not read by Endeavor or Super Fang (damageCallback), read by Eruption, Water Spout and False Swipe"),
         (6, "mechanics.accuracy_hit: pinned binary64/Q12 integer-roll predicates; ohko.accuracy: OHKO draw<30+user level-target level, not read on a level failure; formula_moves.endeavor_try: not read when Endeavor fails its Try (user HP >= target HP), declared conservatively"),
         (7, "transition primary sleep; encore.apply duration; secondary.apply_chance_effects Signal Beam confusion 2+draw; transition Wrap duration 3+draw; transition effects.confuse primary confusion 2+draw; Gen 3 W06 locked_moves.after_hit lockedmove trueDuration 2+(draw&1) and Uproar duration 2+draw on a landed Thrash/Outrage/Petal Dance/Uproar; restrictions.disable_start Disable duration 2+draw (rolled by durationCallback before onStart's lastMove/PP check, so a rolled-but-failed Disable still reads it; a miss, Substitute or existing Disable fails before the draw); restrictions.spite PP loss 2+draw (rolled before the lastMove check)"),
@@ -45,13 +46,13 @@ CONSUMERS = {
         ("phazing", "phazing.choose_bench modulo bench count OR secondary.apply_contact Static/Poison Point/Flame Body/Cute Charm<20, Effect Spore<6 then its status draw//2 (<2, <4); dispatched Gen3 moves are disjoint; a W05 per-hit contact row (Double Kick and the contact multi-hit members) reads it for hit 1 only, its hits 2-5 read the seat's multihit columns 12-15"),
         ("secondary", "secondary.apply and secondary.apply_chance_effects: shared draw<chance*SereneGrace (Tri Attack's chance 20 through random_power.secondary_chance); Gen 3 W12: Fake Out's 100 and Snore's 30 flinch rows (gated_moves.with_flinch_rows, gated_moves.flinch_chance), the executing side's column"),
         ("sleep_talk", "sleep_talk.choose: draw modulo callable count before PP test"))},
-    "entry_ties.0": ("transition resumed switch installation ordering OR non-resuming second voluntary runSwitch callback ordering (transition.py:1740-1744, chance_hooks.cjs:645-646)",),
-    "entry_ties.1": ("transition resumed runSwitch callback ordering (non-resuming drag_entry_tie in chance_hooks.cjs:636-637 is simulator-only; transition.py/phazing.py never reads it)",),
+    "entry_ties.0": ("transition resumed switch installation ordering OR non-resuming second voluntary runSwitch callback ordering (transition.py:1762-1766, chance_hooks.cjs:661-662)",),
+    "entry_ties.1": ("transition resumed runSwitch callback ordering (non-resuming drag_entry_tie in chance_hooks.cjs:652-653 is simulator-only; transition.py/phazing.py never reads it)",),
     "initial_tie": ("transition.initialize unresolved initial entry ordering",),
     **{f"shed_skin.{s}": ("transition residual Shed Skin: independent roll<33 of 100",) for s in range(2)},
     # Fidelity R (design 2.1): the appended effect stream's consumers, finite_law.COORDINATES' effect.{s}.{c} axes (§6).
     **{f"effect.{s}.{c}": (use,) for s in range(2) for c, use in (
-        (0, "transition Bonemerang second hit: critical<1 or<2, or <4 with Stick (critical.is_critical); W05 hit loop hit 2 (multihit.hit_rolls) of every multi-hit member and Double Kick"),
+        (0, "transition Bonemerang second hit: critical at the full ratio (critical.is_critical; Gen 3 batch W18): <1, <2, <4, <8 for ratios 1, 2, 3, 5; not read at ratio 4 (crit_third.s.2); W05 hit loop hit 2 (multihit.hit_rolls) of every multi-hit member and Double Kick"),
         (1, "transition Bonemerang second hit: damage 85+draw; W05 hit loop hit 2 (multihit.hit_rolls) of every multi-hit member and Double Kick"),
         # Fidelity M2: the reserved columns. Column 2 is the drowsy mon's own side; column 3 is a pair tie per row.
         (2, "transition residual Yawn sleep duration 2+draw (the drowsy mon's side); secondary.apply_contact Effect Spore sleep duration 2+draw (the attacker's side; fidelity tier D: a Yawn sleep of that side reads it again in one step only after a Lum Berry cured this sleep at once, which discards the first value)"))},
@@ -75,7 +76,7 @@ CONSUMERS = {
     # (multihit_draws[rows, side]) by transition.py's W05 hit loop through multihit.py's selectors; simulator side
     # data/mods/gen3/scripts.ts:412-476. Columns 7 and 8 are Beat Up's sixth hit (Gen 3 batch W17); no other row reaches it.
     **{f"multihit.{s}.0": ("transition W05 hit loop: multihit.hit_count HIT_SAMPLE[draw] (2,2,2,3,3,3,4,5) for a [2,5] member, cuts 3, 6, 7 with masses 3/8, 3/8, 1/8, 1/8; fixed-count rows (Twineedle, Triple Kick, Double Kick) ignore it",) for s in range(2)},
-    **{f"multihit.{s}.{2 * h - 5}": (f"transition W05 hit {h}: critical<1 or<2, or <4 with Stick (multihit.hit_rolls, critical.is_critical); read only when hit {h} runs (later-hit stopping over-declared)",)
+    **{f"multihit.{s}.{2 * h - 5}": (f"transition W05 hit {h}: critical at the full ratio (multihit.hit_rolls, critical.is_critical; Gen 3 batch W18): <1, <2, <4, <8 for ratios 1, 2, 3, 5; not read at ratio 4 (crit_third.s.{h}); read only when hit {h} runs (later-hit stopping over-declared)",)
        for s in range(2) for h in (3, 4, 5)},
     **{f"multihit.{s}.{2 * h - 4}": (f"transition W05 hit {h}: damage 85+draw (multihit.hit_rolls); read only when hit {h} runs (later-hit stopping over-declared)",)
        for s in range(2) for h in (3, 4, 5)},
@@ -107,7 +108,25 @@ CONSUMERS = {
     **{f"held_extra.{s}.12": ("transition residual order 11 delayed impact (Future Sight / Doom Desire): the landing target's Focus Band, held_extra.focus_band_event draw<1 (delayed roots refused whole)",) for s in range(2)},
     **{f"held_extra.{s}.13": ("transition confusion self-hit: the holder's own Focus Band, held_extra.focus_band_event draw<1 (the lethal test over-declared)",) for s in range(2)},
     **{f"held_extra.{s}.14": ("transition Jump Kick / High Jump Kick crash: the crashing user's own Focus Band, held_extra.focus_band_event draw<1 (the lethal test over-declared)",) for s in range(2)},
+    # Gen 3 batch W18 (G8 binding text): crit_third[s][h-1], read only when hit h of side s is at crit ratio 4 (crit iff
+    # the value is 0): hit 1 at transition's ordinary hit and the Pursuit interception (pursuit.intercept_critical), hit 2
+    # at the Bonemerang second hit and the W05 hit loop, hits 3-5 at the W05 hit loop, and hit 6 for Beat Up (W17).
+    **{f"crit_third.{s}.{h}": (f"transition/pursuit hit {h} critical at ratio 4: crit_third<1 (critical.chance_event)",)
+       for s in range(2) for h in range(1, CRIT_THIRD_HITS + 1)},
 }
+
+# Gen 3 batch W18 (WIRE-RULINGS X20; W18 condition 6), declared: Focus Energy's success creates NO same-turn later draw.
+# Its user has one action this turn, and that action is Focus Energy (accuracy true: no accuracy draw; self target: no
+# secondary), so the FOCUS_ENERGY bit it sets is read first by that user's NEXT turn's crit. _crit_ratios therefore reads
+# only the bits already set at the root; a Baton recipient enters after the passer's action and does not attack this step.
+SAME_TURN_DECLARATIONS = {
+    "focusenergy": "X20: no same-turn later draw; the bit is first read by the user's next turn's crit (both speed orders)",
+}
+# Gen 3 batch W18: the retired refusal CRIT_RATIO_UNREPRESENTABLE is REPLACED (not deleted): it now names only a host
+# critical table whose high-crit column is missing while a crit coordinate is live, the one case no cut can be derived.
+CRIT_RATIO_UNREPRESENTABLE = "CRIT_RATIO_UNREPRESENTABLE"
+CRIT_SIXTEEN_THRESHOLD = {1: 1, 2: 2, 3: 4, 5: 8}   # critical.CRIT_THRESHOLD restated; ratio 4 reads crit_third
+FOCUS_ENERGY_BIT = 512   # state.FOCUS_ENERGY (volatile bit 9), restated without importing JAX
 
 # Changing any source that supplies the consumer/domain proof requires review: SOURCE_PINS and DOMAIN_PINS (one
 # whole-file sha256 per domain module, in DOMAIN_MODULES order) live in chance_consumers_pins.py.
@@ -160,14 +179,55 @@ def _opt(table, family, field, index, default=0):
     return default if values is None else values[index]
 
 
-def _stick(table, data, side, active):
-    """Stick (critical.ratio): the side's active is a Farfetch'd that holds Stick, or that a foe active holding Stick may
-    Trick it to (a superset); a host table without the fields (pre-Stick) has none."""
-    group = table.get("critical") or {}
+def _crit_ratios(table, data, side, participants, moves):
+    """Gen 3 batch W18 (WIRE-RULINGS W18 condition 2; critical.ratio): every crit ratio 1..5 a hit of `side` may reach this
+    step with one of `moves`, a conservative superset. It mirrors the kernel's ratio exactly term by term: 1 + high-crit,
+    +2 Focus Energy (the FOCUS_ENERGY bit already set on a participant: X20, SAME_TURN_DECLARATIONS), +2 Stick on
+    Farfetch'd, +1 Scope Lens, +2 Lucky Punch on Chansey, clamped to 5; a column the actual kernel table lacks is absent in
+    the kernel too (critical.ratio). Items: either seat's participants' current items and none (Trick swaps, Knock Off
+    removes). Species: either seat's participants' species and any recorded transformed species (Transform makes the
+    attacker the foe's species). None: a host critical table without its high-crit column (no cut can be derived)."""
+    group = table.get("critical")
+    if group is None:
+        return {1}   # no critical table: the kernel reads chance<1 (transition.py `critical = chance[:,4] == 0`)
+    high = group.get("high")
+    if high is None:
+        return None
     stick, farfetchd = group.get("stick"), group.get("farfetchd")
-    if stick is None or farfetchd is None or not farfetchd[data["species"][side][active[side]]]:
-        return False
-    return bool(stick[data["item"][side][active[side]]] or stick[data["item"][1-side][active[1-side]]])
+    scope, lucky, chansey = group.get("scope_lens"), group.get("lucky_punch"), group.get("chansey")
+    if scope is not None and (lucky is None or chansey is None):
+        return None   # the kernel's critical.ratio refuses this partial table too (_column)
+    items = {0} | {data["item"][q][p] for q in range(2) for p in participants[q]}
+    species = {data["species"][q][p] for q in range(2) for p in participants[q]}
+    species |= {v for v in data.get("transform_species", (0, 0)) if v}
+    energy = {0}
+    if any(int(data["volatile"][side][p]) & FOCUS_ENERGY_BIT for p in participants[side]):
+        energy.add(2)
+    out = set()
+    for move in moves:
+        base = 1 + (1 if high[move] else 0)
+        for item in items:
+            for kind in species:
+                bonus = 0
+                if stick is not None and farfetchd is not None and stick[item] and farfetchd[kind]:
+                    bonus += 2
+                if scope is not None:
+                    bonus += 1 if scope[item] else 0
+                    bonus += 2 if (lucky[item] and chansey[kind]) else 0
+                for extra in energy:
+                    out.add(min(5, base + bonus + extra))
+    return out
+
+
+def _crit_cuts(name_sixteen, name_third, ratios, use):
+    """Declare one hit's crit cuts: a [0,16) cut per reachable ratio 1, 2, 3, 5 on `name_sixteen` and, when ratio 4 is
+    reachable, the crit_third == 0 cell on `name_third` (W18 condition 3). Returns whether crit_third is live."""
+    for ratio in sorted(ratios - {4}):
+        use(name_sixteen, Observation("less_than", CRIT_SIXTEEN_THRESHOLD[ratio]))
+    if 4 in ratios:
+        use(name_third, Observation("less_than", 1))
+        return True
+    return False
 
 
 def _counter(data, name, side, slot):
@@ -475,10 +535,12 @@ MULTIHIT_COORDINATES = tuple((f"multihit.{s}.{c}", bound) for s in range(2) for 
 DELAYED_ACCURACY_COORDINATES = tuple((f"delayed_accuracy.{s}", 100) for s in range(2))
 # Gen 3 batch W06 (M03.R8 P4): the two lock_fatigue coordinates (bound 4, the holder's seat) follow delayed_accuracy.
 LOCK_FATIGUE_COORDINATES = tuple((f"lock_fatigue.{s}", 4) for s in range(2))
-# Gen 3 batch W19 (wave 6): the two item_pick coordinates (bound 60, the residual holder's seat) are finite_law's last.
+# Gen 3 batch W19 (wave 6): the two item_pick coordinates (bound 60, the residual holder's seat) follow lock_fatigue.
 ITEM_PICK_TAIL = tuple((f"item_pick.{s}", ITEM_PICK_BOUND) for s in range(2))
+# Gen 3 batch W18 (wave-9 integration): the twelve crit_third.{seat}.{hit} coordinates, appended after held_extra.*.
+CRIT_THIRD_LAYOUT = tuple((f"crit_third.{s}.{h}", CRIT_THIRD_BOUND) for s in range(2) for h in range(1, CRIT_THIRD_HITS + 1))
 # finite_law must register exactly MULTIHIT_COORDINATES right after residual_ties.*, then DELAYED_ACCURACY_COORDINATES,
-# then LOCK_FATIGUE_COORDINATES, then ITEM_PICK_TAIL, last: else a whole-root refusal.
+# then LOCK_FATIGUE_COORDINATES, then ITEM_PICK_TAIL, then HELD_COORDINATES, then CRIT_THIRD_LAYOUT, last: else a whole-root refusal.
 MULTIHIT_LAYOUT_REFUSAL = "MULTIHIT_COORDINATE_LAYOUT"
 MULTIHIT_RANGE_2_5 = -1                     # multihit.RANGE_2_5
 MULTIHIT_MAX_HITS = 5                       # multihit.MAX_HITS
@@ -510,16 +572,22 @@ HELD_KINGS_ROCK_CHANCE = 10                 # held_extra.KINGS_ROCK_CHANCE
 
 
 def _multihit_layout_problem():
-    """Gen 3 waves 2, 3, 5, 6 and 8: None when finite_law.COORDINATES holds exactly MULTIHIT_COORDINATES (names and bounds),
+    """Gen 3 waves 2, 3, 5, 6, 8 and 9: None when finite_law.COORDINATES holds exactly MULTIHIT_COORDINATES (names and bounds),
     registers no other multihit/tail coordinate, puts them right after the eight residual_ties coordinates, followed by
-    (wave 3) DELAYED_ACCURACY_COORDINATES, (wave 5) LOCK_FATIGUE_COORDINATES, (wave 6) ITEM_PICK_TAIL, and (wave 8, W21)
-    HELD_COORDINATES at the end; else the problem."""
+    (wave 3) DELAYED_ACCURACY_COORDINATES, (wave 5) LOCK_FATIGUE_COORDINATES, (wave 6) ITEM_PICK_TAIL, (wave 8, W21)
+    HELD_COORDINATES, and (wave 9, W18) CRIT_THIRD_LAYOUT at the end; else the problem."""
     width = len(MULTIHIT_COORDINATES)
-    delayed_tail, fatigue_tail, item_tail, held_tail = (
-        len(DELAYED_ACCURACY_COORDINATES), len(LOCK_FATIGUE_COORDINATES), len(ITEM_PICK_TAIL), len(HELD_COORDINATES))
-    if tuple(COORDINATES[-held_tail:]) != HELD_COORDINATES:
-        return "finite_law.COORDINATES does not end with quick_claw and the thirty held_extra.{seat}.{column} coordinates and bounds"
-    before_held = COORDINATES[:-held_tail]
+    delayed_tail, fatigue_tail, item_tail, held_tail, crit_tail = (
+        len(DELAYED_ACCURACY_COORDINATES), len(LOCK_FATIGUE_COORDINATES), len(ITEM_PICK_TAIL), len(HELD_COORDINATES),
+        len(CRIT_THIRD_LAYOUT))
+    if tuple(COORDINATES[-crit_tail:]) != CRIT_THIRD_LAYOUT:
+        return "finite_law.COORDINATES does not end with the twelve crit_third.{seat}.{hit} coordinates and bounds"
+    before_crit = COORDINATES[:-crit_tail]
+    if any(name.startswith("crit_third.") for name, _ in before_crit):
+        return "finite_law.COORDINATES registers a crit_third coordinate outside the tail"
+    if tuple(before_crit[-held_tail:]) != HELD_COORDINATES:
+        return "finite_law.COORDINATES does not hold quick_claw and the thirty held_extra.{seat}.{column} coordinates and bounds before crit_third.*"
+    before_held = before_crit[:-held_tail]
     if any(name == "quick_claw" or name.startswith("held_extra.") for name, _ in before_held):
         return "finite_law.COORDINATES registers a quick_claw or held_extra coordinate outside the frozen tail"
     if tuple(before_held[-item_tail:]) != ITEM_PICK_TAIL:
@@ -541,7 +609,7 @@ def _multihit_layout_problem():
     if tuple(earlier[-width:]) != MULTIHIT_COORDINATES:
         return "the forty multihit.{seat}.{column} coordinates and bounds do not precede the delayed_accuracy coordinates"
     if sum(name.startswith("multihit.") for name in names) != width:
-        return "finite_law.COORDINATES registers a multihit coordinate outside the frozen tail"
+        return "finite_law.COORDINATES registers a multihit coordinate outside the frozen block"
     if names[-width-RESIDUAL_TIES_COLUMNS:-width] != [f"residual_ties.{c}" for c in range(RESIDUAL_TIES_COLUMNS)]:
         return "the multihit coordinates do not follow the eight residual_ties coordinates"
     return None
@@ -705,7 +773,7 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
         data = mapping._sample(state, index)
         if data["pending_residual"]:
             # A resumed suspended turn replays its saved blocks (residual_draws.., and effect_draws at transition.py:
-            # 1348-1354), never fresh coordinates: conditional_law plans those roots. The input mapper refuses them first.
+            # 1362-1368), never fresh coordinates: conditional_law plans those roots. The input mapper refuses them first.
             return refuse("SUSPENDED_ROOT_SAVED_BLOCKS", "A pending-residual root reads its saved draws and effect blocks")
         t = _host(table._asdict() if hasattr(table, "_asdict") else table)
         if not isinstance(t, dict):
@@ -909,6 +977,8 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
         def inactive(name, reason):
             reasons[name] = reason
 
+        # Gen 3 batch W18: which crit_third.{s}.{h} coordinates a reachable ratio-4 hit makes live (hits 1-5 below).
+        crit_third_live = [[False] * (CRIT_THIRD_HITS + 1) for _ in range(2)]
         for s in range(2):
             prefix = f"draws.{s}."
             # Earlier opposing status/secondary may activate the later gate.
@@ -935,13 +1005,15 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
             random_damage |= bool(observations[prefix+"3"])
             if random_damage:
                 use(prefix+"4", Observation("less_than", 1), Observation("less_than", 2))
-                # Stick: a Farfetch'd holding it crits below 4 (ratio 3, 1/4). With a high-crit move its ratio is 4 (1/3),
-                # which no [0,16) cut represents (critical.CRIT_THRESHOLD): refused; no randbats Farfetch'd has one.
-                if live_move[s] and _stick(t, data, s, active):
-                    if any(_at(t, "critical", "high", move) for move in selected[s]):
-                        return refuse("CRIT_RATIO_UNREPRESENTABLE",
-                                      "Stick on a high-crit move is Gen 3 critRatio 4 (1/3), not a [0,16) cut")
-                    use(prefix+"4", Observation("less_than", 4))
+                # Gen 3 batch W18 (replaces the CRIT_RATIO_UNREPRESENTABLE refusal): hit 1's crit at the full ratio, a cut
+                # for every reachable ratio 1, 2, 3, 5 on draws.s.4 and the crit_third.s.1 == 0 cell at ratio 4. The
+                # Pursuit interception is hit 1 of the same seat (pursuit.intercept_critical), already in selected[s].
+                if live_move[s]:
+                    ratios = _crit_ratios(t, data, s, participants, selected[s])
+                    if ratios is None:
+                        return refuse(CRIT_RATIO_UNREPRESENTABLE, "The kernel critical table lacks its high-crit column "
+                                      "or a W18 holder column, so no crit cut can be derived")
+                    crit_third_live[s][1] = _crit_cuts(prefix+"4", f"crit_third.{s}.1", ratios, use)
                 use(prefix+"5", Observation("identity"))
             accuracy = set()
             reachable_hustle = any(_at(t, "combat", "hustle", ability) for ability in abilities[s])
@@ -1082,14 +1154,14 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
             elif not replacement and t.get("entry") is not None:
                 use("entry_ties.0", Observation("identity"))
         if any_voluntary_switch and t.get("entry") is not None:
-            inactive("draws.1.10", "Non-resuming first voluntary runSwitch reads draws.1.10 (selector transition.py:1616, ordinary run-switch use transition.py:1740-1744; chance_hooks.cjs:638-644) for one entrant only (ord_entering has one True side); onAnySwitchIn White Herb touches only its own holder and commutes, so the coin cannot change the outcome")
+            inactive("draws.1.10", "Non-resuming first voluntary runSwitch reads draws.1.10 (selector transition.py:1638, ordinary run-switch use transition.py:1762-1766; chance_hooks.cjs:654-660) for one entrant only (ord_entering has one True side); onAnySwitchIn White Herb touches only its own holder and commutes, so the coin cannot change the outcome")
         seed = [any(data["volatile"][s][p] & 4 for p in participants[s]) or
                 any(_at(t, "sustain", "seed", move) for move in selected[1-s]) for s in range(2)]
         if not replacement and all(seed):
             use("draws.0.10", Observation("identity"))
         if not replacement and all(statuses[s] & {2, 3, 4} for s in range(2)):
             use("draws.1.9", Observation("identity"))
-        # §6: the appended effect stream (fidelity R, design 2.1; M2's residual consumers). transition.py:1348-1354 reads
+        # §6: the appended effect stream (fidelity R, design 2.1; M2's residual consumers). transition.py:1362-1368 reads
         # ChanceInputs.effect; a resumed suspended turn reads the saved block instead (refused above).
         for s in range(2):
             # Attract can land before the slower actor's move in this step.
@@ -1097,7 +1169,7 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
             if live_move[s] and (any(data['volatile'][s][p] & 128 for p in participants[s])
                     or any(_opt(t, 'infatuation', 'attract', move, False) for move in selected[1-s])):
                 use(f'effect.{s}.4', Observation('less_than', 1))
-            # Bonemerang's second hit (transition.py:2671-2714, run when damage_moves.hits>1 at :3269-3270): its own critical
+            # Bonemerang's second hit (transition.py:2707-2751, run when damage_moves.hits>1 at :3306-3307): its own critical
             # roll effect[s][0] (critical.is_critical: below 2 for a high-crit move, else below 1; below 1 without the
             # table) and damage roll 85+effect[s][1]. Callers and Encore are already in the selected closure.
             critical = (t.get("critical") or {}).get("high")
@@ -1109,10 +1181,15 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
             if second_hit:
                 use(f"effect.{s}.0", *(Observation("less_than", 2 if critical is not None and critical[move] else 1)
                                        for move in sorted(second_hit)))
-                if _stick(t, data, s, active):
-                    use(f"effect.{s}.0", Observation("less_than", 4))
+                # Gen 3 batch W18: hit 2 at the full ratio (replaces the former Stick-only <4 cut): every reachable ratio
+                # 1, 2, 3, 5 on effect.s.0 and the crit_third.s.2 == 0 cell at ratio 4.
+                ratios = _crit_ratios(t, data, s, participants, second_hit)
+                if ratios is None:
+                    return refuse(CRIT_RATIO_UNREPRESENTABLE, "The kernel critical table lacks its high-crit column "
+                                  "or a W18 holder column, so no hit-2 crit cut can be derived")
+                crit_third_live[s][2] = _crit_cuts(f"effect.{s}.0", f"crit_third.{s}.2", ratios, use)
                 use(f"effect.{s}.1", Observation("identity"))
-            # Yawn's residual sleep (transition.py:5339-5358): a holder whose count is 1 when this residual runs sleeps
+            # Yawn's residual sleep (transition.py:5391-5415): a holder whose count is 1 when this residual runs sleeps
             # for 2+effect[s][2], s the drowsy mon's own side. A Yawn landing this turn sets 2 (:1803-1811), which ends
             # at the next turn's residual, and only a holder that stays in keeps a count (entry.py, baton.py drop it).
             if not replacement and any(_counter(data, "yawn_counter", s, p) == 1 for p in participants[s]):
@@ -1150,8 +1227,13 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
                     continue
                 use(names[crit_column], *(Observation("less_than", 2 if critical is not None and critical[move] else 1)
                                           for move in reach))
-                if _stick(t, data, s, active):
-                    use(names[crit_column], Observation("less_than", 4))
+                # Gen 3 batch W18 x W05: hits 3-5 at the full ratio, over the rows that can reach this hit: every reachable
+                # ratio 1, 2, 3, 5 on the hit's own multihit crit column and the crit_third.s.hit == 0 cell at ratio 4.
+                ratios = _crit_ratios(t, data, s, participants, reach)
+                if ratios is None:
+                    return refuse(CRIT_RATIO_UNREPRESENTABLE, "The kernel critical table lacks its high-crit column "
+                                  f"or a W18 holder column, so no hit-{hit} crit cut can be derived")
+                crit_third_live[s][hit] = _crit_cuts(names[crit_column], f"crit_third.{s}.{hit}", ratios, use)
                 use(names[damage_column], Observation("identity"))
             # Columns 9-10: Triple Kick's re-rolled accuracy of hits 2 and 3 (multihit.later_hit_accuracy through
             # held_extra.accuracy_hit): every reachable accuracy / evasion stage pair (a positive evasion read as 0 under
@@ -1225,18 +1307,28 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
                 inactive(name, "No reader of this W21 coordinate is reachable: no Quick Claw, King's Rock or Focus Band held by "
                     "a participant, no selected move (Sleep Talk callables and Encore lock included) that reaches its hit or crash, "
                     "a replacement request, or a delayed-impact column (delayed roots are refused whole)")
+        # Gen 3 batch W18 (G8): crit_third.{s}.{h} is live only where a ratio-4 hit is reachable (declared above: hit 1,
+        # hit 2, and the W05 hit loop's hits 3-6, hit 6 for Beat Up only); every other one is inactive by name.
+        for s in range(2):
+            for h in range(1, CRIT_THIRD_HITS + 1):
+                if crit_third_live[s][h]:
+                    continue
+                inactive(f"crit_third.{s}.{h}", f"crit_third.{s}.{h} is read only at crit ratio 4 on hit {h}"
+                    + (" (Beat Up only)" if h > MULTIHIT_MAX_HITS else "")
+                    + "; no reachable ratio-4 hit for this seat (critical.ratio over the closed selected set, "
+                    "participants' items and species, existing FOCUS_ENERGY bits; X20: Focus Energy adds no same-turn draw)")
         # Shed Skin may become statused or be copied by Trace during either action.
         # Preserve the exact 33/100 partition even when the current holder is healthy.
         for s in range(2):
             if not replacement and any(_opt(t,'entry','shed_skin',a,False) for a in abilities[s]):
                 use(f'shed_skin.{s}',Observation('less_than',33))
-        # The order-10 partial-trap pair (transition.py:4953, 5317-5329 with residual_order): effect[0][3] orders the two
+        # The order-10 partial-trap pair (transition.py:5011, 5369-5386 with residual_order): effect[0][3] orders the two
         # Wrap holders' events at equal Speed. A seat holds a trap already or gets one from the other's Wrap (:2011-2016).
         trapped = [any(_counter(data, "partial_trap_counter", s, p) > 0 for p in participants[s])
                    or any(_at(t, "effects", "wrap", move) for move in selected[1-s]) for s in range(2)]
         if not replacement and all(trapped):
             use("effect.0.3", Observation("identity"))
-        # Perish Song's order-12 pair (transition.py:5606-5627): effect[1][3] orders the two holders at equal Speed.
+        # Perish Song's order-12 pair (transition.py:5648-5674): effect[1][3] orders the two holders at equal Speed.
         # Perish Song gives every active without a count one (:1790-1798), so either seat's use reaches both.
         perish_song = any(_at(t, "effects", "perishsong", move) for choices in selected for move in choices)
         if not replacement and all(perish_song or any(_counter(data, "perish_counter", s, p) > 0 for p in participants[s])
@@ -1319,9 +1411,9 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
             if not random_power_seats[s]:
                 inactive(f"random_power.{s}", "No Psywave, Magnitude, Present or Tri Attack in this seat's closed selected set (Sleep Talk callables and Encore lock included); these four are the stream's only readers in transition.py")
         if not observations["entry_ties.0"]:
-            inactive("entry_ties.0", "Full input mapper refuses pending_residual; non-resuming second voluntary runSwitch tie (transition.py:1740-1744, chance_hooks.cjs:645-646) is read only on a double voluntary switch with an entry table")
+            inactive("entry_ties.0", "Full input mapper refuses pending_residual; non-resuming second voluntary runSwitch tie (transition.py:1762-1766, chance_hooks.cjs:661-662) is read only on a double voluntary switch with an entry table")
         if any(_at(t, "phazing", "move", move) for choices in selected for move in choices):
-            inactive("entry_ties.1", "Full input mapper refuses pending_residual; on a non-resuming drag, chance_hooks.cjs:636-637 couples entry_ties.1 on the simulator side only — transition.py/phazing.py never reads it, at most one entrant enters (clearVolatile zeroes its boosts), and White Herb commutes")
+            inactive("entry_ties.1", "Full input mapper refuses pending_residual; on a non-resuming drag, chance_hooks.cjs:652-653 couples entry_ties.1 on the simulator side only — transition.py/phazing.py never reads it, at most one entrant enters (clearVolatile zeroes its boosts), and White Herb commutes")
         else:
             inactive("entry_ties.1", "Full input mapper refuses pending_residual; resuming is false and no phazing move is in the reachable closure, so entry_ties.1 is not read")
 

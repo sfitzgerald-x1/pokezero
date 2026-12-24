@@ -65,20 +65,21 @@ class SchemaDeclarationTests(unittest.TestCase):
         self.assertEqual(g.PRE_FUTURE_ATTACK_FIELDS, W05_COMPLETE)
         self.assertEqual(g.PRE_MULTIHIT_FIELDS, W13_COMPLETE)
         self.assertEqual(g.PRE_RESIDUAL_TIES_FIELDS, W03B_COMPLETE)
-        self.assertEqual(g.STATE_SCHEMAS[:12], (CURRENT, g.PRE_HELD_EXTRA_FIELDS, g.PRE_PARTY_ORDER_FIELDS,
-                                                g.PRE_LOCK_ON_FIELDS, g.PRE_RESTRICTION_FIELDS, g.PRE_ITEM_PICK_FIELDS,
-                                                g.PRE_LOCK_FIELDS, W12_COMPLETE, W08_COMPLETE, W05_COMPLETE,
-                                                W13_COMPLETE, W03B_COMPLETE))
+        self.assertEqual(g.STATE_SCHEMAS[:13], (CURRENT, g.PRE_CRIT_THIRD_FIELDS, g.PRE_HELD_EXTRA_FIELDS,
+                                                g.PRE_PARTY_ORDER_FIELDS, g.PRE_LOCK_ON_FIELDS, g.PRE_RESTRICTION_FIELDS,
+                                                g.PRE_ITEM_PICK_FIELDS, g.PRE_LOCK_FIELDS, W12_COMPLETE, W08_COMPLETE,
+                                                W05_COMPLETE, W13_COMPLETE, W03B_COMPLETE))
         self.assertEqual(g.PRE_LOCK_FIELDS - W12_COMPLETE, frozenset(W16))
         self.assertEqual(len(set(g.STATE_SCHEMAS)), len(g.STATE_SCHEMAS))
 
     def test_only_the_current_layout_carries_the_leaf(self):
         carriers = [schema for schema in g.STATE_SCHEMAS if 'stockpile_layers' in schema]
-        self.assertEqual(carriers, [CURRENT, g.PRE_HELD_EXTRA_FIELDS, g.PRE_PARTY_ORDER_FIELDS, g.PRE_LOCK_ON_FIELDS,
-                                    g.PRE_RESTRICTION_FIELDS, g.PRE_ITEM_PICK_FIELDS, g.PRE_LOCK_FIELDS])
+        self.assertEqual(carriers, [CURRENT, g.PRE_CRIT_THIRD_FIELDS, g.PRE_HELD_EXTRA_FIELDS, g.PRE_PARTY_ORDER_FIELDS,
+                                    g.PRE_LOCK_ON_FIELDS, g.PRE_RESTRICTION_FIELDS, g.PRE_ITEM_PICK_FIELDS,
+                                    g.PRE_LOCK_FIELDS])
         # A partial layout: the leaf added to any historical generation older than W12 is not a schema,
         # nor is W16's complete layout without an earlier batch's copy it must follow.
-        for schema in g.STATE_SCHEMAS[8:]:
+        for schema in g.STATE_SCHEMAS[9:]:
             with self.subTest(fields=len(schema)):
                 self.assertNotIn(schema | frozenset(W16), g.STATE_SCHEMAS)
         self.assertEqual(W12_COMPLETE | frozenset(W16), g.PRE_LOCK_FIELDS)
@@ -207,7 +208,7 @@ class TableGateRegistryTests(unittest.TestCase):
         spec = tg.ADDED_LEAVES['state.stockpile_layers']
         self.assertEqual((spec.path, tuple(spec.shape_suffix), spec.dtype, spec.fill),
                          ('state.stockpile_layers', (2, 6), 'int32', 0))
-        self.assertEqual(tg.CURRENT_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v12')
+        self.assertEqual(tg.CURRENT_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v13')
         self.assertEqual(tg.V5_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v5')
         self.assertEqual(tg.V4_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v4')
         self.assertIn('state.stockpile_layers', tg.SNAPSHOT_SCHEMAS[tg.V5_SNAPSHOT_SCHEMA].omitted_leaves)

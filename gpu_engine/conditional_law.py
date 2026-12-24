@@ -23,10 +23,10 @@ KERNEL_MODULES = tuple("absorption action_history baton berries combat critical 
 KERNEL_PINS = {
     'absorption.py': '2d684602eb9aa69bc470b215c188533b0e1c4d8495dd5b71ca2508dc38f20623',
     'action_history.py': 'a47bdb2712f7eadaed12d91ede70be2ebe9f1c1ae3f70fe56495437997212407',
-    'baton.py': '2c52acac01b9b11f86bbb4033f5292425ea69b9a5c040831259ee1d187033b9b',
+    'baton.py': 'e30d896cfda2ff3e6668579d8c35356a22a61050ea0beff6933e19e52b16cb11',
     'berries.py': '4bcb80953693f6dc8f580dae5adde67cd5ef861f4c7505bc228c2cf94b663f64',
     'combat.py': 'f687af3b5699e160542eaf7b32bb6fc61d67ff877e77891db150da1e224365b0',
-    'critical.py': '7f8be9394e5a5473df5e6e9e9dcd242947ac0970cf5f46d50e27b27658e58f72',
+    'critical.py': '22ff5f703ed351a040c4f9f87adb6657440bdc9c045436fbd786659e074f9831',
     'damage_moves.py': '1c86c187a8fc5b5c2749e5b1e01c1676415889c6d1cb9c7f50c644b54e299101',
     'effects.py': 'e1f6e4ec1498e45d1561c4ff1fbe7853007a74ad83de6f17068daaf2ddba3d44',
     'encore.py': '3d5364dc1536a7a87ada62b9607ec184a61e6f97675df767fdd714f46af71af5',
@@ -38,7 +38,7 @@ KERNEL_PINS = {
     'gated_moves.py': 'c9bf50387857a5b39901243ce85de0dbe0423462b36565e17dc9e6a8301d5c4b',
     'held_extra.py': '4a33360daf90f40a6f36436686c05e061a257535f5c2a500f9fac359ac3a45b7',
     'infatuation.py': 'bef1bdf2adc7e2bdc3f1280871d31d25d8d6092e140ab708db11b1492437d5cd',
-    'items.py': '71c5fa402526216004f1b548140816aa835812e5adba9315d0673aadc008cc89',
+    'items.py': '252fd9ba6c8078ce63c86b819c3dc887f27653f10642cf9c7fc2610ab4f16802',
     'linked_traps.py': '743c01ee69509162e7829ae555b85f069f1c20ec9bd19cec0779d066894bade4',
     'locked_moves.py': '2a89dc8fb4949d19fc8de7dfb00c5a9c14783da6731d405061b25f4fd5d79285',
     'markers.py': '9d41fbeb6fd78b2291773370fbe466cf77acd3634741e2478ad71216d62e5b3d',
@@ -49,7 +49,7 @@ KERNEL_PINS = {
     'phazing.py': '0a457caedfca6c60272d251da18f619558f4e6a141eb31306020d4d7beaae792',
     'power_markers.py': 'f77d1e9916f3d5f2a6a6396f4f7327e5c1130e351550fd282018610ac25e32c8',
     'pressure.py': '73eefb16678fedf1885a4e11cbc8954d15706592742caa6b0b673fb4d63d698c',
-    'pursuit.py': '2f3e834cdeb6c414dae839eecd536b2cd7d470363760aeb22f228d1968753e98',
+    'pursuit.py': '4c1797bdac4635b88c640a474bedf34d92b7b2b46ad7f53cae54f1d6029160f5',
     'random_power.py': '19de7a7ae880a2e0a937a415aa166d96fb672d2f26af4d78e4ad292c4db46a6f',
     'request_law.py': '8acf28d930a70919282730766efed27305bc3e227c403ef3952c590960cb8a20',
     'residual_order.py': '9626de85cfcba4ed55043a4907d71d1d74cd8cb509b6f645a41f8cb3987f27ca',
@@ -61,20 +61,20 @@ KERNEL_PINS = {
     'sleep_talk.py': '968a78ddde87158b13f68dfcacc2158f07336d82c1be472d2283421e8583c154',
     'solar_beam.py': '5463e103392e24df7cc560003740b7e425aba766a0d1bba90ff4428606849155',
     'special_damage.py': 'dea5cbd72a435d9b115f20957f87731438ae6b4393bad35a1c84282dabf57bd0',
-    'state.py': 'f5557c643961f48e234cac4d6f250bf9aeef04f9c806371928590932910c75ac',
+    'state.py': 'f7ed4ac1eac491d953868ab033eef044284cd7f65b0f605053af8cc7d86953e6',
     'stockpile.py': '19a1a0c6b28df3591b19272ca9e82b907a93028d586d8fb5aff8efa7c20e713c',
     'sustain.py': '0b575a55f091312679058e0ab990116b1f2348f163654ae777e293c1e7b51b24',
     'transform.py': '5ff5f4613ec84b6ca7a72efec3ffd6b64dcf28d1f1672c633428a8e5dc45e20b',
-    'transition.py': '1f79368a585fdfa8b0121ad0a7a7aa1c6509472e6112bf6c2e6389fe29478092',
+    'transition.py': 'd013a90f6c9bf20ac2f4c53e4115be936d655746d833f82ec0ca9b24fe32b454',
     'two_turn.py': 'ff85923a1efa74c18c1d3b7befd0171378d751e88eb34e0a773def30f24d7819',
     'variable_moves.py': '0d3655aac5b547782457be46ebfee0b8b66ece3a360d05d4ec34cebbf801ea6d',
     'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',
 }
 MAPPING_PINS = {
-    'conditioned_future.py': '712e2de88cc3edaa04bf14370e2d7e6d947e5d8cca2f951ec92e23c261d4e315',
+    'conditioned_future.py': 'bf12b5af5e1ac256044919aa3a2e1e4366c798349e8b06c868bdadff26e4abf0',
     'fidelity_panel.py': 'ec399ca76feadbc9cf67188c5d1b21dde614abaffb1001c20385a818fbb0944c',
-    'finite_law.py': 'dc2e2aee63cbe5138a30a7d598b996b1f7b3c40e65da9cfb2926b2c946dd3c78',
-    'future_state.py': '7c26150952f5db1e3c656ba526ee6f19ea9f23fb3537b4b476f832ce9c05c716',
+    'finite_law.py': '2f19018d37ecdf3598d1eea69b6f1b63284d251275681dc63ee092d91cac3705',
+    'future_state.py': '9aa7104be971ad3de862b9e6a819027982198f4fb5806c9b0b000dcd8df7edaa',
 }
 
 
@@ -152,6 +152,12 @@ def _law():
             # suspended key (conditioned_future.SAVED_QUICK_CLAW / SAVED_HELD_EXTRA).
             axes.append(Axis(name, (), inactive_reason="A legal live pending-residual request keeps its saved "
                 "quick_claw_draw and held_extra_draws, overriding this fresh coordinate"))
+        elif name.startswith("crit_third."):
+            # Gen 3 batch W18 (G8 binding text): the resumed step reads state.crit_third_draws (transition.py,
+            # where(resuming, state.crit_third_draws, ..)), both rows and all six hit columns; the copy joins every
+            # suspended key (conditioned_future.SAVED_CRIT_THIRD). A queued ratio-4 actor refuses below.
+            axes.append(Axis(name, (), inactive_reason="A legal live pending-residual request replays its saved "
+                "crit_third copy (state.crit_third_draws), overriding this fresh coordinate"))
         else:
             reason = ("No unresolved initial entry; initial_tie is not consumed" if name == "initial_tie"
                 else "A legal live pending-residual request uses its saved capsule, overriding this fresh coordinate")
@@ -499,6 +505,50 @@ def _held_item_in_party(table, data, *fields):
     return any(0 <= item < len(row) and row[item] for row in rows for side in data["item"] for item in side)
 
 
+# Gen 3 batch W18 (G8 binding text: "conditional-law replay must use the saved draw or refuse unsupported replay"). The
+# resumed JAX step replays state.crit_third_draws, and conditioned_future binds the copy into every suspended key. The
+# version-1 native resume wire (CAPSULE_FIELDS, unchanged) cannot carry it, so a queued actor that can reach crit ratio 4
+# (the faster-Baton / slower-Focus-Energy counterexample) refuses the whole root by this name. Restated without JAX.
+SAVED_CRIT_THIRD_QUEUED_RATIO_FOUR = "SAVED_CRIT_THIRD_QUEUED_RATIO_FOUR"
+_FOCUS_ENERGY_BIT = 512   # state.FOCUS_ENERGY
+
+
+def _critical_columns(table):
+    """The kernel critical table's ratio columns as host lists (the actual supplied table: a MoveTable or its host dict);
+    None without a critical table. A column the table lacks is None (the kernel's critical.ratio omits it too)."""
+    group = table.get("critical") if isinstance(table, dict) else getattr(table, "critical", None)
+    if group is None:
+        return None
+    read = group.get if isinstance(group, dict) else (lambda name: getattr(group, name, None))
+    host = lambda value: None if value is None else [bool(v) for v in (value.tolist() if hasattr(value, "tolist") else value)]
+    return {name: host(read(name)) for name in ("high", "stick", "farfetchd", "scope_lens", "lucky_punch", "chansey")}
+
+
+def _queued_crit_ratio_four(table, data):
+    """Gen 3 batch W18: whether the resumed step's only actor (the queued one) can hit at crit ratio 4 with any move its
+    active knows (its executed move is one of them: the queued slot, a charge move, an Encore lock or a Sleep Talk
+    callable). Item, species (transformed species while transformed) and the FOCUS_ENERGY bit are the active's current
+    ones: nothing else acts before it in a resumed turn. Mirrors critical.ratio term by term."""
+    actor = data["queued_actor"]
+    if actor not in (0, 1):
+        return False
+    cols = _critical_columns(table)
+    if cols is None or cols["high"] is None:
+        return False
+    active = data["active"][actor]
+    item = data["item"][actor][active]
+    transformed = data.get("transformed", (False, False))[actor]
+    species = data["transform_species"][actor] if transformed else data["species"][actor][active]
+    bonus = 2 if int(data["volatile"][actor][active]) & _FOCUS_ENERGY_BIT else 0
+    if cols["stick"] is not None and cols["farfetchd"] is not None and cols["stick"][item] and cols["farfetchd"][species]:
+        bonus += 2
+    if cols["scope_lens"] is not None:
+        bonus += 1 if cols["scope_lens"][item] else 0
+        bonus += 2 if (cols["lucky_punch"][item] and cols["chansey"][species]) else 0
+    return any(0 <= move < len(cols["high"]) and min(5, 1 + int(cols["high"][move]) + bonus) == 4
+               for move in data["moves"][actor][active])
+
+
 def plan_for_suspension(state, index, actions, table, metadata, *, certificate,
                         cap, native_module=None, search_module=None):
     """Bind legality and all four fresh entry-tie cases before JAX executes.
@@ -596,6 +646,13 @@ def plan_for_suspension(state, index, actions, table, metadata, *, certificate,
             return refuse(SAVED_HELD_EXTRA_QUEUED_MOVE, "A queued move remains and a party holds King's Rock or Focus Band: "
                 "the resumed step replays the saved held_extra_draws copy, which the version-1 native resume wire "
                 "(CAPSULE_FIELDS) cannot carry")
+        # Gen 3 batch W18 (G8): the saved crit_third copy is replayed by the JAX step and bound into every suspended key;
+        # a queued actor that can crit at ratio 4 would need it on the native side too, which the wire cannot carry.
+        # Checked after the refusals above, so an earlier batch's refusal keeps its own name.
+        if _queued_crit_ratio_four(table, data):
+            return refuse(SAVED_CRIT_THIRD_QUEUED_RATIO_FOUR, "The queued actor can hit at crit ratio 4 (its current item, "
+                "species and Focus Energy with a move its active knows), which reads the saved crit_third_draws copy in "
+                "the resumed step; the version-1 native resume wire (CAPSULE_FIELDS) cannot carry it")
         from .transition import action_mask
         # The actual supplied table participates in legality. No native-value
         # equality test is used to hide deterministic table divergences.

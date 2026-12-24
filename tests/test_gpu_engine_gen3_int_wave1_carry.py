@@ -42,6 +42,10 @@ W05_BOUNDS = (8,) + (16,) * 8 + (100,) * 3 + (60,) * 4 + (4,) * 4
 W05_ZERO = [[0] * 20, [0] * 20]
 W05_BANK = [[bound - 1 for bound in W05_BOUNDS], [column % 4 for column in range(20)]]   # every column's top; small values
 W05_SAVED = [[column % 4 for column in range(20)], [(column + 1) % 4 for column in range(20)]]   # differs from W05_BANK
+# Gen 3 batch W18 (G8 binding text, wave-9 integration): crit_third [seat][hit-1], 2 x 6, bound 3.
+W18_ZERO = [[0] * 6, [0] * 6]
+W18_BANK = [[1, 0, 2, 0, 1, 0], [2, 2, 0, 1, 0, 0]]
+W18_SAVED = [[(cell + 1) % 3 for cell in row] for row in W18_BANK]   # differs from W18_BANK in every cell
 
 
 def _zeros_block(batch=1):
@@ -55,7 +59,7 @@ def _zeros_block(batch=1):
 
 
 def _w05_block(batch=1, bank=None):
-    """W05's eleven-field block: K's ten fields and a [B,2,20] multihit bank (zero unless given)."""
+    """W05's eleven-field block: K's ten fields and a [B,2,20] multihit bank (zero unless given), later streams absent."""
     import jax.numpy as j
     value = j.zeros((batch, 2, 20), j.int32) if bank is None else j.asarray([bank] * batch, j.int32)
     return _zeros_block(batch)._replace(multihit=value)
@@ -67,10 +71,17 @@ def _w08_block(batch=1, bank=None):
     return _w05_block(batch, bank)._replace(delayed_accuracy=j.full((batch, 2), 99, j.int32))
 
 
-def _current_block(batch=1, bank=None):
+def _w06_block(batch=1, bank=None):
     """W06's thirteen-field block: W08's twelve and a zero [B,2] lock_fatigue."""
     import jax.numpy as j
     return _w08_block(batch, bank)._replace(lock_fatigue=j.zeros((batch, 2), j.int32))
+
+
+def _current_block(batch=1, bank=None, third=None):
+    """Current block through W18: W06's block plus crit_third ([B,2,6] zero unless given)."""
+    import jax.numpy as j
+    value = j.zeros((batch, 2, 6), j.int32) if third is None else j.asarray([third] * batch, j.int32)
+    return _w06_block(batch, bank)._replace(crit_third=value)
 
 
 def _sampled_block(batch=1):
@@ -113,7 +124,9 @@ class GridBatchChanceTests(unittest.TestCase):
         self.assertEqual(shapes['item_pick'], (1, 2))                         # W19: CI position 13
         self.assertEqual(tuple(shapes).index('item_pick'), 13)
         self.assertEqual((shapes['quick_claw'], shapes['held_extra']), ((1,), (1, 2, 15)))  # W21: CI 14, 15
-        self.assertEqual(len(shapes), 16)
+        self.assertEqual(shapes['crit_third'], (1, 2, 6))                     # W18: CI position 16
+        self.assertEqual(tuple(shapes).index('crit_third'), 16)
+        self.assertEqual(len(shapes), 17)
         sampled = _sampled_block(1)
         for name in transition.ChanceInputs._fields:
             self.assertEqual(tuple(getattr(sampled, name).shape), shapes[name], name)
@@ -121,8 +134,8 @@ class GridBatchChanceTests(unittest.TestCase):
 
     def test_current_block_passes(self):
         # Before the repair: zip(chance, eight shapes, strict=True) raised for every ten-field block.
-        # The current block is the thirteen-field one (a zero bank and a bank at every column's top) and a real sample.
-        for chance in (_current_block(), _current_block(bank=W05_BANK), _sampled_block(1)):
+        # The current block (zero banks and nonzero W05 / W18 banks) and a real sample.
+        for chance in (_current_block(), _current_block(bank=W05_BANK, third=W18_BANK), _sampled_block(1)):
             self.p.check_grid_chance(chance)
             with self.assertRaisesRegex(ValueError, 'typed in-bounds grid root index'):
                 self.grid(chance)
@@ -132,7 +145,7 @@ class GridBatchChanceTests(unittest.TestCase):
         block = _zeros_block()
         self.assertIsNone(block.multihit)
         self.assertIsNone(_w05_block().delayed_accuracy)
-        for chance in (_w05_block(bank=W05_BANK),                               # W05's eleven-field block (before W08)
+        for chance in (_w05_block(bank=W05_BANK),                               # W05's eleven-field block (before W08..W18)
                        transition.ChanceInputs(*_w05_block()[:11]),             # the same, positional
                        block,                                                   # K's ten-field block (before W05)
                        transition.ChanceInputs(*block[:10]),                    # the same, positional
@@ -190,6 +203,19 @@ class GridBatchChanceTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'chance layout required: delayed_accuracy'):
                     self.p.check_grid_chance(chance)
                 with self.assertRaisesRegex(ValueError, 'chance layout required: delayed_accuracy'):
+                    self.p.check_grid_chance_presence((chance,))
+
+    def test_malformed_crit_third_bank_refuses_by_name(self):
+        """W18 only: a wrong-shape or non-int32 bank refuses by name."""
+        import jax.numpy as j
+        block = _w05_block()
+        for value in (j.zeros((1, 2), j.int32), j.zeros((1, 2, 5), j.int32), j.zeros((2, 2, 6), j.int32),
+                      j.zeros((1, 2, 6), j.float32), j.zeros((1, 2, 6), j.bool_)):
+            chance = block._replace(crit_third=value)
+            with self.subTest(shape=value.shape, dtype=str(value.dtype)):
+                with self.assertRaisesRegex(ValueError, 'chance layout required: crit_third'):
+                    self.p.check_grid_chance(chance)
+                with self.assertRaisesRegex(ValueError, 'chance layout required: crit_third'):
                     self.grid(chance)
 
     def test_an_undeclared_appended_field_refuses_by_name(self):
@@ -204,9 +230,12 @@ class GridBatchChanceTests(unittest.TestCase):
         with patch.object(self.p, 'grid_chance_shapes', lambda: {k: v for k, v in shapes.items() if k != 'multihit'}):
             with self.assertRaisesRegex(ValueError, 'undeclared multihit'):
                 self.p.check_grid_chance(_current_block())
-        # Gen 3 batch W06: the same for the appended lock_fatigue
+        # Gen 3 batch W06 and W18: the same for lock_fatigue and crit_third
         with patch.object(self.p, 'grid_chance_shapes', lambda: {k: v for k, v in shapes.items() if k != 'lock_fatigue'}):
             with self.assertRaisesRegex(ValueError, 'undeclared lock_fatigue$'):
+                self.p.check_grid_chance(_current_block())
+        with patch.object(self.p, 'grid_chance_shapes', lambda: {k: v for k, v in shapes.items() if k != 'crit_third'}):
+            with self.assertRaisesRegex(ValueError, 'undeclared crit_third'):
                 self.p.check_grid_chance(_current_block())
 
     def test_a_grid_mixing_k_and_current_blocks_refuses_by_name(self):
@@ -216,11 +245,13 @@ class GridBatchChanceTests(unittest.TestCase):
         self.p.check_grid_chance_presence((_zeros_block(), _zeros_block()))
         self.p.check_grid_chance_presence((_w05_block(), _w05_block(bank=W05_BANK)))
         self.p.check_grid_chance_presence((_w08_block(), _w08_block(bank=W05_BANK)))
+        self.p.check_grid_chance_presence((_w06_block(), _w06_block(bank=W05_BANK)))
         for older, newer, names in ((_zeros_block(), _w05_block(), 'multihit'),
                                     (_w05_block(), _w08_block(), 'delayed_accuracy'),
-                                    (_w08_block(), _current_block(), 'lock_fatigue'),
-                                    (_w05_block(), _current_block(), 'delayed_accuracy,lock_fatigue'),
-                                    (_zeros_block(), _current_block(), 'multihit,delayed_accuracy,lock_fatigue')):
+                                    (_w08_block(), _w06_block(), 'lock_fatigue'),
+                                    (_w06_block(), _current_block(), 'crit_third'),
+                                    (_w05_block(), _w06_block(), 'delayed_accuracy,lock_fatigue'),
+                                    (_zeros_block(), _w06_block(), 'multihit,delayed_accuracy,lock_fatigue')):
             with self.subTest(names=names):
                 with self.assertRaisesRegex(ValueError, self.p.MIXED_CHANCE_PRESENCE + ': ' + names + '$'):
                     self.p.check_grid_chance_presence((older, newer))
@@ -264,9 +295,9 @@ class RolloutTruthCapsuleTests(unittest.TestCase):
 
     def test_current_capsule(self):
         from gpu_engine import transition
-        # The current capsule carries all sixteen fields (K's ten, W05's [1,2,20], W08's [1,2], W06's [1,2], W19's [1,2], W21's quick_claw + held_extra).
+        # The current capsule carries all seventeen fields (K's ten, W05's [1,2,20], W08's [1,2], W06's [1,2], W19's [1,2], W21's quick_claw + held_extra, W18's [1,2,6]).
         current = _capsule(multihit=[W05_BANK], delayed_accuracy=[[99, 3]], lock_fatigue=[[0, 3]], item_pick=[[3, 59]],
-                           quick_claw=[4], held_extra=[[[99] * 6 + [9] * 9, [0] * 15]])
+                           quick_claw=[4], held_extra=[[[99] * 6 + [9] * 9, [0] * 15]], crit_third=[W18_BANK])
         arrays = self.drt.chance_capsule(current)
         self.assertEqual(tuple(arrays), transition.ChanceInputs._fields)
         self.assertTrue(all(a.dtype == np.int32 for a in arrays.values()))
@@ -280,9 +311,10 @@ class RolloutTruthCapsuleTests(unittest.TestCase):
         self.assertEqual(np.asarray(out.item_pick).tolist(), [[3, 59]])
         self.assertEqual((np.asarray(out.quick_claw).tolist(), np.asarray(out.held_extra).tolist()),
                          ([4], [[[99] * 6 + [9] * 9, [0] * 15]]))
-        # W05's eleven-field capsule is now a historical one: item_pick, quick_claw, held_extra absent, key-derived.
+        self.assertEqual(np.asarray(out.crit_third).tolist(), [W18_BANK])
+        # W05's eleven-field capsule is now a historical one: later fields absent, key-derived.
         w05 = self.child(_capsule(multihit=[W05_BANK]))
-        self.assertIsNone(w05.item_pick); self.assertIsNone(w05.quick_claw); self.assertIsNone(w05.held_extra)
+        self.assertIsNone(w05.item_pick); self.assertIsNone(w05.quick_claw); self.assertIsNone(w05.held_extra); self.assertIsNone(w05.crit_third)
         sampled = {k: np.asarray(v).tolist() for k, v in _sampled_block(1)._asdict().items()}   # as the bank's _host
         self.assertEqual(set(self.drt.chance_capsule(sampled)), set(transition.ChanceInputs._fields))
 
@@ -296,13 +328,14 @@ class RolloutTruthCapsuleTests(unittest.TestCase):
                 self.assertNotIn('multihit', capsule)
                 self.assertEqual(set(self.drt.chance_capsule(capsule)), set(capsule))
                 out = self.child(capsule)
-                for name in (*absent, 'multihit', 'delayed_accuracy', 'lock_fatigue'):
+                for name in (*absent, 'multihit', 'delayed_accuracy', 'lock_fatigue', 'crit_third'):
                     self.assertIsNone(getattr(out, name), name)       # the step derives it from the keys
-        # W05's eleven-field capture keeps its bank; only delayed_accuracy and lock_fatigue are derived.
+        # W05's eleven-field capture keeps its bank; later streams are derived.
         out = self.child(_capsule(multihit=[W05_BANK]))
         self.assertEqual(np.asarray(out.multihit).tolist(), [W05_BANK])
         self.assertIsNone(out.delayed_accuracy)
         self.assertIsNone(out.lock_fatigue)
+        self.assertIsNone(out.crit_third)
         # Gen 3 batch W06: each stream is optional on its own.
         out = self.child(_capsule(lock_fatigue=[[0, 3]]))
         self.assertIsNone(out.multihit)
@@ -365,7 +398,15 @@ class RolloutTruthCapsuleTests(unittest.TestCase):
             quick_claw_shape=(_capsule(quick_claw=[[0, 0]]), 'quick_claw'),
             held_extra_columns=(_capsule(held_extra=[[[0] * 14] * 2]), 'held_extra'),
             held_extra_band_bound=(_capsule(held_extra=[[[0] * 6 + [10] + [0] * 8, [0] * 15]]), 'held_extra'),
-            held_extra_none=(_capsule(held_extra=None), 'held_extra'))
+            held_extra_none=(_capsule(held_extra=None), 'held_extra'),
+            # W18 only: malformed crit_third banks.
+            third_bound=(_capsule(crit_third=[[[3] + [0] * 5, [0] * 6]]), 'crit_third'),
+            third_negative=(_capsule(crit_third=[[[-1] + [0] * 5, [0] * 6]]), 'crit_third'),
+            third_shape=(_capsule(crit_third=[[0] * 6]), 'crit_third'),
+            third_five_hits=(_capsule(crit_third=[[[0] * 5] * 2]), 'crit_third'),
+            third_float=(_capsule(crit_third=[[[0.5] * 6] * 2]), 'crit_third'),
+            third_bool_cell=(_capsule(crit_third=[[[True] + [0] * 5, [0] * 6]]), 'crit_third'),
+            third_none=(_capsule(crit_third=None), 'crit_third'))
         for label, (capsule, name) in cases.items():
             with self.subTest(label=label):
                 with self.assertRaisesRegex(ValueError, name):
@@ -383,9 +424,10 @@ class RolloutTruthCapsuleTests(unittest.TestCase):
         self.assertTrue({'effect', 'shed_skin', 'random_power', 'residual_ties'} <= set(self.drt.OPTIONAL_CAPSULE_FIELDS))
         self.assertEqual(set(self.drt.OPTIONAL_CAPSULE_FIELDS),
                          {'effect', 'shed_skin', 'random_power', 'residual_ties', 'multihit', 'delayed_accuracy',
-                          'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra'})
+                          'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third'})
         self.assertTrue({'random_power_draws', 'residual_tie_draws', 'multihit_draws', 'delayed_accuracy_draws',
-                         'lock_fatigue_draws', 'item_pick_draws', 'quick_claw_draw', 'held_extra_draws'}
+                         'lock_fatigue_draws', 'item_pick_draws', 'quick_claw_draw', 'held_extra_draws',
+                         'crit_third_draws'}
                         <= set(engine_state.BattleState._fields))
         self.assertFalse(set(self.drt.OPTIONAL_CAPSULE_FIELDS) & set(engine_state.BattleState._fields))
         self.assertNotIn('multihit_draws', self.drt.OPTIONAL_CAPSULE_FIELDS)
@@ -438,6 +480,7 @@ class StorageLayoutTests(unittest.TestCase):
                     if fields != g.PRE_RESIDUAL_TIES_FIELDS:
                         self.assertEqual(np.asarray(state.random_power_draws).tolist(), [[0, 0]])
                     self.assertEqual(np.asarray(state.multihit_draws).tolist(), [W05_ZERO])      # W05: neutral bank
+                    self.assertEqual(np.asarray(state.crit_third_draws).tolist(), [W18_ZERO])    # W18: neutral bank
 
     def test_ks_complete_layout_is_a_historical_layout(self):
         """W05: K's complete 83-field layout (the current layout before W05) is an actual historical generation: it keeps
@@ -457,6 +500,23 @@ class StorageLayoutTests(unittest.TestCase):
                 np.testing.assert_array_equal(np.asarray(state.random_power_draws), power)
                 self.assertEqual(np.asarray(state.multihit_draws).tolist(), [W05_ZERO])
                 self.assertEqual(np.asarray(state.multihit_draws).dtype, np.int32)
+
+    def test_w05s_complete_layout_is_a_historical_layout(self):
+        """W18: W05's complete 84-field layout (the current layout before W18) keeps its own saved copies and gains only the
+        neutral zero crit_third bank, with its own layout or the current one."""
+        g = self.g
+        self.assertEqual(len(g.PRE_CRIT_THIRD_FIELDS), 84)
+        self.assertNotIn('crit_third_draws', g.PRE_CRIT_THIRD_FIELDS)
+        for own_layout in (True, False):
+            with self.subTest(own_layout=own_layout):
+                packet, layout = _packet(g.PRE_CRIT_THIRD_FIELDS, multihit_draws=np.asarray([W05_SAVED], np.int32),
+                                         pending_residual=np.asarray([True]))
+                if not own_layout:
+                    layout = _packet(g.STATE_FIELDS)[1]
+                state = g.decode_state(packet, layout)
+                self.assertEqual(np.asarray(state.multihit_draws).tolist(), [W05_SAVED])
+                self.assertEqual(np.asarray(state.crit_third_draws).tolist(), [W18_ZERO])
+                self.assertEqual(np.asarray(state.crit_third_draws).dtype, np.int32)
 
     def test_malformed_layout_with_matching_malformed_packet_refuses(self):
         # Before the repair the explicit appended-leaf check ran only when the packet LACKED the leaf, so each of these
@@ -481,7 +541,11 @@ class StorageLayoutTests(unittest.TestCase):
                  (g.STATE_FIELDS, 'quick_claw_draw', [1], 'int32', [[-1]]),
                  (g.STATE_FIELDS, 'quick_claw_draw', [], 'int64', [-1]),
                  (g.STATE_FIELDS, 'held_extra_draws', [2, 14], 'int32', [[[0] * 14] * 2]),
-                 (g.PRE_HELD_EXTRA_FIELDS, 'multihit_draws', [2, 19], 'int32', [[[0] * 19] * 2])]
+                 (g.PRE_HELD_EXTRA_FIELDS, 'multihit_draws', [2, 19], 'int32', [[[0] * 19] * 2]),
+                 # W18: the crit_third leaf on the current layout, and W05's leaf on the (now historical) W21 layout.
+                 (g.STATE_FIELDS, 'crit_third_draws', [2, 5], 'int32', [[[0] * 5] * 2]),
+                 (g.STATE_FIELDS, 'crit_third_draws', [2, 6], 'int64', [W18_ZERO]),
+                 (g.PRE_CRIT_THIRD_FIELDS, 'multihit_draws', [2, 19], 'int32', [[[0] * 19] * 2])]
         for fields, name, shape, dtype, value in cases:
             with self.subTest(fields=len(fields), name=name, shape=shape, dtype=dtype):
                 packet, layout = _packet(fields)
@@ -502,7 +566,11 @@ class StorageLayoutTests(unittest.TestCase):
                             # W21: malformed current I4 leaves
                             ('quick_claw_draw', [5]), ('quick_claw_draw', [-2]), ('quick_claw_draw', [[0]]),
                             ('held_extra_draws', [[[0] * 14] * 2]),
-                            ('held_extra_draws', [[[100] + [0] * 14, [0] * 15]])):
+                            ('held_extra_draws', [[[100] + [0] * 14, [0] * 15]]),
+                            # W18: a malformed current crit_third copy (shape, bound, sign, float, bool cell)
+                            ('crit_third_draws', [[[0] * 6]]), ('crit_third_draws', [[[3] + [0] * 5, [0] * 6]]),
+                            ('crit_third_draws', [[[-1] + [0] * 5, [0] * 6]]), ('crit_third_draws', [[[0.0] * 6] * 2]),
+                            ('crit_third_draws', [[[True] + [0] * 5, [0] * 6]])):
             with self.subTest(name=name, value=value):
                 packet, layout = _packet(g.STATE_FIELDS)
                 packet[name] = value
@@ -768,6 +836,46 @@ class StorageLayoutTests(unittest.TestCase):
                 with self.subTest(name=name, bad=bad), self.assertRaisesRegex(
                         ValueError, 'actual original finite chance operands required: ' + name):
                     control.begin(captured(packet, **{name: bad}), layout)
+
+    def test_chance_control_replays_or_refuses_the_saved_crit_third_copy(self):
+        """W18 (wave-9 integration), the same rule: a suspended turn replays the state's saved copy, a closed one the input;
+        a suspended W21-layout packet has no saved copy, so a capture carrying the stream refuses and writes nothing, while
+        a capture without it keeps its historical reading."""
+        g = self.g
+        current_layout = _packet(g.STATE_FIELDS)[1]
+        with tempfile.TemporaryDirectory() as folder:
+            control = self.control(folder)
+            for pending in (False, True):
+                with self.subTest(pending=pending, packet='current'):
+                    packet, layout = _packet(g.STATE_FIELDS, pending_residual=np.asarray([pending]),
+                                             crit_third_draws=np.asarray([W18_SAVED if pending else W18_ZERO], np.int32))
+                    value = control.begin(dict(before=dict(state=packet), chance=self.chance(crit_third=[W18_BANK]),
+                                               stream_id=1, request=2), layout)
+                    self.assertEqual(value['crit_third'], W18_SAVED if pending else W18_BANK)
+                    self.assertEqual(json.loads(control.control.read_text())['crit_third'], value['crit_third'])
+                    for bad in ([W18_BANK, W18_BANK], [[[0] * 5] * 2], [[[3] + [0] * 5, [0] * 6]], [[[0.5] * 6] * 2],
+                                [[[True] + [0] * 5, [0] * 6]]):
+                        with self.assertRaisesRegex(ValueError, 'actual original finite chance operands required'):
+                            control.begin(dict(before=dict(state=packet), chance=self.chance(crit_third=bad), stream_id=1,
+                                               request=2), layout)
+                packet, own_layout = _packet(g.PRE_CRIT_THIRD_FIELDS, pending_residual=np.asarray([pending]),
+                                             multihit_draws=np.asarray([W05_SAVED if pending else W05_ZERO], np.int32))
+                for label, layout in (('historical_layout', own_layout), ('current_layout', current_layout)):
+                    with self.subTest(pending=pending, packet='w21', layout=label):
+                        self.assertEqual(np.asarray(g.decode_state(packet, layout).crit_third_draws).tolist(), [W18_ZERO])
+                        captured = lambda chance: dict(before=dict(state=packet), chance=chance, stream_id=1, request=2)
+                        value = control.begin(captured(self.chance(multihit=[W05_BANK])), layout)
+                        self.assertNotIn('crit_third', value)
+                        self.assertEqual(value['multihit'], W05_SAVED if pending else W05_BANK)
+                        control.control.unlink(missing_ok=True)
+                        carrying = captured(self.chance(multihit=[W05_BANK], crit_third=[W18_BANK]))
+                        if pending:
+                            with self.assertRaisesRegex(ValueError,
+                                                        '^actual original finite chance operands required: crit_third$'):
+                                control.begin(carrying, layout)
+                            self.assertFalse(control.control.exists())     # nothing was written for the refused turn
+                        else:
+                            self.assertEqual(control.begin(carrying, layout)['crit_third'], W18_BANK)
 
     # The same rule for the two older optional streams: a suspended turn replays a saved random_power / residual_ties copy
     # only when the actual saved packet carries that leaf. The complete layout immediately before each leaf is the

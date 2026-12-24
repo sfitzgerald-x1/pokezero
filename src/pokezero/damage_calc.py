@@ -74,8 +74,10 @@ SPECIAL_MOVES = {'return': 1, 'flail': 2, 'reversal': 2, 'solarbeam': 3, 'facade
 RETURN_BASE_POWER = 102
 # Accuracy-true damaging moves (the dex payload maps true to 100); the reachable ones are aerialace and magicalleaf.
 ALWAYS_HIT = frozenset({'aerialace', 'magicalleaf', 'swift', 'shockwave', 'faintattack', 'shadowpunch', 'vitalthrow'})
+# The twelve Gen 3 critRatio 2 moves (gpu_engine/critical.py HIGH_CRIT). Gen 3 batch W18 (PROVISIONAL): Razor Wind
+# (data/moves.ts:14806, critRatio 2) was omitted here; it is now included, so a computed Razor Wind row reads stage 2.
 HIGH_CRIT = frozenset({'crosschop', 'leafblade', 'razorleaf', 'slash', 'karatechop', 'crabhammer', 'aeroblast',
-                       'skyattack', 'blazekick', 'poisontail', 'aircutter'})
+                       'skyattack', 'blazekick', 'poisontail', 'aircutter', 'razorwind'})
 # Self-drops that change the next use's damage: (stat 1=atk 2=spa, stages per use).
 SELF_DROP = {'overheat': (2, 2), 'psychoboost': (2, 2), 'superpower': (1, 1)}
 SPECIES_SPECIAL = {'marowak': 1, 'cubone': 1, 'pikachu': 2, 'latias': 3, 'latios': 3, 'farfetchd': 4}

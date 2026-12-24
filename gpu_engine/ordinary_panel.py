@@ -182,9 +182,21 @@ def _batched(raw, *, i2_table=None, installations=None):
     # (INVALID_PARTY_ORDER). A root from before W17 records no order: it decodes only with both sides' complete
     # installation histories (`installations`), else it refuses PARTY_ORDER_HISTORY_UNAVAILABLE; its Fury Cutter leaves are
     # zero (no earlier engine admitted the move).
-    from .finite_gameplay_comparison import (FURY_CUTTER_FIELDS, HELD_EXTRA_FIELDS, LOCK_ON_FIELDS, W17_FIELDS,
-                                             held_extra_leaf, historical_party_order, no_fury_cutter, no_held_extra,
+    from .finite_gameplay_comparison import (CRIT_THIRD_FIELDS, CRIT_THIRD_SHAPE, FURY_CUTTER_FIELDS, HELD_EXTRA_FIELDS,
+                                             LOCK_ON_FIELDS, W17_FIELDS, crit_third_bank, held_extra_leaf,
+                                             historical_party_order, no_crit_third, no_fury_cutter, no_held_extra,
                                              party_order_rows)
+    # Gen 3 batch W18 (G8): W18's saved crit_third copy (CRIT_THIRD_FIELDS, [2,6] per root) exists only in the current
+    # layout: a root carrying it must also carry W21's held-item leaves (otherwise it is an older layout with a leaf it
+    # never had: refused), and the copy is validated on its own (crit_third_bank). A root without it is the complete W21
+    # layout or older, and gains it as zero (no_crit_third: exact, since no pre-W18 admitted pool reached ratio 4; a
+    # FOCUS_ENERGY bit on such a root refuses).
+    crit = {name: raw[name] for name in CRIT_THIRD_FIELDS if name in raw}
+    raw = {name: value for name, value in raw.items() if name not in crit}
+    if crit and not all(name in raw for name in HELD_EXTRA_FIELDS):
+        raise ValueError('crit_third copy on a layout from before W21: refused')
+    if not crit and 'volatile' in raw:
+        no_crit_third({'volatile': np.asarray([raw['volatile']])})   # refuses a historical FOCUS_ENERGY bit
     held = {name: raw[name] for name in HELD_EXTRA_FIELDS if name in raw}
     if held and len(held) != len(HELD_EXTRA_FIELDS):
         raise ValueError('partial held-item layout: refused')
@@ -389,12 +401,15 @@ def _batched(raw, *, i2_table=None, installations=None):
     fury = {name: w17[name] if w17 else no_fury_cutter()[name][0].tolist() for name in FURY_CUTTER_FIELDS}
     held_vals = ({name: held_extra_leaf(name, [held[name]])[0].tolist() for name in HELD_EXTRA_FIELDS} if held
                  else {name: value[0].tolist() for name, value in no_held_extra().items()})
-    raw = {**raw, **fury, 'party_order': order[0].tolist(), **held_vals}
+    crit_vals = ({name: crit_third_bank([crit[name]])[0].tolist() for name in CRIT_THIRD_FIELDS} if crit
+                 else {name: np.zeros(CRIT_THIRD_SHAPE, np.int32).tolist() for name in CRIT_THIRD_FIELDS})
+    raw = {**raw, **fury, 'party_order': order[0].tolist(), **held_vals, **crit_vals}
     return BattleState(**{name: np.asarray([raw[name]], dtype=np.uint32 if name in ('keys', 'volatile')
         else np.int32 if name in ('queued_switch_target', 'attract_source', *SIDE_CONDITION_FIELDS, *RANDOM_POWER_FIELDS,
                                   *RESIDUAL_TIES_FIELDS, *MULTIHIT_FIELDS, *FUTURE_ATTACK_FIELDS,
                                   *ACTIVE_MOVE_ACTIONS_FIELDS, *STOCKPILE_FIELDS, *lock_leaves, *ITEM_PICK_FIELDS,
-                                  *RESTRICTION_FIELDS, *LOCK_ON_FIELDS, *W17_FIELDS, *HELD_EXTRA_FIELDS)
+                                  *RESTRICTION_FIELDS, *LOCK_ON_FIELDS, *W17_FIELDS, *HELD_EXTRA_FIELDS,
+                                  *CRIT_THIRD_FIELDS)
         else np.bool_ if name == 'queued_run_switch'
         else None)
         for name in BattleState._fields})

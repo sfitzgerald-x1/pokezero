@@ -41,6 +41,9 @@ class ItemTable(NamedTuple):
     i2_heal: jax.Array         # [I] int32, Oran 10 / Sitrus 30, else 0
     i2_flavour: jax.Array      # [I] int32, flavour berry minus-stat code 1..5 (berries.MINUS_STAT_CODE), else 0
     nature_minus: jax.Array    # [N] int32, each nature id's minus-stat code; 0 neutral and for id 0 (no record)
+    # Gen 3 batch W22 (I6, appended): Metal Powder, data/items.ts:3996-4012 (no Gen 3-8 override changes its handler).
+    metal_powder: jax.Array    # [I], onModifyDefPriority 2, onModifyDef chainModify(2)
+    ditto_species: jax.Array   # [S], Ditto (the handler tests pokemon.species.name === 'Ditto' && !pokemon.transformed)
 
 
 # data/mods/gen3/items.ts (f76228a1) moves the type items from BasePower to the attack stat; the Gen 3 category follows
@@ -95,7 +98,8 @@ def from_metadata(metadata):
         jnp.asarray([name=="trick" for name in vocab.get("moves",["_none"])]),
         flag("items",{"whiteherb"}),_type_boost(vocab),
         _boost_q12(vocab),flag("items",{"deepseatooth"}),flag("items",{"deepseascale"}),
-        flag("species",{"clamperl"}),*berries.i2_columns(vocab))
+        flag("species",{"clamperl"}),*berries.i2_columns(vocab),
+        flag("items",{"metalpowder"}),flag("species",{"ditto"}))
 
 
 def _type_boost(vocab):
@@ -138,15 +142,27 @@ def attack_modifier(table,item,species,physical,*,move_type=None):
     return jnp.where(boosted,table.boost_q12[item],num),jnp.where(boosted,4096,den)
 
 
-def defense_modifier(table,item,species,physical):
+def defense_modifier(table,item,species,physical,*,transformed):
     """Gen3 Soul Dew modifies SpD, not physical Defense or final damage.
 
     Gen 3 batch R4: Deep Sea Scale (data/mods/gen4/items.ts:102-109, onModifySpD, priority 2 from data/items.ts:1362) is
-    chainModify(2) on a Clamperl's SpD; the one held item never stacks with Soul Dew."""
-    special = ~jnp.asarray(physical,jnp.bool_)
+    chainModify(2) on a Clamperl's SpD; the one held item never stacks with Soul Dew.
+
+    Gen 3 batch W22 (I6): Metal Powder (data/items.ts:3996-4012, onModifyDefPriority 2) returns chainModify(2) from
+    onModifyDef when `pokemon.species.name === 'Ditto' && !pokemon.transformed`: physical Defense only, never SpD.
+    `transformed` is REQUIRED (no default): the holder's pokemon.transformed (BattleState.transformed [B,2], state.py:104,
+    of the defender's side), so a transformed Ditto loses the factor; `species` is the holder's original species, which
+    BattleState keeps in `species` while transformed (transform.py:107 writes the donor to transform_species), so a
+    non-Ditto transformed into Ditto never matches and is also excluded by the flag (sim/pokemon.ts:1312). The item is
+    the CURRENT held item at the call (X18). The factor composes with the holder's ability in one ModifyDef chain
+    (combat.defense_modifier, item_num / item_den); gen3_damage applies it after the crit drops positive Defense stages
+    (sim/battle-actions.ts:1744-1769), so it survives a critical hit, and Explosion's halving follows it."""
+    physical = jnp.asarray(physical,jnp.bool_)
+    special = ~physical
     dew = special & table.soul_dew[item] & table.dew_species[species]
     scale = special & table.deep_sea_scale[item] & table.sea_species[species]
-    return jnp.where(dew,3,jnp.where(scale,2,1)),jnp.where(dew,2,1)
+    powder = physical & table.metal_powder[item] & table.ditto_species[species] & ~jnp.asarray(transformed,jnp.bool_)
+    return jnp.where(dew,3,jnp.where(scale | powder,2,1)),jnp.where(dew,2,1)
 
 
 class LumResult(NamedTuple):

@@ -75,9 +75,14 @@ LOCK_FATIGUE_BOUND = 4
 # item_pick.<side>). chance_hooks.cjs answers a flavour-berry confusion Start's duration random(2, 6) with 2 + v % 4
 # (role 'item_pick_confusion'), the value the engine's residual 10/4 handler reads (berries.consume_i2_berry). Default 0.
 ITEM_PICK_BOUND = 60
+# Gen 3 batch W18 (F-CRIT, G8): crit_third [2][6], each value in [0, 3), the engine's ChanceInputs.crit_third (field
+# crit_third.<side>.<hit-1>). A ratio-4 critical on hit h of side s is crit_third[s][h-1] == 0 (chance_hooks.cjs role
+# 'critical_third'). Default 1 everywhere: no ratio-4 critical, the neutral tape's "no crit".
+CRIT_THIRD_HITS, CRIT_THIRD_BOUND = 6, 3
 DEFAULT_TAPE = dict(draws=[list(DEFAULT_ROW), list(DEFAULT_ROW)], secondary=[99, 99], sleep_talk=[0, 0],
                     effect=[[15, 0, 0, 0, 1], [15, 0, 0, 0, 1]], phazing=[0, 0], shed_skin=[99, 99], random_power=[0, 0],
-                    residual_ties=[0] * RESIDUAL_TIES_COLUMNS, lock_fatigue=[0, 0], item_pick=[0, 0])
+                    residual_ties=[0] * RESIDUAL_TIES_COLUMNS, lock_fatigue=[0, 0], item_pick=[0, 0],
+                    crit_third=[[1] * CRIT_THIRD_HITS, [1] * CRIT_THIRD_HITS])
 # Entry coordinates are authored separately, then shared with the v6 Showdown tape.
 # The initial coin is shared by both initializers; resuming is derived from engine state.
 DEFAULT_AUX = dict(entry_ties=[0, 0], initial_tie=0)
@@ -109,7 +114,8 @@ RANDOM_POWER_BOUND = 30300
 BOUNDS = dict(draws=DRAW_BOUNDS, effect=EFFECT_BOUNDS, secondary=100, sleep_talk=60, phazing=60, entry_ties=2, initial_tie=2,shed_skin=100,
               random_power=RANDOM_POWER_BOUND, residual_ties=2, multihit=MULTIHIT_BOUNDS,
               lock_fatigue=LOCK_FATIGUE_BOUND, item_pick=ITEM_PICK_BOUND,
-              quick_claw=QUICK_CLAW_BOUND, held_extra=HELD_EXTRA_BOUNDS)
+              quick_claw=QUICK_CLAW_BOUND, held_extra=HELD_EXTRA_BOUNDS,
+              crit_third=CRIT_THIRD_BOUND)
 
 
 def psywave_percent(draw):
@@ -190,9 +196,12 @@ def _parse_field(field):
 def _check_value(field, value):
     name, index = _parse_field(field)
     bound = BOUNDS[name]
-    expected = {'draws': 2, 'effect': 2, 'multihit': 2, 'held_extra': 2, 'initial_tie': 0, 'quick_claw': 0}.get(name, 1)
+    expected = {'draws': 2, 'effect': 2, 'multihit': 2, 'held_extra': 2, 'crit_third': 2, 'initial_tie': 0, 'quick_claw': 0}.get(name, 1)
     if len(index) != expected:raise ValueError(f'{field}: {expected} indices required')
-    if name in ('draws', 'effect', 'multihit', 'held_extra'):
+    if name == 'crit_third':
+        # Gen 3 batch W18: side, then hit-1 (0..5).
+        if index[0] not in (0, 1) or not 0 <= index[1] < CRIT_THIRD_HITS:raise ValueError(f'{field}: out of range')
+    elif name in ('draws', 'effect', 'multihit', 'held_extra'):
         if index[0] not in (0, 1) or not 0 <= index[1] < len(bound):raise ValueError(f'{field}: out of range')
         bound = bound[index[1]]
     elif name == 'residual_ties':
@@ -416,8 +425,9 @@ def judge(scenario, cases):
 # multihit bank, chance_hooks.cjs writes `hit` (1-based), `move`, the bank `column` and, on critical / damage /
 # secondary / contact rows, `substitute` on every COUPLED row of a multi-hit move use; multihit_attribution summarises and
 # checks those rows per (nonce, seat, move). Rows without `hit` (every earlier tape, every other move) are ignored. Pure.
+# Gen 3 batch W18: 'critical_third' is the same critical roll of a hit at ratio 4 (read from crit_third, every hit alike).
 _HIT_SUFFIX = re.compile(r'_hit[0-9]+$')
-_HIT_ROLE_KINDS = {'accuracy': 'accuracy', 'critical': 'critical', 'damage': 'damage', 'secondary': 'secondary',
+_HIT_ROLE_KINDS = {'accuracy': 'accuracy', 'critical': 'critical', 'critical_third': 'critical', 'damage': 'damage', 'secondary': 'secondary',
                    'multihit_count': 'count', 'effect_spore_status': 'spore_status',
                    'effect_spore_sleep_duration': 'spore_sleep', 'static': 'contact',
                    'focus_band': 'focus_band', 'kings_rock': 'kings_rock'}   # batch W21: one roll of each per hit
@@ -663,6 +673,8 @@ class Engine:
             if any(carried) and not all(carried):
                 raise ValueError('HELD_EXTRA_STREAMS_MIXED: every tape of one step carries quick_claw and held_extra, or none does')
             if all(carried):fields.update(quick_claw=stack('quick_claw'), held_extra=stack('held_extra'))
+        # Gen 3 batch W18: the same explicit crit_third block the Showdown tape carries (never key-derived here).
+        if 'crit_third' in self.transition.ChanceInputs._fields:fields['crit_third']=stack('crit_third')
         return self.transition.ChanceInputs(**fields)
 
     def advance(self, state, actions, tapes, auxes):

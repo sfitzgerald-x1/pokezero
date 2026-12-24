@@ -71,6 +71,9 @@ ITEM_PICK_SALT,ITEM_PICK_BOUND=4123105,60
 # (fold_in(split key, 3464101), uniform [0, 5); fold_in(split key, 4242640), [2,15] with column bounds 100 x6 | 10 x9).
 QUICK_CLAW_SALT,QUICK_CLAW_BOUND=3464101,5
 HELD_EXTRA_SALT,HELD_EXTRA_BOUNDS=4242640,(100,)*6+(10,)*9
+# Gen 3 batch W18 (G8; G01 3.2 rule 5): ChanceInputs.crit_third, restated here independently of
+# critical.crit_third_chance (fold_in(split key, 3605551), [2,6] uniform {0, 1, 2}; row side, column hit-1).
+CRIT_THIRD_SALT,CRIT_THIRD_HITS,CRIT_THIRD_BOUND=3605551,6,3
 # The first 50000..50199 panel is immutable historical evidence. Following
 # its authored adapter correction, use one disjoint fixed panel, not a replay.
 FIRST_GAME=50200
@@ -180,6 +183,8 @@ def chance_tape(state,game,index,saved_effect=None):
     # The battle-wide roll changes only on a move request: a replacement or resumed step keeps the state's own (-1: none).
     if hasattr(state,'quick_claw_draw') and (bool(np.asarray(state.pending_residual)[0]) or bool(np.asarray(state.forced_switch)[0].any())):
         quick_claw=state.quick_claw_draw
+    crit_third=jax.vmap(lambda key:jax.random.randint(jax.random.fold_in(key,CRIT_THIRD_SALT),(2,CRIT_THIRD_HITS),0,
+        CRIT_THIRD_BOUND))(split)
     entry=jax.vmap(lambda key,count:jax.random.randint(jax.random.fold_in(
         key,j.uint32(982451653)+count.astype(j.uint32)),(2,),0,2))(state.keys,state.replacement_count)
     resuming=bool(np.asarray(state.pending_residual)[0])
@@ -194,6 +199,8 @@ def chance_tape(state,game,index,saved_effect=None):
         if hasattr(state,'lock_fatigue_draws'):lock_fatigue=state.lock_fatigue_draws
         if hasattr(state,'item_pick_draws'):item_pick=state.item_pick_draws
         if hasattr(state,'held_extra_draws'):held_extra=state.held_extra_draws
+        # Gen 3 batch W18: a resumed turn replays the saved copy, exactly as the lines above do for the older banks.
+        if hasattr(state,'crit_third_draws'):crit_third=state.crit_third_draws
         if hasattr(state,'effect_draws'):effect=np.asarray(state.effect_draws)[0].tolist()
         elif saved_effect is not None:effect=[list(row) for row in saved_effect]
     return dict(schema=TAPE_SCHEMA,nonce=f'{game}:{index}',draws=np.asarray(draws)[0].tolist(),
@@ -205,7 +212,8 @@ def chance_tape(state,game,index,saved_effect=None):
         delayed_accuracy=np.asarray(delayed_accuracy)[0].tolist(),
         lock_fatigue=np.asarray(lock_fatigue)[0].tolist(),
         item_pick=np.asarray(item_pick)[0].tolist(),
-        quick_claw=int(np.asarray(quick_claw)[0]),held_extra=np.asarray(held_extra)[0].tolist())
+        quick_claw=int(np.asarray(quick_claw)[0]),held_extra=np.asarray(held_extra)[0].tolist(),
+        crit_third=np.asarray(crit_third)[0].tolist())
 
 
 def initial_chance(state, *, allow_inert_gender):

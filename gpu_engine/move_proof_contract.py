@@ -1035,7 +1035,9 @@ NOT_COMPARED = (
 # state across a request boundary, with the reason.
 MAPPED_VOLATILES = frozenset({'substitute', 'confusion', 'leechseed', 'ingrain', 'destinybond', 'attract', 'flinch',
                               'choicelock', 'encore', 'perishsong', 'yawn', 'partiallytrapped', 'mustrecharge', 'stall',
-                              'trapped', 'trapper', 'flashfire'})
+                              'trapped', 'trapper', 'flashfire',
+                              # Gen 3 batch W18 (F-CRIT): Focus Energy, volatile bit 9 (move_proof.VOLATILE_MAP).
+                              'focusenergy'})
 TURN_LOCAL = MappingProxyType({
     'protect': 'lives until the end of the turn it was used in; a request inside that turn (a replacement after a '
                'faint) has no move left to block (data/moves.ts protect condition duration 1)',

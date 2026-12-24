@@ -94,15 +94,16 @@ WITNESS_SPECS: dict[str, tuple[str, str, str, str, str, str]] = {
 }
 
 # Expected tape generation of every replayed witness and observation control, per family (freeze ruling B.1): the five
-# families re-recorded with random_power and residual_ties on every step are 'current'; the two retained families are
-# the reviewed 'historical' generation (tests/_kernel_witness_tape.py tape_generation). Every step of both is checked.
+# families re-recorded with random_power and residual_ties on every step predate only Gen 3 batch W18's crit_third
+# ('pre_crit_third'); the two retained families are the reviewed 'historical' generation
+# (tests/_kernel_witness_tape.py GENERATIONS). Every step of both is checked.
 EXPECTED_TAPE_GENERATION: dict[str, str] = {
     'white_herb_entry_drop': 'historical',
-    'simultaneous_weather': 'current',
-    'forecast_with_suppressor': 'current',
-    'tied_switch_in_sorts': 'current',
-    'spikes_ko_replacement': 'current',
-    'entry_ability_after_hazard_ko': 'current',
+    'simultaneous_weather': 'pre_crit_third',
+    'forecast_with_suppressor': 'pre_crit_third',
+    'tied_switch_in_sorts': 'pre_crit_third',
+    'spikes_ko_replacement': 'pre_crit_third',
+    'entry_ability_after_hazard_ko': 'pre_crit_third',
     'sleep_skipped_time_refund': 'historical',
 }
 
@@ -169,27 +170,28 @@ def verify_source_probe(relpath: str, expected_sha256: str, *, root: Path = ROOT
 #
 # Two witnesses (white_herb_entry_drop, sleep_skipped_time_refund) were recorded before ChanceInputs gained random_power
 # and residual_ties; the other five and their observation controls were re-recorded with both streams on every step
-# (EXPECTED_TAPE_GENERATION). Every step goes through the shared path tests/_kernel_witness_tape.py advance_recorded:
-# current tapes step as recorded; a historical tape only on the reviewed generation, with non-reachability established
+# (EXPECTED_TAPE_GENERATION), before crit_third. Every step goes through the shared path tests/_kernel_witness_tape.py
+# advance_recorded: current tapes step as recorded; an older tape only on a reviewed generation, with non-reachability established
 # on the actual state first, no supplied operand surviving suspension, and the mutation control.
 
 
 def assert_record_generation(name: str, record: dict, expected: str) -> None:
     """The per-record generation assertion of the inventory: every replayed step of the record has the expected
-    generation ('current' or 'historical') by tests/_kernel_witness_tape.py tape_generation (which itself refuses an
+    generation (a kwt.GENERATIONS name) by tests/_kernel_witness_tape.py tape_generation (which itself refuses an
     unknown, incomplete or malformed tape by name), and the record has at least one step. Raises AssertionError
-    naming the first step whose generation differs (so a record mixing the two generations is rejected)."""
+    naming the first step whose generation differs (so a record mixing generations is rejected)."""
     from gpu_engine import transition
-    historical = {'historical': True, 'current': False}[expected]
+    if expected not in kwt.GENERATIONS:
+        raise KeyError(expected)
     steps = 0
     for case in record['inputs']['kwargs']['cases']:
         for st_in in case['steps']:
             steps += 1
             observed = kwt.tape_generation([st_in['tape']], [st_in['aux']], transition, probe)
-            if observed is not historical:
+            if observed != expected:
                 raise AssertionError(
                     f"{name} case {case['case_id']} step {st_in['step']}: tape generation is "
-                    f"{'historical' if observed else 'current'}, expected {expected}"
+                    f"{observed}, expected {expected}"
                 )
     if steps == 0:
         raise AssertionError(f'{name}: the record has no replayed step')

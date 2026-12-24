@@ -20,6 +20,7 @@ import sys
 import unittest
 
 from gen3_w21_delta import before_w21_transition
+from tests.gpu_engine_gen3_wave9_delta import before_wave9_transition
 
 TRANSITION =Path(__file__).resolve().parents[1] / 'gpu_engine' / 'transition.py'
 # Gen 3 W05: `_w05_effect` is the hit loop's copy of the actor's effect row (effect_draws[rows, side]); it is passed to
@@ -260,7 +261,8 @@ def _unparse(node):
 OPTIONAL_FIELDS_NAME = 'OPTIONAL_CHANCE_FIELDS'
 PRE_W21_OPTIONAL_FIELDS = ('effect', 'shed_skin', 'random_power', 'residual_ties', 'multihit', 'delayed_accuracy',
                            'lock_fatigue', 'item_pick')
-OPTIONAL_FIELDS = PRE_W21_OPTIONAL_FIELDS + ('quick_claw', 'held_extra')
+W21_OPTIONAL_FIELDS = PRE_W21_OPTIONAL_FIELDS + ('quick_claw', 'held_extra')
+OPTIONAL_FIELDS = W21_OPTIONAL_FIELDS + ('crit_third',)
 OPTIONAL_FIELDS_STATEMENT = f'OPTIONAL_CHANCE_FIELDS = {OPTIONAL_FIELDS!r}\n'
 SHAPE_LOOP_STATEMENT = '''
 for name, shape in shapes.items():
@@ -340,7 +342,7 @@ class EffectStreamReaderTests(unittest.TestCase):
         (quick_claw and held_extra are not effect coordinates), and Pursuit's interception call, which gains only the
         Focus Band / Shell Bell row (its Effect Spore sleep operand, effect[s][2], is unchanged)."""
         old, old_text, old_strings = readers(before_w21_transition(), optional_fields=PRE_W21_OPTIONAL_FIELDS)
-        new, new_text, new_strings = readers(TRANSITION.read_text())
+        new, new_text, new_strings = readers(before_wave9_transition(), optional_fields=W21_OPTIONAL_FIELDS)
         self.assertEqual((old_strings, new_strings), ([], []))
         gone = sorted((k[0], k[1], old_text[k], n) for k, n in (old - new).items())
         added = sorted((k[0], k[1], new_text[k], n) for k, n in (new - old).items())
@@ -352,6 +354,31 @@ class EffectStreamReaderTests(unittest.TestCase):
             (function, around, statement[:-1] + ', held_row=held_extra_draws[:, side])', 1),
             (function, 'chance_inputs.held_extra', 'held_extra_draws = chance_inputs.held_extra', 1),
             (function, 'chance_inputs.quick_claw', 'quick_claw_draw = chance_inputs.quick_claw', 1)]))
+
+    def test_wave9_changes_only_its_declared_uses(self):
+        """Gen 3 wave 9 (W18 F-CRIT): compares W21's exact transition.py (before_wave9_transition) against live.
+        Only three exact changes: reading chance_inputs.crit_third, Bonemerang hit-2 crit passing third + _crit_holder,
+        and Pursuit's intercept call passing critical=_pursuit_crit."""
+        old, old_text, old_strings = readers(before_wave9_transition(), optional_fields=W21_OPTIONAL_FIELDS)
+        new, new_text, new_strings = readers(TRANSITION.read_text())
+        self.assertEqual((old_strings, new_strings), ([], []))
+        gone = sorted((k[0], k[1], old_text[k], n) for k, n in (old - new).items())
+        added = sorted((k[0], k[1], new_text[k], n) for k, n in (new - old).items())
+        self.assertEqual(len(gone), 2, gone)
+        self.assertEqual([(f, a, c) for f, a, _, c in gone], [
+            ('step_with_chance', '_effect[:, 0]', 1),
+            ('step_with_chance', 'effect_draws[:, side, 2]', 1),
+        ])
+        hit2_old, pursuit_old = gone[0][2], gone[1][2]
+        self.assertTrue(hit2_old.endswith(', item=_active(work.item, work, side), species=_active(work.species, work, side))'), hit2_old)
+        self.assertTrue(pursuit_old.endswith(', held_row=held_extra_draws[:, side])'), pursuit_old)
+        self.assertEqual(added, sorted([
+            ('step_with_chance', '_effect[:, 0]',
+             hit2_old[:-len(', item=_active(work.item, work, side), species=_active(work.species, work, side))')]
+             + ', third=crit_third_draws[rows, side, 1], **_crit_holder(work, side))', 1),
+            ('step_with_chance', 'chance_inputs.crit_third', 'crit_third_draws = chance_inputs.crit_third', 1),
+            ('step_with_chance', 'effect_draws[:, side, 2]', pursuit_old[:-1] + ', critical=_pursuit_crit)', 1),
+        ]))
 
     def test_every_effect_use_in_transition_is_reviewed(self):
         # Gen 3 batch W21: REVIEWED describes the W05 text; test_w21_changes_only_its_declared_uses compares the live one.
@@ -457,7 +484,7 @@ class EffectStreamReaderTests(unittest.TestCase):
             'loop comparison widened': base.replace(compare, "compatible=(name in ('effect',) and"),
             'loop reads the value': base.replace(compare, "compatible=(name=='effect' and value[0,0,0]==0 and"),
             'loop skip widened': base.replace(skip, 'name in OPTIONAL_CHANCE_FIELDS or True:continue'),
-            'optional tuple reverted': base.replace(",'item_pick',\n    'quick_claw','held_extra')", ",'item_pick')"),
+            'optional tuple reverted': base.replace(",'item_pick',\n    'quick_claw','held_extra','crit_third')", ",'item_pick')"),
             'optional tuple extended': base.replace(optional, optional + "'draws',"),
             'optional tuple renamed': base.replace(optional, 'OPTIONAL_FIELDS = ('),
             'optional tuple duplicated': base + OPTIONAL_FIELDS_STATEMENT,

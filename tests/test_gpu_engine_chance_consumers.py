@@ -610,8 +610,9 @@ class ChanceConsumerTests(unittest.TestCase):
 
     def test_stick_farfetchd_cuts_its_critical_roll_below_four(self):
         """Stick (critical.ratio 3, 1/4): the kernel table's stick / farfetchd columns decide; here they mark item 1 and
-        species 1 (the fixture's own names do not matter to the plan). Ratio 4 (a high-crit move) refuses. Both planner
-        copies (chance_consumers and phase_d_chance's plan_for_state)."""
+        species 1 (the fixture's own names do not matter to the plan). Ratio 4 (a high-crit move) plans on
+        crit_third.0.1 (Gen 3 batch W18; formerly refused). Both planner copies (chance_consumers and phase_d_chance's
+        plan_for_state)."""
         from gpu_engine import phase_d_chance
         for module in (c, phase_d_chance):
             with self.subTest(module=module.__name__), patch.object(self, 'module', module, create=True):
@@ -643,10 +644,13 @@ class ChanceConsumerTests(unittest.TestCase):
         # Without the table's Stick columns (a pre-Stick host table) nothing changes.
         legacy = deepcopy(t);del legacy['critical']['stick'], legacy['critical']['farfetchd']
         self.assertEqual(members(plan_with(data, meta, (0, 1), legacy)), three)
-        # Another species holding Stick: unchanged.
-        data['species'][0][data['active'][0]] = 2
+        # Another species holding Stick: unchanged. Gen 3 batch W18: the planner's species superset spans both seats'
+        # participants (Transform makes the attacker the foe's species, _crit_ratios), so no Farfetch'd may sit on either
+        # seat for this negative; the foe's active (species 1 in the fixture) is moved off Farfetch'd too.
+        data['species'][0][data['active'][0]] = 2;data['species'][1][data['active'][1]] = 2
         self.assertEqual(members(plan_with(data, meta, (0, 1), t)), three)
         # A Farfetch'd facing a Stick-holding foe (a Trick may hand it over): the superset cut.
+        data['species'][1][data['active'][1]] = 1
         data['species'][0][data['active'][0]] = 1;data['item'][0][data['active'][0]] = 0;data['item'][1][data['active'][1]] = 1
         self.assertEqual(members(plan_with(data, meta, (0, 1), t)), four)
         # A second hit (Bonemerang) cuts effect.0.0 below 4 too.
@@ -656,11 +660,19 @@ class ChanceConsumerTests(unittest.TestCase):
         bone = plan_with(data, meta, (0, 1), t)
         self.assertEqual([x.members for x in self.cells(bone, 'effect.0.0')], [(0,), (1, 2, 3), tuple(range(4, 16))])
         self.assertEqual(members(bone), four)
-        # Stick on a high-crit move is critRatio 4 (1/3): no [0,16) cut, refused.
+        self.assertFalse(any(a.observations for a in bone.axes if a.coordinate.startswith('crit_third.')))
+        # Stick on a high-crit move is critRatio 4 (1/3). Gen 3 batch W18 (replaces the former CRIT_RATIO_UNREPRESENTABLE
+        # refusal): a plan. draws.0.4 keeps the ratio-2 cut (item 0 in the superset) and no ratio-4 [0,16) cut;
+        # crit_third.0.1 is live with the crit_third == 0 cell (1/3); hit 2 and the foe's columns stay inactive.
         self.choose(data, meta, 0, 'slash')
         out = plan_with(data, meta, (0, 1), t)
-        self.assertIsInstance(out, mapping.Refused)
-        self.assertEqual(out.gaps[0].code, 'CRIT_RATIO_UNREPRESENTABLE')
+        self.assertIsInstance(out, self.module.ConsumerPlan, out)
+        self.assertEqual(members(out), three)
+        self.assertEqual([x.members for x in self.cells(out, 'crit_third.0.1')], [(0,), (1, 2)])
+        self.assertEqual([x.mass for x in self.cells(out, 'crit_third.0.1')], [Fraction(1, 3), Fraction(2, 3)])
+        self.assertEqual(sum(case.mass for case in out.bounded_cases()), 1)
+        self.assertEqual([a.coordinate for a in out.axes if a.coordinate.startswith('crit_third.') and a.observations],
+                         ['crit_third.0.1'])
 
     def test_yawn_holder_at_one_enumerates_its_own_sides_duration(self):
         data, meta = self.effect_fixture()

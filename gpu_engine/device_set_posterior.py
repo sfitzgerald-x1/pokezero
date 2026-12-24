@@ -515,7 +515,12 @@ def strike(tables, x):
     item_den = j.where(typeboost, item_den * tables.boost_den[item], item_den)
     attack_num, attack_den = traits.attack_modifier(tables.combat, ability, col(x.attacker_status), physical,
         item_num=item_num, item_den=item_den, foe_ability=defender_ability, foe_hp=col(x.hp_before))
-    defense_num, defense_den = held.defense_modifier(tables.items, col(x.defender_item), col(x.defender_species), physical)
+    # Gen 3 batch W22 (I6): transformed=False only on the proven untransformed domain. Every producer of a strike passes
+    # the 'transform' caller refusal whenever either active is transformed (in_tree below; engine_device_law.strike's
+    # `common`, used by D7 and D8), and reduce / law_reduce refuse any row whose precondition is nonzero, so a row
+    # this kernel admits has an untransformed defender. The refusal itself is unchanged.
+    defense_num, defense_den = held.defense_modifier(tables.items, col(x.defender_item), col(x.defender_species), physical,
+        transformed=False)
     defense_num, defense_den = traits.defense_modifier(tables.combat, defender_ability, col(x.defender_status), physical,
         item_num=defense_num, item_den=defense_den)
     weather_num, weather_den = climate.damage_modifier(tables.weather, effective, typ)

@@ -182,8 +182,17 @@ PRE_HELD_EXTRA_FIELDS = PRE_PARTY_ORDER_FIELDS | frozenset(W17_FIELDS)
 # -1 and zeros, which is exact: no engine before W21 read either (the seven I4 items were refused). A layout carrying one
 # of them, or either on an older layout, is not accepted and refuses.
 HELD_EXTRA_FIELDS = ('quick_claw_draw', 'held_extra_draws')
-STATE_FIELDS = PRE_HELD_EXTRA_FIELDS | frozenset(HELD_EXTRA_FIELDS)
-STATE_SCHEMAS = (STATE_FIELDS, PRE_HELD_EXTRA_FIELDS, PRE_PARTY_ORDER_FIELDS, PRE_LOCK_ON_FIELDS,
+# The complete W21 layout (113 fields): the current layout before Gen 3 batch W18's saved crit_third copy.
+PRE_CRIT_THIRD_FIELDS = PRE_HELD_EXTRA_FIELDS | frozenset(HELD_EXTRA_FIELDS)
+# + Gen 3 batch W18's one saved suspended-turn copy of ChanceInputs.crit_third (G8 binding text; [B,2,6] int32, each cell
+# in [0, 3), zero when the turn is not suspended; state.crit_third_draws): the current layout (114 fields). Every layout
+# above predates it and decodes with it zero, which is exact: its only reader is a crit at ratio 4, which no admitted pool
+# before W18 could reach (B00:stick and B00:trick refused the only path; Focus Energy, Scope Lens and Lucky Punch were
+# unadmitted, and the FOCUS_ENERGY bit 9 was never set, so a historical root carrying it refuses: no_crit_third). A layout
+# carrying the leaf must be exactly the current one; the leaf on any older layout is not accepted and refuses.
+CRIT_THIRD_FIELDS = ('crit_third_draws',)
+STATE_FIELDS = PRE_CRIT_THIRD_FIELDS | frozenset(CRIT_THIRD_FIELDS)
+STATE_SCHEMAS = (STATE_FIELDS, PRE_CRIT_THIRD_FIELDS, PRE_HELD_EXTRA_FIELDS, PRE_PARTY_ORDER_FIELDS, PRE_LOCK_ON_FIELDS,
                  PRE_RESTRICTION_FIELDS, PRE_ITEM_PICK_FIELDS, PRE_LOCK_FIELDS, PRE_STOCKPILE_FIELDS,
                  PRE_ACTIVE_MOVE_ACTIONS_FIELDS, PRE_FUTURE_ATTACK_FIELDS, PRE_MULTIHIT_FIELDS,
                  PRE_RESIDUAL_TIES_FIELDS, PRE_RANDOM_POWER_FIELDS,
@@ -193,6 +202,8 @@ HISTORICAL_I2_NATURE_UNAVAILABLE = 'HISTORICAL_I2_NATURE_UNAVAILABLE'
 MULTIHIT_SHAPE = (2, 20)   # per lane: [seat, column], the frozen W05 layout of multihit_draws
 HELD_EXTRA_SHAPE = (2, 15)   # per lane: [seat, column], the frozen W21 layout of held_extra_draws
 assert len(HELD_EXTRA_BOUNDS) == HELD_EXTRA_SHAPE[1]
+CRIT_THIRD_SHAPE = (2, 6)   # per lane: [seat, hit-1], the frozen W18 layout of crit_third_draws
+CRIT_THIRD_BOUND = 3
 assert set(TRANSFORM_FIELDS) == PRE_CURE_FIELDS - PRE_TRANSFORM_FIELDS
 assert len(MULTIHIT_BOUNDS) == MULTIHIT_SHAPE[1]
 assert set(LOCK_FIELDS) == set(LOCK_SHAPES) and len(LOCK_FIELDS) == 10
@@ -299,6 +310,22 @@ def held_extra_leaf(name, value, batch=1):
     if np.any(leaf < low) or np.any(leaf >= high):
         raise ValueError('state integer outside its saved column bounds: ' + name)
     return leaf.astype(np.int32)
+
+
+def crit_third_bank(value, batch=1):
+    """Gen 3 batch W18's saved crit_third copy, validated on its own like multihit_bank: exactly (batch, 2, 6), integral
+    cells (no bool, no float), every cell in [0, 3). Returns it as int32."""
+    if not integral_cells(value):
+        raise ValueError('actual state shape/type changed: crit_third_draws')
+    try:
+        bank = np.asarray(value)
+    except ValueError:
+        raise ValueError('actual state shape/type changed: crit_third_draws') from None
+    if bank.shape != (batch, *CRIT_THIRD_SHAPE) or bank.dtype.kind not in 'iu':
+        raise ValueError('actual state shape/type changed: crit_third_draws')
+    if np.any(bank < 0) or np.any(bank >= CRIT_THIRD_BOUND):
+        raise ValueError('state integer outside its saved column bounds: crit_third_draws')
+    return bank.astype(np.int32)
 class ChanceControl:
     """Existing reviewed fidelity bridge/hooks, no new mechanics interception."""
     def __init__(self, folder, config, *, first_chance=None):
@@ -332,17 +359,18 @@ class ChanceControl:
         # Gen 3 batch W03b amendment: a capture made after W03b may also carry the appended random_power stream; a capture
         # made after W13 may also carry the appended residual_ties stream; a capture made after W05 may also carry the
         # appended multihit stream; one made after W08 the delayed_accuracy stream; one made after W06 the lock_fatigue
-        # stream; one made after W19 the item_pick stream; one made after W21 quick_claw and held_extra (each optional).
+        # stream; one made after W19 the item_pick stream; one made after W21 quick_claw and held_extra; and after W18
+        # the appended crit_third stream ([1,2,6], bound 3) (each optional).
         optional=set(raw)-{'random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue','item_pick',
-                           'quick_claw','held_extra'}
+                           'quick_claw','held_extra','crit_third'}
         if optional not in (legacy,legacy|{'effect'},legacy|{'shed_skin'},legacy|{'effect','shed_skin'}):
             raise ValueError('complete original ChanceInputs required')
         # These are the original kernel's saved-array selectors on a suspended
         # action turn; not another RNG sample or reconstructed outcome.
         pending=bool(state.pending_residual[0])
         arrays={name:np.asarray(raw[name]) for name in raw}
-        # The appended W03b / W13 / W05 / W08 / W06 / W19 input streams, when present, are checked whole ([1,2] / [1,8] /
-        # [1,2,20] / [1,2], integral, in bound, per column for multihit) even on a suspended turn that replays the saved copy
+        # The appended W03b / W13 / W05 / W08 / W06 / W19 / W21 / W18 input streams, when present, are checked whole
+        # (integral, in bound, per column for multihit/held_extra) even on a suspended turn that replays the saved copy
         # instead: a malformed captured stream is refused, never sliced.
         for name, shape, limit in (('random_power', (1, 2), 30300), ('residual_ties', (1, 8), 2),
                                    ('multihit', (1, *MULTIHIT_SHAPE), np.asarray(MULTIHIT_BOUNDS)),
@@ -350,13 +378,14 @@ class ChanceControl:
                                    ('lock_fatigue', (1, 2), LOCK_FATIGUE_BOUND),
                                    ('item_pick', (1, 2), ITEM_PICK_BOUND),
                                    ('quick_claw', (1,), QUICK_CLAW_BOUND),
-                                   ('held_extra', (1, *HELD_EXTRA_SHAPE), np.asarray(HELD_EXTRA_BOUNDS))):
+                                   ('held_extra', (1, *HELD_EXTRA_SHAPE), np.asarray(HELD_EXTRA_BOUNDS)),
+                                   ('crit_third', (1, *CRIT_THIRD_SHAPE), CRIT_THIRD_BOUND)):
             if name in arrays and (arrays[name].shape != shape or arrays[name].dtype.kind not in 'iu'
                                    or np.any(arrays[name] < 0) or np.any(arrays[name] >= limit)):
                 raise ValueError('actual original finite chance operands required: '+name)
         # W05: each multihit cell must itself be an integer (a JSON true / false or 1.0 cell refuses, never coerced).
-        # W08 / W19 / W21: delayed_accuracy, item_pick, quick_claw and held_extra likewise.
-        for name in ('multihit', 'delayed_accuracy', 'item_pick', 'quick_claw', 'held_extra'):
+        # W08 / W19 / W21 / W18: delayed_accuracy, item_pick, quick_claw, held_extra and crit_third likewise.
+        for name in ('multihit', 'delayed_accuracy', 'item_pick', 'quick_claw', 'held_extra', 'crit_third'):
             if name in raw and not integral_cells(raw[name]):
                 raise ValueError('actual original finite chance operands required: '+name)
         draws=state.residual_draws[0] if pending else arrays['draws'][0]
@@ -479,6 +508,19 @@ class ChanceControl:
                 raise ValueError('actual original finite chance operands required: quick_claw')
             value['quick_claw']=int(held_extra_leaf('quick_claw_draw',
                 (state.quick_claw_draw if kept else arrays['quick_claw']))[0])
+        if 'crit_third' in raw:
+            # Gen 3 batch W18 (G8): the saved copy on a suspended turn (state.crit_third_draws, as transition.py's resume
+            # restores it), else the step's input; chance_hooks.cjs answers a ratio-4 randomChance(1, 3) at hit h of side
+            # s with crit_third[s][h-1] == 0. A packet from before W18 has no saved copy (restore_state's zero is a decode
+            # neutral, and a zero cell IS a ratio-4 crit), so a suspended turn whose capture carries the stream refuses
+            # unless the actual saved packet itself carries crit_third_draws (as for multihit above).
+            if pending and ('crit_third_draws' not in captured['before']['state'] or 'crit_third_draws' not in layout):
+                raise ValueError('actual original finite chance operands required: crit_third')
+            third=state.crit_third_draws[0] if pending else arrays['crit_third'][0]
+            if (third.shape!=CRIT_THIRD_SHAPE or third.dtype.kind not in 'iu' or np.any(third<0)
+                    or np.any(third>=CRIT_THIRD_BOUND)):
+                raise ValueError('actual original finite chance operands required')
+            value['crit_third']=third.tolist()
         self.control.write_text(json.dumps(value));return value
 
     def end(self):
@@ -510,7 +552,8 @@ def _state_values(packet, layout):
                                      *((name, 'int32', (2, 6)) for name in LOCK_ON_FIELDS),
                                      *((name, 'int32', FURY_CUTTER_SHAPE) for name in FURY_CUTTER_FIELDS),
                                      *((name, 'int32', PARTY_ORDER_SHAPE) for name in PARTY_ORDER_FIELDS),
-                                     ('quick_claw_draw', 'int32', ()), ('held_extra_draws', 'int32', HELD_EXTRA_SHAPE)):
+                                     ('quick_claw_draw', 'int32', ()), ('held_extra_draws', 'int32', HELD_EXTRA_SHAPE),
+                                     *((name, 'int32', CRIT_THIRD_SHAPE) for name in CRIT_THIRD_FIELDS)):
         if extra in layout:
             spec = layout[extra]
             if tuple(spec['shape']) != extra_shape or np.dtype(spec['dtype']) != np.dtype(kind):
@@ -541,6 +584,8 @@ def _state_values(packet, layout):
             raise ValueError('state integer outside its saved column bounds: item_pick_draws')
         if name in HELD_EXTRA_FIELDS:
             held_extra_leaf(name, packet[name])   # W21: likewise
+        if name in CRIT_THIRD_FIELDS:
+            crit_third_bank(packet[name])   # W18: the same independent check, (1,2,6) cells in [0, 3)
         values[name] = value.astype(dtype)
     if set(FUTURE_SLOT_FIELDS) <= fields:
         check_future_slots(values)
@@ -548,8 +593,8 @@ def _state_values(packet, layout):
     for name in STOCKPILE_FIELDS:
         if name in values and (np.any(values[name] < 0) or np.any(values[name] > STOCKPILE_MAX_LAYERS)):
             raise ValueError('state value outside its domain: '+name)
-    if fields == STATE_FIELDS:
-        # W17: the current packet's order is validated against that packet's own active and roster.
+    if 'party_order' in fields:
+        # W17+: every packet carrying party_order (current or historical W17/W21) is validated against its own active and roster.
         party_order_rows(packet['party_order'], values['active'], values['species'])
     return values, fields != STATE_FIELDS
 
@@ -776,6 +821,20 @@ def no_held_extra():
             'held_extra_draws': np.zeros((1, *HELD_EXTRA_SHAPE), np.int32)}
 
 
+FOCUS_ENERGY_BIT = 512   # state.FOCUS_ENERGY (volatile bit 9), written out: storage readers do not import the step
+
+
+def no_crit_third(values):
+    """W18's saved crit_third copy for a recognised layout from before W18 (STATE_SCHEMAS[1:]): zero ([1,2,6] int32), the
+    value the step itself writes on every turn that is not suspended. Exact for those layouts: the copy's only reader is a
+    ratio-4 crit, which no pre-W18 admitted pool reached. A historical root with a FOCUS_ENERGY bit (never set before W18)
+    is not that layout and refuses by name rather than inventing a draw. Used only on restore_state's path."""
+    volatile = np.asarray(values['volatile']).astype(np.int64)
+    if np.any(volatile & FOCUS_ENERGY_BIT):
+        raise ValueError('historical layout carries FOCUS_ENERGY without a saved crit_third copy: refused')
+    return {name: np.zeros((1, *CRIT_THIRD_SHAPE), np.int32) for name in CRIT_THIRD_FIELDS}
+
+
 def _no_suspension_queue(values):
     """A layout from before PR 2's switch-queue suspension leaves: neutral defaults (-1, False), not a missing
     chance operand, so closed and suspended turns both decode. It also predates the infatuation source, bound once
@@ -809,11 +868,15 @@ def restore_state(values, *, i2_table=None, installations=None):
     layout also gains W03b's saved random_power copy as zero; the complete layout before W04 also gains its four
     side-condition counters as zero; missing switch-queue suspension leaves are filled as inactive (-1, False); missing
     saved chance operands (layouts before the Shed Skin bank) decode only on a closed turn. Any other field set refuses."""
+    if values.keys() == PRE_CRIT_THIRD_FIELDS:
+        refuse_unverified_i2_nature(values, i2_table)
+        return BattleState(**values, **no_crit_third(values))
     if values.keys() == PRE_HELD_EXTRA_FIELDS:
         refuse_unverified_i2_nature(values, i2_table)
-        return BattleState(**values, **no_held_extra())
+        return BattleState(**values, **no_held_extra(), **no_crit_third(values))
     return BattleState(**_restore_wave7_fields(values, i2_table=i2_table), **no_fury_cutter(),
-                       party_order=historical_party_order(values, installations), **no_held_extra())
+                       party_order=historical_party_order(values, installations), **no_held_extra(),
+                       **no_crit_third(values))
 
 
 def _restore_wave7_fields(values, *, i2_table=None):

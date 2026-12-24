@@ -64,6 +64,11 @@ ITEM_PICK_CONFUSION_MODULUS = 4
 QUICK_CLAW_BOUND = 5
 HELD_EXTRA_BOUNDS = (100,) * 6 + (10,) * 9
 HELD_EXTRA_WIDTH = len(HELD_EXTRA_BOUNDS)   # 15 = held_extra.HELD_EXTRA_WIDTH
+# Gen 3 batch W18 (G8 binding text): critical.CRIT_THIRD_HITS / CRIT_THIRD_BOUND (ChanceInputs.crit_third [B,2,6] in
+# {0,1,2}, salt 3605551), restated without importing JAX. Coordinate crit_third.{s}.{h} is side s, hit h (1..6), the
+# actor's column h-1; it is read only at crit ratio 4, where the crit is crit_third.{s}.{h} == 0 (1 of 3 cells).
+CRIT_THIRD_HITS = 6
+CRIT_THIRD_BOUND = 3
 # Names follow ChanceInputs, without importing JAX or mutating a native flag. The effect stream is appended last
 # (§6), so every earlier coordinate keeps its position.
 COORDINATES = tuple(
@@ -101,6 +106,9 @@ COORDINATES = tuple(
     # coordinate keeps its position. held_extra is seat-major, column-minor.
     + [("quick_claw", QUICK_CLAW_BOUND)]
     + [(f"held_extra.{side}.{column}", bound) for side in range(2) for column, bound in enumerate(HELD_EXTRA_BOUNDS)]
+    # Gen 3 batch W18 (G8; wave-9 integration): ChanceInputs.crit_third, appended after held_extra.* so every earlier
+    # coordinate keeps its position. One coordinate per side and 1-based hit index.
+    + [(f"crit_third.{side}.{hit}", CRIT_THIRD_BOUND) for side in range(2) for hit in range(1, CRIT_THIRD_HITS + 1)]
 )
 EFFECT_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("effect."))
 RANDOM_POWER_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("random_power."))
@@ -110,6 +118,7 @@ DELAYED_ACCURACY_COORDINATES = tuple(name for name, _ in COORDINATES if name.sta
 LOCK_FATIGUE_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("lock_fatigue."))
 ITEM_PICK_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("item_pick."))
 HELD_EXTRA_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("held_extra."))
+CRIT_THIRD_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("crit_third."))
 
 
 def chance_fields(values: Mapping[str, int]) -> dict:
@@ -144,6 +153,8 @@ def chance_fields(values: Mapping[str, int]) -> dict:
         item_pick=[values[name] for name in ITEM_PICK_COORDINATES],
         quick_claw=values["quick_claw"],
         held_extra=[[values[f"held_extra.{s}.{c}"] for c in range(HELD_EXTRA_WIDTH)] for s in range(2)],
+        # Gen 3 batch W18: all twelve crit_third coordinates are always passed, never left None.
+        crit_third=[[values[f"crit_third.{s}.{h}"] for h in range(1, CRIT_THIRD_HITS + 1)] for s in range(2)],
         effect=[[values[f"effect.{s}.{c}"] for c in range(len(EFFECT_BOUNDS))] for s in range(2)])
 
 

@@ -1,0 +1,22 @@
+{
+  "schema": "pokezero.ported.fragment.v1",
+  "batch": "W18",
+  "moves": [
+    {"id": "focusenergy", "family": "SG-focusenergy", "source": "data/moves.ts:5977", "test": "tests/test_gpu_engine_gen3_w18.py",
+     "note": "W18 (F-CRIT, PROVISIONAL): Focus Energy sets volatile bit 9 on the user (state.FOCUS_ENERGY; accuracy true, target self, data/moves.ts:5977-6006), +2 crit ratio (onModifyCritRatio, data/moves.ts:5998-6000) read by critical.ratio at every crit site; fails when already set; copied by Baton Pass (baton.FOCUS_ENERGY_BATON_COPY), cleared on departure and faint, kept by Gen 3 Haze (data/mods/gen3/moves.ts:339-347), not copied by Transform."}
+  ],
+  "abilities": [],
+  "items": [
+    {"id": "scopelens", "family": "I-scopelens", "source": "data/items.ts:5580", "test": "tests/test_gpu_engine_gen3_w18.py",
+     "note": "W18 (F-CRIT, PROVISIONAL): +1 crit ratio for the current holder (data/items.ts:5586-5588), critical.CriticalTable.scope_lens."},
+    {"id": "luckypunch", "family": "I-luckypunch", "source": "data/mods/gen4/items.ts:279", "test": "tests/test_gpu_engine_gen3_w18.py",
+     "note": "W18 (F-CRIT, PROVISIONAL): +2 crit ratio when the holder's current species is Chansey (data/mods/gen4/items.ts:279-286, user.species: a Ditto transformed into Chansey qualifies), critical.CriticalTable.lucky_punch / chansey."}
+  ],
+  "noop": {"moves": [], "abilities": [], "items": []},
+  "conditional": [
+    {"id": "focusenergy", "kind": "move", "source": "data/moves.ts:5985",
+     "invalid_with": {"moves": ["metronome", "sleeptalk", "snatch"]},
+     "reason": "W18 refuses the later-batch callers and stealers of Focus Energy (flags snatch, metronome, data/moves.ts:5985): Snatch stealing it (W27 M15) and Sleep Talk or Metronome calling it (callers, W25 M12) are not wired with the bit-9 write and its effective-user tests. Psych Up copying it is W26's (no Psych Up handling here). W25 retires the caller operands; W27 retires Snatch."}
+  ],
+  "retires": ["B00:stick", "B00:trick"]
+}
