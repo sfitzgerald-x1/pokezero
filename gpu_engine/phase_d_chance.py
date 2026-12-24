@@ -49,8 +49,8 @@ CONSUMERS = {
         ("phazing", "phazing.choose_bench modulo bench count OR secondary.apply_contact Static/Poison Point/Flame Body/Cute Charm<20, Effect Spore<6 then its status draw//2 (<2, <4); dispatched Gen3 moves are disjoint; a W05 per-hit contact row (Double Kick and the contact multi-hit members) reads it for hit 1 only, its hits 2-5 read the seat's multihit columns 12-15"),
         ("secondary", "secondary.apply and secondary.apply_chance_effects: shared draw<chance*SereneGrace (Tri Attack's chance 20 through random_power.secondary_chance); Gen 3 W12: Fake Out's 100 and Snore's 30 flinch rows (gated_moves.with_flinch_rows, gated_moves.flinch_chance), the executing side's column"),
         ("sleep_talk", "sleep_talk.choose: draw modulo callable count before PP test"))},
-    "entry_ties.0": ("transition resumed switch installation ordering OR non-resuming second voluntary runSwitch callback ordering (transition.py:1698-1702, chance_hooks.cjs:570-571)",),
-    "entry_ties.1": ("transition resumed runSwitch callback ordering (non-resuming drag_entry_tie in chance_hooks.cjs:561-562 is simulator-only; transition.py/phazing.py never reads it)",),
+    "entry_ties.0": ("transition resumed switch installation ordering OR non-resuming second voluntary runSwitch callback ordering (transition.py:1740-1744, chance_hooks.cjs:645-646)",),
+    "entry_ties.1": ("transition resumed runSwitch callback ordering (non-resuming drag_entry_tie in chance_hooks.cjs:636-637 is simulator-only; transition.py/phazing.py never reads it)",),
     "initial_tie": ("transition.initialize unresolved initial entry ordering",),
     **{f"shed_skin.{s}": ("transition residual Shed Skin: independent roll<33 of 100",) for s in range(2)},
     # Fidelity R (design 2.1): the appended effect stream's consumers, finite_law.COORDINATES' effect.{s}.{c} axes (§6).
@@ -100,6 +100,16 @@ CONSUMERS = {
     # Gen 3 batch W19 (wave 6; WIRE-RULINGS "W19: I2" condition 6): the same item_pick reader as
     # chance_consumers.CONSUMERS (both planners hold the same structures).
     **{f"item_pick.{s}": ("transition residual 10/4 flavour-berry confusion Start: duration 2 + draw % 4 on the holder's side (berries.consume_i2_berry), read iff the Start runs; over-declared when the eat or the dislike is only possible",) for s in range(2)},
+    # Gen 3 batch W21 (WIRE-RULINGS I4.R1-R5, X20): the registered quick_claw roll and held_extra columns, including
+    # Beat Up hit 6 (columns 5 and 11, W17), delayed impact (column 12, W08), confusion self-hit (13), kick crash (14, W17).
+    "quick_claw": ("transition._speeds through held_extra.action_speed: a Quick Claw holder's action speed is 65535 on draw<1 (move, switch, runSwitch and residual order); one battle-wide roll per turn",),
+    **{f"held_extra.{s}.{h - 1}": (f"transition King's Rock hit {h}{' (Beat Up only)' if h == 6 else ''}: held_extra.kings_rock_event draw<10*SereneGrace on a listed move, the item read at ModifyMove (over-declared after an earlier stop, Shield Dust, Inner Focus)",)
+       for s in range(2) for h in range(1, 7)},
+    **{f"held_extra.{s}.{5 + h}": (f"transition hit {h}{' and pursuit.intercept' if h == 1 else ' (Beat Up only)' if h == 6 else ''}: the target's Focus Band, held_extra.focus_band_event draw<1 (the lethal test over-declared)",)
+       for s in range(2) for h in range(1, 7)},
+    **{f"held_extra.{s}.12": ("transition residual order 11 delayed impact (Future Sight / Doom Desire): the landing target's Focus Band, held_extra.focus_band_event draw<1 (delayed roots refused whole)",) for s in range(2)},
+    **{f"held_extra.{s}.13": ("transition confusion self-hit: the holder's own Focus Band, held_extra.focus_band_event draw<1 (the lethal test over-declared)",) for s in range(2)},
+    **{f"held_extra.{s}.14": ("transition Jump Kick / High Jump Kick crash: the crashing user's own Focus Band, held_extra.focus_band_event draw<1 (the lethal test over-declared)",) for s in range(2)},
 }
 
 # Changing any source that supplies the consumer/domain proof requires review.
@@ -112,14 +122,14 @@ SOURCE_PINS = {
     'held_extra.py': '4a33360daf90f40a6f36436686c05e061a257535f5c2a500f9fac359ac3a45b7',
     'mechanics.py': '0487c16b182c02853c7ad220cd8414bd98d95a6b693820bbf824629fefe1c7e7',
     'phazing.py': '0a457caedfca6c60272d251da18f619558f4e6a141eb31306020d4d7beaae792',
-    'pursuit.py': '87391c1ca60823f6725438d7bfea0962036614e8cdd5cc0d8ca5b973e3b0c468',
+    'pursuit.py': '2f3e834cdeb6c414dae839eecd536b2cd7d470363760aeb22f228d1968753e98',
     'request_law.py': '8acf28d930a70919282730766efed27305bc3e227c403ef3952c590960cb8a20',
     'residual_order.py': '9626de85cfcba4ed55043a4907d71d1d74cd8cb509b6f645a41f8cb3987f27ca',
     'residual_volatiles.py': '84b6e38592e08a7ffa9fd6f07433ec8d735555f1be2a26cc3f37ad4274dea46b',
     'secondary.py': 'f1a5a39b3d3721b2f4bc35075feaa4c6b44ba8d7fa508ceaa97c278cfbf818ba',
     'sleep_talk.py': '968a78ddde87158b13f68dfcacc2158f07336d82c1be472d2283421e8583c154',
-    'state.py': '15fb5df36b69c5a7357b781b5ddb8067de1163e76312e37f8fe2fea4d14ebf9b',
-    'transition.py': 'b41d2344ea39a5b97ab49d458f5481efe3c684a44a0bf308f36e131ef287709c',
+    'state.py': 'f5557c643961f48e234cac4d6f250bf9aeef04f9c806371928590932910c75ac',
+    'transition.py': 'da1a1996408509877a78c76221d29d674c6513e1ead3e28610e3e22d8beaa23c',
     'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',
 }
 # Gen 3 wave 7 (W10) + W17: restrictions, party_order, special_damage enrolled in sorted places.
@@ -153,7 +163,7 @@ DOMAIN_PINS = {
     'phazing.py': '0a457caedfca6c60272d251da18f619558f4e6a141eb31306020d4d7beaae792',
     'power_markers.py': 'f77d1e9916f3d5f2a6a6396f4f7327e5c1130e351550fd282018610ac25e32c8',
     'pressure.py': '73eefb16678fedf1885a4e11cbc8954d15706592742caa6b0b673fb4d63d698c',
-    'pursuit.py': '87391c1ca60823f6725438d7bfea0962036614e8cdd5cc0d8ca5b973e3b0c468',
+    'pursuit.py': '2f3e834cdeb6c414dae839eecd536b2cd7d470363760aeb22f228d1968753e98',
     'random_power.py': '19de7a7ae880a2e0a937a415aa166d96fb672d2f26af4d78e4ad292c4db46a6f',
     'request_law.py': '8acf28d930a70919282730766efed27305bc3e227c403ef3952c590960cb8a20',
     'residual_order.py': '9626de85cfcba4ed55043a4907d71d1d74cd8cb509b6f645a41f8cb3987f27ca',
@@ -165,11 +175,11 @@ DOMAIN_PINS = {
     'sleep_talk.py': '968a78ddde87158b13f68dfcacc2158f07336d82c1be472d2283421e8583c154',
     'solar_beam.py': '5463e103392e24df7cc560003740b7e425aba766a0d1bba90ff4428606849155',
     'special_damage.py': 'dea5cbd72a435d9b115f20957f87731438ae6b4393bad35a1c84282dabf57bd0',
-    'state.py': '15fb5df36b69c5a7357b781b5ddb8067de1163e76312e37f8fe2fea4d14ebf9b',
+    'state.py': 'f5557c643961f48e234cac4d6f250bf9aeef04f9c806371928590932910c75ac',
     'stockpile.py': '19a1a0c6b28df3591b19272ca9e82b907a93028d586d8fb5aff8efa7c20e713c',
     'sustain.py': '0b575a55f091312679058e0ab990116b1f2348f163654ae777e293c1e7b51b24',
     'transform.py': '5ff5f4613ec84b6ca7a72efec3ffd6b64dcf28d1f1672c633428a8e5dc45e20b',
-    'transition.py': 'b41d2344ea39a5b97ab49d458f5481efe3c684a44a0bf308f36e131ef287709c',
+    'transition.py': 'da1a1996408509877a78c76221d29d674c6513e1ead3e28610e3e22d8beaa23c',
     'two_turn.py': 'ff85923a1efa74c18c1d3b7befd0171378d751e88eb34e0a773def30f24d7819',
     'variable_moves.py': '0d3655aac5b547782457be46ebfee0b8b66ece3a360d05d4ec34cebbf801ea6d',
     'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',
@@ -548,18 +558,29 @@ MULTIHIT_PSN = 3                            # mechanics PSN: Twineedle's per-hit
 # The target's evasion item codes held_extra.accuracy_count reads (0 none, 1 Bright Powder, 2 Lax Incense): all three are
 # declared for every later Triple Kick roll (a superset: the target's current item and a Trick are not tracked here).
 MULTIHIT_EVASION_ITEMS = (0, 1, 2)
+# Gen 3 batch W21 (WIRE-RULINGS P8, P9): quick_claw (bound 5) then held_extra.{seat}.{column}, the last coordinates of
+# finite_law, restated without importing JAX from held_extra.QUICK_CLAW_BOUND / HELD_EXTRA_BOUNDS.
+HELD_COORDINATES = (("quick_claw", 5),) + tuple((f"held_extra.{s}.{c}", bound) for s in range(2)
+                                                for c, bound in enumerate((100,) * 6 + (10,) * 9))
+HELD_KINGS_ROCK_CHANCE = 10                 # held_extra.KINGS_ROCK_CHANCE
 
 
 def _multihit_layout_problem():
-    """Gen 3 waves 2, 3, 5 and 6: None when finite_law.COORDINATES holds exactly MULTIHIT_COORDINATES (names and bounds),
-    registers no other multihit coordinate, puts them right after the eight residual_ties coordinates, followed by (wave 3)
-    DELAYED_ACCURACY_COORDINATES, (wave 5) LOCK_FATIGUE_COORDINATES and (wave 6) ITEM_PICK_TAIL at the end; else the problem."""
+    """Gen 3 waves 2, 3, 5, 6 and 8: None when finite_law.COORDINATES holds exactly MULTIHIT_COORDINATES (names and bounds),
+    registers no other multihit/tail coordinate, puts them right after the eight residual_ties coordinates, followed by
+    (wave 3) DELAYED_ACCURACY_COORDINATES, (wave 5) LOCK_FATIGUE_COORDINATES, (wave 6) ITEM_PICK_TAIL, and (wave 8, W21)
+    HELD_COORDINATES at the end; else the problem."""
     width = len(MULTIHIT_COORDINATES)
-    delayed_tail, fatigue_tail, item_tail = (
-        len(DELAYED_ACCURACY_COORDINATES), len(LOCK_FATIGUE_COORDINATES), len(ITEM_PICK_TAIL))
-    if tuple(COORDINATES[-item_tail:]) != ITEM_PICK_TAIL:
-        return "finite_law.COORDINATES does not end with the two item_pick.{seat} coordinates and bounds"
-    before_item = COORDINATES[:-item_tail]
+    delayed_tail, fatigue_tail, item_tail, held_tail = (
+        len(DELAYED_ACCURACY_COORDINATES), len(LOCK_FATIGUE_COORDINATES), len(ITEM_PICK_TAIL), len(HELD_COORDINATES))
+    if tuple(COORDINATES[-held_tail:]) != HELD_COORDINATES:
+        return "finite_law.COORDINATES does not end with quick_claw and the thirty held_extra.{seat}.{column} coordinates and bounds"
+    before_held = COORDINATES[:-held_tail]
+    if any(name == "quick_claw" or name.startswith("held_extra.") for name, _ in before_held):
+        return "finite_law.COORDINATES registers a quick_claw or held_extra coordinate outside the frozen tail"
+    if tuple(before_held[-item_tail:]) != ITEM_PICK_TAIL:
+        return "finite_law.COORDINATES does not hold the two item_pick.{seat} coordinates and bounds before quick_claw"
+    before_item = before_held[:-item_tail]
     if any(name.startswith("item_pick.") for name, _ in before_item):
         return "finite_law.COORDINATES registers an item_pick coordinate outside the frozen tail"
     if tuple(before_item[-fatigue_tail:]) != LOCK_FATIGUE_COORDINATES:
@@ -580,6 +601,40 @@ def _multihit_layout_problem():
     if names[-width-RESIDUAL_TIES_COLUMNS:-width] != [f"residual_ties.{c}" for c in range(RESIDUAL_TIES_COLUMNS)]:
         return "the multihit coordinates do not follow the eight residual_ties coordinates"
     return None
+
+
+def _held_items(data, participants):
+    """Gen 3 batch W21: every item id either active may hold this step: the participants' current items of BOTH seats (Trick
+    can move one across; Knock Off and berries only remove one), a superset."""
+    return {data["item"][s][p] for s in range(2) for p in participants[s]}
+
+
+def _held_reads(table, items, selected, confusable, *, replacement, living=None):
+    """Gen 3 batch W21 (X20): {coordinate: observations} of the quick_claw and held_extra readers this step can reach, from
+    the reachable items and each seat's CLOSED selected set. Never cut by a stop predicate, a lethal test or an ability
+    gate: over-declaring only splits a cell. Focus Band is declared for every selected move (a status move reads none),
+    for Beat Up's hit 6 when 6 members are alive (`living`), and for Jump Kick / High Jump Kick crashes (column 14).
+    A replacement request reads no fresh roll: it keeps the saved quick_claw_draw (future_state refuses it if live)."""
+    has = lambda field: any(_opt(table, "held_extra", field, item, False) for item in items)
+    side_living = (MULTIHIT_BEAT_UP_HITS, MULTIHIT_BEAT_UP_HITS) if living is None else living
+    reads = {}
+    if replacement:
+        return reads
+    if has("quick_claw"):
+        reads["quick_claw"] = (Observation("less_than", 1),)
+    for s in range(2):
+        for move in sorted(selected[s]):
+            for hit in range(1, _multihit_hits(table, move, living=side_living[s]) + 1):
+                if has("kings_rock") and _opt(table, "held_extra", "kings_rock_move", move, False):
+                    reads[f"held_extra.{s}.{hit - 1}"] = (Observation("less_than", HELD_KINGS_ROCK_CHANCE),
+                                                          Observation("less_than", 2*HELD_KINGS_ROCK_CHANCE))
+                if has("focus_band"):
+                    reads[f"held_extra.{s}.{5 + hit}"] = (Observation("less_than", 1),)
+            if has("focus_band") and _opt(table, "special_damage", "crash", move, False):
+                reads[f"held_extra.{s}.14"] = (Observation("less_than", 1),)
+        if confusable[s] and has("focus_band"):
+            reads[f"held_extra.{s}.13"] = (Observation("less_than", 1),)
+    return reads
 
 
 def _multihit_hits(table, move, *, living=MULTIHIT_BEAT_UP_HITS):
@@ -706,7 +761,7 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
         data = mapping._sample(state, index)
         if data["pending_residual"]:
             # A resumed suspended turn replays its saved blocks (residual_draws.., and effect_draws at transition.py:
-            # 1323-1329), never fresh coordinates: conditional_law plans those roots. The input mapper refuses them first.
+            # 1348-1354), never fresh coordinates: conditional_law plans those roots. The input mapper refuses them first.
             return refuse("SUSPENDED_ROOT_SAVED_BLOCKS", "A pending-residual root reads its saved draws and effect blocks")
         t = _host(table._asdict() if hasattr(table, "_asdict") else table)
         if not isinstance(t, dict):
@@ -784,6 +839,9 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
                 and not t["special_damage"].get("species_ready", True)):
             return refuse("SPECIAL_DAMAGE_SPECIES_UNAVAILABLE",
                           "Low Kick or Beat Up is reachable and the kernel table has no simulator species rows")
+        # Gen 3 batch W21: the items either active may hold, and their accuracy codes (0 none, 1 Bright Powder, 2 Lax Incense).
+        held_items = _held_items(data, participants)
+        evasion_items = sorted({0} | {_opt(t, "held_extra", "evasion_item", item, 0) for item in held_items})
 
         # A reachable Trace entrant may gain the opposing current ability.
         # Close both seats together before declaring an existing chance axis
@@ -993,9 +1051,12 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
                                     for typ in types:
                                         hustle=bool(typ is not None and _at(t,'combat','hustle',ability)
                                             and _at(t,'combat','physical_type',typ))
-                                        accuracy.add(Fraction(mechanics.accuracy_count(value,a,e,
+                                        # Gen 3 batch W21: each reachable target evasion item; code 0 is
+                                        # mechanics.accuracy_count itself.
+                                        accuracy.update(Fraction(held_extra.accuracy_count(value,a,e,evasion_item=item,
                                             hustle=hustle,compound_eyes=bool(compound is not None and compound[ability]),
-                                            sand_veil=bool(climate==3 and sand is not None and sand[target]))))
+                                            sand_veil=bool(climate==3 and sand is not None and sand[target])))
+                                            for item in evasion_items)
             use(prefix+"6", *(Observation("less_than", value) for value in sorted(accuracy)))
             # Fidelity M2: Wrap's partial-trap duration is 3+draws[s][7] (the attacker's column). Gen 3 batch W01 amend: the
             # primary confusion's duration random(2,6) = 2+draws[s][7] (transition.py effects.confuse; data/conditions.ts:174).
@@ -1075,14 +1136,14 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
             elif not replacement and t.get("entry") is not None:
                 use("entry_ties.0", Observation("identity"))
         if any_voluntary_switch and t.get("entry") is not None:
-            inactive("draws.1.10", "Non-resuming first voluntary runSwitch reads draws.1.10 (selector transition.py:1574, ordinary run-switch use transition.py:1698-1702; chance_hooks.cjs:563-569) for one entrant only (ord_entering has one True side); onAnySwitchIn White Herb touches only its own holder and commutes, so the coin cannot change the outcome")
+            inactive("draws.1.10", "Non-resuming first voluntary runSwitch reads draws.1.10 (selector transition.py:1616, ordinary run-switch use transition.py:1740-1744; chance_hooks.cjs:638-644) for one entrant only (ord_entering has one True side); onAnySwitchIn White Herb touches only its own holder and commutes, so the coin cannot change the outcome")
         seed = [any(data["volatile"][s][p] & 4 for p in participants[s]) or
                 any(_at(t, "sustain", "seed", move) for move in selected[1-s]) for s in range(2)]
         if not replacement and all(seed):
             use("draws.0.10", Observation("identity"))
         if not replacement and all(statuses[s] & {2, 3, 4} for s in range(2)):
             use("draws.1.9", Observation("identity"))
-        # §6: the appended effect stream (fidelity R, design 2.1; M2's residual consumers). transition.py:1323-1329 reads
+        # §6: the appended effect stream (fidelity R, design 2.1; M2's residual consumers). transition.py:1348-1354 reads
         # ChanceInputs.effect; a resumed suspended turn reads the saved block instead (refused above).
         for s in range(2):
             # Attract can land before the slower actor's move in this step.
@@ -1090,7 +1151,7 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
             if live_move[s] and (any(data['volatile'][s][p] & 128 for p in participants[s])
                     or any(_opt(t, 'infatuation', 'attract', move, False) for move in selected[1-s])):
                 use(f'effect.{s}.4', Observation('less_than', 1))
-            # Bonemerang's second hit (transition.py:2606-2646, run when damage_moves.hits>1 at :3150-3151): its own critical
+            # Bonemerang's second hit (transition.py:2671-2714, run when damage_moves.hits>1 at :3269-3270): its own critical
             # roll effect[s][0] (critical.is_critical: below 2 for a high-crit move, else below 1; below 1 without the
             # table) and damage roll 85+effect[s][1]. Callers and Encore are already in the selected closure.
             critical = (t.get("critical") or {}).get("high")
@@ -1105,7 +1166,7 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
                 if _stick(t, data, s, active):
                     use(f"effect.{s}.0", Observation("less_than", 4))
                 use(f"effect.{s}.1", Observation("identity"))
-            # Yawn's residual sleep (transition.py:5175-5194): a holder whose count is 1 when this residual runs sleeps
+            # Yawn's residual sleep (transition.py:5339-5358): a holder whose count is 1 when this residual runs sleeps
             # for 2+effect[s][2], s the drowsy mon's own side. A Yawn landing this turn sets 2 (:1803-1811), which ends
             # at the next turn's residual, and only a holder that stays in keeps a count (entry.py, baton.py drop it).
             if not replacement and any(_counter(data, "yawn_counter", s, p) == 1 for p in participants[s]):
@@ -1208,18 +1269,28 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
                 use(f"phazing.{s}", *(Observation("less_than", cut) for cut in sorted(cuts)))
             if contact and spore:
                 use(f"effect.{s}.2", Observation("identity"))
+        # Gen 3 batch W21 (X20): the quick_claw roll and the held_extra columns this step can read.
+        held_reads = _held_reads(t, held_items, selected, [bool(observations[f"draws.{s}.3"]) for s in range(2)],
+                                 replacement=replacement, living=[sum(v > 0 for v in data["hp"][s]) for s in range(2)])
+        for name, _ in HELD_COORDINATES:
+            if name in held_reads:
+                use(name, *held_reads[name])
+            else:
+                inactive(name, "No reader of this W21 coordinate is reachable: no Quick Claw, King's Rock or Focus Band held by "
+                    "a participant, no selected move (Sleep Talk callables and Encore lock included) that reaches its hit or crash, "
+                    "a replacement request, or a delayed-impact column (delayed roots are refused whole)")
         # Shed Skin may become statused or be copied by Trace during either action.
         # Preserve the exact 33/100 partition even when the current holder is healthy.
         for s in range(2):
             if not replacement and any(_opt(t,'entry','shed_skin',a,False) for a in abilities[s]):
                 use(f'shed_skin.{s}',Observation('less_than',33))
-        # The order-10 partial-trap pair (transition.py:4789, 5154-5167 with residual_order): effect[0][3] orders the two
+        # The order-10 partial-trap pair (transition.py:4953, 5317-5329 with residual_order): effect[0][3] orders the two
         # Wrap holders' events at equal Speed. A seat holds a trap already or gets one from the other's Wrap (:2011-2016).
         trapped = [any(_counter(data, "partial_trap_counter", s, p) > 0 for p in participants[s])
                    or any(_at(t, "effects", "wrap", move) for move in selected[1-s]) for s in range(2)]
         if not replacement and all(trapped):
             use("effect.0.3", Observation("identity"))
-        # Perish Song's order-12 pair (transition.py:5435-5456): effect[1][3] orders the two holders at equal Speed.
+        # Perish Song's order-12 pair (transition.py:5606-5627): effect[1][3] orders the two holders at equal Speed.
         # Perish Song gives every active without a count one (:1790-1798), so either seat's use reaches both.
         perish_song = any(_at(t, "effects", "perishsong", move) for choices in selected for move in choices)
         if not replacement and all(perish_song or any(_counter(data, "perish_counter", s, p) > 0 for p in participants[s])
@@ -1300,9 +1371,9 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
             if not random_power_seats[s]:
                 inactive(f"random_power.{s}", "No Psywave, Magnitude, Present or Tri Attack in this seat's closed selected set (Sleep Talk callables and Encore lock included); these four are the stream's only readers in transition.py")
         if not observations["entry_ties.0"]:
-            inactive("entry_ties.0", "Full input mapper refuses pending_residual; non-resuming second voluntary runSwitch tie (transition.py:1698-1702, chance_hooks.cjs:570-571) is read only on a double voluntary switch with an entry table")
+            inactive("entry_ties.0", "Full input mapper refuses pending_residual; non-resuming second voluntary runSwitch tie (transition.py:1740-1744, chance_hooks.cjs:645-646) is read only on a double voluntary switch with an entry table")
         if any(_at(t, "phazing", "move", move) for choices in selected for move in choices):
-            inactive("entry_ties.1", "Full input mapper refuses pending_residual; on a non-resuming drag, chance_hooks.cjs:561-562 couples entry_ties.1 on the simulator side only — transition.py/phazing.py never reads it, at most one entrant enters (clearVolatile zeroes its boosts), and White Herb commutes")
+            inactive("entry_ties.1", "Full input mapper refuses pending_residual; on a non-resuming drag, chance_hooks.cjs:636-637 couples entry_ties.1 on the simulator side only — transition.py/phazing.py never reads it, at most one entrant enters (clearVolatile zeroes its boosts), and White Herb commutes")
         else:
             inactive("entry_ties.1", "Full input mapper refuses pending_residual; resuming is false and no phazing move is in the reachable closure, so entry_ties.1 is not read")
 

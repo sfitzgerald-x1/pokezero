@@ -66,11 +66,11 @@ def _identity():
 
 
 def _chance():
-    """The six compared ChanceInputs fields plus the key advance, and the six deferred streams, all by name. The
+    """The six compared ChanceInputs fields plus the key advance, and the ten deferred streams, all by name. The
     hand-written CUDA chance kernel draws only CUDA_CHANCE_COMPARED and the key advance; CUDA_CHANCE_DEFERRED
-    (effect, shed_skin, random_power, residual_ties, multihit, delayed_accuracy, lock_fatigue, item_pick) is unsupported
-    until CUDA option A / design 13 item 6 draws it. Its side reports each deferred stream as CUDA_DEFERRED_SENTINEL, so
-    this module fails on those eight leaves."""
+    (effect, shed_skin, random_power, residual_ties, multihit, delayed_accuracy, lock_fatigue, item_pick, quick_claw,
+    held_extra) is unsupported until CUDA option A / design 13 item 6 draws it. Its side reports each deferred stream as
+    CUDA_DEFERRED_SENTINEL, so this module fails on those ten leaves."""
     import jax
     from gpu_engine import transition, v2e_cuda
     def reference(s, a, t, c):
@@ -85,7 +85,7 @@ def _chance():
 
 # CUDA chance diagnostic scope (round-2 verdict section 5, "§8.2"). The complete ChanceInputs field set is split by
 # name into the six streams the hand-written kernel draws, compared bitwise here and in v2e_cuda_check p2, and the
-# six appended streams it does not draw. The deferred six are unsupported: they are never compared as equal and are
+# ten appended streams it does not draw. The deferred ten are unsupported: they are never compared as equal and are
 # always reported as differing on every lane. No CUDA parity is claimed until the owner, CUDA option A / design 13
 # item 6, implements and qualifies them. A ChanceInputs field in neither tuple is refused by name (chance_scope).
 # Gen 3 wave 2 (W05 integration, VERDICT-W05-DESIGN Q9): ChanceInputs.multihit (position 10) is deferred by name; the
@@ -93,8 +93,10 @@ def _chance():
 # ChanceInputs.lock_fatigue (W06, position 12, [B,2], bound 4) likewise. Gen 3 wave 6: ChanceInputs.item_pick (W19,
 # position 13, [B,2], bound 60) likewise.
 CUDA_CHANCE_COMPARED = ('draws', 'phazing', 'secondary', 'sleep_talk', 'entry_ties', 'initial_tie')
+# Gen 3 batch W21: ChanceInputs.quick_claw and held_extra are deferred by name the same way.
 CUDA_CHANCE_DEFERRED = (
-    'effect', 'shed_skin', 'random_power', 'residual_ties', 'multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick')
+    'effect', 'shed_skin', 'random_power', 'residual_ties', 'multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick',
+    'quick_claw', 'held_extra')
 CUDA_CHANCE_KEY_ADVANCE = 'next_keys'
 CUDA_CHANCE_OUTPUTS = len(CUDA_CHANCE_COMPARED) + 1     # v2e_cuda.chance: the six streams, then the next keys
 # Every deferred stream is drawn in [0, bound) with bound > 0, so -1 differs from the reference on every lane.

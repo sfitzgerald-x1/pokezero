@@ -110,6 +110,7 @@ MULTIHIT_BOUNDS = (8,) + (16,) * 8 + (100,) * 3 + (60,) * 4 + (4,) * 4
 MULTIHIT_LAYOUT = tuple((f'multihit.{s}.{c}', bound) for s in range(2) for c, bound in enumerate(MULTIHIT_BOUNDS))
 MULTIHIT_NAMES = tuple(name for name, _ in MULTIHIT_LAYOUT)
 RESIDUAL_TIES_NAMES = tuple(f'residual_ties.{c}' for c in range(8))
+HELD_WIDTH = 1 + 2 * 15   # Gen 3 batch W21's coordinates after the forty: quick_claw, then held_extra.{seat}.{column}
 # Per-hit literals (module docstring arithmetic).
 ARM_THRUST = 28
 TRIPLE_KICK = (20, 36, 54)
@@ -300,14 +301,12 @@ class LayoutTests(unittest.TestCase):
     """The appended state leaf (no JAX)."""
     def test_multihit_draws_ends_the_w05_battle_state_prefix(self):
         """Frozen layout (wave-2 integration on K): multihit_draws is position 83, the last of W05's 84 fields, right after
-        residual_tie_draws (82, K's W13 leaf), which follows random_power_draws (81). Wave 3 appends six more (90),
-        wave 4 appends stockpile_layers (91), wave 5 appends W06's ten lock leaves (101), wave 6 appends W19's
-        nature and item_pick_draws (103), wave 7 appends W10's three leaves and W11's two Lock-On leaves (108), and
-        W17 appends fury_cutter_mult, fury_cutter_turns and party_order (111)."""
+        residual_tie_draws (82, K's W13 leaf), which follows random_power_draws (81). Waves 3..7 + W17 + W21 append 29
+        leaves after it (113 total)."""
         tree = ast.parse((ROOT / 'gpu_engine' / 'state.py').read_text(encoding='utf-8'))
         state = next(n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.name == 'BattleState')
         fields = [s.target.id for s in state.body if isinstance(s, ast.AnnAssign)]
-        self.assertEqual(len(fields), 111)
+        self.assertEqual(len(fields), 113)
         self.assertEqual(fields.index('multihit_draws'), 83)
         self.assertEqual(fields[81:84], ['random_power_draws', 'residual_tie_draws', 'multihit_draws'])
         self.assertEqual(fields[84:], ['future_counter', 'future_move', 'future_damage', 'future_source',
@@ -317,7 +316,8 @@ class LayoutTests(unittest.TestCase):
                                        'lock_fatigue_draws', 'nature', 'item_pick_draws',
                                        'taunt_counter', 'disable_counter', 'disable_move',
                                        'lock_on_counter', 'lock_on_target',
-                                       'fury_cutter_mult', 'fury_cutter_turns', 'party_order'])
+                                       'fury_cutter_mult', 'fury_cutter_turns', 'party_order',
+                                       'quick_claw_draw', 'held_extra_draws'])
         self.assertEqual(fields.count('multihit_draws'), 1)
 
 
@@ -333,10 +333,9 @@ class TableRowTests(unittest.TestCase):
         """Frozen layout (wave-2 integration on K): MoveTable.multihit at 39 and held_extra at 40 (41 fields), after
         residual_volatiles (37) and random_power (38); ChanceInputs.multihit at 10 (11 fields), after residual_ties (9).
         The Rage / Leppa batch appends power_markers 41 and berries 42; wave 3 appends future_attack 43 and gated_moves 44
-        and delayed_accuracy at 11 (12 fields); wave 4 appends stockpile 45 (46 fields); wave 5 appends locked_moves 46
-        (47 fields) and lock_fatigue at 12 (13 fields); wave 6 appends two_turn 47, move_targets 48 (49 fields) and
-        item_pick at 13 (14 fields); wave 7 appends restrictions 49 and markers 50 (51 fields, no stream); W17 appends
-        special_damage 51 (52 fields, no stream)."""
+        and delayed_accuracy at 11; wave 4 appends stockpile 45; wave 5 appends locked_moves 46 and lock_fatigue at 12;
+        wave 6 appends two_turn 47, move_targets 48 and item_pick at 13; wave 7 appends restrictions 49 and markers 50;
+        W17 appends special_damage 51 (52 fields); W21 appends quick_claw (14) and held_extra (15) (16 fields)."""
         self.assertEqual(len(self.t.MoveTable._fields), 52)
         self.assertEqual(self.t.MoveTable._fields[37:], ('residual_volatiles', 'random_power', 'multihit', 'held_extra',
                                                          'power_markers', 'berries', 'future_attack', 'gated_moves',
@@ -346,8 +345,9 @@ class TableRowTests(unittest.TestCase):
                          (39, 40))
         self.assertIsNone(self.t.MoveTable._field_defaults['multihit'])
         self.assertIsNone(self.t.MoveTable._field_defaults['held_extra'])
-        self.assertEqual(len(self.t.ChanceInputs._fields), 14)
-        self.assertEqual(self.t.ChanceInputs._fields[9:], ('residual_ties', 'multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick'))
+        self.assertEqual(len(self.t.ChanceInputs._fields), 16)
+        self.assertEqual(self.t.ChanceInputs._fields[9:],
+                         ('residual_ties', 'multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra'))
         self.assertEqual(self.t.ChanceInputs._fields.index('multihit'), 10)
         self.assertIsNone(self.t.ChanceInputs._field_defaults['multihit'])
         self.assertIsNotNone(self.table.multihit)
@@ -1094,26 +1094,34 @@ class PlannerTests(unittest.TestCase):
                 self.assertEqual(self.codes(self.plan(planner, 'tackle', per_hit_contact=False)), ['CONTACT_MULTIHIT'])
                 self.assertEqual(self.codes(self.plan(planner, 'tackle', with_multihit=False)), ['CONTACT_MULTIHIT'])
                 real = tuple(planner.COORDINATES)
-                # Wave 3 (W08) appends delayed_accuracy after the forty, and Wave 5 (W06) appends lock_fatigue last.
-                head, tail, last, fatigue = real[:-44], real[-44:-4], real[-4:-2], real[-2:]
+                # Wave 3 (W08) delayed_accuracy, Wave 5 (W06) lock_fatigue, Wave 6 (W19) item_pick, Wave 8 (W21) quick_claw + held_extra.
+                held = real[-HELD_WIDTH:]
+                item_pick = real[-HELD_WIDTH - 2:-HELD_WIDTH]
+                fatigue = real[-HELD_WIDTH - 4:-HELD_WIDTH - 2]
+                last = real[-HELD_WIDTH - 6:-HELD_WIDTH - 4]
+                tail = real[-HELD_WIDTH - 46:-HELD_WIDTH - 6]
+                head = real[:-HELD_WIDTH - 46]
                 residual, before = head[-8:], head[:-8]
                 self.assertEqual(fatigue, (('lock_fatigue.0', 4), ('lock_fatigue.1', 4)))
                 self.assertEqual(tail, MULTIHIT_LAYOUT)
                 self.assertEqual(last, (('delayed_accuracy.0', 100), ('delayed_accuracy.1', 100)))
+                self.assertEqual(held[0], ('quick_claw', 5))
                 self.assertEqual(tuple(name for name, _ in residual), RESIDUAL_TIES_NAMES)
-                mutants = {'tail missing': (head + last + fatigue, 'do not precede the delayed_accuracy'),
-                           'wrong last bound': (head + tail[:-1] + ((tail[-1][0], 5),) + last + fatigue,
+                after_tail = last + fatigue + item_pick + held
+                mutants = {'tail missing': (head + after_tail, 'do not precede the delayed_accuracy'),
+                           'wrong last bound': (head + tail[:-1] + ((tail[-1][0], 5),) + after_tail,
                                                 'do not precede the delayed_accuracy'),
-                           'residual_ties moved': (residual + before + tail + last + fatigue,
+                           'residual_ties moved': (residual + before + tail + after_tail,
                                                    'do not follow the eight residual_ties'),
                            'extra multihit': ((('multihit.2.0', 8),) + real, 'outside the frozen tail'),
-                           'delayed_accuracy missing': (head + tail + fatigue, 'does not hold the two delayed_accuracy'),
-                           'delayed_accuracy first': (head + last + tail + fatigue, 'does not hold the two delayed_accuracy'),
+                           'delayed_accuracy missing': (head + tail + fatigue + item_pick + held, 'does not hold the two delayed_accuracy'),
+                           'delayed_accuracy first': (head + last + tail + fatigue + item_pick + held, 'does not hold the two delayed_accuracy'),
                            'extra delayed_accuracy': ((('delayed_accuracy.2', 100),) + real, 'outside the frozen tail'),
-                           'lock_fatigue missing': (head + tail + last, 'does not end with the two lock_fatigue'),
-                           'lock_fatigue before multihit': (head + fatigue + tail + last,
-                                                            'does not end with the two lock_fatigue'),
-                           'extra lock_fatigue': ((('lock_fatigue.2', 4),) + real, 'outside the frozen tail')}
+                           'lock_fatigue missing': (head + tail + last + item_pick + held, 'does not hold the two lock_fatigue'),
+                           'lock_fatigue before multihit': (head + fatigue + tail + last + item_pick + held,
+                                                            'does not hold the two lock_fatigue'),
+                           'extra lock_fatigue': ((('lock_fatigue.2', 4),) + real, 'outside the frozen tail'),
+                           'held tail missing': (head + tail + last + fatigue + item_pick, 'does not end with quick_claw')}
                 for label, (coordinates, message) in mutants.items():
                     with self.subTest(layout=label), mock.patch.object(planner, 'COORDINATES', coordinates):
                         refused = self.plan(planner, 'tackle')
@@ -1141,11 +1149,12 @@ class PlannerPredicateTests(unittest.TestCase):
         t = {'multihit': {'hits': [0, 0, -1, 0, 0], 'contact_per_hit': [False, False, False, True, False]},
              'damage_moves': {'hits': [1, 1, -1, 2, 2]}}
         names = [name for name, _ in finite_law.COORDINATES]
-        self.assertEqual(tuple(finite_law.COORDINATES[-46:-6]), MULTIHIT_LAYOUT)
-        self.assertEqual(tuple(names[-54:-46]), RESIDUAL_TIES_NAMES)
-        self.assertEqual(names[-6:-4], ['delayed_accuracy.0', 'delayed_accuracy.1'])       # W08
-        self.assertEqual(tuple(names[-4:-2]), ('lock_fatigue.0', 'lock_fatigue.1'))        # W06
-        self.assertEqual(tuple(finite_law.COORDINATES[-2:]), (('item_pick.0', 60), ('item_pick.1', 60)))  # W19
+        self.assertEqual(tuple(finite_law.COORDINATES[-46 - HELD_WIDTH:-6 - HELD_WIDTH]), MULTIHIT_LAYOUT)
+        self.assertEqual(tuple(names[-54 - HELD_WIDTH:-46 - HELD_WIDTH]), RESIDUAL_TIES_NAMES)
+        self.assertEqual(names[-6 - HELD_WIDTH:-4 - HELD_WIDTH], ['delayed_accuracy.0', 'delayed_accuracy.1'])       # W08
+        self.assertEqual(tuple(names[-4 - HELD_WIDTH:-2 - HELD_WIDTH]), ('lock_fatigue.0', 'lock_fatigue.1'))        # W06
+        self.assertEqual(tuple(finite_law.COORDINATES[-2 - HELD_WIDTH:-HELD_WIDTH]), (('item_pick.0', 60), ('item_pick.1', 60)))  # W19
+        self.assertEqual(names[-HELD_WIDTH], 'quick_claw')                                                           # W21
         self.assertEqual(tuple(finite_law.MULTIHIT_COORDINATES), MULTIHIT_NAMES)
         for planner in (chance_consumers, phase_d_chance):
             with self.subTest(planner=planner.__name__):

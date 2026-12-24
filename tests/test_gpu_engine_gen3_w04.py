@@ -124,7 +124,7 @@ class StepSourceTests(unittest.TestCase):
         # multihit_draws 83, then W06's ten lock leaves 84-93, are declared separately and exactly.
         self.assertEqual(names[81:83], ['random_power_draws', 'residual_tie_draws'])
         self.assertEqual(names[83:84], ['multihit_draws'])
-        # Gen 3 wave 3: W08's five leaves 84-88, W12's action count 89; wave 4: W16's stockpile_layers 90; wave 5: W06's ten lock leaves 91-100; wave 6: W19's nature 101 and item_pick_draws 102; wave 7: W10's three leaves 103-105 and W11's Lock-On pair 106-107; W17: fury_cutter_mult 108, fury_cutter_turns 109, party_order 110.
+        # Gen 3 wave 3..7 + W17 + W21 (quick_claw_draw 111, held_extra_draws 112).
         self.assertEqual(names[84:], ['future_counter', 'future_move', 'future_damage', 'future_source',
                                       'delayed_accuracy_draws', 'active_move_actions', 'stockpile_layers',
                                       'locked_move', 'locked_counter', 'locked_aux', 'bide_damage', 'bide_source',
@@ -132,7 +132,8 @@ class StepSourceTests(unittest.TestCase):
                                       'lock_fatigue_draws', 'nature', 'item_pick_draws',
                                       'taunt_counter', 'disable_counter', 'disable_move',
                                       'lock_on_counter', 'lock_on_target',
-                                      'fury_cutter_mult', 'fury_cutter_turns', 'party_order'])
+                                      'fury_cutter_mult', 'fury_cutter_turns', 'party_order',
+                                      'quick_claw_draw', 'held_extra_draws'])
 
 
 class ModuleLiteralTests(unittest.TestCase):

@@ -150,10 +150,10 @@ def _saved_i2_table(pool):
 def compare_saved(measured, pool, catalog, *, showdown_root, node, native_seed_start, env_config=None,
                   original_ivs=None):
     from .finite_gameplay_comparison import (ACTIVE_MOVE_ACTIONS_FIELDS, FRESH_CONSTRUCTION, FUTURE_ATTACK_FIELDS,
-                                             FUTURE_SLOT_FIELDS, HISTORICAL_I2_NATURE_UNAVAILABLE, MULTIHIT_FIELDS,
-                                             PARTY_ORDER_FIELDS, STATE_FIELDS, STATE_SCHEMAS, check_future_slots,
-                                             missing_saved_cure, multihit_bank, party_order_rows, refuse_unverified_i2_nature,
-                                             restore_state, wave3_leaf)
+                                             FUTURE_SLOT_FIELDS, HELD_EXTRA_FIELDS, HISTORICAL_I2_NATURE_UNAVAILABLE,
+                                             MULTIHIT_FIELDS, PARTY_ORDER_FIELDS, STATE_FIELDS, STATE_SCHEMAS,
+                                             check_future_slots, held_extra_leaf, missing_saved_cure, multihit_bank,
+                                             party_order_rows, refuse_unverified_i2_nature, restore_state, wave3_leaf)
 
     if original_ivs is not None and original_ivs.pool_sha256 != measured.get('pool_receipt', {}).get('pool_sha256'):
         raise ValueError('saved measurement original pool binding differs')
@@ -190,25 +190,29 @@ def compare_saved(measured, pool, catalog, *, showdown_root, node, native_seed_s
             wave3_leaf(name, state_packet[name], batch=len(ids))
     if set(FUTURE_SLOT_FIELDS) <= set(state_packet):
         check_future_slots(state_packet)
-    # Gen 3 batch W17: a current packet's party order is validated on its own too (party_order_rows).
+    # Gen 3 batch W17: a packet carrying party_order validates it on its own too (party_order_rows).
     for name in PARTY_ORDER_FIELDS:
         if name in state_packet:
             party_order_rows(state_packet[name], arrays['active'], arrays['species'], batch=len(ids))
-    # Every accepted layout other than the current one, including the complete Wave 7 layout before Gen 3 W17's leaves
-    # (PRE_PARTY_ORDER_FIELDS), the complete W10 layout before W11's Lock-On leaves (PRE_LOCK_ON_FIELDS), the complete
-    # Wave 6 layout before W10's restriction leaves (PRE_RESTRICTION_FIELDS), the complete Wave 5 layout before Gen 3
-    # W19's nature and saved item_pick copy (PRE_ITEM_PICK_FIELDS), the complete Wave 4 layout before W06's lock leaves
-    # (PRE_LOCK_FIELDS, filled neutral or refused by historical_lock_order), the complete W12 layout before W16's
-    # Stockpile layers (PRE_STOCKPILE_FIELDS), the complete W08 layout before W12's action count
-    # (PRE_ACTIVE_MOVE_ACTIONS_FIELDS), the complete W05 layout before W08's delayed-attack leaves
-    # (PRE_FUTURE_ATTACK_FIELDS), the complete W13 layout before Gen 3 W05's saved multihit copy (PRE_MULTIHIT_FIELDS),
-    # the complete W03b layout before Gen 3 W13's saved residual_ties copy (PRE_RESIDUAL_TIES_FIELDS), the complete W04
-    # layout before W03b's saved random_power copy (PRE_RANDOM_POWER_FIELDS) and the complete layout before W04's
-    # side-condition counters (PRE_SIDE_CONDITION_FIELDS), is restored by restore_state, which alone zero-fills those
-    # leaves; a partial layout, the current layout with a field missing, or an older layout carrying later-wave leaves is
-    # not in STATE_SCHEMAS and was refused above. `initial_engine_state` is the measurement's constructor capture, before
-    # any decision, so an older layout's installation history is proved empty here (FRESH_CONSTRUCTION); no later boundary
-    # may claim that.
+    # Gen 3 batch W21: likewise its two leaves, which only the current layout carries.
+    for name in HELD_EXTRA_FIELDS:
+        if name in state_packet:
+            held_extra_leaf(name, state_packet[name], batch=len(ids))
+    # Every accepted layout other than the current one, including the complete W17 layout before Gen 3 W21's two I4 leaves
+    # (PRE_HELD_EXTRA_FIELDS), the complete Wave 7 layout before Gen 3 W17's leaves (PRE_PARTY_ORDER_FIELDS), the complete
+    # W10 layout before W11's Lock-On leaves (PRE_LOCK_ON_FIELDS), the complete Wave 6 layout before W10's restriction
+    # leaves (PRE_RESTRICTION_FIELDS), the complete Wave 5 layout before Gen 3 W19's nature and saved item_pick copy
+    # (PRE_ITEM_PICK_FIELDS), the complete Wave 4 layout before W06's lock leaves (PRE_LOCK_FIELDS, filled neutral or
+    # refused by historical_lock_order), the complete W12 layout before W16's Stockpile layers (PRE_STOCKPILE_FIELDS), the
+    # complete W08 layout before W12's action count (PRE_ACTIVE_MOVE_ACTIONS_FIELDS), the complete W05 layout before W08's
+    # delayed-attack leaves (PRE_FUTURE_ATTACK_FIELDS), the complete W13 layout before Gen 3 W05's saved multihit copy
+    # (PRE_MULTIHIT_FIELDS), the complete W03b layout before Gen 3 W13's saved residual_ties copy
+    # (PRE_RESIDUAL_TIES_FIELDS), the complete W04 layout before W03b's saved random_power copy (PRE_RANDOM_POWER_FIELDS)
+    # and the complete layout before W04's side-condition counters (PRE_SIDE_CONDITION_FIELDS), is restored by
+    # restore_state, which alone zero-fills those leaves; a partial layout, the current layout with a field missing, or an
+    # older layout carrying later-wave leaves is not in STATE_SCHEMAS and was refused above. `initial_engine_state` is the
+    # measurement's constructor capture, before any decision, so an older layout's installation history is proved empty
+    # here (FRESH_CONSTRUCTION); no later boundary may claim that.
     legacy = set(state_packet) != STATE_FIELDS
     # Only layouts before the saved Shed Skin bank lack chance operands; a layout from before PR 2's
     # switch-queue suspension leaves lacks only those neutral fields (-1, False) and decodes on closed and suspended turns.

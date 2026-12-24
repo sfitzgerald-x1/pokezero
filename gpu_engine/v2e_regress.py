@@ -254,6 +254,12 @@ LOCK_FATIGUE_SALT, LOCK_FATIGUE_BOUND = 4358898, 4
 # 4123105), uniform [0, 60)).
 ITEM_PICK_DRAWS = 'state.item_pick_draws'
 ITEM_PICK_SALT, ITEM_PICK_BOUND = 4123105, 60
+# Gen 3 batch W21 (I4.R5): held_extra ([2,15], bounds 100 x6 | 10 x9, fold_in 4242640) and its saved suspended-turn copy,
+# checked like multihit; and the battle-wide quick_claw draw ([B], [0, 5), fold_in 3464101), which its leaf KEEPS after the
+# turn: fresh on a step that answers a move request, unchanged on a replacement, resumed or idle step.
+HELD_EXTRA_DRAWS, QUICK_CLAW_DRAW = 'state.held_extra_draws', 'state.quick_claw_draw'
+HELD_EXTRA_SALT, HELD_EXTRA_BOUNDS = 4242640, (100,) * 6 + (10,) * 9
+QUICK_CLAW_SALT, QUICK_CLAW_BOUND = 3464101, 5
 MEANLOOK = "trackers.mon_features['meanlook_trap']"
 PRE_TRACKERS = (MEANLOOK, 'trackers.active_slot')
 TRAP_MOVES = ('meanlook', 'spiderweb', 'block')
@@ -1342,7 +1348,8 @@ def lane_verdict(changed, effects, side_axis, *, cascade=None, waive=(), cascade
     this tree's saved effect block equals the design derivation per side (state.effect_draws is accepted only there),
     optional retype_ok=callable(leaf, side) -> bool: that side's RETYPE_LEAVES differ from the base only at a Color Change
     holder that fainted this step here or (un)fainted relative to the base), optional shed_skin_ok / random_power_ok /
-    multihit_ok / delayed_accuracy_ok / lock_fatigue_ok / item_pick_ok=[2] bool and residual_ties_ok=bool (one per lane; no side axis): this tree's saved copy equals its law copy).
+    multihit_ok / delayed_accuracy_ok / lock_fatigue_ok / item_pick_ok / held_extra_ok=[2] bool and
+    residual_ties_ok / quick_claw_ok=bool (one per lane; no side axis): this tree's saved copy equals its law copy).
     effect_ok: independent saved-block validation, including lanes without a cascade; false is never waived.
     shed_skin_member_ok: required per-member status evidence for the Shed Skin allowance.
     cascade_accepted: an optional list that collects the entries only CASCADE_ALLOWED accepted (listed, so they stay visible).
@@ -1401,6 +1408,10 @@ def lane_verdict(changed, effects, side_axis, *, cascade=None, waive=(), cascade
                   # W19: the saved item_pick copy is [B,2] (one entry per side), like random_power.
                   or (side is not None and leaf == ITEM_PICK_DRAWS and cascade.get('item_pick_ok') is not None
                       and bool(cascade['item_pick_ok'][side]))
+                  or (side is not None and leaf == HELD_EXTRA_DRAWS and cascade.get('held_extra_ok') is not None
+                      and bool(cascade['held_extra_ok'][side]))
+                  or (side is None and leaf == QUICK_CLAW_DRAW and cascade.get('quick_claw_ok') is not None
+                      and bool(np.all(cascade['quick_claw_ok'])))
                   or (side is not None and leaf in RETYPE_LEAVES and cascade.get('retype_ok') is not None
                       and bool(cascade['retype_ok'](leaf, side)))
                   or (side is not None and (leaf.startswith('trackers.') or allowed_leaf(leaf, ('ko_action',)))
@@ -1420,7 +1431,9 @@ def lane_verdict(changed, effects, side_axis, *, cascade=None, waive=(), cascade
 # Gen 3 wave 6: the item_pick (W19) copy likewise (Stepper: item_pick_ok).
 INTEGRITY_COUNTERS = ('shed_skin_integrity_failures', 'random_power_integrity_failures', 'residual_ties_integrity_failures',
                       'multihit_integrity_failures', 'delayed_accuracy_integrity_failures',
-                      'lock_fatigue_integrity_failures', 'item_pick_integrity_failures')
+                      'lock_fatigue_integrity_failures', 'item_pick_integrity_failures',
+                      # Gen 3 batch W21: held_extra_ok and quick_claw_ok, counted and summed the same way.
+                      'held_extra_integrity_failures', 'quick_claw_integrity_failures')
 
 
 def run_failures(counts):
@@ -2380,6 +2393,20 @@ class Stepper:
                 saved=j.where(out.step.state.pending_residual[:,None],used,0)
                 reference=j.where(live[:,None],saved,state.item_pick_draws)
                 item_pick_ok=out.step.state.item_pick_draws==reference
+            held_extra_ok = quick_claw_ok = None
+            if hasattr(state,'held_extra_draws'):
+                # Gen 3 batch W21: independent copies of both I4 stream laws and their save rules (see HELD_EXTRA_DRAWS).
+                split=jax.vmap(lambda k:jax.random.split(k,2))(state.keys)[:,1]
+                fresh=jax.vmap(lambda k:jax.random.randint(jax.random.fold_in(k,HELD_EXTRA_SALT),(2,len(HELD_EXTRA_BOUNDS)),0,
+                    j.array(HELD_EXTRA_BOUNDS,j.int32)))(split)
+                live=~state.done & ~out.step.invalid_actions
+                used=j.where((live & state.pending_residual)[:,None,None],state.held_extra_draws,fresh)
+                saved=j.where(out.step.state.pending_residual[:,None,None],used,0)
+                reference=j.where(live[:,None,None],saved,state.held_extra_draws)
+                held_extra_ok=(out.step.state.held_extra_draws==reference).all(-1)          # [L,2]
+                roll=jax.vmap(lambda k:jax.random.randint(jax.random.fold_in(k,QUICK_CLAW_SALT),(),0,QUICK_CLAW_BOUND))(split)
+                ordinary=live & ~state.pending_residual & ~state.forced_switch.any(-1)
+                quick_claw_ok=out.step.state.quick_claw_draw==j.where(ordinary,roll,state.quick_claw_draw)   # [L]
             # M1 rule arrays: this tree's post values the recharge and ledger rules read (absent leaves: None).
             m1 = {}
             if 'state.recharge_counter' in named_out:m1['counter'] = named_out['state.recharge_counter']
@@ -2418,6 +2445,7 @@ class Stepper:
                 effect_ok=effect_ok, shed_skin_ok=shed_skin_ok, random_power_ok=random_power_ok,
                 residual_ties_ok=residual_ties_ok, multihit_ok=multihit_ok, delayed_accuracy_ok=delayed_accuracy_ok,
                 lock_fatigue_ok=lock_fatigue_ok, item_pick_ok=item_pick_ok,
+                held_extra_ok=held_extra_ok, quick_claw_ok=quick_claw_ok,
                 wit={n: named_out[n] for n in witness_names(named_out)}, m2=m2,
                 wh=whe if wh_ids is not None else None,
                 narrowing=narrowing.result() if narrowing is not None else None)
@@ -2660,7 +2688,7 @@ def patched_pass(args, *, step_override=None, prepared=None):
                   rule_explained=0, faint_rule_leaves=0, clear_volatile_leaves=0, effect_draws_saved=0, shed_skin_integrity_failures=0,
                   random_power_integrity_failures=0, residual_ties_integrity_failures=0, multihit_integrity_failures=0,
                   delayed_accuracy_integrity_failures=0, lock_fatigue_integrity_failures=0,
-                  item_pick_integrity_failures=0,
+                  item_pick_integrity_failures=0, held_extra_integrity_failures=0, quick_claw_integrity_failures=0,
                   recharge_leaves=0, bag_leaves=0, trick_witness_leaves=0, ledger_leaves=0, m2_leaves=0, m2_wrong_mon=0, m2_forced=0,
                   wh_leaves=0, wh_bad=0, wh_trick_order=0, wh_dropped=0, facade_dropped=0, sacredfire_dropped=0,
                   sacredfire_stopped=0, pinch_leaves=0, encoder_explained=0, encoder_failed_lanes=0, narrowing_bad=0)
@@ -2740,6 +2768,9 @@ def patched_pass(args, *, step_override=None, prepared=None):
                 counts['lock_fatigue_integrity_failures'] += int((~np.asarray(result['lock_fatigue_ok'])[:real]).any(-1).sum())
             if result.get('item_pick_ok') is not None:
                 counts['item_pick_integrity_failures'] += int((~np.asarray(result['item_pick_ok'])[:real]).any(-1).sum())
+            if result.get('held_extra_ok') is not None:
+                counts['held_extra_integrity_failures'] += int((~np.asarray(result['held_extra_ok'])[:real]).any(-1).sum())
+                counts['quick_claw_integrity_failures'] += int((~np.asarray(result['quick_claw_ok'])[:real]).sum())
             base = np.load(base_dir / f'digest-{path.stem}.npz')
             encoder_witness = None
             if encoder_rules:
@@ -2778,6 +2809,10 @@ def patched_pass(args, *, step_override=None, prepared=None):
                     diff[:,position[n]]=~np.asarray(result['lock_fatigue_ok'])[:real]
                 if n == ITEM_PICK_DRAWS and n not in base_names and result.get('item_pick_ok') is not None:
                     diff[:,position[n]]=~np.asarray(result['item_pick_ok'])[:real]
+                if n == HELD_EXTRA_DRAWS and n not in base_names:
+                    diff[:,position[n]]=~np.asarray(result['held_extra_ok'])[:real]
+                if n == QUICK_CLAW_DRAW and n not in base_names:
+                    diff[:,position[n]]=~np.asarray(result['quick_claw_ok'])[:real,None]
             for n in new_outputs:
                 if n not in result['pre_names']:diff[:, position[n]] = True          # a new output with no pre value
             if effect_rule:
@@ -3051,6 +3086,8 @@ def patched_pass(args, *, step_override=None, prepared=None):
                                         delayed_accuracy_ok=None if result.get('delayed_accuracy_ok') is None else np.asarray(result['delayed_accuracy_ok'])[lane],
                                         lock_fatigue_ok=None if result.get('lock_fatigue_ok') is None else np.asarray(result['lock_fatigue_ok'])[lane],
                                         item_pick_ok=None if result.get('item_pick_ok') is None else np.asarray(result['item_pick_ok'])[lane],
+                                        held_extra_ok=None if result.get('held_extra_ok') is None else np.asarray(result['held_extra_ok'])[lane],
+                                        quick_claw_ok=None if result.get('quick_claw_ok') is None else np.asarray(result['quick_claw_ok'])[lane],
                                         retype_ok=retype_ok)
                 by_cascade = []
                 timing_sides = np.flatnonzero(timing_actors[lane]).tolist() if not cascade else []

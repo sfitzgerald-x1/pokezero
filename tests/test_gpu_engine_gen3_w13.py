@@ -145,17 +145,15 @@ W13_STATE_LEAVES = ('residual_tie_draws',)          # state.py:128-132
 # Gen 3 batch W05 (wave-2 refit, frozen layout): W05's saved multihit copy is the one later leaf declared after W13's
 # (BattleState position 83, after residual_tie_draws at 82). Before W05 this was () ("no later wave's leaf is declared in
 # state.py at this head").
-# Gen 3 wave 3 appends W08's five leaves (84-88) and W12's one (89); wave 4's W16 appends stockpile_layers (90);
-# wave 5's W06 appends its ten M03 lock leaves (91-100); wave 6's W19 appends nature (101) and item_pick_draws (102);
-# wave 7 appends W10's three leaves (103-105) and W11's Lock-On pair (106-107); W17 appends fury_cutter_mult (108),
-# fury_cutter_turns (109) and party_order (110).
+# Gen 3 wave 3..7 + W17 + W21 (quick_claw_draw 111, held_extra_draws 112).
 LATER_STATE_LEAVES = ('multihit_draws', 'future_counter', 'future_move', 'future_damage', 'future_source',
                       'delayed_accuracy_draws', 'active_move_actions', 'stockpile_layers',
                       'locked_move', 'locked_counter', 'locked_aux', 'bide_damage', 'bide_source',
                       'locked_stamp', 'lock_clock', 'charge_stamp', 'recharge_stamp', 'lock_fatigue_draws',
                       'nature', 'item_pick_draws',
                       'taunt_counter', 'disable_counter', 'disable_move', 'lock_on_counter', 'lock_on_target',
-                      'fury_cutter_mult', 'fury_cutter_turns', 'party_order')
+                      'fury_cutter_mult', 'fury_cutter_turns', 'party_order',
+                      'quick_claw_draw', 'held_extra_draws')
 # gpu_engine/transition.py:58-94: MoveTable through Gen 3 batch W04's side_conditions, in declaration order; W13's
 # residual_volatiles follows it (:95-96); W15's random_power is declared after it, "appended last" (:97-98).
 PRE_W13_MOVE_TABLE = (
@@ -266,11 +264,9 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(names.index('residual_ties'), 9)
         self.assertEqual(names.count('residual_ties'), 1)
         self.assertIsNone(fields[9].value.value)
-        self.assertEqual(names[10:], ['multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick'])   # W08 at 11, W06 at 12, W19 at 13
-        self.assertIsNone(fields[10].value.value)
-        self.assertIsNone(fields[11].value.value)
-        self.assertIsNone(fields[12].value.value)
-        self.assertIsNone(fields[13].value.value)
+        self.assertEqual(names[10:], ['multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra'])
+        for i in range(10, 16):
+            self.assertIsNone(fields[i].value.value)
 
     def test_the_state_leaf_is_last_and_the_table_field_appended(self):
         """Wave-1 integration: the name is historical. W13's leaf and table field need not be last (W15's random_power is

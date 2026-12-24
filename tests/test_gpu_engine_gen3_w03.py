@@ -115,10 +115,12 @@ class FragmentTests(unittest.TestCase):
         named = {e['id'] for e in self.doc['moves']} | {c['id'] for c in self.doc['conditional']}
         named |= {i for c in self.doc['conditional'] for ids in c['invalid_with'].values() for i in ids}
         self.assertNotIn('psywave', named)
-        plist = ported.load()
+        # The list as it stood before W21 (i4.json retires these item conditionals; test_gpu_engine_gen3_w21.py).
         folder = ROOT / 'gpu_engine' / 'ported'
-        w03_only = ported.build([(p.name, ported.loads_fragment(p.read_text(encoding='utf-8')))
-                                 for p in sorted(folder.glob('*.json')) if p.name != 'm11a_psywave.json'])
+        fragments = [(p.name, ported.loads_fragment(p.read_text(encoding='utf-8')))
+                     for p in sorted(folder.glob('*.json')) if p.name != 'i4.json']
+        plist = ported.build(fragments)
+        w03_only = ported.build([row for row in fragments if row[0] != 'm11a_psywave.json'])
         self.assertNotIn('psywave', w03_only.moves)
         self.assertEqual(plist.moves - w03_only.moves, {'psywave'})
         w03b = fragment_doc('m11a_psywave.json')
@@ -220,10 +222,11 @@ class StepSourceTests(unittest.TestCase):
         # Gen 3 batch W05 (wave-2 refit, design ruling Q8): W13's residual_ties stays at CI 9 (frozen prefix); W05's
         # multihit at CI 10 (None default) is declared separately and exactly.
         self.assertEqual(fields[9:10], ['residual_ties'])
-        # Wave 3 (W08): delayed_accuracy at CI 11; Wave 5 (W06): lock_fatigue at CI 12; Wave 6 (W19): item_pick at CI 13 (each None).
-        self.assertEqual(fields[10:], ['multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick'])
+        # Wave 3 (W08): delayed_accuracy 11; Wave 5 (W06): lock_fatigue 12; Wave 6 (W19): item_pick 13;
+        # Wave 8 (W21): quick_claw 14, held_extra 15 (each None default).
+        self.assertEqual(fields[10:], ['multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra'])
         assigns = [s for s in chance.body if isinstance(s, ast.AnnAssign)]
-        for position in (8, 9, 10, 11, 12, 13):
+        for position in (8, 9, 10, 11, 12, 13, 14, 15):
             with self.subTest(position=position, field=fields[position]):
                 self.assertIsInstance(assigns[position].value, ast.Constant)
                 self.assertIsNone(assigns[position].value.value)
@@ -575,11 +578,10 @@ class UnchangedTests(StepHarness, unittest.TestCase):
         # multihit at CI 10 (None default) is declared separately and exactly.
         self.assertEqual(self.t.ChanceInputs._fields[9:10], ('residual_ties',))
         self.assertIsNone(self.t.ChanceInputs._field_defaults['residual_ties'])
-        self.assertEqual(self.t.ChanceInputs._fields[10:], ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick'))    # W08 CI 11, W06 CI 12, W19 CI 13
-        self.assertIsNone(self.t.ChanceInputs._field_defaults['multihit'])
-        self.assertIsNone(self.t.ChanceInputs._field_defaults['delayed_accuracy'])
-        self.assertIsNone(self.t.ChanceInputs._field_defaults['lock_fatigue'])
-        self.assertIsNone(self.t.ChanceInputs._field_defaults['item_pick'])
+        self.assertEqual(self.t.ChanceInputs._fields[10:],
+                         ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra'))
+        for name in ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra'):
+            self.assertIsNone(self.t.ChanceInputs._field_defaults[name])
 
     def test_ordinary_moves_are_unchanged_by_the_wiring(self):
         """Without formula rows in the lanes the step is bitwise the same with and without MoveTable.formula_moves: Tackle

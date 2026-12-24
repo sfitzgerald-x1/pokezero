@@ -704,6 +704,19 @@ FRAGMENT_DELTAS = {
     # Gen 3 batch W12 (M11b, X24 literal delta): the six gated moves, no retirement. The vocabulary / simulator id of
     # Smelling Salts is 'smellingsalts' (data/moves.ts:17017; gated_moves.SMELLING_SALTS).
     'm11b.json': ('W12', _ids('move', 'dreameater fakeout revenge smellingsalts snore weatherball'), ()),
+    # Gen 3 batch W21 (I4; X24 literal delta): the seven held items, and the 46 pure Focus Band / King's Rock conditionals
+    # of W05 (15), W03 (5), W03b (1), W15 (3), W08 (2), W12 (6), W16 (1), RL (1), W06 (7) and W17 (5) retired.
+    'i4.json': ('W21', _ids('item', 'brightpowder laxincense machobrace quickclaw focusband kingsrock shellbell'),
+                ('W05:armthrust', 'W05:barrage', 'W05:bonerush', 'W05:bulletseed', 'W05:cometpunch', 'W05:doublekick',
+                 'W05:doubleslap', 'W05:furyattack', 'W05:furyswipes', 'W05:iciclespear', 'W05:pinmissile',
+                 'W05:rockblast', 'W05:spikecannon', 'W05:triplekick', 'W05:twineedle',
+                 'W03:eruption', 'W03:waterspout', 'W03:endeavor', 'W03:superfang', 'W03:falseswipe',
+                 'W03b:psywave', 'W15:magnitude', 'W15:present', 'W15:triattack',
+                 'W08:doomdesire', 'W08:futuresight',
+                 'W12:dreameater', 'W12:fakeout', 'W12:revenge', 'W12:smellingsalts', 'W12:snore', 'W12:weatherball',
+                 'W16:spitup', 'RL:rage',
+                 'W06:thrash', 'W06:outrage', 'W06:petaldance', 'W06:rollout', 'W06:iceball', 'W06:uproar', 'W06:bide',
+                 'W17:lowkick', 'W17:furycutter', 'W17:highjumpkick', 'W17:jumpkick', 'W17:beatup')),
     'm16.json': ('M16', _ids('move', 'helpinghand followme'), ()),
     # Rage / Leppa batch (RL): one move and one item; Charge, the Sports and the status berries stay unported.
     'rage_leppa.json': ('RL', _ids('move', 'rage') | _ids('item', 'leppaberry'), ()),
@@ -811,7 +824,7 @@ class W03FragmentTests(unittest.TestCase):
     def setUpClass(cls):
         folder = ROOT / 'gpu_engine' / 'ported'
         cls.doc = ported.loads_fragment((folder / 'm11a.json').read_text(encoding='utf-8'))
-        cls.plist = ported.load()
+        cls.plist = _before_w21()
         cls.vocabulary = vocabulary_for(cls.plist, *EXTRA, ('moves', 'psywave'))
         cls.pool = Pool(cls.plist)
         cls.pool.vocabulary = cls.vocabulary
@@ -886,6 +899,9 @@ class W03FragmentTests(unittest.TestCase):
         self.assertEqual((self.plist.abilities, self.plist.items), (without.abilities, without.items))
 
 
+W21_FILE = 'i4.json'
+
+
 def _fragments(exclude=()):
     folder = ROOT / 'gpu_engine' / 'ported'
     return [(p.name, ported.loads_fragment(p.read_text(encoding='utf-8')))
@@ -894,6 +910,16 @@ def _fragments(exclude=()):
 
 def _list_without(name):
     return ported.build(_fragments(exclude=(name,)))
+
+
+def _before_w21_fragments(exclude=()):
+    """Every committed fragment as it stood BEFORE W21: i4.json retires the pure Focus Band / King's Rock conditionals,
+    so the pre-W21 batch tests judge the list without it."""
+    return _fragments(exclude=(W21_FILE, *exclude))
+
+
+def _before_w21(exclude=()):
+    return ported.build(_before_w21_fragments(exclude=exclude))
 
 
 # Gen 3 move callers (they execute another move): W03b admits none of them (WIRE-RULINGS W03b condition 1; W25).
@@ -912,8 +938,8 @@ class W03bFragmentTests(unittest.TestCase):
     def setUpClass(cls):
         folder = ROOT / 'gpu_engine' / 'ported'
         cls.doc = ported.loads_fragment((folder / cls.FILE).read_text(encoding='utf-8'))
-        cls.plist = ported.load()
-        cls.without = _list_without(cls.FILE)
+        cls.plist = _before_w21()
+        cls.without = _before_w21(exclude=(cls.FILE,))
         cls.vocabulary = vocabulary_for(cls.plist, *EXTRA, ('moves', 'psywave'))
         cls.pool = Pool(cls.plist)
         cls.pool.vocabulary = cls.vocabulary
@@ -989,7 +1015,7 @@ class W03bFragmentTests(unittest.TestCase):
                 self.assertEqual(caller in self.plist.moves, caller in self.without.moves)
 
     def test_a_second_w03b_batch_is_refused_and_w21_retires_w03b_psywave(self):
-        fragments = _fragments()
+        fragments = _before_w21_fragments()
         # Duplicate-batch refusal still enforced for a second fragment declaring W03b, empty or a copy.
         for extra in (fragment('W03b'), dict(self.doc)):
             with self.subTest(extra=sorted(extra)):
@@ -1019,8 +1045,8 @@ class W13FragmentTests(unittest.TestCase):
     def setUpClass(cls):
         folder = ROOT / 'gpu_engine' / 'ported'
         cls.doc = ported.loads_fragment((folder / cls.FILE).read_text(encoding='utf-8'))
-        cls.plist = ported.load()
-        cls.without = _list_without(cls.FILE)
+        cls.plist = _before_w21()
+        cls.without = _before_w21(exclude=(cls.FILE,))
         cls.vocabulary = vocabulary_for(cls.plist, *EXTRA, ('abilities', 'colorchange'))
         cls.pool = Pool(cls.plist)
         cls.pool.vocabulary = cls.vocabulary
@@ -1084,8 +1110,8 @@ class W15FragmentTests(unittest.TestCase):
     def setUpClass(cls):
         folder = ROOT / 'gpu_engine' / 'ported'
         cls.doc = ported.loads_fragment((folder / cls.FILE).read_text(encoding='utf-8'))
-        cls.plist = ported.load()
-        cls.without = _list_without(cls.FILE)
+        cls.plist = _before_w21()
+        cls.without = _before_w21(exclude=(cls.FILE,))
         cls.vocabulary = vocabulary_for(cls.plist, *EXTRA, ('moves', 'dig'))
         cls.pool = Pool(cls.plist)
         cls.pool.vocabulary = cls.vocabulary
@@ -1190,7 +1216,7 @@ class W15FragmentTests(unittest.TestCase):
         self.assertEqual(ported.unported(pool, self.vocabulary, ported=self.without), ())
 
     def test_a_second_w15_batch_is_refused_and_w21_retires_each_rule(self):
-        fragments = _fragments()
+        fragments = _before_w21_fragments()
         with self.assertRaisesRegex(ported.PortedFragmentError, "batch 'W15' is declared by two fragments"):
             ported.build(fragments + [('zz_second_w15.json', fragment('W15'))])
         retired = ported.build(fragments + [('zz_w21.json', fragment('W21', retires=[f'W15:{m}' for m in W15_MOVES]))])
@@ -1241,8 +1267,8 @@ class W05FragmentTests(unittest.TestCase):
     def setUpClass(cls):
         folder = ROOT / 'gpu_engine' / 'ported'
         cls.doc = ported.loads_fragment((folder / cls.FILE).read_text(encoding='utf-8'))
-        cls.plist = ported.load()
-        cls.without = _list_without(cls.FILE)
+        cls.plist = _before_w21()
+        cls.without = _before_w21(exclude=(cls.FILE,))
         cls.vocabulary = vocabulary_for(cls.plist, *EXTRA)
         cls.pool = Pool(cls.plist)
         cls.pool.vocabulary = cls.vocabulary
@@ -1346,8 +1372,8 @@ class W08FragmentTests(unittest.TestCase):
     def setUpClass(cls):
         folder = ROOT / 'gpu_engine' / 'ported'
         cls.doc = ported.loads_fragment((folder / cls.FILE).read_text(encoding='utf-8'))
-        cls.plist = ported.load()
-        cls.without = _list_without(cls.FILE)
+        cls.plist = _before_w21()
+        cls.without = _before_w21(exclude=(cls.FILE,))
         cls.vocabulary = vocabulary_for(cls.plist, *EXTRA)
         cls.pool = Pool(cls.plist)
         cls.pool.vocabulary = cls.vocabulary
@@ -1386,7 +1412,7 @@ class W08FragmentTests(unittest.TestCase):
                 self.assertEqual(found, (ported.Finding(0, 0, 'move', move, 'unported'),))
 
     def test_w21_retires_the_w08_rules(self):
-        fragments = _fragments()
+        fragments = _before_w21_fragments()
         retired = ported.build(fragments + [('zz_w21.json', fragment('W21', retires=[f'W08:{m}' for m in W08_MOVES]))])
         for move in W08_MOVES:
             self.assertIn(('W08', move), retired.retired)
@@ -1411,8 +1437,8 @@ class W12FragmentTests(unittest.TestCase):
     def setUpClass(cls):
         folder = ROOT / 'gpu_engine' / 'ported'
         cls.doc = ported.loads_fragment((folder / cls.FILE).read_text(encoding='utf-8'))
-        cls.plist = ported.load()
-        cls.without = _list_without(cls.FILE)
+        cls.plist = _before_w21()
+        cls.without = _before_w21(exclude=(cls.FILE,))
         cls.vocabulary = vocabulary_for(cls.plist, *EXTRA)
         cls.pool = Pool(cls.plist)
         cls.pool.vocabulary = cls.vocabulary

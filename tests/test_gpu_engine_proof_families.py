@@ -186,6 +186,10 @@ W06_ADMITTED_FAMILIES = ('D10', 'S21', 'SG-bide', 'SG-defensecurl', 'SG-uproar')
 # Gen 3 batch W10 (gpu_engine/ported/m08.json) and batch W11 (gpu_engine/ported/m09a.json): their families are TODAY.
 W10_ADMITTED_FAMILIES = ('SG-disable', 'SG-grudge', 'SG-imprison', 'SG-spite', 'SG-taunt', 'SG-torment')
 W11_ADMITTED_FAMILIES = ('S22', 'S23', 'SG-minimize')
+# Gen 3 batch W21 (gpu_engine/ported/i4.json): each admitted item and the gpu_engine/held_extra.py leaf that carries it.
+W21_ITEM_LEAVES = {'brightpowder': 'evasion_item', 'laxincense': 'evasion_item', 'machobrace': 'macho_brace',
+                   'quickclaw': 'quick_claw', 'focusband': 'focus_band', 'kingsrock': 'kings_rock',
+                   'shellbell': 'shell_bell'}
 # The waiting-family fixture of the wire-batch tests (D03a's role until W05 landed): still WAIT, at W27, no admitted
 # member, no owner-decision metadata.
 WAITING_FIXTURE, WAITING_FIXTURE_BATCH = 'SG-magiccoat', 'W27'
@@ -1566,6 +1570,28 @@ class FamilyTableTests(unittest.TestCase):
             self.assertEqual((family['status'], family['wire_batch']), ('TODAY', None), fid)
         self.assertEqual({k for fid in W17_ADMITTED_FAMILIES for _, k in refs(fam(self.doc, fid))}, W17_MOVES)
         self.assertNotIn('W17', {f['wire_batch'] for f in self.doc['families'].values()})
+
+    def test_w21_families_are_today(self):
+        """Gen 3 batch W21 (gpu_engine/ported/i4.json) admits the seven I4 items: each single-member family is TODAY,
+        classified by its own gpu_engine/held_extra.py leaf, and no family waits at W21 (its re-proof obligations stay).
+        Negative controls: a family put back to WAIT, and one left on await_wire, are both refused."""
+        checks = self.doc['spec']['member_checks']
+        for item, leaf in W21_ITEM_LEAVES.items():
+            fid = f'I-{item}'
+            family = fam(self.doc, fid)
+            self.assertEqual((family['status'], family['wire_batch'], refs(family)), ('TODAY', None, [('item', item)]), fid)
+            self.assertIn(item, self.admitted['item'])
+            self.assertEqual(checks[fid], {item: {'numerical': {'class': 'table', 'leaves': [f'.held_extra.{leaf}']}}})
+        self.assertNotIn('W21', {f['wire_batch'] for f in self.doc['families'].values()})
+        self.assertIn(('I-focusband', 'W21'), {(fid, r['wire_batch']) for fid, f in self.doc['families'].items()
+                                               for r in f['spec'].get('conditional_reproofs', [])})
+        doc = self.mutated()
+        fam(doc, 'I-shellbell').update(status='WAIT', wire_batch='W21')
+        self.assertFlags(check_status_vs_ported(doc, self.admitted),
+                         "I-shellbell: waiting family has admitted members ['shellbell']")
+        doc = self.mutated()
+        doc['spec']['member_checks']['I-shellbell']['shellbell']['numerical'] = {'class': 'await_wire', 'wire_batch': 'W21'}
+        self.assertFlags(check_member_checks(doc), "I-shellbell: 'shellbell' awaits 'W21', but the family is TODAY")
 
     def test_status_matches_ported_negative(self):
         # The unadmitted-member fixture is Assist (Double Kick's role until W05, Beat Up's until W17).

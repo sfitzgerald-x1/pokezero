@@ -911,7 +911,11 @@ class RefusalReconciliationTests(unittest.TestCase):
         retired = [r for path in sorted((ROOT / 'gpu_engine' / 'ported').glob('*.json'))
                    for r in json.loads(path.read_text(encoding='utf-8')).get('retires', [])]
         self.assertEqual(retired.count('B00:curse'), 1)
-        self.assertEqual([r for r in retired if r.startswith('W15:')], [])   # W15's conditionals stand until I4 (W21)
+        # W15's conditionals stood until I4: W21's own fragment (i4.json) retires each exactly once.
+        self.assertEqual(sorted(r for r in retired if r.startswith('W15:')),
+                         ['W15:magnitude', 'W15:present', 'W15:triattack'])
+        self.assertEqual([r for r in fragment('i4.json')['retires'] if r.startswith('W15:')],
+                         ['W15:magnitude', 'W15:present', 'W15:triattack'])
 
 
 class IntermediateLayoutTests(unittest.TestCase):

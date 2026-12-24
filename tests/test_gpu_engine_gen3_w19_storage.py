@@ -54,8 +54,8 @@ def _nature_controls():
 
 
 def _nature_layouts(f):
-    """Every complete layout that stores `nature`: W17's (111), W11's (108), W10's (106) and W19's (103)."""
-    return f.STATE_FIELDS, f.PRE_PARTY_ORDER_FIELDS, f.PRE_LOCK_ON_FIELDS, f.PRE_RESTRICTION_FIELDS
+    """Every complete layout that stores `nature`: W21's (113), W17's (111), W11's (108), W10's (106) and W19's (103)."""
+    return f.STATE_FIELDS, f.PRE_HELD_EXTRA_FIELDS, f.PRE_PARTY_ORDER_FIELDS, f.PRE_LOCK_ON_FIELDS, f.PRE_RESTRICTION_FIELDS
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
@@ -72,10 +72,11 @@ class ComparisonLayoutTests(unittest.TestCase):
         self.assertEqual(f.STATE_FIELDS, frozenset(self.State._fields))
         self.assertEqual(f.PRE_RESTRICTION_FIELDS - f.PRE_ITEM_PICK_FIELDS, frozenset(W19_LEAVES))
         self.assertEqual(f.PRE_ITEM_PICK_FIELDS - f.PRE_LOCK_FIELDS, frozenset(f.LOCK_FIELDS))
-        self.assertEqual(f.STATE_SCHEMAS[:6], (f.STATE_FIELDS, f.PRE_PARTY_ORDER_FIELDS, f.PRE_LOCK_ON_FIELDS,
-                                               f.PRE_RESTRICTION_FIELDS, f.PRE_ITEM_PICK_FIELDS, f.PRE_LOCK_FIELDS))
+        self.assertEqual(f.STATE_SCHEMAS[:7], (f.STATE_FIELDS, f.PRE_HELD_EXTRA_FIELDS, f.PRE_PARTY_ORDER_FIELDS,
+                                               f.PRE_LOCK_ON_FIELDS, f.PRE_RESTRICTION_FIELDS, f.PRE_ITEM_PICK_FIELDS,
+                                               f.PRE_LOCK_FIELDS))
         self.assertEqual(len(set(f.STATE_SCHEMAS)), len(f.STATE_SCHEMAS))
-        for schema in f.STATE_SCHEMAS[4:]:
+        for schema in f.STATE_SCHEMAS[5:]:
             self.assertFalse(set(W19_LEAVES) & schema, 'an older layout carries a W19 leaf')
 
     def test_round_trip_of_the_complete_w19_layout(self):
@@ -90,7 +91,7 @@ class ComparisonLayoutTests(unittest.TestCase):
 
     def test_every_older_complete_layout_decodes_with_zero_w19_leaves(self):
         decoded = 0
-        for schema in self.f.STATE_SCHEMAS[4:]:
+        for schema in self.f.STATE_SCHEMAS[5:]:
             with self.subTest(schema=len(schema)):
                 _, packet, layout = _layout_and_packet([n for n in self.State._fields if n in schema])
                 try:
@@ -157,7 +158,7 @@ class ComparisonLayoutTests(unittest.TestCase):
         from gpu_engine import items
         from tests.test_gpu_engine_gen3_w19 import transition_metadata
         table = items.from_metadata(transition_metadata())
-        self.assertEqual([len(fields) for fields in _nature_layouts(self.f)], [111, 108, 106, 103])
+        self.assertEqual([len(fields) for fields in _nature_layouts(self.f)], [113, 111, 108, 106, 103])
         for fields in _nature_layouts(self.f):
             _, packet, layout = _layout_and_packet(sorted(fields))
             for label, item, nature, refused in _nature_controls():
@@ -434,7 +435,7 @@ class TableGateTests(unittest.TestCase):
 
     def test_registry_and_schemas(self):
         G = self.G
-        self.assertEqual(G.CURRENT_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v11')
+        self.assertEqual(G.CURRENT_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v12')
         self.assertEqual(G.V7_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v7')
         self.assertEqual(G.V8_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v8')
         for path, suffix in (('state.nature', (2, 6)), ('state.item_pick_draws', (2,))):

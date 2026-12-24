@@ -312,11 +312,11 @@ class StorageGenerationTests(unittest.TestCase):
     def test_generations_newest_first(self):
         f = self.fgc
         self.assertEqual(f.LOCK_FIELDS, LOCK_FIELDS)
-        self.assertEqual(f.STATE_SCHEMAS[:11], (f.STATE_FIELDS, f.PRE_PARTY_ORDER_FIELDS, f.PRE_LOCK_ON_FIELDS,
-                                                f.PRE_RESTRICTION_FIELDS, f.PRE_ITEM_PICK_FIELDS, f.PRE_LOCK_FIELDS,
-                                                f.PRE_STOCKPILE_FIELDS, f.PRE_ACTIVE_MOVE_ACTIONS_FIELDS,
-                                                f.PRE_FUTURE_ATTACK_FIELDS, f.PRE_MULTIHIT_FIELDS,
-                                                f.PRE_RESIDUAL_TIES_FIELDS))
+        self.assertEqual(f.STATE_SCHEMAS[:12], (f.STATE_FIELDS, f.PRE_HELD_EXTRA_FIELDS, f.PRE_PARTY_ORDER_FIELDS,
+                                                f.PRE_LOCK_ON_FIELDS, f.PRE_RESTRICTION_FIELDS, f.PRE_ITEM_PICK_FIELDS,
+                                                f.PRE_LOCK_FIELDS, f.PRE_STOCKPILE_FIELDS,
+                                                f.PRE_ACTIVE_MOVE_ACTIONS_FIELDS, f.PRE_FUTURE_ATTACK_FIELDS,
+                                                f.PRE_MULTIHIT_FIELDS, f.PRE_RESIDUAL_TIES_FIELDS))
         self.assertEqual(f.PRE_RESTRICTION_FIELDS - f.PRE_ITEM_PICK_FIELDS, frozenset(W19_FIELDS))
         self.assertEqual(f.PRE_ITEM_PICK_FIELDS - f.PRE_LOCK_FIELDS, frozenset(LOCK_FIELDS))
         self.assertEqual(f.PRE_LOCK_FIELDS - f.PRE_STOCKPILE_FIELDS, frozenset({'stockpile_layers'}))

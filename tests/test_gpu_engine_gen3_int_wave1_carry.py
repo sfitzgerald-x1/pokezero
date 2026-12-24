@@ -112,7 +112,8 @@ class GridBatchChanceTests(unittest.TestCase):
         self.assertEqual(tuple(shapes).index('lock_fatigue'), 12)
         self.assertEqual(shapes['item_pick'], (1, 2))                         # W19: CI position 13
         self.assertEqual(tuple(shapes).index('item_pick'), 13)
-        self.assertEqual(len(shapes), 14)
+        self.assertEqual((shapes['quick_claw'], shapes['held_extra']), ((1,), (1, 2, 15)))  # W21: CI 14, 15
+        self.assertEqual(len(shapes), 16)
         sampled = _sampled_block(1)
         for name in transition.ChanceInputs._fields:
             self.assertEqual(tuple(getattr(sampled, name).shape), shapes[name], name)
@@ -263,8 +264,9 @@ class RolloutTruthCapsuleTests(unittest.TestCase):
 
     def test_current_capsule(self):
         from gpu_engine import transition
-        # The current capsule carries all fourteen fields (K's ten, W05's [1,2,20] multihit bank, W08's [1,2] roll, W06's [1,2] lock_fatigue, W19's [1,2] item_pick).
-        current = _capsule(multihit=[W05_BANK], delayed_accuracy=[[99, 3]], lock_fatigue=[[0, 3]], item_pick=[[3, 59]])
+        # The current capsule carries all sixteen fields (K's ten, W05's [1,2,20], W08's [1,2], W06's [1,2], W19's [1,2], W21's quick_claw + held_extra).
+        current = _capsule(multihit=[W05_BANK], delayed_accuracy=[[99, 3]], lock_fatigue=[[0, 3]], item_pick=[[3, 59]],
+                           quick_claw=[4], held_extra=[[[99] * 6 + [9] * 9, [0] * 15]])
         arrays = self.drt.chance_capsule(current)
         self.assertEqual(tuple(arrays), transition.ChanceInputs._fields)
         self.assertTrue(all(a.dtype == np.int32 for a in arrays.values()))
@@ -276,8 +278,11 @@ class RolloutTruthCapsuleTests(unittest.TestCase):
         self.assertEqual(np.asarray(out.delayed_accuracy).tolist(), [[99, 3]])
         self.assertEqual(np.asarray(out.lock_fatigue).tolist(), [[0, 3]])
         self.assertEqual(np.asarray(out.item_pick).tolist(), [[3, 59]])
-        # W05's eleven-field capsule is now a historical one: item_pick absent, key-derived.
-        self.assertIsNone(self.child(_capsule(multihit=[W05_BANK])).item_pick)
+        self.assertEqual((np.asarray(out.quick_claw).tolist(), np.asarray(out.held_extra).tolist()),
+                         ([4], [[[99] * 6 + [9] * 9, [0] * 15]]))
+        # W05's eleven-field capsule is now a historical one: item_pick, quick_claw, held_extra absent, key-derived.
+        w05 = self.child(_capsule(multihit=[W05_BANK]))
+        self.assertIsNone(w05.item_pick); self.assertIsNone(w05.quick_claw); self.assertIsNone(w05.held_extra)
         sampled = {k: np.asarray(v).tolist() for k, v in _sampled_block(1)._asdict().items()}   # as the bank's _host
         self.assertEqual(set(self.drt.chance_capsule(sampled)), set(transition.ChanceInputs._fields))
 
@@ -353,7 +358,14 @@ class RolloutTruthCapsuleTests(unittest.TestCase):
             item_pick_negative=(_capsule(item_pick=[[-1, 0]]), 'item_pick'),
             item_pick_shape=(_capsule(item_pick=[[0]]), 'item_pick'),
             item_pick_bool=(_capsule(item_pick=[[True, 0]]), 'item_pick'),
-            item_pick_none=(_capsule(item_pick=None), 'item_pick'))
+            item_pick_none=(_capsule(item_pick=None), 'item_pick'),
+            # Gen 3 batch W21 only: malformed I4 streams.
+            quick_claw_bound=(_capsule(quick_claw=[5]), 'quick_claw'),
+            quick_claw_sentinel=(_capsule(quick_claw=[-1]), 'quick_claw'),    # -1 is a state value, never a draw
+            quick_claw_shape=(_capsule(quick_claw=[[0, 0]]), 'quick_claw'),
+            held_extra_columns=(_capsule(held_extra=[[[0] * 14] * 2]), 'held_extra'),
+            held_extra_band_bound=(_capsule(held_extra=[[[0] * 6 + [10] + [0] * 8, [0] * 15]]), 'held_extra'),
+            held_extra_none=(_capsule(held_extra=None), 'held_extra'))
         for label, (capsule, name) in cases.items():
             with self.subTest(label=label):
                 with self.assertRaisesRegex(ValueError, name):
@@ -370,8 +382,10 @@ class RolloutTruthCapsuleTests(unittest.TestCase):
         from gpu_engine import state as engine_state
         self.assertTrue({'effect', 'shed_skin', 'random_power', 'residual_ties'} <= set(self.drt.OPTIONAL_CAPSULE_FIELDS))
         self.assertEqual(set(self.drt.OPTIONAL_CAPSULE_FIELDS),
-                         {'effect', 'shed_skin', 'random_power', 'residual_ties', 'multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick'})
-        self.assertTrue({'random_power_draws', 'residual_tie_draws', 'multihit_draws', 'delayed_accuracy_draws', 'lock_fatigue_draws', 'item_pick_draws'}
+                         {'effect', 'shed_skin', 'random_power', 'residual_ties', 'multihit', 'delayed_accuracy',
+                          'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra'})
+        self.assertTrue({'random_power_draws', 'residual_tie_draws', 'multihit_draws', 'delayed_accuracy_draws',
+                         'lock_fatigue_draws', 'item_pick_draws', 'quick_claw_draw', 'held_extra_draws'}
                         <= set(engine_state.BattleState._fields))
         self.assertFalse(set(self.drt.OPTIONAL_CAPSULE_FIELDS) & set(engine_state.BattleState._fields))
         self.assertNotIn('multihit_draws', self.drt.OPTIONAL_CAPSULE_FIELDS)
@@ -462,7 +476,12 @@ class StorageLayoutTests(unittest.TestCase):
                  (g.STATE_FIELDS, 'multihit_draws', [1, 20], 'int32', [[[0] * 20]]),
                  (g.STATE_FIELDS, 'multihit_draws', [20], 'int32', [[0] * 20]),
                  (g.STATE_FIELDS, 'multihit_draws', [2, 20], 'int64', [W05_ZERO]),
-                 (g.PRE_MULTIHIT_FIELDS, 'residual_tie_draws', [7], 'int32', [[0] * 7])]
+                 (g.PRE_MULTIHIT_FIELDS, 'residual_tie_draws', [7], 'int32', [[0] * 7]),
+                 # W21: its two leaves on the current layout, and W05's leaf on W05's (now historical) own layout.
+                 (g.STATE_FIELDS, 'quick_claw_draw', [1], 'int32', [[-1]]),
+                 (g.STATE_FIELDS, 'quick_claw_draw', [], 'int64', [-1]),
+                 (g.STATE_FIELDS, 'held_extra_draws', [2, 14], 'int32', [[[0] * 14] * 2]),
+                 (g.PRE_HELD_EXTRA_FIELDS, 'multihit_draws', [2, 19], 'int32', [[[0] * 19] * 2])]
         for fields, name, shape, dtype, value in cases:
             with self.subTest(fields=len(fields), name=name, shape=shape, dtype=dtype):
                 packet, layout = _packet(fields)
@@ -479,7 +498,11 @@ class StorageLayoutTests(unittest.TestCase):
                             ('multihit_draws', [[[0] * 19 + [4], [0] * 20]]),
                             ('multihit_draws', [[[-1] + [0] * 19, [0] * 20]]),
                             ('multihit_draws', [[[0.0] * 20] * 2]),
-                            ('multihit_draws', [[[True] + [0] * 19, [0] * 20]])):
+                            ('multihit_draws', [[[True] + [0] * 19, [0] * 20]]),
+                            # W21: malformed current I4 leaves
+                            ('quick_claw_draw', [5]), ('quick_claw_draw', [-2]), ('quick_claw_draw', [[0]]),
+                            ('held_extra_draws', [[[0] * 14] * 2]),
+                            ('held_extra_draws', [[[100] + [0] * 14, [0] * 15]])):
             with self.subTest(name=name, value=value):
                 packet, layout = _packet(g.STATE_FIELDS)
                 packet[name] = value
@@ -700,6 +723,51 @@ class StorageLayoutTests(unittest.TestCase):
                             value = control.begin(captured(self.chance(delayed_accuracy=[[99, 3]])), layout,
                                                   installations=g.FRESH_CONSTRUCTION)
                             self.assertEqual(value['delayed_accuracy'], [99, 3])
+
+    def test_chance_control_w21_streams(self):
+        """Gen 3 batch W21: held_extra follows the multihit rule. The tape's quick_claw is the EFFECTIVE roll (I4.R3): the
+        input on a move request; the kept quick_claw_draw on a suspended turn AND on a plain replacement request (-1 goes on
+        the tape as itself). A kept roll the saved packet never had refuses; W17's 111-field packet closed replays both
+        inputs; malformed input streams refuse on any turn."""
+        g = self.g
+        saved_row = [[7] * 6 + [3] * 9, [1] * 15]
+        fresh_row = [[99] * 6 + [9] * 9, [0] * 15]
+        with tempfile.TemporaryDirectory() as folder:
+            control = self.control(folder)
+            captured = lambda packet, **streams: dict(before=dict(state=packet), chance=self.chance(**streams),
+                                                      stream_id=1, request=2)
+            for label, pending, forced, kept in (('move', False, False, False), ('suspended', True, True, True),
+                                                 ('replacement', False, True, True)):
+                for roll in (0, 3, -1):
+                    with self.subTest(turn=label, saved_roll=roll):
+                        packet, layout = _packet(
+                            g.STATE_FIELDS, pending_residual=np.asarray([pending]),
+                            forced_switch=np.asarray([[forced, False]]), quick_claw_draw=np.asarray([roll], np.int32),
+                            held_extra_draws=np.asarray([saved_row if pending else [[0] * 15] * 2], np.int32))
+                        value = control.begin(captured(packet, quick_claw=[2], held_extra=[fresh_row]), layout)
+                        self.assertEqual(value['quick_claw'], roll if kept else 2)
+                        self.assertEqual(value['held_extra'], saved_row if pending else fresh_row)
+                        value = control.begin(captured(packet), layout)
+                        self.assertNotIn('quick_claw', value); self.assertNotIn('held_extra', value)
+            old, own_layout = _packet(g.PRE_HELD_EXTRA_FIELDS, pending_residual=np.asarray([False]))
+            for layout in (own_layout, _packet(g.STATE_FIELDS)[1]):
+                value = control.begin(captured(old, quick_claw=[2], held_extra=[fresh_row]), layout)
+                self.assertEqual((value['quick_claw'], value['held_extra']), (2, fresh_row))
+            for name, pending, streams in (('held_extra', True, dict(held_extra=[fresh_row])),
+                                           ('quick_claw', True, dict(quick_claw=[2])),
+                                           ('quick_claw', False, dict(quick_claw=[2]))):
+                old, own_layout = _packet(g.PRE_HELD_EXTRA_FIELDS, pending_residual=np.asarray([pending]),
+                                          forced_switch=np.asarray([[True, False]]))
+                with self.subTest(refused=name, pending=pending), self.assertRaisesRegex(
+                        ValueError, f'^actual original finite chance operands required: {name}$'):
+                    control.begin(captured(old, **streams), own_layout)
+            packet, layout = _packet(g.STATE_FIELDS)
+            for name, bad in (('quick_claw', [5]), ('quick_claw', [-1]), ('quick_claw', [True]), ('quick_claw', [0, 0]),
+                              ('held_extra', [[[0] * 14] * 2]), ('held_extra', [[[0] * 14 + [10], [0] * 15]]),
+                              ('held_extra', [[[0.0] * 15] * 2])):
+                with self.subTest(name=name, bad=bad), self.assertRaisesRegex(
+                        ValueError, 'actual original finite chance operands required: ' + name):
+                    control.begin(captured(packet, **{name: bad}), layout)
 
     # The same rule for the two older optional streams: a suspended turn replays a saved random_power / residual_ties copy
     # only when the actual saved packet carries that leaf. The complete layout immediately before each leaf is the

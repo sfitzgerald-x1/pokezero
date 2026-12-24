@@ -1050,10 +1050,12 @@ class StorageTests(unittest.TestCase):
 
     def test_t20_the_generation(self):
         from gpu_engine.state import BattleState
-        self.assertEqual(BattleState._fields[108:], ('fury_cutter_mult', 'fury_cutter_turns', 'party_order'))
-        self.assertEqual((len(self.g.STATE_FIELDS), len(self.g.PRE_PARTY_ORDER_FIELDS)), (111, 108))
-        self.assertEqual(self.g.STATE_SCHEMAS[:2], (self.g.STATE_FIELDS, self.g.PRE_PARTY_ORDER_FIELDS))
-        for schema in self.g.STATE_SCHEMAS[1:]:
+        self.assertEqual(BattleState._fields[108:111], ('fury_cutter_mult', 'fury_cutter_turns', 'party_order'))
+        self.assertEqual((len(self.g.STATE_FIELDS), len(self.g.PRE_HELD_EXTRA_FIELDS), len(self.g.PRE_PARTY_ORDER_FIELDS)),
+                         (113, 111, 108))
+        self.assertEqual(self.g.STATE_SCHEMAS[:3],
+                         (self.g.STATE_FIELDS, self.g.PRE_HELD_EXTRA_FIELDS, self.g.PRE_PARTY_ORDER_FIELDS))
+        for schema in self.g.STATE_SCHEMAS[2:]:
             self.assertFalse(set(self.g.W17_FIELDS) & schema)
             for name in self.g.W17_FIELDS:
                 self.assertNotIn(schema | {name}, self.g.STATE_SCHEMAS)

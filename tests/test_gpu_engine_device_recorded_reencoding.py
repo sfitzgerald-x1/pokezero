@@ -42,13 +42,15 @@ def packet(s):
 def chance(*,k_historical=False):
     from gpu_engine.transition import ChanceInputs, EFFECT_BOUNDS, RESIDUAL_TIES_COLUMNS
     # Gen 3 batch W13 appended ChanceInputs.residual_ties, [B,RESIDUAL_TIES_COLUMNS] = [1,8], not [1,2].
-    # Gen 3 batch W05 appended ChanceInputs.multihit, [B,2,20] = [1,2,20], not [1,2]; W08 appended delayed_accuracy, [1,2];
-    # W06 appended lock_fatigue, [1,2] (current thirteen-field packet). k_historical=True is the ten-field packet, saved
-    # before those three streams existed; it omits all three fields.
-    value={key:np.zeros((1,2,12)if key=='draws'else(1,)if key=='initial_tie'else(1,2,len(EFFECT_BOUNDS))if key=='effect'
-            else(1,RESIDUAL_TIES_COLUMNS)if key=='residual_ties'else(1,2,20)if key=='multihit'else(1,2),np.int32).tolist()
+    # Gen 3 batch W05 appended ChanceInputs.multihit [1,2,20]; W08 delayed_accuracy [1,2]; W06 lock_fatigue [1,2];
+    # W19 item_pick [1,2]; W21 quick_claw [1] and held_extra [1,2,15] (current sixteen-field packet). k_historical=True
+    # is the ten-field K packet saved before those streams existed.
+    value={key:np.zeros((1,2,12)if key=='draws'else(1,)if key in('initial_tie','quick_claw')
+            else(1,2,len(EFFECT_BOUNDS))if key=='effect'else(1,RESIDUAL_TIES_COLUMNS)if key=='residual_ties'
+            else(1,2,20)if key=='multihit'else(1,2,15)if key=='held_extra'else(1,2),np.int32).tolist()
         for key in ChanceInputs._fields}
-    if k_historical:del value['multihit'],value['delayed_accuracy'],value['lock_fatigue']
+    if k_historical:
+        for key in('multihit','delayed_accuracy','lock_fatigue','item_pick','quick_claw','held_extra'):del value[key]
     return value
 
 
@@ -231,7 +233,9 @@ class DeviceRecordedReencodingTests(unittest.TestCase):
         # stays loadable without it, with its multihit bank intact.
         self.assertEqual(decoded_chance.delayed_accuracy.shape,(1,2))
         self.assertEqual(decoded_chance.delayed_accuracy.dtype,np.int32)
-        eleven=chance();del eleven['delayed_accuracy'],eleven['lock_fatigue'];eleven=r.decode_chance(eleven)
+        eleven=chance()
+        for k in('delayed_accuracy','lock_fatigue','item_pick','quick_claw','held_extra'):del eleven[k]
+        eleven=r.decode_chance(eleven)
         self.assertIsNone(eleven.delayed_accuracy);self.assertIsNone(eleven.lock_fatigue);self.assertEqual(eleven.multihit.shape,(1,2,20))
         for value in ([[100,0]],[[-1,0]],[[0.0,0]],[[True,0]],[[0]],[0,0]):
             bad=chance();bad['delayed_accuracy']=value
@@ -248,6 +252,16 @@ class DeviceRecordedReencodingTests(unittest.TestCase):
             bad=chance();bad['lock_fatigue']=value
             with self.subTest(lock_fatigue=value),self.assertRaisesRegex(ValueError,'saved chance shape/range differs: lock_fatigue'):
                 r.decode_chance(bad)
+        # Gen 3 batch W21: both appended streams decode at their shapes, stay optional, and refuse a bad shape, cell or bound.
+        self.assertEqual((decoded_chance.quick_claw.shape,decoded_chance.held_extra.shape),((1,),(1,2,15)))
+        w17=chance();del w17['quick_claw'],w17['held_extra'];w17=r.decode_chance(w17)
+        self.assertIsNone(w17.quick_claw);self.assertIsNone(w17.held_extra);self.assertIsNotNone(w17.multihit)
+        for key,value in(('quick_claw',[5]),('quick_claw',[-1]),('quick_claw',[True]),('quick_claw',[[0,0]]),
+                ('held_extra',np.zeros((1,2),np.int32).tolist()),('held_extra',[[[0]*6+[10]+[0]*8,[0]*15]]),
+                ('held_extra',[[[100]+[0]*14,[0]*15]]),('held_extra',[[[0.0]*15]*2])):
+            with self.subTest(key=key,value=value):
+                bad=chance();bad[key]=value
+                with self.assertRaisesRegex(ValueError,'saved chance shape/range differs: '+key):r.decode_chance(bad)
         with self.assertRaises(ValueError):r.decode_actions([[True,False]])
         runtime=Runtime();replay=r.Replay(runtime);replay.constructor(dict(raw=packet(original),initialized=packet(original)))
         record=dict(before=packet(original),actions=[[0,1]],chance=chance(),engine_error={'literal':'original'})

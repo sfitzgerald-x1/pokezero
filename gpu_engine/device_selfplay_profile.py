@@ -27,6 +27,7 @@ class FixedInputs:
 def _validate(snapshot):
     from .state import BattleState
     from .transition import ChanceInputs, EFFECT_BOUNDS, OPTIONAL_CHANCE_FIELDS, RESIDUAL_TIES_COLUMNS
+    from .held_extra import HELD_EXTRA_WIDTH
     from .multihit import MULTIHIT_WIDTH
     from .engine_device_trackers import Trackers
     if (type(snapshot) is not FixedInputs or type(snapshot.state) is not BattleState
@@ -46,21 +47,20 @@ def _validate(snapshot):
         if value.ndim < 1 or value.shape[0] != b:
             raise ValueError('every state/public carry leaf must have the same batch')
     # Name-keyed, never zipped positionally: residual_ties is [B,8] (transition.ChanceInputs, RESIDUAL_TIES_COLUMNS);
-    # Gen 3 batch W05's multihit is [B,2,20] (multihit.MULTIHIT_WIDTH); batch W08's delayed_accuracy is [B,2].
+    # Gen 3 batch W05's multihit is [B,2,20]; W08's delayed_accuracy [B,2]; W06's lock_fatigue [B,2]; W19's item_pick [B,2];
+    # W21's quick_claw [B] and held_extra [B,2,15].
     shapes = dict(draws=(b, 2, 12), phazing=(b, 2), secondary=(b, 2), sleep_talk=(b, 2), entry_ties=(b, 2),
         initial_tie=(b,), effect=(b, 2, len(EFFECT_BOUNDS)), shed_skin=(b, 2), random_power=(b, 2),
         residual_ties=(b, RESIDUAL_TIES_COLUMNS), multihit=(b, 2, MULTIHIT_WIDTH), delayed_accuracy=(b, 2),
-        lock_fatigue=(b, 2),
-        # Gen 3 batch W19 (wave 6): the appended item_pick stream, [B,2].
-        item_pick=(b, 2))
+        lock_fatigue=(b, 2), item_pick=(b, 2), quick_claw=(b,), held_extra=(b, 2, HELD_EXTRA_WIDTH))
     if tuple(shapes) != ChanceInputs._fields:
         raise ValueError('original complete int32 chance capsule required: undeclared '
             + ','.join(sorted(set(shapes) ^ set(ChanceInputs._fields))))
     for key in ChanceInputs._fields:
         value = getattr(snapshot.chance, key)
         # Only the appended streams the step derives from the keys when absent (effect, shed_skin, W03b random_power,
-        # W13 residual_ties, W05 multihit, W08 delayed_accuracy, W06 lock_fatigue, W19 item_pick) may be None; a resumed
-        # suspended row replays its saved copies from its own state.
+        # W13 residual_ties, W05 multihit, W08 delayed_accuracy, W06 lock_fatigue, W19 item_pick, W21 quick_claw and
+        # held_extra) may be None; a resumed suspended row replays its saved copies from its own state.
         if value is None and key in OPTIONAL_CHANCE_FIELDS: continue
         if getattr(value, 'shape', None) != shapes[key] or getattr(value, 'dtype', None) != np.int32:
             raise ValueError('original complete int32 chance capsule required: '+key)

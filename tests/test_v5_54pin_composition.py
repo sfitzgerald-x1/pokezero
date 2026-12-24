@@ -141,9 +141,19 @@ ITEM_PICK_EDITS=(
     (",transition.LOCK_FATIGUE_BOUND)",",transition.LOCK_FATIGUE_BOUND,transition.ITEM_PICK_BOUND)"),
     ("'multihit','delayed_accuracy','lock_fatigue')","'multihit','delayed_accuracy','lock_fatigue','item_pick')"))
 
-# The declared _chance deltas over SHED_SKIN_CHANCE, in their one accepted order (W19 appended last).
+# Gen 3 batch W21 constructor drift (WIRE-RULINGS I4, P8, P9), applied over W19's: transition.ChanceInputs gained
+# quick_claw (field 15, [B], [0, 5)) and held_extra (field 16, [B,2,15], per-column HELD_EXTRA_BOUNDS), both optional.
+HELD_EXTRA_EDITS=(
+    (",(1,2,transition.multihit_rules.MULTIHIT_WIDTH),(1,2),(1,2),(1,2))",
+     ",(1,2,transition.multihit_rules.MULTIHIT_WIDTH),(1,2),(1,2),(1,2),(1,),(1,2,transition.held_rules.HELD_EXTRA_WIDTH))"),
+    (",transition.ITEM_PICK_BOUND)",
+     ",transition.ITEM_PICK_BOUND,transition.held_rules.QUICK_CLAW_BOUND,np.array(transition.held_rules.HELD_EXTRA_BOUNDS))"),
+    ("'delayed_accuracy','lock_fatigue','item_pick')","'delayed_accuracy','lock_fatigue','item_pick','quick_claw','held_extra')"))
+
+# The declared _chance deltas over SHED_SKIN_CHANCE, in their one accepted order (W21 appended last).
 CHANCE_DELTAS=(('W03b',RANDOM_POWER_EDITS),('W13',RESIDUAL_TIES_EDITS),('W05',MULTIHIT_EDITS),
-               ('W08',DELAYED_ACCURACY_EDITS),('W06',LOCK_FATIGUE_EDITS),('W19',ITEM_PICK_EDITS))
+               ('W08',DELAYED_ACCURACY_EDITS),('W06',LOCK_FATIGUE_EDITS),('W19',ITEM_PICK_EDITS),
+               ('W21',HELD_EXTRA_EDITS))
 
 
 def _apply_chance_deltas(deltas,text=SHED_SKIN_CHANCE):
@@ -157,7 +167,8 @@ def _apply_chance_deltas(deltas,text=SHED_SKIN_CHANCE):
 
 DELAYED_ACCURACY_CHANCE=_apply_chance_deltas(CHANCE_DELTAS[:4])
 LOCK_FATIGUE_CHANCE=_apply_chance_deltas(CHANCE_DELTAS[:5])
-ITEM_PICK_CHANCE=_apply_chance_deltas(CHANCE_DELTAS)
+ITEM_PICK_CHANCE=_apply_chance_deltas(CHANCE_DELTAS[:6])
+HELD_EXTRA_CHANCE=_apply_chance_deltas(CHANCE_DELTAS)   # the current sixteen-field declaration
 
 
 def _with_declared_chance(text,declaration=SHED_SKIN_CHANCE):
@@ -395,15 +406,23 @@ class CompositionTests(unittest.TestCase):
         w06_declared=_with_declared_chance(expected,LOCK_FATIGUE_CHANCE)
         self.assertNotEqual(w08_declared,w06_declared)
         self.assertNotEqual(w06_declared,shape(current))
-        # The W19 constructor drift (ITEM_PICK_CHANCE): item_pick is the fourteenth and last field (position 13),
+        # The W19 constructor drift (ITEM_PICK_CHANCE): item_pick is the fourteenth field (position 13),
         # shape (1,2), integral [0,ITEM_PICK_BOUND) = [0,60), optional key-derived.
         self.assertEqual(transition.ChanceInputs._fields.index('item_pick'),13)
-        self.assertEqual(len(transition.ChanceInputs._fields),14)
         self.assertEqual(transition.ITEM_PICK_BOUND,60)
         for before,after in ITEM_PICK_EDITS:self.assertEqual(ITEM_PICK_CHANCE.count(after),1)
-        self.assertEqual(_apply_chance_deltas(CHANCE_DELTAS),ITEM_PICK_CHANCE)
-        declared=_with_declared_chance(expected,ITEM_PICK_CHANCE)
-        self.assertNotEqual(w06_declared,declared)
+        w19_declared=_with_declared_chance(expected,ITEM_PICK_CHANCE)
+        self.assertNotEqual(w06_declared,w19_declared)
+        self.assertNotEqual(w19_declared,shape(current))
+        # The W21 constructor drift (HELD_EXTRA_CHANCE): quick_claw (14) and held_extra (15), last ChanceInputs fields.
+        self.assertEqual(transition.ChanceInputs._fields[14:],('quick_claw','held_extra'))
+        self.assertEqual(len(transition.ChanceInputs._fields),16)
+        self.assertEqual((transition.held_rules.QUICK_CLAW_BOUND,transition.held_rules.HELD_EXTRA_WIDTH),(5,15))
+        self.assertEqual(tuple(transition.held_rules.HELD_EXTRA_BOUNDS),(100,)*6+(10,)*9)
+        for before,after in HELD_EXTRA_EDITS:self.assertEqual(HELD_EXTRA_CHANCE.count(after),1)
+        self.assertEqual(_apply_chance_deltas(CHANCE_DELTAS),HELD_EXTRA_CHANCE)
+        declared=_with_declared_chance(expected,HELD_EXTRA_CHANCE)
+        self.assertNotEqual(w19_declared,declared)
         self.assertNotEqual(w05_declared,shape(current))
         self.assertEqual(declared,shape(current))
         # Reconstruction is order- and membership-exact: dropping any declared delta, or applying them out of order,
@@ -414,13 +433,13 @@ class CompositionTests(unittest.TestCase):
                 try:text=_apply_chance_deltas(deltas)
                 except AssertionError:continue
                 self.assertNotEqual(_with_declared_chance(expected,text),shape(current))
-        names="name in ('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue','item_pick')"
+        names="name in ('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue','item_pick','quick_claw','held_extra')"
         for before,after,count in (
                 ('(1,2,len(transition.EFFECT_BOUNDS))','(1,2,4)',1),
                 ('np.array(transition.EFFECT_BOUNDS)','np.array(transition.EFFECT_BOUNDS[:-1])',1),
                 ('np.asarray(x)>=limit','np.asarray(x)>limit',1),
                 ("direct_hit_context=r['direct_hit_context']",'direct_hit_context=None',1),
-                # Shed Skin: the None pass, its shape and its limit (same mutations, on the current fourteen-field text).
+                # Shed Skin: the None pass, its shape and its limit (same mutations, on the current sixteen-field text).
                 (names,names.replace("'shed_skin',",''),1),
                 (',(1,2,len(transition.EFFECT_BOUNDS)),(1,2),(1,2),',',(1,2,len(transition.EFFECT_BOUNDS)),(1,),(1,2),',1),
                 ('np.array(transition.EFFECT_BOUNDS),100,30300,','np.array(transition.EFFECT_BOUNDS),101,30300,',1),
@@ -447,21 +466,29 @@ class CompositionTests(unittest.TestCase):
                 ('x.dtype!=j.int32',"(x.dtype!=j.int32 and name!='multihit')",1),
                 # W08 delayed_accuracy: the None pass, a wrong shape, an out-of-bound limit and a non-integral admission.
                 (names,names.replace("'delayed_accuracy',",''),1),
-                ('MULTIHIT_WIDTH),(1,2),(1,2),(1,2))','MULTIHIT_WIDTH),(1,),(1,2),(1,2))',1),
+                ('MULTIHIT_WIDTH),(1,2),(1,2),(1,2),','MULTIHIT_WIDTH),(1,),(1,2),(1,2),',1),
                 ('transition.DELAYED_ACCURACY_BOUND,','transition.DELAYED_ACCURACY_BOUND+1,',1),
                 ('x.dtype!=j.int32',"(x.dtype!=j.int32 and name!='delayed_accuracy')",1),
                 # W06 lock_fatigue: the None pass, two wrong shapes, an out-of-bound limit and a non-integral admission.
                 (names,names.replace("'lock_fatigue',",''),1),
-                ('MULTIHIT_WIDTH),(1,2),(1,2),(1,2))','MULTIHIT_WIDTH),(1,2),(1,),(1,2))',1),
-                ('MULTIHIT_WIDTH),(1,2),(1,2),(1,2))','MULTIHIT_WIDTH),(1,2),(1,2,1),(1,2))',1),
+                ('MULTIHIT_WIDTH),(1,2),(1,2),(1,2),','MULTIHIT_WIDTH),(1,2),(1,),(1,2),',1),
+                ('MULTIHIT_WIDTH),(1,2),(1,2),(1,2),','MULTIHIT_WIDTH),(1,2),(1,2,1),(1,2),',1),
                 ('transition.LOCK_FATIGUE_BOUND,','transition.LOCK_FATIGUE_BOUND+1,',1),
                 ('x.dtype!=j.int32',"(x.dtype!=j.int32 and name!='lock_fatigue')",1),
                 # W19 item_pick: the None pass, two wrong shapes, an out-of-bound limit and a non-integral admission.
-                (names,names.replace(",'item_pick'",''),1),
-                ('MULTIHIT_WIDTH),(1,2),(1,2),(1,2))','MULTIHIT_WIDTH),(1,2),(1,2),(1,))',1),
-                ('MULTIHIT_WIDTH),(1,2),(1,2),(1,2))','MULTIHIT_WIDTH),(1,2),(1,2),(1,2,1))',1),
-                ('transition.ITEM_PICK_BOUND)\n','transition.ITEM_PICK_BOUND+1)\n',1),
-                ('x.dtype!=j.int32',"(x.dtype!=j.int32 and name!='item_pick')",1)):
+                (names,names.replace("'item_pick',",''),1),
+                ('MULTIHIT_WIDTH),(1,2),(1,2),(1,2),','MULTIHIT_WIDTH),(1,2),(1,2),(1,),',1),
+                ('MULTIHIT_WIDTH),(1,2),(1,2),(1,2),','MULTIHIT_WIDTH),(1,2),(1,2),(1,2,1),',1),
+                ('transition.ITEM_PICK_BOUND,','transition.ITEM_PICK_BOUND+1,',1),
+                ('x.dtype!=j.int32',"(x.dtype!=j.int32 and name!='item_pick')",1),
+                # W21 quick_claw and held_extra: each None pass, wrong shapes, an out-of-bound and a scalar limit.
+                (names,names.replace("'quick_claw',",''),1),
+                (names,names.replace(",'held_extra'",''),1),
+                ('(1,),(1,2,transition.held_rules.HELD_EXTRA_WIDTH)','(1,2),(1,2,transition.held_rules.HELD_EXTRA_WIDTH)',1),
+                ('(1,2,transition.held_rules.HELD_EXTRA_WIDTH)','(1,2,transition.held_rules.HELD_EXTRA_WIDTH-1)',1),
+                ('transition.held_rules.QUICK_CLAW_BOUND','transition.held_rules.QUICK_CLAW_BOUND+1',1),
+                ('np.array(transition.held_rules.HELD_EXTRA_BOUNDS)','max(transition.held_rules.HELD_EXTRA_BOUNDS)',1),
+                ('x.dtype!=j.int32',"(x.dtype!=j.int32 and name!='held_extra')",1)):
             self.assertEqual(current.count(before),count)
             changed=current.replace(before,after)
             self.assertNotEqual(declared,shape(changed))
@@ -473,13 +500,12 @@ class CompositionTests(unittest.TestCase):
             old=subprocess.check_output(['git','show','766833fc8e6f40d2ffa80aa95a19fd940a519f33:gpu_engine/'+file],text=True)
             if file=='v5_hypothetical_batch.py':
                 # The inherited Shed Skin _chance drift and, after it, the W03b random_power drift, the W13 residual_ties
-                # drift, the W05 multihit drift, the W08 delayed_accuracy drift, the W06 lock_fatigue drift and then the
-                # W19 item_pick drift, each declared separately; all else stays bound. No earlier declaration reaches the
-                # source any longer.
+                # drift, W05, W08, W06, W19 and then W21 quick_claw / held_extra drift, each declared separately;
+                # all else stays bound. No earlier declaration reaches the source any longer.
                 current=normalize(Path('gpu_engine',file).read_text())
-                for earlier in (RANDOM_POWER_CHANCE,RESIDUAL_TIES_CHANCE,MULTIHIT_CHANCE,DELAYED_ACCURACY_CHANCE,LOCK_FATIGUE_CHANCE):
+                for earlier in (RANDOM_POWER_CHANCE,RESIDUAL_TIES_CHANCE,MULTIHIT_CHANCE,DELAYED_ACCURACY_CHANCE,LOCK_FATIGUE_CHANCE,ITEM_PICK_CHANCE):
                     self.assertNotEqual(_with_declared_chance(old,earlier),current)
-                self.assertEqual(_with_declared_chance(old,ITEM_PICK_CHANCE),current)
+                self.assertEqual(_with_declared_chance(old,HELD_EXTRA_CHANCE),current)
                 continue
             if file=='v5_public_branch.py':
                 current=normalize(Path('gpu_engine',file).read_text())

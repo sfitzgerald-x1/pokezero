@@ -58,6 +58,12 @@ LOCK_FATIGUE_BOUND = 4
 # 1/4, since 4 divides 60), read iff the Start runs. W20 later adds Starf's eligible[v % n] reader on the same coordinate.
 ITEM_PICK_BOUND = 60
 ITEM_PICK_CONFUSION_MODULUS = 4
+# Gen 3 batch W21 (WIRE-RULINGS I4.R3/R5, P8, P9), restated without importing JAX. held_extra.QUICK_CLAW_BOUND: one
+# battle-wide roll per turn, lucky at 0. held_extra.HELD_EXTRA_BOUNDS, columns per seat FROZEN: 0-5 King's Rock hits 1-6;
+# 6-11 the target's Focus Band hits 1-6; 12 a delayed impact (W08); 13 the seat's confusion self-hit; 14 its crash (W17).
+QUICK_CLAW_BOUND = 5
+HELD_EXTRA_BOUNDS = (100,) * 6 + (10,) * 9
+HELD_EXTRA_WIDTH = len(HELD_EXTRA_BOUNDS)   # 15 = held_extra.HELD_EXTRA_WIDTH
 # Names follow ChanceInputs, without importing JAX or mutating a native flag. The effect stream is appended last
 # (§6), so every earlier coordinate keeps its position.
 COORDINATES = tuple(
@@ -91,6 +97,10 @@ COORDINATES = tuple(
     # Gen 3 batch W19 (wave 6): ChanceInputs.item_pick, appended after lock_fatigue.* so every earlier coordinate keeps its
     # position. One coordinate per side (the residual holder's side indexes it).
     + [(f"item_pick.{side}", ITEM_PICK_BOUND) for side in range(2)]
+    # Gen 3 batch W21: ChanceInputs.quick_claw then ChanceInputs.held_extra, appended after item_pick.* so every earlier
+    # coordinate keeps its position. held_extra is seat-major, column-minor.
+    + [("quick_claw", QUICK_CLAW_BOUND)]
+    + [(f"held_extra.{side}.{column}", bound) for side in range(2) for column, bound in enumerate(HELD_EXTRA_BOUNDS)]
 )
 EFFECT_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("effect."))
 RANDOM_POWER_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("random_power."))
@@ -99,6 +109,7 @@ MULTIHIT_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith(
 DELAYED_ACCURACY_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("delayed_accuracy."))
 LOCK_FATIGUE_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("lock_fatigue."))
 ITEM_PICK_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("item_pick."))
+HELD_EXTRA_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("held_extra."))
 
 
 def chance_fields(values: Mapping[str, int]) -> dict:
@@ -114,6 +125,7 @@ def chance_fields(values: Mapping[str, int]) -> dict:
     And for `delayed_accuracy` (W08, registered at the wave-3 integration): both landing sides are always passed.
     And for `lock_fatigue` (W06, registered at wave 5): both holder sides are always passed.
     And for `item_pick` (W19, registered at wave 6): both sides are always passed.
+    And for `quick_claw` (one value) and `held_extra` ([2][15]) (W21): always passed, never left None.
     """
     missing = [name for name, _ in COORDINATES if name not in values]
     if missing:
@@ -130,6 +142,8 @@ def chance_fields(values: Mapping[str, int]) -> dict:
         delayed_accuracy=[values[name] for name in DELAYED_ACCURACY_COORDINATES],
         lock_fatigue=[values[name] for name in LOCK_FATIGUE_COORDINATES],
         item_pick=[values[name] for name in ITEM_PICK_COORDINATES],
+        quick_claw=values["quick_claw"],
+        held_extra=[[values[f"held_extra.{s}.{c}"] for c in range(HELD_EXTRA_WIDTH)] for s in range(2)],
         effect=[[values[f"effect.{s}.{c}"] for c in range(len(EFFECT_BOUNDS))] for s in range(2)])
 
 

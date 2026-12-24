@@ -182,8 +182,15 @@ def _batched(raw, *, i2_table=None, installations=None):
     # (INVALID_PARTY_ORDER). A root from before W17 records no order: it decodes only with both sides' complete
     # installation histories (`installations`), else it refuses PARTY_ORDER_HISTORY_UNAVAILABLE; its Fury Cutter leaves are
     # zero (no earlier engine admitted the move).
-    from .finite_gameplay_comparison import (FURY_CUTTER_FIELDS, LOCK_ON_FIELDS, W17_FIELDS, historical_party_order,
-                                             no_fury_cutter, party_order_rows)
+    from .finite_gameplay_comparison import (FURY_CUTTER_FIELDS, HELD_EXTRA_FIELDS, LOCK_ON_FIELDS, W17_FIELDS,
+                                             held_extra_leaf, historical_party_order, no_fury_cutter, no_held_extra,
+                                             party_order_rows)
+    held = {name: raw[name] for name in HELD_EXTRA_FIELDS if name in raw}
+    if held and len(held) != len(HELD_EXTRA_FIELDS):
+        raise ValueError('partial held-item layout: refused')
+    raw = {name: value for name, value in raw.items() if name not in held}
+    if held and not all(name in raw for name in W17_FIELDS):
+        raise ValueError('held item leaves on a layout from before W17: refused')
     w17 = {name: raw[name] for name in W17_FIELDS if name in raw}
     if w17 and len(w17) != len(W17_FIELDS):
         raise ValueError('partial party-order layout: refused')
@@ -380,12 +387,14 @@ def _batched(raw, *, i2_table=None, installations=None):
     order = (party_order_rows([w17['party_order']], **roster) if w17
              else historical_party_order(roster, installations))
     fury = {name: w17[name] if w17 else no_fury_cutter()[name][0].tolist() for name in FURY_CUTTER_FIELDS}
-    raw = {**raw, **fury, 'party_order': order[0].tolist()}
+    held_vals = ({name: held_extra_leaf(name, [held[name]])[0].tolist() for name in HELD_EXTRA_FIELDS} if held
+                 else {name: value[0].tolist() for name, value in no_held_extra().items()})
+    raw = {**raw, **fury, 'party_order': order[0].tolist(), **held_vals}
     return BattleState(**{name: np.asarray([raw[name]], dtype=np.uint32 if name in ('keys', 'volatile')
         else np.int32 if name in ('queued_switch_target', 'attract_source', *SIDE_CONDITION_FIELDS, *RANDOM_POWER_FIELDS,
                                   *RESIDUAL_TIES_FIELDS, *MULTIHIT_FIELDS, *FUTURE_ATTACK_FIELDS,
                                   *ACTIVE_MOVE_ACTIONS_FIELDS, *STOCKPILE_FIELDS, *lock_leaves, *ITEM_PICK_FIELDS,
-                                  *RESTRICTION_FIELDS, *LOCK_ON_FIELDS, *W17_FIELDS)
+                                  *RESTRICTION_FIELDS, *LOCK_ON_FIELDS, *W17_FIELDS, *HELD_EXTRA_FIELDS)
         else np.bool_ if name == 'queued_run_switch'
         else None)
         for name in BattleState._fields})

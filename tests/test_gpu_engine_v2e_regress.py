@@ -76,7 +76,8 @@ def base_step(state, actions, t):
     hp = hp.at[rows[-2], 1, 0].set(0)
     switch = actions[:, 0] >= 4
     t = t._replace(active_slot=t.active_slot.at[:, 0].set(j.where(switch, state.turn % 6, t.active_slot[:, 0])))
-    return result(state._replace(hp=hp, turn=state.turn + 1), t)
+    # Batch W21: every ordinary step stores its battle-wide Quick Claw roll, so the lawful stand-in does too.
+    return result(state._replace(hp=hp, turn=state.turn + 1, quick_claw_draw=kept_quick_claw(state)), t)
 
 
 def curse_users(state, actions):
@@ -851,10 +852,12 @@ def clocked(step, ran):
 def pending_step(state, actions, t, operands=None):
     """base_step whose even-turn lanes defer their residual (a suspended turn), saving the appended chance copies a
     deferring step saves (saved_operand_copies), as the engine does. operands=K_SAVED_OPERANDS is the wave-1 (K)
-    stand-in, which saves no W05 multihit copy."""
+    stand-in, which saves no W05 multihit copy and no W21 copy."""
     out = base_step(state, actions, t)
     post = out.step.state._replace(pending_residual=(state.turn % 2 == 0) & ~state.done)
-    return result(post._replace(**saved_operand_copies(state, post, operands)), out.trackers)
+    post = post._replace(**saved_operand_copies(state, post, operands))
+    if operands is not None:post = post._replace(quick_claw_draw=state.quick_claw_draw)   # K knows no Quick Claw roll
+    return result(post, out.trackers)
 
 
 def even(state, actions):
@@ -881,11 +884,21 @@ def saved_cure_block(state, post):
 
 
 # The appended saved chance copies a deferring step keeps. K (Gen 3 wave 1): W03b random_power and W13 residual_ties.
-# Gen 3 wave 2 appends the W05 multihit copy ([B,2,20]), wave 3 the W08 delayed_accuracy copy ([B,2]), wave 5 the W06
-# lock_fatigue copy ([B,2]), and wave 6 the W19 item_pick copy ([B,2]), saved by the same rule.
+# Gen 3 wave 2 appends W05 multihit, wave 3 W08 delayed_accuracy, wave 5 W06 lock_fatigue, wave 6 W19 item_pick, and
+# wave 8 W21 held_extra ([B,2,15]) by the same rule, plus quick_claw_draw by its own (kept_quick_claw).
 K_SAVED_OPERANDS = ('random_power_draws', 'residual_tie_draws')
 W05_SAVED_OPERANDS = K_SAVED_OPERANDS + ('multihit_draws',)
-SAVED_OPERANDS = W05_SAVED_OPERANDS + ('delayed_accuracy_draws', 'lock_fatigue_draws', 'item_pick_draws')
+SAVED_OPERANDS = W05_SAVED_OPERANDS + ('delayed_accuracy_draws', 'lock_fatigue_draws', 'item_pick_draws', 'held_extra_draws')
+
+
+def kept_quick_claw(state):
+    """W21's battle-wide leaf: the fresh roll on a step that answers a move request, else the value already held."""
+    import jax
+    import jax.numpy as j
+    from gpu_engine.held_extra import quick_claw_chance
+    fresh=quick_claw_chance(jax.vmap(lambda k:jax.random.split(k,2))(state.keys)[:,1])
+    ordinary=~state.done & ~state.pending_residual & ~state.forced_switch.any(-1)
+    return j.where(ordinary,fresh,state.quick_claw_draw)
 
 
 def saved_operand_copies(state, post, operands=None):
@@ -896,12 +909,14 @@ def saved_operand_copies(state, post, operands=None):
     import jax
     import jax.numpy as j
     from gpu_engine import transition
+    from gpu_engine.held_extra import held_extra_chance
     from gpu_engine.multihit import multihit_chance
     from gpu_engine.random_power import random_power_chance
     keys=jax.vmap(lambda k:jax.random.split(k,2))(state.keys)[:,1]
     law={'random_power_draws':random_power_chance,'residual_tie_draws':transition.residual_ties_chance,
          'multihit_draws':multihit_chance,'delayed_accuracy_draws':transition.delayed_accuracy_chance,
-         'lock_fatigue_draws':transition.lock_fatigue_chance,'item_pick_draws':transition.item_pick_chance}
+         'lock_fatigue_draws':transition.lock_fatigue_chance,'item_pick_draws':transition.item_pick_chance,
+         'held_extra_draws':held_extra_chance}
     copies={}
     for name in (SAVED_OPERANDS if operands is None else operands):
         fresh=law[name](keys)
@@ -994,6 +1009,9 @@ class EffectAndResidualRuleTests(unittest.TestCase):
         # copy at zero; the multihit integrity counter catches it and fails the run, the effect block still passes.
         code, report, _ = self.patched('effect-k-operands', clocked(lambda s, a, t: saving(s, a, t, operands=K_SAVED_OPERANDS), even))
         self.assertEqual(code, 1);self.assertGreater(report['counts']['multihit_integrity_failures'], 0)
+        # Batch W21: that stand-in also leaves both W21 leaves unsaved, and each has its own counter.
+        for counter in ('held_extra_integrity_failures', 'quick_claw_integrity_failures'):
+            self.assertGreater(report['counts'][counter], 0)
         for counter in ('shed_skin_integrity_failures', 'random_power_integrity_failures', 'residual_ties_integrity_failures'):
             self.assertEqual(report['counts'][counter], 0)
         self.assertNotIn('state.effect_draws', report['uninvolved_leaves'])

@@ -35,6 +35,7 @@ NIGHTMARE, CURSED = 1 << 18, 1 << 19
 # Gen 3 batch W05 (VERDICT-W05-DESIGN Q2, frozen and reviewed): the multihit stream's per-column bounds, restated from the
 # ruling (not read from the implementation under test); [seat][column] is 2 x 20.
 W05_BOUNDS = np.asarray((8,) + (16,) * 8 + (100,) * 3 + (60,) * 4 + (4,) * 4)
+W21_BOUNDS = np.asarray((100,) * 6 + (10,) * 9)     # Gen 3 batch W21: the held_extra columns, from the ruling (I4.R5, X22)
 
 
 def tail_inputs():
@@ -65,7 +66,10 @@ def poisoned(state, reference):
         delayed_accuracy_draws=j.asarray((np.asarray(reference.delayed_accuracy) + 1) % 100, j.int32),
         # Gen 3 batch W06: the fifth saved operand, lock_fatigue_draws, bound transition.LOCK_FATIGUE_BOUND
         lock_fatigue_draws=j.asarray((np.asarray(reference.lock_fatigue) + 1) % transition.LOCK_FATIGUE_BOUND, j.int32),
-        item_pick_draws=j.asarray((np.asarray(reference.item_pick) + 1) % 60, j.int32))   # W19: bound 60
+        item_pick_draws=j.asarray((np.asarray(reference.item_pick) + 1) % 60, j.int32),   # W19: bound 60
+        # Gen 3 batch W21: the Quick Claw roll and the held_extra copy, likewise different everywhere and in bound.
+        quick_claw_draw=j.asarray((np.asarray(reference.quick_claw) + 1) % 5, j.int32),
+        held_extra_draws=j.asarray((np.asarray(reference.held_extra) + 1) % W21_BOUNDS, j.int32))
 
 
 class TailSavedOperands(unittest.TestCase):
@@ -81,7 +85,8 @@ class TailSavedOperands(unittest.TestCase):
                              ('sleep_talk_draws', 'sleep_talk'), ('effect_draws', 'effect'), ('shed_skin_draws', 'shed_skin'),
                              ('random_power_draws', 'random_power'), ('residual_tie_draws', 'residual_ties'),
                              ('multihit_draws', 'multihit'), ('delayed_accuracy_draws', 'delayed_accuracy'),
-                             ('lock_fatigue_draws', 'lock_fatigue'), ('item_pick_draws', 'item_pick')):
+                             ('lock_fatigue_draws', 'lock_fatigue'), ('item_pick_draws', 'item_pick'),
+                             ('quick_claw_draw', 'quick_claw'), ('held_extra_draws', 'held_extra')):
             with self.subTest(leaf=leaf):
                 np.testing.assert_array_equal(np.asarray(getattr(state, leaf)), np.asarray(getattr(sample, stream)))
 
@@ -168,7 +173,13 @@ class TailSavedOperands(unittest.TestCase):
             multihit_one_seat=r._replace(multihit=r.multihit[:, :1]),
             multihit_two_rows=r._replace(multihit=j.concatenate((r.multihit, r.multihit))),
             multihit_float=r._replace(multihit=r.multihit.astype(j.float32)),
-            multihit_bool=r._replace(multihit=r.multihit > 0))
+            multihit_bool=r._replace(multihit=r.multihit > 0),
+            # Gen 3 batch W21: the same rule for its two operands.
+            quick_claw_none=r._replace(quick_claw=None),
+            quick_claw_two_rows=r._replace(quick_claw=j.concatenate((r.quick_claw, r.quick_claw))),
+            held_extra_none=r._replace(held_extra=None),
+            held_extra_fourteen_columns=r._replace(held_extra=r.held_extra[:, :, :14]),
+            held_extra_float=r._replace(held_extra=r.held_extra.astype(j.float32)))
         for label, sample in cases.items():
             with self.subTest(sample=label), patch.object(pending_chance, 'sample_chance_inputs', return_value=sample):
                 with self.assertRaisesRegex(ValueError, '^' + tail.SAVED_OPERAND_UNAVAILABLE + '$'):
@@ -240,6 +251,8 @@ class TailSavedOperands(unittest.TestCase):
         np.testing.assert_array_equal(np.asarray(state.multihit_draws), np.asarray(start.multihit_draws))
         np.testing.assert_array_equal(np.asarray(state.delayed_accuracy_draws), np.asarray(start.delayed_accuracy_draws))
         np.testing.assert_array_equal(np.asarray(state.lock_fatigue_draws), np.asarray(start.lock_fatigue_draws))
+        np.testing.assert_array_equal(np.asarray(state.quick_claw_draw), np.asarray(start.quick_claw_draw))
+        np.testing.assert_array_equal(np.asarray(state.held_extra_draws), np.asarray(start.held_extra_draws))
 
     def test_the_optimized_residual_tuple_carries_both_operands(self):
         """Before: _Residual had six fields, so consumed() dropped both operands (AttributeError on .random_power).
@@ -247,17 +260,21 @@ class TailSavedOperands(unittest.TestCase):
         self.assertEqual(pending_chance._Residual._fields[:6],
                          ('draws', 'phazing', 'secondary', 'sleep_talk', 'effect', 'shed_skin'))
         self.assertEqual(pending_chance._Residual._fields[6:8], ('random_power', 'residual_ties'))
-        self.assertEqual(pending_chance._Residual._fields[8:], ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick'))
+        self.assertEqual(pending_chance._Residual._fields[8:],
+                         ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra'))
         self.assertTrue(set(pending_chance._Residual._fields) <= set(transition.ChanceInputs._fields))
         self.assertEqual(tail.SAVED_OPERANDS[:2], (('random_power_draws', 'random_power'),
                                                    ('residual_tie_draws', 'residual_ties')))
         self.assertEqual(tail.SAVED_OPERANDS[2:], (('multihit_draws', 'multihit'),
                                                    ('delayed_accuracy_draws', 'delayed_accuracy'),
                                                    ('lock_fatigue_draws', 'lock_fatigue'),
-                                                   ('item_pick_draws', 'item_pick')))
+                                                   ('item_pick_draws', 'item_pick'),
+                                                   ('quick_claw_draw', 'quick_claw'),
+                                                   ('held_extra_draws', 'held_extra')))
         self.assertEqual({leaf for leaf, _ in tail.SAVED_OPERANDS},
                          {'random_power_draws', 'residual_tie_draws', 'multihit_draws',
-                          'delayed_accuracy_draws', 'lock_fatigue_draws', 'item_pick_draws'})
+                          'delayed_accuracy_draws', 'lock_fatigue_draws', 'item_pick_draws',
+                          'quick_claw_draw', 'held_extra_draws'})
         consumed = pending_chance.consumed(self.reference)
         for stream in pending_chance._Residual._fields:
             with self.subTest(stream=stream):
@@ -282,7 +299,8 @@ class RegressIntegritySum(unittest.TestCase):
         counts = dict(changed_but_uninvolved=0, changed_involved_unexpected_fields=0, shed_skin_integrity_failures=0,
                       random_power_integrity_failures=0, residual_ties_integrity_failures=0,
                       multihit_integrity_failures=0, delayed_accuracy_integrity_failures=0,
-                      lock_fatigue_integrity_failures=0, item_pick_integrity_failures=0)
+                      lock_fatigue_integrity_failures=0, item_pick_integrity_failures=0,
+                      held_extra_integrity_failures=0, quick_claw_integrity_failures=0)
         counts.update(changed)
         return counts
 
@@ -301,7 +319,9 @@ class RegressIntegritySum(unittest.TestCase):
                                                          'residual_ties_integrity_failures', 'multihit_integrity_failures',
                                                          'delayed_accuracy_integrity_failures',
                                                          'lock_fatigue_integrity_failures',
-                                                         'item_pick_integrity_failures'))     # W08, W06, W19 last
+                                                         'item_pick_integrity_failures',
+                                                         'held_extra_integrity_failures',
+                                                         'quick_claw_integrity_failures'))     # W08, W06, W19, W21 last
 
     def test_a_multihit_integrity_failure_fails_the_run(self):
         """W05 only: a multihit integrity failure alone fails the run, and adds to the other counters."""

@@ -396,6 +396,9 @@ function main() {
           const initial = {allow_inert_gender: !sensitive};
           // An older caller without the coordinate keeps the audited unresolved fallback.
           if (cmd.initial_ties !== undefined) initial.initial_tie = cmd.initial_ties[i];
+          // Gen 3 batch W21: turn 1's Quick Claw roll is the first tape's quick_claw value (chance_hooks.cjs), asked for
+          // only when the caller's tapes carry it.
+          if (cmd.quick_claw_deferred === true) initial.quick_claw_deferred = true;
           env.setInitializing(initial);
           const b = new env.Battle({formatid:cmd.format, seed:cmd.seed});
           // Device mode: the Custom Game format is a debug format, so getHealth shares the exact HP (sim/battle.ts

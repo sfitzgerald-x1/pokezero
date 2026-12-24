@@ -19,9 +19,10 @@ from pathlib import Path
 from . import carry_law as algebra, chance_consumers, conditioned_future, future_state as mapping
 from .fidelity_panel import JaxCaseExecutor, WholeSlotUnknown, chunks
 from .finite_law import (Axis, COORDINATES, DRAW_BOUNDS, EFFECT_BOUNDS, RANDOM_POWER_COORDINATES, CardinalityRefusal,
-    DELAYED_ACCURACY_BOUND, DELAYED_ACCURACY_COORDINATES, ITEM_PICK_BOUND, ITEM_PICK_COORDINATES, LOCK_FATIGUE_BOUND,
-    LOCK_FATIGUE_COORDINATES, MULTIHIT_BOUNDS, MULTIHIT_COORDINATES, Observation, Plan, RESIDUAL_TIES_BOUND,
-    RESIDUAL_TIES_COORDINATES, chance_fields)
+    DELAYED_ACCURACY_BOUND, DELAYED_ACCURACY_COORDINATES, HELD_EXTRA_BOUNDS, HELD_EXTRA_COORDINATES,
+    ITEM_PICK_BOUND, ITEM_PICK_COORDINATES, LOCK_FATIGUE_BOUND, LOCK_FATIGUE_COORDINATES,
+    MULTIHIT_BOUNDS, MULTIHIT_COORDINATES, Observation, Plan, QUICK_CLAW_BOUND,
+    RESIDUAL_TIES_BOUND, RESIDUAL_TIES_COORDINATES, chance_fields)
 
 
 # Complete transition-domain proof, including the copy/zero assignments in
@@ -58,7 +59,7 @@ DOMAIN_PINS = {
     'phazing.py': '0a457caedfca6c60272d251da18f619558f4e6a141eb31306020d4d7beaae792',
     'power_markers.py': 'f77d1e9916f3d5f2a6a6396f4f7327e5c1130e351550fd282018610ac25e32c8',
     'pressure.py': '73eefb16678fedf1885a4e11cbc8954d15706592742caa6b0b673fb4d63d698c',
-    'pursuit.py': '87391c1ca60823f6725438d7bfea0962036614e8cdd5cc0d8ca5b973e3b0c468',
+    'pursuit.py': '2f3e834cdeb6c414dae839eecd536b2cd7d470363760aeb22f228d1968753e98',
     'random_power.py': '19de7a7ae880a2e0a937a415aa166d96fb672d2f26af4d78e4ad292c4db46a6f',
     'request_law.py': '8acf28d930a70919282730766efed27305bc3e227c403ef3952c590960cb8a20',
     'residual_order.py': '9626de85cfcba4ed55043a4907d71d1d74cd8cb509b6f645a41f8cb3987f27ca',
@@ -70,11 +71,11 @@ DOMAIN_PINS = {
     'sleep_talk.py': '968a78ddde87158b13f68dfcacc2158f07336d82c1be472d2283421e8583c154',
     'solar_beam.py': '5463e103392e24df7cc560003740b7e425aba766a0d1bba90ff4428606849155',
     'special_damage.py': 'dea5cbd72a435d9b115f20957f87731438ae6b4393bad35a1c84282dabf57bd0',
-    'state.py': '15fb5df36b69c5a7357b781b5ddb8067de1163e76312e37f8fe2fea4d14ebf9b',
+    'state.py': 'f5557c643961f48e234cac4d6f250bf9aeef04f9c806371928590932910c75ac',
     'stockpile.py': '19a1a0c6b28df3591b19272ca9e82b907a93028d586d8fb5aff8efa7c20e713c',
     'sustain.py': '0b575a55f091312679058e0ab990116b1f2348f163654ae777e293c1e7b51b24',
     'transform.py': '5ff5f4613ec84b6ca7a72efec3ffd6b64dcf28d1f1672c633428a8e5dc45e20b',
-    'transition.py': 'b41d2344ea39a5b97ab49d458f5481efe3c684a44a0bf308f36e131ef287709c',
+    'transition.py': 'da1a1996408509877a78c76221d29d674c6513e1ead3e28610e3e22d8beaa23c',
     'two_turn.py': 'ff85923a1efa74c18c1d3b7befd0171378d751e88eb34e0a773def30f24d7819',
     'variable_moves.py': '0d3655aac5b547782457be46ebfee0b8b66ece3a360d05d4ec34cebbf801ea6d',
     'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',
@@ -82,11 +83,11 @@ DOMAIN_PINS = {
 # Filled only after reviewed implementation stabilizes; drift must refuse.
 MAPPING_PINS = {
     'carry_law.py': '19bb86991bc09212a46d849bdd3d7629044512c1d8b78f0e79487ddeae45237e',
-    'chance_consumers.py': '3ef6880c942abea3970d3e7822e89d5930cfdff25cf7a0d4fc33bb76ecc9db3a',
-    'conditioned_future.py': 'bea3b6f6776d9770101a9f9bb334bf1be6d6ce4d0dbb08ecb9cc6df1e635c91e',
+    'chance_consumers.py': '9209fcc5ccc330f0d3df7978a0dbcd49adb0d2de37dfebfa98174aa47d62fc31',
+    'conditioned_future.py': '712e2de88cc3edaa04bf14370e2d7e6d947e5d8cca2f951ec92e23c261d4e315',
     'fidelity_panel.py': 'ec399ca76feadbc9cf67188c5d1b21dde614abaffb1001c20385a818fbb0944c',
-    'finite_law.py': '23995db7620e6ca89fb859de6f4671826db8c81e459756589c2839fc2f708d76',
-    'future_state.py': 'c730f7a27a11ea4dbff854dada91dd8ca88a5d1caa5c08d8af628e5e32a58914',
+    'finite_law.py': 'dc2e2aee63cbe5138a30a7d598b996b1f7b3c40e65da9cfb2926b2c946dd3c78',
+    'future_state.py': '7c26150952f5db1e3c656ba526ee6f19ea9f23fb3537b4b476f832ce9c05c716',
 }
 NATIVE_BANK = tuple([(f'residual_draws.{s}.{i}', f'draws.{s}.{i}', bound)
     for s in range(2) for i,bound in enumerate(DRAW_BOUNDS)]
@@ -127,20 +128,32 @@ LOCK_FATIGUE_BANK = tuple((f'{conditioned_future.SAVED_LOCK_FATIGUE}.{s}',coordi
 # like multihit above: the two RAW values in [0, 60), its own rows after LOCK_FATIGUE_BANK.
 ITEM_PICK_BANK = tuple((f'{conditioned_future.SAVED_ITEM_PICK}.{s}',coordinate,ITEM_PICK_BOUND)
     for s,coordinate in enumerate(ITEM_PICK_COORDINATES))
-JAX_ONLY_BANK = EFFECT_BANK + MULTIHIT_BANK + DELAYED_ACCURACY_BANK + LOCK_FATIGUE_BANK + ITEM_PICK_BANK
+# Gen 3 batch W21 (WIRE-RULINGS P8, P9), its own rows after ITEM_PICK_BANK. The saved held_extra copy (per lane (2,15)) is
+# JAX-only exactly like multihit: all thirty RAW cells, zero unless suspended. The battle-wide quick_claw_draw is a
+# different rule: an admitted root is a live ordinary request, on which the engine takes the fresh draw and KEEPS it
+# (held_extra.turn_quick_claw_draw), so its expression is Copy(quick_claw) whether or not the successor is suspended.
+QUICK_CLAW_BANK = ((conditioned_future.SAVED_QUICK_CLAW,'quick_claw',QUICK_CLAW_BOUND),)
+HELD_EXTRA_BANK = tuple((f'{conditioned_future.SAVED_HELD_EXTRA}.{s}.{c}',f'held_extra.{s}.{c}',bound)
+    for s in range(2) for c,bound in enumerate(HELD_EXTRA_BOUNDS))
+KEPT_FIELDS = frozenset({conditioned_future.SAVED_QUICK_CLAW})
+JAX_ONLY_BANK = (EFFECT_BANK + MULTIHIT_BANK + DELAYED_ACCURACY_BANK + LOCK_FATIGUE_BANK + ITEM_PICK_BANK
+    + QUICK_CLAW_BANK + HELD_EXTRA_BANK)
 BANK = NATIVE_BANK + JAX_ONLY_BANK
 SPACE = algebra.OutputSpace(tuple((name,bound) for name,_,bound in BANK))
 BANK_FIELDS = {'residual_draws','phazing_draws','secondary_draws','sleep_talk_draws',conditioned_future.SAVED_BLOCK,conditioned_future.SAVED_CURE,
     conditioned_future.SAVED_RANDOM_POWER,conditioned_future.SAVED_RESIDUAL_TIES,conditioned_future.SAVED_MULTIHIT,
-    conditioned_future.SAVED_DELAYED_ACCURACY,conditioned_future.SAVED_LOCK_FATIGUE,conditioned_future.SAVED_ITEM_PICK}
+    conditioned_future.SAVED_DELAYED_ACCURACY,conditioned_future.SAVED_LOCK_FATIGUE,conditioned_future.SAVED_ITEM_PICK,
+    conditioned_future.SAVED_QUICK_CLAW,conditioned_future.SAVED_HELD_EXTRA}
 CAPSULE = (*conditioned_future.CAPSULE_FIELDS,conditioned_future.SAVED_BLOCK,conditioned_future.SAVED_CURE,
     conditioned_future.SAVED_RANDOM_POWER,conditioned_future.SAVED_RESIDUAL_TIES,conditioned_future.SAVED_MULTIHIT,
-    conditioned_future.SAVED_DELAYED_ACCURACY,conditioned_future.SAVED_LOCK_FATIGUE,conditioned_future.SAVED_ITEM_PICK)
+    conditioned_future.SAVED_DELAYED_ACCURACY,conditioned_future.SAVED_LOCK_FATIGUE,conditioned_future.SAVED_ITEM_PICK,
+    conditioned_future.SAVED_QUICK_CLAW,conditioned_future.SAVED_HELD_EXTRA)
 # The native ordinary-step wire (rust/pokezero-search/src/conditioned_step.rs:21) accepts EXACTLY these six chance fields.
 # Every other ChanceInputs field is a JAX-only bank: the JAX executor receives it from the case, the native output takes its
 # saved carry by the engine's save rule (_native_output).
 NATIVE_STEP_CHANCE = ('draws','phazing','secondary','sleep_talk','entry_ties','initial_tie')
-JAX_ONLY_CHANCE = ('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue','item_pick')
+JAX_ONLY_CHANCE = ('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue',
+    'item_pick','quick_claw','held_extra')
 # Gen 3 W03b F1: version 1 of the native ordinary step has no random_power operand. A plan whose JAX source domain declares
 # a random_power consumer (chance_consumers: a Psywave in a seat's closed selected set) refuses the whole slot by this
 # name rather than stripping an operand the native successor would need.
@@ -166,6 +179,9 @@ LOCK_FATIGUE_REFUSAL = 'ORDINARY_NATIVE_LOCK_FATIGUE_CONSUMER'
 # declares an item_pick.{s} axis active (a flavour-berry confusion Start may run) refuses the whole slot by this name. The
 # native engine has no I2 berry and no item_pick operand: no silent native zero.
 ITEM_PICK_REFUSAL = 'ORDINARY_NATIVE_ITEM_PICK_CONSUMER'
+# Gen 3 batch W21, the same rule for quick_claw and held_extra: excluded from the six-field native request, and a plan
+# whose law declares either active (a reachable Quick Claw, King's Rock or Focus Band) refuses the whole slot by this name.
+HELD_EXTRA_REFUSAL = 'ORDINARY_NATIVE_HELD_ITEM_CONSUMER'
 
 
 def _source_certificate():
@@ -281,7 +297,9 @@ def _jax_output(state,index,metadata,certificate):
     # Gen 3 batch W08 (wave-3 integration): likewise the saved delayed_accuracy copy (Copy(delayed_accuracy.s) / 0).
     # Gen 3 batch W06 (wave 5): likewise the saved lock_fatigue copy (two raw values; Copy(lock_fatigue.s) / 0).
     pending=data['pending_residual']
-    expressions=tuple((name,algebra.Copy(coordinate) if pending else algebra.Constant(0)) for name,coordinate,_ in BANK)
+    # Gen 3 batch W21: likewise the saved held_extra copy; quick_claw_draw (KEPT_FIELDS) is the fresh draw in every case.
+    expressions=tuple((name,algebra.Copy(coordinate) if pending or name in KEPT_FIELDS else algebra.Constant(0))
+        for name,coordinate,_ in BANK)
     return Output(tuple(mapping._flat(expected)),capsule,expressions)
 
 
@@ -317,7 +335,11 @@ def _native_output(branch,certificate,values,*,installations=None):
         # Gen 3 batch W06 (wave 5): and the case's two raw lock_fatigue values (transition.py's lock_fatigue_draws save).
         conditioned_future.SAVED_LOCK_FATIGUE:[values[name] if pending else 0 for name in LOCK_FATIGUE_COORDINATES],
         # Gen 3 batch W19 (wave 6): and the case's two raw item_pick values (transition.py's item_pick_draws save).
-        conditioned_future.SAVED_ITEM_PICK:[values[name] if pending else 0 for name in ITEM_PICK_COORDINATES]})
+        conditioned_future.SAVED_ITEM_PICK:[values[name] if pending else 0 for name in ITEM_PICK_COORDINATES],
+        # Gen 3 batch W21: the kept Quick Claw draw (every successor) and the thirty held_extra cells (suspended only).
+        conditioned_future.SAVED_QUICK_CLAW:values['quick_claw'],
+        conditioned_future.SAVED_HELD_EXTRA:[[values[f'held_extra.{side}.{c}'] if pending else 0
+            for c in range(len(HELD_EXTRA_BOUNDS))] for side in range(2)]})
     if type(branch['bank']) is not list or len(branch['bank'])!=len(NATIVE_BANK):
         raise ValueError('COMPLETE_NATIVE_BANK_OUTPUT_REQUIRED')
     expressions=[]
@@ -334,7 +356,7 @@ def _native_output(branch,certificate,values,*,installations=None):
             if type(row['constant']) is not int:raise ValueError('NATIVE_BANK_CONSTANT_TYPE')
             expression=algebra.Constant(row['constant'])
         expressions.append((name,expression))
-    expressions.extend((name,algebra.Copy(coordinate) if pending else algebra.Constant(0))
+    expressions.extend((name,algebra.Copy(coordinate) if pending or name in KEPT_FIELDS else algebra.Constant(0))
         for name,coordinate,_ in JAX_ONLY_BANK)
     return Output(physical.key,capsule,tuple(expressions))
 
@@ -398,14 +420,22 @@ def _item_pick_consumers(law):
         if axis.coordinate in ITEM_PICK_COORDINATES and axis.observations)
 
 
+def _held_extra_consumers(law):
+    """Gen 3 batch W21: the quick_claw and held_extra coordinates the bound law declares ACTIVE (chance_consumers'
+    _held_reads)."""
+    return tuple(axis.coordinate for axis in law.axes
+        if (axis.coordinate=='quick_claw' or axis.coordinate in HELD_EXTRA_COORDINATES) and axis.observations)
+
+
 def _native_request(plan,fields):
     """The version-1 native ordinary-step request for one case's chance_fields: exactly NATIVE_STEP_CHANCE.
 
-    The JAX-only banks are excluded as before; random_power, residual_ties, multihit, delayed_accuracy and lock_fatigue
-    only where the law proves they have no consumer. An active random_power axis refuses (RANDOM_POWER_REFUSAL), an active
-    residual_ties axis refuses (RESIDUAL_TIES_REFUSAL), an active multihit axis refuses (MULTIHIT_REFUSAL), an active
-    delayed_accuracy axis refuses (DELAYED_ACCURACY_REFUSAL), an active lock_fatigue axis refuses (LOCK_FATIGUE_REFUSAL),
-    never a silent strip of a needed operand."""
+    The JAX-only banks are excluded as before; random_power, residual_ties, multihit, delayed_accuracy, lock_fatigue,
+    item_pick, quick_claw and held_extra only where the law proves they have no consumer. An active random_power axis
+    refuses (RANDOM_POWER_REFUSAL), an active residual_ties axis refuses (RESIDUAL_TIES_REFUSAL), an active multihit
+    axis refuses (MULTIHIT_REFUSAL), an active delayed_accuracy axis refuses (DELAYED_ACCURACY_REFUSAL), an active
+    lock_fatigue axis refuses (LOCK_FATIGUE_REFUSAL), an active item_pick axis refuses (ITEM_PICK_REFUSAL), and an
+    active quick_claw or held_extra axis refuses (HELD_EXTRA_REFUSAL), never a silent strip of a needed operand."""
     consumers=_random_power_consumers(plan.law)
     if consumers:raise ValueError(RANDOM_POWER_REFUSAL+': '+','.join(consumers))
     consumers=_residual_ties_consumers(plan.law)
@@ -418,6 +448,8 @@ def _native_request(plan,fields):
     if consumers:raise ValueError(LOCK_FATIGUE_REFUSAL+': '+','.join(consumers))
     consumers=_item_pick_consumers(plan.law)
     if consumers:raise ValueError(ITEM_PICK_REFUSAL+': '+','.join(consumers))
+    consumers=_held_extra_consumers(plan.law)
+    if consumers:raise ValueError(HELD_EXTRA_REFUSAL+': '+','.join(consumers))
     if type(fields) is not dict or set(fields)!={*NATIVE_STEP_CHANCE,*JAX_ONLY_CHANCE}:
         raise ValueError('ORDINARY_CHANCE_FIELDS_DIFFER')
     chance={name:value for name,value in fields.items() if name not in JAX_ONLY_CHANCE}
@@ -515,6 +547,13 @@ def plan_for_state(state,actions,table,metadata,*,cap,native_input):
             'The JAX source domain declares '+','.join(consumers)+' (a residual 10/4 flavour-berry confusion Start may run); '
             'the version-1 native ordinary step (six chance fields) cannot receive the item_pick operand'),),
             mapping._freeze(data),raw_actions=slots)
+    consumers=_held_extra_consumers(law)
+    if consumers:
+        # Gen 3 batch W21: the same whole-slot named refusal for a declared quick_claw or held_extra consumer.
+        return mapping.Refused((mapping.Gap('ordinary_plan',HELD_EXTRA_REFUSAL,
+            'The JAX source domain declares '+','.join(consumers)+" (a Quick Claw, King's Rock or Focus Band reachable); the "
+            'version-1 native ordinary step (six chance fields) cannot receive the operand'),),
+            mapping._freeze(data),raw_actions=slots)
     import jax
     # Bind advancement before any transition is executed. Never read it from
     # a JAX successor to label a native one.
@@ -563,6 +602,8 @@ def compare_plan(plan,state,actions,table,*,cap,batch_size,max_nodes,retain_evid
         if consumers:raise ValueError(LOCK_FATIGUE_REFUSAL+': '+','.join(consumers))
         consumers=_item_pick_consumers(plan.law)
         if consumers:raise ValueError(ITEM_PICK_REFUSAL+': '+','.join(consumers))
+        consumers=_held_extra_consumers(plan.law)
+        if consumers:raise ValueError(HELD_EXTRA_REFUSAL+': '+','.join(consumers))
         # execution_cells checks the complete cardinality before returning.
         # Keep only the current batch instead of materializing the full grid.
         cells=algebra.execution_cells(plan.law,cap=cap)
