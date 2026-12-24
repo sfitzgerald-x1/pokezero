@@ -249,6 +249,73 @@ month also needs its checkout in the nightly jobs the report names.
 `set_source.check_registry()` checks the lineages as a set: no two may share a name, pin digest, source hash or source
 payload.
 
+## Monthly metas
+
+`tools/gen3_monthly_metas.json` maps each month from 2025-10 to 2026-12 to its Showdown commit, its generator rules version
+and its relative weight. All 15 months have [verified item and set profiles](search_tables.md#rules-versions).
+October 2025 uses the upstream commit of October 1. Later months take the last version in force at month end
+by `scripts/gen3_generator_items.json` date. November and December 2025 share `08bcb399` dated 2025-11-25
+in that table (UTC committer date 2025-11-26).
+
+April 2026 is the implicit default. A single-source run omits its declaration. Each mixture member requires a
+declared lineage, so neither null nor `pinned` works in `trunk.formats`. Both commands below explicitly exclude April.
+That leaves 14 months and 13 candidate formats. With unit monthly weights the shared November/December format gets
+1,429 parts in 10,000. October 2025 and January and February 2026 get 715 each, and the remaining nine get 714 each.
+
+1. **Check the manifest.** `check` reports eligibility before registration. Optional `probe` reads git objects from
+   a Showdown clone, checks matching generator files for consistent profiles and identifies repeated generator/set
+   pairs. It reports the manifest date separately from the UTC committer date.
+
+   ```sh
+   python tools/monthly_metas.py check
+   python tools/monthly_metas.py probe --showdown-clone "$CLONE"
+   ```
+
+2. **Build the checkouts** on a CPU node with the pinned Node version.
+
+   ```sh
+   python tools/monthly_metas.py commits | while read -r pin commit; do
+     git -C "$CLONE" -c core.autocrlf=false worktree add --detach "$CHECKOUTS/$pin" "$commit"
+     (cd "$CHECKOUTS/$pin" && npm ci && node build) </dev/null || break
+   done
+   ```
+
+3. **Register each missing commit once**, then merge the text of its `REPORT.md` (see above). Use November for
+   the shared commit. December 2026 (`sets-24c80eef`) is already registered and supplies the mechanics checkout.
+   The other 12 candidates still need registration, including the check for duplicate generator/set pairs.
+
+   ```sh
+   python tools/monthly_metas.py register 2026-06 --checkouts "$CHECKOUTS" \
+     --mechanics-root "$CHECKOUTS/sets-24c80eef" --out "$REPORTS/2026-06"
+   ```
+
+4. **Write the pool jobs** from a draft plan recipe (next section) whose `trunk.formats` is `[]`, then run every job. The
+   segment size follows from the number of formats and the memory limit. `manifest` reads every file back.
+
+   ```sh
+   python tools/monthly_metas.py jobs draft.json --checkouts "$CHECKOUTS" --pools "$POOLS" --out "$JOBS" --exclude gen3rb-2026-04
+   python tools/build_pool_segments.py "$JOBS/$PIN.json" shard "$INDEX"     # an array job; jobs prints the ranges
+   python tools/build_pool_segments.py "$JOBS/$PIN.json" segment "$INDEX"
+   python tools/build_pool_segments.py "$JOBS/$PIN.json" manifest
+   ```
+
+5. **Complete the recipe and build the plan.**
+
+   ```sh
+   python tools/monthly_metas.py recipe draft.json --checkouts "$CHECKOUTS" --pools "$POOLS" --out recipe.json --exclude gen3rb-2026-04
+   python tools/build_multimeta_plan.py recipe.json --out "$PLAN"
+   ```
+
+Pass the same exclusions to both commands. Weights select the format played per stream. Every format must cover
+the same global row addresses, with two rows per game and no cycling. For 200M games the helper makes 250 segments
+of 1.6M teams per format (eight 200k shards each), or 5.2 billion teams across 13 formats.
+
+For a fresh four-rank run, two rounds cover 40,000 games globally (5,000 per rank per round) and address 80,000
+rows per format, or 1,040,000 across 13. `--max-iterations 2` limits execution only. The builder accepts trunks of
+100M, 150M or 200M games and checks all declared rows before launch. The smallest supported trunk therefore needs
+200M rows per format (2.6 billion total), even for this smoke. Segmented pools start at `team_start`. Plain pools
+also need the preceding rows.
+
 ## Cross-meta plans
 
 `tools/build_multimeta_plan.py RECIPE.json --out DIR` builds the declarations of a stable-LR trunk over several
@@ -369,6 +436,8 @@ real December checkout and Node.
 `tests/test_set_source_lineages_and_builder.py` (nightly learner-and-adapters-2) covers several registered months, the
 registration command and the plan builder. Its months are synthetic records patched in for a test, and one test rebuilds
 the registered December records from the real checkout.
+
+`tests/test_monthly_metas.py` (the same lane) covers the monthly manifest and its tool, with the standard library only.
 
 `tests/test_set_source.py` is in the nightly learner-and-adapters-2 lane. Its December tests (`DecemberLineageTests`) and
 the default-pin tests need built checkouts (`POKEZERO_SHOWDOWN_ROOT`, `POKEZERO_SEARCH_TABLES_ROOT_24C80EEF`, the

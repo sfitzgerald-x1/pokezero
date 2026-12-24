@@ -25,13 +25,26 @@ default.
 - `getItem` moves Shedinja's Lum Berry below the Choice Band rules, and Farfetch'd's Stick below the Berry Sweeper
   rules.
 
-Three more versions port earlier monthly snapshots. No pin uses them yet:
+The 15 monthly snapshots use five existing Gen 3 item and set profiles. Only April and December 2026 have
+registered search-table pins. The full upstream revisions and dates are in `tools/gen3_monthly_metas.json`.
 
 | Version | Snapshots | Rules |
 | --- | --- | --- |
-| `ad9d7add` | 2025-10, 2026-01 | `f76228a1`, plus Shuckle's Leftovers and the Chesto Berry for Rest without Sleep Talk (with Dragon Dance, or an ability other than Early Bird, Natural Cure and Shed Skin) |
+| `ad9d7add` | 2025-10, 2025-11, 2025-12, 2026-01 | `f76228a1`, plus Shuckle's Leftovers and the Chesto Berry for Rest without Sleep Talk (with Dragon Dance, or an ability other than Early Bird, Natural Cure and Shed Skin) |
+| `f76228a1` | 2026-02, 2026-03, 2026-04 | Default profile |
 | `a83c88b8` | 2026-05 | `f76228a1` with `24c80eef`'s Poison checker and Shedinja/Farfetch'd item order |
 | `db93869d` | 2026-06, 2026-07, 2026-08 | `24c80eef` with `f76228a1`'s Bulk Up + Substitute Salac Berry rule |
+| `24c80eef` | 2026-09, 2026-10, 2026-11, 2026-12 | December changes listed above |
+
+The upstream audit compared `smogon/pokemon-showdown` files at `data/random-battles/gen3/teams.ts`.
+The values below are SHA-256 prefixes. A shared profile alone says nothing about identical set lists or team composition.
+
+- October 2025 (`a3a00c2ca975caa4`) differs from January only by the `!ruleTable.has('forceofthefallenmod')` guard.
+  November and December 2025 and January 2026 share byte-identical files (`0005275aa8d9ad5c`).
+- February (`33743042ba7f542d`) differs from March only in team-wide Shedinja/Flail compatibility with Tyranitar
+  in `getPokemonCompatibility`. March and April are byte-identical (`c41f6a1e60688d29`).
+- September and October are byte-identical (`654299ee676186c3`), as are November and December (`4511caf63fd0c281`).
+  Only the Gen 2 `typeResistances` change and the `limit()` refactor separate the two pairs.
 
 All five profiles' Shedinja and Farfetch'd ordering are verified directly against their upstream `teams.ts` commits.
 
