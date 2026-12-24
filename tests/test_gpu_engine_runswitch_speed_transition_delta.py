@@ -41,6 +41,8 @@ import hashlib
 from pathlib import Path
 import unittest
 
+from tests.gen3_w21_delta import before_w21_transition
+
 ROOT = Path(__file__).resolve().parents[1]
 PREVIOUS_TRANSITION_SHA256 = 'fc175ee0cc49e82cc3fa957773b0209b0ec7ff07e15c4c87e61a04896a780732'  # sha256 of transition.py before stored speeds
 # The wave-1 integration's transition.py identities (sha256 of the git blobs), one per reversal of a declared delta.
@@ -52,10 +54,8 @@ PREVIOUS_TRANSITION_SHA256 = 'fc175ee0cc49e82cc3fa957773b0209b0ec7ff07e15c4c87e6
 # BEFORE_W20_TRANSITION_SHA256 (GEN3_W20_TRANSITION_DELTA's reversal), and W20's as BEFORE_WAVE3_TRANSITION_SHA256, which the
 # wave-3 (W12, then W08) reversal must reach.
 # W17 reverses to the Wave 7 source merged in PR #2160.
-# CURRENT_TRANSITION_SHA256 is UNMEASURED (None): the wave-7 pin step must fill it with the measured
-# sha256(gpu_engine/transition.py) (Bide's self-targeted accuracy check changed transition.py after the last measurement);
-# test_current_source_is_the_measured_amended_source FAILS until then.
-CURRENT_TRANSITION_SHA256 = 'b41d2344ea39a5b97ab49d458f5481efe3c684a44a0bf308f36e131ef287709c'
+CURRENT_TRANSITION_SHA256 = '1f79368a585fdfa8b0121ad0a7a7aa1c6509472e6112bf6c2e6389fe29478092'
+BEFORE_W21_TRANSITION_SHA256 = 'b41d2344ea39a5b97ab49d458f5481efe3c684a44a0bf308f36e131ef287709c'
 BEFORE_W17_TRANSITION_SHA256 = 'c397e7ad13798f9d82855b93265a120fb39d7b23fe674d6e2c5598e80caf9dd1'  # Wave 7 merged by PR #2160
 BEFORE_WAVE7_TRANSITION_SHA256 = 'd2a6c6bb4413dd63bacc118ad638ac71d2ec4f5759f9924d3fef00fc55f13627'  # Wave 6 (W07+W19+W23) merged by PR #2159 (main db2c11c0ec)
 BEFORE_WAVE6_TRANSITION_SHA256 = '0147e7d9bf133ef535957b9d879be49aa7dab6fa31b0f818758532fd2a13552c'  # Wave 5 (W06 M03) merged by PR #2158 (main 7a7a0a8821)
@@ -2207,9 +2207,9 @@ def _class_fields(text, name):
 
 class DeclaredSpeedDeltaTests(unittest.TestCase):
     def setUp(self):
-        # `live` is the Wave 4 source on disk; `wave3` is Wave 3 (origin/main 08140498e) with Wave 4 undone;
-        # `current` is main's W20 source every pre-wave-3 control runs on: `wave3` with wave 3 undone.
-        self.live = (ROOT / 'gpu_engine/transition.py').read_text()
+        # Gen 3 batch W21 is undone first (tests/gen3_w21_delta.py): `self.live` is the W17 source, whose measured
+        # identity is BEFORE_W21_TRANSITION_SHA256; each earlier wave delta is then undone in order.
+        self.live = before_w21_transition()
         self.wave7 = undo(self.live, GEN3_W17_TRANSITION_DELTA)
         self.assertEqual(_sha256(self.wave7), BEFORE_W17_TRANSITION_SHA256)
         self.wave6 = undo(self.wave7, GEN3_WAVE7_TRANSITION_DELTA)
@@ -2251,11 +2251,10 @@ class DeclaredSpeedDeltaTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(undo(self.live).encode()).hexdigest(), PREVIOUS_TRANSITION_SHA256)
 
     def test_current_source_is_the_measured_amended_source(self):
-        # FAILS (never skips) until the measured identity of the wave-3 transition.py is filled in.
-        self.assertIsNotNone(CURRENT_TRANSITION_SHA256,
-                             'CURRENT_TRANSITION_SHA256 is unfilled: fill it with the measured sha256 of the wave-3 '
-                             'gpu_engine/transition.py (W08 and W12 merged on W20)')
-        self.assertEqual(_sha256(self.live), CURRENT_TRANSITION_SHA256)
+        self.assertEqual(hashlib.sha256((ROOT / 'gpu_engine/transition.py').read_bytes()).hexdigest(),
+                         CURRENT_TRANSITION_SHA256)
+        self.assertEqual(_sha256(self.live), BEFORE_W21_TRANSITION_SHA256)
+        self.assertNotEqual(CURRENT_TRANSITION_SHA256, BEFORE_W21_TRANSITION_SHA256)
         # The live source is not any predecessor's: wave 3, W20, the Rage / Leppa batch, W05 and the anchor amendment are
         # real, declared changes.
         self.assertNotIn(CURRENT_TRANSITION_SHA256, (BEFORE_WAVE4_TRANSITION_SHA256, BEFORE_WAVE3_TRANSITION_SHA256,

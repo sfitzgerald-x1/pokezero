@@ -121,6 +121,7 @@ function main() {
         battles = Array.from({length:cmd.cases}, (_, i) => {
           const initial = {allow_inert_gender: !sensitive};
           if (cmd.initial_ties !== undefined) initial.initial_tie = cmd.initial_ties[i];
+          if (cmd.quick_claw_deferred === true) initial.quick_claw_deferred = true;   // W21, as effect_probe.cjs start
           env.setInitializing(initial);
           const sink = recorder();
           const b = new env.Battle({formatid:cmd.format, seed:cmd.seed, send:sink.send});

@@ -132,6 +132,26 @@ W2_STEP_COMMITS = {'K': K_COMMIT, 'W05': W05_STRUCTURAL_COMMIT}
 # The live finite-law coordinates through W05 (wave 3 appends after them).
 W05_COORDINATES = tuple(finite_law.COORDINATES[:len(W05_LAYOUT['coordinates'])])
 
+# W21 appends to the complete W17 layout. Bind the predecessor independently of the W05 prefix checks.
+W17_LAYOUT_SHA256 = '0785fe3ca1d618786fa30a30103b8a51903f302873fe67ac3665cdf1d272d59b'
+W21_HELD_BOUNDS = (100,) * 6 + (10,) * 9
+W21_COORDINATES = ('quick_claw:5', *(f'held_extra.{s}.{c}:{b}' for s in range(2) for c, b in enumerate(W21_HELD_BOUNDS)))
+W21_DELTA = {
+    'battle_state': ('quick_claw_draw', 'held_extra_draws'),            # BS 111, 112
+    'chance_inputs': ('quick_claw', 'held_extra'),                      # CI 14, 15
+    'coordinates': W21_COORDINATES,                                     # thirty-one, after item_pick.*
+    'suspension_fields': ('quick_claw_draw', 'held_extra_draws'),
+    'storage_generations': ('held_extra_draws+quick_claw_draw',),       # one generation, both leaves or none
+    'key_banks': ('quick_claw_draw', 'held_extra_draws'),
+    'complete_key_kwonly': ('saved_quick_claw', 'saved_held_extra'),
+    'jax_only_chance': ('quick_claw', 'held_extra'),                    # NATIVE_STEP_CHANCE stays six
+}
+
+
+def before_w21(layout):
+    """The live layout with W21's exact delta undone; DeltaRefused when a structure does not end with it."""
+    return manifest.revert_delta(layout, 'W21', W21_DELTA)
+
 # ---------------------------------------------------------------------------------------------------------------------
 # Readers (source text of the live tree, or `git show <rev>:<path>`; nothing imported, no JAX).
 
@@ -260,13 +280,15 @@ def complete_key_default_problems(text):
     return []
 
 
-def w2_tree_problems(read, expected=None):
+def w2_tree_problems(read, expected=None, *, after_w21=True):
     """Everything the K -> W05 step requires of one tree: its layout is exactly K + the W05 delta (forward and
-    latest-first), the planners mirror, and _complete_key has no keyword default."""
+    latest-first), the planners mirror, and _complete_key has no keyword default. `after_w21`: the tree also holds W21's
+    declared delta (the live tree does; the W05 structural commit does not), which is undone first."""
     expected = W05_LAYOUT if expected is None else expected
     read = _reads(read)
     try:
-        layout = prefix_layout2(extract2(read))
+        layout = extract2(read)
+        layout = prefix_layout2(before_w21(layout) if after_w21 else layout)
     except _READ_ERRORS as error:
         return [f'unreadable structure or changed W05 prefix: {error!r}']
     problems = []
@@ -301,21 +323,22 @@ TEXT_MUTATIONS = (
     ('a finite-law bound changed', manifest.FINITE_LAW,
      'MULTIHIT_BOUNDS = (8,) + (16,) * 8 + (100,) * 3 + (60,) * 4 + (4,) * 4',
      'MULTIHIT_BOUNDS = (8,) + (16,) * 8 + (100,) * 3 + (60,) * 3 + (61,) + (4,) * 4'),
-    ('Baton suspension tail swapped', manifest.BATON, "'residual_tie_draws','multihit_draws','delayed_accuracy_draws','lock_fatigue_draws','item_pick_draws')",
-     "'multihit_draws','residual_tie_draws','delayed_accuracy_draws','lock_fatigue_draws','item_pick_draws')"),
+    ('Baton suspension tail swapped', manifest.BATON,
+     "'residual_tie_draws','multihit_draws','delayed_accuracy_draws','lock_fatigue_draws','item_pick_draws','quick_claw_draw','held_extra_draws')",
+     "'multihit_draws','residual_tie_draws','delayed_accuracy_draws','lock_fatigue_draws','item_pick_draws','quick_claw_draw','held_extra_draws')"),
     ('storage generation merged', manifest.STORAGE, 'PRE_FUTURE_ATTACK_FIELDS, PRE_MULTIHIT_FIELDS,\n',
      'PRE_FUTURE_ATTACK_FIELDS,\n'),
     ('_complete_key keywords swapped', manifest.CONDITIONED,
-     '*, saved_residual_ties, saved_multihit,\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick)',
-     '*, saved_multihit, saved_residual_ties,\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick)'),
+     '*, saved_residual_ties, saved_multihit,\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick, saved_quick_claw, saved_held_extra)',
+     '*, saved_multihit, saved_residual_ties,\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick, saved_quick_claw, saved_held_extra)'),
     ('_complete_key keyword defaulted', manifest.CONDITIONED,
-     '*, saved_residual_ties, saved_multihit,\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick)',
-     '*, saved_residual_ties, saved_multihit=None,\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick)'),
+     '*, saved_residual_ties, saved_multihit,\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick, saved_quick_claw, saved_held_extra)',
+     '*, saved_residual_ties, saved_multihit=None,\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick, saved_quick_claw, saved_held_extra)'),
     ('saved mapping keys a bank twice', manifest.CONDITIONED, 'SAVED_MULTIHIT: saved_multihit,\n',
      'SAVED_RESIDUAL_TIES: saved_multihit,\n'),
     ('JAX-only multihit dropped', manifest.ORDINARY,
-     "JAX_ONLY_CHANCE = ('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue','item_pick')",
-     "JAX_ONLY_CHANCE = ('effect','shed_skin','random_power','residual_ties','delayed_accuracy','lock_fatigue','item_pick')"),
+     "JAX_ONLY_CHANCE = ('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue',\n    'item_pick','quick_claw','held_extra')",
+     "JAX_ONLY_CHANCE = ('effect','shed_skin','random_power','residual_ties','delayed_accuracy','lock_fatigue',\n    'item_pick','quick_claw','held_extra')"),
     ('native step chance widened', manifest.ORDINARY,
      "NATIVE_STEP_CHANCE = ('draws','phazing','secondary','sleep_talk','entry_ties','initial_tie')",
      "NATIVE_STEP_CHANCE = ('draws','phazing','secondary','sleep_talk','entry_ties','initial_tie','multihit')"),
@@ -422,10 +445,10 @@ def planner_problems(text_cc, text_pd, finite_coordinates, hit_sample):
 
 
 def storage_problems(text, k_fields, w05_fields):
-    """Live STATE_SCHEMAS through W05 (later generations are the wave-3 manifest's): the last of these is exactly W05's
-    84 fields, identifier `multihit_draws`; the one before it is exactly K's 83; every older generation is unchanged (K's
-    are its prefix); the leaf is never accepted on an older generation; dropping one W05 name is accepted only when it
-    yields K's generation."""
+    """Live STATE_SCHEMAS through W05 (later generations are the later waves' manifests'): the last of these is exactly
+    W05's 84 fields, identifier `multihit_draws`; the one before it is exactly K's 83; every older generation is unchanged
+    (K's are its prefix); the leaf is never accepted on an older generation; dropping one W05 name is accepted only when
+    it yields K's generation."""
     problems = []
     through = len(W05_LAYOUT['storage_generations'])
     try:
@@ -433,7 +456,7 @@ def storage_problems(text, k_fields, w05_fields):
         accepted = manifest.accepted_storage_sets(text)[:through + 1]
     except _READ_ERRORS as error:
         return [f'unreadable STATE_SCHEMAS: {error!r}']
-    # Wave 7: the generations through W05 (K's and W05's own); later ones are test_gpu_engine_gen3_int_wave7.py's.
+    # Wave 7+: the generations through W05 (K's and W05's own); later ones are later waves' manifests'.
     through = len(K_LAYOUT['storage_generations']) + 1
     generations, accepted = generations[:through], accepted[:through + 1]
     if generations[-1:] != ('multihit_draws',):
@@ -753,6 +776,20 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(manifest.chain_problems(W2_BASE, current, (*manifest.ORDER, 'W05'),
                                                  {**manifest.DELTAS, **W2_DELTAS}), [])
 
+    def test_live_tree_is_w17_plus_exactly_w21(self):
+        live = extract2(manifest.read_tree)
+        predecessor = before_w21(live)
+        self.assertEqual(manifest.digest(predecessor), W17_LAYOUT_SHA256)
+        self.assertEqual(manifest.apply_delta(predecessor, 'W21', W21_DELTA), live)
+        self.assertEqual((len(live['battle_state']), len(live['chance_inputs']), len(live['move_table'])), (113, 16, 52))
+        for key, names in W21_DELTA.items():                    # a dropped or reordered W21 name is not undone
+            for mutant in (names[:-1], names[::-1]):
+                if mutant in ((), names):
+                    continue
+                with self.subTest(key=key, mutant=len(mutant)):
+                    undone = {**live, key: live[key][:-len(names)] + mutant}
+                    self.assertRaises(DeltaRefused, before_w21, undone)
+
     def test_live_tree_keeps_the_wave1_prefix(self):
         current = current_layout2()
         wave1 = {k: current[k] for k in manifest.STRUCTURES}
@@ -881,7 +918,7 @@ class StorageDecodeTests(unittest.TestCase):
                 self.assertIn(fields, g.STATE_SCHEMAS)
                 state = g.decode_state(*self.packet(arrays, fields), installations=g.FRESH_CONSTRUCTION)
                 for name in BattleState._fields:
-                    # K's generation: the neutral zero bank. Wave-3..7 leaves: empty_state's values, which `arrays` holds.
+                    # K's generation: the neutral zero bank. Wave-3..8 leaves: empty_state's values, which `arrays` holds.
                     zero = name == 'multihit_draws' and name not in fields
                     want = np.zeros_like(arrays[name]) if zero else arrays[name]
                     np.testing.assert_array_equal(np.asarray(getattr(state, name)), want)
@@ -894,7 +931,7 @@ class StorageDecodeTests(unittest.TestCase):
         import numpy as np
         from gpu_engine import finite_gameplay_comparison as g
         arrays = self.arrays()
-        current = frozenset(W05_LAYOUT['battle_state'])
+        current = g.STATE_FIELDS
         good = arrays['multihit_draws']
         out_of_bound = good.copy(); out_of_bound[0, 0, 0] = RULING_MULTIHIT_BOUNDS[0]
         negative = good.copy(); negative[0, 1, 19] = -1
@@ -938,6 +975,7 @@ class PlannerMirrorPartitionTests(unittest.TestCase):
 
     def test_both_planners_declare_the_ruling(self):
         cc, pd = self.texts()
+        self.assertEqual(tuple(f'{n}:{b}' for n, b in finite_law.COORDINATES[-len(W21_COORDINATES):]), W21_COORDINATES)
         self.assertEqual(planner_problems(cc, pd, W05_COORDINATES, self.hit_sample()), [])
         self.assertEqual(planner_multihit_coordinates(cc), RULING_MULTIHIT_COORDINATES)
         self.assertEqual(len(planner_multihit_coordinates(pd)), 40)
@@ -988,8 +1026,7 @@ class PlannerMirrorPartitionTests(unittest.TestCase):
 
 
 class PositionalConsumerTests(unittest.TestCase):
-    """Every consumer the wave-1 supplement tabulates, at the live width (11 at W05, 12 since W08); K's width 10 as a
-    historical case."""
+    """Every consumer the wave-1 supplement tabulates, at the live width; K's width 10 as a historical case."""
 
     def test_every_tabulated_consumer_at_the_live_width(self):
         fields = manifest.class_fields(manifest.read_tree(manifest.TRANSITION), 'ChanceInputs')
@@ -1351,7 +1388,7 @@ class W2GitHistoryTests(unittest.TestCase):
 
     def test_structural_commit_carries_the_whole_layout(self):
         structural = self.structural()
-        self.assertEqual(w2_tree_problems(lambda path: show(structural, path)), [])
+        self.assertEqual(w2_tree_problems(lambda path: show(structural, path), after_w21=False), [])
         self.assertEqual(layout_at(structural), W05_LAYOUT)
 
     def test_post_boundary_immobility(self):

@@ -168,20 +168,23 @@ def decode_chance(packet):
     # Gen 3 batch W06 (wave 5): lock_fatigue ([1,2], bound LOCK_FATIGUE_BOUND) is appended after delayed_accuracy and
     # optional as well; an older packet without it stays loadable (the step then draws it from the state's keys).
     # Gen 3 batch W19 (wave 6): item_pick ([1,2], bound 60: the default branches below) is appended and optional too.
-    required=set(ChanceInputs._fields)-{'effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue','item_pick'}
+    # Gen 3 batch W21: quick_claw ([1], bound 5) and held_extra ([1,2,15], held_extra.HELD_EXTRA_BOUNDS) likewise.
+    from .held_extra import HELD_EXTRA_BOUNDS
+    required=set(ChanceInputs._fields)-{'effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue','item_pick','quick_claw','held_extra'}
     if type(packet)is not dict or not required<=set(packet)<=set(ChanceInputs._fields):raise ValueError('all saved ChanceInputs required')
     arrays={}
     for key in ChanceInputs._fields:
         if key not in packet:continue
-        if key in ('multihit','delayed_accuracy','item_pick'):
+        if key in ('multihit','delayed_accuracy','item_pick','quick_claw','held_extra'):
             from .finite_gameplay_comparison import integral_cells
             if not integral_cells(packet[key]):raise ValueError('saved chance shape/range differs: '+key)
         a=np.asarray(packet[key])
         effect_width = 4 if a.shape == (1, 2, 4) else len(EFFECT_BOUNDS)
-        shape=((1,2,12)if key=='draws'else(1,)if key=='initial_tie'else(1,2,effect_width)if key=='effect'
-            else(1,8)if key=='residual_ties'else(1,2,20)if key=='multihit'else(1,2))
+        shape=((1,2,12)if key=='draws'else(1,)if key in ('initial_tie','quick_claw')else(1,2,effect_width)if key=='effect'
+            else(1,8)if key=='residual_ties'else(1,2,20)if key=='multihit'else(1,2,15)if key=='held_extra'else(1,2))
         bound=(np.array([2,100,100,100,16,16,100,4,8,2,2,2]) if key=='draws' else np.array(EFFECT_BOUNDS[:effect_width]) if key=='effect'
-            else np.array(MULTIHIT_BOUNDS) if key=='multihit'
+            else np.array(MULTIHIT_BOUNDS) if key=='multihit' else np.array(HELD_EXTRA_BOUNDS) if key=='held_extra'
+            else 5 if key=='quick_claw'
             else 100 if key in ('secondary','shed_skin','delayed_accuracy') else 2 if key in ('entry_ties','initial_tie','residual_ties')
             else 30300 if key=='random_power' else LOCK_FATIGUE_BOUND if key=='lock_fatigue' else 60)
         if a.shape!=shape or a.dtype.kind not in 'iu' or np.any(a<0) or np.any(a>=bound):

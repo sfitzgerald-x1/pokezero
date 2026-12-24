@@ -276,10 +276,12 @@ def _check_requests(state,phase,j):
 # multihit_draws, per lane (2,20); ChanceInputs 10 multihit) appended after K's two, in the state's leaf order.
 # Gen 3 batch W08 (wave-3 integration): the delayed_accuracy copy (BattleState 88, per lane (2,); ChanceInputs 11) after it.
 # Gen 3 batch W06 (wave 5): the lock_fatigue copy (BattleState 100, per lane (2,); ChanceInputs 12) appended after it.
-# Gen 3 batch W19 (wave 6): the item_pick copy (BattleState 102, per lane (2,); ChanceInputs 13) appended last. `nature`
+# Gen 3 batch W19 (wave 6): the item_pick copy (BattleState 102, per lane (2,); ChanceInputs 13) appended after it. `nature`
 # is immutable constructor metadata, not a chance operand.
+# Gen 3 batch W21 (P8, P9): the Quick Claw draw ([1]) and the held_extra copy ([1,2,15]), appended last.
 SAVED_OPERANDS=(('random_power_draws','random_power'),('residual_tie_draws','residual_ties'),('multihit_draws','multihit'),
-    ('delayed_accuracy_draws','delayed_accuracy'),('lock_fatigue_draws','lock_fatigue'),('item_pick_draws','item_pick'))
+    ('delayed_accuracy_draws','delayed_accuracy'),('lock_fatigue_draws','lock_fatigue'),('item_pick_draws','item_pick'),
+    ('quick_claw_draw','quick_claw'),('held_extra_draws','held_extra'))
 SAVED_OPERAND_UNAVAILABLE='PUBLIC_REPLACEMENT_SAVED_OPERAND_UNAVAILABLE'
 
 
@@ -346,6 +348,17 @@ def restore(state,original_spec,cursors,tail,*,metadata,checks):
                         or not np.issubdtype(np.dtype(value.dtype),np.integer)):
                     raise ValueError(SAVED_OPERAND_UNAVAILABLE)
                 state=state._replace(**{leaf:value})
+        elif 'quick_claw_draw' in state._fields and 'quickclaw' in metadata['vocabulary']['items'] and bool(np.any(
+                np.asarray(state.item)==metadata['vocabulary']['items'].index('quickclaw'))):
+            # Gen 3 batch W21 (I4.R3): the finished turn's Quick Claw roll still sorts this replacement (battle.quickClawRoll
+            # changes only at the next endTurn). Public history does not show it, so it is sampled from its law by the
+            # same kernel key, only when a party holds the item; otherwise the leaf keeps -1 and nothing reads it.
+            from .pending_chance import sample_chance_inputs
+            value=getattr(sample_chance_inputs(state),'quick_claw',None);held=state.quick_claw_draw
+            if (value is None or tuple(value.shape)!=tuple(held.shape)
+                    or not np.issubdtype(np.dtype(value.dtype),np.integer)):
+                raise ValueError(SAVED_OPERAND_UNAVAILABLE)
+            state=state._replace(quick_claw_draw=value)
         checks.append(dict(kind='PUBLIC_REPLACEMENT_PHASE',status='CLEAR',fatal=True,**phase,
             randomness='SAMPLED_HYPOTHETICAL_FUTURE_FROZEN_CHANCE_LAW_SAME_KERNEL_KEY'))
     for side,name in tail['fresh_substitutes'].items():

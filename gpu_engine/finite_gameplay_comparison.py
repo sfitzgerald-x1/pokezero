@@ -10,6 +10,7 @@ Artifacts are streamed/spooled next to the explicit (normally remote) output.
 from collections import Counter
 from dataclasses import replace
 import hashlib
+from itertools import chain
 import json
 from pathlib import Path
 import tempfile
@@ -23,6 +24,7 @@ from . import party_order
 from .finite_law import DELAYED_ACCURACY_BOUND
 from .future_attack import DURATION as FUTURE_DURATION
 from .future_state import SHAPES, TRANSFORM_FIELDS
+from .held_extra import HELD_EXTRA_BOUNDS, NO_QUICK_CLAW_ROLL, QUICK_CLAW_BOUND
 from .multihit import MULTIHIT_BOUNDS
 from .state import BattleState, TRUANT
 from pokezero.replay_rules import engine_rules
@@ -172,15 +174,25 @@ PARTY_ORDER_FIELDS = ('party_order',)
 W17_FIELDS = FURY_CUTTER_FIELDS + PARTY_ORDER_FIELDS
 FURY_CUTTER_SHAPE = PARTY_ORDER_SHAPE = (2, party_order.PARTY_SIZE)
 FRESH_CONSTRUCTION = ((), ())   # both sides' installation histories at a proven initial constructor boundary
-STATE_FIELDS = PRE_PARTY_ORDER_FIELDS | frozenset(W17_FIELDS)
-STATE_SCHEMAS = (STATE_FIELDS, PRE_PARTY_ORDER_FIELDS, PRE_LOCK_ON_FIELDS, PRE_RESTRICTION_FIELDS,
-                 PRE_ITEM_PICK_FIELDS, PRE_LOCK_FIELDS, PRE_STOCKPILE_FIELDS, PRE_ACTIVE_MOVE_ACTIONS_FIELDS,
-                 PRE_FUTURE_ATTACK_FIELDS, PRE_MULTIHIT_FIELDS,
+# The complete W17 layout (111 fields): the layout before Gen 3 batch W21's two I4 leaves.
+PRE_HELD_EXTRA_FIELDS = PRE_PARTY_ORDER_FIELDS | frozenset(W17_FIELDS)
+# + Gen 3 batch W21's battle-wide Quick Claw draw (P8; [B] int32 in [-1, 5), -1 = no roll) and its saved suspended-turn
+# copy of ChanceInputs.held_extra (P9; [B,2,15] int32, column c in [0, held_extra.HELD_EXTRA_BOUNDS[c]), zero when the
+# turn is not suspended), both or none: the current layout (113 fields). Every layout above predates them and decodes with
+# -1 and zeros, which is exact: no engine before W21 read either (the seven I4 items were refused). A layout carrying one
+# of them, or either on an older layout, is not accepted and refuses.
+HELD_EXTRA_FIELDS = ('quick_claw_draw', 'held_extra_draws')
+STATE_FIELDS = PRE_HELD_EXTRA_FIELDS | frozenset(HELD_EXTRA_FIELDS)
+STATE_SCHEMAS = (STATE_FIELDS, PRE_HELD_EXTRA_FIELDS, PRE_PARTY_ORDER_FIELDS, PRE_LOCK_ON_FIELDS,
+                 PRE_RESTRICTION_FIELDS, PRE_ITEM_PICK_FIELDS, PRE_LOCK_FIELDS, PRE_STOCKPILE_FIELDS,
+                 PRE_ACTIVE_MOVE_ACTIONS_FIELDS, PRE_FUTURE_ATTACK_FIELDS, PRE_MULTIHIT_FIELDS,
                  PRE_RESIDUAL_TIES_FIELDS, PRE_RANDOM_POWER_FIELDS,
                  PRE_SIDE_CONDITION_FIELDS, PRE_SUSPENSION_FIELDS,
                  PRE_CURE_FIELDS, PRE_TRANSFORM_FIELDS)
 HISTORICAL_I2_NATURE_UNAVAILABLE = 'HISTORICAL_I2_NATURE_UNAVAILABLE'
 MULTIHIT_SHAPE = (2, 20)   # per lane: [seat, column], the frozen W05 layout of multihit_draws
+HELD_EXTRA_SHAPE = (2, 15)   # per lane: [seat, column], the frozen W21 layout of held_extra_draws
+assert len(HELD_EXTRA_BOUNDS) == HELD_EXTRA_SHAPE[1]
 assert set(TRANSFORM_FIELDS) == PRE_CURE_FIELDS - PRE_TRANSFORM_FIELDS
 assert len(MULTIHIT_BOUNDS) == MULTIHIT_SHAPE[1]
 assert set(LOCK_FIELDS) == set(LOCK_SHAPES) and len(LOCK_FIELDS) == 10
@@ -269,9 +281,27 @@ def party_order_rows(orders, active, species, batch=1):
     return rows.astype(np.int32)
 
 
+def held_extra_leaf(name, value, batch=1):
+    """Gen 3 batch W21's two leaves, validated on their own exactly like multihit_bank: quick_claw_draw is (batch,) in
+    [-1, 5), held_extra_draws is (batch, 2, 15) with column c in [0, HELD_EXTRA_BOUNDS[c]); integral cells only."""
+    if name not in HELD_EXTRA_FIELDS:
+        raise ValueError('not a W21 state leaf: ' + str(name))
+    shape, low, high = (((batch,), NO_QUICK_CLAW_ROLL, QUICK_CLAW_BOUND) if name == 'quick_claw_draw'
+                        else ((batch, *HELD_EXTRA_SHAPE), 0, np.asarray(HELD_EXTRA_BOUNDS)))
+    if not integral_cells(value):
+        raise ValueError('actual state shape/type changed: ' + name)
+    try:
+        leaf = np.asarray(value)
+    except ValueError:
+        raise ValueError('actual state shape/type changed: ' + name) from None
+    if leaf.shape != shape or leaf.dtype.kind not in 'iu':
+        raise ValueError('actual state shape/type changed: ' + name)
+    if np.any(leaf < low) or np.any(leaf >= high):
+        raise ValueError('state integer outside its saved column bounds: ' + name)
+    return leaf.astype(np.int32)
 class ChanceControl:
     """Existing reviewed fidelity bridge/hooks, no new mechanics interception."""
-    def __init__(self, folder, config):
+    def __init__(self, folder, config, *, first_chance=None):
         self.folder=folder; folder.mkdir()
         launcher=folder/'bridge.mjs'
         launcher.write_text('await import('+json.dumps(Path(__file__).with_name('fidelity_bridge.mjs').as_uri())+');\n')
@@ -279,7 +309,10 @@ class ChanceControl:
         self.control=folder/'chance.json';self.audit=folder/'chance-audit.jsonl'
         self.initializing=folder/'initializing.json'
         # All actual genders came from the original accepted pool/start packet.
-        self.initializing.write_text(json.dumps(dict(allow_inert_gender=False)))
+        initial=dict(allow_inert_gender=False)
+        if first_chance is not None and 'quick_claw' in first_chance:
+            initial['quick_claw_deferred']=True
+        self.initializing.write_text(json.dumps(initial))
 
     def take_audit(self):
         rows=[]
@@ -299,8 +332,9 @@ class ChanceControl:
         # Gen 3 batch W03b amendment: a capture made after W03b may also carry the appended random_power stream; a capture
         # made after W13 may also carry the appended residual_ties stream; a capture made after W05 may also carry the
         # appended multihit stream; one made after W08 the delayed_accuracy stream; one made after W06 the lock_fatigue
-        # stream; one made after W19 the item_pick stream (each optional and independent here).
-        optional=set(raw)-{'random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue','item_pick'}
+        # stream; one made after W19 the item_pick stream; one made after W21 quick_claw and held_extra (each optional).
+        optional=set(raw)-{'random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue','item_pick',
+                           'quick_claw','held_extra'}
         if optional not in (legacy,legacy|{'effect'},legacy|{'shed_skin'},legacy|{'effect','shed_skin'}):
             raise ValueError('complete original ChanceInputs required')
         # These are the original kernel's saved-array selectors on a suspended
@@ -314,13 +348,15 @@ class ChanceControl:
                                    ('multihit', (1, *MULTIHIT_SHAPE), np.asarray(MULTIHIT_BOUNDS)),
                                    ('delayed_accuracy', (1, 2), DELAYED_ACCURACY_BOUND),
                                    ('lock_fatigue', (1, 2), LOCK_FATIGUE_BOUND),
-                                   ('item_pick', (1, 2), ITEM_PICK_BOUND)):
+                                   ('item_pick', (1, 2), ITEM_PICK_BOUND),
+                                   ('quick_claw', (1,), QUICK_CLAW_BOUND),
+                                   ('held_extra', (1, *HELD_EXTRA_SHAPE), np.asarray(HELD_EXTRA_BOUNDS))):
             if name in arrays and (arrays[name].shape != shape or arrays[name].dtype.kind not in 'iu'
                                    or np.any(arrays[name] < 0) or np.any(arrays[name] >= limit)):
                 raise ValueError('actual original finite chance operands required: '+name)
         # W05: each multihit cell must itself be an integer (a JSON true / false or 1.0 cell refuses, never coerced).
-        # W08 / W19: delayed_accuracy and item_pick likewise.
-        for name in ('multihit', 'delayed_accuracy', 'item_pick'):
+        # W08 / W19 / W21: delayed_accuracy, item_pick, quick_claw and held_extra likewise.
+        for name in ('multihit', 'delayed_accuracy', 'item_pick', 'quick_claw', 'held_extra'):
             if name in raw and not integral_cells(raw[name]):
                 raise ValueError('actual original finite chance operands required: '+name)
         draws=state.residual_draws[0] if pending else arrays['draws'][0]
@@ -428,6 +464,21 @@ class ChanceControl:
             if pick.shape!=(2,) or pick.dtype.kind not in 'iu' or np.any(pick<0) or np.any(pick>=ITEM_PICK_BOUND):
                 raise ValueError('actual original finite chance operands required')
             value['item_pick']=pick.tolist()
+        if 'held_extra' in raw:
+            # Gen 3 batch W21 (P9): the saved copy on a suspended turn, else the step's input; the multihit rule above.
+            if pending and ('held_extra_draws' not in captured['before']['state'] or 'held_extra_draws' not in layout):
+                raise ValueError('actual original finite chance operands required: held_extra')
+            value['held_extra']=held_extra_leaf('held_extra_draws',
+                (state.held_extra_draws if pending else arrays['held_extra']))[0].tolist()
+        if 'quick_claw' in raw:
+            # Gen 3 batch W21 (P8, I4.R3): the EFFECTIVE battle-wide roll of this step, as transition.py takes it
+            # (held_extra.turn_quick_claw_draw): the fresh draw on a move request, the kept quick_claw_draw on a suspended or
+            # replacement step. -1 (no roll) goes on the tape as itself; chance_hooks.cjs treats it as an inactive roll.
+            kept=pending or bool(np.any(np.asarray(state.forced_switch[0])))
+            if kept and ('quick_claw_draw' not in captured['before']['state'] or 'quick_claw_draw' not in layout):
+                raise ValueError('actual original finite chance operands required: quick_claw')
+            value['quick_claw']=int(held_extra_leaf('quick_claw_draw',
+                (state.quick_claw_draw if kept else arrays['quick_claw']))[0])
         self.control.write_text(json.dumps(value));return value
 
     def end(self):
@@ -458,7 +509,8 @@ def _state_values(packet, layout):
                                      *((name, 'int32', (2, 6)) for name in RESTRICTION_FIELDS),
                                      *((name, 'int32', (2, 6)) for name in LOCK_ON_FIELDS),
                                      *((name, 'int32', FURY_CUTTER_SHAPE) for name in FURY_CUTTER_FIELDS),
-                                     *((name, 'int32', PARTY_ORDER_SHAPE) for name in PARTY_ORDER_FIELDS)):
+                                     *((name, 'int32', PARTY_ORDER_SHAPE) for name in PARTY_ORDER_FIELDS),
+                                     ('quick_claw_draw', 'int32', ()), ('held_extra_draws', 'int32', HELD_EXTRA_SHAPE)):
         if extra in layout:
             spec = layout[extra]
             if tuple(spec['shape']) != extra_shape or np.dtype(spec['dtype']) != np.dtype(kind):
@@ -487,6 +539,8 @@ def _state_values(packet, layout):
             wave3_leaf(name, packet[name])
         if name == 'item_pick_draws' and (np.any(value < 0) or np.any(value >= ITEM_PICK_BOUND)):
             raise ValueError('state integer outside its saved column bounds: item_pick_draws')
+        if name in HELD_EXTRA_FIELDS:
+            held_extra_leaf(name, packet[name])   # W21: likewise
         values[name] = value.astype(dtype)
     if set(FUTURE_SLOT_FIELDS) <= fields:
         check_future_slots(values)
@@ -714,6 +768,14 @@ def historical_party_order(values, installations):
     return np.asarray([party_order.require_host(orders, active, species)], np.int32)
 
 
+def no_held_extra():
+    """W21's two leaves for a recognised layout from before W21 (STATE_SCHEMAS[1:]): no Quick Claw roll (-1, [1] int32) and
+    the zero held_extra copy ([1,2,15] int32). Exact for those layouts: every engine before W21 refused the seven I4
+    items, the only readers. Used only on restore_state's path."""
+    return {'quick_claw_draw': np.full((1,), NO_QUICK_CLAW_ROLL, np.int32),
+            'held_extra_draws': np.zeros((1, *HELD_EXTRA_SHAPE), np.int32)}
+
+
 def _no_suspension_queue(values):
     """A layout from before PR 2's switch-queue suspension leaves: neutral defaults (-1, False), not a missing
     chance operand, so closed and suspended turns both decode. It also predates the infatuation source, bound once
@@ -722,7 +784,7 @@ def _no_suspension_queue(values):
     saved residual_ties copy (zero), W05's saved multihit copy (zero), W08's delayed-attack leaves (empty), W12's
     action count (zero), W16's Stockpile layers (zero), W06's lock leaves (neutral, or refused by
     historical_lock_order), W19's nature / saved item_pick copy (zero), W10's restriction leaves (zero, or refused by
-    restored_restrictions) and W11's Lock-On pair (empty, or refused by no_lock_on). W17's leaves are restore_state's."""
+    restored_restrictions) and W11's Lock-On pair (empty, or refused by no_lock_on). W17's and W21's leaves are restore_state's."""
     return {**values, 'volatile': historical_truant_volatile(values),
             'queued_switch_target': np.full((1, 2), -1, np.int32),
             'queued_run_switch': np.zeros((1, 2), np.bool_), 'attract_source': historical_attract_source(values),
@@ -732,22 +794,26 @@ def _no_suspension_queue(values):
 
 
 def restore_state(values, *, i2_table=None, installations=None):
-    """Decode a validated older layout. The complete Wave 7 layout gains W17's Fury Cutter leaves as zero and its party
-    order from the supplied complete installation histories (historical_party_order; no histories refuses, never an assumed
-    identity), and so does every layout below. Every layout before W11 also gains W11's empty Lock-On pair (no_lock_on,
-    refusing a historical LOCK_ON bit); the complete Wave 6 layout and every older one also gain W10's three restriction
-    leaves as zero, or refuse where a real value would be needed (restored_restrictions); the complete Wave 5 layout and
-    every older one also gain W19's nature and saved item_pick copy as zero (with `i2_table`, a root predating W19
-    holding an I2 berry refuses by HISTORICAL_I2_NATURE_UNAVAILABLE); the complete Wave 4 layout also gains W06's ten lock
-    leaves as neutral (refused by name where two answerers' order is unknown), and so does every layout below; the
+    """Decode a validated older layout. The complete W17 layout gains W21's quick_claw_draw as -1 and held_extra_draws as
+    zero, and so does every layout below. The complete Wave 7 layout also gains W17's Fury Cutter leaves as zero and its
+    party order from the supplied complete installation histories (historical_party_order; no histories refuses, never an
+    assumed identity), and so does every layout below. Every layout before W11 also gains W11's empty Lock-On pair
+    (no_lock_on, refusing a historical LOCK_ON bit); the complete Wave 6 layout and every older one also gain W10's three
+    restriction leaves as zero, or refuse where a real value would be needed (restored_restrictions); the complete Wave 5
+    layout and every older one also gain W19's nature and saved item_pick copy as zero (with `i2_table`, a root predating
+    W19 holding an I2 berry refuses by HISTORICAL_I2_NATURE_UNAVAILABLE); the complete Wave 4 layout also gains W06's ten
+    lock leaves as neutral (refused by name where two answerers' order is unknown), and so does every layout below; the
     complete W12 layout also gains W16's Stockpile layers as zero; the complete W08 layout also gains W12's action count
     as zero; the complete W05 layout also gains W08's five leaves as empty; the complete W13 layout also gains W05's saved
     multihit copy as zero; the complete W03b layout also gains W13's saved residual_ties copy as zero; the complete W04
     layout also gains W03b's saved random_power copy as zero; the complete layout before W04 also gains its four
     side-condition counters as zero; missing switch-queue suspension leaves are filled as inactive (-1, False); missing
     saved chance operands (layouts before the Shed Skin bank) decode only on a closed turn. Any other field set refuses."""
+    if values.keys() == PRE_HELD_EXTRA_FIELDS:
+        refuse_unverified_i2_nature(values, i2_table)
+        return BattleState(**values, **no_held_extra())
     return BattleState(**_restore_wave7_fields(values, i2_table=i2_table), **no_fury_cutter(),
-                       party_order=historical_party_order(values, installations))
+                       party_order=historical_party_order(values, installations), **no_held_extra())
 
 
 def _restore_wave7_fields(values, *, i2_table=None):
@@ -1223,7 +1289,11 @@ def compare_trace(measured, path, pool, catalog, *, expected_trace_sha256, nativ
                         parties = original.pool_sets(pool, cell['team_indices'], state.gender[0], state.happiness[0], original_ivs=original_ivs)
                         packed = original.pack_sets(parties, showdown_root=showdown_root, node=node)
                         original_parties = [[fidelity.toid(mon['species']) for mon in party] for party in parties]
-                        coupling=ChanceControl(folder/f'native-{stream}',env_config)
+                        # Restored historical states also have quick_claw_draw. Only the original tape proves a roll.
+                        decisions = (json.loads(raw)['payload'] for raw in records)
+                        first_decision = next(decisions, None)
+                        coupling=ChanceControl(folder/f'native-{stream}',env_config,
+                            first_chance=first_decision['chance'] if first_decision is not None else None)
                         env = original.OwningShowdownEnv(coupling.config); root['native_started'] = True
                         env.reset_pool_sets(packed, seed=native_seed_start+ordinal)
                         initial_audit=coupling.initialized();root['initial_chance_audit']=initial_audit
@@ -1246,8 +1316,8 @@ def compare_trace(measured, path, pool, catalog, *, expected_trace_sha256, nativ
                             except Exception as error:
                                 owner_errors[side] = str(error)
                         root['initial_owner_reference_errors'] = list(owner_errors)
-                        for raw in records:
-                            captured = json.loads(raw)['payload']; row = dict(stream_id=stream, request=captured['request'],
+                        for captured in chain(() if first_decision is None else (first_decision,), decisions):
+                            row = dict(stream_id=stream, request=captured['request'],
                                 state_status='UNKNOWN', owners=[{},{}], engine_raw=captured['after']['raw'])
                             try:
                                 if stopped: raise ValueError('PRIOR_NATIVE_REFUSAL:'+stopped)

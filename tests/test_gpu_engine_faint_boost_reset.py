@@ -11,7 +11,8 @@ import unittest
 import jax
 import jax.numpy as j
 import numpy as np
-from gpu_engine import transition as tr,state,mechanics,multihit,party_order
+from gpu_engine import transition as tr,state,mechanics,multihit,held_extra,party_order,request_law
+from gen3_w21_delta import before_w21_transition
 from gpu_engine_transition_certification import CURRENT_TRANSITION
 from test_gpu_engine_runswitch_speed_transition_delta import GEN3_TRANSITION_DELTA,PART3_TRANSITION_DELTA,SPEED_DELTA,PREVIOUS_TRANSITION_SHA256,undo as undo_transition_delta
 import test_gpu_engine_self_destruct as destruct
@@ -50,7 +51,10 @@ class FaintBoostResetTests(unittest.TestCase):
             # W06 lock_fatigue: nonzero in-bound draws ([0,4)), for the same reason.
             lock_fatigue=j.broadcast_to(j.array([1,3],j.int32),(b,2)),
             # W19 item_pick: an explicit nonzero pair in [0,60), checked on its own saved copy below.
-            item_pick=j.broadcast_to(j.array([17,59],j.int32),(b,2)))
+            item_pick=j.broadcast_to(j.array([17,59],j.int32),(b,2)),
+            # Gen 3 batch W21: explicit quick_claw 3 and held_extra at each column's largest in-bound value.
+            quick_claw=j.full(b,3,j.int32),
+            held_extra=j.broadcast_to(j.array(held_extra.HELD_EXTRA_BOUNDS,j.int32)-1,(b,2,held_extra.HELD_EXTRA_WIDTH)))
 
     def compare_original(self,before,table,actions):
         chance=self.chance(len(actions))
@@ -61,7 +65,7 @@ class FaintBoostResetTests(unittest.TestCase):
         locks=(*state.LOCK_SLOT_LEAVES,*state.LOCK_MON_LEAVES)
         for name in actual.state._fields:
             if name not in ('boosts','effect_draws','shed_skin_draws','queued_switch_target','queued_run_switch','attract_source','random_power_draws','residual_tie_draws','multihit_draws',
-                            'delayed_accuracy_draws','active_move_actions','stockpile_layers','lock_fatigue_draws','item_pick_draws',*locks,'party_order'):
+                            'delayed_accuracy_draws','active_move_actions','stockpile_layers','lock_fatigue_draws','item_pick_draws',*locks,'party_order','quick_claw_draw','held_extra_draws'):
                 np.testing.assert_array_equal(getattr(actual.state,name),getattr(old.state,name),err_msg=name)
         np.testing.assert_array_equal(actual.state.shed_skin_draws,
             j.where(actual.state.pending_residual[:,None],chance.shed_skin,0))
@@ -92,6 +96,13 @@ class FaintBoostResetTests(unittest.TestCase):
         # steps), nothing else. Fury Cutter's two leaves, which neither engine writes here, stay in the comparison above.
         np.testing.assert_array_equal(actual.state.party_order,party_order.install(before.party_order,before.active,
             actual.state.active,before.species>0,eligible=actual.state.active!=before.active),err_msg='party_order')
+        # W21: held_extra follows the same rule; the Quick Claw roll is the fresh one only on a lane that answered a move
+        # request (request_law: valid, not done, not a replacement), else the state's own value is kept.
+        np.testing.assert_array_equal(actual.state.held_extra_draws,
+            j.where(actual.state.pending_residual[:,None,None],chance.held_extra,0),err_msg='held_extra_draws')
+        moved=~before.done & ~actual.invalid_actions & ~request_law.seat_requests(before).replacement
+        np.testing.assert_array_equal(actual.state.quick_claw_draw,
+            j.where(moved,chance.quick_claw,before.quick_claw_draw),err_msg='quick_claw_draw')
         np.testing.assert_array_equal(actual.state.queued_switch_target,j.full((len(actions),2),-1,j.int32))
         np.testing.assert_array_equal(actual.state.queued_run_switch,j.zeros((len(actions),2),j.bool_))
         np.testing.assert_array_equal(actual.state.attract_source,j.full((len(actions),2,6),-1,j.int32))
@@ -153,9 +164,11 @@ class FaintBoostResetTests(unittest.TestCase):
         # accepted GEN3_TRANSITION_DELTA, as the Seismic Toss and direct-KO controls do); the original whole-program
         # comparison, normalisation and HP / RNG mutation controls then run on the restored program. Its identity: the
         # remaining declared reversals reach the anchor.
-        restored=undo_transition_delta(source,GEN3_TRANSITION_DELTA)
+        restored=undo_transition_delta(before_w21_transition(source),GEN3_TRANSITION_DELTA)
         self.assertEqual(hashlib.sha256(undo_transition_delta(restored,PART3_TRANSITION_DELTA+SPEED_DELTA).encode()).hexdigest(),PREVIOUS_TRANSITION_SHA256)
-        current=ast.parse(restored);original=ast.parse(subprocess.check_output(['git','show',CURRENT_TRANSITION+':gpu_engine/transition.py'],text=True))
+        certified=subprocess.check_output(['git','show',CURRENT_TRANSITION+':gpu_engine/transition.py'])
+        self.assertEqual(restored.encode(),certified)
+        current=ast.parse(restored);original=ast.parse(certified)
         # Re-certify the complete program at the reviewed CURRENT_TRANSITION before the feature erasure.
         self.assertEqual(ast.dump(current),ast.dump(original))
         # Not vacuous: with the delta NOT reversed, the same comparison differs.

@@ -785,16 +785,18 @@ class SavedCopyBindingTests(unittest.TestCase):
         fatigue = (0, 0)
         self.assertEqual(c._NO_RESIDUAL_TIES, NO_RESIDUAL_TIES)
         self.assertEqual(c._NO_MULTIHIT, NO_MULTIHIT)
-        # Gen 3 batch W08 (wave 3), W06 (wave 5) and W19 (wave 6): the third, fourth and fifth required keyword-only banks.
+        # Gen 3 batch W08, W06, W19 and W21: the required keyword-only banks.
         self.assertEqual(c._NO_DELAYED_ACCURACY, (0, 0))
         self.assertEqual(c._NO_LOCK_FATIGUE, fatigue)
         self.assertEqual(c._NO_ITEM_PICK, (0, 0))
+        w21 = dict(saved_quick_claw=-1, saved_held_extra=((0,) * 15,) * 2)
+        self.assertEqual(c._NO_HELD_EXTRA, w21['saved_held_extra'])
         a = c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
                             saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=(0, 0), saved_lock_fatigue=fatigue,
-                            saved_item_pick=(0, 0))
+                            saved_item_pick=(0, 0), **w21)
         b = c._complete_key(physical, (), block, cure, (0, 58), saved_residual_ties=NO_RESIDUAL_TIES,
                             saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=(0, 0), saved_lock_fatigue=fatigue,
-                            saved_item_pick=(0, 0))
+                            saved_item_pick=(0, 0), **w21)
         self.assertNotEqual(a.key, b.key)
         self.assertIn(('saved.random_power_draws[1]', 57), a.key)
         with self.assertRaises(TypeError):     # W19: the item_pick copy is required too
@@ -810,45 +812,45 @@ class SavedCopyBindingTests(unittest.TestCase):
         self.assertNotEqual(a.key, e.key)
         self.assertIn(('saved.item_pick_draws[1]', 59), e.key)
         with self.assertRaises(TypeError):     # a caller predating the copy fails loudly
-            c._complete_key(physical, (), block, cure)
-        with self.assertRaises(TypeError):     # ... even when it supplies all four keyword banks
+            c._complete_key(physical, (), block, cure, **w21)
+        with self.assertRaises(TypeError):     # ... even when it supplies all keyword banks
             c._complete_key(physical, (), block, cure, saved_residual_ties=NO_RESIDUAL_TIES, saved_multihit=NO_MULTIHIT,
-                            saved_delayed_accuracy=(0, 0), saved_lock_fatigue=fatigue)
+                            saved_delayed_accuracy=(0, 0), saved_lock_fatigue=fatigue, saved_item_pick=(0, 0), **w21)
         # A caller predating the W13 binding (five positional arguments, no bank) also fails loudly: the bank is
         # keyword-only and has no default, so it is never silently zero.
         with self.assertRaises(TypeError):
-            c._complete_key(physical, (), block, cure, (0, 57))
+            c._complete_key(physical, (), block, cure, (0, 57), **w21)
         with self.assertRaises(TypeError):     # ... also when only the residual bank is missing
             c._complete_key(physical, (), block, cure, (0, 57), saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=(0, 0),
-                            saved_lock_fatigue=fatigue)
+                            saved_lock_fatigue=fatigue, saved_item_pick=(0, 0), **w21)
         with self.assertRaises(TypeError):     # nor can the bank be passed positionally
             c._complete_key(physical, (), block, cure, (0, 57), NO_RESIDUAL_TIES, saved_multihit=NO_MULTIHIT,
-                            saved_delayed_accuracy=(0, 0), saved_lock_fatigue=fatigue)
+                            saved_delayed_accuracy=(0, 0), saved_lock_fatigue=fatigue, saved_item_pick=(0, 0), **w21)
         # Gen 3 batch W05 (design ruling Q3), the independent multihit-only negatives. A caller predating the W05 binding
         # (the K call shape: five positional arguments and the residual bank, no multihit bank) fails loudly: the bank
         # is keyword-only with no default, so it is never silently zero; nor can it be passed positionally.
         with self.assertRaises(TypeError):
             c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
-                            saved_delayed_accuracy=(0, 0), saved_lock_fatigue=fatigue, saved_item_pick=(0, 0))
+                            saved_delayed_accuracy=(0, 0), saved_lock_fatigue=fatigue, saved_item_pick=(0, 0), **w21)
         with self.assertRaises(TypeError):
             c._complete_key(physical, (), block, cure, (0, 57), NO_RESIDUAL_TIES, NO_MULTIHIT,
-                            saved_delayed_accuracy=(0, 0), saved_lock_fatigue=fatigue)
+                            saved_delayed_accuracy=(0, 0), saved_lock_fatigue=fatigue, saved_item_pick=(0, 0), **w21)
         # Gen 3 batch W08 and W06: omitting either delayed_accuracy or lock_fatigue fails loudly, and neither is positional.
         with self.assertRaises(TypeError):
             c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
-                            saved_multihit=NO_MULTIHIT, saved_lock_fatigue=fatigue)
+                            saved_multihit=NO_MULTIHIT, saved_lock_fatigue=fatigue, saved_item_pick=(0, 0), **w21)
         with self.assertRaises(TypeError):
             c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
-                            saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=(0, 0))
+                            saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=(0, 0), saved_item_pick=(0, 0), **w21)
         with self.assertRaises(TypeError):
             c._complete_key(physical, (), block, cure, (0, 57), (0, 0), saved_residual_ties=NO_RESIDUAL_TIES,
-                            saved_multihit=NO_MULTIHIT, saved_lock_fatigue=fatigue)
+                            saved_multihit=NO_MULTIHIT, saved_lock_fatigue=fatigue, saved_item_pick=(0, 0), **w21)
         # Only the multihit bank differs (one cell, seat 1 column 11, bound 100): the key changes, and the cell is keyed
         # by its own path in both keys.
         cell = [list(row) for row in NO_MULTIHIT];cell[1][11] = 57
         d = c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
                             saved_multihit=cell, saved_delayed_accuracy=(0, 0), saved_lock_fatigue=fatigue,
-                            saved_item_pick=(0, 0))
+                            saved_item_pick=(0, 0), **w21)
         self.assertNotEqual(a.key, d.key)
         self.assertIn(('saved.multihit_draws[1][11]', 0), a.key)
         self.assertIn(('saved.multihit_draws[1][11]', 57), d.key)
@@ -862,11 +864,11 @@ class SavedCopyBindingTests(unittest.TestCase):
             with self.subTest(bad=label), self.assertRaisesRegex(ValueError, '^INVALID_SAVED_MULTIHIT_BLOCK$'):
                 c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
                                 saved_multihit=bad, saved_delayed_accuracy=(0, 0), saved_lock_fatigue=fatigue,
-                                saved_item_pick=(0, 0))
+                                saved_item_pick=(0, 0), **w21)
         # Only one landing roll differs: the key changes at its own path. A malformed copy is refused by name.
         e = c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
                             saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=(0, 99), saved_lock_fatigue=fatigue,
-                            saved_item_pick=(0, 0))
+                            saved_item_pick=(0, 0), **w21)
         self.assertNotEqual(a.key, e.key)
         self.assertIn(('saved.delayed_accuracy_draws[1]', 0), a.key)
         self.assertIn(('saved.delayed_accuracy_draws[1]', 99), e.key)
@@ -874,7 +876,7 @@ class SavedCopyBindingTests(unittest.TestCase):
             with self.subTest(delayed=bad), self.assertRaisesRegex(ValueError, '^INVALID_SAVED_DELAYED_ACCURACY_BLOCK$'):
                 c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
                                 saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=bad, saved_lock_fatigue=fatigue,
-                                saved_item_pick=(0, 0))
+                                saved_item_pick=(0, 0), **w21)
 
     def test_baton_suspension_fields_carry_the_copy(self):
         """W03b appended random_power_draws directly after the fixed pre-W03b seventeen-field Baton suspension capture;

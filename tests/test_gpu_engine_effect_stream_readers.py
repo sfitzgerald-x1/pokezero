@@ -19,7 +19,9 @@ import re
 import sys
 import unittest
 
-TRANSITION = Path(__file__).resolve().parents[1] / 'gpu_engine' / 'transition.py'
+from gen3_w21_delta import before_w21_transition
+
+TRANSITION =Path(__file__).resolve().parents[1] / 'gpu_engine' / 'transition.py'
 # Gen 3 W05: `_w05_effect` is the hit loop's copy of the actor's effect row (effect_draws[rows, side]); it is passed to
 # multihit.contact_event (hit 1's Effect Spore sleep, effect[s][2]) and multihit.hit_rolls (hit 2's crit and damage
 # rolls, effect[s][0] / effect[s][1]). It is followed exactly as `_effect` is.
@@ -256,10 +258,10 @@ def _unparse(node):
 # raises. Each is recognised only as this exact statement, at this exact place, exactly once; the strings of any other
 # statement, and any other use of OPTIONAL_CHANCE_FIELDS, are still reported.
 OPTIONAL_FIELDS_NAME = 'OPTIONAL_CHANCE_FIELDS'
-OPTIONAL_FIELDS_STATEMENT = '''
-OPTIONAL_CHANCE_FIELDS = ('effect', 'shed_skin', 'random_power', 'residual_ties', 'multihit', 'delayed_accuracy',
-                          'lock_fatigue', 'item_pick')
-'''
+PRE_W21_OPTIONAL_FIELDS = ('effect', 'shed_skin', 'random_power', 'residual_ties', 'multihit', 'delayed_accuracy',
+                           'lock_fatigue', 'item_pick')
+OPTIONAL_FIELDS = PRE_W21_OPTIONAL_FIELDS + ('quick_claw', 'held_extra')
+OPTIONAL_FIELDS_STATEMENT = f'OPTIONAL_CHANCE_FIELDS = {OPTIONAL_FIELDS!r}\n'
 SHAPE_LOOP_STATEMENT = '''
 for name, shape in shapes.items():
     value = getattr(chance_inputs, name)
@@ -270,12 +272,12 @@ for name, shape in shapes.items():
 '''
 
 
-def _reviewed_string_nodes(tree):
+def _reviewed_string_nodes(tree, optional_fields):
     """The nodes inside the two reviewed statements: module-level OPTIONAL_CHANCE_FIELDS and the shape loop directly in
     step_with_chance's body. A statement that is altered, moved or duplicated contributes none."""
     steps = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'step_with_chance']
     allowed = set()
-    for body, text in ((tree.body, OPTIONAL_FIELDS_STATEMENT),
+    for body, text in ((tree.body, f'OPTIONAL_CHANCE_FIELDS = {optional_fields!r}'),
                        (steps[0].body if len(steps) == 1 else [], SHAPE_LOOP_STATEMENT)):
         want = ast.dump(ast.parse(text).body[0])
         matches = [stmt for stmt in body if ast.dump(stmt) == want]
@@ -284,11 +286,11 @@ def _reviewed_string_nodes(tree):
     return allowed
 
 
-def readers(source, names=STREAM_NAMES, attrs=STREAM_ATTRS, whole_names=WHOLE, gates=GATES):
+def readers(source, names=STREAM_NAMES, attrs=STREAM_ATTRS, whole_names=WHOLE, gates=GATES, *, optional_fields=OPTIONAL_FIELDS):
     """(snapshot Counter, {key: rendered statement}, [line of each unreviewed field-name string constant or
     OPTIONAL_CHANCE_FIELDS use]) for `source`."""
     tree = ast.parse(source)
-    reviewed_strings = _reviewed_string_nodes(tree)
+    reviewed_strings = _reviewed_string_nodes(tree, optional_fields)
     parents = {}
     for node in ast.walk(tree):
         for child in ast.iter_child_nodes(node):
@@ -332,8 +334,29 @@ def readers(source, names=STREAM_NAMES, attrs=STREAM_ATTRS, whole_names=WHOLE, g
 
 
 class EffectStreamReaderTests(unittest.TestCase):
+    def test_w21_changes_only_its_declared_uses(self):
+        """REVIEWED's digests are measured on the W05 text, which gen3_w21_delta restores byte for byte. W21's own uses are
+        compared as statement text, so no digest is written here without having been measured: two whole-ChanceInputs reads
+        (quick_claw and held_extra are not effect coordinates), and Pursuit's interception call, which gains only the
+        Focus Band / Shell Bell row (its Effect Spore sleep operand, effect[s][2], is unchanged)."""
+        old, old_text, old_strings = readers(before_w21_transition(), optional_fields=PRE_W21_OPTIONAL_FIELDS)
+        new, new_text, new_strings = readers(TRANSITION.read_text())
+        self.assertEqual((old_strings, new_strings), ([], []))
+        gone = sorted((k[0], k[1], old_text[k], n) for k, n in (old - new).items())
+        added = sorted((k[0], k[1], new_text[k], n) for k, n in (new - old).items())
+        self.assertEqual(len(gone), 1, gone)
+        function, around, statement, count = gone[0]
+        self.assertEqual((function, around, count), ('step_with_chance', 'effect_draws[:, side, 2]', 1))
+        self.assertTrue(statement.endswith('_reveal_masks=True)'), statement)
+        self.assertEqual(added, sorted([
+            (function, around, statement[:-1] + ', held_row=held_extra_draws[:, side])', 1),
+            (function, 'chance_inputs.held_extra', 'held_extra_draws = chance_inputs.held_extra', 1),
+            (function, 'chance_inputs.quick_claw', 'quick_claw_draw = chance_inputs.quick_claw', 1)]))
+
     def test_every_effect_use_in_transition_is_reviewed(self):
-        found, statements, strings = readers(TRANSITION.read_text())
+        # Gen 3 batch W21: REVIEWED describes the W05 text; test_w21_changes_only_its_declared_uses compares the live one.
+        self.assertEqual(readers(TRANSITION.read_text())[2], [])
+        found, statements, strings = readers(before_w21_transition(), optional_fields=PRE_W21_OPTIONAL_FIELDS)
         self.assertEqual(strings, [], 'transition.py names the effect field in a string (getattr or similar); the plans '
                          'cannot see such a reader. Read the field by attribute instead.')
         new = {k: v for k, v in found.items() if REVIEWED.get(k) != v}
@@ -434,6 +457,7 @@ class EffectStreamReaderTests(unittest.TestCase):
             'loop comparison widened': base.replace(compare, "compatible=(name in ('effect',) and"),
             'loop reads the value': base.replace(compare, "compatible=(name=='effect' and value[0,0,0]==0 and"),
             'loop skip widened': base.replace(skip, 'name in OPTIONAL_CHANCE_FIELDS or True:continue'),
+            'optional tuple reverted': base.replace(",'item_pick',\n    'quick_claw','held_extra')", ",'item_pick')"),
             'optional tuple extended': base.replace(optional, optional + "'draws',"),
             'optional tuple renamed': base.replace(optional, 'OPTIONAL_FIELDS = ('),
             'optional tuple duplicated': base + OPTIONAL_FIELDS_STATEMENT,

@@ -64,7 +64,8 @@ def step(kind):
     def run(state, actions, t):
         import jax.numpy as j
         from gpu_engine import device_set_posterior as dsp, engine_device_public_hooks as hooks
-        from test_gpu_engine_v2e_regress import result
+        from test_gpu_engine_v2e_regress import kept_quick_claw, result
+        state = state._replace(quick_claw_draw=kept_quick_claw(state))   # batch W21: every ordinary step stores its roll
         if kind == 'off':return result(state, t)
         lanes = state.hp.shape[0];zero = j.zeros(lanes, j.int32);false = zero.astype(bool);use = ~false
         if kind == 'no_use':use = false

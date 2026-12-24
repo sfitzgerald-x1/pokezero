@@ -22,6 +22,9 @@ import hashlib
 from pathlib import Path
 import unittest
 
+# Gen 3 batch W21's edits, declared once in tests/gen3_w21_delta.py and undone before everything here: "current" below is
+# the W17 source, whose measured identity is BEFORE_W21_STATE_SHA256.
+from tests.gen3_w21_delta import GEN3_W21_STATE_FIELDS, before_w21_state, before_w21_transition
 from tests.test_gpu_engine_runswitch_speed_transition_delta import undo as undo_stored_speeds
 # The wave-1 integration's position-zero anchor amendment, declared once there and undone first of K's deltas; wave 3's,
 # W20's, the Rage / Leppa batch's and wave 2's W05 deltas and K's chain, declared there too, are undone latest first.
@@ -39,14 +42,8 @@ PREVIOUS_TRANSITION_SHA256 = '565b242dfba91176d539d908d7340e8dfc6f6d29fdfc46c6c5
 PREVIOUS_STATE_SHA256 = 'a4e8b505c4ee5e1a0df143c392f5a9f2897bc0f71176ee413e4140c6dc0bf33c'
 # The wave-1 integration's state.py identities (sha256 of the git blobs): the current source (the W13 merge 2effffe5cd;
 # W15 and later commits leave state.py unchanged) and the W13 merge's first parent a9d9c3e766.
-# PIN STEP (wave 2, W05): CURRENT_STATE_SHA256 is the
-# W05 state.py identity. It is the sha256 of git's bytes of gpu_engine/state.py at the wave-2 head (unchanged since the
-# structural merge b62fafc0af; the pin step does not edit state.py), to be confirmed on the candidate tree's final bytes.
-# It replaces K's literal abd05c68ed2a4e225ddc11ca535c22d305c0269154837a0e1808d0788953b474, which is kept, unchanged, as
-# BEFORE_W05_STATE_SHA256: GEN3_W05_STATE_DELTA's reversal must still reach it.
-# Wave 3 (W08 + W12): that literal is kept, unchanged, as AFTER_W05_STATE_SHA256, which the wave-3 reversal must reach.
-# CURRENT_STATE_SHA256 is UNMEASURED (None): the wave-3 pin step must fill it; test_current_state_identity FAILS until then.
-CURRENT_STATE_SHA256: str | None = '15fb5df36b69c5a7357b781b5ddb8067de1163e76312e37f8fe2fea4d14ebf9b'
+CURRENT_STATE_SHA256 = 'f5557c643961f48e234cac4d6f250bf9aeef04f9c806371928590932910c75ac'
+BEFORE_W21_STATE_SHA256 = '15fb5df36b69c5a7357b781b5ddb8067de1163e76312e37f8fe2fea4d14ebf9b'
 BEFORE_W17_STATE_SHA256 = '9c49e9b98f62c995516976cc74bfa60241477837ae2db746c5e3aab52eca7321'
 BEFORE_WAVE7_STATE_SHA256 = '6448d6eaa2e6ab48bc8f5779637e2da4d8378f708220f593a2829d82cd363b8f'
 BEFORE_WAVE6_STATE_SHA256 = '6d534fdcdefa2507d2f8ca8b324f43ce172c2c997b10e5541a284649114fa9d3'
@@ -388,8 +385,8 @@ def _sha256(text):
 
 
 def _wave4_state():
-    """The wave-4 (W16) state.py: the live W17 source with W17, Wave 7, W19 then W06 undone, each identity asserted."""
-    wave7 = undo((ROOT / 'gpu_engine/state.py').read_text(), GEN3_W17_STATE_DELTA)
+    """The wave-4 (W16) state.py: the live W21 source with W21, W17, Wave 7, W19 then W06 undone, each identity asserted."""
+    wave7 = undo(before_w21_state(), GEN3_W17_STATE_DELTA)
     if _sha256(wave7) != BEFORE_W17_STATE_SHA256:
         raise AssertionError('the W17 state.py reversal does not reach the wave-7 source')
     wave6 = undo(wave7, GEN3_WAVE7_STATE_DELTA)
@@ -471,7 +468,7 @@ class DeclaredDeltaTests(unittest.TestCase):
     def test_transition_differs_from_its_previous_certification_only_by_the_declared_edits(self):
         # The later, separately declared Gen 3 W02 and W01, Part-3 and stored-speed deltas are undone first, latest first
         # (declared once in runswitch_speed_transition_delta).
-        current = undo_stored_speeds((ROOT / 'gpu_engine/transition.py').read_text())
+        current = undo_stored_speeds(before_w21_transition())
         restored = undo(current, TRANSITION_DELTA)
         self.assertEqual(hashlib.sha256(restored.encode()).hexdigest(), PREVIOUS_TRANSITION_SHA256)
 
@@ -491,10 +488,11 @@ class DeclaredDeltaTests(unittest.TestCase):
         self.assertEqual(restored, _undo_k_state(undone_w05))
 
     def test_current_state_identity(self):
-        # PIN STEP: the live wave-3 state.py identity. FAILS (never skips) until it is measured. The restoration above does
-        # not depend on it.
-        self.assertIsNotNone(CURRENT_STATE_SHA256, 'CURRENT_STATE_SHA256 is unfilled: measure the wave-3 gpu_engine/state.py')
-        self.assertEqual(_sha256((ROOT / 'gpu_engine/state.py').read_text()), CURRENT_STATE_SHA256)
+        # PIN STEP: the W17 state.py identity (live source with tests/gen3_w21_delta.py undone). The restoration above
+        # does not depend on it.
+        self.assertIsNotNone(CURRENT_STATE_SHA256, 'CURRENT_STATE_SHA256 is unfilled: measure gpu_engine/state.py')
+        self.assertEqual(hashlib.sha256((ROOT / 'gpu_engine/state.py').read_bytes()).hexdigest(), CURRENT_STATE_SHA256)
+        self.assertEqual(_sha256(before_w21_state()), BEFORE_W21_STATE_SHA256)
         self.assertNotEqual(CURRENT_STATE_SHA256, AFTER_W05_STATE_SHA256)
 
     def test_wave3_state_delta_reaches_the_wave2_source_and_refuses_wrong_declarations(self):
@@ -632,7 +630,8 @@ class DeclaredDeltaTests(unittest.TestCase):
         self.assertEqual(BattleState._fields[81:83], (GEN3_W03B_STATE_FIELD, GEN3_W13_STATE_FIELD))
         self.assertEqual(BattleState._fields[83:], (GEN3_W05_STATE_FIELD, *GEN3_W08_STATE_FIELDS, GEN3_W12_STATE_FIELD,
                                                     GEN3_W16_STATE_FIELD, *GEN3_W06_STATE_FIELDS, *GEN3_W19_STATE_FIELDS,
-                                                    *GEN3_WAVE7_STATE_FIELDS, *GEN3_W17_STATE_FIELDS))
+                                                    *GEN3_WAVE7_STATE_FIELDS, *GEN3_W17_STATE_FIELDS,
+                                                    *GEN3_W21_STATE_FIELDS))
         for batch in (1, 3):
             with self.subTest(batch=batch):
                 value = np.asarray(empty_state(batch).residual_tie_draws)
@@ -641,13 +640,13 @@ class DeclaredDeltaTests(unittest.TestCase):
                 self.assertFalse(value.any())
 
     def test_w05_initialiser_executes_as_declared(self):
-        # W05's initialiser itself, executed: live position 83 of 90, a [B,2,20] int32 array of zeros for any batch size.
+        # W05's initialiser itself, executed: live position 83 (of 113 since W21), a [B,2,20] int32 array of zeros for any batch size.
         import importlib.util
         if not importlib.util.find_spec('jax'):
             self.skipTest('requires JAX')
         import numpy as np
         from gpu_engine.state import BattleState, empty_state
-        self.assertEqual(len(BattleState._fields), 111)
+        self.assertEqual(len(BattleState._fields), 113)
         self.assertEqual(BattleState._fields.index(GEN3_W05_STATE_FIELD), 83)
         for batch in (1, 3):
             with self.subTest(batch=batch):
@@ -733,7 +732,7 @@ class DeclaredDeltaTests(unittest.TestCase):
     def test_mutants_of_the_declared_statements_are_caught_by_the_declaration(self):
         # The later, separately declared wave-1 W15 and W13, Gen 3 W03b through W01, Part-3 and stored-speed deltas are
         # undone first, latest first (declared once in runswitch_speed_transition_delta).
-        current = undo_stored_speeds((ROOT / 'gpu_engine/transition.py').read_text())
+        current = undo_stored_speeds(before_w21_transition())
         # The unmutated restoration through the very path each mutant takes (outside assertRaises).
         self.assertEqual(_sha256(undo(current, TRANSITION_DELTA)), PREVIOUS_TRANSITION_SHA256)
         for name, (good, bad) in MUTANTS.items():
@@ -750,7 +749,7 @@ class DeclaredDeltaTests(unittest.TestCase):
         # (BEFORE_RAGE_LEPPA_TRANSITION_SHA256), then W05's, giving K's (BEFORE_W05_TRANSITION_SHA256). The integration's
         # position-zero anchor amendment is then the head of K's chain: undoing it next gives the W15 merge's bytes (the
         # explicit intermediate), and the chain cannot reach its own previous certification without either.
-        live = (ROOT / 'gpu_engine/transition.py').read_text()
+        live = before_w21_transition()   # Gen 3 batch W21 is undone before all of them
         w05 = GEN3_W05_TRANSITION_DELTA
         anchor = GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA
         w20 = GEN3_W20_TRANSITION_DELTA

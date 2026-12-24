@@ -690,6 +690,20 @@ def _speeds(state,table):
     boosts = state.boosts[rows,sides,state.active]
     status = state.status[rows,sides,state.active]
     speed = m.boosted_stat(stats[...,5],boosts[...,4])
+    if table.held_extra is not None:
+        # Gen 3 batch W21 (WIRE-RULINGS I4.R3, P8): Macho Brace inside the one ModifySpe chain and Quick Claw's 65535 for a
+        # holder, alive or fainted, while quick_claw_draw is 0 (held_extra.action_speed; data/mods/gen3/scripts.ts:36-47),
+        # with the CURRENT items. No activation line exists. Without either item it equals the composition below.
+        doubled = jnp.zeros(speed.shape,bool)
+        if table.entry is not None:
+            ability = state.ability[rows,sides,state.active]
+            weather = state.weather
+            if table.weather is not None:
+                weather = climate.effective(table.weather,weather,ability,state.hp[rows,sides,state.active])
+            doubled = arrival.speed_modifier(table.entry,ability,weather[:,None],1) == 2
+        return held_rules.action_speed(table.held_extra,state.item[rows,sides,state.active],speed,doubled=doubled,
+            paralyzed=status == m.PAR,quick_claw_draw=state.quick_claw_draw[:,None],
+            alive=state.hp[rows,sides,state.active] > 0,fainted_speed=stats[...,5])
     if table.entry is not None:
         ability = state.ability[rows,sides,state.active]
         weather = state.weather
@@ -912,6 +926,13 @@ class ChanceInputs(NamedTuple):
     # reads 2 + v % 4 iff the Start runs; Oran and Sitrus read nothing. Appended after W06's lock_fatigue (wave-6
     # integration, position 13); read by name only. W20's Starf pick reuses this ONE stream.
     item_pick: jax.Array | None = None  # [B,2]; None means the value sample_chance_inputs draws
+    # Gen 3 batch W21 (WIRE-RULINGS I4.R3/R5, P8): battle.quickClawRoll, one uniform [0,5) per battle and turn (lucky at 0),
+    # salt 3464101 (held_extra.quick_claw_chance). Read only on a step that answers a move request.
+    quick_claw: jax.Array | None = None  # [B]; None means the value sample_chance_inputs draws
+    # Gen 3 batch W21 (WIRE-RULINGS I4.R5, P9, X22): the held_extra stream, salt 4242640, column bounds
+    # held_extra.HELD_EXTRA_BOUNDS. The ACTING side's row: 0-5 King's Rock hits 1-6, 6-11 its target's Focus Band hits 1-6;
+    # the holder's own row: 12 a delayed impact (W08), 13 its confusion self-hit, 14 its kick crash (W17).
+    held_extra: jax.Array | None = None  # [B,2,15]; None means the value sample_chance_inputs draws
 
 
 # Fidelity patch R (design 2.1): ChanceInputs.effect is fold_in(step key, EFFECT_SALT), drawn from the same
@@ -957,7 +978,8 @@ ITEM_PICK_BOUND = 60
 # The appended, key-derived ChanceInputs streams: None means "the value sample_chance_inputs draws". The six original
 # fields are always required. Every name-keyed consumer of ChanceInputs reads this tuple rather than a positional cut.
 OPTIONAL_CHANCE_FIELDS = (
-    'effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue','item_pick')
+    'effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue','item_pick',
+    'quick_claw','held_extra')
 # Gen 3 batch W10 (WIRE-RULINGS M08.R5, X12): Taunt's 10/15 pair reads the frozen column 4. Disable has no residual order
 # in Gen 3 (unnumbered tail, subOrder 2) and its tick is state-inert per holder, so column 5 stays unread (reserved).
 RESIDUAL_TIE_COLUMN = {**RESIDUAL_TIE_COLUMN, "taunt": 4}
@@ -1021,7 +1043,8 @@ def sample_chance_inputs(state: BattleState) -> ChanceInputs:
         multihit=multihit_rules.multihit_chance(keys),
         delayed_accuracy=delayed_accuracy_chance(keys),
         lock_fatigue=lock_fatigue_chance(keys),
-        item_pick=item_pick_chance(keys))
+        item_pick=item_pick_chance(keys),
+        quick_claw=held_rules.quick_claw_chance(keys),held_extra=held_rules.held_extra_chance(keys))
 
 
 def action_mask(state,table):
@@ -1267,11 +1290,13 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     batch = state.hp.shape[0]
     # Name-keyed (Gen 3 batch W19: no positional reads of ChanceInputs); a ChanceInputs field without a declared shape fails.
     # W05's multihit is [B,2,20] (bounds multihit.MULTIHIT_BOUNDS), W08's delayed_accuracy [B,2] (bound DELAYED_ACCURACY_BOUND),
-    # W06's lock_fatigue [B,2] (bound LOCK_FATIGUE_BOUND) and W19's item_pick [B,2] (bound ITEM_PICK_BOUND), optional like
-    # effect / shed_skin / random_power / residual_ties; no bounds table exists here for any stream, so only the shape is checked.
+    # W06's lock_fatigue [B,2] (bound LOCK_FATIGUE_BOUND), W19's item_pick [B,2] (bound ITEM_PICK_BOUND), and W21's
+    # quick_claw [B] and held_extra [B,2,15], optional like effect / shed_skin / random_power / residual_ties; no bounds
+    # table exists here for any stream, so only the shape is checked.
     shapes = dict(draws=(batch,2,12),phazing=(batch,2),secondary=(batch,2),sleep_talk=(batch,2),entry_ties=(batch,2),
         initial_tie=(batch,),effect=(batch,2,5),shed_skin=(batch,2),random_power=(batch,2),residual_ties=(batch,8),
-        multihit=(batch,2,multihit_rules.MULTIHIT_WIDTH),delayed_accuracy=(batch,2),lock_fatigue=(batch,2),item_pick=(batch,2))
+        multihit=(batch,2,multihit_rules.MULTIHIT_WIDTH),delayed_accuracy=(batch,2),lock_fatigue=(batch,2),item_pick=(batch,2),
+        quick_claw=(batch,),held_extra=(batch,2,held_rules.HELD_EXTRA_WIDTH))
     if getattr(chance_inputs,'_fields',None)!=tuple(shapes):
         raise ValueError('chance inputs must have declared integer batch shapes')
     for name,shape in shapes.items():
@@ -1363,6 +1388,14 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     item_pick_draws=chance_inputs.item_pick
     if item_pick_draws is None:item_pick_draws=item_pick_chance(splits[:,1])
     item_pick_draws=jnp.where(resuming[:,None],state.item_pick_draws,item_pick_draws)
+    # Gen 3 batch W21 (I4.R5, P9): the held_extra stream, the same way. quick_claw (I4.R3, P8) is one battle-wide roll per
+    # turn: fresh only on a step that answers a move request, else the saved draw (a resumed turn, replacement choices).
+    held_extra_draws=chance_inputs.held_extra
+    if held_extra_draws is None:held_extra_draws=held_rules.held_extra_chance(splits[:,1])
+    held_extra_draws=jnp.where(resuming[:,None,None],state.held_extra_draws,held_extra_draws)
+    quick_claw_draw=chance_inputs.quick_claw
+    if quick_claw_draw is None:quick_claw_draw=held_rules.quick_claw_chance(splits[:,1])
+    quick_claw_draw=held_rules.turn_quick_claw_draw(state.quick_claw_draw,quick_claw_draw,ordinary_turn=live & ~replacement)
     # Replacement requests do not consume another ordinary-turn chance block.
     # A separate counted fold-in distinguishes repeated hazard-KO entry ties.
     entry_ties = chance_inputs.entry_ties
@@ -1378,6 +1411,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     else:
         work = initialize(state,table,eligible=live,tie_coin=chance_inputs.initial_tie,_device_public=_device_public)._replace(
             keys=jnp.where(resuming[:,None],state.keys,splits[:,0]),active_turns=age)
+    # Gen 3 batch W21: installed AFTER initialize, so a lead entry resolved inside this step still sees -1 (I4.R3).
+    work=work._replace(quick_claw_draw=quick_claw_draw)
     # Infatuation sources (state.attract_source): which simulator Updates actually run decides when a departed source's
     # relation ends (infatuation.update): an ordinary turn's beforeTurn action ends with an Update; a replacement step
     # has none before its runSwitch. The step never rebinds a source; a saved or reconstructed root binds or refuses first.
@@ -1458,7 +1493,10 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             _nightmare_before=work   # Gen 3 batch W13: the intercept's Effect Spore sleep on the pursuer
             work,used,fainted,_contact_reveals = intercepts.intercept(work,side,slot[:,side],moves[:,side],
                 draws[:,side],table,eligible=eligible,contact_roll=phazing_draws[:,side],
-                sleep_roll=effect_draws[:,side,2],_reveal_masks=True)   # tier D: an Effect Spore sleep's 2+effect[s][2]
+                sleep_roll=effect_draws[:,side,2],_reveal_masks=True,   # tier D: an Effect Spore sleep's 2+effect[s][2]
+                held_row=held_extra_draws[:,side])   # Gen 3 batch W21 (I4.R4): Focus Band hit 1, then Shell Bell
+            _w21_pursuit_band,_w21_pursuit_bell=(_contact_reveals[2:] if len(_contact_reveals)==4
+                else (jnp.zeros_like(used),jnp.zeros_like(used)))
             work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)
             if _device_public is not None and device_public.set_posterior_enabled(_device_public):
                 # Use the hard support after the tagged move declaration, before contact ability or item reveals.
@@ -1473,7 +1511,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 _sp_hit=_sp_sub & (_active(work.substitute_hp,work,1-side)<_active(_sp_before.substitute_hp,_sp_before,1-side))
                 _sp_hard=device_public.posterior_move_hard(_device_public,_sp_before,side,_sp_move,used)
                 device_public.set_posterior_strike(_device_public,_sp_before,side,_sp_move,_sp_move,_sp_crit,_sp_sub,
-                    jnp.zeros_like(used),jnp.where(_sp_sub,0,_sp_hp-_sp_after),_sp_hp,_sp_after,_sp_num,_sp_den,
+                    _w21_pursuit_band,jnp.where(_sp_sub,0,_sp_hp-_sp_after),_sp_hp,_sp_after,_sp_num,_sp_den,
                     used & ((_sp_hp>_sp_after) | _sp_hit),pursuit=True,hard_mask=_sp_hard)
             if _device_public is not None and device_public.law3_enabled(_device_public):
                 # Set-posterior law 3: the intercept's damage reveal (engine_device_law.strike), on the hard support after
@@ -1488,7 +1526,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 _lw_sub=_lw_sub0>0;_lw_hit=_lw_sub & (_lw_sub1<_lw_sub0)
                 _lw_hard=device_public.law_move_hard(_device_public,_lw_before,side,_lw_move,used)
                 device_public.law_strike(_device_public,_lw_before,side,_lw_move,_lw_move,_lw_crit,_lw_sub,
-                    jnp.zeros_like(used),jnp.where(_lw_sub,0,_lw_hp-_lw_after),_lw_hp,_lw_after,_lw_num,_lw_den,
+                    _w21_pursuit_band,jnp.where(_lw_sub,0,_lw_hp-_lw_after),_lw_hp,_lw_after,_lw_num,_lw_den,
                     used & ((_lw_hp>_lw_after) | _lw_hit),sub_before=_lw_sub0,sub_after=_lw_sub1,pursuit=True,
                     hard_mask=_lw_hard)
             # Tier D: the intercept's public ability reveals (it runs no device hooks): a Wonder Guard holder's TryHit line
@@ -1508,6 +1546,10 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 device_public.negative_hp_line(_device_public,work,1-side,used & (_pursuit_dealt>0),
                     source_class=device_public.negative_items.HP_ACTION)
                 device_public.observe(_device_public,work,used)
+                # Gen 3 batch W21: -heal|USER|..|[from] item: Shell Bell names the item (public_items INLINE); Focus Band's
+                # -activate|..|item: Focus Band does not (no -enditem and no [from] item tag), so nothing is revealed there.
+                device_public.reveal_item(_device_public,work,side,_active(work.item,work,side),_w21_pursuit_bell)
+                device_public.hp_line(_device_public,work,side,_w21_pursuit_bell,source_class=device_public.HP_ACTION)
             # END BUG F (damage credit)
             if _lifecycle_trace:
                 _public_trace=status_callbacks.unknown(_public_trace,used)
@@ -1958,7 +2000,17 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         if _lifecycle_trace:
             _public_trace=kernel_risks.branch_on_tape(_public_trace,kernel_risks.Branch.CONFUSION_HP,
                 eligible & before.confusion_self_hit,active=live)
-        hp = jnp.where(eligible & before.confusion_self_hit, jnp.maximum(0, hp - confusion_damage), hp)
+        _w21_confusion_band = jnp.zeros_like(eligible)
+        if table.held_extra is not None:
+            # Gen 3 batch W21 (WIRE-RULINGS I4.R1): the self-hit is Move damage (data/mods/gen4/conditions.ts:77-84), so the
+            # holder's own Focus Band can leave it at 1 HP (its own row's column 13). Nothing then faints, so the queue is
+            # not cancelled below. `enduring` is the holder's own Endure this turn, which would cap the hit first.
+            _w21_confusion_band = held_rules.focus_band_event(table.held_extra,_active(work.item,work,side),hp,confusion_damage,
+                held_rules.focus_band_confusion_roll(held_extra_draws[rows,side]),enduring=enduring[rows,side],
+                eligible=eligible & before.confusion_self_hit).activated
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w21_confusion_band)
+        hp = jnp.where(eligible & before.confusion_self_hit,
+            jnp.maximum(_w21_confusion_band.astype(hp.dtype), hp - confusion_damage), hp)
         work = work._replace(hp=_set_active(work.hp, work, side, hp))
         # Fidelity patch B: the self-hit's -damage|X|..|[from] confusion is an HP line; B2's absent-item evidence
         # takes it as action-phase HP in either phase (pokezero.belief _ACTION_PHASE_ONLY_HP_TAGS).
@@ -2021,14 +2073,26 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 _w06_self_veil=table.weather.sand_veil[_w06_self_ability] & (climate.effective(table.weather,work.weather,
                     work.ability[rows[:,None],sides,work.active],work.hp[rows[:,None],sides,work.active])==climate.SAND)
             _w06_self_boosts=_active(work.boosts,work,side)
-            _w06_self_hit=m.accuracy_hit(jnp.full_like(move,100),_w06_self_boosts[:,5],_w06_self_boosts[:,6],chance[:,6],
-                hustle=_w06_self_hustle,compound_eyes=_w06_self_eyes,sand_veil=_w06_self_veil)
+            if table.held_extra is None:
+                _w06_self_hit=m.accuracy_hit(jnp.full_like(move,100),_w06_self_boosts[:,5],_w06_self_boosts[:,6],chance[:,6],
+                    hustle=_w06_self_hustle,compound_eyes=_w06_self_eyes,sand_veil=_w06_self_veil)
+            else:
+                _w06_self_hit=held_rules.accuracy_hit(table.held_extra,_active(work.item,work,side),jnp.full_like(move,100),
+                    _w06_self_boosts[:,5],_w06_self_boosts[:,6],chance[:,6],
+                    hustle=_w06_self_hustle,compound_eyes=_w06_self_eyes,sand_veil=_w06_self_veil)
             if table.two_turn is not None:
                 # Gen 3 batch W07 x W06: holder's own Invulnerability event on self-source Bide release.
                 _w06_self_hit=_w06_self_hit & ~two_turn_rules.semi_invulnerable(table.two_turn,_active(work.charge_move,work,side))
             _w06_self_hp=_active(work.hp,work,side)
+            _w06_self_cap=_w06_self_hp
+            if table.held_extra is not None:
+                # Gen 3 batch W21 x W06: Focus Band on self-source Bide release (Move damage on the holder, hit 1).
+                _w06_self_band=held_rules.focus_band_event(table.held_extra,_active(work.item,work,side),_w06_self_hp,
+                    _w06_bide.damage,held_rules.focus_band_roll(1,held_extra_draws[rows,side]),
+                    enduring=enduring[rows,side],eligible=_w06_self & _w06_self_hit & ~_w06_self_immune).activated
+                _w06_self_cap=jnp.where(_w06_self_band,held_rules.capacity(_w06_self_hp,focus_band=True),_w06_self_cap)
             _w06_self_dealt=jnp.where(_w06_self & _w06_self_hit & ~_w06_self_immune,
-                jnp.minimum(_w06_self_hp,_w06_bide.damage),0)
+                jnp.minimum(_w06_self_cap,_w06_bide.damage),0)
             work=work._replace(hp=_set_active(work.hp,work,side,_w06_self_hp-_w06_self_dealt))
             moves_cancelled |= _w06_self & (_w06_self_hp-_w06_self_dealt==0)
             if _device_public is not None:
@@ -2220,6 +2284,10 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             _public_trace,_sleep_capture=self_move_callbacks.finish(_public_trace,_sleep_pending,work)
             _public_trace=kernel_risks.selected_on_tape(_public_trace,jnp.where(_sleep_failure,caller_move,move),
                 eligible=caller_acts,active=live,captured_focus=_focus_capture,state=work,side=side,caller_move=caller_move)
+        # Gen 3 batch W21 (WIRE-RULINGS I4.R2, X18): King's Rock is appended at ModifyMove from the user's item then, once per
+        # move: an item lost or gained later in the move changes nothing. Shell Bell reads the item after the move instead.
+        _w21_rock_item=_active(work.item,work,side)
+        _w21_row=held_extra_draws[rows,side]
         attack_stats = _active(work.stats, work, side)
         defense_stats = _active(work.stats, work, foe)
         attack_boosts = _active(work.boosts, work, side)
@@ -2677,9 +2745,15 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 # No owning lifecycle receipt exists for a locked-on or foresight-adjusted accuracy yet (fail closed).
                 _public_trace=status_callbacks.unknown(_public_trace,acts & (_w11_sure | (_w11_evasion!=defense_boosts[:, 6])
                     | _w11_negated))
-        hit = m.accuracy_hit(accuracy, attack_boosts[:, 5], _w11_evasion,
-            chance[:,6],always_hit=always_hit,hustle=hustle_accuracy,
-            compound_eyes=compound_eyes,sand_veil=sand_veil)
+        if table.held_extra is None:
+            hit = m.accuracy_hit(accuracy, attack_boosts[:, 5], _w11_evasion,
+                chance[:,6],always_hit=always_hit,hustle=hustle_accuracy,
+                compound_eyes=compound_eyes,sand_veil=sand_veil)
+        else:
+            # Gen 3 batch W21 (X19): the target's current Bright Powder / Lax Incense; no item is mechanics.accuracy_hit.
+            hit = held_rules.accuracy_hit(table.held_extra,_active(work.item,work,foe),accuracy,attack_boosts[:, 5],
+                _w11_evasion,chance[:,6],always_hit=always_hit,hustle=hustle_accuracy,
+                compound_eyes=compound_eyes,sand_veil=sand_veil)
         # Gen 3 batch W07 (X7.6, M04.R5, X6): the Invulnerability event (data/mods/gen3/scripts.ts:322-327) for every move
         # that reaches tryMoveHit's per-target path, read from the target's REAL charging state (charge_move; no new bit).
         # _w07_semi is the RAW isSemiInvulnerable() (two_turn.semi_invulnerable; sim/pokemon.ts:2185-2188), the operand of
@@ -2764,8 +2838,13 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             _w06_bide_use=acts & ~_w06_release & (table.locked_moves.kind[move]==locks.KIND_BIDE)
             _w06_bide_veil=(table.weather.sand_veil[_active(work.ability,work,side)] & (effective_weather==climate.SAND)
                 if table.weather is not None else jnp.zeros_like(acts))
-            _w06_bide_hit=m.accuracy_hit(accuracy,attack_boosts[:,5],_self_evasion,chance[:,6],always_hit=_self_always_hit,
-                hustle=hustle_accuracy,compound_eyes=compound_eyes,sand_veil=_w06_bide_veil)
+            if table.held_extra is None:
+                _w06_bide_hit=m.accuracy_hit(accuracy,attack_boosts[:,5],_self_evasion,chance[:,6],always_hit=_self_always_hit,
+                    hustle=hustle_accuracy,compound_eyes=compound_eyes,sand_veil=_w06_bide_veil)
+            else:
+                _w06_bide_hit=held_rules.accuracy_hit(table.held_extra,_active(work.item,work,side),accuracy,attack_boosts[:,5],
+                    _self_evasion,chance[:,6],always_hit=_self_always_hit,hustle=hustle_accuracy,compound_eyes=compound_eyes,
+                    sand_veil=_w06_bide_veil)
             hit&=~_w06_bide_use
             if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w06_bide_use)
         if table.markers is not None:
@@ -2943,7 +3022,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         capacity = jnp.where(hits_sub,sub_hp,jnp.where(enduring[rows,foe],jnp.maximum(0,hp-1),hp))
         if table.formula_moves is not None:
             # Gen 3 batch W03: False Swipe's onDamage (priority -20, data/moves.ts:5154-5157) turns damage >= target.hp into
-            # target.hp - 1, after Endure (-10) and before Focus Band (-40; refused with these moves, ported/m11a.json). It
+            # target.hp - 1, after Endure (-10) and before Focus Band (-40; Gen 3 batch W21, below). It
             # caps actual Pokemon damage only: a Substitute hit runs no Damage event (data/mods/gen4/moves.ts:1309-1340), so
             # hits_sub lanes keep the Substitute's capacity. A capped hit has no public-tape owner: UNKNOWN (fail closed),
             # and both set-posterior readers refuse False Swipe as a move class (no public line marks a cap).
@@ -2962,6 +3041,20 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             _,_w06_rolled=locks.rollout_base_power(table.locked_moves,move,active_lock(work,side),power=table.power[move],
                 asleep=_active(work.status,work,side)==m.SLP,defense_curl=jnp.zeros_like(acts),eligible=acts & hit & ~immune)
             work=_lock_put(work,side,_w06_rolled)
+        _w21_band=jnp.zeros_like(acts)
+        if table.held_extra is not None:
+            # Gen 3 batch W21 (WIRE-RULINGS I4.R2/R5, X19): Focus Band's -40 Damage handler on hit 1, after Endure (-10) and
+            # False Swipe (-20): it sees the capped relay and is not reached by a relay of 0 (a 1-HP target of either).
+            _w21_relay,_w21_reached=damage,jnp.ones_like(acts)
+            if table.formula_moves is not None:
+                _w21_relay=jnp.where(table.formula_moves.false_swipe[move],_false_swipe.damage,damage)
+                _w21_reached=~table.formula_moves.false_swipe[move] | _false_swipe.focus_band_reached
+            _w21_band=held_rules.focus_band_event(table.held_extra,_active(work.item,work,foe),hp,_w21_relay,
+                held_rules.focus_band_roll(1,_w21_row),enduring=enduring[rows,foe],substitute_hit=hits_sub,
+                eligible=acts & hit & ~immune & _w21_reached).activated
+            capacity=jnp.where(_w21_band,held_rules.capacity(hp,focus_band=True),capacity)
+            # An activation has no public-tape owner: UNKNOWN (fail closed), like a False Swipe cap.
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w21_band)
         dealt =jnp.where(acts & hit,jnp.minimum(capacity,damage),0)
         foe_hp = hp - jnp.where(hits_sub,0,dealt)
         work = work._replace(hp=_set_active(work.hp,work,foe,foe_hp),
@@ -2983,14 +3076,14 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 # Narrowing A: this hit's damage reveal (device_set_posterior.in_tree). Endure's activation is the
                 # capped hit; the observed loss is the HP's, 0 on a Substitute (refused as set_posterior refuses it).
                 device_public.set_posterior_strike(_device_public,work,side,move,caller_move,critical,hits_sub,
-                    acts & hit & ~hits_sub & enduring[rows,foe] & (damage>=hp),jnp.where(hits_sub,0,dealt),hp,foe_hp,num,den,
+                    (acts & hit & ~hits_sub & enduring[rows,foe] & (damage>=hp)) | _w21_band,jnp.where(hits_sub,0,dealt),hp,foe_hp,num,den,
                     acts & hit & (dealt>0),hit_by=_sp_hit_by[rows,side])
                 _sp_hit_by=_sp_hit_by.at[rows,foe].set(_sp_hit_by[rows,foe] | (acts & hit & (dealt>0)))
             if _law_hit_by is not None:
                 # Set-posterior law 3: this hit's damage reveal for both observers (D7 on the attacker's set from our
                 # exact loss; D8 on the defender's set from its shown percent), engine_device_law.strike.
                 device_public.law_strike(_device_public,work,side,move,caller_move,critical,hits_sub,
-                    acts & hit & ~hits_sub & enduring[rows,foe] & (damage>=hp),jnp.where(hits_sub,0,dealt),hp,foe_hp,num,den,
+                    (acts & hit & ~hits_sub & enduring[rows,foe] & (damage>=hp)) | _w21_band,jnp.where(hits_sub,0,dealt),hp,foe_hp,num,den,
                     acts & hit & (dealt>0),sub_before=sub_hp,sub_after=sub_hp-jnp.where(hits_sub,dealt,0),
                     # Gen 3 batch W06: a locked continuation's line carries [from] lockedmove as Solar Beam's release does
                     # (sim/battle-actions.ts:336-347), so set_posterior refuses it as `called` too.
@@ -3007,6 +3100,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 # Gen 3 batch W03: a False Swipe relay of 0 (a 1-HP target) stops the Damage event (sim/battle.ts:929-937)
                 # before Counter / Mirror Coat's -101 handler (data/mods/gen3/moves.ts:172-173, :416-417): no record.
                 _taken &= ~(table.formula_moves.false_swipe[move] & ~_false_swipe.focus_band_reached)
+            # Gen 3 batch W21: a Focus Band activated at 1 HP relays 0, which stops the event before those -101 handlers.
+            _taken &= ~(_w21_band & (hp==1))
             _taken_amount=_taken_amount.at[rows,foe].set(jnp.where(_taken,dealt,_taken_amount[rows,foe]))
             _taken_kind=_taken_kind.at[rows,foe].set(jnp.where(_taken,
                 jnp.where(physical | table.damage_moves.hidden_power[move],1,2),_taken_kind[rows,foe]))
@@ -3112,6 +3207,23 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         if table.multihit is not None and table.damage_moves is not None:
             # Gen 3 batch W17: Beat Up runs the same loop; its count is its frozen hitters, never the count draw.
             _w05_move=(table.multihit.hits[move]!=0) | table.multihit.contact_per_hit[move] | _beat_up
+        # Gen 3 batch W21 (I4.R4): the real HP the target lost to this move, over all its hits, for Shell Bell.
+        _w21_total=jnp.where(acts & hit & ~immune & ~hits_sub,dealt,0)
+
+        def _w21_kings_rock(work,h,ran,sub_h):
+            """Gen 3 batch W21 (I4.R2, X22): King's Rock's own 10% flinch secondary of hit `h` (1-based, static), pushed
+            last, so after the move's own secondaries. Its roll is this hit's column of the acting side's held_extra row,
+            never the move's secondary roll. Flinch is private: no line is written. Returns (work, flinched)."""
+            if table.held_extra is None or table.secondary is None:return work,jnp.zeros_like(acts)
+            _ability=_active(work.ability,work,foe);_bits=_active(work.volatile,work,foe)
+            _flinched=held_rules.kings_rock_event(table.held_extra,_w21_rock_item,move,held_rules.kings_rock_roll(h,_w21_row),
+                serene_grace=table.secondary.grace[_active(work.ability,work,side)],eligible=ran,
+                target_alive=_active(work.hp,work,foe)>0,shield_dust=table.secondary.dust[_ability],substitute_hit=sub_h,
+                inner_focus=table.secondary.inner_focus[_ability],focus_punch=(_bits & FOCUS_PUNCH)!=0,
+                bide_release=_w06_release).flinched
+            return work._replace(volatile=_set_active(work.volatile,work,foe,
+                jnp.where(_flinched,_bits | jnp.uint32(FLINCH),_bits))),_flinched
+
         if _w17 is not None:
             # Gen 3 batch W17 (M11d.R3): Fury Cutter's volatile. getDamage ran (a Substitute hit included): it starts at 1.
             # onHit ran (not on a Substitute hit; a KO still runs it): it doubles, up to 16, and lasts 2 again.
@@ -3127,14 +3239,21 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 special_damage.crash_damage(_crash_full,_active(work.max_hp,work,foe)),
                 applies=special_damage.crash_applies(_w17,move,reached_try_move_hit=acts & (hp>0),landed=hit & ~immune,
                     resolved_fighting_immune=_kick_immune))
-            # Gen 3 batch W06 + W17 (WIRE-RULINGS M03.R7, R9; X25): wire W06's Bide crash seam with this CrashEvent.
-            # Its `applies` (a 0-HP crash included), not a positive HP loss, is the Damage event a Bide accumulator sees.
-            # Focus Band's crash roll is W21's: ported/m11d.json refuses Focus Band with kicks until then.
-            work=_lock_kick_crash(work,side,table,_w17_crash,focus_band=jnp.zeros_like(_w17_crash.applies),user_hp=_crash_hp)
-            _crash_new=jnp.where(_w17_crash.applies,jnp.maximum(0,_crash_hp-_w17_crash.amount),_crash_hp)
+            # Gen 3 batch W06 + W17 + W21 (WIRE-RULINGS M03.R7, R9; I4.R1/R5; X25): Focus Band's crash roll (column 14,
+            # holder's own row) runs at priority -40 on the Move-effect crash Damage event, before Bide's -101 handler.
+            _w21_crash_band=jnp.zeros_like(_w17_crash.applies)
+            if table.held_extra is not None:
+                _w21_crash_band=held_rules.focus_band_event(table.held_extra,_active(work.item,work,side),_crash_hp,
+                    _w17_crash.amount,held_rules.focus_band_crash_roll(held_extra_draws[rows,side]),
+                    enduring=enduring[rows,side],eligible=_w17_crash.applies).activated
+                if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w21_crash_band)
+            work=_lock_kick_crash(work,side,table,_w17_crash,focus_band=_w21_crash_band,user_hp=_crash_hp)
+            _crash_new=jnp.where(_w17_crash.applies,
+                jnp.maximum(_w21_crash_band.astype(_crash_hp.dtype),_crash_hp-_w17_crash.amount),_crash_hp)
             work=work._replace(hp=_set_active(work.hp,work,side,_crash_new))
             if _device_public is not None:
-                device_public.hp_line(_device_public,work,side,_w17_crash.applies,source_class=device_public.HP_ACTION)
+                device_public.hp_line(_device_public,work,side,_w17_crash.applies & ~(_w21_crash_band & (_crash_hp==1)),
+                    source_class=device_public.HP_ACTION)
         if table.damage_moves is not None:
             # Bonemerang (data/moves.ts multihit:2; design R.2). Gen 3's tryMoveHit (data/mods/gen3/scripts.ts)
             # rolls accuracy once, then hits while `i < hits && target.hp && pokemon.hp`: a first-hit KO ends the
@@ -3149,6 +3268,10 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # Gen 3 batch W05: the multi-hit members and Double Kick run the W05 hit loop below; this keeps Bonemerang.
             _second=(acts & hit & ~immune & (table.damage_moves.hits[move]>1) & ~_w05_move
                 & (_active(work.hp,work,foe)>0) & (_active(work.hp,work,side)>0))
+            # Gen 3 batch W21: hit 1's King's Rock on a move that goes on to a second hit; a move that stops after hit 1
+            # takes it at the post-move secondaries below, which then read hit 1's column.
+            work,_w21_flinch=_w21_kings_rock(work,1,_second,hits_sub)
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w21_flinch)
             # DamagingHit runs after each hit (sim/battle-actions.ts spreadMoveHit): Color Change retypes a target
             # that hit 1 damaged and left standing, before hit 2's getDamage reads the type (Kecleon after Rock Slide:
             # Ground hit 1 is 2x, hit 2 against the new Ground type 1x). A later end-of-move call then finds it done.
@@ -3160,6 +3283,12 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             _hp1=_active(work.hp,work,foe);_sub1=_active(work.substitute_hp,work,foe)
             _sub2=(_sub1>0) & ~bypass_sub
             _capacity2=jnp.where(_sub2,_sub1,jnp.where(enduring[rows,foe],jnp.maximum(0,_hp1-1),_hp1))
+            if table.held_extra is not None:
+                # Gen 3 batch W21: Focus Band on hit 2, its own column and the CURRENT item and HP.
+                _w21_band2=held_rules.focus_band_event(table.held_extra,_active(work.item,work,foe),_hp1,damage2,
+                    held_rules.focus_band_roll(2,_w21_row),enduring=enduring[rows,foe],substitute_hit=_sub2,
+                    eligible=_second).activated
+                _capacity2=jnp.where(_w21_band2,held_rules.capacity(_hp1,focus_band=True),_capacity2)
             _dealt2=jnp.where(_second,jnp.minimum(_capacity2,damage2),0)
             _foe_hp2=_hp1-jnp.where(_sub2,0,_dealt2)
             work=work._replace(hp=_set_active(work.hp,work,foe,_foe_hp2),
@@ -3182,6 +3311,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             foe_hp=jnp.where(_second,_foe_hp2,foe_hp)
             if table.power_markers is not None:   # Rage: Bonemerang's second hit is its own Hit event
                 work,_=_rage_hit(work,table,foe,_second & ~_sub2,_device_public=_device_public)
+            _w21_total=_w21_total+jnp.where(_second & ~_sub2,_dealt2,0)
+            work,_w21_flinch=_w21_kings_rock(work,2,_second,_sub2)
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w21_flinch)
         # Gen 3 batch W05 (amendment): Twineedle's 20% psn row now lives in secondary.EFFECTS (equal to
         # multihit.SECONDARY_ROWS, data/moves.ts:20153-20156); the per-hit Twineedle secondary below reads table.secondary,
         # and the post-move secondaries.apply excludes W05 lanes.
@@ -3195,13 +3327,13 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # user sleep unless the source is sleep-usable, the previous hit ran; scripts.ts:431-432) BEFORE Triple Kick's
             # re-rolled accuracy (:436-462, multihit cols 9/10); crit and damage (hit 2 effect[s][0/1], hit h>=3 multihit
             # cols 2h-5/2h-4) with this hit's BasePower chain, modifiers, statuses and types; Substitute / Endure capacity
-            # (Focus Band is refused, ported/m01.json); then for every hit: Twineedle's secondary after ModifySecondaries
+            # / Focus Band (W21, held_extra col 5+h); then for every hit: Twineedle's secondary after ModifySecondaries
             # (sim/battle-actions.ts:1396-1411; hit 1 secondary[s], hit 2 multihit col 11), DamagingHit (contact
             # abilities: hit 1 phazing[s] / effect[s][2], hit h multihit cols 10+h / 14+h; Color Change), and the Update
             # (scripts.ts:472; the existing Lum and infatuation Update handlers, _w05_update). A Substitute hit does not stop the loop
             # (moveHit returns undefined, sim/battle-actions.ts:1430-1436). Counter / Mirror Coat keep the LAST hit that
-            # reached the Pokemon (:470, :486); `_w05_total_damage` sums the real damage (totalDamage, :471; Shell Bell is
-            # W21's and refused here); dealt / hits_sub / foe_hp end as the last hit's, as Bonemerang's do. Recoil, the
+            # reached the Pokemon (:470, :486); `_w05_total_damage` sums the real damage (totalDamage, :471; Shell Bell
+            # reads it, W21); dealt / hits_sub / foe_hp end as the last hit's, as Bonemerang's do. Recoil, the
             # post-move Update and the rest of the move run once after the loop. Every W05 lane is UNKNOWN on the
             # lifecycle tape (no per-hit owner; fail closed).
             if table.held_extra is None:
@@ -3236,6 +3368,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                             effective_weather=effective_weather,substitute_hit=sub_h,item_table=table.items,
                             _device_public=_device_public)
                         work=_nightmare_sync(_nightmare_before,work,_device_public=_device_public)
+                    # Gen 3 batch W21: King's Rock after the move's own secondary (Twineedle is not on its list; Beat Up
+                    # hit 6 reads column 5). The lane is already UNKNOWN on the lifecycle tape.
+                    work,_=_w21_kings_rock(work,h,ran,sub_h)
                     if h<=multihit_rules.MAX_HITS:   # W17: hit 6 is Beat Up's only; it is no contact move and has no column
                         _ce=multihit_rules.contact_event(table.multihit,move,h,ran,dealt_h,sub_h,phazing_draws[rows,side],
                             _w05_effect,_w05_rows)
@@ -3323,6 +3458,11 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 _w05_hits_sub=(_w05_sub>0) & ~bypass_sub
                 _w05_capacity=jnp.where(_w05_hits_sub,_w05_sub,
                     jnp.where(enduring[rows,foe],jnp.maximum(0,_w05_hp-1),_w05_hp))
+                # Gen 3 batch W21 (X22): Focus Band per hit, column 5+h, with the CURRENT item and HP (X18).
+                _w21_band_h=held_rules.focus_band_event(table.held_extra,_active(work.item,work,foe),_w05_hp,_w05_damage,
+                    held_rules.focus_band_roll(_w05_h,_w21_row),enduring=enduring[rows,foe],substitute_hit=_w05_hits_sub,
+                    eligible=_w05_run & ((_w05_num!=0) | _beat_up)).activated
+                _w05_capacity=jnp.where(_w21_band_h,held_rules.capacity(_w05_hp,focus_band=True),_w05_capacity)
                 _w05_dealt=jnp.where(_w05_run,jnp.minimum(_w05_capacity,_w05_damage),0)
                 _w05_foe_hp=_w05_hp-jnp.where(_w05_hits_sub,0,_w05_dealt)
                 work=work._replace(hp=_set_active(work.hp,work,foe,_w05_foe_hp),
@@ -3352,6 +3492,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                     work,_=_rage_hit(work,table,foe,_w05_run & ~_w05_hits_sub,_device_public=_device_public)
                 work=_w05_after_hit(work,_w05_h,_w05_run,_w05_dealt,_w05_hits_sub)
                 _w05_running=_w05_run
+            _w21_total=jnp.where(_w05_move,_w05_total_damage,_w21_total)
         # Gen 3 batch W12: Revenge's record (gated.damaged_by_move / record_damage) from the LAST executed hit's `dealt` /
         # `hits_sub` (rewritten above by Bonemerang's second hit and by each W05 loop hit that ran): attackedBy's damage is
         # what the last hit returned (data/mods/gen3/scripts.ts:470, :478), 0 for a Substitute hit or Endure's 0 at 1 HP.
@@ -4341,6 +4482,12 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             work,_chance_secondary=secondaries.apply_chance_effects(work,side,move,secondary_draws[rows,side],chance[:,7],
                 table.secondary,eligible=acts & hit & ~immune,substitute_hit=hits_sub,_device_public=_device_public)
             if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_chance_secondary)
+            # Gen 3 batch W21: hit 1's King's Rock of every move that stopped after one hit, last of its secondaries and
+            # before AfterHit (Knock Off). W05 lanes and a completed second hit had theirs per hit above.
+            _w21_single=acts & hit & ~immune & ~_w05_move
+            if table.damage_moves is not None:_w21_single&=~_second
+            work,_w21_flinch=_w21_kings_rock(work,1,_w21_single,hits_sub)
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w21_flinch)
         if table.items is not None:
             # Knock Off (gen4 moves.ts onAfterHit, inherited by Gen 3): AfterHit runs after the
             # secondaries and, in Gen 3, before DamagingHit; only for a damaged non-Substitute target,
@@ -4361,7 +4508,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # Gen 3 onDamagingHit follows secondaries: a frozen target cannot
             # receive this Fire hit's burn, then thaws. Original-catalog Fire
             # only (not Hidden Power Fire); Substitute damage does not thaw.
-            thawed = ((dealt > 0) & ~hits_sub & table.absorption.fire_thaws[move]
+            # Focus Band at 1 HP preserves DamagingHit even when it caps damage at zero.
+            thawed = (((dealt > 0) | _w21_band) & ~hits_sub & table.absorption.fire_thaws[move]
                 & (_active(work.status,work,foe) == m.FRZ))
             if _lifecycle_trace:
                 _public_trace=status_callbacks.unknown(_public_trace,thawed)
@@ -4433,6 +4581,20 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         if table.combat is not None:_w09_post_hit=_w09_post_hit & ~table.combat.status_move[move]
         if _lifecycle_trace:work,_public_trace=_w09_update(work,table,_w09_post_hit,_public_trace,_device_public=_device_public)
         else:work=_w09_update(work,table,_w09_post_hit,_device_public=_device_public)
+        if table.held_extra is not None:
+            # Gen 3 batch W21 (WIRE-RULINGS I4.R4, X18): Shell Bell at AfterMoveSecondarySelf (data/items.ts:5682-5687), with
+            # the user's CURRENT item and its HP after recoil: max(1, total // 8) of the HP the target lost over all hits,
+            # nothing at 0 HP or full HP. It is a plain heal: Liquid Ooze answers only drain and Leech Seed effects.
+            # Bide's release runs inside BeforeMove (bide_release=_w06_release), so no AfterMoveSecondarySelf runs.
+            _w21_bell_hp,_w21_bell=held_rules.shell_bell(table.held_extra,_active(work.item,work,side),_w21_total,
+                _active(work.hp,work,side),_active(work.max_hp,work,side),eligible=acts & hit & ~immune,
+                bide_release=_w06_release)
+            work=work._replace(hp=_set_active(work.hp,work,side,_w21_bell_hp))
+            hp=jnp.where(_w21_bell,_w21_bell_hp,hp)
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w21_bell)
+            if _device_public is not None:
+                device_public.reveal_item(_device_public,work,side,_active(work.item,work,side),_w21_bell)
+                device_public.hp_line(_device_public,work,side,_w21_bell,source_class=device_public.HP_ACTION)
         if table.stockpile is not None:
             # Gen 3 batch W16 (M09d.R1, X3): Spit Up's onAfterMove removeVolatile (data/moves.ts:17685-17687), a move
             # singleEvent of runMove's AfterMove (sim/battle-actions.ts:365-369), before the onAnyAfterMove White Herb
@@ -4658,13 +4820,17 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             _public_trace.stream_id,_weather_hp_context[1],_public_trace)
     # Snapshot before Wish(order7), weather(order8), and order10 handlers.
     end_speed = _speeds(work,table)
+    # Gen 3 batch W21 (WIRE-RULINGS I4.R4): the registered residual guards know the queue's Speeds when each is a live Speed
+    # up to the 10000 cap or Quick Claw's 65535, and distinct unless both holders are lucky (the frozen tie coin orders them).
+    _w21_lucky_speed = end_speed==held_rules.QUICK_CLAW_SPEED
+    _w21_speeds_known = (jnp.all((end_speed>0)&((end_speed<=held_rules.SPEED_CAP)|_w21_lucky_speed),axis=1)
+        & ((end_speed[:,0]!=end_speed[:,1]) | jnp.all(_w21_lucky_speed,axis=1)))
     if _lifecycle_trace:_weather_pre_wish=work
     if _status_residual_context is not None:
         if _status_registered:
             _weather_hp_record=status_residual_callbacks.retain_profile_device(_weather_hp_record,
                 work,_public_trace.stream_id,_status_residual_context.weather_profile_data,hypothetical=_hypothetical,eligible=residual_ready)
-            _status_cached_speed_ok=(jnp.all((end_speed>0)&(end_speed<=10000),axis=1)
-                & (end_speed[:,0]!=end_speed[:,1])
+            _status_cached_speed_ok=(_w21_speeds_known
                 & jnp.all(_status_residual_context.data.engine_binding==_status_residual_context.weather_profile_data.engine_binding)
                 & jnp.all(_status_residual_context.data.source_binding==_status_residual_context.weather_profile_data.source_binding))
             _status_queue=status_residual_callbacks.capture_queue_device(_public_trace,
@@ -4677,8 +4843,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # Actual source cache, not a resample after Speed Boost/pinch.
             # The cap guard keeps original getStat's 10000 clamp inactive even
             # when an installed weather ability doubles a bounded live Speed.
-            _leftovers_cached_speed_ok=(jnp.all((end_speed>0)&(end_speed<=10000),axis=1)
-                & (end_speed[:,0]!=end_speed[:,1])
+            _leftovers_cached_speed_ok=(_w21_speeds_known
                 & jnp.all(_leftovers_context.data.engine_binding==_leftovers_context.weather_profile_data.engine_binding)
                 & jnp.all(_leftovers_context.data.source_binding==_leftovers_context.weather_profile_data.source_binding))
     if table.side_conditions is not None:
@@ -5369,7 +5534,13 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 source_accuracy_stage=_w08_source_accuracy,target_evasion_stage=_active(work.boosts,work,side)[:,6],
                 compound_eyes=_w08_compound_eyes,sand_veil=_w08_sand_veil,sure_hit=_w11_delayed_sure)
             _w08_hp=_active(work.hp,work,side)
-            _w08_dealt=jnp.where(_w08_r.hits_mon,jnp.minimum(_w08_hp,_w08_r.mon_damage),0)
+            # Gen 3 batch W21 x W08 (I4.R1/R5): Focus Band on the delayed impact (column 12, landing target's own row;
+            # Endure skips futuremove, so enduring=False; Substitute hits do not run Damage, so eligible=_w08_r.hits_mon).
+            _w08_band=held_rules.focus_band_event(table.held_extra,_active(work.item,work,side),_w08_hp,_w08_r.mon_damage,
+                held_rules.focus_band_delayed_roll(held_extra_draws[rows,side]),enduring=jnp.zeros_like(_w08_live),
+                substitute_hit=jnp.zeros_like(_w08_live),eligible=_w08_r.hits_mon).activated
+            _w08_cap=jnp.where(_w08_band,held_rules.capacity(_w08_hp,focus_band=True),_w08_hp)
+            _w08_dealt=jnp.where(_w08_r.hits_mon,jnp.minimum(_w08_cap,_w08_r.mon_damage),0)
             work=work._replace(future_counter=work.future_counter.at[rows,side].set(_w08_r.counter),
                 future_move=work.future_move.at[rows,side].set(_w08_r.move),
                 future_damage=work.future_damage.at[rows,side].set(_w08_r.damage),
@@ -5640,6 +5811,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     work = work._replace(lock_fatigue_draws=jnp.where(defer_residual[:,None],lock_fatigue_draws,0))
     # Gen 3 batch W19: and of the item_pick stream (both sides), zero otherwise (turn completion zeroes it).
     work = work._replace(item_pick_draws=jnp.where(defer_residual[:,None],item_pick_draws,0))
+    # Gen 3 batch W21 (P9, X28): and of the held_extra stream, zero otherwise. quick_claw_draw is not reset here (P8): the
+    # turn's roll stays until the next step that answers a move request.
+    work = work._replace(held_extra_draws=jnp.where(defer_residual[:,None,None],held_extra_draws,0))
     if _lifecycle_trace:
         from . import engine_baton_pass_callbacks as baton_callbacks
         _public_trace=baton_callbacks.finalize_request(_public_trace,work)

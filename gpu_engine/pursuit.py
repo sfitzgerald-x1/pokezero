@@ -16,6 +16,7 @@ from . import critical as crits
 from . import secondary as secondaries
 from . import combat as traits
 from . import side_conditions as side_rules
+from . import held_extra as held_rules
 
 
 class PursuitTable(NamedTuple):
@@ -44,7 +45,8 @@ def wonder_guard_blocked(state, side, move, table):
     return traits.wonder_guard_blocks(table.combat, state.ability[rows,foe,state.active[:,foe]], move, typ, num, den)
 
 
-def intercept(state, side, slot, move, chance, table, *, eligible, contact_roll, sleep_roll=None, _reveal_masks=False):
+def intercept(state, side, slot, move, chance, table, *, eligible, contact_roll, sleep_roll=None, _reveal_masks=False,
+              held_row=None):
     """Hit the outgoing target before switch clearing/entry, consuming one move.
 
     Caller snapshots beforeTurn registration (sleep/freeze/Truant exclude it), excludes
@@ -54,6 +56,10 @@ def intercept(state, side, slot, move, chance, table, *, eligible, contact_roll,
     the contact abilities fire as for any contact hit; sleep_roll is the attacker's effect[s][2] (Effect Spore; the
     transition always passes it, a direct caller without one reads 0). _reveal_masks: also return the contact
     abilities' public reveal masks (secondary.apply_contact) as a fourth value, (target's, pursuer's).
+    Gen 3 batch W21 (WIRE-RULINGS I4.R4): held_row is the PURSUER's held_extra row [B,15]. The interception is hit 1 of
+    its move, so the switching target's Focus Band reads column 6, and the pursuer's Shell Bell heals from the HP the
+    target lost, after the contact event. Pursuit is not on King's Rock's list. No row, or a table without held_extra:
+    neither item acts. The fourth value then gains (Focus Band activated, Shell Bell healed) as its last two masks.
     """
     rows = jnp.arange(state.hp.shape[0])
     foe = 1-side
@@ -97,7 +103,15 @@ def intercept(state, side, slot, move, chance, table, *, eligible, contact_roll,
     # beingCalledBack makes accuracy unconditional, but Substitute still caps
     # actual damage and prevents spill into the outgoing Pokemon's HP.
     sub = get(state.substitute_hp,foe,target)
-    dealt = jnp.where(used,jnp.minimum(jnp.where(sub>0,sub,hp),damage),0)
+    holds = held_row is not None and table.held_extra is not None
+    band = jnp.zeros_like(used)
+    if holds:
+        # An immune or Wonder Guard-blocked interception reaches no Damage event, so it consumes no roll.
+        band = held_rules.focus_band_event(table.held_extra,get(state.item,foe,target),hp,damage,
+            held_rules.focus_band_roll(1,held_row),substitute_hit=sub>0,
+            eligible=used & (num!=0) & ~wonder_guard_blocked(state,side,move,table)).activated
+    dealt = jnp.where(used,jnp.minimum(held_rules.capacity(hp,substitute_hp=sub,substitute_hit=sub>0,focus_band=band),
+        damage),0)
     after_hp = hp-jnp.where(sub>0,0,dealt)
     state = state._replace(hp=state.hp.at[rows,foe,target].set(after_hp),
         substitute_hp=state.substitute_hp.at[rows,foe,target].set(sub-jnp.where(sub>0,dealt,0)))
@@ -107,6 +121,12 @@ def intercept(state, side, slot, move, chance, table, *, eligible, contact_roll,
             eligible=used & (dealt>0) & (sub==0),
             sleep_roll=jnp.zeros_like(contact_roll) if sleep_roll is None else sleep_roll,_reveal_masks=True,
             infatuation_table=table.infatuation)
+    healed = jnp.zeros_like(used)
+    if holds:
+        # AfterMoveSecondarySelf inside useMove: after the contact event, with the pursuer's HP and item at that moment.
+        bell = held_rules.shell_bell(table.held_extra,get(state.item,side,own),jnp.where(sub>0,0,dealt),
+            get(state.hp,side,own),get(state.max_hp,side,own),eligible=used)
+        state,healed = state._replace(hp=state.hp.at[rows,side,own].set(bell.hp)),bell.healed
     cost = 1
     if table.pressure is not None:
         cost = pp_cost.cost(table.pressure,move,own_types,get(state.ability,foe,target),hp)
@@ -120,12 +140,13 @@ def intercept(state, side, slot, move, chance, table, *, eligible, contact_roll,
     state=history.record_move(state,side,slot,eligible=used)
     # The inherited interception handler locks only after successful useMove.
     # Keep this explicit even though Dark has no type immunity in Gen 3.
-    successful = used & (dealt>0)
+    # W21: a Focus Band that activates at 1 HP leaves a hit of 0 damage, which is still a successful move.
+    successful = used & ((dealt>0) | band)
     if table.items is not None:
         old_lock = get(state.choice_move,side,own)
         lock = successful & table.items.choice_band[get(state.item,side,own)] & (old_lock==0)
         state = state._replace(choice_move=state.choice_move.at[rows,side,own].set(
             jnp.where(lock,move,old_lock)))
     if _reveal_masks:
-        return state,used,used & (after_hp==0),tuple(reveals)
+        return state,used,used & (after_hp==0),tuple(reveals) + ((band,healed) if holds else ())
     return state,used,used & (after_hp==0)

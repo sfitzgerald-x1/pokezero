@@ -121,6 +121,11 @@ FURY_CUTTER_FIELDS = ("fury_cutter_mult", "fury_cutter_turns")
 # (party_order.host_native_successor), never from the JAX successor.
 PARTY_ORDER_FIELD = "party_order"
 DRAG_MOVES = frozenset(("roar", "whirlwind"))
+# Gen 3 batch W21 (WIRE-RULINGS P8, P9): the battle-wide Quick Claw draw ([B] int32, -1 no roll, else 0..4) and the saved
+# suspended-turn copy of the held_extra stream ([B,2,15] int32). held_extra_draws has MULTIHIT_FIELD's policy. The Quick
+# Claw draw outlives its turn: an ordinary request overwrites it, but a replacement request still sorts with it, and the
+# native state has no such field, so a live roll that could order a replacement is refused below. Historical states map.
+QUICK_CLAW_FIELD, HELD_EXTRA_FIELD = "quick_claw_draw", "held_extra_draws"
 
 # Every field must have an explicit policy, including external chance addresses.
 FIELD_POLICY = {
@@ -214,6 +219,8 @@ FIELD_POLICY = {
     "lock_on_target": "Lock-On / Mind Reader locked target party index (-1 none, W11); refuses with its counter",
     **{name: "Fury Cutter volatile (W17); a live one refuses, no certified native mapping" for name in FURY_CUTTER_FIELDS},
     PARTY_ORDER_FIELD: "future identity on both sides (W17, G1): external root carry; native successor by independent installation proof only",
+    QUICK_CLAW_FIELD: "kept through replacement and suspended requests, overwritten by an ordinary one; a live roll facing a replacement with a Quick Claw holder refuses (W21)",
+    HELD_EXTRA_FIELD: "future-reused while suspended; otherwise inactive consumed held_extra draws (King's Rock, Focus Band, W21)",
 }
 NATIVE_PATHS = {
     "species": ("side[].pokemon[].id",), "level": ("side[].pokemon[].level",),
@@ -303,6 +310,8 @@ NATIVE_PATHS = {
     "lock_on_target": ("UNRESOLVED: LOCKON source/target pair (refused unless -1)",),
     **{name: ("NO_CERTIFIED_NATIVE_FIELD: Fury Cutter chain (refused while nonzero)",) for name in FURY_CUTTER_FIELDS},
     PARTY_ORDER_FIELD: ("EXTERNAL_ROOT_CARRY: no native field; key entry party_order[side][position]",),
+    QUICK_CLAW_FIELD: ("EXTERNAL_CHANCE: quick_claw (battle.quickClawRoll) draw, kept until the next ordinary request",),
+    HELD_EXTRA_FIELD: ("EXTERNAL_CHANCE: held_extra (King's Rock, Focus Band) draws, saved while suspended",),
 }
 SIDE_NAMES = ("side_one", "side_two")
 BOOST_NAMES = ("attack", "defense", "special_attack", "special_defense", "speed", "accuracy", "evasion")
@@ -338,10 +347,10 @@ SHAPES.update({name: (2,) for name in ("active", "entry_pending", "active_turns"
     *FUTURE_SLOT_FIELDS, DELAYED_ACCURACY_FIELD, ACTIVE_MOVE_ACTIONS_FIELD, ITEM_PICK_FIELD)})
 SHAPES[NATURE_FIELD] = (2, 6)
 SHAPES.update({name: () for name in ("queued_actor", "pending_residual", "replacement_count", "weather",
-    "weather_counter", "turn", "done", "winner")})
+    "weather_counter", "turn", "done", "winner", QUICK_CLAW_FIELD)})
 SHAPES.update(types=(2, 6, 2), base_types=(2, 6, 2), stats=(2, 6, 6), moves=(2, 6, 4), pp=(2, 6, 4), disabled=(2, 6, 4),
     boosts=(2, 6, 7), residual_draws=(2, 12), effect_draws=(2, 5), shed_skin_draws=(2,), residual_tie_draws=(8,),
-    **{MULTIHIT_FIELD: (2, 20), PARTY_ORDER_FIELD: (2, 6)},
+    **{MULTIHIT_FIELD: (2, 20), PARTY_ORDER_FIELD: (2, 6), HELD_EXTRA_FIELD: (2, 15)},
     transform_stats=(2, 5), transform_moves=(2, 4), transform_pp=(2, 4), transform_hidden_power=(2, 2))
 SHAPES.update({name: (2, 6, 5) for name in LOCK_SLOT_FIELDS})        # Gen 3 batch W06
 SHAPES.update({name: (2, 6) for name in LOCK_MON_FIELDS})
@@ -595,7 +604,8 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
         "queued_switch_target", "queued_run_switch", "attract_source",
         *TRANSFORM_FIELDS, *SIDE_CONDITION_FIELDS, RANDOM_POWER_FIELD, RESIDUAL_TIES_FIELD, MULTIHIT_FIELD,
         *FUTURE_SLOT_FIELDS, DELAYED_ACCURACY_FIELD, ACTIVE_MOVE_ACTIONS_FIELD, STOCKPILE_FIELD, *LOCK_FIELDS,
-        ITEM_PICK_FIELD, NATURE_FIELD, *RESTRICTION_FIELDS, *LOCK_ON_FIELDS, *FURY_CUTTER_FIELDS}  # legacy fields remain explicitly unknown
+        ITEM_PICK_FIELD, NATURE_FIELD, *RESTRICTION_FIELDS, *LOCK_ON_FIELDS, *FURY_CUTTER_FIELDS,
+        QUICK_CLAW_FIELD, HELD_EXTRA_FIELD}  # legacy fields remain explicitly unknown
     if set(data) - set(FIELD_POLICY) or expected - set(data):
         add("schema", "UNCLASSIFIED_JAX_FIELD", repr(sorted(set(data) ^ expected)))
         return None, gaps, (), False, False
@@ -608,6 +618,19 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
             and any(value for row in data[MULTIHIT_FIELD] for value in row)):
         add(MULTIHIT_FIELD, "MULTIHIT_DRAWS_UNREPRESENTED",
             "A nonzero saved multihit copy outside a suspended turn has no native field")
+    # Gen 3 batch W21: the same rule for held_extra_draws; and the native state has no Quick Claw roll.
+    if (not gaps and HELD_EXTRA_FIELD in data and not data["pending_residual"]
+            and any(value for row in data[HELD_EXTRA_FIELD] for value in row)):
+        add(HELD_EXTRA_FIELD, "HELD_EXTRA_DRAWS_UNREPRESENTED",
+            "A nonzero saved held_extra copy outside a suspended turn has no native field")
+    if not gaps and QUICK_CLAW_FIELD in data:
+        roll = data[QUICK_CLAW_FIELD]
+        if type(roll) is not int or not -1 <= roll < 5:
+            add(QUICK_CLAW_FIELD, "INVALID_QUICK_CLAW_DRAW", "Expected -1 (no roll) or 0..4")
+        elif roll == 0 and any(data["forced_switch"]) and any(
+                _vocab(metadata, "items", item) == "quickclaw" for side in data["item"] for item in side):
+            add(QUICK_CLAW_FIELD, "QUICK_CLAW_ROLL_UNREPRESENTED",
+                "An active Quick Claw roll still orders this replacement and has no native field")
     if gaps:
         return None, gaps, (), False, False
     from .party_order import PartyOrderError, require_host

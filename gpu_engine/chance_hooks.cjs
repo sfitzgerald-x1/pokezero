@@ -78,7 +78,10 @@ function validTape(c){
     &&(c.shed_skin===undefined||row(c.shed_skin,[100,100]))
     &&(c.random_power===undefined||row(c.random_power,[RANDOM_POWER_BOUND,RANDOM_POWER_BOUND]))&&(c.residual_ties===undefined||row(c.residual_ties,[2,2,2,2,2,2,2,2]))&&(c.multihit===undefined||validMultihit(c.multihit))
     &&(c.lock_fatigue===undefined||row(c.lock_fatigue,[LOCK_FATIGUE_BOUND,LOCK_FATIGUE_BOUND]))
-    &&(c.item_pick===undefined||row(c.item_pick,[ITEM_PICK_BOUND,ITEM_PICK_BOUND]))&&(c.protect_stall_order===undefined||c.protect_stall_order===0||c.protect_stall_order===1);
+    &&(c.item_pick===undefined||row(c.item_pick,[ITEM_PICK_BOUND,ITEM_PICK_BOUND]))
+    &&(c.quick_claw===undefined||(Number.isInteger(c.quick_claw)&&c.quick_claw>=NO_QUICK_CLAW_ROLL&&c.quick_claw<QUICK_CLAW_BOUND))
+    &&(c.held_extra===undefined||(Array.isArray(c.held_extra)&&c.held_extra.length===2&&c.held_extra.every(r=>row(r,HELD_EXTRA_BOUNDS))))
+    &&(c.protect_stall_order===undefined||c.protect_stall_order===0||c.protect_stall_order===1);
 }
 function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',options={}) {
   const strictNoRng=options.strictNoRng===true;
@@ -305,9 +308,77 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
       return team;
     };
   }
+  // Gen 3 batch W21 (WIRE-RULINGS I4.R3, P8): battle.quickClawRoll = randomChance(1, 5) runs at the END of endTurn, just before
+  // the move request (sim/battle.ts:1831-1832), so it belongs to the NEXT tape, which is not loaded yet. When a party holds
+  // Quick Claw and the tape carries the optional `quick_claw` value (an initial roll: initializing().quick_claw_deferred),
+  // the hook answers false there, records the deferral, and sets the roll from the tape that answers the request, at
+  // commitChoices, before updateSpeed and the queue sort first read it. The value is the engine's effective draw of the step
+  // (0 active, 1-4 not, -1 no roll yet). A replacement or resumed request keeps the turn's roll: a tape that would change
+  // it is refused. A deferred roll that meets a tape without the value is refused, never defaulted.
+  // The deferral is per battle: one probe process interleaves the steps of many battles.
+  const quickClawDeferred=new WeakSet();
+  const quickClawParty=b=>b.sides.some(x=>x.pokemon.some(p=>p?.item==='quickclaw'));
+  const oldCommit=Battle.prototype.commitChoices;
+  if(oldCommit)Battle.prototype.commitChoices=function(...rest){
+    const c=control();
+    if(c&&(quickClawDeferred.has(this)||(c.quick_claw!==undefined&&quickClawParty(this)))){
+      if(c.quick_claw===undefined)return unknown('QUICK_CLAW_STREAM_ABSENT',null);
+      const on=c.quick_claw===0;
+      if(this.requestState==='move')this.quickClawRoll=on;
+      else if(Boolean(this.quickClawRoll)!==on)return unknown('QUICK_CLAW_ROLL_CHANGED',{request:this.requestState,raw:c.quick_claw});
+      quickClawDeferred.delete(this);
+      take(c,'quick_claw',null,c.quick_claw,'quick_claw',1);
+    }
+    return oldCommit.apply(this,rest);
+  };
+  // Gen 3 batch W21 (I4.R1/R2): Focus Band's randomChance(1, 10) is the first operand of its onDamage (data/items.ts:2273), so it
+  // runs for every Damage event that reaches it. Only a Move effect can activate, so any other event's roll is inert. A hit
+  // reads held_extra[attacker][5 + hit] (hits 1-5, plus Beat Up hit 6 = col 11); a delayed impact (W08) reads
+  // held_extra[holder][12]; the holder's own confusion self-hit reads held_extra[holder][13]; a kick crash (W17) reads
+  // held_extra[holder][14]; Bide's self-target release (W06) reads held_extra[holder][6].
+  function focusBand(b,c){
+    const holder=b.effectState?.target,side=holder?.side?.n,cause=b.event?.effect;
+    if((side!==0&&side!==1)||!singles(b)||!active(b,holder)||b.event?.id!=='Damage')return unknown('FOCUS_BAND_CONTEXT',{side});
+    if(cause?.effectType!=='Move'){audit({kind:'INERT_FOCUS_BAND_ROLL',nonce:c.nonce,side,cause:cause?.id});return false;}
+    if(!Array.isArray(c.held_extra))return unknown('HELD_EXTRA_STREAM_ABSENT',{role:'focus_band',side});
+    const read=(role,row,column,extra)=>take(c,role,row,c.held_extra[row][column],'held_extra:'+row+':'+column,1,extra)<1;
+    if(cause.id==='confused')return read('focus_band_confusion',side,FOCUS_BAND_CONFUSION_COLUMN,{holder:side});
+    if(cause.id==='futuresight'||cause.id==='doomdesire')return read('focus_band_delayed',side,FOCUS_BAND_DELAYED_COLUMN,{holder:side});
+    const s=seat(b),hit=multihitIndex(b)??1;
+    if((cause.id==='jumpkick'||cause.id==='highjumpkick')&&s===side&&b.event.source===holder)
+      return read('focus_band_crash',side,FOCUS_BAND_CRASH_COLUMN,{holder:side});
+    if(cause.id==='bide'&&s===side&&b.event.source===holder)
+      return read('focus_band',side,FOCUS_BAND_BASE+1,{holder:side});
+    if(s!==1-side||b.activeMove?.id!==cause.id||b.event.source!==b.activePokemon)
+      return unknown('FOCUS_BAND_CAUSE',{side,cause:cause.id,move:b.activeMove?.id});
+    const maxHit=b.activeMove?.id==='beatup'?MULTIHIT_BEAT_UP_HITS:MULTIHIT_MAX_HITS;
+    if(!Number.isInteger(hit)||hit<1||hit>maxHit)return unknown('FOCUS_BAND_HIT',{side,hit});
+    return read(hit>1?'focus_band_hit'+hit:'focus_band',s,FOCUS_BAND_BASE+hit,hitTag(b,c,s,hit,{holder:side},null)??{holder:side});
+  }
+  // Gen 3 batch W21 (I4.R2, X18): King's Rock pushes {chance: 10, volatileStatus: 'flinch'} LAST onto the active move's own
+  // secondaries at ModifyMove (data/mods/gen3/items.ts:138-152), so on each hit it is the roll after the move's own ones
+  // (sim/battle-actions.ts:1396-1411), a Substitute hit included. It reads held_extra[s][hit - 1].
+  let secondaryFrame=null;
+  function kingsRockSecondary(b,c,s){
+    const move=b.activeMove,list=move?.secondaries||[],own=(b.dex?.moves?.get(move?.id)?.secondaries||[]).length;
+    const last=list[list.length-1];
+    if(list.length!==own+1||last?.volatileStatus!=='flinch'||![10,20].includes(last.chance))return undefined;
+    const hit=multihitIndex(b)??1;let f=secondaryFrame;
+    if(!f||f.nonce!==c.nonce||f.move!==move||f.hit!==hit)f=secondaryFrame={nonce:c.nonce,move,hit,index:0};
+    if(f.index++<own)return undefined;
+    if(!Array.isArray(c.held_extra))return unknown('HELD_EXTRA_STREAM_ABSENT',{role:'kings_rock',side:s});
+    const maxHit=move?.id==='beatup'?MULTIHIT_BEAT_UP_HITS:MULTIHIT_MAX_HITS;
+    if(!Number.isInteger(hit)||hit<1||hit>maxHit)return unknown('KINGS_ROCK_HIT',{side:s,hit});
+    return take(c,hit>1?'kings_rock_hit'+hit:'kings_rock',s,c.held_extra[s][hit-1],'held_extra:'+s+':'+(hit-1),last.chance,
+      hitTag(b,c,s,hit,{},null));
+  }
   Battle.prototype.randomChance=function(n,d){
     const c=control();
     if(!c){
+      if(initializing()?.quick_claw_deferred===true&&oldCommit&&caller().includes('Battle.endTurn')&&n===1&&d===5
+        &&quickClawParty(this)){
+        quickClawDeferred.add(this);audit({kind:'DEFERRED_QUICK_CLAW_ROLL',phase:'initial'});return false;
+      }
       if(initializing()&&caller().includes('Battle.endTurn')&&n===1&&d===5
         &&!this.sides.some(x=>x.pokemon.some(p=>p?.item==='quickclaw'))){
         audit({kind:'INERT_QUICK_CLAW_ROLL',phase:'initial'});return false;
@@ -316,9 +387,13 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
     }
     const from=caller(),s=seat(this),effect=this.effect?.id;
     if(from.includes('Battle.endTurn')&&n===1&&d===5){
-      if(this.sides.some(x=>x.pokemon.some(p=>p?.item==='quickclaw')))return unknown('QUICK_CLAW',from);
+      if(quickClawParty(this)){
+        if(c.quick_claw===undefined||!oldCommit)return unknown('QUICK_CLAW',from);
+        quickClawDeferred.add(this);audit({kind:'DEFERRED_QUICK_CLAW_ROLL',nonce:c.nonce});return false;
+      }
       audit({kind:'INERT_QUICK_CLAW_ROLL',nonce:c.nonce});return false;
     }
+    if(effect==='focusband'&&this.effect.effectType==='Item'&&n===1&&d===10)return focusBand(this,c);
     if(effect==='shedskin'&&n===33&&d===100&&from.includes('onResidual')){
       const holder=this.effectState?.target,side=holder?.side?.n;
       if((side!==0&&side!==1)||!holder.hp||!holder.status||holder.getAbility().id!=='shedskin'
@@ -416,7 +491,7 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
       return take(c,'random_power',s,c.random_power[s])%PRESENT_SPAN;
     }
     if(from.includes('secondaries')&&m===100&&n===undefined)
-      return secondaryRoll(this,c,s,(this.activeMove?.secondaries||[])[0]?.chance);
+      return kingsRockSecondary(this,c,s)??secondaryRoll(this,c,s,(this.activeMove?.secondaries||[])[0]?.chance);
     if(from.includes('selfDrops')&&m===100&&n===undefined){
       // BA selfDrops rolls random(100) even for an unconditional self.boosts; the
       // value is unused when the chance is undefined. Any other shape stays unknown.
@@ -1294,4 +1369,10 @@ function validMultihit(x){
   return Array.isArray(x)&&x.length===2&&x.every(r=>Array.isArray(r)&&r.length===MULTIHIT_BOUNDS.length
     &&r.every((v,i)=>Number.isInteger(v)&&v>=0&&v<MULTIHIT_BOUNDS[i]));
 }
-module.exports={install,validTape,TAPE_V1,TAPE_V2,TAPE_V3,TAPE_V4,TAPE_V5,TAPE_V6,DRAW_BOUNDS,EFFECT_BOUNDS,MULTIHIT_BOUNDS};
+// Gen 3 batch W21 (WIRE-RULINGS I4.R5): the optional appended `quick_claw` value (the engine's effective battle-wide draw, -1
+// no roll, 0 active) and `held_extra` bank [2][15] (gpu_engine/held_extra.py HELD_EXTRA_BOUNDS, salt 4242640): columns 0-5
+// King's Rock hits 1-6, 6-11 Focus Band hits 1-6, 12 delayed impact, 13 confusion self-hit, 14 kick crash. An absent field
+// is valid and keeps every earlier reading.
+const NO_QUICK_CLAW_ROLL=-1,QUICK_CLAW_BOUND=5,FOCUS_BAND_BASE=5,FOCUS_BAND_DELAYED_COLUMN=12,FOCUS_BAND_CONFUSION_COLUMN=13,FOCUS_BAND_CRASH_COLUMN=14;
+const HELD_EXTRA_BOUNDS=Object.freeze([100,100,100,100,100,100,10,10,10,10,10,10,10,10,10]);
+module.exports={install,validTape,TAPE_V1,TAPE_V2,TAPE_V3,TAPE_V4,TAPE_V5,TAPE_V6,DRAW_BOUNDS,EFFECT_BOUNDS,MULTIHIT_BOUNDS,HELD_EXTRA_BOUNDS};

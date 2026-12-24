@@ -142,15 +142,15 @@ MUTATIONS = (
     ('a finite-law coordinate dropped', manifest.FINITE_LAW,
      '(f"item_pick.{side}", ITEM_PICK_BOUND) for side in range(2)', '(f"item_pick.{side}", ITEM_PICK_BOUND) for side in range(1)'),
     ('the finite-law bound changed', manifest.FINITE_LAW, 'ITEM_PICK_BOUND = 60\n', 'ITEM_PICK_BOUND = 61\n'),
-    ('Baton suspension leaf dropped', manifest.BATON, "'lock_fatigue_draws','item_pick_draws')\n", "'lock_fatigue_draws')\n"),
+    ('Baton suspension leaf dropped', manifest.BATON, "'lock_fatigue_draws','item_pick_draws','quick_claw_draw','held_extra_draws')\n", "'lock_fatigue_draws','quick_claw_draw','held_extra_draws')\n"),
     ('storage generation merged into W06', manifest.STORAGE,
-     'PRE_RESTRICTION_FIELDS,\n                 PRE_ITEM_PICK_FIELDS,', 'PRE_RESTRICTION_FIELDS,'),
-    ('_complete_key keyword defaulted', manifest.CONDITIONED, 'saved_lock_fatigue, saved_item_pick):',
-     'saved_lock_fatigue, saved_item_pick=None):'),
-    ('saved mapping keys a bank twice', manifest.CONDITIONED, 'SAVED_ITEM_PICK: saved_item_pick}}',
-     'SAVED_MULTIHIT: saved_item_pick}}'),
-    ('JAX-only item_pick dropped', manifest.ORDINARY, "'delayed_accuracy','lock_fatigue','item_pick')",
-     "'delayed_accuracy','lock_fatigue')"),
+     'PRE_RESTRICTION_FIELDS, PRE_ITEM_PICK_FIELDS,', 'PRE_RESTRICTION_FIELDS,'),
+    ('_complete_key keyword defaulted', manifest.CONDITIONED, 'saved_lock_fatigue, saved_item_pick, saved_quick_claw, saved_held_extra):',
+     'saved_lock_fatigue, saved_item_pick=None, saved_quick_claw, saved_held_extra):'),
+    ('saved mapping keys a bank twice', manifest.CONDITIONED, 'SAVED_ITEM_PICK: saved_item_pick,\n',
+     'SAVED_MULTIHIT: saved_item_pick,\n'),
+    ('JAX-only item_pick dropped', manifest.ORDINARY, "'delayed_accuracy','lock_fatigue',\n    'item_pick','quick_claw','held_extra')",
+     "'delayed_accuracy','lock_fatigue',\n    'quick_claw','held_extra')"),
     ('native step chance widened', manifest.ORDINARY,
      "NATIVE_STEP_CHANCE = ('draws','phazing','secondary','sleep_talk','entry_ties','initial_tie')",
      "NATIVE_STEP_CHANCE = ('draws','phazing','secondary','sleep_talk','entry_ties','initial_tie','item_pick')"),
@@ -254,7 +254,7 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual((finite_law.ITEM_PICK_BOUND, finite_law.ITEM_PICK_CONFUSION_MODULUS),
                          (ITEM_PICK_BOUND, CONFUSION_MODULUS))
         want = (('item_pick.0', 60), ('item_pick.1', 60))
-        self.assertEqual(tuple(finite_law.COORDINATES[-2:]), want)
+        self.assertEqual(tuple(finite_law.COORDINATES[99:101]), want)
         for path in (manifest.PLANNER, manifest.PLANNER_D):
             with self.subTest(planner=path):
                 constants = manifest.module_constants(manifest.read_tree(path), self.EXTRA)

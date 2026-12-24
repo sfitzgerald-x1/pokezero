@@ -96,10 +96,20 @@ OPTIONAL_TAPE = dict(multihit=[list(MULTIHIT_ROW), list(MULTIHIT_ROW)])
 MULTIHIT_HIT_SAMPLE = (2, 2, 2, 3, 3, 3, 4, 5)    # data/mods/gen3/scripts.ts:420 (multihit.HIT_SAMPLE)
 MULTIHIT_MAX_HITS = 5                             # multihit.MAX_HITS
 MULTIHIT_BEAT_UP_HITS = 6                         # Gen 3 batch W17: Beat Up's sixth hit has a critical and a damage roll only
+# Gen 3 batch W21 (WIRE-RULINGS I4.R5): the held-item streams, a second OPTIONAL group of tape v6 carried together
+# (carries_held_extra): quick_claw, one battle-wide value in [0, 5) (0 active; the engine's ChanceInputs.quick_claw), and
+# held_extra [2][15] (gpu_engine/held_extra.py HELD_EXTRA_BOUNDS, salt 4242640): columns 0-5 King's Rock hits 1-6 and 6-11
+# Focus Band hits 1-6 on the ATTACKER's row, 12 a delayed impact, 13 the confused holder's own self-hit, 14 a kick crash.
+# Neutral: no Quick Claw (4), no flinch (99), no survival (9).
+QUICK_CLAW_BOUND = 5
+HELD_EXTRA_BOUNDS = (100,) * 6 + (10,) * 9
+HELD_EXTRA_ROW = [99] * 6 + [9] * 9
+HELD_TAPE = dict(quick_claw=QUICK_CLAW_BOUND - 1, held_extra=[list(HELD_EXTRA_ROW), list(HELD_EXTRA_ROW)])
 RANDOM_POWER_BOUND = 30300
 BOUNDS = dict(draws=DRAW_BOUNDS, effect=EFFECT_BOUNDS, secondary=100, sleep_talk=60, phazing=60, entry_ties=2, initial_tie=2,shed_skin=100,
               random_power=RANDOM_POWER_BOUND, residual_ties=2, multihit=MULTIHIT_BOUNDS,
-              lock_fatigue=LOCK_FATIGUE_BOUND, item_pick=ITEM_PICK_BOUND)
+              lock_fatigue=LOCK_FATIGUE_BOUND, item_pick=ITEM_PICK_BOUND,
+              quick_claw=QUICK_CLAW_BOUND, held_extra=HELD_EXTRA_BOUNDS)
 
 
 def psywave_percent(draw):
@@ -128,9 +138,10 @@ OPTIONAL = {
     'recharge_counter': (lambda v: v['mustrecharge'] or 0, 0),
 }
 # require_fields names: the OPTIONAL leaves, item_knocked, destiny_bond (state.DESTINY_BOND),
-# effect (ChanceInputs.effect), transform (the Transform leaves: compare_lane's transform fields) and multihit
-# (ChanceInputs.multihit; a scenario requiring it also carries the bank on its tapes).
-REQUIRABLE = tuple(OPTIONAL) + ('item_knocked', 'destiny_bond', 'effect', 'transform', 'multihit')
+# effect (ChanceInputs.effect), transform (the Transform leaves: compare_lane's transform fields), multihit
+# (ChanceInputs.multihit) and held_extra (ChanceInputs.quick_claw and held_extra); a scenario requiring one of the last two
+# also carries its streams on its tapes.
+REQUIRABLE = tuple(OPTIONAL) + ('item_knocked', 'destiny_bond', 'effect', 'transform', 'multihit', 'held_extra')
 # Transform's state leaves (gpu_engine/state.py); a scenario requiring 'transform' needs them all.
 TRANSFORM_LEAVES = ('transformed', 'transform_species', 'transform_stats', 'transform_moves', 'transform_pp',
                     'transform_hidden_power')
@@ -179,9 +190,9 @@ def _parse_field(field):
 def _check_value(field, value):
     name, index = _parse_field(field)
     bound = BOUNDS[name]
-    expected = {'draws': 2, 'effect': 2, 'multihit': 2, 'initial_tie': 0}.get(name, 1)
+    expected = {'draws': 2, 'effect': 2, 'multihit': 2, 'held_extra': 2, 'initial_tie': 0, 'quick_claw': 0}.get(name, 1)
     if len(index) != expected:raise ValueError(f'{field}: {expected} indices required')
-    if name in ('draws', 'effect', 'multihit'):
+    if name in ('draws', 'effect', 'multihit', 'held_extra'):
         if index[0] not in (0, 1) or not 0 <= index[1] < len(bound):raise ValueError(f'{field}: out of range')
         bound = bound[index[1]]
     elif name == 'residual_ties':
@@ -194,9 +205,28 @@ def _check_value(field, value):
 def carries_multihit(scenario):
     """Whether this scenario's tapes carry the optional multihit bank (OPTIONAL_TAPE): it requires the field, or its
     tape, tape_steps or axes name one of the bank's fields."""
+    return _names_stream(scenario, ('multihit',))
+
+
+def carries_held_extra(scenario):
+    """Whether this scenario's tapes carry the W21 held-item streams (HELD_TAPE, both together): it requires 'held_extra',
+    or its tape, tape_steps or axes name a quick_claw or held_extra field."""
+    return _names_stream(scenario, ('quick_claw', 'held_extra'))
+
+
+def _names_stream(scenario, streams):
     named = [*scenario.get('tape', {}), *(f for fields in scenario.get('tape_steps', {}).values() for f in fields),
              *(axis['field'] for axis in scenario.get('axes', []))]
-    return 'multihit' in scenario.get('require_fields', ()) or any(_parse_field(f)[0] == 'multihit' for f in named)
+    return any(x in scenario.get('require_fields', ()) for x in streams) or any(_parse_field(f)[0] in streams for f in named)
+
+
+def kept_quick_claw(body, state, lane):
+    """The tape body a non-ordinary request sends (pure): a resumed or forced-switch request rolls no Quick Claw, so the
+    tape repeats the engine's kept draw (state.quick_claw_draw), which chance_hooks.cjs checks against the simulator's
+    standing battle.quickClawRoll. Every other request, and a tape without the stream, is returned unchanged."""
+    if 'quick_claw' not in body:return body
+    if not (np.asarray(state.pending_residual)[lane] or np.asarray(state.forced_switch)[lane].any()):return body
+    return dict(body, quick_claw=int(np.asarray(state.quick_claw_draw)[lane]))
 
 
 def enumerate_cases(scenario):
@@ -221,6 +251,7 @@ def step_inputs(scenario, case, step):
     """(Showdown tape body, engine auxiliary inputs) for one ordinary step of one case."""
     tape = copy.deepcopy(DEFAULT_TAPE);aux = copy.deepcopy(DEFAULT_AUX)
     if carries_multihit(scenario):tape.update(copy.deepcopy(OPTIONAL_TAPE))
+    if carries_held_extra(scenario):tape.update(copy.deepcopy(HELD_TAPE))
     for field, value in scenario.get('tape', {}).items():_set(tape if _parse_field(field)[0] in tape else aux, field, value)
     for field, value in scenario.get('tape_steps', {}).get(str(step), {}).items():
         _set(tape if _parse_field(field)[0] in tape else aux, field, value)
@@ -388,7 +419,8 @@ def judge(scenario, cases):
 _HIT_SUFFIX = re.compile(r'_hit[0-9]+$')
 _HIT_ROLE_KINDS = {'accuracy': 'accuracy', 'critical': 'critical', 'damage': 'damage', 'secondary': 'secondary',
                    'multihit_count': 'count', 'effect_spore_status': 'spore_status',
-                   'effect_spore_sleep_duration': 'spore_sleep', 'static': 'contact'}
+                   'effect_spore_sleep_duration': 'spore_sleep', 'static': 'contact',
+                   'focus_band': 'focus_band', 'kings_rock': 'kings_rock'}   # batch W21: one roll of each per hit
 
 
 def _hit_role_kind(role):
@@ -545,6 +577,7 @@ class Engine:
         self.fields |= ({'effect'} if 'effect' in transition.ChanceInputs._fields else set())
         self.fields |= ({'transform'} if set(TRANSFORM_LEAVES) <= set(state_module.BattleState._fields) else set())
         self.fields |= ({'multihit'} if 'multihit' in transition.ChanceInputs._fields else set())
+        self.fields |= ({'held_extra'} if {'quick_claw', 'held_extra'} <= set(transition.ChanceInputs._fields) else set())
         self.has_effect = 'effect' in transition.ChanceInputs._fields
         self.pstep = None
 
@@ -624,6 +657,12 @@ class Engine:
             if all(carried):fields['multihit']=stack('multihit')
         # Gen 3 batch W06: the same explicit lock_fatigue pair the Showdown tape carries (never key-derived here).
         if 'lock_fatigue' in self.transition.ChanceInputs._fields:fields['lock_fatigue']=stack('lock_fatigue')
+        # Gen 3 batch W21: the two held-item streams, by the same rule (every tape of the step carries both, or none does).
+        if {'quick_claw', 'held_extra'} <= set(self.transition.ChanceInputs._fields):
+            carried = [name in t for t in tapes for name in ('quick_claw', 'held_extra')]
+            if any(carried) and not all(carried):
+                raise ValueError('HELD_EXTRA_STREAMS_MIXED: every tape of one step carries quick_claw and held_extra, or none does')
+            if all(carried):fields.update(quick_claw=stack('quick_claw'), held_extra=stack('held_extra'))
         return self.transition.ChanceInputs(**fields)
 
     def advance(self, state, actions, tapes, auxes):
@@ -770,6 +809,7 @@ def run_scenario(scenario, engine, showdown, metadata, device=None):
     start = dict(cmd='start', format=scenario['format'], seed=scenario['seed'], cases=len(cases),
         sets=prepared['sets'], initial_ties=initial_ties)
     if device is not None:start['device'] = True
+    if carries_held_extra(scenario):start['quick_claw_deferred'] = True
     started = showdown.ask(**start)
     lane_initial_ties=initial_ties+[initial_ties[0]]*(engine.lanes-len(cases))
     state = engine.start(prepared['rows'], initial_ties=lane_initial_ties)
@@ -813,6 +853,7 @@ def run_scenario(scenario, engine, showdown, metadata, device=None):
                 body, aux = record['last_tape'], dict(record['last_aux'],entry_ties=aux['entry_ties'])
             else:
                 record['last_tape'], record['last_aux'] = body, aux
+            body = kept_quick_claw(body, state, i)
             tapes.append(dict(schema=TAPE_SCHEMA, nonce=f"{scenario['move']}:{i}:{step}", **body,
                 entry_ties=list(aux['entry_ties']),resuming=bool(pending[i])));auxes.append(aux)
             actions.append([engine_action(script[s], int(active[i, s])) for s in range(2)])
@@ -894,7 +935,7 @@ def run_scenario(scenario, engine, showdown, metadata, device=None):
     for record in records:counts[record['status']] = counts.get(record['status'], 0) + 1
     out = dict(schema=RESULT_SCHEMA, move=scenario['move'], format=scenario['format'], cases=len(records),
         status_counts=counts, expectation=scenario.get('expect'), expectation_met=met, expectation_detail=reason,
-        engine_fields=sorted(engine.fields), neutral_engine_fields=sorted(set(REQUIRABLE) - engine.fields - {'effect', 'multihit'}),
+        engine_fields=sorted(engine.fields), neutral_engine_fields=sorted(set(REQUIRABLE) - engine.fields - {'effect', 'multihit', 'held_extra'}),
         require_fields=scenario.get('require_fields', []),
         effect_stream_in_engine=engine.has_effect, sets=prepared['sets'], script=scenario['script'],
         axes=scenario.get('axes', []), results=records)

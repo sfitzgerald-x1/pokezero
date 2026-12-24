@@ -774,10 +774,13 @@ POST_BANK_TAPE_STREAMS = ('lock_fatigue',)
 # Gen 3 batch W05: the OPTIONAL per-hit bank (chance_hooks.cjs validMultihit; effect_probe.OPTIONAL_TAPE), drawn after
 # the appended streams, and only when the loaded engine's ChanceInputs declares it (_engine_tape_banks): every
 # historical draw keeps its value for every seed, and a tape for an engine without the bank is the K tape exactly.
-OPTIONAL_TAPE_BANKS = ('multihit',)
-# Gen 3 batch W19 (wave 6): item_pick is a required body stream like the two above, but it is drawn after the optional
-# banks (last), so every W05 multihit draw also keeps its value for every seed. An engine without the declaration keeps
-# the two-stream body (its ChanceInputs then has no item_pick field either).
+# Gen 3 batch W21 appends quick_claw (one battle-wide value, shape ()) and held_extra after it, by the same rule
+# (effect_probe.HELD_TAPE), drawn after LATER_TAPE_STREAMS (LATER_TAPE_BANKS) so every W05/W06/W19 seed stays unchanged.
+OPTIONAL_TAPE_BANKS = ('multihit', 'quick_claw', 'held_extra')
+LATER_TAPE_BANKS = ('quick_claw', 'held_extra')
+# Gen 3 batch W19 (wave 6): item_pick is a required body stream like the two above, but it is drawn after the W05 multihit
+# bank, so every W05 multihit and W06 lock_fatigue draw keeps its value for every seed. An engine without the declaration
+# keeps the two-stream body (its ChanceInputs then has no item_pick field either).
 LATER_TAPE_STREAMS = ('item_pick',)
 TAPE_STREAM_MISSING = 'TAPE_STREAM_MISSING'
 TAPE_FORCE_UNCARRIED = 'TAPE_FORCE_UNCARRIED'
@@ -807,12 +810,18 @@ def _engine_tape_streams(engine):
 def _engine_tape_banks(engine):
     """((name, shape, bounds), ...) of OPTIONAL_TAPE_BANKS the loaded engine declares: ('multihit', (2,
     multihit.MULTIHIT_WIDTH), multihit.MULTIHIT_BOUNDS) when engine.inner.transition.ChanceInputs has a multihit field,
-    else () (an engine at K, or a stand-in with no loaded transition: the K tape, unchanged)."""
+    else () (an engine at K, or a stand-in with no loaded transition: the K tape, unchanged). An engine that also declares
+    W21's quick_claw and held_extra adds ('quick_claw', (), (QUICK_CLAW_BOUND,)) and ('held_extra', (2, HELD_EXTRA_WIDTH),
+    HELD_EXTRA_BOUNDS) of gpu_engine/held_extra.py after it."""
     transition = getattr(getattr(engine, 'inner', None), 'transition', None)
     fields = getattr(getattr(transition, 'ChanceInputs', None), '_fields', ())
     if 'multihit' not in fields:return ()
     from gpu_engine import multihit as multihit_bank
-    return (('multihit', (2, multihit_bank.MULTIHIT_WIDTH), tuple(multihit_bank.MULTIHIT_BOUNDS)),)
+    banks = (('multihit', (2, multihit_bank.MULTIHIT_WIDTH), tuple(multihit_bank.MULTIHIT_BOUNDS)),)
+    if not {'quick_claw', 'held_extra'} <= set(fields):return banks
+    from gpu_engine import held_extra as held_bank
+    return banks + (('quick_claw', (), (held_bank.QUICK_CLAW_BOUND,)),
+                    ('held_extra', (2, held_bank.HELD_EXTRA_WIDTH), tuple(held_bank.HELD_EXTRA_BOUNDS)))
 
 
 def _random_tape(ep, scenario, lane, step, streams=NO_ENGINE_TAPE_STREAMS, banks=()):
@@ -842,18 +851,27 @@ def _random_tape(ep, scenario, lane, step, streams=NO_ENGINE_TAPE_STREAMS, banks
     _post = set(POST_BANK_TAPE_STREAMS) | set(LATER_TAPE_STREAMS)
     for name, shape, bound in appended:
         if name not in _post:draw_stream(name, shape, bound)
-    # The optional banks (W05 multihit), after the appended streams: effect_probe.OPTIONAL_TAPE / BOUNDS and the
-    # adapter (chance_hooks.cjs MULTIHIT_BOUNDS) must declare the engine's shape and every column bound.
-    for name, shape, bounds in banks:
-        declared = getattr(ep, 'OPTIONAL_TAPE', {}).get(name)
+    def draw_bank(name, shape, bounds):
+        declared = {**getattr(ep, 'OPTIONAL_TAPE', {}), **getattr(ep, 'HELD_TAPE', {})}.get(name)
+        if shape == ():     # one battle-wide value (W21 quick_claw); a missing declaration is None, also of shape ()
+            if type(declared) is not int or (ep.BOUNDS.get(name),) != tuple(bounds):
+                raise ValueError(f'TAPE_STREAM_DECLARATION_MISMATCH: {name} is one value in {tuple(bounds)} for the engine, '
+                                 f'{declared} in {ep.BOUNDS.get(name)} for effect_probe')
+            body[name] = r.randrange(bounds[0]);return
         if np.shape(declared) != shape or tuple(ep.BOUNDS.get(name) or ()) != tuple(bounds) or len(bounds) != shape[1]:
             raise ValueError(f'TAPE_STREAM_DECLARATION_MISMATCH: {name} is {shape} in {tuple(bounds)} for the engine, '
                              f'{np.shape(declared)} in {ep.BOUNDS.get(name)} for effect_probe')
         body[name] = [[r.randrange(b) for b in bounds] for _ in range(shape[0])]
-    for name, shape, bound in appended:      # W06 lock_fatigue, after the banks (POST_BANK_TAPE_STREAMS)
+    _later_banks = set(LATER_TAPE_BANKS)
+    # The W05 optional bank (`multihit`), after the pre-W06 appended streams:
+    for name, shape, bounds in banks:
+        if name not in _later_banks:draw_bank(name, shape, bounds)
+    for name, shape, bound in appended:      # W06 lock_fatigue, after multihit (POST_BANK_TAPE_STREAMS)
         if name in POST_BANK_TAPE_STREAMS:draw_stream(name, shape, bound)
-    for name, shape, bound in appended:      # W19 item_pick, last (LATER_TAPE_STREAMS)
+    for name, shape, bound in appended:      # W19 item_pick, after lock_fatigue (LATER_TAPE_STREAMS)
         if name in LATER_TAPE_STREAMS:draw_stream(name, shape, bound)
+    for name, shape, bounds in banks:        # W21 quick_claw / held_extra, after item_pick (LATER_TAPE_BANKS)
+        if name in _later_banks:draw_bank(name, shape, bounds)
     missing = [n for n in chance_fields if n in ep.DEFAULT_TAPE and n not in body]
     if missing:
         raise ValueError(f'{TAPE_STREAM_MISSING}: the move-proof tape body lacks {", ".join(missing)} '
@@ -1438,7 +1456,8 @@ def _run_scenario(ep, engine, showdown, metadata, scenario, move, contract, bloc
         bridge = None if replay_calls is not None else (showdown if not bridges else showdown.spawn())
         _, started = ask(bridge, cmd='start', format=FORMAT, seed=[1, 2, 3, 4], cases=len(members),
                          sets=prepared['sets'], initial_ties=[ties[l] for l in members],
-                         **({'device': True} if device is not None else {}))
+                         **({'device': True} if device is not None else {}),
+                         **({'quick_claw_deferred': True} if any(b[0] == 'quick_claw' for b in tape_banks) else {}))
         lane_audits, lane_entries = _lane_initial_audits(started, len(members))
         for j, l in enumerate(members):
             # G6: each lane's OWN battle's start audit (effect_probe.cjs start 'audits'), never the group's aggregate
@@ -1497,6 +1516,7 @@ def _run_scenario(ep, engine, showdown, metadata, scenario, move, contract, bloc
             if pending[i] and recs[i]['last'] is not None:
                 body, aux = recs[i]['last'][0], dict(recs[i]['last'][1], entry_ties=aux['entry_ties'])
             else:recs[i]['last'] = (body, aux)
+            if 'quick_claw' in body:body = ep.kept_quick_claw(body, state, i)
             tapes.append(_wire_tape(ep, scenario, i, step, body, aux, pending[i]))
             auxes.append(aux)
             sets = lane_sets[i]

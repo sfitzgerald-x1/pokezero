@@ -217,6 +217,15 @@ class BattleState(NamedTuple):
     # accessor). party_order[b,s,k] is the physical roster index at side.pokemon[k]; position 0 is the active. A complete
     # permutation, absent members kept in place. A whole row of -1 is poisoned: never valid and never repaired.
     party_order: jax.Array             # [B,2,6] int32, completed permutation; identity in a fresh state
+    # Gen 3 batch W21 (WIRE-RULINGS I4.R3/R5, P8; g13_nature_quick_claw.md section 2): battle.quickClawRoll, one roll per
+    # battle and turn. -1 (held_extra.NO_QUICK_CLAW_ROLL) until the first step that answers a move request, so lead entry
+    # never sees a lucky roll; 0 is lucky, 1-4 are not. It is replaced only by such a step and is NOT zeroed when a turn
+    # ends: a resumed turn, the residual and the replacement sorts all read the same value. No Baton copy, no faint reset.
+    quick_claw_draw: jax.Array         # [B] int32, saved ChanceInputs.quick_claw of the current turn; -1 = no roll yet
+    # Gen 3 batch W21 (WIRE-RULINGS I4.R5, P9, X28): the saved suspended-turn copy of the held_extra stream ([B,2,15], salt
+    # 4242640; column bounds held_extra.HELD_EXTRA_BOUNDS). Saved like multihit_draws when a turn is suspended, zero
+    # otherwise; a resumed step replays it.
+    held_extra_draws: jax.Array        # [B,2,15] int32, saved ChanceInputs.held_extra while suspended; 0 otherwise
 
 
 # Gen 3 batch W06: the getLockedMove answerer index of the two external answerers in get_locked_move (the module's
@@ -297,7 +306,9 @@ def empty_state(batch_size: int, *, seed: int = 0) -> BattleState:
         lock_on_counter=mon(),lock_on_target=jnp.full((b,2,6),-1,jnp.int32),
         fury_cutter_mult=mon(),fury_cutter_turns=mon(),
         # An empty state is a scaffold before members are populated: no installation has happened, so identity is exact.
-        party_order=jnp.broadcast_to(jnp.arange(6,dtype=jnp.int32),(b,2,6)))
+        party_order=jnp.broadcast_to(jnp.arange(6,dtype=jnp.int32),(b,2,6)),
+        quick_claw_draw=jnp.full((b,),-1,jnp.int32),
+        held_extra_draws=jnp.zeros((b,2,15),jnp.int32))
 
 
 def bench_indices(active: jax.Array) -> jax.Array:

@@ -49,7 +49,7 @@ KERNEL_PINS = {
     'phazing.py': '0a457caedfca6c60272d251da18f619558f4e6a141eb31306020d4d7beaae792',
     'power_markers.py': 'f77d1e9916f3d5f2a6a6396f4f7327e5c1130e351550fd282018610ac25e32c8',
     'pressure.py': '73eefb16678fedf1885a4e11cbc8954d15706592742caa6b0b673fb4d63d698c',
-    'pursuit.py': '87391c1ca60823f6725438d7bfea0962036614e8cdd5cc0d8ca5b973e3b0c468',
+    'pursuit.py': '2f3e834cdeb6c414dae839eecd536b2cd7d470363760aeb22f228d1968753e98',
     'random_power.py': '19de7a7ae880a2e0a937a415aa166d96fb672d2f26af4d78e4ad292c4db46a6f',
     'request_law.py': '8acf28d930a70919282730766efed27305bc3e227c403ef3952c590960cb8a20',
     'residual_order.py': '9626de85cfcba4ed55043a4907d71d1d74cd8cb509b6f645a41f8cb3987f27ca',
@@ -61,20 +61,20 @@ KERNEL_PINS = {
     'sleep_talk.py': '968a78ddde87158b13f68dfcacc2158f07336d82c1be472d2283421e8583c154',
     'solar_beam.py': '5463e103392e24df7cc560003740b7e425aba766a0d1bba90ff4428606849155',
     'special_damage.py': 'dea5cbd72a435d9b115f20957f87731438ae6b4393bad35a1c84282dabf57bd0',
-    'state.py': '15fb5df36b69c5a7357b781b5ddb8067de1163e76312e37f8fe2fea4d14ebf9b',
+    'state.py': 'f5557c643961f48e234cac4d6f250bf9aeef04f9c806371928590932910c75ac',
     'stockpile.py': '19a1a0c6b28df3591b19272ca9e82b907a93028d586d8fb5aff8efa7c20e713c',
     'sustain.py': '0b575a55f091312679058e0ab990116b1f2348f163654ae777e293c1e7b51b24',
     'transform.py': '5ff5f4613ec84b6ca7a72efec3ffd6b64dcf28d1f1672c633428a8e5dc45e20b',
-    'transition.py': 'b41d2344ea39a5b97ab49d458f5481efe3c684a44a0bf308f36e131ef287709c',
+    'transition.py': '1f79368a585fdfa8b0121ad0a7a7aa1c6509472e6112bf6c2e6389fe29478092',
     'two_turn.py': 'ff85923a1efa74c18c1d3b7befd0171378d751e88eb34e0a773def30f24d7819',
     'variable_moves.py': '0d3655aac5b547782457be46ebfee0b8b66ece3a360d05d4ec34cebbf801ea6d',
     'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',
 }
 MAPPING_PINS = {
-    'conditioned_future.py': 'bea3b6f6776d9770101a9f9bb334bf1be6d6ce4d0dbb08ecb9cc6df1e635c91e',
+    'conditioned_future.py': '712e2de88cc3edaa04bf14370e2d7e6d947e5d8cca2f951ec92e23c261d4e315',
     'fidelity_panel.py': 'ec399ca76feadbc9cf67188c5d1b21dde614abaffb1001c20385a818fbb0944c',
-    'finite_law.py': '23995db7620e6ca89fb859de6f4671826db8c81e459756589c2839fc2f708d76',
-    'future_state.py': 'c730f7a27a11ea4dbff854dada91dd8ca88a5d1caa5c08d8af628e5e32a58914',
+    'finite_law.py': 'dc2e2aee63cbe5138a30a7d598b996b1f7b3c40e65da9cfb2926b2c946dd3c78',
+    'future_state.py': '7c26150952f5db1e3c656ba526ee6f19ea9f23fb3537b4b476f832ce9c05c716',
 }
 
 
@@ -146,6 +146,12 @@ def _law():
             # where(resuming, state.item_pick_draws, ..)); the copy joins every suspended key (SAVED_ITEM_PICK).
             axes.append(Axis(name, (), inactive_reason="A legal live pending-residual request replays its saved "
                 "item_pick copy (state.item_pick_draws), overriding this fresh coordinate"))
+        elif name == "quick_claw" or name.startswith("held_extra."):
+            # Gen 3 batch W21 (WIRE-RULINGS P8, P9): the resumed step keeps state.quick_claw_draw
+            # (held_extra.turn_quick_claw_draw, ordinary_turn False) and replays state.held_extra_draws; both join every
+            # suspended key (conditioned_future.SAVED_QUICK_CLAW / SAVED_HELD_EXTRA).
+            axes.append(Axis(name, (), inactive_reason="A legal live pending-residual request keeps its saved "
+                "quick_claw_draw and held_extra_draws, overriding this fresh coordinate"))
         else:
             reason = ("No unresolved initial entry; initial_tie is not consumed" if name == "initial_tie"
                 else "A legal live pending-residual request uses its saved capsule, overriding this fresh coordinate")
@@ -473,6 +479,26 @@ def _queued_marker_reachable(metadata, data):
     return _queued_named_moves(metadata, data, SAVED_MARKER_MOVES)
 
 
+# Gen 3 batch W21 (WIRE-RULINGS P8, P9, X20): the resumed step reads the saved quick_claw_draw (runSwitch and residual order)
+# and held_extra_draws (King's Rock and Focus Band of the queued move). The version-1 native resume wire (CAPSULE_FIELDS,
+# unchanged) carries neither, so a root that could read one is refused by name, never planned on a fresh native draw.
+SAVED_QUICK_CLAW_NATIVE_ORDER = "SAVED_QUICK_CLAW_NATIVE_ORDER_UNSUPPORTED"
+SAVED_HELD_EXTRA_QUEUED_MOVE = "SAVED_HELD_EXTRA_QUEUED_MOVE"
+
+
+def _held_item_in_party(table, data, *fields):
+    """Whether any Pokemon of either party holds an item flagged by one of the table's held_extra `fields` (conservative:
+    the whole parties, because a replacement may bring any of them in). False for a table without the group."""
+    group = table.get("held_extra") if isinstance(table, dict) else getattr(table, "held_extra", None)
+    if group is None:
+        return False
+    rows = []
+    for field in fields:
+        values = group.get(field) if isinstance(group, dict) else getattr(group, field)
+        rows.append(tuple(bool(v) for v in (values.tolist() if hasattr(values, "tolist") else values)))
+    return any(0 <= item < len(row) and row[item] for row in rows for side in data["item"] for item in side)
+
+
 def plan_for_suspension(state, index, actions, table, metadata, *, certificate,
                         cap, native_module=None, search_module=None):
     """Bind legality and all four fresh entry-tie cases before JAX executes.
@@ -562,6 +588,14 @@ def plan_for_suspension(state, index, actions, table, metadata, *, certificate,
                 + " (M09a): executing it in the resumed step writes marker state (bits 10, 12 or 13, or the lock_on leaves);"
                 " the version-1 native resume wire (CAPSULE_FIELDS) and future_state's mapping cannot carry that state, so "
                 "the native successor cannot be conditioned on it")
+        # Gen 3 batch W21, after the refusals above.
+        if _held_item_in_party(table, data, "quick_claw"):
+            return refuse(SAVED_QUICK_CLAW_NATIVE_ORDER, "A party holds Quick Claw: the resumed step sorts with the saved "
+                "quick_claw_draw, which the version-1 native resume wire (CAPSULE_FIELDS) cannot carry")
+        if data["queued_actor"] in (0, 1) and _held_item_in_party(table, data, "kings_rock", "focus_band"):
+            return refuse(SAVED_HELD_EXTRA_QUEUED_MOVE, "A queued move remains and a party holds King's Rock or Focus Band: "
+                "the resumed step replays the saved held_extra_draws copy, which the version-1 native resume wire "
+                "(CAPSULE_FIELDS) cannot carry")
         from .transition import action_mask
         # The actual supplied table participates in legality. No native-value
         # equality test is used to hide deterministic table divergences.

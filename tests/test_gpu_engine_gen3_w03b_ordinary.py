@@ -19,6 +19,9 @@ SAME_CLASS = RAW + 101 # a DIFFERENT raw value in the SAME modulo-101 class
 # reviewed literal (8 | 16 x 8 | 100 x 3 | 60 x 4 | 4 x 4), not read from the code under test.
 MULTIHIT_BOUNDS = (8,) + (16,) * 8 + (100,) * 3 + (60,) * 4 + (4,) * 4
 NO_MULTIHIT = [[0] * 20, [0] * 20]
+# Gen 3 batch W21 (WIRE-RULINGS P9): the held_extra stream's per-column bounds, restated as the reviewed literal.
+HELD_EXTRA_BOUNDS = (100,) * 6 + (10,) * 9
+W21_ROWS = 31          # one quick_claw_draw row, then thirty held_extra_draws rows
 
 
 def _values(**overrides):
@@ -57,8 +60,11 @@ def _capsule(pending, random_power=(0, 0), **overrides):
              # Gen 3 batch W06 appended the saved lock_fatigue copy (conditioned_future.SAVED_LOCK_FATIGUE, shape (2,),
              # bound 4); both seats zero here.
              'lock_fatigue_draws': [0, 0],
-             # Gen 3 wave 6 (W19) appended the saved item_pick copy last (shape (2,), bound 60); both cells zero here.
-             'item_pick_draws': [0, 0]}
+             # Gen 3 wave 6 (W19) appended the saved item_pick copy (shape (2,), bound 60); both cells zero here.
+             'item_pick_draws': [0, 0],
+             # Gen 3 batch W21: the kept Quick Claw draw (KEPT_FIELDS; the authored law's quick_claw draw is 0) and the
+             # saved held_extra copy.
+             'quick_claw_draw': 0, 'held_extra_draws': [[0] * 15, [0] * 15]}
     value.update(overrides)
     return value
 
@@ -137,14 +143,17 @@ class CarryBankTests(unittest.TestCase):
         self.assertEqual(law.BANK[42:44], rows)
         self.assertEqual(law.BANK[44:52], later)
         self.assertEqual(law.BANK[52:92], w05)
-        # Gen 3 batch W08 then appends its two rows (92-93) and the sixth JAX-only saved block (18),
-        # Gen 3 batch W06 appends its two rows (94-95) and the seventh JAX-only saved block (19), and
-        # Gen 3 wave 6 (W19) appends its two rows (96-97) and the eighth JAX-only saved block (20).
+        # Gen 3 batch W08 appends 92-93, W06 appends 94-95, W19 appends 96-97, W21 appends 98-128 (31 rows).
         w08 = tuple((f'delayed_accuracy_draws.{seat}', f'delayed_accuracy.{seat}', 100) for seat in range(2))
         w19 = tuple((f'item_pick_draws.{seat}', f'item_pick.{seat}', 60) for seat in range(2))
+        w21 = (('quick_claw_draw', 'quick_claw', 5),) + tuple(
+            (f'held_extra_draws.{seat}.{col}', f'held_extra.{seat}.{col}', bound)
+            for seat in range(2) for col, bound in enumerate(HELD_EXTRA_BOUNDS))
+        self.assertEqual(len(w21), W21_ROWS)
         self.assertEqual(law.BANK[92:94], w08)
         self.assertEqual(law.BANK[94:96], w06)
-        self.assertEqual(law.BANK[96:], w19)
+        self.assertEqual(law.BANK[96:98], w19)
+        self.assertEqual(law.BANK[98:], w21)
         self.assertEqual(law.EFFECT_BANK[10:12], (('shed_skin_draws.0', 'shed_skin.0', 100), ('shed_skin_draws.1', 'shed_skin.1', 100)))
         self.assertEqual(law.EFFECT_BANK[14:], later)
         self.assertEqual(law.SPACE.bounds[42:44], tuple((name, bound) for name, _, bound in rows))
@@ -152,12 +161,14 @@ class CarryBankTests(unittest.TestCase):
         self.assertEqual(law.SPACE.bounds[52:92], tuple((name, bound) for name, _, bound in w05))
         self.assertEqual(law.SPACE.bounds[92:94], tuple((name, bound) for name, _, bound in w08))
         self.assertEqual(law.SPACE.bounds[94:96], tuple((name, bound) for name, _, bound in w06))
-        self.assertEqual(law.SPACE.bounds[96:], tuple((name, bound) for name, _, bound in w19))
+        self.assertEqual(law.SPACE.bounds[96:98], tuple((name, bound) for name, _, bound in w19))
+        self.assertEqual(law.SPACE.bounds[98:], tuple((name, bound) for name, _, bound in w21))
         self.assertEqual(law.CAPSULE[:13], c.CAPSULE_FIELDS)
         self.assertEqual(law.CAPSULE[13:16], (c.SAVED_BLOCK, c.SAVED_CURE, c.SAVED_RANDOM_POWER))
         self.assertEqual(law.CAPSULE[16:17], (c.SAVED_RESIDUAL_TIES,))
         self.assertEqual(law.CAPSULE[17:19], (c.SAVED_MULTIHIT, c.SAVED_DELAYED_ACCURACY))
-        self.assertEqual(law.CAPSULE[19:], (c.SAVED_LOCK_FATIGUE, c.SAVED_ITEM_PICK))
+        self.assertEqual(law.CAPSULE[19:21], (c.SAVED_LOCK_FATIGUE, c.SAVED_ITEM_PICK))
+        self.assertEqual(law.CAPSULE[21:], (c.SAVED_QUICK_CLAW, c.SAVED_HELD_EXTRA))
         self.assertEqual(c.SAVED_MULTIHIT, 'multihit_draws')
         self.assertEqual(c.SAVED_LOCK_FATIGUE, 'lock_fatigue_draws')
         self.assertIn(c.SAVED_LOCK_FATIGUE, law.BANK_FIELDS)
@@ -361,12 +372,14 @@ class LegacyEvidenceSchemaTests(unittest.TestCase):
         del legacy['delayed_accuracy_draws']                               # W08's, later still
         del legacy['lock_fatigue_draws']                                   # W06's, wave 5
         del legacy['item_pick_draws']                                      # W19's, wave 6
+        del legacy['quick_claw_draw'], legacy['held_extra_draws']          # W21's, wave 8
         with self.assertRaisesRegex(ValueError, '^ORDINARY_CAPSULE_FIELDS$'):
             law._capsule(legacy)
         legacy_space = tuple(row for row in law.SPACE.bounds
                              if not row[0].startswith(('random_power_draws.', 'residual_tie_draws.', 'multihit_draws.',
-                                                       'delayed_accuracy_draws.', 'lock_fatigue_draws.', 'item_pick_draws.')))
-        self.assertEqual(len(legacy_space), len(law.SPACE.bounds) - 2 - 8 - 40 - 2 - 2 - 2)
+                                                       'delayed_accuracy_draws.', 'lock_fatigue_draws.', 'item_pick_draws.',
+                                                       'quick_claw_draw', 'held_extra_draws.')))
+        self.assertEqual(len(legacy_space), len(law.SPACE.bounds) - 2 - 8 - 40 - 2 - 2 - 2 - W21_ROWS)
         self.assertNotEqual(json.dumps(legacy_space), json.dumps(law.SPACE.bounds))
 
     def test_pre_w05_ordinary_evidence_is_refused_not_zero_filled(self):
@@ -386,12 +399,14 @@ class LegacyEvidenceSchemaTests(unittest.TestCase):
         del legacy['delayed_accuracy_draws']
         del legacy['lock_fatigue_draws']
         del legacy['item_pick_draws']
+        del legacy['quick_claw_draw'], legacy['held_extra_draws']          # W21's, wave 8
         with self.assertRaisesRegex(ValueError, '^ORDINARY_CAPSULE_FIELDS$'):
             law._capsule(legacy)
         self.assertEqual(dict(law._capsule(_capsule(True)))['multihit_draws'], tuple(tuple(row) for row in NO_MULTIHIT))
         legacy_space = tuple(row for row in law.SPACE.bounds
-                             if not row[0].startswith(('multihit_draws.', 'delayed_accuracy_draws.', 'lock_fatigue_draws.', 'item_pick_draws.')))
-        self.assertEqual(len(legacy_space), len(law.SPACE.bounds) - 40 - 2 - 2 - 2)
+                             if not row[0].startswith(('multihit_draws.', 'delayed_accuracy_draws.', 'lock_fatigue_draws.',
+                                                       'item_pick_draws.', 'quick_claw_draw', 'held_extra_draws.')))
+        self.assertEqual(len(legacy_space), len(law.SPACE.bounds) - 40 - 2 - 2 - 2 - W21_ROWS)
         self.assertEqual(legacy_space[-8:], tuple((f'residual_tie_draws.{col}', 2) for col in range(8)))
         self.assertNotEqual(json.dumps(legacy_space), json.dumps(law.SPACE.bounds))
 

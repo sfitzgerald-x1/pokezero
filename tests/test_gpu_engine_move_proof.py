@@ -2902,8 +2902,12 @@ class _StandinEngine:
         self.destiny_bond, self.explicit_genders, self.explicit_happiness = None, None, None
         self.seen = []
 
+    kept = None   # Gen 3 batch W21: the last step's quick_claw draw, which a resumed request's tape repeats
+
     def _state(self, clock):
+        kept = np.full(self.lanes, -1, np.int32) if self.kept is None else self.kept
         return SimpleNamespace(clock=clock, active=np.zeros((self.lanes, 2), np.int32),
+                               forced_switch=np.zeros((self.lanes, 2), bool), quick_claw_draw=kept,
                                pending_residual=np.array([(l, clock) in self.pending for l in range(self.lanes)]))
 
     def start_rows(self, rows, initial_ties):
@@ -2915,6 +2919,7 @@ class _StandinEngine:
     def advance(self, state, actions, tapes, auxes):
         chance = self.inner.chance(tapes, auxes)
         self.seen.append((copy.deepcopy(tapes), copy.deepcopy(auxes), chance))
+        self.kept = np.asarray(chance.quick_claw)
         return SimpleNamespace(state=self._state(state.clock + 1), invalid_actions=np.zeros(self.lanes, bool))
 
 
@@ -3050,7 +3055,9 @@ class DriverTapeToEngineChanceTests(unittest.TestCase):
         self.assertIs(t0['resuming'], False)
         self.assertIs(t1['resuming'], True)
         self.assertEqual({k: t1[k] for k in ep.DEFAULT_TAPE}, {k: t0[k] for k in ep.DEFAULT_TAPE})
-        self.assertEqual(t1['entry_ties'], mp._random_tape(ep, sc, 0, 1, streams)[1]['entry_ties'])
+        # Gen 3 batch W21: the optional held-item streams are on the tape too and replay with the body.
+        self.assertEqual({k: t1[k] for k in ep.HELD_TAPE}, {k: t0[k] for k in ep.HELD_TAPE})
+        self.assertEqual(t1['entry_ties'],mp._random_tape(ep, sc, 0, 1, streams)[1]['entry_ties'])
         self.assertEqual(np.asarray(engine.seen[1][2].random_power)[0].tolist(), t0['random_power'])
         self.assertEqual(np.asarray(engine.seen[1][2].residual_ties)[0].tolist(), t0['residual_ties'])
         self.assertEqual(np.asarray(engine.seen[1][2].lock_fatigue)[0].tolist(), t0['lock_fatigue'])

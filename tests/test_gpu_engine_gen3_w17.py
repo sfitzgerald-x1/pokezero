@@ -822,7 +822,8 @@ class FutureIdentityTests(unittest.TestCase):
         from gpu_engine import conditioned_future as cf
         keys, complete = [], []
         saved = dict(saved_residual_ties=(0,) * 8, saved_multihit=((0,) * 20,) * 2,
-                     saved_delayed_accuracy=(0, 0), saved_lock_fatigue=(0, 0), saved_item_pick=(0, 0))
+                     saved_delayed_accuracy=(0, 0), saved_lock_fatigue=(0, 0), saved_item_pick=(0, 0),
+                     saved_quick_claw=-1, saved_held_extra=((0,) * 15,) * 2)
         for order in ((2, 0, 1, 3, 4, 5), (2, 1, 0, 3, 4, 5)):
             f, data, meta, native = self.root(order)
             future = f.canonical_jax_future(data, None, meta, certificate=native.certificate)
@@ -1050,10 +1051,12 @@ class StorageTests(unittest.TestCase):
 
     def test_t20_the_generation(self):
         from gpu_engine.state import BattleState
-        self.assertEqual(BattleState._fields[108:], ('fury_cutter_mult', 'fury_cutter_turns', 'party_order'))
-        self.assertEqual((len(self.g.STATE_FIELDS), len(self.g.PRE_PARTY_ORDER_FIELDS)), (111, 108))
-        self.assertEqual(self.g.STATE_SCHEMAS[:2], (self.g.STATE_FIELDS, self.g.PRE_PARTY_ORDER_FIELDS))
-        for schema in self.g.STATE_SCHEMAS[1:]:
+        self.assertEqual(BattleState._fields[108:111], ('fury_cutter_mult', 'fury_cutter_turns', 'party_order'))
+        self.assertEqual((len(self.g.STATE_FIELDS), len(self.g.PRE_HELD_EXTRA_FIELDS), len(self.g.PRE_PARTY_ORDER_FIELDS)),
+                         (113, 111, 108))
+        self.assertEqual(self.g.STATE_SCHEMAS[:3],
+                         (self.g.STATE_FIELDS, self.g.PRE_HELD_EXTRA_FIELDS, self.g.PRE_PARTY_ORDER_FIELDS))
+        for schema in self.g.STATE_SCHEMAS[2:]:
             self.assertFalse(set(self.g.W17_FIELDS) & schema)
             for name in self.g.W17_FIELDS:
                 self.assertNotIn(schema | {name}, self.g.STATE_SCHEMAS)
