@@ -127,8 +127,8 @@ class AllocationSourceTests(unittest.TestCase):
         self.assertEqual(ast.literal_eval(consts['LOCK_FATIGUE_BOUND']), 4)
         chance = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'ChanceInputs')
         fields = [s for s in chance.body if isinstance(s, ast.AnnAssign)]
-        self.assertEqual([f.target.id for f in fields[-4:]], ['residual_ties', 'multihit', 'delayed_accuracy', 'lock_fatigue'])
-        self.assertIsInstance(fields[-1].value, ast.Constant);self.assertIsNone(fields[-1].value.value)
+        self.assertEqual([f.target.id for f in fields[-5:]], ['residual_ties', 'multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick'])
+        self.assertIsInstance(fields[-2].value, ast.Constant);self.assertIsNone(fields[-2].value.value)
         text = ast.unparse(tree)
         # Amended saved policy: a resume replays the ORIGINAL saved copy; the end of the step saves it on suspension and
         # zeroes it otherwise (the resumed value is carried unchanged through a repeated suspension).
