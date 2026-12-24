@@ -398,6 +398,28 @@ class PackedSmokeTests(unittest.TestCase):
     def build(self):
         return builder.build(self.recipe, self.profile, self.shared, files_of=lambda *a, **kw: None)
 
+    @unittest.skipIf(jax is None, 'JAX required')
+    def test_evaluation_refuses_a_declaration_stripped_of_packed_addressing(self):
+        from gpu_engine import mixture_actor
+        runs = self.build()
+        launch = builder.write(self.recipe, runs, self.profile, self.shared, self.root / 'plan')['trunk']
+        spec = dict(declaration=launch['declaration'], runtime=launch['runtime'], plan_arm='B0',
+                    archive=dict(path='/unit/actor.npz', sha256='a' * 64), checkpoint_sha256='b' * 64,
+                    conditioning_id=FORMATS[JUNE], ancestors=[])
+        target = rulesets.get('gen3rb-2026-06')
+        committed = mixture_runtime.training_identity(runs['trunk'][0])
+        metadata = dict(training_identity=committed, trained_from=[])
+        with mock.patch.object(mixture_actor, 'load', return_value=('weights', None, metadata)) as load:
+            evaluation.load_side(spec, target, role='candidate')
+            declaration = json.loads(Path(spec['declaration']['path']).read_bytes())
+            self.assertEqual(declaration.pop('pool_addressing'), 'packed')
+            spec['declaration'] = bind(self.root / 'stripped.json', declaration)
+            with self.assertRaisesRegex(evaluation.MixtureEvaluationError, 'pool addressing'):
+                evaluation.load_side(spec, target, role='candidate')
+            stripped = mixture_runtime.training_identity(load.call_args.kwargs['plan'])
+            self.assertEqual(committed, dict(stripped, pool_addressing='packed'))
+            self.assertNotIn('pool_addressing', stripped)
+
     def test_short_plan_round_trip_and_refusals(self):
         from gpu_engine import v2_fused
         runs = self.build()
@@ -630,7 +652,10 @@ class SegmentedPlanTests(unittest.TestCase):
     def test_the_trunk_and_its_fork_load_against_their_own_declarations(self):
         from gpu_engine import mixture_actor
         june, january = rulesets.get('gen3rb-2026-06'), rulesets.get('gen3rb-2027-01')
-        with mock.patch.object(mixture_actor, 'load', return_value=('weights', None, dict(trained_from=[]))) as load, \
+        def archive(path, *, plan, **kwargs):
+            return 'weights', None, dict(trained_from=[], training_identity=mixture_runtime.training_identity(plan))
+
+        with mock.patch.object(mixture_actor, 'load', side_effect=archive) as load, \
                 mock.patch.object(pool_segments, 'check_presence', side_effect=AssertionError('no pool is opened')):
             trunk = evaluation.load_side(self.spec('trunk', FORMATS[JUNE]), june, role='candidate')
             child = evaluation.load_side(self.spec('specialize', mixtures.LIVE_FORMAT), january, role='candidate')

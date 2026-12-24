@@ -364,6 +364,35 @@ class PackedTests(unittest.TestCase):
                 with self.assertRaisesRegex(metas.MetaError, message):
                     metas.write_jobs(NS(draft=path, packed=True, smoke_games=smoke), ())
 
+    def test_training_identity_binds_only_packed_addressing(self):
+        # Load the stdlib modules under a private package without running pokezero.__init__.
+        spec = importlib.util.spec_from_loader('_monthly', loader=None, is_package=True)
+        package = importlib.util.module_from_spec(spec)
+        package.__path__ = [str(REPO / 'src/pokezero')]
+        with mock.patch.dict(sys.modules, {'_monthly': package}):
+            runtime = importlib.import_module('_monthly.mixture_runtime')
+
+        class Games:
+            team_start = 10
+
+            def __len__(self):
+                return 20
+
+        plan = NS(run_id='trunk', pool_sha256='a' * 64, iterations=[[NS(games=Games())]])
+        legacy = dict(run_id='trunk', pool_sha256='a' * 64, team_rows=[10, 50])
+        self.assertEqual(json.dumps(runtime.training_identity(plan)), json.dumps(legacy))
+        plan.pool_addressing = 'global'
+        self.assertEqual(json.dumps(runtime.training_identity(plan)), json.dumps(legacy))
+        plan.pool_addressing = 'packed'
+        committed = runtime.training_identity(plan)
+        self.assertEqual(committed, dict(legacy, pool_addressing='packed'))
+        del plan.pool_addressing
+        self.assertNotEqual(runtime.training_identity(plan), committed)
+        lineage = [dict(identity, declaration_identity='b' * 64) for identity in (committed, legacy)]
+        self.assertEqual(runtime.check_lineage(lineage, context='unit'), lineage)
+        with self.assertRaisesRegex(ValueError, 'training lineage'):
+            runtime.check_lineage([dict(lineage[0], pool_addressing='global')], context='unit')
+
     def test_smoke_is_explicit_at_declaration_and_launch(self):
         draft = dict(trunk=dict(formats=[], games=200_000_000))
         for games in (40_000, 60_000, 80_000, 100_000):

@@ -1062,7 +1062,11 @@ def specialize_parent(root, checkpoint_sha256, lr_start_policy, *, child_declara
     from pokezero.v5_deferred_evaluation import read_evaluation_declaration
     from pokezero.set_source_mixture import read_declaration as read_mixture
     from pokezero.v5_run import Snapshot
+    from pokezero.mixture_schedule import SMOKE_ROUNDS
+    from pokezero.v5_phasec import CAMPAIGN_GAMES_PER_ROUND
 
+    if child_declaration.get('smoke'):
+        raise ValueError('cannot specialize a smoke child')
     root = root.resolve()
     state = v2_fused_state.read_state(root, include_full_reports=False)
     if state.get('cooldown_parent') is not None:
@@ -1083,6 +1087,10 @@ def specialize_parent(root, checkpoint_sha256, lr_start_policy, *, child_declara
     if not (root / snapshot.checkpoint).resolve().is_relative_to(root):
         raise ValueError('the specialize parent checkpoint must resolve within the parent output')
     declaration = read_evaluation_declaration(root, state['declaration_sha256'], fallback=parent_declaration_path)
+    # An early checkpoint of a full trunk is eligible. Check the entire committed horizon.
+    horizon = sum(batch['games']['game_count'] for batches in declaration['iterations'] for batch in batches)
+    if declaration.get('smoke') or horizon in {n * CAMPAIGN_GAMES_PER_ROUND for n in SMOKE_ROUNDS}:
+        raise ValueError('cannot specialize from a smoke parent')
     completed = len(state['reports'])
     if len(declaration['iterations']) < completed:
         raise ValueError('parent declaration does not cover the committed rounds')
