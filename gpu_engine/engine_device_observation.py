@@ -120,6 +120,9 @@ class Tables(NamedTuple):
     # transformed mon keeps its own base HP in the team writer, gpu_engine/public_team.py project_opponent).
     base_pp: object = None
     original_hp: object = None
+    # Gen 3 batch W10 (M08.R1): restrictions.RestrictionTable over the same move vocabulary, for the VISIBLE request
+    # terms (Taunt, Torment). None when the vocabulary holds no M08 move: no restriction can then be live.
+    restrictions: object = None
 
 
 def compile_tables(metadata, *, catalog):
@@ -185,13 +188,15 @@ def compile_tables(metadata, *, catalog):
         catalog.vocabulary.size, next((i for i, name in enumerate(types) if normalize_id(name) == 'ghost'), -1),
         next((i for i, name in enumerate(moves) if normalize_id(name) == 'struggle'), 0))
     floats = {'base_stats', 'move_numeric', 'prior'}
-    from . import engine_device_belief, engine_device_features
+    from . import engine_device_belief, engine_device_features, restrictions as restriction_rules
     return Tables(*(j.asarray(value, j.float32 if name in floats else j.int32)
         for name, value in zip(Tables._fields, arrays)), engine_device_belief.compile_tables(metadata, catalog),
         engine_device_features.compile_tables(metadata, catalog), j.asarray(category('move:recharge'), j.int32),
         base_pp=j.asarray([catalog.dex.move_info(n).pp if i and catalog.dex.move_info(n) is not None else 0
             for i, n in enumerate(moves)], j.int32),
-        original_hp=j.asarray(np.asarray(sd.original_hp)[species_ids], j.float32))
+        original_hp=j.asarray(np.asarray(sd.original_hp)[species_ids], j.float32),
+        restrictions=(restriction_rules.from_metadata(metadata)
+            if any(name in restriction_rules.KINDS for name in moves) else None))
 
 
 class Observation(NamedTuple):
@@ -379,6 +384,19 @@ def encode(state, public, tables, *, observer_sides, legal_action_mask, self_mov
             for name in LOCK_SLOT_LEAVES + LOCK_MON_LEAVES})
         locked = get_locked_move(request)
     usable = usable_moves(request)[:, 0]
+    if getattr(tables, 'restrictions', None) is not None and getattr(state, 'taunt_counter', None) is not None:
+        # Gen 3 batch W10 (WIRE-RULINGS M08.R1): the request marks a Taunted or Tormented slot disabled, and holds only
+        # Struggle when no slot is left. Both are visible to the owner and read from the owner's own active. A foe's
+        # Imprison is hidden from the request, so no foe leaf is read here (foe_volatile 0). A held getLockedMove()
+        # (W06's locks, the charge, the recharge) wins over both terms, as in request_law.move_offers.
+        from . import restrictions as restriction_rules
+        own_active = lambda name: getattr(state, name)[rows, owner][rows, actor]
+        hard = ((own_active('charge_move') > 0) | (own_active('recharge_counter') > 0) if locked is None
+            else locked.held[:, 0])
+        terms = restriction_rules.mask_terms(tables.restrictions, move, taunt_counter=own_active('taunt_counter'),
+            volatile=own_active('volatile'), last_move=own_active('last_move'), foe_volatile=j.zeros(b, j.uint32),
+            foe_moves=j.zeros((b, 4), j.int32), foe_alive=False, base_usable=usable, hard_locked=hard)
+        usable = j.where(hard[:, None], usable, terms.observed_request)
     struggle = ~j.any(usable, axis=-1)
     # The forced move id of this request (0: none, or the Recharge pseudo-move, which has no dex move).
     charge_move = request.charge_move[:, 0][rows, actor] if locked is None else locked.move[:, 0]

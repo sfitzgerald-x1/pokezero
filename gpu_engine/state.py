@@ -48,9 +48,23 @@ class BattleState(NamedTuple):
     rest_origin: jax.Array         # [B,2,6] bool, current sleep stint was created by Rest
     moves: jax.Array               # [B,2,6,4]
     pp: jax.Array                  # [B,2,6,4]
+    # Gen 3 batch W10 (WIRE-RULINGS M08.R3, open design question P11): DERIVED from disable_move / disable_counter by
+    # canonical move identity (restrictions.disable_mask) wherever a Disable is or was live; the step re-derives it, so a
+    # Transform or a slot change can never leave a stale slot interpretation. Nothing else may write it for Disable.
     disabled: jax.Array            # [B,2,6,4]
     choice_move: jax.Array         # [B,2,6], locked move ID; zero means unlocked
-    last_move: jax.Array           # [B,2,6], diagnostic caller identity; not action-slot history
+    # last_move CONTRACT (Gen 3 batch W10; reviewer's write-ahead verdict section 3, binding): Showdown's pokemon.lastMove
+    # identity, a move id with 0 = no record (Struggle is its own nonzero id). Written ONLY where Showdown's moveUsed runs:
+    # the ordinary runMove after the lock / Encore OverrideAction and the BeforeMove and PP gates (the OUTER move: the
+    # Encore-forced or Choice-locked move, a caller such as Sleep Talk even when its inner selection then fails, never the
+    # inner called move, the submitted slot or a transport placeholder), and the switch-time Pursuit interception's own
+    # explicit moveUsed (pursuit.intercept). A move prevented before moveUsed (BeforeMove, MoveAborted, no PP) keeps the
+    # previous identity; a later miss, immunity, Protect or failure never undoes a record. It is an identity, independent
+    # of slot contents: a slot overwrite or Transform neither rewrites nor reinterprets it, and every comparison
+    # (Disable, Torment, Spite, Grudge, Encore) goes through restrictions.RestrictionTable.canon, which folds every
+    # Hidden Power alias to one id. Departure, faint and a Baton recipient CLEAR it; it is never transferred. Never derive
+    # it (or disable_move) from last_action_index, which is side-owned dispatch-slot history.
+    last_move: jax.Array           # [B,2,6], pokemon.lastMove identity (contract above); not action-slot history
     last_action_kind: jax.Array    # [B,2], NONE/SWITCH/MOVE/STRUGGLE; side-owned
     last_action_index: jax.Array   # [B,2], party/dispatch slot, or -1 for NONE/STRUGGLE
     encore_move: jax.Array         # [B,2,6], noCopy forced caller; zero inactive
@@ -181,6 +195,20 @@ class BattleState(NamedTuple):
     # The one saved suspended-turn copy of ChanceInputs.item_pick ([B,2], bound 60, salt 4123105). Saved when a turn first
     # suspends; a resumed step replays it, so a repeated suspension keeps the original draw; zero otherwise. No Baton.
     item_pick_draws: jax.Array         # [B,2] int32, saved ChanceInputs.item_pick while suspended; 0 otherwise
+    # Gen 3 batch W10 (WIRE-RULINGS M08, P11; g06_move_restriction.md): the restriction leaves, appended after W19's
+    # (BS 103-105). Never read by position. No chance stream. torment / imprison / grudge are volatile bits 20-22
+    # (restrictions.py). taunt_counter is Baton-copied; the two disable leaves are not (noCopy). All reset on departure
+    # and faint.
+    taunt_counter: jax.Array           # [B,2,6] int32, volatiles.taunt.duration: 2 when set, -1 at residual order 10/15; 0 none
+    disable_counter: jax.Array         # [B,2,6] int32, volatiles.disable.duration: 2+draws[s][7] when set (+1 when the
+    #                                    target will not move this turn), -1 in the unnumbered residual tail; 0 none
+    disable_move: jax.Array            # [B,2,6] int32, volatiles.disable's recorded canonical move id (Hidden Power folded); 0 none
+    # Gen 3 batch W11 (WIRE-RULINGS M09a; g07_volatile_bits.md 1.2): lockon's two leaves, appended after W10's
+    # (BS 106-107). Never read by position. No chance stream. Set with LOCK_ON (bit 13) by Lock-On / Mind Reader on the
+    # USER; Baton-copied with the bit (no remap); cleared on holder departure, faint and expiry (duration 2, unnumbered
+    # residual tail).
+    lock_on_counter: jax.Array         # [B,2,6] int32, volatiles.lockon.duration: 2 when set, -1 per residual; 0 none
+    lock_on_target: jax.Array          # [B,2,6] int32, effectState.source as an OPPOSING party index 0..5; -1 none
 
 
 # Gen 3 batch W06: the getLockedMove answerer index of the two external answerers in get_locked_move (the module's
@@ -256,7 +284,9 @@ def empty_state(batch_size: int, *, seed: int = 0) -> BattleState:
         locked_aux=jnp.zeros((b,2,6,5),jnp.int32),bide_damage=mon(),bide_source=jnp.full((b,2,6),-1,jnp.int32),
         locked_stamp=jnp.zeros((b,2,6,5),jnp.int32),lock_clock=mon(),charge_stamp=mon(),recharge_stamp=mon(),
         lock_fatigue_draws=side(),
-        nature=mon(),item_pick_draws=side())
+        nature=mon(),item_pick_draws=side(),
+        taunt_counter=mon(),disable_counter=mon(),disable_move=mon(),
+        lock_on_counter=mon(),lock_on_target=jnp.full((b,2,6),-1,jnp.int32))
 
 
 def bench_indices(active: jax.Array) -> jax.Array:

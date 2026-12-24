@@ -109,10 +109,19 @@ class SavedConstructorComparisonTests(unittest.TestCase):
     LOCK_LEAVES=dict(locked_move=(2,6,5),locked_counter=(2,6,5),locked_aux=(2,6,5),bide_damage=(2,6),bide_source=(2,6),
         locked_stamp=(2,6,5),lock_clock=(2,6),charge_stamp=(2,6),recharge_stamp=(2,6),lock_fatigue_draws=(2,))
 
+    # Gen 3 wave 7: W10's three restriction leaves, then W11's Lock-On pair, each [B,2,6], with their neutral values.
+    WAVE7=dict(taunt_counter=0,disable_counter=0,disable_move=0,lock_on_counter=0,lock_on_target=-1)
+
+    def assertNeutralWave7(self,state,names=None):
+        for name in self.WAVE7 if names is None else names:
+            np.testing.assert_array_equal(getattr(state,name),np.full((1,2,6),self.WAVE7[name],np.int32),err_msg=name)
+
     def packet(self):
         actual={name:[[0],[0]] for name in saved.BattleState._fields}
         for name,shape in self.LOCK_LEAVES.items():
             actual[name]=np.full((2,*shape),-1 if name=='bide_source' else 0,np.int32).tolist()
+        for name,neutral in self.WAVE7.items():
+            actual[name]=np.full((2,2,6),neutral,np.int32).tolist()
         actual['hp']=[[[341]*6,[287]*6],[[193]*6,[211]*6]]
         actual['multihit_draws']=copy.deepcopy(self.MULTIHIT_DRAWS)
         actual.update(copy.deepcopy(self.WAVE3))
@@ -165,9 +174,10 @@ class SavedConstructorComparisonTests(unittest.TestCase):
 
     def test_k_layout_without_multihit_copy_decodes_with_zero_bank_and_malformed_current_copy_refuses(self):
         # K's complete 83-field layout (before Gen 3 W05's saved multihit copy) with K's literal [B] bool pending flags.
-        # Wave 3 (self.WAVE3), Wave 4 (W16's stockpile_layers), Wave 5 (self.LOCK_LEAVES) and Wave 6 (W19) postdate K too.
+        # Wave 3 (self.WAVE3), Wave 4 (W16's stockpile_layers), Wave 5 (self.LOCK_LEAVES), Wave 6 (W19) and Wave 7
+        # (self.WAVE7) postdate K too.
         packet=self.packet()
-        for name in ('multihit_draws',*self.WAVE3,'stockpile_layers',*self.LOCK_LEAVES,'nature','item_pick_draws'):packet['initial_engine_state'].pop(name)
+        for name in ('multihit_draws',*self.WAVE3,'stockpile_layers',*self.LOCK_LEAVES,'nature','item_pick_draws',*self.WAVE7):packet['initial_engine_state'].pop(name)
         packet['initial_engine_state']['pending_residual']=[False,False]
         self.assertEqual(len(packet['initial_engine_state']),83)
         self.assertIn('residual_tie_draws',packet['initial_engine_state'])
@@ -181,6 +191,7 @@ class SavedConstructorComparisonTests(unittest.TestCase):
             np.testing.assert_array_equal(state.stockpile_layers,np.zeros((1,2,6),np.int32))
             np.testing.assert_array_equal(state.nature,np.zeros((1,2,6),np.int32))
             np.testing.assert_array_equal(state.item_pick_draws,np.zeros((1,2),np.int32))
+            self.assertNeutralWave7(state)
             return dict(rows=[dict(root_id=101+index,state_status='UNKNOWN',owners=[])])
         with patch.object(saved.comparison,'collect_constructors',side_effect=collect):
             result=saved.compare_saved(packet,None,None,showdown_root='/not-read',node='not-run',native_seed_start=700)
@@ -202,7 +213,7 @@ class SavedConstructorComparisonTests(unittest.TestCase):
         # leaves as neutral. A mon with a live charge_move and a live recharge_counter has two locks whose order Wave 4
         # never recorded: refused.
         packet=self.packet()
-        for name in (*self.LOCK_LEAVES,'nature','item_pick_draws'):packet['initial_engine_state'].pop(name)
+        for name in (*self.LOCK_LEAVES,'nature','item_pick_draws',*self.WAVE7):packet['initial_engine_state'].pop(name)
         packet['initial_engine_state']['pending_residual']=[False,False]
         self.assertEqual(len(packet['initial_engine_state']),91)
         original=copy.deepcopy(packet);calls=[]
@@ -212,6 +223,7 @@ class SavedConstructorComparisonTests(unittest.TestCase):
             for name,shape in self.LOCK_LEAVES.items():
                 np.testing.assert_array_equal(getattr(state,name),
                     np.full((1,*shape),-1 if name=='bide_source' else 0,np.int32),err_msg=name)
+            self.assertNeutralWave7(state)
             return dict(rows=[dict(root_id=101+index,state_status='UNKNOWN',owners=[])])
         with patch.object(saved.comparison,'collect_constructors',side_effect=collect):
             result=saved.compare_saved(packet,None,None,showdown_root='/not-read',node='not-run',native_seed_start=700)
@@ -233,8 +245,8 @@ class SavedConstructorComparisonTests(unittest.TestCase):
     def test_wave3_intermediate_layouts_decode_neutral_and_partial_or_malformed_ones_refuse(self):
         neutral={name:-1 if name=='future_source' else 0 for name in self.WAVE3}
         w08=tuple(self.WAVE3)[:5]
-        for dropped,count in (((*self.WAVE3,'stockpile_layers',*self.LOCK_LEAVES,'nature','item_pick_draws'),84),
-                              (('active_move_actions','stockpile_layers',*self.LOCK_LEAVES,'nature','item_pick_draws'),89)):
+        later=('stockpile_layers',*self.LOCK_LEAVES,'nature','item_pick_draws',*self.WAVE7)
+        for dropped,count in (((*self.WAVE3,*later),84),(('active_move_actions',*later),89)):
             packet=self.packet();state_packet=packet['initial_engine_state']
             for name in dropped:state_packet.pop(name)
             state_packet['pending_residual']=[False,False]
@@ -246,6 +258,7 @@ class SavedConstructorComparisonTests(unittest.TestCase):
                 for name,value in self.WAVE3.items():
                     expected=np.full((1,2),neutral[name]) if name in dropped else np.asarray(value)[index:index+1]
                     np.testing.assert_array_equal(getattr(state,name),expected,err_msg=name)
+                self.assertNeutralWave7(state)
                 return dict(rows=[dict(root_id=101+index,state_status='UNKNOWN',owners=[])])
             with self.subTest(fields=count),patch.object(saved.comparison,'collect_constructors',side_effect=collect):
                 saved.compare_saved(packet,None,None,showdown_root='/not-read',node='not-run',native_seed_start=700)
@@ -269,6 +282,37 @@ class SavedConstructorComparisonTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,message):
                     saved.compare_saved(packet,None,None,showdown_root='/not-read',node='not-run',native_seed_start=700)
                 collect.assert_not_called()
+
+    def test_wave5_wave6_and_w10_layouts_decode_with_neutral_wave7_leaves_and_partial_ones_refuse(self):
+        # The complete layouts between Wave 5 and the current one keep every leaf they store and gain the later ones as
+        # neutral. No I2 berry is held here, so the unset natures decode.
+        w10=('taunt_counter','disable_counter','disable_move');w11=('lock_on_counter','lock_on_target')
+        for dropped,count in ((('nature','item_pick_draws',*self.WAVE7),101),(tuple(self.WAVE7),103),(w11,106)):
+            packet=self.packet();state_packet=packet['initial_engine_state']
+            state_packet['item_pick_draws']=[[3,59],[0,1]]
+            state_packet['taunt_counter']=np.full((2,2,6),1,np.int32).tolist()
+            for name in dropped:state_packet.pop(name)
+            state_packet['pending_residual']=[False,False]
+            self.assertEqual(len(state_packet),count)
+            calls=[]
+            def collect(pool,teams,state,captured,catalog,**kwargs):
+                index=len(calls);calls.append(index)
+                self.assertNeutralWave7(state,[name for name in self.WAVE7 if name in dropped])
+                if 'taunt_counter' not in dropped:
+                    np.testing.assert_array_equal(state.taunt_counter,np.ones((1,2,6),np.int32))
+                np.testing.assert_array_equal(state.item_pick_draws,
+                    np.zeros((1,2)) if 'item_pick_draws' in dropped else np.asarray([[3,59],[0,1]])[index:index+1])
+                return dict(rows=[dict(root_id=101+index,state_status='UNKNOWN',owners=[])])
+            with self.subTest(fields=count),patch.object(saved.comparison,'collect_constructors',side_effect=collect):
+                saved.compare_saved(packet,None,None,showdown_root='/not-read',node='not-run',native_seed_start=700)
+                self.assertEqual(calls,[0,1])
+        # One leaf of either group missing, or W11's pair without W10's three, is no layout.
+        for dropped in (*((name,) for name in self.WAVE7),w10):
+            packet=self.packet()
+            for name in dropped:packet['initial_engine_state'].pop(name)
+            with self.subTest(partial=dropped),patch.object(saved.comparison,'collect_constructors') as collect:
+                result=saved.compare_saved(packet,None,None,showdown_root='/not-read',node='not-run',native_seed_start=700)
+                self.assertEqual(result['summary']['state_counts'],{'UNKNOWN':2});collect.assert_not_called()
 
     def test_duplicate_or_dropped_original_roster_rejected_before_any_native_work(self):
         packet=self.packet();packet['original_denominator']=3

@@ -4,9 +4,12 @@ from typing import NamedTuple
 import jax
 import jax.numpy as jnp
 
+from . import markers
 from .state import LEECH_SEED, TRUANT, LOCK_SLOT_LEAVES, LOCK_MON_LEAVES
+from .markers import BATON_BITS as MARKER_BATON_COPY
 from .residual_volatiles import BATON_COPY as RESIDUAL_BATON_COPY
 from .power_markers import BATON_COPY as POWER_MARKER_BATON_COPY
+from .restrictions import BATON_COPY_BITS as RESTRICTION_BATON_COPY
 from . import locked_moves as locks
 
 # Gen 3 batch W06 (WIRE-RULINGS M03.R8, R10): the M03 volatile-mask bits Baton Pass carries. The only M03 mask bit is
@@ -20,7 +23,13 @@ M03_BATON_COPY = 0
 # Gen 3 batch W14 (X8, M09c.R4): charge, mudsport, watersport and rage (bits 14-17) pass; none is noCopy in Gen 3 (the
 # Sports: data/mods/gen4/moves.ts noCopy false). Charge and Rage are normally gone first (Baton Pass's own BeforeMove
 # removes Rage, its AfterMove Charge, before the queued switch), so only the Sports are observed to pass.
-BATON_VOLATILE_COPY = LEECH_SEED | TRUANT | RESIDUAL_BATON_COPY | POWER_MARKER_BATON_COPY | M03_BATON_COPY
+# Gen 3 batch W10 (WIRE-RULINGS X8, M08 row): grudge (GRUDGE, bit 22; no noCopy in data/moves.ts:7889-7928) passes, ORed in
+# as the named restrictions constant; torment (20, :19719) and imprison (21, :9505) are noCopy and do not.
+# Gen 3 batch W11 (WIRE-RULINGS X8, M09a.R3): lockon (LOCK_ON, bit 13; Gen 4 sets noCopy false, data/mods/gen4/moves.ts:
+# 763-768) passes; minimize (bit 10) and foresight (bit 12) are noCopy and do not. Each group's named constant is ORed in;
+# no literal mask, and no earlier group's bit is removed.
+BATON_VOLATILE_COPY = (LEECH_SEED | TRUANT | RESIDUAL_BATON_COPY | POWER_MARKER_BATON_COPY | M03_BATON_COPY
+                       | RESTRICTION_BATON_COPY | MARKER_BATON_COPY)
 
 
 class BatonTable(NamedTuple):
@@ -92,4 +101,19 @@ def copy_to_recipient(state, side, target, *, eligible):
             gate = eligible[:, None] if value[rows, side, old].ndim == 2 else eligible
             state = state._replace(**{name: value.at[rows, side, old].set(jnp.where(
                 gate, empty, value[rows, side, old]))})
-    return state
+    # Gen 3 batch W10 (WIRE-RULINGS X8, M08 row; restrictions.BATON_COPY_LEAVES): taunt has no noCopy, so its duration
+    # passes; disable is noCopy (data/moves.ts:3671), so the recipient gets no disable_counter, no disable_move and no
+    # derived disabled slots. last_move is zeroed above, never transferred (verdict section 3). States without the leaves
+    # (fixtures that predate W10) skip it.
+    if hasattr(state, "taunt_counter"):
+        for name in ("taunt_counter", "disable_counter", "disable_move"):
+            value = getattr(state, name)
+            source = value[rows, side, old] if name == "taunt_counter" else jnp.zeros_like(value[rows, side, old])
+            state = state._replace(**{name: value.at[rows, side, target].set(jnp.where(
+                eligible, source, value[rows, side, target]))})
+    # Gen 3 batch W11 (M09a.R3, X8): lockon's two leaves travel with its bit (copyVolatileFrom's shallow clone keeps the
+    # duration and the source, sim/pokemon.ts:1274). The locked target is a FOE party identity, so it is kept as is (no
+    # remap, unlike the own-side trap links above). Every BattleState carries both leaves (state.py): no fallback.
+    counter, locked = markers.baton_copy(state.lock_on_counter, state.lock_on_target, side, old, target,
+                                         eligible=eligible)
+    return state._replace(lock_on_counter=counter, lock_on_target=locked)

@@ -59,11 +59,22 @@ def request_mask(state: state_module.BattleState, table: transition.MoveTable) -
     Arena Trap and Magnet Pull are hidden traps in Gen 3 Showdown requests (``maybeTrapped``) and
     stay legal in ``request_mask`` until a switch attempt is refused. Forced replacements, fainted
     actives, and ``table.combat is None`` match ``transition.action_mask`` identically.
+
+    Gen 3 batch W10 (WIRE-RULINGS M08.R1, restrictions.mask_terms): with the restriction table the
+    move lanes are the simulator's OBSERVED request (``transition.observed_action_mask``): Taunt and
+    Torment are visible and shown disabled, while a foe's Imprison is hidden (the singles active is
+    the last active, sim/pokemon.ts:1046-1048), so the private validator set never leaks here.
+    ``transition.action_mask`` keeps the private set.
     """
     import jax.numpy as jnp
     from . import state as state_mod
 
     base = state_mod.legal_actions(state)
+    # A table without the field (a test double carrying only ``combat``) has no restriction rows.
+    if getattr(table, 'restrictions', None) is not None:
+        from . import transition as transition_mod
+        observed, _ = transition_mod.observed_action_mask(state, table)
+        base = jnp.concatenate((observed[..., :4], base[..., 4:]), axis=-1)
     if table.combat is None:
         return base
     rows = jnp.arange(state.hp.shape[0])[:, None]
@@ -80,12 +91,17 @@ def shown_mask(
     table: transition.MoveTable,
     switch_rejected: jax.Array,
 ) -> jax.Array:
-    """Per-seat shown mask: execution mask after a hidden-trap refusal this turn, else request mask."""
+    """Per-seat shown mask: the execution mask's switch lanes after a hidden-trap refusal this turn, else the
+    request mask. Gen 3 batch W10 (WIRE-RULINGS M08.R1): the move lanes are always the request's. A refused
+    switch reveals the trap only, so the execution mask's private Imprison set must not appear in the retry
+    (without the restriction table both masks have the same move lanes, so nothing changes there)."""
     import jax.numpy as jnp
     from . import transition as transition_mod
 
     flag = jnp.asarray(switch_rejected, dtype=bool)
-    return jnp.where(flag[..., None], transition_mod.action_mask(state, table), request_mask(state, table))
+    shown = request_mask(state, table)
+    retry = jnp.concatenate((shown[..., :4], transition_mod.action_mask(state, table)[..., 4:]), axis=-1)
+    return jnp.where(flag[..., None], retry, shown)
 
 
 def require_execution_view(observation_tables: object, *, context: str = 'request_view') -> str:

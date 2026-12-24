@@ -12,6 +12,9 @@ entry; -1 none). A state without that field has no suspension: ``suspended_repla
 and the law traces only the unsuspended expression.
 
 ``xp`` is the array namespace (jax.numpy inside programs, numpy on host).
+
+Gen 3 batch W10 adds the move-offer half of the law (``move_offers``): Imprison's PRIVATE legal mask versus the
+OBSERVED request, with the no-legal-slot Struggle exception and the rejected-choice update (WIRE-RULINGS M08.R1).
 """
 from __future__ import annotations
 
@@ -77,6 +80,67 @@ def seat_requests(state, *, hp=None, done=None, xp=jnp) -> SeatRequests:
         forced, replacement = switching, any_switching
     waiting = replacement[:, None] & ~forced
     return SeatRequests(raw, suspended, forced, replacement, requested, waiting, refused)
+
+
+class MoveOffers(NamedTuple):
+    """Gen 3 batch W10 (WIRE-RULINGS M08.R1): the active's four move slots split into what the validator ACCEPTS
+    (PRIVATE) and what the request SHOWS (public). Feeding ``legal_private`` to an observation or a public request leaks
+    the opposing imprisoner's moves; observations use ``observed`` and ``maybe_disabled`` only."""
+    legal_private: object    # [B,2,4] the validator's set (sim/side.ts:629,741-756): dispatch legality. PRIVATE.
+    observed: object         # [B,2,4] the request's enabled slots (sim/pokemon.ts:1046-1048,1116)
+    maybe_disabled: object   # [B,2]   request.maybeDisabled (sim/pokemon.ts:1142-1147)
+    rejected: object         # [B,2,4] shown enabled, refused by the validator with a choice error (sim/side.ts:741-756)
+    forced_struggle: object  # [B,2]   no legal slot: any move choice becomes Struggle (sim/side.ts:709-720)
+
+
+def move_offers(state, restrictions, *, usable=None, xp=jnp):
+    """The one composition of the request-time restriction terms (Taunt, Torment, Imprison; restrictions.mask_terms) with
+    the existing canonical usable-move surface (PP, the derived Disable slots, Choice, Encore). ``usable`` is
+    state.usable_moves(state) (passed in: state imports this module). A hard lock (a Solar Beam release or a recharge,
+    which usable already reduced to its single slot) wins over every term, as getLockedMove does (sim/pokemon.ts:
+    1105-1106), and clears maybeDisabled (:1133-1135). The singles active is always the side's last active
+    (sim/pokemon.ts:1213-1220). Read by transition.action_mask (private) and transition.observed_action_mask (public)."""
+    from . import restrictions as restriction_rules
+    rows = xp.arange(state.hp.shape[0])[:, None]
+    sides = xp.arange(2)[None, :]
+    foes = 1 - sides
+    active = state.active
+    moves = state.moves[rows, sides, active]
+    foe_moves = state.moves[rows, foes, active[:, ::-1]]
+    foe_hp = state.hp[rows, foes, active[:, ::-1]]
+    if hasattr(state, 'locked_move'):
+        from .state import get_locked_move
+        hard = get_locked_move(state).held
+    else:
+        charge = state.charge_move[rows, sides, active] > 0
+        recharge = getattr(state, 'recharge_counter', None)
+        hard = charge if recharge is None else charge | (recharge[rows, sides, active] > 0)
+    terms = restriction_rules.mask_terms(restrictions, moves, taunt_counter=state.taunt_counter[rows, sides, active],
+        volatile=state.volatile[rows, sides, active], last_move=state.last_move[rows, sides, active],
+        foe_volatile=state.volatile[rows, foes, active[:, ::-1]], foe_moves=foe_moves, foe_alive=foe_hp > 0,
+        base_usable=usable, last_active=True, hard_locked=hard)
+    legal = xp.where(hard[..., None], usable, terms.legal_private)
+    observed = xp.where(hard[..., None], usable, terms.observed_request)
+    forced = ~xp.any(legal, axis=-1)
+    rejected = observed & ~legal & ~forced[..., None]
+    return MoveOffers(legal, observed, terms.maybe_disabled, rejected, forced)
+
+
+def dispatches_struggle(state, restrictions, *, usable, xp=jnp):
+    """[B,2] seats whose move choice the step dispatches as Struggle: transition.step_with_chance's own rule, for callers
+    that label the executed move. ``restrictions`` None (a table without the M08 rows) leaves PP, Disable, Choice and
+    Encore only. PRIVATE like ``legal_private`` until the move is executed: never an observation input."""
+    if restrictions is None:
+        return ~xp.any(usable, axis=-1)
+    return move_offers(state, restrictions, usable=usable, xp=xp).forced_struggle
+
+
+def rejected_update(offers, slot, *, xp=jnp):
+    """The rejected-choice update (sim/side.ts:756-771): after a choice error on a hidden-disabled slot, that player's
+    request is re-sent with the slot disabled (and its source). ``slot`` [B,2] is the refused move slot (-1 none).
+    Returns the updated observed [B,2,4] mask; a slot that was not rejected leaves the request unchanged."""
+    hit = (xp.arange(4) == slot[..., None]) & offers.rejected
+    return offers.observed & ~hit
 
 
 class RequestBoundaryError(ValueError):

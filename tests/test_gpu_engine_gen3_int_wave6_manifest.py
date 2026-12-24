@@ -42,10 +42,10 @@ DIGEST_COMMAND = 'python -B -m tests.test_gpu_engine_gen3_int_wave6_manifest --p
 
 # =====================================================================================================================
 # PLACEHOLDERS, installed at the reviewer-gated pin step right after the single structural commit on origin/main.
-WAVE6_STRUCTURAL_COMMIT = '12279eb11c3e5ba7099298781089f86eb01379f3'
+WAVE6_STRUCTURAL_COMMIT = 'db2c11c0ec631b48976542542e30a94d6dcb77c5'     # PR #2159 on main: the ONE first-parent commit after WAVE6_BASE_COMMIT that carries wave 6
 FROZEN_W6_STEP_DIGESTS = {
-    'W06': '220963b2b45451e673da14ed3857a0460d616b18bc20ac601c2a622931364b7b',
-    'wave6': '4056e9314236a9bde873d74d997fb9848cfb0396b3dc511b9c9cfd92e1b44493',
+    'W06': '220963b2b45451e673da14ed3857a0460d616b18bc20ac601c2a622931364b7b',     # does not depend on WAVE6_STRUCTURAL_COMMIT
+    'wave6': None,     # re-capture: the digest binds WAVE6_STRUCTURAL_COMMIT, which changed at the squash
 }     # DIGEST_COMMAND output
 # =====================================================================================================================
 
@@ -75,8 +75,10 @@ BASE = wave5.W06_LAYOUT
 LAYOUTS = dict(zip(STEPS, manifest.forward(BASE, ORDER, DELTAS)))
 WAVE6_LAYOUT = LAYOUTS['wave6']
 ALL_WAVE6_MODULES = ('two_turn',)
+POST_W6_MODULES = ('restrictions',)
 DOMAIN_COUNTS = {'W06': 44, 'wave6': 45}
 WITNESS_COUNTS = {'W06': 107, 'wave6': 108}
+ENROLLED_DOMAIN_COUNT, ENROLLED_WITNESS_COUNT = 46, 109
 
 # Every named refusal wave 6 adds, and the words that make a code one of the wave's.
 WAVE6_REFUSALS = frozenset({
@@ -87,14 +89,27 @@ WAVE6_REFUSALS = frozenset({
 WAVE6_WORDS = ('ITEM_PICK', 'I2_NATURE')
 
 
+def prefix_layout6(layout, target=None):
+    """The part of a later layout that wave 6 declared: each appendable structure must BEGIN with target's and is cut
+    to that length; an invariant must be equal whole. An edit inside the prefix raises LayoutError."""
+    target = WAVE6_LAYOUT if target is None else target
+    out = {}
+    for key in wave3.W3_STRUCTURES:
+        present, want = tuple(layout[key]), tuple(target[key])
+        if (present != want) if key in manifest.INVARIANT else (present[:len(want)] != want):
+            raise manifest.LayoutError(f'{key}: the tree does not keep the wave-6 layout {want!r} as its prefix')
+        out[key] = present[:len(want)]
+    return out
+
+
 def live_layout():
-    return wave3.extract3(manifest.read_tree)
+    return prefix_layout6(wave3.extract3(manifest.read_tree))
 
 
 def tree_problems(read):
-    """The tree of `read` is exactly W06 + the wave-6 delta, and _complete_key gives no keyword a default."""
+    """The tree of `read` keeps W06 + the wave-6 delta as its prefix, and _complete_key gives no keyword a default."""
     try:
-        layout = wave3.extract3(read)
+        layout = prefix_layout6(wave3.extract3(read))
         problems = manifest.chain_problems(BASE, layout, ORDER, DELTAS)
         return problems + wave2.complete_key_default_problems(read(manifest.CONDITIONED))
     except wave2._READ_ERRORS as error:
@@ -128,8 +143,8 @@ MUTATIONS = (
      '(f"item_pick.{side}", ITEM_PICK_BOUND) for side in range(2)', '(f"item_pick.{side}", ITEM_PICK_BOUND) for side in range(1)'),
     ('the finite-law bound changed', manifest.FINITE_LAW, 'ITEM_PICK_BOUND = 60\n', 'ITEM_PICK_BOUND = 61\n'),
     ('Baton suspension leaf dropped', manifest.BATON, "'lock_fatigue_draws','item_pick_draws')\n", "'lock_fatigue_draws')\n"),
-    ('storage generation merged into W06', manifest.STORAGE, 'STATE_SCHEMAS = (STATE_FIELDS, PRE_ITEM_PICK_FIELDS,',
-     'STATE_SCHEMAS = (STATE_FIELDS,'),
+    ('storage generation merged into W06', manifest.STORAGE,
+     'PRE_RESTRICTION_FIELDS, PRE_ITEM_PICK_FIELDS,', 'PRE_RESTRICTION_FIELDS,'),
     ('_complete_key keyword defaulted', manifest.CONDITIONED, 'saved_lock_fatigue, saved_item_pick):',
      'saved_lock_fatigue, saved_item_pick=None):'),
     ('saved mapping keys a bank twice', manifest.CONDITIONED, 'SAVED_ITEM_PICK: saved_item_pick}}',
@@ -165,7 +180,7 @@ class LayoutTests(unittest.TestCase):
         text = manifest.read_tree(manifest.STORAGE)
         layout = live_layout()
         self.assertTrue(manifest.storage_complete(layout, manifest.storage_layout(text)[0]))
-        self.assertEqual(manifest.accepted_storage_sets(text)[-1], frozenset(WAVE6_LAYOUT['battle_state']))
+        self.assertIn(frozenset(WAVE6_LAYOUT['battle_state']), manifest.accepted_storage_sets(text))
 
     def test_the_wave5_prefix_is_a_no_op_on_the_w06_layout_and_cuts_the_live_one(self):
         self.assertEqual(wave5.prefix_layout5(BASE), BASE)
@@ -174,19 +189,21 @@ class LayoutTests(unittest.TestCase):
 
 class EnrolmentTests(unittest.TestCase):
     def test_module_lists_and_tables(self):
-        self.assertEqual(ALL_WAVE6_MODULES, wave5.POST_W5_MODULES)
+        self.assertEqual(ALL_WAVE6_MODULES + POST_W6_MODULES, wave5.POST_W5_MODULES)
         w5_modules = tuple(sorted((*wave3.W3_DOMAIN_MODULES, *wave4.MODULES.values(), *wave5.ALL_WAVE5_MODULES)))
-        enrolled = tuple(sorted((*w5_modules, *ALL_WAVE6_MODULES)))
-        self.assertEqual((len(w5_modules), len(enrolled)), (DOMAIN_COUNTS['W06'], DOMAIN_COUNTS['wave6']))
+        w6_modules = tuple(sorted((*w5_modules, *ALL_WAVE6_MODULES)))
+        enrolled = tuple(sorted((*w6_modules, *POST_W6_MODULES)))
+        self.assertEqual((len(w5_modules), len(w6_modules), len(enrolled)),
+                         (DOMAIN_COUNTS['W06'], DOMAIN_COUNTS['wave6'], ENROLLED_DOMAIN_COUNT))
         for site in wave2.MODULE_LISTS:
             with self.subTest(site=site):
                 self.assertEqual(tuple(pins.modules(*site)), enrolled)
         for site in pins.DOMAIN_TABLES:
             with self.subTest(site=site):
                 self.assertEqual(tuple(pins.table(*site)), tuple(n + '.py' for n in enrolled))
-                self.assertEqual(pins.PIN_COUNTS[site], DOMAIN_COUNTS['wave6'])
+                self.assertEqual(pins.PIN_COUNTS[site], ENROLLED_DOMAIN_COUNT)
         witness = pins.table(*wave2.WITNESS_TABLE)
-        self.assertEqual((len(witness), pins.PIN_COUNTS[wave2.WITNESS_TABLE]), (WITNESS_COUNTS['wave6'],) * 2)
+        self.assertEqual((len(witness), pins.PIN_COUNTS[wave2.WITNESS_TABLE]), (ENROLLED_WITNESS_COUNT,) * 2)
         self.assertIn('two_turn.py', set(witness))
 
 

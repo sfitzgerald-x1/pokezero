@@ -233,8 +233,35 @@ GEN3_W23_ENTRY_DELTA=(
  ("flag({'shedskin'}),\n        rain_dish=flag({'raindish'}))\n",
   "flag({'shedskin'}))\n"),
 )
-# Every declared entry edit on this head, in the order they are undone.
-GEN3_ENTRY_DELTA=GEN3_W04B_ENTRY_DELTA+GEN3_W23_ENTRY_DELTA
+# Gen 3 batch W10's declared entry delta: depart ends Taunt and Disable (their three leaves and the derived disabled slots).
+GEN3_W10_ENTRY_DELTA=(
+ ('''    # Gen 3 batch W10 (WIRE-RULINGS M08.R4, X8): switchOut's clearVolatile ends taunt and disable (their leaves zero; the
+    # torment / imprison / grudge bits went with `volatile` above). A departing holder of a live Disable loses its derived
+    # disabled slots too (state.py P11); slots that no Disable produced are left as they are. States without the leaves
+    # (fixtures that predate W10) skip it.
+    if hasattr(state,'disable_move'):
+        live_disable=eligible & (state.disable_move[rows,side,active]>0)
+        state=state._replace(disabled=state.disabled.at[rows,side,active].set(jnp.where(live_disable[:,None],False,
+            state.disabled[rows,side,active])))
+        for name in ('taunt_counter','disable_counter','disable_move'):
+            value=getattr(state,name)
+            state=state._replace(**{name:value.at[rows,side,active].set(jnp.where(eligible,0,value[rows,side,active]))})
+''',''),
+)
+# Gen 3 batch W11's declared entry delta: depart ends Lock-On (its two leaves), after a Baton recipient took its copy.
+GEN3_W11_ENTRY_DELTA=(
+ ('''    # Gen 3 batch W11 (WIRE-RULINGS M09a.R3, X8): clearVolatile ends the departing holder's lockon with the rest of its
+    # mask (zeroed above), so its two leaves reset too (markers.depart_clear: counter 0, target -1). A Baton recipient
+    # received its copy BEFORE this call (baton.copy_to_recipient), so the copy survives. A lock whose TARGET departs is
+    # not ended: the holder keeps it, and it covers only that same party identity if it returns (data/moves.ts:10421-10426
+    # compare Pokemon objects). Every BattleState carries both leaves (state.py): no fallback.
+    from . import markers
+    counter,target=markers.depart_clear(state.lock_on_counter,state.lock_on_target,side,active,eligible=eligible)
+    state=state._replace(lock_on_counter=counter,lock_on_target=target)
+''',''),
+)
+# Every declared entry edit left after undo_w16_entry (W04b + W23 + W10), in the order they are undone.
+GEN3_ENTRY_DELTA=GEN3_W04B_ENTRY_DELTA+GEN3_W23_ENTRY_DELTA+GEN3_W10_ENTRY_DELTA
 
 
 def undo_entry(text,delta=GEN3_ENTRY_DELTA):
@@ -290,8 +317,8 @@ GEN3_W06_ENTRY_DELTA=(
 
 
 def undo_w16_entry(text):
- """The entry module with waves 3-5 depart clears (W06, W16, W12) undone, leaving W04b + W23."""
- return undo_entry(undo_entry(undo_entry(text,GEN3_W06_ENTRY_DELTA),GEN3_W16_ENTRY_DELTA),GEN3_W12_ENTRY_DELTA)
+ """The entry module with depart clears W11, W06, W16, W12 undone, leaving W04b + W23 + W10."""
+ return undo_entry(undo_entry(undo_entry(undo_entry(text,GEN3_W11_ENTRY_DELTA),GEN3_W06_ENTRY_DELTA),GEN3_W16_ENTRY_DELTA),GEN3_W12_ENTRY_DELTA)
 
 
 def _sha256(text):
@@ -307,7 +334,7 @@ def assert_entry_is_pinned_plus_declared(case,text,old,delta=GEN3_ENTRY_DELTA):
  """The guard: `text` with `delta` undone is the pinned blob byte for byte (sha256), and its default program equals
  the pinned one. Any undeclared, missing, repeated or changed edit raises AssertionError."""
  restored=undo_entry(text,delta)
- case.assertEqual(_sha256(restored),_sha256(old),'entry.py minus the declared W04b and W23 deltas is not the pinned transition')
+ case.assertEqual(_sha256(restored),_sha256(old),'entry.py minus the declared W04b, W23 and W10 deltas is not the pinned transition')
  case.assertEqual(default_entry_program(restored,require_infatuation=True),default_entry_program(old,require_infatuation=True))
  return restored
 
@@ -418,7 +445,7 @@ class OrdinaryIntimidateEntryTests(unittest.TestCase):
   # ... and neither unknown bit the guard rows above require appears without a guard (bit 1, UNINSTRUMENTED, is the tape's baseline).
   self.assertFalse(bool((clean.refusal[:7]&512).any()));self.assertFalse(bool((clean.refusal[:7]&256).any()))
  def test_original_default_ast_constructor_api_and_source_callback(self):
-  # The entry module is the pinned transition PLUS W04b, W12, W16, W06 and W23 (see the delta tests below).
+  # The entry module is the pinned transition PLUS W04b, W12, W16, W06, W23, W10 and W11 (see the delta tests below).
   source=undo_w16_entry(Path('gpu_engine/entry.py').read_text());old=pinned_entry_text()
   expected=default_entry_program(old,require_infatuation=True)
   assert_entry_is_pinned_plus_declared(self,source,old)
@@ -440,7 +467,7 @@ class OrdinaryIntimidateEntryTests(unittest.TestCase):
   self.assertNotEqual(undo_w16_entry(live),live)
   # Without undoing waves 3-5 first, W04b + W23's delta alone does not reach the pinned blob.
   with self.assertRaises(AssertionError):assert_entry_is_pinned_plus_declared(self,live,old)
-  pre_w06=undo_entry(live,GEN3_W06_ENTRY_DELTA)
+  pre_w06=undo_entry(undo_entry(live,GEN3_W11_ENTRY_DELTA),GEN3_W06_ENTRY_DELTA)
   (current,previous),=GEN3_W16_ENTRY_DELTA
   self.assertEqual(pre_w06.count(current),1)
   for name,changed in (('missing',pre_w06.replace(current,previous)),('repeated',pre_w06.replace(current,current+current)),

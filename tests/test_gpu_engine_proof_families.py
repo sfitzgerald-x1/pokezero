@@ -182,6 +182,9 @@ WAVE4_STILL_WAITING = {'W09': (), 'W14': (), 'W16': ()}
 # Gen 3 batch W06 (gpu_engine/ported/m03.json) admits Thrash, Outrage, Petal Dance (D10), Rollout, Ice Ball (S21), Defense
 # Curl, Uproar and Bide: their families are TODAY.
 W06_ADMITTED_FAMILIES = ('D10', 'S21', 'SG-bide', 'SG-defensecurl', 'SG-uproar')
+# Gen 3 batch W10 (gpu_engine/ported/m08.json) and batch W11 (gpu_engine/ported/m09a.json): their families are TODAY.
+W10_ADMITTED_FAMILIES = ('SG-disable', 'SG-grudge', 'SG-imprison', 'SG-spite', 'SG-taunt', 'SG-torment')
+W11_ADMITTED_FAMILIES = ('S22', 'S23', 'SG-minimize')
 # The waiting-family fixture of the wire-batch tests (D03a's role until W05 landed): still WAIT, at W27, no admitted
 # member, no owner-decision metadata.
 WAITING_FIXTURE, WAITING_FIXTURE_BATCH = 'SG-magiccoat', 'W27'
@@ -1532,6 +1535,23 @@ class FamilyTableTests(unittest.TestCase):
                 doc = self.mutated()
                 fam(doc, fid).update(status='WAIT', wire_batch='W06')
                 self.assertFlags(check_status_vs_ported(doc, self.admitted), f'{fid}: waiting family has admitted members')
+
+    def test_w10_and_w11_families_are_today(self):
+        """Wave 7: m08.json admits the six M08 moves and m09a.json the five M09a moves. W11 survives as D08's re-proof
+        batch only (REQUIRED_REPROOFS)."""
+        moves = {'W10': {'disable', 'grudge', 'imprison', 'spite', 'taunt', 'torment'},
+                 'W11': {'lockon', 'mindreader', 'foresight', 'odorsleuth', 'minimize'}}
+        for batch, families in (('W10', W10_ADMITTED_FAMILIES), ('W11', W11_ADMITTED_FAMILIES)):
+            for fid in families:
+                family = fam(self.doc, fid)
+                self.assertEqual((family['status'], family['wire_batch']), ('TODAY', None), fid)
+                self.assertTrue(all(k in self.admitted[kind] for kind, k in refs(family)), fid)
+            self.assertEqual({k for fid in families for _, k in refs(fam(self.doc, fid))}, moves[batch])
+            self.assertNotIn(batch, {f['wire_batch'] for f in self.doc['families'].values()})
+        doc = self.mutated()
+        fam(doc, 'SG-taunt').update(status='WAIT', wire_batch='W10')
+        self.assertFlags(check_status_vs_ported(doc, self.admitted),
+                         "SG-taunt: waiting family has admitted members ['taunt']")
 
     def test_status_matches_ported_negative(self):
         # Gen 3 batch W05: the unadmitted-member fixture is Beat Up (Double Kick's role until W05 admitted it).

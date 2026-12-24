@@ -17,12 +17,12 @@ SOURCE = ROOT / "gpu_engine/transition.py"
 # residual_volatiles (wave-1 integration, W13: after residual_order), side_conditions (W04), held_extra, markers
 # and multihit (wave-2 integration, W05), berries and power_markers (RL / W09 / W14), future_attack (W08) and
 # gated_moves (W12, wave-3 integration), stockpile (W16, wave-4 integration), locked_moves (W06, wave-5 integration),
-# and two_turn (W07, wave-6 integration).
+# two_turn (W07, wave-6 integration), and restrictions (W10, wave-7 integration: after residual_volatiles).
 REVIEWED_DOMAIN_MODULES = tuple((
     "absorption action_history baton berries combat critical damage_moves effects encore "
     "entry focus_punch forecast formula_moves future_attack gated_moves held_extra infatuation items linked_traps locked_moves markers mechanics multihit ohko "
     "phazing power_markers pressure pursuit "
-    "random_power request_law residual_order residual_volatiles secondary "
+    "random_power request_law residual_order residual_volatiles restrictions secondary "
     "self_destruct side_conditions sleep_talk solar_beam state stockpile sustain transform transition two_turn variable_moves "
     "weather").split())
 

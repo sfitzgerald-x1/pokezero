@@ -1386,6 +1386,16 @@ def derived_volatiles(c,state,use):
         from .state import ATTRACT
         bag=bag.at[:,VOLATILE_NAMES.index('attract')].set(
             ((_get(state,'volatile',side)&j.uint32(ATTRACT))!=0)&(_get(state,'hp',side)>0))
+        # Gen 3 batch W10 (M08): taunt = taunt_counter>0 (-start|X|move: Taunt at the hit, -end at the order-10
+        # subOrder-15 residual), disable = disable_move>0 (-start|X|Disable|<move>, -end at its tick), torment / imprison /
+        # grudge = bits 20-22 (restrictions.py). Each is hp-gated like encore: the step-end faint clear zeroes them after a
+        # read inside the step. States without the leaves (authored fixtures, older layouts) are left alone.
+        if hasattr(state,'taunt_counter'):
+            alive=_get(state,'hp',side)>0;bits=_get(state,'volatile',side)
+            for name,value in (('taunt',_get(state,'taunt_counter',side)>0),('disable',_get(state,'disable_move',side)>0),
+                               ('torment',(bits&j.uint32(1<<20))!=0),('imprison',(bits&j.uint32(1<<21))!=0),
+                               ('grudge',(bits&j.uint32(1<<22))!=0)):
+                if name in VOLATILE_NAMES:bag=bag.at[:,VOLATILE_NAMES.index(name)].set(value&alive)
         c=c._replace(trackers=_write(c.trackers,'public_volatiles',side,p,bag,use))
     return c
 
@@ -1492,7 +1502,10 @@ def baton_copy(c,state,side,outgoing,use):
     # too (showdown.py:5170-5172; baton.py copies ROOTED and CURSED); nightmare is noCopy (data/moves.ts:12718) and is not.
     # 'rage' is there as well, but Baton Pass's own attempt has already cleared it (destiny_bond), so none is passed.
     # Gen 3 batch W06: bide and uproar are in B2's transferred set as well (showdown.py:5170-5172).
-    names={'confusion','leechseed','substitute','solarbeam','partiallytrapped','ingrain','curse','rage','bide','uproar',*PERISH_BAG}
+    # Gen 3 batch W10: taunt and grudge are transferred too (showdown.py:5170; baton.py copies taunt_counter and GRUDGE);
+    # disable, torment and imprison are not (baton.py drops the disable leaves and bits 20/21).
+    names={'confusion','leechseed','substitute','solarbeam','partiallytrapped','ingrain','curse','rage','bide','uproar',
+           'taunt','grudge',*PERISH_BAG}
     allowed=j.asarray([name in names for name in VOLATILE_NAMES])
     bag=_li.take(c.trackers.public_volatiles,r,side,src)&allowed[None,:]
     c=c._replace(trackers=_write(c.trackers,'public_volatiles',side,p,bag,use))

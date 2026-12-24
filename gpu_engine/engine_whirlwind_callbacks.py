@@ -181,6 +181,15 @@ def _departed(p,incoming):
   from .state import LOCK_SLOT_LEAVES, LOCK_MON_LEAVES
   for n in LOCK_SLOT_LEAVES+LOCK_MON_LEAVES:
    x=getattr(s,n);s=s._replace(**{n:x.at[r,side,old].set(-1 if n=='bide_source' else 0)})
+ # Gen 3 batch W10: entry.depart clears taunt_counter, disable_counter, disable_move (and derived disabled slots where disable_move > 0).
+ if hasattr(s,'disable_move'):
+  live_disable=s.disable_move[r,side,old]>0
+  s=s._replace(disabled=s.disabled.at[r,side,old].set(j.where(live_disable[:,None],False,s.disabled[r,side,old])))
+  for n in('taunt_counter','disable_counter','disable_move'):
+   x=getattr(s,n);s=s._replace(**{n:x.at[r,side,old].set(0)})
+ # Gen 3 batch W11: entry.depart clears the departing holder's lockon pair (counter -> 0, target -> -1).
+ if hasattr(s,'lock_on_counter'):
+  s=s._replace(lock_on_counter=s.lock_on_counter.at[r,side,old].set(0),lock_on_target=s.lock_on_target.at[r,side,old].set(-1))
  return s._replace(active=s.active.at[r,side].set(incoming),active_turns=s.active_turns.at[r,side].set(0),trapped=s.trapped.at[r,side].set(False),baton_pass=s.baton_pass.at[r,side].set(False),last_action_kind=s.last_action_kind.at[r,side].set(1),last_action_index=s.last_action_index.at[r,side].set(incoming))
 
 def install(tape,p,state,changed):

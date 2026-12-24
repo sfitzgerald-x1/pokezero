@@ -388,7 +388,9 @@ class LayoutDecodeTests(unittest.TestCase):
         # W05 (VERDICT-W05-DESIGN Q7, the exact declaration): K's complete W13 layout is PRE_MULTIHIT_FIELDS (83 fields).
         # Wave 3 appends two generations after W05's 84: W08's five leaves (89), then W12's action count (90).
         # Wave 4 (W16) appends stockpile_layers (91); Wave 5 (W06) appends its ten lock leaves (101);
-        # Wave 6 (W19) appends nature and item_pick_draws together (103, current). Newest first.
+        # Wave 6 (W19) appends nature and item_pick_draws together (103, PRE_RESTRICTION_FIELDS);
+        # Wave 7 appends W10's three restriction leaves (106, PRE_LOCK_ON_FIELDS) and W11's two Lock-On leaves
+        # (108, current). Newest first in STATE_SCHEMAS.
         self.assertEqual(g.MULTIHIT_FIELDS, ('multihit_draws',))
         self.assertEqual(g.ITEM_PICK_FIELDS, ('nature', 'item_pick_draws'))
         self.assertEqual(g.PRE_MULTIHIT_FIELDS, g.PRE_RESIDUAL_TIES_FIELDS | frozenset(g.RESIDUAL_TIES_FIELDS))
@@ -398,46 +400,56 @@ class LayoutDecodeTests(unittest.TestCase):
         self.assertEqual(g.STOCKPILE_FIELDS, ('stockpile_layers',))
         self.assertEqual(g.PRE_LOCK_FIELDS, g.PRE_STOCKPILE_FIELDS | frozenset(g.STOCKPILE_FIELDS))
         self.assertEqual(g.PRE_ITEM_PICK_FIELDS, g.PRE_LOCK_FIELDS | frozenset(g.LOCK_FIELDS))
-        self.assertEqual(g.STATE_FIELDS, g.PRE_ITEM_PICK_FIELDS | frozenset(g.ITEM_PICK_FIELDS))
-        self.assertEqual(tuple(map(len, (g.STATE_FIELDS, g.PRE_ITEM_PICK_FIELDS, g.PRE_LOCK_FIELDS, g.PRE_STOCKPILE_FIELDS,
+        self.assertEqual(g.PRE_RESTRICTION_FIELDS, g.PRE_ITEM_PICK_FIELDS | frozenset(g.ITEM_PICK_FIELDS))
+        self.assertEqual(g.PRE_LOCK_ON_FIELDS, g.PRE_RESTRICTION_FIELDS | frozenset(g.RESTRICTION_FIELDS))
+        self.assertEqual(g.STATE_FIELDS, g.PRE_LOCK_ON_FIELDS | frozenset(g.LOCK_ON_FIELDS))
+        self.assertEqual(tuple(map(len, (g.STATE_FIELDS, g.PRE_LOCK_ON_FIELDS, g.PRE_RESTRICTION_FIELDS,
+                                         g.PRE_ITEM_PICK_FIELDS, g.PRE_LOCK_FIELDS, g.PRE_STOCKPILE_FIELDS,
                                          g.PRE_ACTIVE_MOVE_ACTIONS_FIELDS, g.PRE_FUTURE_ATTACK_FIELDS,
-                                         g.PRE_MULTIHIT_FIELDS))), (103, 101, 91, 90, 89, 84, 83))
-        self.assertEqual(g.STATE_SCHEMAS, (g.STATE_FIELDS, g.PRE_ITEM_PICK_FIELDS, g.PRE_LOCK_FIELDS, g.PRE_STOCKPILE_FIELDS,
+                                         g.PRE_MULTIHIT_FIELDS))), (108, 106, 103, 101, 91, 90, 89, 84, 83))
+        self.assertEqual(g.STATE_SCHEMAS, (g.STATE_FIELDS, g.PRE_LOCK_ON_FIELDS, g.PRE_RESTRICTION_FIELDS,
+                                           g.PRE_ITEM_PICK_FIELDS, g.PRE_LOCK_FIELDS, g.PRE_STOCKPILE_FIELDS,
                                            g.PRE_ACTIVE_MOVE_ACTIONS_FIELDS, g.PRE_FUTURE_ATTACK_FIELDS,
                                            g.PRE_MULTIHIT_FIELDS, g.PRE_RESIDUAL_TIES_FIELDS,
                                            g.PRE_RANDOM_POWER_FIELDS, g.PRE_SIDE_CONDITION_FIELDS, g.PRE_SUSPENSION_FIELDS,
                                            g.PRE_CURE_FIELDS, g.PRE_TRANSFORM_FIELDS))
-        # K's wave-1 identity, kept as history: W03b + residual_ties = W13 (6); + multihit = W05 (5); + W08 (4); + W12 (3);
-        # + W16 (2); + W06 (1); + W19 (0, STATE_FIELDS). Checked by equality.
-        self.assertEqual(g.STATE_SCHEMAS[7] | frozenset(g.RESIDUAL_TIES_FIELDS), g.STATE_SCHEMAS[6])
-        self.assertEqual(g.STATE_SCHEMAS[6] | frozenset(g.MULTIHIT_FIELDS), g.STATE_SCHEMAS[5])
-        self.assertEqual(g.STATE_SCHEMAS[5] | frozenset(g.FUTURE_ATTACK_FIELDS), g.STATE_SCHEMAS[4])
-        self.assertEqual(g.STATE_SCHEMAS[4] | frozenset(g.ACTIVE_MOVE_ACTIONS_FIELDS), g.STATE_SCHEMAS[3])
-        self.assertEqual(g.STATE_SCHEMAS[3] | frozenset(g.STOCKPILE_FIELDS), g.STATE_SCHEMAS[2])
-        self.assertEqual(g.STATE_SCHEMAS[2] | frozenset(g.LOCK_FIELDS), g.STATE_SCHEMAS[1])
-        self.assertEqual(g.STATE_SCHEMAS[1] | frozenset(g.ITEM_PICK_FIELDS), g.STATE_FIELDS)
+        # K's wave-1 identity, kept as history: W03b + residual_ties = W13 (8); + multihit = W05 (7); + W08 (6); + W12 (5);
+        # + W16 (4); + W06 (3); + W19 (2); + W10 (1); + W11 (0, STATE_FIELDS). Checked by equality.
+        self.assertEqual(g.STATE_SCHEMAS[9] | frozenset(g.RESIDUAL_TIES_FIELDS), g.STATE_SCHEMAS[8])
+        self.assertEqual(g.STATE_SCHEMAS[8] | frozenset(g.MULTIHIT_FIELDS), g.STATE_SCHEMAS[7])
+        self.assertEqual(g.STATE_SCHEMAS[7] | frozenset(g.FUTURE_ATTACK_FIELDS), g.STATE_SCHEMAS[6])
+        self.assertEqual(g.STATE_SCHEMAS[6] | frozenset(g.ACTIVE_MOVE_ACTIONS_FIELDS), g.STATE_SCHEMAS[5])
+        self.assertEqual(g.STATE_SCHEMAS[5] | frozenset(g.STOCKPILE_FIELDS), g.STATE_SCHEMAS[4])
+        self.assertEqual(g.STATE_SCHEMAS[4] | frozenset(g.LOCK_FIELDS), g.STATE_SCHEMAS[3])
+        self.assertEqual(g.STATE_SCHEMAS[3] | frozenset(g.ITEM_PICK_FIELDS), g.STATE_SCHEMAS[2])
+        self.assertEqual(g.STATE_SCHEMAS[2] | frozenset(g.RESTRICTION_FIELDS), g.STATE_SCHEMAS[1])
+        self.assertEqual(g.STATE_SCHEMAS[1] | frozenset(g.LOCK_ON_FIELDS), g.STATE_FIELDS)
         # The residual_ties leaf on any layout OLDER than W03b is not an accepted schema (K's check, same layouts).
-        for schema in g.STATE_SCHEMAS[8:]:
+        for schema in g.STATE_SCHEMAS[10:]:
             self.assertNotIn(schema | frozenset(g.RESIDUAL_TIES_FIELDS), g.STATE_SCHEMAS)
         # W05: the multihit leaf on any layout OLDER than W13 is not an accepted schema, with or without the W13 leaf.
-        for schema in g.STATE_SCHEMAS[7:]:
+        for schema in g.STATE_SCHEMAS[9:]:
             self.assertNotIn(schema | frozenset(g.MULTIHIT_FIELDS), g.STATE_SCHEMAS)
-        for schema in g.STATE_SCHEMAS[8:]:
+        for schema in g.STATE_SCHEMAS[10:]:
             self.assertNotIn(schema | frozenset(g.RESIDUAL_TIES_FIELDS) | frozenset(g.MULTIHIT_FIELDS), g.STATE_SCHEMAS)
-        # Waves 3-6: each wave's leaves only on its immediate predecessor or later.
-        for schema in g.STATE_SCHEMAS[6:]:
+        # Waves 3-7: each wave's leaves only on its immediate predecessor or later.
+        for schema in g.STATE_SCHEMAS[8:]:
             self.assertNotIn(schema | frozenset(g.FUTURE_ATTACK_FIELDS), g.STATE_SCHEMAS)
-        for schema in g.STATE_SCHEMAS[5:]:
+        for schema in g.STATE_SCHEMAS[7:]:
             self.assertNotIn(schema | frozenset(g.ACTIVE_MOVE_ACTIONS_FIELDS), g.STATE_SCHEMAS)
-        for schema in g.STATE_SCHEMAS[4:]:
+        for schema in g.STATE_SCHEMAS[6:]:
             self.assertNotIn(schema | frozenset(g.STOCKPILE_FIELDS), g.STATE_SCHEMAS)
-        for schema in g.STATE_SCHEMAS[3:]:
+        for schema in g.STATE_SCHEMAS[5:]:
             self.assertNotIn(schema | frozenset(g.LOCK_FIELDS), g.STATE_SCHEMAS)
-        for schema in g.STATE_SCHEMAS[2:]:
+        for schema in g.STATE_SCHEMAS[4:]:
             self.assertNotIn(schema | frozenset(g.ITEM_PICK_FIELDS), g.STATE_SCHEMAS)
-        for schema in g.STATE_SCHEMAS[1:]:
+        for schema in g.STATE_SCHEMAS[3:]:
             for leaf in g.ITEM_PICK_FIELDS:
                 self.assertNotIn(schema | {leaf}, g.STATE_SCHEMAS)
+        for schema in g.STATE_SCHEMAS[3:]:
+            self.assertNotIn(schema | frozenset(g.RESTRICTION_FIELDS), g.STATE_SCHEMAS)
+        for schema in g.STATE_SCHEMAS[2:]:
+            self.assertNotIn(schema | frozenset(g.LOCK_ON_FIELDS), g.STATE_SCHEMAS)
 
     def test_the_w03b_layout_and_older_zero_fill(self):
         from gpu_engine import finite_gameplay_comparison as g
@@ -534,7 +546,9 @@ class LayoutDecodeTests(unittest.TestCase):
         from gpu_engine import finite_gameplay_comparison as g
         self.assertEqual(g.PRE_LOCK_FIELDS - g.PRE_STOCKPILE_FIELDS, frozenset(g.STOCKPILE_FIELDS))
         self.assertEqual(g.PRE_ITEM_PICK_FIELDS - g.PRE_LOCK_FIELDS, frozenset(g.LOCK_FIELDS))
-        self.assertEqual(g.STATE_FIELDS - g.PRE_ITEM_PICK_FIELDS, frozenset(g.ITEM_PICK_FIELDS))
+        self.assertEqual(g.PRE_RESTRICTION_FIELDS - g.PRE_ITEM_PICK_FIELDS, frozenset(g.ITEM_PICK_FIELDS))
+        self.assertEqual(g.PRE_LOCK_ON_FIELDS - g.PRE_RESTRICTION_FIELDS, frozenset(g.RESTRICTION_FIELDS))
+        self.assertEqual(g.STATE_FIELDS - g.PRE_LOCK_ON_FIELDS, frozenset(g.LOCK_ON_FIELDS))
         for fields, name, shape in ((g.PRE_RESIDUAL_TIES_FIELDS, 'residual_tie_draws', [7]),
                                     (g.PRE_MULTIHIT_FIELDS, 'multihit_draws', [2, 19]),
                                     (g.PRE_STOCKPILE_FIELDS, 'stockpile_layers', [2, 5])):
@@ -588,13 +602,14 @@ class LayoutDecodeTests(unittest.TestCase):
         self.assertEqual(np.asarray(ordinary_panel._batched(raw).residual_tie_draws).tolist(), [[0, 1, 0, 1, 0, 1, 0, 1]])
         self.assertEqual(np.asarray(ordinary_panel._batched(raw).multihit_draws).tolist(), [W05_BANK])
         # K's W03b-layout root (no residual_ties copy) predates W05 as well: it carries neither leaf and gains both as zero.
-        # Neither root carries a wave-3..wave-6 leaf: those come only after W05's.
+        # Neither root carries a wave-3..wave-7 leaf: those come only after W05's.
         from gpu_engine.state import LOCK_MON_LEAVES, LOCK_SLOT_LEAVES
         w06 = (*LOCK_SLOT_LEAVES, *LOCK_MON_LEAVES, 'lock_fatigue_draws')
         w19 = ('nature', 'item_pick_draws')
-        wave3456 = ('future_counter', 'future_move', 'future_damage', 'future_source', 'delayed_accuracy_draws',
-                    'active_move_actions', 'stockpile_layers', *w06, *w19)
-        old = {k: v for k, v in raw.items() if k not in ('residual_tie_draws', 'multihit_draws', *wave3456)}
+        wave7 = ('taunt_counter', 'disable_counter', 'disable_move', 'lock_on_counter', 'lock_on_target')
+        wave34567 = ('future_counter', 'future_move', 'future_damage', 'future_source', 'delayed_accuracy_draws',
+                     'active_move_actions', 'stockpile_layers', *w06, *w19, *wave7)
+        old = {k: v for k, v in raw.items() if k not in ('residual_tie_draws', 'multihit_draws', *wave34567)}
         out = ordinary_panel._batched(old).residual_tie_draws
         self.assertEqual((np.asarray(out).tolist(), np.asarray(out).dtype), ([[0] * 8], np.int32))
         out = ordinary_panel._batched(old).multihit_draws
@@ -604,24 +619,34 @@ class LayoutDecodeTests(unittest.TestCase):
             ordinary_panel._batched(no_power)
         # W05: K's complete W13 root keeps its residual_ties copy and gains the zero bank; the multihit leaf on a root
         # without K's leaf refuses; a malformed current copy refuses.
-        k83 = {k: v for k, v in raw.items() if k not in ('multihit_draws', *wave3456)}
+        k83 = {k: v for k, v in raw.items() if k not in ('multihit_draws', *wave34567)}
         self.assertEqual(len(k83), 83)
         out = ordinary_panel._batched(k83)
         self.assertEqual(np.asarray(out.residual_tie_draws).tolist(), [[0, 1, 0, 1, 0, 1, 0, 1]])
         self.assertEqual((np.asarray(out.multihit_draws).tolist(), np.asarray(out.multihit_draws).dtype),
                          ([W05_ZERO], np.int32))
-        no_ties = {k: v for k, v in raw.items() if k != 'residual_tie_draws' and k not in wave3456}
+        no_ties = {k: v for k, v in raw.items() if k != 'residual_tie_draws' and k not in wave34567}
         with self.assertRaisesRegex(ValueError, 'multihit copy on a layout from before W13'):
             ordinary_panel._batched(no_ties)
         # Every generation's leaves are all-or-none and require the generation right before them (_batched's guards, newest
-        # first): W19 needs W06, W06 needs W16, W16 needs W12, W12 needs W08, W08 needs W05, W05 needs W13.
-        for dropped, message in ((('nature',), 'partial W19 nature / item_pick layout: refused'),
-                                 (('item_pick_draws',), 'partial W19 nature / item_pick layout: refused'),
+        # first): W11 needs W10, W10 needs W19, W19 needs W06, W06 needs W16, W16 needs W12, W12 needs W08, W08 needs W05,
+        # W05 needs W13. A newer generation still present names itself first, so an older partial layout is reached only
+        # with every newer leaf dropped too.
+        w10, w11 = wave7[:3], wave7[3:]
+        for dropped, message in (((w11[0],), 'partial Lock-On layout: refused'),
+                                 ((w11[1],), 'partial Lock-On layout: refused'),
+                                 *(((leaf,), 'partial restriction layout: refused') for leaf in w10),
+                                 (w10, 'Lock-On leaves on a layout from before W10: refused'),
+                                 (('nature',), 'restriction leaves on a layout from before W19: refused'),
+                                 (w19, 'restriction leaves on a layout from before W19: refused'),
+                                 ((*w11, *w19), 'restriction leaves on a layout from before W19: refused'),
+                                 ((*wave7, 'nature'), 'partial W19 nature / item_pick layout: refused'),
+                                 ((*wave7, 'item_pick_draws'), 'partial W19 nature / item_pick layout: refused'),
                                  (('lock_clock',), 'W19 nature / item_pick copy on a layout from before W06: refused'),
                                  (w06, 'W19 nature / item_pick copy on a layout from before W06: refused'),
-                                 ((*w19, 'lock_clock'), 'partial M03 lock layout: refused'),
+                                 ((*wave7, *w19, 'lock_clock'), 'partial M03 lock layout: refused'),
                                  (('stockpile_layers',), 'M03 lock leaves on a layout from before W16: refused'),
-                                 ((*w19, 'stockpile_layers'), 'M03 lock leaves on a layout from before W16: refused'),
+                                 ((*wave7, *w19, 'stockpile_layers'), 'M03 lock leaves on a layout from before W16: refused'),
                                  (('active_move_actions',), 'stockpile layers on a layout from before W12: refused'),
                                  (('residual_tie_draws',), 'multihit copy on a layout from before W13: refused'),
                                  (('multihit_draws',), 'delayed-attack leaves on a layout from before W05: refused')):
@@ -629,12 +654,12 @@ class LayoutDecodeTests(unittest.TestCase):
                 ordinary_panel._batched({k: v for k, v in raw.items() if k not in dropped})
         # Wave 5's complete root keeps its lock leaves and gains the two W19 leaves as zero.
         clock = [[3, 0, 0, 0, 0, 0], [0] * 6]
-        wave5 = ordinary_panel._batched({k: v for k, v in dict(raw, lock_clock=clock).items() if k not in w19})
+        wave5 = ordinary_panel._batched({k: v for k, v in dict(raw, lock_clock=clock).items() if k not in (*w19, *wave7)})
         self.assertEqual(np.asarray(wave5.lock_clock).tolist(), [clock])
         for name in w19:
             self.assertEqual(np.asarray(getattr(wave5, name)).dtype, np.int32, name)
             self.assertFalse(np.asarray(getattr(wave5, name)).any(), name)
-        for root in (old, {k: v for k, v in raw.items() if k not in (*w06, *w19)}):
+        for root in (old, {k: v for k, v in raw.items() if k not in (*w06, *w19, *wave7)}):
             restored = ordinary_panel._batched(root)
             self.assertEqual(np.asarray(restored.bide_source).tolist(), [[[-1] * 6] * 2])
             self.assertEqual(np.asarray(restored.locked_move).dtype, np.int32)
@@ -644,6 +669,72 @@ class LayoutDecodeTests(unittest.TestCase):
                        [[0.5] * 20] * 2):
             with self.subTest(broken=broken), self.assertRaises(ValueError):
                 ordinary_panel._batched(dict(raw, multihit_draws=broken))
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class W10GenerationLayoutTests(unittest.TestCase):
+    """Gen 3 batch W10 (M08): the three [B,2,6] int32 restriction leaves after W19's two. The complete W19 layout and every
+    older one zero-fill them; a partial or skipped-generation layout refuses. (W11's pair follows them; its own tests are
+    tests/test_gpu_engine_gen3_w11_storage.py, the combined ones tests/test_gpu_engine_gen3_int_wave7.py.)"""
+    W10 = ('taunt_counter', 'disable_counter', 'disable_move')
+
+    def test_schemas(self):
+        from gpu_engine import finite_gameplay_comparison as g
+        self.assertEqual(g.RESTRICTION_FIELDS, self.W10)
+        self.assertEqual(g.PRE_RESTRICTION_FIELDS, g.PRE_ITEM_PICK_FIELDS | frozenset(g.ITEM_PICK_FIELDS))
+        self.assertEqual(g.STATE_SCHEMAS[1:3], (g.PRE_LOCK_ON_FIELDS, g.PRE_RESTRICTION_FIELDS))
+        self.assertEqual(g.STATE_SCHEMAS[2] | frozenset(self.W10), g.STATE_SCHEMAS[1])
+        for schema in g.STATE_SCHEMAS[3:]:
+            self.assertNotIn(schema | frozenset(self.W10), g.STATE_SCHEMAS)
+
+    def test_the_w05_layout_and_older_zero_fill(self):
+        from gpu_engine import finite_gameplay_comparison as g
+        for fields in (g.PRE_RESTRICTION_FIELDS, g.PRE_MULTIHIT_FIELDS, g.PRE_RESIDUAL_TIES_FIELDS,
+                       g.PRE_SIDE_CONDITION_FIELDS):
+            for layout_full in (False, True):
+                with self.subTest(fields=len(fields), layout_full=layout_full):
+                    packet, layout = _packet(fields)
+                    if layout_full:
+                        layout = _packet(g.STATE_FIELDS)[1]
+                    state = g.decode_state(packet, layout)
+                    for name in self.W10:
+                        self.assertEqual(np.asarray(getattr(state, name)).tolist(), [[[0] * 6] * 2], name)
+                        self.assertEqual(np.asarray(getattr(state, name)).dtype, np.int32)
+
+    def test_the_w10_and_current_layouts_keep_the_leaves(self):
+        from gpu_engine import finite_gameplay_comparison as g
+        move = np.zeros((1, 2, 6), np.int32); move[0, 1, 0] = 7
+        counter = np.zeros((1, 2, 6), np.int32); counter[0, 1, 0] = 3
+        disabled = np.zeros((1, 2, 6, 4), bool); disabled[0, 1, 0, 2] = True
+        for fields in (g.PRE_LOCK_ON_FIELDS, g.STATE_FIELDS):
+            with self.subTest(fields=len(fields)):
+                packet, layout = _packet(fields, disable_move=move, disable_counter=counter, disabled=disabled)
+                state = g.decode_state(packet, layout)
+                np.testing.assert_array_equal(np.asarray(state.disable_move), move)
+                np.testing.assert_array_equal(np.asarray(state.disable_counter), counter)
+
+    def test_partial_skipped_and_malformed_refuse(self):
+        from gpu_engine import finite_gameplay_comparison as g
+        for fields in (g.STATE_FIELDS - {'taunt_counter'}, g.PRE_LOCK_ON_FIELDS - {'taunt_counter'},
+                       g.PRE_MULTIHIT_FIELDS | frozenset(self.W10), g.PRE_RESIDUAL_TIES_FIELDS | frozenset(self.W10)):
+            with self.subTest(fields=sorted(set(g.STATE_FIELDS) ^ set(fields))):
+                packet, layout = _packet(fields)
+                with self.assertRaises(ValueError):
+                    g.decode_state(packet, layout)
+        # A drifted spec for the leaf over a W05 packet, inside the complete current layout.
+        packet, layout = _packet(g.PRE_RESTRICTION_FIELDS)[0], _packet(g.STATE_FIELDS)[1]
+        layout['disable_move'] = {'shape': [2], 'dtype': 'int32'}
+        with self.assertRaisesRegex(ValueError, 'disable_move'):
+            g.decode_state(packet, layout)
+
+    def test_ordinary_panel_layout_gate(self):
+        from gpu_engine import ordinary_panel
+        raw = {k: v[0].tolist() for k, v in _arrays().items()}
+        w05 = {k: v for k, v in raw.items() if k not in (*self.W10, 'lock_on_counter', 'lock_on_target')}
+        out = ordinary_panel._batched(w05).taunt_counter
+        self.assertEqual((np.asarray(out).tolist(), np.asarray(out).dtype), ([[[0] * 6] * 2], np.int32))
+        with self.assertRaisesRegex(ValueError, 'partial restriction layout'):
+            ordinary_panel._batched({k: v for k, v in raw.items() if k != 'disable_counter'})
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
@@ -891,8 +982,8 @@ class CallbackAndHookSourceTests(unittest.TestCase):
     def test_chance_hooks_residual_tie_reader(self):
         hooks = (ROOT / 'gpu_engine' / 'chance_hooks.cjs').read_text(encoding='utf-8')
         self.assertIn("(c.residual_ties===undefined||row(c.residual_ties,[2,2,2,2,2,2,2,2]))", hooks)
-        # Gen 3 batch W06 (CHANGED EXPECTATION): Uproar's pair is appended on its frozen column 3.
-        self.assertIn("const tieColumn={ingrain:[0,1],nightmare:[1,7],curse:[2,8],uproar:[3,11]}[group[0].effect?.id];",
+        # Gen 3 batch W06 + W10: Uproar (col 3, subOrder 11) and Taunt (col 4, subOrder 15) are appended.
+        self.assertIn("const tieColumn={ingrain:[0,1],nightmare:[1,7],curse:[2,8],uproar:[3,11],taunt:[4,15]}[group[0].effect?.id];",
                       hooks)
         self.assertIn("(c.lock_fatigue===undefined||row(c.lock_fatigue,[LOCK_FATIGUE_BOUND,LOCK_FATIGUE_BOUND]))", hooks)
         self.assertIn("unknown('LOCK_FATIGUE_STREAM_ABSENT'", hooks)

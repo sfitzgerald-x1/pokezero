@@ -158,12 +158,13 @@ class TableRowTests(unittest.TestCase):
         # Fixed positions (transition.MoveTable): ohko 34, formula_moves 35, side_conditions 36; then exactly the later
         # suffix the two wave-1 batches appended: residual_volatiles (W13) 37, random_power (W15) 38; then the wave-2 refit
         # (W05) appended multihit 39 and held_extra 40, the Rage / Leppa batch power_markers 41 and berries 42, wave 3
-        # future_attack 43 (W08) and gated_moves 44 (W12), wave 4 stockpile 45 (W16), and wave 5 locked_moves 46 (W06).
+        # future_attack 43 (W08) and gated_moves 44 (W12), wave 4 stockpile 45 (W16), wave 5 locked_moves 46 (W06),
+        # wave 6 two_turn 47 and move_targets 48 (W07), and wave 7 restrictions 49 (W10) and markers 50 (W11).
         fields = self.transition.MoveTable._fields
         self.assertEqual(fields[34:37], ('ohko', 'formula_moves', 'side_conditions'))
         self.assertEqual(fields[37:], ('residual_volatiles', 'random_power', 'multihit', 'held_extra',
                                        'power_markers', 'berries', 'future_attack', 'gated_moves', 'stockpile',
-                                       'locked_moves', 'two_turn', 'move_targets'))
+                                       'locked_moves', 'two_turn', 'move_targets', 'restrictions', 'markers'))
         self.assertIsNone(self.transition.MoveTable._field_defaults['ohko'])
         rows = np.asarray(self.table.ohko.ohko)
         for i, move in enumerate(TRANSITION_MOVES):

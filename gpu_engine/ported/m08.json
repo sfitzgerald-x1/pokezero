@@ -1,0 +1,23 @@
+{
+  "schema": "pokezero.ported.fragment.v1",
+  "batch": "W10",
+  "moves": [
+    {"id": "disable", "family": "SG-disable", "source": "data/mods/gen3/moves.ts:201", "test": "tests/test_gpu_engine_gen3_w10.py",
+     "note": "W10 (M08). Disable: duration 2+draws[s][7] rolled before the lastMove check (a rolled-but-failed Disable still reads it); records the target's canonical last_move in disable_move, disable_counter counts its turns, disabled is derived; BeforeMove priority 7; ticks in the unnumbered tail (no residual order, no tie column); not Baton-passed."},
+    {"id": "grudge", "family": "SG-grudge", "source": "data/moves.ts:7889", "test": "tests/test_gpu_engine_gen3_w10.py",
+     "note": "W10 (M08). Grudge: GRUDGE (bit 22) on the user, cleared at its next move attempt (BeforeMove priority 100); at the holder's actual faint by a direct move (Pursuit's switch-time interception included) the source's canonical last_move loses all PP; Baton Pass copies the bit."},
+    {"id": "imprison", "family": "SG-imprison", "source": "data/moves.ts:9494", "test": "tests/test_gpu_engine_gen3_w10.py",
+     "note": "W10 (M08). Imprison: IMPRISON (bit 21) on the user; the foe's moves shared with the user are removed from the PRIVATE legal mask only, the observed request keeps them; a chosen imprisoned move fails at BeforeMove priority 4; Struggle when nothing is legal; not Baton-passed."},
+    {"id": "spite", "family": "SG-spite", "source": "data/mods/gen3/moves.ts:580", "test": "tests/test_gpu_engine_gen3_w10.py",
+     "note": "W10 (M08). Spite: rolls 2+draws[s][7] before checking the target's last_move, then removes that many PP (capped) from the canonical last_move's slot; fails with no record or 0 PP."},
+    {"id": "taunt", "family": "SG-taunt", "source": "data/mods/gen3/moves.ts:622", "test": "tests/test_gpu_engine_gen3_w10.py",
+     "note": "W10 (M08). Taunt: taunt_counter on the target; status moves are illegal in the request and blocked at BeforeMove priority 0; ends at residual order 10 subOrder 15 (residual_ties column 4 pairs two holders, state-inert); Baton Pass copies the counter."},
+    {"id": "torment", "family": "SG-torment", "source": "data/moves.ts:19708", "test": "tests/test_gpu_engine_gen3_w10.py",
+     "note": "W10 (M08). Torment: TORMENT (bit 20) on the target; the canonical last_move (not Struggle) is illegal in the next request; no BeforeMove check; not Baton-passed."}
+  ],
+  "abilities": [],
+  "items": [],
+  "noop": {"moves": [], "abilities": [], "items": []},
+  "conditional": [],
+  "retires": []
+}

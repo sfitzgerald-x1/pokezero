@@ -621,7 +621,8 @@ class FrozenAllocationTests(unittest.TestCase):
         transition = module_constants(read_tree(TRANSITION))
         self.assertEqual((transition['RESIDUAL_TIES_SALT'], transition['RESIDUAL_TIES_COLUMNS'],
                           transition['RESIDUAL_TIES_BOUND']), (3872983, 8, 2))
-        self.assertEqual(transition['RESIDUAL_TIE_COLUMN'], {'ingrain': 0, 'nightmare': 1, 'curse': 2})
+        # W13's three readers, unchanged; wave 7 (W10) adds Taunt on the reserved column 4 by a later rebinding (X12).
+        self.assertEqual(transition['RESIDUAL_TIE_COLUMN'], {'ingrain': 0, 'nightmare': 1, 'curse': 2, 'taunt': 4})
         power = module_constants(read_tree(RANDOM_POWER))
         self.assertEqual((power['RANDOM_POWER_SALT'], power['RANDOM_POWER_BOUND']), (2828427, 30300))
         self.assertEqual(30300 % 100 + 30300 % 10 + 30300 % 101 + 30300 % 3, 0)   # every W15 / W03b modulus divides it

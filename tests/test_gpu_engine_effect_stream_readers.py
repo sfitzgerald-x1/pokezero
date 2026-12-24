@@ -139,7 +139,7 @@ REVIEWED = {
     ('step_with_chance', 'chance_inputs.item_pick', 'd48a09080193a279'): 1,
     # Gen 3 W03b random_power stream: a whole-ChanceInputs access (the stream is not an effect coordinate).
     ('step_with_chance', 'chance_inputs.random_power', '7519c2134e78d2af'): 1,
-    # W13 retains effect.0.3 exclusively for the partial-trap pair; both-seat reachability and identity observation remain unchanged. Ingrain, Nightmare and Curse append independent residual_ties columns 0–2, with no effect-column reuse. The separate planners declare or refuse those consumers; ordinary_law refuses an active unsupported residual operand. Gen 3 W06 (wave 5) appends the Uproar pair on residual_ties column 3 (UPROAR_RESIDUAL_TIE_COLUMN) at the end of the same concatenation, so effect.0.3 keeps its position and its one consumer. Columns 4–7 have no reader in this statement.
+    # W13 retains effect.0.3 exclusively for the partial-trap pair; both-seat reachability and identity observation remain unchanged. Ingrain, Nightmare and Curse append independent residual_ties columns 0–2, with no effect-column reuse. The separate planners declare or refuse those consumers; ordinary_law refuses an active unsupported residual operand. Gen 3 W06 (wave 5) appends the Uproar pair on residual_ties column 3 (UPROAR_RESIDUAL_TIE_COLUMN) at the end of the same concatenation, so effect.0.3 keeps its position and its one consumer. Gen 3 W10 (wave 7) appends the Taunt pair on residual_ties column 4 the same way. Columns 5–7 have no reader in this statement.
     ('step_with_chance', 'gate tie', 'a545f7b0c4ef3c6b'): 1,
     ('step_with_chance', 'effect_draws[:, 0, 3, None]', 'a545f7b0c4ef3c6b'): 1,
     ('step_with_chance', 'chance_inputs.residual_ties', 'a9d539dea1992cd9'): 1,

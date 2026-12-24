@@ -33,8 +33,8 @@ def _layout_and_packet(fields):
 
 
 def _nature_controls():
-    """(label, item [2][6], nature [2][6], refused) for a CURRENT root. Side 0's lead holds the berry with a valid nature
-    unless it is the member under test; every other member is only a potential Trick recipient."""
+    """(label, item [2][6], nature [2][6], refused) for a root that stores `nature`. Side 0's lead holds the berry with a
+    valid nature unless it is the member under test; every other member is only a potential Trick recipient."""
     from tests.test_gpu_engine_gen3_w19 import FIGY, LEFTOVERS, NATURES, ORAN
     assert len(NATURES) == 26                                                     # '_none' and the 25 Gen 3 natures
     empty = [[0] * 6, [0] * 6]
@@ -53,6 +53,11 @@ def _nature_controls():
     yield 'Leftovers, unset natures', [[LEFTOVERS] * 6, [0] * 6], empty, False
 
 
+def _nature_layouts(f):
+    """Every complete layout that stores `nature`: the current one (108), W10's (106) and W19's (103)."""
+    return f.STATE_FIELDS, f.PRE_LOCK_ON_FIELDS, f.PRE_RESTRICTION_FIELDS
+
+
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
 class ComparisonLayoutTests(unittest.TestCase):
     @classmethod
@@ -65,11 +70,12 @@ class ComparisonLayoutTests(unittest.TestCase):
         f = self.f
         self.assertEqual(f.ITEM_PICK_FIELDS, W19_LEAVES)
         self.assertEqual(f.STATE_FIELDS, frozenset(self.State._fields))
-        self.assertEqual(f.STATE_FIELDS - f.PRE_ITEM_PICK_FIELDS, frozenset(W19_LEAVES))
+        self.assertEqual(f.PRE_RESTRICTION_FIELDS - f.PRE_ITEM_PICK_FIELDS, frozenset(W19_LEAVES))
         self.assertEqual(f.PRE_ITEM_PICK_FIELDS - f.PRE_LOCK_FIELDS, frozenset(f.LOCK_FIELDS))
-        self.assertEqual(f.STATE_SCHEMAS[:3], (f.STATE_FIELDS, f.PRE_ITEM_PICK_FIELDS, f.PRE_LOCK_FIELDS))
+        self.assertEqual(f.STATE_SCHEMAS[:5], (f.STATE_FIELDS, f.PRE_LOCK_ON_FIELDS, f.PRE_RESTRICTION_FIELDS,
+                                               f.PRE_ITEM_PICK_FIELDS, f.PRE_LOCK_FIELDS))
         self.assertEqual(len(set(f.STATE_SCHEMAS)), len(f.STATE_SCHEMAS))
-        for schema in f.STATE_SCHEMAS[1:]:
+        for schema in f.STATE_SCHEMAS[3:]:
             self.assertFalse(set(W19_LEAVES) & schema, 'an older layout carries a W19 leaf')
 
     def test_round_trip_of_the_complete_w19_layout(self):
@@ -84,7 +90,7 @@ class ComparisonLayoutTests(unittest.TestCase):
 
     def test_every_older_complete_layout_decodes_with_zero_w19_leaves(self):
         decoded = 0
-        for schema in self.f.STATE_SCHEMAS[1:]:
+        for schema in self.f.STATE_SCHEMAS[3:]:
             with self.subTest(schema=len(schema)):
                 _, packet, layout = _layout_and_packet([n for n in self.State._fields if n in schema])
                 try:
@@ -97,7 +103,7 @@ class ComparisonLayoutTests(unittest.TestCase):
                 self.assertEqual(np.asarray(out.nature).tolist(), [[[0] * 6] * 2])
                 self.assertEqual(np.asarray(out.item_pick_draws).tolist(), [[0, 0]])
         # Every generation from the suspension layouts on really decodes here: only PRE_TRANSFORM_FIELDS may refuse.
-        self.assertGreaterEqual(decoded, len(self.f.STATE_SCHEMAS) - 2)
+        self.assertGreaterEqual(decoded, len(self.f.STATE_SCHEMAS) - 4)
 
     def test_the_w05_layout_against_the_complete_layout_declaration(self):
         _, packet, layout = _layout_and_packet(sorted(self.f.PRE_ITEM_PICK_FIELDS))
@@ -147,21 +153,23 @@ class ComparisonLayoutTests(unittest.TestCase):
         out = self.f.decode_state(packet, layout, i2_table=table)
         self.assertEqual(np.asarray(out.nature).tolist(), [[[0] * 6] * 2])
 
-    def test_current_root_with_an_i2_berry_needs_a_known_nature_on_every_member(self):
+    def test_a_root_storing_nature_with_an_i2_berry_needs_a_known_nature_on_every_member(self):
         from gpu_engine import items
         from tests.test_gpu_engine_gen3_w19 import transition_metadata
         table = items.from_metadata(transition_metadata())
-        _, packet, layout = _layout_and_packet(self.State._fields)
-        for label, item, nature, refused in _nature_controls():
-            with self.subTest(label):
-                root = dict(packet, item=np.asarray([item], np.int32), nature=np.asarray([nature], np.int32))
-                if refused:
-                    with self.assertRaisesRegex(ValueError, self.f.HISTORICAL_I2_NATURE_UNAVAILABLE):
-                        self.f.decode_state(root, layout, i2_table=table)
-                else:
-                    out = self.f.decode_state(root, layout, i2_table=table)
-                    self.assertEqual(np.asarray(out.nature).tolist(), [nature])
-                self.f.decode_state(root, layout)                                 # no item table: not checked
+        self.assertEqual([len(fields) for fields in _nature_layouts(self.f)], [108, 106, 103])
+        for fields in _nature_layouts(self.f):
+            _, packet, layout = _layout_and_packet(sorted(fields))
+            for label, item, nature, refused in _nature_controls():
+                with self.subTest(label, fields=len(fields)):
+                    root = dict(packet, item=np.asarray([item], np.int32), nature=np.asarray([nature], np.int32))
+                    if refused:
+                        with self.assertRaisesRegex(ValueError, self.f.HISTORICAL_I2_NATURE_UNAVAILABLE):
+                            self.f.decode_state(root, layout, i2_table=table)
+                    else:
+                        out = self.f.decode_state(root, layout, i2_table=table)
+                        self.assertEqual(np.asarray(out.nature).tolist(), [nature])
+                    self.f.decode_state(root, layout)                             # no item table: not checked
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
@@ -268,7 +276,7 @@ class OrdinaryPanelLayoutTests(unittest.TestCase):
     def test_partial_misplaced_and_malformed_w19_layouts_refuse(self):
         for keep in W19_LEAVES:
             with self.subTest(keep=keep):
-                raw = _root([n for n in self.State._fields if n not in W19_LEAVES or n == keep])
+                raw = _root([n for n in sorted(self.f.PRE_RESTRICTION_FIELDS) if n not in W19_LEAVES or n == keep])
                 with self.assertRaisesRegex(ValueError, 'partial W19 nature / item_pick layout: refused'):
                     self.panel._batched(raw, i2_table=self.table)
         for fields in (self.f.PRE_MULTIHIT_FIELDS, self.f.PRE_RESIDUAL_TIES_FIELDS):
@@ -281,23 +289,26 @@ class OrdinaryPanelLayoutTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'actual state shape/type changed: item_pick_draws'):
                     self.panel._batched(_root(self.State._fields, item_pick_draws=bad), i2_table=self.table)
 
-    def test_a_current_root_with_an_i2_berry_needs_a_known_nature_on_every_member(self):
-        for label, item, nature, refused in _nature_controls():
-            with self.subTest(label):
-                raw = _root(self.State._fields, item=item, nature=nature)
-                if refused:
-                    with self.assertRaisesRegex(ValueError, self.f.HISTORICAL_I2_NATURE_UNAVAILABLE):
-                        self.panel._batched(raw, i2_table=self.table)
-                else:
-                    self.assertEqual(np.asarray(self.panel._batched(raw, i2_table=self.table).nature).tolist(), [nature])
-                self.panel._batched(raw)                                          # no item table: not checked
+    def test_a_root_storing_nature_with_an_i2_berry_needs_a_known_nature_on_every_member(self):
+        for fields in _nature_layouts(self.f):
+            for label, item, nature, refused in _nature_controls():
+                with self.subTest(label, fields=len(fields)):
+                    raw = _root(sorted(fields), item=item, nature=nature)
+                    if refused:
+                        with self.assertRaisesRegex(ValueError, self.f.HISTORICAL_I2_NATURE_UNAVAILABLE):
+                            self.panel._batched(raw, i2_table=self.table)
+                    else:
+                        out = self.panel._batched(raw, i2_table=self.table)
+                        self.assertEqual(np.asarray(out.nature).tolist(), [nature])
+                    self.panel._batched(raw)                                      # no item table: not checked
 
-    def test_a_malformed_current_nature_refuses(self):
-        for bad in ([0] * 6, [[1] * 5] * 2, [[1.0] * 6] * 2, [[True] * 6] * 2):
-            for table in (self.table, None):
-                with self.subTest(bad=bad, table=table is not None):
-                    with self.assertRaisesRegex(ValueError, 'actual state shape/type changed: nature'):
-                        self.panel._batched(_root(self.State._fields, nature=bad), i2_table=table)
+    def test_a_malformed_stored_nature_refuses(self):
+        for fields in _nature_layouts(self.f):
+            for bad in ([0] * 6, [[1] * 5] * 2, [[1.0] * 6] * 2, [[True] * 6] * 2):
+                for table in (self.table, None):
+                    with self.subTest(fields=len(fields), bad=bad, table=table is not None):
+                        with self.assertRaisesRegex(ValueError, 'actual state shape/type changed: nature'):
+                            self.panel._batched(_root(sorted(fields), nature=bad), i2_table=table)
 
     def test_audit_dispatch_passes_the_engine_item_table(self):
         source = (ROOT / 'gpu_engine' / 'ordinary_panel.py').read_text(encoding='utf-8')
@@ -321,8 +332,8 @@ class SavedPacketI2Tests(unittest.TestCase):
     refuse"): a legacy packet (no stored nature) is decoded with the I2 columns built from the measurement's own pool; a
     root holding an I2 berry, or any legacy root whose pool metadata cannot establish eligibility, stays UNKNOWN by name
     (HISTORICAL_I2_NATURE_UNAVAILABLE) and never reaches the constructor comparison. A root without an I2 berry decodes
-    with zero W19 leaves; a current packet keeps its leaves, and a current root holding an I2 berry with an unknown nature
-    on any member stays UNKNOWN by the same name."""
+    with zero W19 leaves; a packet that stores its natures (current, W10's or W19's layout) keeps its leaves, and a root of
+    one holding an I2 berry with an unknown nature on any member stays UNKNOWN by the same name."""
 
     @classmethod
     def setUpClass(cls):
@@ -384,29 +395,32 @@ class SavedPacketI2Tests(unittest.TestCase):
                 self.assertEqual([row['error']['type'] for row in result['rows']],
                                  [self.f.HISTORICAL_I2_NATURE_UNAVAILABLE] * 2)
 
-    def test_a_current_root_with_an_unknown_nature_stays_unknown_by_name(self):
+    def test_a_root_storing_an_unknown_nature_stays_unknown_by_name(self):
         """Root 101 holds Figy and one member's nature is unknown; root 102 holds no I2 berry and keeps nature 0."""
         from tests.test_gpu_engine_gen3_w19 import transition_metadata, FIGY
         items = [[[FIGY] + [0] * 5, [0] * 6], [[0] * 6, [0] * 6]]
-        for bad in (0, -1, 26):
-            with self.subTest(nature=bad):
-                measured = self.measured(sorted(self.State._fields), items)
-                measured['initial_engine_state']['nature'] = [[[5] * 6, [5] * 5 + [bad]], [[0] * 6, [0] * 6]]
-                result, seen = self.run_saved(measured, _MetadataPool(transition_metadata()))
-                self.assertEqual([root for root, _, _ in seen], [102])
-                rows = {row['root_id']: row for row in result['rows']}
-                self.assertEqual(rows[101]['error']['type'], self.f.HISTORICAL_I2_NATURE_UNAVAILABLE)
+        for fields in _nature_layouts(self.f):
+            for bad in (0, -1, 26):
+                with self.subTest(fields=len(fields), nature=bad):
+                    measured = self.measured(sorted(fields), items)
+                    measured['initial_engine_state']['nature'] = [[[5] * 6, [5] * 5 + [bad]], [[0] * 6, [0] * 6]]
+                    result, seen = self.run_saved(measured, _MetadataPool(transition_metadata()))
+                    self.assertEqual([root for root, _, _ in seen], [102])
+                    rows = {row['root_id']: row for row in result['rows']}
+                    self.assertEqual(rows[101]['error']['type'], self.f.HISTORICAL_I2_NATURE_UNAVAILABLE)
 
-    def test_a_current_packet_with_known_natures_keeps_its_leaves(self):
+    def test_a_packet_storing_known_natures_keeps_its_leaves(self):
         from tests.test_gpu_engine_gen3_w19 import transition_metadata, FIGY
         items = [[[FIGY] * 6, [0] * 6], [[0] * 6, [0] * 6]]
-        measured = self.measured(sorted(self.State._fields), items)
-        measured['initial_engine_state']['nature'] = [[[5] * 6, [5] * 6], [[0] * 6, [0] * 6]]
-        measured['initial_engine_state']['item_pick_draws'] = [[3, 59], [0, 0]]
-        for pool in (_MetadataPool(transition_metadata()), _MetadataPool({}), None):
-            with self.subTest(pool=type(pool).__name__):
-                _, seen = self.run_saved(measured, pool)
-                self.assertEqual(seen, [(101, [[[5] * 6, [5] * 6]], [[3, 59]]), (102, [[[0] * 6] * 2], [[0, 0]])])
+        for fields in _nature_layouts(self.f):
+            measured = self.measured(sorted(fields), items)
+            measured['initial_engine_state']['nature'] = [[[5] * 6, [5] * 6], [[0] * 6, [0] * 6]]
+            measured['initial_engine_state']['item_pick_draws'] = [[3, 59], [0, 0]]
+            for pool in (_MetadataPool(transition_metadata()), _MetadataPool({}), None):
+                with self.subTest(fields=len(fields), pool=type(pool).__name__):
+                    _, seen = self.run_saved(measured, pool)
+                    self.assertEqual(seen, [(101, [[[5] * 6, [5] * 6]], [[3, 59]]),
+                                            (102, [[[0] * 6] * 2], [[0, 0]])])
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
@@ -418,14 +432,15 @@ class TableGateTests(unittest.TestCase):
 
     def test_registry_and_schemas(self):
         G = self.G
-        self.assertEqual(G.CURRENT_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v8')
+        self.assertEqual(G.CURRENT_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v10')
         self.assertEqual(G.V7_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v7')
+        self.assertEqual(G.V8_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v8')
         for path, suffix in (('state.nature', (2, 6)), ('state.item_pick_draws', (2,))):
             spec = G.get_added_leaf(path)
             self.assertEqual((spec.path, tuple(spec.shape_suffix), spec.dtype, spec.fill), (path, suffix, 'int32', 0))
-        # v7 is the complete Wave 5 layout: it omits exactly the two W19 leaves.
-        self.assertEqual(tuple(G.SNAPSHOT_SCHEMAS[G.V7_SNAPSHOT_SCHEMA].omitted_leaves),
-                         ('state.item_pick_draws', 'state.nature'))
+        # v7 (Wave 5) omits the two W19 leaves plus Wave 7's; v8 (Wave 6) carries W19's leaves.
+        self.assertTrue({'state.item_pick_draws', 'state.nature'} <= set(G.SNAPSHOT_SCHEMAS[G.V7_SNAPSHOT_SCHEMA].omitted_leaves))
+        self.assertFalse({'state.item_pick_draws', 'state.nature'} & set(G.SNAPSHOT_SCHEMAS[G.V8_SNAPSHOT_SCHEMA].omitted_leaves))
         self.assertEqual(tuple(G.SNAPSHOT_SCHEMAS[G.CURRENT_SNAPSHOT_SCHEMA].omitted_leaves), ())
         for name in (G.LEGACY_SNAPSHOT_SCHEMA, G.V2_SNAPSHOT_SCHEMA, G.V3_SNAPSHOT_SCHEMA, G.V4_SNAPSHOT_SCHEMA,
                      G.V5_SNAPSHOT_SCHEMA, G.V6_SNAPSHOT_SCHEMA):

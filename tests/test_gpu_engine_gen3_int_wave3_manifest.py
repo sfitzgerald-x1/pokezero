@@ -106,9 +106,9 @@ W3_MODULES = ('future_attack', 'gated_moves')
 RAGE_LEPPA_MODULES = ('berries', 'power_markers')      # enrolled on origin/main before this wave
 W3_DOMAIN_MODULES = tuple(sorted((*wave2.K_DOMAIN_MODULES, *wave2.W05_MODULES, *RAGE_LEPPA_MODULES, *W3_MODULES)))
 W3_DOMAIN_COUNT, W3_WITNESS_COUNT = 42, 105
-POST_W3_MODULES = ('stockpile', 'locked_moves', 'two_turn')   # enrolled after wave 3 (wave 4: W16; wave 5: W06; wave 6: W07)
+POST_W3_MODULES = ('stockpile', 'locked_moves', 'two_turn', 'restrictions')   # enrolled after wave 3 (waves 4..7)
 ENROLLED_DOMAIN_MODULES = tuple(sorted((*W3_DOMAIN_MODULES, *POST_W3_MODULES)))
-ENROLLED_DOMAIN_COUNT, ENROLLED_WITNESS_COUNT = 45, 108
+ENROLLED_DOMAIN_COUNT, ENROLLED_WITNESS_COUNT = 46, 109
 W3_LAYOUT = manifest.forward(W3_BASE, W3_ORDER, W3_DELTAS)[-1]
 
 
@@ -234,17 +234,16 @@ class LayoutTests(unittest.TestCase):
 class StorageGenerationTests(unittest.TestCase):
     def test_the_three_newest_generations_and_every_partial(self):
         accepted = manifest.accepted_storage_sets(manifest.read_tree(manifest.STORAGE))
-        # After W12, Wave 4 appends one generation (W16 stockpile_layers), Wave 5 one (W06 locks) and Wave 6 one (W19 nature
-        # and item_pick_draws).
-        self.assertEqual(accepted[-6:-3], [W05_FIELDS, W08_FIELDS, W12_FIELDS])
-        self.assertEqual([len(s) for s in accepted[-6:-3]], [84, 89, 90])
-        self.assertEqual(len(accepted), 13)
+        # Waves 4-7 append five generations (W16, W06, W19, W10, W11) after W12.
+        self.assertEqual(accepted[-8:-5], [W05_FIELDS, W08_FIELDS, W12_FIELDS])
+        self.assertEqual([len(s) for s in accepted[-8:-5]], [84, 89, 90])
+        self.assertEqual(len(accepted), 15)
         for size in range(1, 7):
             for leaves in itertools.combinations((*W08_LEAVES, *W12_LEAVES), size):
                 fields = W05_FIELDS | set(leaves)
                 with self.subTest(leaves=leaves):
                     self.assertEqual(fields in accepted, fields in (W08_FIELDS, W12_FIELDS))
-        for older in accepted[:-6]:         # no wave-3 leaf on a layout from before W05
+        for older in accepted[:-8]:         # no wave-3 leaf on a layout from before W05
             for leaves in (W08_LEAVES, W12_LEAVES, (*W08_LEAVES, *W12_LEAVES)):
                 self.assertNotIn(older | set(leaves), accepted)
 

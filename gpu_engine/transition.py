@@ -58,7 +58,9 @@ from . import gated_moves as gated
 from . import stockpile as stockpiling   # Gen 3 batch W16: Stockpile, Spit Up, Swallow (M09d module, frozen)
 from .markers import FORESIGHT as _W05_FORESIGHT
 from . import two_turn as two_turn_rules   # Gen 3 batch W07 (WIRE-RULINGS M04; module two_turn.py frozen)
+from . import markers as marker_rules   # Gen 3 batch W11: Lock-On, Mind Reader, Foresight, Odor Sleuth, Minimize (M09a module, frozen)
 from . import request_law
+from . import restrictions as restriction_rules   # Gen 3 batch W10: Taunt, Torment, Disable, Imprison, Spite, Grudge (M08 module, frozen)
 from .effects import MoveEffects, from_metadata as effects_from_metadata, stall_success, cure_team, weather_healing
 from .state import FLINCH, FOCUS_PUNCH, FOCUS_LOST, BattleState, bench_indices, empty_state, forced_seats, legal_actions, usable_moves
 from .state import DESTINY_BOND, ATTRACT, TRUANT
@@ -136,6 +138,12 @@ class MoveTable(NamedTuple):
     # and every old trajectory is kept.
     two_turn: two_turn_rules.TwoTurnTable | None = None
     move_targets: "MoveTargets | None" = None
+    # Gen 3 batch W10 (WIRE-RULINGS M08): restrictions.RestrictionTable (kind, is_status, canon with every Hidden Power
+    # alias folded, the Struggle id), appended after Wave 6's fields (index 49). None keeps every old trajectory.
+    restrictions: restriction_rules.RestrictionTable | None = None
+    # Gen 3 batch W11 (WIRE-RULINGS M09a): the markers module's name-keyed rows, appended last (index 50). None keeps
+    # every old trajectory (no lockon / foresight / minimize read or written).
+    markers: marker_rules.MarkerTable | None = None
 
 
 # Gen 3 batch W09: the I1 member ids; tables_from_metadata builds berries.from_metadata only when the vocabulary names one.
@@ -237,6 +245,22 @@ def _w07_tables(metadata, secondary):
     return two_turn_rules.from_metadata(metadata), targets, secondary
 
 
+# Gen 3 batch W11 (WIRE-RULINGS X9, M09a.R2; verdict section 6 obligation 2): the NAMED refusal standing in for W07's
+# final-stage pair. Until W07's one `final_num` / `final_den` keyword on mechanics.gen3_damage is wired for Minimize, a
+# hit by a flags.minimize move (Astonish, Extrasensory, Needle Arm, Stomp) on a minimized target cannot take its x2:
+# this batch adds no second final-stage scaling. The x2 itself is computed by ONE helper, markers.final_factor (frozen
+# module), whose (num, den) W07's keyword takes at refit (step: `_w11_final`). Admission refuses the combination by this
+# name (gpu_engine/ported/m09a.json, conditional `minimize`), and the lifecycle writer marks a reached lane UNKNOWN.
+MINIMIZE_FINAL_PAIR_PENDING_W07 = 'MINIMIZE_FINAL_PAIR_PENDING_W07'
+
+
+def minimize_final_pair(table, move, target_volatile):
+    """([B] num, [B] den): the final ModifyDamage factor a minimized target adds (markers.final_factor; 2/1 or 1/1), and
+    [B] bool lanes where it is not 1/1 (the MINIMIZE_FINAL_PAIR_PENDING_W07 lanes). Pure: applies nothing to damage."""
+    num, den = marker_rules.final_factor(table, move, target_volatile)
+    return num, den, num != den
+
+
 def tables_from_metadata(metadata: dict) -> MoveTable:
     """Load static pool tables once on the host, never inside the device step."""
     moves = metadata["moves"]
@@ -297,7 +321,8 @@ def tables_from_metadata(metadata: dict) -> MoveTable:
         future_attack=delayed.from_metadata(metadata),gated_moves=gated_table,
         stockpile=stockpiling.from_metadata(metadata),
         locked_moves=locks.from_metadata(metadata),
-        two_turn=_w07_two_turn,move_targets=_w07_targets)
+        two_turn=_w07_two_turn,move_targets=_w07_targets,
+        restrictions=restriction_rules.from_metadata(metadata),markers=marker_rules.from_metadata(metadata))
 
 
 def state_from_pool(pool, team_indices, *, seed=0, table=None) -> BattleState:
@@ -903,7 +928,7 @@ RESIDUAL_TIES_COLUMNS = 8
 RESIDUAL_TIES_BOUND = 2
 RESIDUAL_TIE_COLUMN = {"ingrain": 0, "nightmare": 1, "curse": 2}   # W13's order-10 readers; W08 reads column 6
 # (residual_order.FUTURE_TIE_COLUMN, the order-11 slot pair); W06 reads column 3 (UPROAR_RESIDUAL_TIE_COLUMN);
-# 4, 5 and 7 belong to later waves
+# W10 adds column 4 ("taunt") below; 5 and 7 stay reserved
 # Gen 3 batch W08 (M07): the impact's accuracy roll (data/mods/gen4/scripts.ts:169 randomChance(accuracy, 100), reached
 # from data/conditions.ts:417-419). Its own fold_in salt on the step's split keys (distinct from every salt above and from
 # multihit's 2645751), so no existing expression or key advance reads it; one column per landing target side.
@@ -928,6 +953,9 @@ ITEM_PICK_BOUND = 60
 # fields are always required. Every name-keyed consumer of ChanceInputs reads this tuple rather than a positional cut.
 OPTIONAL_CHANCE_FIELDS = (
     'effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue','item_pick')
+# Gen 3 batch W10 (WIRE-RULINGS M08.R5, X12): Taunt's 10/15 pair reads the frozen column 4. Disable has no residual order
+# in Gen 3 (unnumbered tail, subOrder 2) and its tick is state-inert per holder, so column 5 stays unread (reserved).
+RESIDUAL_TIE_COLUMN = {**RESIDUAL_TIE_COLUMN, "taunt": 4}
 
 
 def shed_skin_chance(keys):
@@ -999,6 +1027,16 @@ def action_mask(state,table):
     original state byte-for-byte for invalid and terminal requests.
     """
     mask = legal_actions(state)
+    restrictions = getattr(table,'restrictions',None)   # a caller may pass a view holding `combat` alone
+    if restrictions is not None:
+        # Gen 3 batch W10 (WIRE-RULINGS M08.R1): dispatch legality is the validator's PRIVATE set (request_law.move_offers:
+        # Taunt, Torment and a foe's hidden Imprison on top of PP, the derived Disable slots, Choice and Encore). With no
+        # legal slot every move choice the request shows is accepted and becomes Struggle (sim/side.ts:709-720). This mask
+        # is PRIVATE: an observation or public request must use observed_action_mask instead.
+        offers = request_law.move_offers(state,restrictions,usable=usable_moves(state))
+        moves = jnp.where(offers.forced_struggle[...,None],offers.observed.at[...,0].set(True),offers.legal_private)
+        moves &= ~forced_seats(state)[...,None] & ~state.done[:,None,None]
+        mask = jnp.concatenate((moves,mask[...,4:]),axis=-1)
     if table.combat is None:
         return mask
     rows,sides = jnp.arange(state.hp.shape[0])[:,None],jnp.arange(2)[None,:]
@@ -1007,6 +1045,20 @@ def action_mask(state,table):
         state.types[rows,sides,state.active],hp)
     forced = forced_seats(state)
     return jnp.concatenate((mask[...,:4],mask[...,4:] & ~(trapped & ~forced)[...,None]),axis=-1)
+
+
+def observed_action_mask(state,table):
+    """Gen 3 batch W10 (WIRE-RULINGS M08.R1): the PUBLIC request mask. Equal to action_mask except that a foe's Imprison
+    is hidden (sim/pokemon.ts:1046-1048: the singles active is the last active), so the opposing imprisoner's moves never
+    leak; returns (mask [B,2,9], maybe_disabled [B,2]). Without the restriction table it is action_mask with no flag."""
+    mask = action_mask(state,table)
+    restrictions = getattr(table,'restrictions',None)
+    if restrictions is None:
+        return mask,jnp.zeros(state.active.shape,jnp.bool_)
+    offers = request_law.move_offers(state,restrictions,usable=usable_moves(state))
+    moves = offers.observed.at[...,0].set(offers.observed[...,0] | ~jnp.any(offers.observed,axis=-1))
+    moves &= ~forced_seats(state)[...,None] & ~state.done[:,None,None]
+    return jnp.concatenate((moves,mask[...,4:]),axis=-1),offers.maybe_disabled & ~state.done[:,None]
 
 
 def step(state: BattleState, actions: jax.Array, table: MoveTable) -> StepResult:
@@ -1293,6 +1345,11 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     move_actions = jnp.where((saved_actor[:,None] == sides),state.queued_actions,actions)
     slot = jnp.clip(move_actions, 0, 3)
     struggle = ~jnp.any(usable_moves(state), axis=-1)
+    if table.restrictions is not None:
+        # Gen 3 batch W10 (WIRE-RULINGS M08.R1): the dispatched move follows the validator's PRIVATE legality, so a side
+        # whose every slot is removed by Taunt, Torment, a hidden Imprison or the derived Disable slots uses Struggle,
+        # whichever shown slot it chose (sim/side.ts:709-720; action_mask accepts every shown slot in that case).
+        struggle = request_law.move_offers(state,table.restrictions,usable=usable_moves(state)).forced_struggle
     moves = state.moves[rows[:, None], sides, state.active, slot]
     charge_moves=state.charge_move[rows[:,None],sides,state.active]
     moves=jnp.where(charge_moves>0,charge_moves,moves)
@@ -1408,6 +1465,21 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             _w09_pursuit=used & (_active(work.hp,work,1-side)<_active(_faint_before_hp,work,1-side))
             if _lifecycle_trace:work,_public_trace=_w09_update(work,table,_w09_pursuit,_public_trace,_device_public=_device_public)
             else:work=_w09_update(work,table,_w09_pursuit,_device_public=_device_public)
+            if table.restrictions is not None:
+                # Gen 3 batch W10 (WIRE-RULINGS M08.R2, X21): Grudge at the intercept faint. The interception is not a
+                # runMove, so its Faint event fires in faint processing (runPursuitActivation's resolveFaints, sim/battle-
+                # actions.ts:62-69; Gen <= 4 sim/battle.ts:2611-2615), before the holder departs. The effect is the
+                # Pursuit Move (no futuremove) and the source's THEN-CURRENT lastMove is Pursuit (the intercept's own
+                # moveUsed, pursuit.intercept). Every source slot with that id goes to 0 PP, permanently. Destiny Bond and
+                # Grudge cannot both be held (each is removed at its holder's next move attempt), so the order between
+                # this hook and the bond below never matters.
+                _w10_grudge=restriction_rules.grudge_on_faint(table.restrictions,
+                    holder_volatile=_active(work.volatile,work,1-side),
+                    cause=jnp.where(fainted,restriction_rules.FAINT_PURSUIT_INTERCEPT,restriction_rules.FAINT_OTHER),
+                    source_hp=_active(work.hp,work,side),source_last_move=_active(work.last_move,work,side),
+                    source_moves=_active(work.moves,work,side),source_pp=_active(work.pp,work,side))
+                work=work._replace(pp=work.pp.at[rows,side,work.active[rows,side]].set(_w10_grudge.pp))
+                if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w10_grudge.activated)
             # Destiny Bond holds through a switch until switch-out (gen4 pursuit's onBeforeSwitchOut,
             # inherited by Gen 3, does not remove it, unlike later gens): a Pursuit KO of the bonded
             # switcher faints the pursuer at faintMessages. useMove runs no BeforeMove, so the
@@ -1682,6 +1754,12 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         # 'rage' until switch or faint (src/pokezero/showdown.py _SINGLEMOVE_VOLATILES lacks it).
         work=work._replace(volatile=_set_active(work.volatile,work,side,
             power_markers.clear_before_move(_active(work.volatile,work,side),attempted=eligible).volatile))
+        if table.restrictions is not None:
+            # Gen 3 batch W10 (WIRE-RULINGS M08.R4, X7.2 item 1): Grudge's onBeforeMove, priority 100, the first gate: it is
+            # removed at EVERY move attempt of its holder, a recharge turn included (restrictions.grudge_clear), before the
+            # recharge gate (11). runMove only: the Pursuit interception above runs no BeforeMove (X21).
+            work=work._replace(volatile=_set_active(work.volatile,work,side,
+                restriction_rules.grudge_clear(_active(work.volatile,work,side),attempt=eligible)))
         # Fidelity M1: mustrecharge's onBeforeMove (data/conditions.ts, priority 11) runs before sleep (10),
         # freeze, flinch, confusion and Gen 3 Truant: cant|X|recharge, the volatile ends, the move stops
         # (MoveAborted, so Destiny Bond above still ended). No sleep or confusion tick, Truant not shown.
@@ -1732,13 +1810,36 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         # frozen (confusion and flinch can then stop it), and frz's onModifyMove thaws it in useMove below. Without the
         # effects table no move is a defrost move. The lifecycle path refuses a frozen defrost user.
         _defrost=table.effects.defrost[move] if table.effects is not None else False
+        # Gen 3 batch W10 (WIRE-RULINGS M08.R4, X7.2; restrictions.before_move_block): Disable (priority 7) and a foe's
+        # Imprison (4) run after flinch (8) and before confusion (3); Taunt (0) after paralysis (1). `move` is the outer move
+        # after Encore's OverrideAction (a Sleep Talk call is not re-checked: useMove runs no BeforeMove). Disable compares
+        # the CANONICAL id with disable_move, never a slot. Nothing sits between flinch and Disable, so a Disable or Imprison
+        # failure enters mechanics.before_move as a flinch-position block: sleep, freeze and Truant above it still run,
+        # and confusion, attraction and paralysis below it do not tick or roll. Each block is a BeforeMove false, so it runs
+        # the existing MoveAborted cleanup (Destiny Bond above; the two-turn charge via charging.clear and W06's Bide via
+        # bide_before_move(can_act=) below) and reaches neither PP nor moveUsed: last_move keeps the previous identity.
+        _w10_block=None
+        _w10_flinched=(_active(work.volatile, work, side) & FLINCH) != 0
+        if table.restrictions is not None:
+            _w10_block=restriction_rules.before_move_block(table.restrictions,move,
+                taunt_counter=_active(work.taunt_counter,work,side),disable_move=_active(work.disable_move,work,side),
+                disable_counter=_active(work.disable_counter,work,side),foe_volatile=_active(work.volatile,work,foe),
+                foe_moves=_active(work.moves,work,foe),foe_alive=_active(work.hp,work,foe)>0)
+            _w10_flinched=_w10_flinched | (eligible & (_w10_block.disable | _w10_block.imprison))
         before = m.before_move(_active(work.status, work, side), _active(work.status_counter, work, side),
             _active(work.confusion_counter, work, side), thaw_roll=chance[:, 1],
             paralysis_roll=chance[:, 2], confusion_roll=chance[:, 3],
-            flinched=(_active(work.volatile, work, side) & FLINCH) != 0,
+            flinched=_w10_flinched,
             sleep_usable=_sleep_eligible,early_bird=early_bird,loafing=loafing,defrost_move=_defrost,
             infatuated=((_active(work.volatile,work,side)&jnp.uint32(ATTRACT))!=0)
                 & (_active(work.hp,work,foe)>0),attract_roll=effect_draws[rows,side,4])
+        if _w10_block is not None:
+            # Taunt (priority 0) fails a Status move that passed every earlier gate (paralysis included).
+            _w10_taunt=eligible & before.can_act & _w10_block.taunt
+            before=before._replace(can_act=before.can_act & ~_w10_taunt)
+            if _lifecycle_trace:
+                # No owning lifecycle receipt exists for the three cant lines: UNKNOWN there (fail closed).
+                _public_trace=status_callbacks.unknown(_public_trace,eligible & _w10_block.blocked)
         if _lifecycle_trace and table.effects is not None:
             _public_trace=status_callbacks.unknown(_public_trace,eligible & _defrost & (_active(work.status,work,side)==m.FRZ))
         if _device_public is not None:device_public.before_move(_device_public,work,side,before,eligible,loafing=loafing,sleep_usable=_sleep_eligible)
@@ -1904,6 +2005,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 _active(work.ability,work,foe),_active(work.hp,work,foe))
         work = work._replace(pp=work.pp.at[rows, side, active, chosen_slot].set(
             jnp.where(acts & ~charge_locked & ~_w06_exempt & ~struggle[rows, side], jnp.maximum(0, old_pp - used_pp), old_pp)))
+        # moveUsed (sim/battle-actions.ts:348; the state.py last_move contract, Gen 3 batch W10): the OUTER move after the
+        # Encore OverrideAction and the BeforeMove / PP gates (`acts`), before any Sleep Talk selection below and before
+        # accuracy, Protect or immunity, so none of those can undo it. Struggle records its own id.
         work=work._replace(last_move=_set_active(work.last_move,work,side,
             jnp.where(acts,caller_move,_active(work.last_move,work,side))))
         work=history.record_move(work,side,chosen_slot,eligible=acts,struggle=struggle[rows,side])
@@ -2161,6 +2265,16 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         foe_types = _active(work.types, work, foe)
         num = table.type_num[typ, foe_types[:, 0]] * table.type_num[typ, foe_types[:, 1]]
         den = table.type_den[typ, foe_types[:, 0]] * table.type_den[typ, foe_types[:, 1]]
+        _w11_negated=jnp.zeros_like(acts)
+        if table.markers is not None:
+            # Gen 3 batch W11 (WIRE-RULINGS M09a.R4, X2): foresight's onNegateImmunity (data/moves.ts:6117-6119, read by
+            # sim/pokemon.ts:2272-2275) removes a Ghost holder's immunity to Normal and Fighting; the Ghost pairing then
+            # counts as neutral (markers.effectiveness: the same products as above everywhere else). This is the ONE
+            # resolved effectiveness: `immune`, Wonder Guard, Counter, the damage and every observer below read it.
+            _w11_num,_w11_den=marker_rules.effectiveness(table.markers,table.type_num,table.type_den,typ,foe_types,
+                _active(work.volatile,work,foe))
+            _w11_negated=(num==0) & (_w11_num!=0)
+            num,den=_w11_num,_w11_den
         immune = num == 0
         if table.entry is not None:
             immune |= (typ == table.entry.ground_type) & table.entry.levitate[_active(work.ability,work,foe)]
@@ -2429,7 +2543,32 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             if table.combat is not None else jnp.zeros_like(acts))
         sand_veil = (table.weather.sand_veil[_active(work.ability,work,foe)]
             & (effective_weather == climate.SAND) if table.weather is not None else jnp.zeros_like(acts))
-        hit = m.accuracy_hit(accuracy, attack_boosts[:, 5], defense_boosts[:, 6],
+        _w11_sure=jnp.zeros_like(acts)
+        _w11_evasion=defense_boosts[:, 6]
+        if table.markers is not None:
+            # Gen 3 batch W11 (WIRE-RULINGS M09a.R1, X6, X7.6-7, X11). Sure-hit BY PAIR: the acting user's own lockon,
+            # read from the whole-state leaves at (side, its party index), covers this hit only when its locked target is
+            # the party index the hit lands on (data/moves.ts:10421-10426); never a side flag. `targeted` is True: every
+            # move whose target is not the foe is accuracy true in Gen 3, so OR-ing the value there changes nothing.
+            # - The Accuracy event (X7 position 7, after ModifyBoost and ModifyAccuracy): onSourceAccuracy returns true,
+            #   so the roll draws[s][6] is not read (OR-ed into always_hit below; the planners declare it, X20).
+            # - The Invulnerability bypass (X7 position 6): onSourceInvulnerability returns 0. JOIN POINT for W07: the
+            #   same `_w11_sure` is two_turn.invulnerable_miss(sure_hit=...), threaded by W07's semi-invulnerable lanes
+            #   (X6); this batch adds no invulnerability check and no semi_invulnerable value of its own.
+            # - Later accuracy checks (X11): W05's Triple Kick loop below (data/mods/gen3/scripts.ts:436-462) reads this
+            #   same pair value, never a recomputed side flag. JOIN POINT for W08 (a delayed impact's source pair,
+            #   markers.sure_hit_pair with the stored future_source).
+            _w11_sure=marker_rules.sure_hit_pair(work.volatile,work.lock_on_target,side,work.active[rows,side],
+                work.active[rows,foe],targeted=jnp.ones_like(acts))
+            # ModifyBoost (data/mods/gen3/scripts.ts:358-366): foresight reads a positive evasion stage as 0 for the
+            # accuracy check only (markers.evasion_stage); the stored stage is unchanged and a negative stage stays.
+            _w11_evasion=marker_rules.evasion_stage(_active(work.volatile,work,foe),defense_boosts[:, 6])
+            always_hit=always_hit | _w11_sure
+            if _lifecycle_trace:
+                # No owning lifecycle receipt exists for a locked-on or foresight-adjusted accuracy yet (fail closed).
+                _public_trace=status_callbacks.unknown(_public_trace,acts & (_w11_sure | (_w11_evasion!=defense_boosts[:, 6])
+                    | _w11_negated))
+        hit = m.accuracy_hit(accuracy, attack_boosts[:, 5], _w11_evasion,
             chance[:,6],always_hit=always_hit,hustle=hustle_accuracy,
             compound_eyes=compound_eyes,sand_veil=sand_veil)
         # Gen 3 batch W07 (X7.6, M04.R5, X6): the Invulnerability event (data/mods/gen3/scripts.ts:322-327) for every move
@@ -2447,7 +2586,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             _w07_semi=two_turn_rules.semi_invulnerable(table.two_turn,_w07_foe_charge)
             _w07_targeted=(two_turn_rules.effective_targeted(table.move_targets.foe,table.move_targets.retarget,move,
                 jnp.any(own_types==table.move_targets.ghost_type,axis=1)) | _w06_release)
-            _w07_invulnerable=two_turn_rules.invulnerable_miss(table.two_turn,_w07_foe_charge,move,targeted=_w07_targeted)
+            _w07_invulnerable=two_turn_rules.invulnerable_miss(table.two_turn,_w07_foe_charge,move,targeted=_w07_targeted,
+                sure_hit=_w11_sure)
             # -miss with no accuracy roll has no owned public event here: fail closed on every such lane.
             if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & _w07_invulnerable)
         _w07_ordinary_hit=hit
@@ -2458,13 +2598,19 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # every tryMoveHit randomChance(n,100) to it). Other moves keep the ordinary result.
             hit=ohko_rules.accuracy(table.ohko,move,_active(work.level,work,side),_active(work.level,work,foe),
                 chance[:,6],ordinary_hit=hit).hit
+            if table.markers is not None:
+                # Gen 3 batch W11 (X6, M09a.R1): the OHKO rows again through the ONE OHKO accuracy function with the
+                # pair's sure-hit (ohko.accuracy(sure_hit=...)): the Accuracy event's true replaces the roll, while a
+                # lower-level user still fails the level check before it (data/mods/gen3/scripts.ts:368-377, :384).
+                hit=ohko_rules.accuracy(table.ohko,move,_active(work.level,work,side),_active(work.level,work,foe),
+                    chance[:,6],ordinary_hit=hit,sure_hit=_w11_sure).hit
             if table.two_turn is not None:
-                # Gen 3 batch W07 (X6): the RAW semi-invulnerable lanes skip the level gate and the 30 + level accuracy
-                # (data/mods/gen3/scripts.ts:369): the same ohko.accuracy call with semi_invulnerable=_w07_semi on those
-                # lanes (the W02 call above is kept verbatim). Without Lock-On (sure_hit False, W11's keyword) such a lane
-                # already missed at the Invulnerability event; W11 adds sure_hit= to this call (its join point).
+                # Gen 3 batch W07 x W11 (X6): the RAW semi-invulnerable lanes skip the level gate and the 30 + level
+                # accuracy (data/mods/gen3/scripts.ts:369), reading the pair's sure_hit=_w11_sure (so a lower-level
+                # locked-on OHKO hits a Fly / Dig / Dive / Bounce target, while a non-locked-on one still misses via
+                # `_w07_invulnerable` below).
                 hit=jnp.where(_w07_semi,ohko_rules.accuracy(table.ohko,move,_active(work.level,work,side),
-                    _active(work.level,work,foe),chance[:,6],ordinary_hit=_w07_ordinary_hit,
+                    _active(work.level,work,foe),chance[:,6],ordinary_hit=_w07_ordinary_hit,sure_hit=_w11_sure,
                     semi_invulnerable=_w07_semi).hit,hit)
         # Gen 3 batch W07: the Invulnerability miss removes the hit before Protect, immunity, TryHit and every on-hit
         # effect (two_turn.invulnerable_miss's caller contract). PP, last_move and the move line already happened. A W05
@@ -2513,6 +2659,18 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 hustle=hustle_accuracy,compound_eyes=compound_eyes,sand_veil=_w06_bide_veil)
             hit&=~_w06_bide_use
             if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w06_bide_use)
+        if table.markers is not None:
+            # Gen 3 batch W11 (M09a.R2, X9): Minimize's x2 for a flags.minimize move into a minimized target is ONE factor of
+            # the final ModifyDamage stage (data/moves.ts:11940-11944; data/mods/gen3/scripts.ts:126-130), computed here by
+            # the one helper (minimize_final_pair -> markers.final_factor). JOIN POINT for W07: `_w11_final` is the
+            # (num, den) W07's single final_num / final_den keyword on mechanics.gen3_damage takes at refit (multiplied
+            # with W07's own Fly / Dig / Dive factor). Until then it is NOT applied (no second final-stage scaling) and a
+            # reached lane is refused by name, MINIMIZE_FINAL_PAIR_PENDING_W07: admission refuses the pool
+            # (ported/m09a.json) and the lifecycle writer marks the lane UNKNOWN (fail closed).
+            _w11_final_num,_w11_final_den,_w11_final_pending=minimize_final_pair(table.markers,move,
+                _active(work.volatile,work,foe))
+            _w11_final=(_w11_final_num,_w11_final_den)
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & _w11_final_pending)
         if _direct_hit_context is not None and _direct_hit_registered:
             _direct_accuracy_hit=hit
         if _thunder_wave_context is not None:
@@ -2959,14 +3117,14 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                     user_hp=_active(work.hp,work,side),user_asleep=_active(work.status,work,side)==m.SLP,
                     sleep_usable=sleep_usable)
                 if _w05_h<=3:
-                    # Lock-On / Mind Reader's sure hit (markers.sure_hit_pair) needs a lock_on_target leaf this base does
-                    # not carry, and no admitted move sets lockon: False here (W11 binds it). Foresight is read from the
-                    # target's volatile bit (no admitted move sets it at this base either).
+                    # Gen 3 batch W11 (X11): Lock-On / Mind Reader's sure hit is the SAME (holder, locked target) pair value
+                    # hit 1 read (_w11_sure; neither active can change inside the loop), so a covered later hit reads no
+                    # draw. Foresight is read from the target's volatile bit at this hit.
                     _w05_run&=multihit_rules.later_hit_accuracy(table.multihit,move,_w05_h,accuracy,
                         _active(work.boosts,work,side)[:,5],_active(work.boosts,work,foe)[:,6],_w05_rows,
                         held_table=table.held_extra,target_item=_active(work.item,work,foe),
                         foresight=(_active(work.volatile,work,foe) & jnp.uint32(_W05_FORESIGHT))!=0,
-                        sure_hit=jnp.zeros_like(acts),hustle=hustle_accuracy,compound_eyes=compound_eyes,sand_veil=sand_veil)
+                        sure_hit=_w11_sure,hustle=hustle_accuracy,compound_eyes=compound_eyes,sand_veil=sand_veil)
                 _w05_as=_active(work.stats,work,side);_w05_ds=_active(work.stats,work,foe)
                 _w05_ab=_active(work.boosts,work,side);_w05_db=_active(work.boosts,work,foe)
                 _w05_power=multihit_rules.hit_power(table.multihit,move,_w05_h,_w05_power0)
@@ -2992,6 +3150,11 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 _w05_types=_active(work.types,work,foe)
                 _w05_num=table.type_num[typ,_w05_types[:,0]]*table.type_num[typ,_w05_types[:,1]]
                 _w05_den=table.type_den[typ,_w05_types[:,0]]*table.type_den[typ,_w05_types[:,1]]
+                if table.markers is not None:
+                    # Gen 3 batch W11 (M09a.R4, X2): the same resolved effectiveness as hit 1, on this hit's types: an
+                    # identified Ghost takes every Normal / Fighting hit (`immune` below reads this product).
+                    _w05_num,_w05_den=marker_rules.effectiveness(table.markers,table.type_num,table.type_den,typ,
+                        _w05_types,_active(work.volatile,work,foe))
                 _w05_crit_roll,_w05_damage_roll=multihit_rules.hit_rolls(_w05_h,chance,_w05_effect,_w05_rows)
                 _w05_crit=_w05_crit_roll==0
                 if table.critical is not None:
@@ -3515,6 +3678,101 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                     # No owning lifecycle receipt exists for these lines yet: every executing member is UNKNOWN (fail closed).
                     _public_trace=status_callbacks.unknown(_public_trace,acts & (_w13.ingrain[move] | _w13.nightmare[move]
                         | _w13.memento[move] | _w13_curse.ghost))
+            if table.restrictions is not None:
+                # Gen 3 batch W10 (WIRE-RULINGS M08; restrictions' lane functions). `move` is the post-Sleep-Talk move;
+                # `hit` already holds the accuracy roll and Protect (Taunt, Torment, Disable and Spite are protectable,
+                # data/mods/gen4/moves.ts:300,1279,1403,1438; Imprison and Grudge are self-targeted with accuracy true).
+                # All six have bypasssub, and Status moves ignore type immunity (data/mods/gen3/scripts.ts:329-331).
+                _w10=table.restrictions
+                _w10_kind=_w10.kind[move]
+                _w10_target=acts & hit & (_active(work.hp,work,foe)>0)
+                # Taunt: duration 2 on the target; an active Taunt fails it (no onRestart).
+                _w10_taunt_start=restriction_rules.taunt_start(hit=_w10_target & (_w10_kind==restriction_rules.TAUNT),
+                    counter=_active(work.taunt_counter,work,foe))
+                work=work._replace(taunt_counter=_set_active(work.taunt_counter,work,foe,_w10_taunt_start.value))
+                # Torment: bit 20 on the target; an active Torment fails it. It has no BeforeMove: it removes the target's
+                # lastMove from the NEXT request (request_law.move_offers), never a move already chosen this turn.
+                _w10_torment=restriction_rules.torment_start(_active(work.volatile,work,foe),
+                    hit=_w10_target & (_w10_kind==restriction_rules.TORMENT_MOVE))
+                work=work._replace(volatile=_set_active(work.volatile,work,foe,_w10_torment.value))
+                # Disable (restrictions.disable_start): no lastMove or a Struggle lastMove fails BEFORE the draw; an existing
+                # Disable rejects before the roll; otherwise the user's draws[s][7] is CONSUMED, and a missing slot or a
+                # first matching slot at 0 PP then fails Start. +1 when the target will not move again this turn: its move
+                # action is still in the real queue only when this actor moved first in an ordinary turn, the target
+                # neither switched nor was intercepted, and no faint has cancelled the queue (queue.willMove).
+                _w10_foe_context=~replacement | (state.pending_residual & (saved_actor==foe))
+                _w10_will=((order==0) & live & _w10_foe_context & ~moves_cancelled & ~switches[rows,foe]
+                    & ~pursuit_used[rows,foe] & ~displaced[rows,foe] & (_active(work.hp,work,foe)>0))
+                _w10_disable=restriction_rules.disable_start(_w10,chance[:,7],
+                    hit=_w10_target & (_w10_kind==restriction_rules.DISABLE),last_move=_active(work.last_move,work,foe),
+                    move_ids=_active(work.moves,work,foe),pp=_active(work.pp,work,foe),
+                    counter=_active(work.disable_counter,work,foe),disable_move=_active(work.disable_move,work,foe),
+                    will_move=_w10_will)
+                work=work._replace(disable_counter=_set_active(work.disable_counter,work,foe,_w10_disable.counter),
+                    disable_move=_set_active(work.disable_move,work,foe,_w10_disable.move),
+                    disabled=_set_active(work.disabled,work,foe,jnp.where(_w10_disable.succeeded[:,None],
+                        _w10_disable.disabled,_active(work.disabled,work,foe))))
+                # Spite: random(2,6) is rolled FIRST (the user's draws[s][7]) whenever onHit runs, then the target's
+                # lastMove's first slot loses up to 2+roll PP; the message reports the roll, not the clamped amount.
+                _w10_spite=restriction_rules.spite(_w10,chance[:,7],hit=_w10_target & (_w10_kind==restriction_rules.SPITE),
+                    last_move=_active(work.last_move,work,foe),move_ids=_active(work.moves,work,foe),
+                    pp=_active(work.pp,work,foe))
+                work=work._replace(pp=_set_active(work.pp,work,foe,_w10_spite.pp))
+                # Imprison: bit 21 on the user; fails when already set or no living foe knows a move the user knows.
+                _w10_imprison=restriction_rules.imprison_start(_w10,_active(work.volatile,work,side),
+                    acts=acts & (_w10_kind==restriction_rules.IMPRISON_MOVE),user_moves=_active(work.moves,work,side),
+                    foe_moves=_active(work.moves,work,foe),foe_alive=_active(work.hp,work,foe)>0)
+                work=work._replace(volatile=_set_active(work.volatile,work,side,_w10_imprison.value))
+                # Grudge: bit 22 on the user (its own BeforeMove cleared any earlier one at priority 100).
+                _w10_grudge_set=restriction_rules.grudge_start(_active(work.volatile,work,side),
+                    acts=acts & (_w10_kind==restriction_rules.GRUDGE_MOVE))
+                work=work._replace(volatile=_set_active(work.volatile,work,side,_w10_grudge_set.value))
+                if _device_public is not None:
+                    device_public.volatile(_device_public,work,foe,'taunt',_w10_taunt_start.started,_w10_taunt_start.started)
+                    device_public.volatile(_device_public,work,foe,'torment',_w10_torment.started,_w10_torment.started)
+                    device_public.volatile(_device_public,work,foe,'disable',_w10_disable.succeeded,_w10_disable.succeeded)
+                    device_public.volatile(_device_public,work,side,'imprison',_w10_imprison.started,_w10_imprison.started)
+                    device_public.volatile(_device_public,work,side,'grudge',_w10_grudge_set.started,_w10_grudge_set.started)
+                if _lifecycle_trace:
+                    # No owning lifecycle receipt exists for these lines yet: every executing member is UNKNOWN (fail closed).
+                    _public_trace=status_callbacks.unknown(_public_trace,acts & (_w10_kind!=restriction_rules.NONE))
+            if table.markers is not None:
+                # Gen 3 batch W11 (WIRE-RULINGS M09a): the five members' set sites, through markers' lane functions. `move`
+                # is the post-Sleep-Talk move; `hit` already holds the accuracy-100 roll (Lock-On, Mind Reader, Foresight,
+                # Odor Sleuth: data/mods/gen3/moves.ts:387-390, :399-402, :321-324, :462-465) and Protect (all four carry
+                # the protect flag); Status moves ignore type immunity (data/mods/gen3/scripts.ts:329-331).
+                _w11=table.markers
+                _w11_foe_alive=_active(work.hp,work,foe)>0
+                # Lock-On / Mind Reader on the USER (data/moves.ts:10401-10432, :11905-11926): no bypasssub, so a Substitute
+                # fails them (data/mods/gen4/moves.ts:1309-1318); a user already holding lockon fails and keeps its lock.
+                # The locked target is the foe's PARTY index (lock_on_target), counter 2 (LOCK_ON_DURATION).
+                _w11_lock=marker_rules.set_lock_on(_w11,move,_active(work.volatile,work,side),
+                    _active(work.lock_on_counter,work,side),_active(work.lock_on_target,work,side),work.active[rows,foe],
+                    eligible=acts & hit & _w11_foe_alive
+                        & ((_active(work.substitute_hp,work,foe)==0) | effects.bypass_sub[move]))
+                work=work._replace(volatile=_set_active(work.volatile,work,side,_w11_lock.volatile),
+                    lock_on_counter=_set_active(work.lock_on_counter,work,side,_w11_lock.counter),
+                    lock_on_target=_set_active(work.lock_on_target,work,side,_w11_lock.target))
+                # Foresight / Odor Sleuth on the TARGET (data/moves.ts:6098-6130, :13000-13018): bypasssub; an existing
+                # foresight fails unchanged (no onRestart).
+                _w11_sight=marker_rules.set_foresight(_w11,move,_active(work.volatile,work,foe),
+                    eligible=acts & hit & _w11_foe_alive)
+                work=work._replace(volatile=_set_active(work.volatile,work,foe,_w11_sight.volatile))
+                # Minimize on the USER (data/moves.ts:11927-11954; evasion +1, data/mods/gen4/moves.ts:906-911): target self,
+                # accuracy true, no protect flag; the boost (capped at +6) then the volatile (onRestart null). In Gen 3 the
+                # volatile makes nothing sure-hit (onAccuracy deleted, data/mods/gen5/moves.ts:563-570).
+                _w11_min=marker_rules.set_minimize(_w11,move,_active(work.volatile,work,side),
+                    _active(work.boosts,work,side),eligible=acts)
+                work=work._replace(volatile=_set_active(work.volatile,work,side,_w11_min.volatile),
+                    boosts=_set_active(work.boosts,work,side,_w11_min.boosts))
+                if _device_public is not None:
+                    # Minimize's evasion stage is public (-boost); the volatile bags are B2's (src/pokezero/showdown.py
+                    # TRACKED_VOLATILES) and are written only where the lifecycle receipt exists (none yet).
+                    device_public.observe(_device_public,work,_w11_min.boosted)
+                if _lifecycle_trace:
+                    # No owning lifecycle receipt exists for these lines yet: every executing member is UNKNOWN (fail closed).
+                    _public_trace=status_callbacks.unknown(_public_trace,acts & (_w11.lock_on[move] | _w11.foresight[move]
+                        | _w11.minimize[move]))
             if effects.confuse is not None and table.secondary is not None:
                 # Mechanics batch 1: Swagger's primary volatileStatus confusion, after its boosts (runMoveEffects).
                 # The same gates as the boosts above (Protect and accuracy in `hit`, a Substitute fails it, status
@@ -4061,6 +4319,22 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             if _device_public is not None:
                 device_public.volatile(_device_public,work,side,'charge',jnp.zeros_like(_w14_cleared.ended),_w14_cleared.ended)
             if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w14_cleared.ended)
+        if table.restrictions is not None:
+            # Gen 3 batch W10 (WIRE-RULINGS M08.R2, X7 position 15): Grudge's onFaint in runMove's Gen <= 4 Faint loop
+            # (sim/battle-actions.ts:404-410). The holder (the foe) fainted from this actor's move (every foe HP loss in the
+            # actor's action is its move's, as for Destiny Bond below): effect = that Move, no futuremove. The source must
+            # still have HP after its own recoil (`hp`, data/moves.ts:7905: an Explosion user or a recoil KO does not
+            # trigger) and the source's THEN-CURRENT lastMove decides (the caller for a Sleep Talk call). The PP loss is
+            # final: nothing later restores it, so a source that later faints keeps it. Residual, future, self and
+            # other faints never reach this hook (the cause is FAINT_OTHER here). A W05 multi-hit move reaches it once,
+            # after its whole hit loop, whichever hit fainted the holder.
+            _w10_cause=jnp.where(acts & (_bond_foe_hp>0) & (_active(work.hp,work,foe)==0),
+                restriction_rules.FAINT_DIRECT_MOVE,restriction_rules.FAINT_OTHER)
+            _w10_grudge=restriction_rules.grudge_on_faint(table.restrictions,holder_volatile=_active(work.volatile,work,foe),
+                cause=_w10_cause,source_hp=_active(work.hp,work,side),source_last_move=_active(work.last_move,work,side),
+                source_moves=_active(work.moves,work,side),source_pp=_active(work.pp,work,side))
+            work=work._replace(pp=_set_active(work.pp,work,side,_w10_grudge.pp))
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w10_grudge.activated)
         # Destiny Bond onFaint: the bonded foe fainted from this actor's move (every foe HP loss in
         # the actor's action is its move's), so the attacker faints after it at faintMessages.
         # Residual, recoil, confusion or Liquid Ooze faints are not Move effects and never trigger.
@@ -4360,6 +4634,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     # a position is a rank of all 14 keys and the loop never reorders (its invariants a, b), so POSITIONS gates each handler.
     # Gen 3 batch W13 (WIRE-RULINGS M09b.R1, X12): Ingrain (subOrder 1), Nightmare (7) and Curse (8) join as events 14-19
     # (20 events), each pair tied by its own residual_ties column; the multiplier 64 still exceeds the span 2*19+1-2 = 37.
+    # Gen 3 batch W10 (M08.R5): Taunt (subOrder 15) joins as events 22-23 (24 events), its pair tied by column 4.
     _all_positions = _lifecycle_trace and table.entry is None   # R2: lifecycle mode without Speed Boost's accounting call
     event_sides = jnp.array(residual_order.EVENT_SIDES)
     event_suborder = jnp.array(residual_order.EVENT_SUBORDER)
@@ -4373,7 +4648,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         residual_tie_draws[:,2,None] ^ sides,
         # Gen 3 batch W06 (M03.R5; WAVE-PLAN v3.1 W13 residual_ties column 3 = Uproar): events 20-21, the Uproar pair
         # (order 10, subOrder 11), on residual_ties column 3 (UPROAR_RESIDUAL_TIE_COLUMN); no fresh stream.
-        residual_tie_draws[:,UPROAR_RESIDUAL_TIE_COLUMN,None] ^ sides),axis=1)
+        residual_tie_draws[:,UPROAR_RESIDUAL_TIE_COLUMN,None] ^ sides,
+        # Gen 3 batch W10 (X12): events 22-23, Taunt (10/15), on the frozen residual_ties column 4 (RESIDUAL_TIE_COLUMN).
+        residual_tie_draws[:,4,None] ^ sides),axis=1)
     event_keys = residual_order.event_key(end_speed[:,event_sides],event_suborder[None,:],tie)
     event_order = jnp.argsort(event_keys,axis=1)
     for order in range(residual_order.EVENTS):
@@ -4391,6 +4668,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         nightmare_event = residual_order.is_kind(event,'nightmare')
         curse_event = residual_order.is_kind(event,'curse')
         uproar_event = residual_order.is_kind(event,'uproar')
+        taunt_event = residual_order.is_kind(event,'taunt')   # Gen 3 batch W10
         battle_continues = jnp.all(jnp.any(work.hp > 0, axis=2), axis=1)
         eligible = residual_ready & battle_continues
         if _device_public is not None:_device_residual_before=work
@@ -4403,10 +4681,11 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         # kind mask is all false: a handler writes back what it read and enters, appends and refuses nothing. Lifecycle mode
         # skips those accounting calls too; one with a false mask only re-ORs the ledger's sticky refusal into the tape.
         # Since Gen 3 batch W13, position 0 always holds an Ingrain event (its subOrder 1 is the lowest) and
-        # POSITIONS['ability'] is 1, 2, 3, 12 (11 before W06), so lifecycle mode also emits this gate at position 0. There ability_event is
-        # all false: Speed Boost's accounting call only performs that OR, before any position-0 reader of the tape refusal
-        # (Encore's kernel-risk branch below), and Shed Skin cures, boosts and reveals nothing (step_with_chance refuses a
-        # device observer in lifecycle mode). Without the entry table _all_positions keeps them all.
+        # POSITIONS['ability'] is 1, 2, 3, 13 (12 before W10's Taunt pair; 11 before W06), so lifecycle mode also emits
+        # this gate at position 0. There ability_event is all false: Speed Boost's accounting call only performs that OR,
+        # before any position-0 reader of the tape refusal (Encore's kernel-risk branch below), and Shed Skin cures,
+        # boosts and reveals nothing (step_with_chance refuses a device observer in lifecycle mode). Without the entry
+        # table _all_positions keeps them all.
         if (order in residual_order.POSITIONS['ability'] or _all_positions or (_lifecycle_trace and order == 0)):
             if table.entry is not None:
                 boosts = _active(work.boosts,work,side)
@@ -4820,6 +5099,17 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 _w06_uproar,_=locks.uproar_residual(table.locked_moves,active_lock(work,side),eligible=_w06_uproar_live,
                     used_struggle=_active(work.last_move,work,side)==table.struggle)
                 work=_lock_put(work,side,_w06_uproar)
+        if order in residual_order.POSITIONS['taunt']:   # W10: elsewhere no taunt event sorts here
+            # Gen 3 batch W10 (WIRE-RULINGS M08.R5): Taunt's residual, order 10 / subOrder 15 (data/mods/gen4/moves.ts:
+            # 1413-1414): the duration falls; at 0 it ends silently (gen3 :629-631). A fainted holder is skipped. Each
+            # tick touches only its holder, so the pair's order (residual_ties column 4) changes no state.
+            if table.restrictions is not None:
+                _w10_tauntee=eligible & taunt_event & (_active(work.hp,work,side)>0) & (_active(work.taunt_counter,work,side)>0)
+                _w10_tick=restriction_rules.taunt_tick(_active(work.taunt_counter,work,side),
+                    eligible=eligible & taunt_event & (_active(work.hp,work,side)>0))
+                work=work._replace(taunt_counter=_set_active(work.taunt_counter,work,side,_w10_tick.counter))
+                # The counter BEFORE the tick decides: the tick that ends the Taunt is UNKNOWN too (fail closed).
+                if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w10_tauntee)
         # R2: in lifecycle mode Encore runs at every position (its kernel-risk branch counts each visit).
         if order in residual_order.POSITIONS['encore'] or _lifecycle_trace:
             if table.encore is not None:
@@ -4910,10 +5200,19 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                     jnp.where(_w08_pending,1,work.hp[rows[:,None],sides,work.active]))
                 _w08_sand_veil=table.weather.sand_veil[_active(work.ability,work,side)] & (_w08_weather==climate.SAND)
             # Gen 3 batch W07 on W08 (M04 x M07): a semi-invulnerable occupant (Fly / Dig / Dive / Bounce) blocks the
-            # order-11 impact at trySpreadMoveHit's Invulnerability event; no Lock-On bit until W11 (wave 7). Foresight
-            # is read from the occupant's volatile bit, as the W05 loop reads it.
+            # order-11 impact at trySpreadMoveHit's Invulnerability event, unless the stored source is locked on (below).
+            # Foresight is read from the occupant's volatile bit, as the W05 loop reads it.
             _w08_invulnerable=(two_turn_rules.semi_invulnerable(table.two_turn,_active(work.charge_move,work,side))
                 if table.two_turn is not None else jnp.zeros_like(_w08_live))
+            _w11_delayed_sure=jnp.zeros_like(_w08_live)
+            if table.markers is not None:
+                # Gen 3 batch W11 on W08 (WIRE-RULINGS M09a.R1, X11): the lock of the STORED source against the slot's
+                # CURRENT occupant bypasses Invulnerability and the accuracy roll (data/moves.ts:10420-10426). A source that
+                # left the field or whose faint has resolved holds no lock (clearVolatile), though its bit is only cleared
+                # at the end of this step. Lock-On itself expires in the unnumbered tail, after this order-11 impact.
+                _w11_delayed_sure=marker_rules.sure_hit_pair(work.volatile,work.lock_on_target,_w08_source_side,
+                    _w08_source_slot,work.active[rows,side],targeted=_w08_source_on_field)
+                _w08_invulnerable=_w08_invulnerable & ~_w11_delayed_sure
             _w08_r=delayed.residual(_w08_table,delayed_accuracy_draws[rows,side],
                 counter=work.future_counter[rows,side],stored_move=work.future_move[rows,side],
                 stored_damage=work.future_damage[rows,side],stored_source=_w08_source,
@@ -4922,7 +5221,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 target_foresight=(_active(work.volatile,work,side) & jnp.uint32(_W05_FORESIGHT))!=0,
                 held_table=table.held_extra,target_item=_active(work.item,work,side),
                 source_accuracy_stage=_w08_source_accuracy,target_evasion_stage=_active(work.boosts,work,side)[:,6],
-                compound_eyes=_w08_compound_eyes,sand_veil=_w08_sand_veil)
+                compound_eyes=_w08_compound_eyes,sand_veil=_w08_sand_veil,sure_hit=_w11_delayed_sure)
             _w08_hp=_active(work.hp,work,side)
             _w08_dealt=jnp.where(_w08_r.hits_mon,jnp.minimum(_w08_hp,_w08_r.mon_damage),0)
             work=work._replace(future_counter=work.future_counter.at[rows,side].set(_w08_r.counter),
@@ -5068,6 +5367,28 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 own_tempo=_w06_tempo,roll=lock_fatigue_draws[:,_w06_side])
             work=work._replace(confusion_counter=_set_active(work.confusion_counter,work,_w06_side,_w06_confusion))
             if _device_public is not None:device_public.observe(_device_public,work,_w06_tail_res.fatigue)
+    if table.restrictions is not None:
+        # Gen 3 batch W10 (WIRE-RULINGS M08.R5, X12): Disable has no residual order in Gen 3 (gen3 :210-211 deletes Gen 4's
+        # 10/13), so its duration falls in the unnumbered tail with mustrecharge's (Pokemon-condition subOrder 2). At 0 it
+        # ends (-end|X|Disable) and the recorded id clears. Each tick touches only its own holder and cannot end the battle,
+        # so the order inside the tail group changes no state: residual_ties column 5 stays unread (X12 closure's proof
+        # alternative). Only the living actives' volatiles are visited; departure and faint already zeroed the others.
+        _w10_alive=work.hp[rows[:,None],sides,work.active]>0
+        _w10_counter=work.disable_counter[rows[:,None],sides,work.active]
+        _w10_dtick=restriction_rules.disable_tick(_w10_counter,work.disable_move[rows[:,None],sides,work.active],
+            eligible=_recharge_tick[:,None] & _w10_alive)
+        work=work._replace(disable_counter=work.disable_counter.at[rows[:,None],sides,work.active].set(_w10_dtick.counter),
+            disable_move=work.disable_move.at[rows[:,None],sides,work.active].set(_w10_dtick.move))
+        if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,jnp.any(_recharge_tick[:,None] & _w10_alive
+            & (_w10_counter>0),axis=1))
+    # Gen 3 batch W11 (WIRE-RULINGS M09a.R3, X12): lockon is a duration-only condition with no residual order (unnumbered
+    # tail, Pokemon subOrder 2; data/moves.ts:10417-10427, data/mods/gen4/moves.ts:763-768), so it ticks here with
+    # mustrecharge and Disable, on the same eligibility. At 0 it ends silently (bit and both leaves cleared:
+    # markers.residual_tick). Its tick touches only its own holder and prints nothing, so its place inside the tied tail
+    # changes no outcome or line (X12 closure: no tie draw). Set at duration 2, it covers the holder's next turn and
+    # expires at that residual.
+    _w11_tick=marker_rules.residual_tick(work.volatile,work.lock_on_counter,work.lock_on_target,eligible=_recharge_tick)
+    work=work._replace(volatile=_w11_tick.volatile,lock_on_counter=_w11_tick.counter,lock_on_target=_w11_tick.target)
     work=linking.prune(work)
     work=infatuation.clear_fainted(work,eligible=live)
     work=work._replace(volatile=jnp.where(work.hp>0,work.volatile,
@@ -5087,6 +5408,25 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         work.volatile & jnp.uint32(~(DESTINY_BOND|TRUANT|residual_volatiles.FAINT_CLEAR)&0xffffffff)))
     # Gen 3 batch W14 (M09c.R4; X8 faint union; g07_volatile_bits.md bits 14-17): and charge, mudsport, watersport, rage.
     work=work._replace(volatile=power_markers.clear_all(work.volatile,where=work.hp<=0))
+    if table.restrictions is not None:
+        # Gen 3 batch W10 (WIRE-RULINGS X8 faint union, M08.R4): the same clearVolatile ends torment, imprison and grudge
+        # (bits 20-22) and the taunt and disable volatiles (their three leaves). The derived disabled slots of a holder
+        # whose Disable was live are re-derived below (all False once disable_move is 0).
+        _w10_bits=restriction_rules.TORMENT|restriction_rules.IMPRISON|restriction_rules.GRUDGE
+        _w10_was=(state.disable_move>0) | (work.disable_move>0)
+        work=work._replace(volatile=jnp.where(work.hp>0,work.volatile,work.volatile & jnp.uint32(~_w10_bits&0xffffffff)),
+            **{name:jnp.where(work.hp>0,getattr(work,name),0) for name in ("taunt_counter","disable_counter","disable_move")})
+        # P11: the disabled slot mask is DERIVED. Re-derive it from the canonical disable_move wherever a Disable was or is
+        # live at this step (a Transform or a revert this step changed the slots: transform.py writes all-False, and the
+        # recorded id restores the mask on the new slots, including a Transform into a foe that knows the move again).
+        # A mon that never had a live Disable keeps its stored slots untouched.
+        work=work._replace(disabled=jnp.where(_w10_was[...,None],restriction_rules.disable_mask(table.restrictions,
+            work.moves,disable_move=work.disable_move,counter=work.disable_counter),work.disabled))
+    # Gen 3 batch W11 (X8 faint union, M09a.R3): and minimize, foresight and lockon (bits 10, 12, 13; markers.MARKER_BITS)
+    # with lockon's two leaves (counter 0, target -1), through markers.faint_clear.
+    _w11_volatile,_w11_counter,_w11_target=marker_rules.faint_clear(work.volatile,work.lock_on_counter,work.lock_on_target,
+        work.hp)
+    work=work._replace(volatile=_w11_volatile,lock_on_counter=_w11_counter,lock_on_target=_w11_target)
     # Fidelity M1: and mustrecharge (design 2.4).
     work=work._replace(recharge_counter=jnp.where(work.hp>0,work.recharge_counter,0))
     # Gen 3 batch W06 (M03.R10): and every lock volatile with its payload, stamps and clock (lockedmove, rollout, iceball,

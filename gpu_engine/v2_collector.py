@@ -709,9 +709,12 @@ def _make_tick(engine_tables, observation_tables, model_config, labels, bindings
             terminal_max_hp=j.where(completed[:, None, None], after.max_hp, c.terminal_max_hp),
             switch_rejected=next_rejected, held_valid=next_held_valid, held_engine_action=next_held_action)
         slot = j.clip(dispatch, 0, 3);move = state.moves[r, sides, state.active, slot]
+        from .request_law import dispatches_struggle
         from .state import usable_moves, bench_indices, get_locked_move
         locked = get_locked_move(state)
-        move = j.where(locked.held, locked.move, j.where(j.any(usable_moves(state), axis=-1), move, engine_tables.struggle))
+        # The step's own rule: no usable slot, or (Gen 3 W10) none left by Taunt, Torment or a foe's Imprison. A held lock wins.
+        struggles = ~locked.held & dispatches_struggle(state, getattr(engine_tables, 'restrictions', None), usable=usable_moves(state))
+        move = j.where(locked.held, locked.move, j.where(struggles, engine_tables.struggle, move))
         move_label = labels.move[j.clip(move, 0, len(labels.move)-1)]
         targets = j.take_along_axis(bench_indices(state.active), j.clip(dispatch-4, 0, 4)[..., None], axis=-1)[..., 0]
         species_label = labels.species[j.clip(state.species[r, sides, targets], 0, len(labels.species)-1)]
@@ -737,7 +740,7 @@ def _make_tick(engine_tables, observation_tables, model_config, labels, bindings
             voluntary = acting & j.any(legal[..., :4], axis=-1) & (j.sum(legal, axis=-1) >= 2)
             extra['voluntary'] = voluntary
             extra['switched'] = voluntary & (dispatch >= 4)
-            extra['struggled'] = acting & (dispatch < 4) & (charge == 0) & ~j.any(usable_moves(state), axis=-1)
+            extra['struggled'] = acting & (dispatch < 4) & struggles
             extra['value'] = values
             extra['hold_save'] = next_held_valid
             extra['use_pending'] = c.held_valid
