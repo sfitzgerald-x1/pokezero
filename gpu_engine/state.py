@@ -264,6 +264,11 @@ class BattleState(NamedTuple):
     # P7b: the saved suspended-turn copy of ChanceInputs.conversion_type ([B,2], bound 12252240, salt 4472135): the fresh
     # value at the first suspension, kept through repeated suspension, replayed on resume, zero otherwise.
     conversion_type_draws: jax.Array   # [B,2] int32, saved ChanceInputs.conversion_type while suspended; 0 otherwise
+    # Gen 3 batch W27 (WIRE-RULINGS M15.R6 / G9, X12, X13): the one saved suspended-turn copy of the bounce_accuracy stream
+    # ([B,2], bound 100, salt 4582575), indexed by the Magic Coat holder (the reflecting seat). Appended after W26's
+    # conversion_type_draws; never read by position. Saved with the other blocks when a turn is suspended, zero otherwise; a
+    # resumed step replays it verbatim, so a repeated suspension keeps the original draw.
+    bounce_accuracy_draws: jax.Array   # [B,2] int32, saved ChanceInputs.bounce_accuracy while suspended; 0 otherwise
 
 
 # Gen 3 batch W06: the getLockedMove answerer index of the two external answerers in get_locked_move (the module's
@@ -353,7 +358,8 @@ def empty_state(batch_size: int, *, seed: int = 0) -> BattleState:
         # constructor writes copy_moves.constructor_pp_ups from the set moves.
         mimic_restore=jnp.full((b,2,6,4),-1,jnp.int8),pp_ups=jnp.zeros((b,2,6,4),jnp.int8),
         last_used_move=mon(),last_used_type=jnp.zeros((b,2,6),jnp.int8),
-        conversion_type_draws=side())
+        conversion_type_draws=side(),
+        bounce_accuracy_draws=side())
 
 
 def bench_indices(active: jax.Array) -> jax.Array:

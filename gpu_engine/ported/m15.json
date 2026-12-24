@@ -1,0 +1,15 @@
+{
+  "schema": "pokezero.ported.fragment.v1",
+  "batch": "W27",
+  "moves": [
+    {"id": "snatch", "family": "single", "source": "data/moves.ts:17108", "test": "tests/test_gpu_engine_gen3_w27.py",
+     "note": "W27 (M15.R1, R3; X7 5.1), PROVISIONAL: priority +4, adds the one-turn snatch volatile (reflect_steal.SNATCH). onAnyPrepareHit, after TryMove and before the original move's Try gates (X7 5.2), steals an opposing snatchable move: the holder runs it as a fresh useMove on itself (no PP), the original does nothing further; if the original user has Pressure the holder's Snatch slot loses 1 PP. Cleared at the turn's end, on departure and at a faint."},
+    {"id": "magiccoat", "family": "single", "source": "data/moves.ts:10698", "test": "tests/test_gpu_engine_gen3_w27.py",
+     "note": "W27 (M15.R2, R4, R6 / G9; X7 8.2), PROVISIONAL: priority +4, adds the one-turn magiccoat volatile (reflect_steal.MAGIC_COAT). onTryHit (priority 2: after the original's accuracy and Protect, before Soundproof, Wonder Guard, the absorbers, the immunity report and Substitute) bounces an opposing reflectable move: a fresh hasBounced useMove from the holder at the original user with its own complete accuracy pipeline, whose numeric roll reads ChanceInputs.bounce_accuracy[holder] (salt 4582575, bound 100). A bounced copy is never bounced again."}
+  ],
+  "abilities": [],
+  "items": [],
+  "noop": {"moves": [], "abilities": [], "items": []},
+  "conditional": [],
+  "retires": []
+}

@@ -103,17 +103,17 @@ class AbilityTests(w26.W26Harness, unittest.TestCase):
         self.assertLess(int(s.hp[0, 0, 0]), 320)
 
 
-class SnatchRefusalTests(unittest.TestCase):
-    def test_stolen_psych_up_requires_snatch_admission_in_w27(self):
+class SnatchAdmissionTests(unittest.TestCase):
+    def test_stolen_psych_up_admitted_in_w27(self):
         from gpu_engine import ported
         import test_gpu_engine_ported_refusal as refusal
 
         plist = ported.load()
         pool = refusal.Pool(plist)
-        pool.vocabulary = refusal.vocabulary_for(plist, ('moves', 'snatch'))
+        self.assertIn('snatch', plist.moves)
         members = [pool.member(0, 0, moves=('psychup',)), pool.member(1, 0, moves=('snatch',))]
         self.assertEqual(ported.unported(members, pool.vocabulary, ported=plist, require_complete=True),
-                         (ported.Finding(1, 0, 'move', 'snatch', 'unported'),))
+                         ())
 
 
 if __name__ == '__main__':

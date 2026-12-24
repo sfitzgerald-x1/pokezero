@@ -725,6 +725,8 @@ FRAGMENT_DELTAS = {
     'i6.json': ('W22', _ids('item', 'metalpowder'), ()),
     # Gen 3 batch W26 (M13): the eight copy moves, no retirement.
     'm13.json': ('W26', _ids('move', 'mimic sketch roleplay skillswap conversion conversion2 camouflage psychup'), ()),
+    # W27 narrows W04's conditionals in place, preserving their caller operands.
+    'm15.json': ('W27', _ids('move', 'magiccoat snatch'), ()),
     'm16.json': ('M16', _ids('move', 'helpinghand followme'), ()),
     # Rage / Leppa batch (RL): one move and one item; Charge, the Sports and the status berries stay unported.
     'rage_leppa.json': ('RL', _ids('move', 'rage') | _ids('item', 'leppaberry'), ()),
@@ -1515,13 +1517,11 @@ class W12FragmentTests(unittest.TestCase):
 
 # Gen 3 batch W04 (M05): the four admitted setters, the retired B00 rule, and every pool-level refusal, literal.
 W04_MOVES = ('reflect', 'lightscreen', 'mist', 'safeguard')
-W04_CALLERS = ('magiccoat', 'metronome', 'sleeptalk', 'snatch')
-# The refusals gpu_engine/ported/m05.json carries now (m05.json:19, :22, :25, :28): after W04b each setter keeps only the
-# caller / stealer restriction (W25 retires the callers, W27 Snatch and Magic Coat).
+W04_CALLERS = ('metronome', 'sleeptalk')
 W04_REFUSALS = {move: {'moves': list(W04_CALLERS)} for move in W04_MOVES}
 # The W04 refusals as committed before W04b (the operands W04b's replacement rules dropped, plus the callers).
 W04_HISTORICAL_REFUSALS = {
-    'reflect': {'moves': list(W04_CALLERS)},
+    'reflect': {'moves': ['magiccoat', 'metronome', 'sleeptalk', 'snatch']},
     'lightscreen': {'moves': ['magiccoat', 'metronome', 'pursuit', 'sleeptalk', 'snatch']},
     'mist': {'moves': ['acid', 'aurorabeam', 'bubble', 'bubblebeam', 'constrict', 'crunch', 'crushclaw', 'icywind', 'irontail',
                        'lusterpurge', 'magiccoat', 'metronome', 'mistball', 'mudshot', 'mudslap', 'muddywater', 'octazooka',
@@ -1534,20 +1534,18 @@ W04_HISTORICAL_REFUSALS = {
                             'spark', 'thunder', 'thunderbolt', 'thunderpunch', 'thundershock', 'waterpulse', 'zapcannon'],
                   'abilities': ['effectspore', 'flamebody', 'poisonpoint', 'static', 'synchronize']},
 }
-# Every operand W04b retired, by literal name (W04_HISTORICAL_REFUSALS minus the committed rule; the W04b report's
-# "Dropped operands": Light Screen pursuit; Mist the secondary-drop moves and Intimidate; Safeguard the secondary
-# status / confusion moves and the five contact / Synchronize abilities). Reflect retired nothing.
+# W04b retired the out-of-step operands. W27 removed Magic Coat and Snatch from every setter.
 W04_RETIRED = {
-    'reflect': {},
-    'lightscreen': {'moves': ['pursuit']},
+    'reflect': {'moves': ['magiccoat', 'snatch']},
+    'lightscreen': {'moves': ['magiccoat', 'pursuit', 'snatch']},
     'mist': {'moves': ['acid', 'aurorabeam', 'bubble', 'bubblebeam', 'constrict', 'crunch', 'crushclaw', 'icywind', 'irontail',
-                       'lusterpurge', 'mistball', 'muddywater', 'mudshot', 'mudslap', 'octazooka', 'psychic', 'rocksmash',
-                       'rocktomb', 'shadowball'],
+                       'lusterpurge', 'magiccoat', 'mistball', 'muddywater', 'mudshot', 'mudslap', 'octazooka', 'psychic',
+                       'rocksmash', 'rocktomb', 'shadowball', 'snatch'],
              'abilities': ['intimidate']},
     'safeguard': {'moves': ['blazekick', 'blizzard', 'bodyslam', 'confusion', 'dizzypunch', 'dragonbreath', 'dynamicpunch',
                             'ember', 'fireblast', 'firepunch', 'flamethrower', 'flamewheel', 'heatwave', 'icebeam', 'icepunch',
-                            'lick', 'poisonfang', 'poisonsting', 'poisontail', 'powdersnow', 'psybeam', 'sacredfire',
-                            'secretpower', 'signalbeam', 'sludge', 'sludgebomb', 'smog', 'spark', 'thunder', 'thunderbolt',
+                            'lick', 'magiccoat', 'poisonfang', 'poisonsting', 'poisontail', 'powdersnow', 'psybeam', 'sacredfire',
+                            'secretpower', 'signalbeam', 'sludge', 'sludgebomb', 'smog', 'snatch', 'spark', 'thunder', 'thunderbolt',
                             'thunderpunch', 'thundershock', 'waterpulse', 'zapcannon'],
                   'abilities': ['effectspore', 'flamebody', 'poisonpoint', 'static', 'synchronize']},
 }
@@ -1556,8 +1554,8 @@ W04_RETIRED = {
 class W04FragmentTests(unittest.TestCase):
     """gpu_engine/ported/m05.json: Reflect, Light Screen, Mist and Safeguard are admitted; B00's Brick Break conditional
     is retired (Brick Break next to a screen is admitted, and still refused under the list without m05.json); each
-    pool-level refusal m05.json still carries (the caller / stealer restrictions W25 / W27 retire) names its subject and
-    operand; each operand W04b retired is admitted next to its setter now and refused under the pre-W04b rules; an
+    remaining caller refusal names its subject and operand. Each operand W04b or W27 retired is admitted next to
+    its setter now and refused under the pre-W04b rules. An
     unrelated existing pool is unaffected."""
 
     @classmethod
@@ -1597,15 +1595,11 @@ class W04FragmentTests(unittest.TestCase):
         self.assertLessEqual(set(W04_MOVES), self.plist.moves)
         self.assertIn(('B00', 'brickbreak'), self.plist.retired)
         self.assertIn('brickbreak', self.plist.moves)
-        # W04b replaced the conditionals in place (ported.py retires whole conditionals only): each W04 rule is active,
-        # none is retired, and the three replaced rules say so (m05.json:23, :26, :29); Reflect's is unchanged (:20).
+        # W04b and W27 narrowed the conditionals in place. Each W04 rule remains active.
         active = {(r.batch, r.id): r for r in self.plist.rules}
         for move in W04_MOVES:
             self.assertEqual(active[('W04', move)].invalid_with, (('move', frozenset(W04_CALLERS)),))
             self.assertNotIn(('W04', move), self.plist.retired)
-        reasons = {r['id']: r['reason'] for r in self.doc['conditional']}
-        self.assertEqual({m for m in W04_MOVES if reasons[m].startswith('W04b REPLACEMENT RULE')},
-                         {'lightscreen', 'mist', 'safeguard'})
         # The retirements, as an exact literal list per setter and operand kind: the pre-W04b operands minus the
         # committed rule is exactly W04_RETIRED (no more, no fewer), and no caller was retired.
         for move in W04_MOVES:
@@ -1651,7 +1645,7 @@ class W04FragmentTests(unittest.TestCase):
                     pool = (self.m(0, 0, moves=(move,)), self.m(1, 0, moves=('tackle',), ability=ability))
                     self.assertIn(ported.Finding(0, 0, 'move', move, f'W04:{move}:invalid_with:ability:{ability}'),
                                   self.found(*pool))
-        # Every operand W04b retired: refused by name under the pre-W04b rules, and no W04 finding at all now (so an
+        # Every operand W04b or W27 retired: refused by name under the pre-W04b rules, and no W04 finding now (so an
         # operand still refused, or any other W04 refusal of the pool, fails).
         def w04(found):
             return [f for f in found if f.rule.startswith('W04:')]
@@ -1671,9 +1665,19 @@ class W04FragmentTests(unittest.TestCase):
                     self.assertEqual(w04(self.found(*pool)), [])
 
     def test_unported_callers_stay_refused_on_their_own(self):
-        for other in ('magiccoat', 'metronome', 'snatch'):
+        """Only Metronome remains unported. Magic Coat and Snatch require the W27 fragment."""
+        unported_callers = ('metronome',)
+        self.assertEqual((*unported_callers, 'sleeptalk'), W04_CALLERS)
+        for other in unported_callers:
             with self.subTest(other=other):
                 self.assertIn(ported.Finding(0, 0, 'move', other, 'unported'), self.found(self.m(0, 0, moves=(other,))))
+        without_w27 = _list_without('m15.json')
+        for other in ('magiccoat', 'snatch'):
+            with self.subTest(ported=other):
+                self.assertEqual(self.found(self.m(0, 0, moves=(other,))), ())
+                self.assertIn(ported.Finding(0, 0, 'move', other, 'unported'),
+                              self.found(self.m(0, 0, moves=(other,)), plist=without_w27))
+        self.assertEqual(self.found(self.m(0, 0, moves=('sleeptalk',))), ())
 
     def test_an_unrelated_existing_pool_is_unaffected(self):
         pool = (self.m(0, 0, moves=('tackle', 'surf', 'brickbreak'), item='leftovers'),

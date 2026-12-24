@@ -732,7 +732,7 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual(sorted(doc['retires']), ['B00:stick', 'B00:trick'])
         rule = doc['conditional'][0]
         self.assertEqual((rule['id'], rule['kind']), ('focusenergy', 'move'))
-        self.assertEqual(set(rule['invalid_with']['moves']), {'metronome', 'sleeptalk', 'snatch'})
+        self.assertEqual(set(rule['invalid_with']['moves']), {'metronome', 'sleeptalk'})
 
     def test_loaded_list(self):
         from gpu_engine import ported

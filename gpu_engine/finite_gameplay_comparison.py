@@ -209,10 +209,16 @@ COPY_FIELDS = ('mimic_restore', 'pp_ups', 'last_used_move', 'last_used_type', 'c
 COPY_FIELD_SPECS = (('mimic_restore', 'int8', (2, 6, 4)), ('pp_ups', 'int8', (2, 6, 4)),
                     ('last_used_move', 'int32', (2, 6)), ('last_used_type', 'int8', (2, 6)),
                     ('conversion_type_draws', 'int32', (2,)))
-STATE_FIELDS = PRE_COPY_FIELDS | frozenset(COPY_FIELDS)
-STATE_SCHEMAS = (STATE_FIELDS, PRE_COPY_FIELDS, PRE_LAST_ITEM_FIELDS, PRE_CRIT_THIRD_FIELDS, PRE_HELD_EXTRA_FIELDS,
-                 PRE_PARTY_ORDER_FIELDS, PRE_LOCK_ON_FIELDS, PRE_RESTRICTION_FIELDS, PRE_ITEM_PICK_FIELDS,
-                 PRE_LOCK_FIELDS, PRE_STOCKPILE_FIELDS,
+# The complete Wave 11 / W26 layout (120 fields): the layout before Gen 3 batch W27's saved bounce_accuracy copy.
+PRE_BOUNCE_ACCURACY_FIELDS = PRE_COPY_FIELDS | frozenset(COPY_FIELDS)
+# + Gen 3 batch W27 (M15.R6 / G9): the saved suspended-turn copy of ChanceInputs.bounce_accuracy ([2] int32, indexed by
+# the Magic Coat holder): the current layout (121 fields). Every layout above predates it and decodes with
+# no_bounce_accuracy() (zero: no earlier engine dispatched Magic Coat, the copy's only reader).
+BOUNCE_ACCURACY_FIELDS = ('bounce_accuracy_draws',)
+STATE_FIELDS = PRE_BOUNCE_ACCURACY_FIELDS | frozenset(BOUNCE_ACCURACY_FIELDS)
+STATE_SCHEMAS = (STATE_FIELDS, PRE_BOUNCE_ACCURACY_FIELDS, PRE_COPY_FIELDS, PRE_LAST_ITEM_FIELDS, PRE_CRIT_THIRD_FIELDS,
+                 PRE_HELD_EXTRA_FIELDS, PRE_PARTY_ORDER_FIELDS, PRE_LOCK_ON_FIELDS, PRE_RESTRICTION_FIELDS,
+                 PRE_ITEM_PICK_FIELDS, PRE_LOCK_FIELDS, PRE_STOCKPILE_FIELDS,
                  PRE_ACTIVE_MOVE_ACTIONS_FIELDS, PRE_FUTURE_ATTACK_FIELDS, PRE_MULTIHIT_FIELDS,
                  PRE_RESIDUAL_TIES_FIELDS, PRE_RANDOM_POWER_FIELDS, PRE_SIDE_CONDITION_FIELDS,
                  PRE_SUSPENSION_FIELDS, PRE_CURE_FIELDS, PRE_TRANSFORM_FIELDS)
@@ -588,7 +594,8 @@ def _state_values(packet, layout):
                                      ('quick_claw_draw', 'int32', ()), ('held_extra_draws', 'int32', HELD_EXTRA_SHAPE),
                                      *((name, 'int32', CRIT_THIRD_SHAPE) for name in CRIT_THIRD_FIELDS),
                                      ('last_item', 'int32', (2,)),
-                                     *COPY_FIELD_SPECS):
+                                     *COPY_FIELD_SPECS,
+                                     *((name, 'int32', (2,)) for name in BOUNCE_ACCURACY_FIELDS)):
         if extra in layout:
             spec = layout[extra]
             if tuple(spec['shape']) != extra_shape or np.dtype(spec['dtype']) != np.dtype(kind):
@@ -921,6 +928,12 @@ def no_copy_leaves():
                 conversion_type_draws=np.zeros((1, 2), np.int32))
 
 
+def no_bounce_accuracy():
+    """W27's saved bounce_accuracy copy for a recognised layout from before W27 (STATE_SCHEMAS[1:]): zero ([1,2] int32).
+    No engine before W27 dispatched Magic Coat, the copy's only reader."""
+    return {name: np.zeros((1, 2), np.int32) for name in BOUNCE_ACCURACY_FIELDS}
+
+
 def _no_suspension_queue(values):
     """A layout from before PR 2's switch-queue suspension leaves: neutral defaults (-1, False), not a missing
     chance operand, so closed and suspended turns both decode. It also predates the infatuation source, bound once
@@ -960,20 +973,25 @@ def restore_state(values, *, i2_table=None, installations=None, consumed=None):
     Wave 10 layout (PRE_COPY_FIELDS) and every older one also gain no_copy_leaves()."""
     if consumed is None and i2_table is not None:
         consumed = getattr(i2_table, 'consumed', None)
-    if values.keys() in (PRE_COPY_FIELDS, PRE_LAST_ITEM_FIELDS, PRE_CRIT_THIRD_FIELDS, PRE_HELD_EXTRA_FIELDS):
+    if values.keys() in (PRE_BOUNCE_ACCURACY_FIELDS, PRE_COPY_FIELDS, PRE_LAST_ITEM_FIELDS, PRE_CRIT_THIRD_FIELDS, PRE_HELD_EXTRA_FIELDS):
         refuse_unverified_i2_nature(values, i2_table)
+    if values.keys() == PRE_BOUNCE_ACCURACY_FIELDS:
+        return BattleState(**values, **no_bounce_accuracy())
     if values.keys() == PRE_COPY_FIELDS:
-        return BattleState(**values, **no_copy_leaves())
+        return BattleState(**values, **no_copy_leaves(), **no_bounce_accuracy())
     if values.keys() == PRE_LAST_ITEM_FIELDS:
-        return BattleState(**values, **historical_last_item(values, consumed), **no_copy_leaves())
+        return BattleState(**values, **historical_last_item(values, consumed), **no_copy_leaves(),
+                           **no_bounce_accuracy())
     if values.keys() == PRE_CRIT_THIRD_FIELDS:
-        return BattleState(**values, **no_crit_third(values), **historical_last_item(values, consumed), **no_copy_leaves())
+        return BattleState(**values, **no_crit_third(values), **historical_last_item(values, consumed),
+                           **no_copy_leaves(), **no_bounce_accuracy())
     if values.keys() == PRE_HELD_EXTRA_FIELDS:
         return BattleState(**values, **no_held_extra(), **no_crit_third(values),
-                           **historical_last_item(values, consumed), **no_copy_leaves())
+                           **historical_last_item(values, consumed), **no_copy_leaves(), **no_bounce_accuracy())
     return BattleState(**_restore_wave7_fields(values, i2_table=i2_table), **no_fury_cutter(),
                        party_order=historical_party_order(values, installations), **no_held_extra(),
-                       **no_crit_third(values), **historical_last_item(values, consumed), **no_copy_leaves())
+                       **no_crit_third(values), **historical_last_item(values, consumed), **no_copy_leaves(),
+                       **no_bounce_accuracy())
 
 
 def _restore_wave7_fields(values, *, i2_table=None):

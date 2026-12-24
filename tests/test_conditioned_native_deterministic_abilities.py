@@ -74,7 +74,7 @@ class DeterministicAbilityTests(unittest.TestCase):
         native_physical=h.f._canonical_native_future(native,source.certificate,boundary='suspended')
         saved_ties=c._saved_residual_ties(dict(bound.raw_jax))
         saved_multihit=c._saved_multihit(dict(bound.raw_jax))
-        # W08..W26: the required keyword-only saved copies and persistent last_item.
+        # W08..W27: the required keyword-only saved copies and persistent last_item.
         saved_delayed=c._saved_delayed_accuracy(dict(bound.raw_jax))
         saved_fatigue=c._saved_lock_fatigue(dict(bound.raw_jax))
         saved_pick=c._saved_item_pick(dict(bound.raw_jax))
@@ -83,10 +83,12 @@ class DeterministicAbilityTests(unittest.TestCase):
         saved_third=c._saved_crit_third(dict(bound.raw_jax))
         last_item=c._last_item(dict(bound.raw_jax))
         saved_conversion=c._saved_conversion_type(dict(bound.raw_jax))
+        saved_bounce=c._saved_bounce_accuracy(dict(bound.raw_jax))
         native_key=c._complete_key(native_physical,bound.capsule,c._saved_block(dict(bound.raw_jax)),c._saved_cure(dict(bound.raw_jax)),
             c._saved_random_power(dict(bound.raw_jax)),saved_residual_ties=saved_ties,saved_multihit=saved_multihit,
             saved_delayed_accuracy=saved_delayed,saved_lock_fatigue=saved_fatigue,saved_item_pick=saved_pick,**w21,
-            saved_crit_third=saved_third,last_item=last_item,saved_conversion_type=saved_conversion)
+            saved_crit_third=saved_third,last_item=last_item,saved_conversion_type=saved_conversion,
+            saved_bounce_accuracy=saved_bounce)
         jax_key=c.canonical_resumed_jax(paused,0,h.meta,native_input=bound)
         self.assertNotIsInstance(native_key,h.f.Refused,native_key)
         self.assertNotIsInstance(jax_key,h.f.Refused,jax_key)
@@ -99,7 +101,8 @@ class DeterministicAbilityTests(unittest.TestCase):
         mutated=c._complete_key(native_physical,bound.capsule,c._saved_block(dict(bound.raw_jax)),c._saved_cure(dict(bound.raw_jax)),
             c._saved_random_power(dict(bound.raw_jax)),saved_residual_ties=(1-saved_ties[0],*saved_ties[1:]),
             saved_multihit=saved_multihit,saved_delayed_accuracy=saved_delayed,saved_lock_fatigue=saved_fatigue,
-            saved_item_pick=saved_pick,**w21,saved_crit_third=saved_third,last_item=last_item,saved_conversion_type=saved_conversion)
+            saved_item_pick=saved_pick,**w21,saved_crit_third=saved_third,last_item=last_item,
+            saved_conversion_type=saved_conversion,saved_bounce_accuracy=saved_bounce)
         self.assertNotEqual(mutated.key,jax_key.key)
         # W05 only: omitting just the multihit bank fails loudly, and changing one cell of it (seat 0, column 0, bound 8)
         # keys a different suspended future, so the equality above also depends on the original bound multihit bank.
@@ -107,12 +110,26 @@ class DeterministicAbilityTests(unittest.TestCase):
             c._complete_key(native_physical,bound.capsule,c._saved_block(dict(bound.raw_jax)),c._saved_cure(dict(bound.raw_jax)),
                 c._saved_random_power(dict(bound.raw_jax)),saved_residual_ties=saved_ties,
                 saved_delayed_accuracy=saved_delayed,saved_lock_fatigue=saved_fatigue,saved_item_pick=saved_pick,**w21,
-                saved_crit_third=saved_third,last_item=last_item,saved_conversion_type=saved_conversion)
+                saved_crit_third=saved_third,last_item=last_item,saved_conversion_type=saved_conversion,
+                saved_bounce_accuracy=saved_bounce)
         cells=[list(row) for row in saved_multihit];cells[0][0]=(cells[0][0]+1)%8
         mutated=c._complete_key(native_physical,bound.capsule,c._saved_block(dict(bound.raw_jax)),c._saved_cure(dict(bound.raw_jax)),
             c._saved_random_power(dict(bound.raw_jax)),saved_residual_ties=saved_ties,saved_multihit=tuple(map(tuple,cells)),
             saved_delayed_accuracy=saved_delayed,saved_lock_fatigue=saved_fatigue,saved_item_pick=saved_pick,**w21,
-            saved_crit_third=saved_third,last_item=last_item,saved_conversion_type=saved_conversion)
+            saved_crit_third=saved_third,last_item=last_item,saved_conversion_type=saved_conversion,
+            saved_bounce_accuracy=saved_bounce)
+        self.assertNotEqual(mutated.key,jax_key.key)
+        # W27 only: the same two negatives for the bounce_accuracy bank (seat 0, bound 100).
+        with self.assertRaises(TypeError):
+            c._complete_key(native_physical,bound.capsule,c._saved_block(dict(bound.raw_jax)),c._saved_cure(dict(bound.raw_jax)),
+                c._saved_random_power(dict(bound.raw_jax)),saved_residual_ties=saved_ties,saved_multihit=saved_multihit,
+                saved_delayed_accuracy=saved_delayed,saved_lock_fatigue=saved_fatigue,saved_item_pick=saved_pick,**w21,
+                saved_crit_third=saved_third,last_item=last_item,saved_conversion_type=saved_conversion)
+        mutated=c._complete_key(native_physical,bound.capsule,c._saved_block(dict(bound.raw_jax)),c._saved_cure(dict(bound.raw_jax)),
+            c._saved_random_power(dict(bound.raw_jax)),saved_residual_ties=saved_ties,saved_multihit=saved_multihit,
+            saved_delayed_accuracy=saved_delayed,saved_lock_fatigue=saved_fatigue,saved_item_pick=saved_pick,**w21,
+            saved_crit_third=saved_third,last_item=last_item,saved_conversion_type=saved_conversion,
+            saved_bounce_accuracy=((saved_bounce[0]+1)%100,saved_bounce[1]))
         self.assertNotEqual(mutated.key,jax_key.key)
         # W26 only: the same two negatives for the conversion_type bank (seat 0, bound 12252240).
         with self.assertRaises(TypeError):

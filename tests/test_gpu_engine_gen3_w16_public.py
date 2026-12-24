@@ -232,6 +232,7 @@ class HypotheticalRootStockpileTests(w16.StepHarness, unittest.TestCase):
     def root(self, spec, *, turn=2, active_turns=(1, 1), **kw):
         from gpu_engine.v5_hypothetical_state import map_spec
         return map_spec(spec, metadata=w16.metadata(), seed=1, turn=turn, active_turns=active_turns,
+                        party_order=(tuple(range(6)),) * 2,
                         happiness=tuple((255,) * len(side.pokemon) for side in (spec.side_one, spec.side_two)), **kw)
 
     def test_a_noninitial_root_without_layers_refuses(self):

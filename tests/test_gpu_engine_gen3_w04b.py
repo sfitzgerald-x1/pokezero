@@ -10,7 +10,7 @@ Engine changes under test:
   Hyper Cutter and Substitute; Intimidate's own activation unchanged);
 - gpu_engine/pursuit.py: side_conditions.screen_flag(counters, foe, physical=False) passed to the interception damage;
 - gpu_engine/ported/m05.json: the W04 secondary / contact / Synchronize / Intimidate / Pursuit operands dropped, each
-  setter keeping the explicit caller restriction (Sleep Talk, Metronome, Snatch, Magic Coat) that W25 / W27 retire.
+  setter keeping the explicit caller restriction (Sleep Talk, Metronome) after W27.
 
 Simulator (Showdown 24c80eef): Safeguard onSetStatus / onTryAddVolatile data/moves.ts:15598-15617 (target !== source;
 message only for a move without secondaries or Synchronize, :15604); Mist onTryBoost data/moves.ts:12093-12107 after
@@ -47,7 +47,7 @@ ABILITIES = ['_none', 'static', 'poisonpoint', 'flamebody', 'effectspore', 'sync
 ITEMS = ['_none', 'leftovers', 'lumberry']
 LUM = 2
 LEAVES = ('reflect_counter', 'light_screen_counter', 'safeguard_counter', 'mist_counter')
-CALLERS = ['magiccoat', 'metronome', 'sleeptalk', 'snatch']
+CALLERS = ['metronome', 'sleeptalk']
 SETTERS = ('reflect', 'lightscreen', 'mist', 'safeguard')
 
 
@@ -494,7 +494,7 @@ class PursuitScreenTests(unittest.TestCase):
 
 HISTORICAL_W04_OPERANDS = {
     # The W04 operands as committed at ddb2d55d6 (gpu_engine/ported/m05.json:19-28), for the refused-before control.
-    'reflect': {'moves': list(CALLERS)},
+    'reflect': {'moves': ['magiccoat', 'metronome', 'sleeptalk', 'snatch']},
     'lightscreen': {'moves': ['magiccoat', 'metronome', 'pursuit', 'sleeptalk', 'snatch']},
     'mist': {'moves': ['acid', 'aurorabeam', 'bubble', 'bubblebeam', 'constrict', 'crunch', 'crushclaw', 'icywind',
                        'irontail', 'lusterpurge', 'magiccoat', 'metronome', 'mistball', 'mudshot', 'mudslap', 'muddywater',

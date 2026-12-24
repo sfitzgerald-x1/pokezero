@@ -2958,11 +2958,13 @@ class DriverTapeToEngineChanceTests(unittest.TestCase):
                                     ('item_pick', (2,), self.transition.ITEM_PICK_BOUND),
                                     ('crit_third', (2, self.critical.CRIT_THIRD_HITS),
                                      self.critical.CRIT_THIRD_BOUND),
-                                    ('conversion_type', (2,), self.transition.CONVERSION_TYPE_BOUND)))
+                                    ('conversion_type', (2,), self.transition.CONVERSION_TYPE_BOUND),
+                                    ('bounce_accuracy', (2,), self.transition.BOUNCE_ACCURACY_BOUND)))
         # verdict round 2 section 5 names the lawful draws: [2] / 30300 and [8] / 2; W06's lock_fatigue is [2] / 4,
-        # W19's item_pick [2] / 60, W18's crit_third [2,6] / 3, and W26's conversion_type [2] / lcm(1..17)
+        # W19's item_pick [2] / 60, W18's crit_third [2,6] / 3, W26's conversion_type [2] / lcm(1..17), and W27's bounce_accuracy [2] / 100
         self.assertEqual([(shape, bound) for _, shape, bound in appended],
-                         [((2,), 30300), ((8,), 2), ((2,), 4), ((2,), 60), ((2, 6), 3), ((2,), 12252240)])
+                         [((2,), 30300), ((8,), 2), ((2,), 4), ((2,), 60), ((2, 6), 3), ((2,), 12252240), ((2,), 100)])
+        self.assertEqual(mp.LATE_TAPE_STREAMS, ('conversion_type', 'bounce_accuracy'))
         self.assertEqual(fields, tuple(self.transition.ChanceInputs._fields))
         self.assertTrue(set(DECLARED_TAPE_STREAMS) <= set(fields))
         # a stand-in with no loaded transition declares no ChanceInputs: the historical body
@@ -2979,7 +2981,7 @@ class DriverTapeToEngineChanceTests(unittest.TestCase):
                     self.assertEqual(aux, old_aux)                                              # entry coins, initial tie
                     self.assertEqual({k: body[k] for k in old_body}, old_body)                  # every historical draw
                     self.assertEqual(sorted(set(body) - set(old_body)), sorted(DECLARED_TAPE_STREAMS))
-                    self.assertEqual(set(body), set(ep.DEFAULT_TAPE))
+                    self.assertEqual(set(body), set(ep.DEFAULT_TAPE) | set(mp.LATE_TAPE_STREAMS))
                     # the same step generator, continued after entry_ties, in DECLARED_TAPE_STREAMS order
                     self.assertEqual(body['random_power'],
                                      [r.randrange(self.random_power.RANDOM_POWER_BOUND) for _ in range(2)])
@@ -2992,30 +2994,33 @@ class DriverTapeToEngineChanceTests(unittest.TestCase):
                     self.assertEqual(body['crit_third'], [[r.randrange(self.critical.CRIT_THIRD_BOUND)
                                                            for _ in range(self.critical.CRIT_THIRD_HITS)]
                                                           for _ in range(2)])
-                    # Gen 3 batch W26: last
+                    # Gen 3 batch W26, then W27: last
                     self.assertEqual(body['conversion_type'],
                                      [r.randrange(self.transition.CONVERSION_TYPE_BOUND) for _ in range(2)])
+                    self.assertEqual(body['bounce_accuracy'],
+                                     [r.randrange(self.transition.BOUNCE_ACCURACY_BOUND) for _ in range(2)])
 
     def test_lock_fatigue_then_item_pick_then_crit_third_are_drawn_after_the_multihit_bank(self):
-        """W06 on W05, then W19, then W18, then W26: with the optional multihit bank drawn, lock_fatigue
+        """W06 on W05, then W19, then W18, then W26, then W27: with the optional multihit bank drawn, lock_fatigue
         (POST_BANK_TAPE_STREAMS) continues the step generator after it, then item_pick (LATER_TAPE_STREAMS), then
-        crit_third (DRAWN_AFTER_BANKS), then conversion_type (LATE_TAPE_STREAMS), so every earlier stream keeps the
-        values it had before the next wave."""
+        crit_third (DRAWN_AFTER_BANKS), then conversion_type and bounce_accuracy (LATE_TAPE_STREAMS), so every earlier
+        stream keeps the values it had before the next wave."""
         ep, streams, sc = self.ep, self.streams(), standin_scenario()
         banks = mp._engine_tape_banks(_StandinEngine(3))
         self.assertEqual([name for name, _, _ in banks], ['multihit'])
         self.assertEqual(mp.POST_BANK_TAPE_STREAMS, ('lock_fatigue',))
         self.assertEqual(mp.LATER_TAPE_STREAMS, ('item_pick',))
         self.assertEqual(mp.DRAWN_AFTER_BANKS, ('crit_third',))
-        self.assertEqual(mp.LATE_TAPE_STREAMS, ('conversion_type',))
+        self.assertEqual(mp.LATE_TAPE_STREAMS, ('conversion_type', 'bounce_accuracy'))
         without = lambda *names: (tuple(s for s in streams[0] if s[0] not in names),
                                   tuple(f for f in streams[1] if f not in names))
         for lane in range(3):
             with self.subTest(lane=lane):
                 body, aux = mp._random_tape(ep, sc, lane, 0, streams, banks)
-                for names in (('conversion_type',), ('crit_third', 'conversion_type'),
-                              ('item_pick', 'crit_third', 'conversion_type'),
-                              ('lock_fatigue', 'item_pick', 'crit_third', 'conversion_type')):
+                for names in (('bounce_accuracy',), ('conversion_type', 'bounce_accuracy'),
+                              ('crit_third', 'conversion_type', 'bounce_accuracy'),
+                              ('item_pick', 'crit_third', 'conversion_type', 'bounce_accuracy'),
+                              ('lock_fatigue', 'item_pick', 'crit_third', 'conversion_type', 'bounce_accuracy')):
                     old_body, old_aux = mp._random_tape(ep, sc, lane, 0, without(*names), banks)
                     self.assertEqual(aux, old_aux)
                     self.assertEqual({k: v for k, v in body.items() if k not in names}, old_body)
@@ -3030,6 +3035,8 @@ class DriverTapeToEngineChanceTests(unittest.TestCase):
                 self.assertEqual(body['crit_third'], [[r.randrange(3) for _ in range(6)] for _ in range(2)])
                 self.assertEqual(body['conversion_type'],
                                  [r.randrange(self.transition.CONVERSION_TYPE_BOUND) for _ in range(2)])
+                self.assertEqual(body['bounce_accuracy'],
+                                 [r.randrange(self.transition.BOUNCE_ACCURACY_BOUND) for _ in range(2)])
 
     def test_lane_force_reaches_the_appended_streams(self):
         ep, streams = self.ep, self.streams()
@@ -3060,10 +3067,11 @@ class DriverTapeToEngineChanceTests(unittest.TestCase):
                 self.assertEqual(command['tapes'], tapes[:2])          # same-tape coupling: the simulator's are the engine's
                 self.assertEqual(tapes[2], tapes[0])                   # the padding lane repeats lane 0
                 for name in ('draws', 'secondary', 'sleep_talk', 'phazing', 'shed_skin', 'random_power', 'residual_ties',
-                             'lock_fatigue', 'item_pick', 'crit_third', 'conversion_type'):
+                             'lock_fatigue', 'item_pick', 'crit_third', 'conversion_type', 'bounce_accuracy'):
                     self.assertEqual(np.asarray(getattr(chance, name)).tolist(), [t[name] for t in tapes], name)
                 self.assertEqual(np.asarray(chance.random_power).shape, (3, 2))
                 self.assertEqual(np.asarray(chance.lock_fatigue).shape, (3, 2))
+                self.assertEqual(np.asarray(chance.bounce_accuracy).shape, (3, 2))
                 self.assertEqual(np.asarray(chance.residual_ties).shape, (3, transition.RESIDUAL_TIES_COLUMNS))
                 self.assertEqual(np.asarray(chance.entry_ties).tolist(), [a['entry_ties'] for a in auxes])
                 for t in tapes:
@@ -3075,7 +3083,8 @@ class DriverTapeToEngineChanceTests(unittest.TestCase):
         t0, t1 = engine.seen[0][0][0], engine.seen[1][0][0]
         self.assertIs(t0['resuming'], False)
         self.assertIs(t1['resuming'], True)
-        self.assertEqual({k: t1[k] for k in ep.DEFAULT_TAPE}, {k: t0[k] for k in ep.DEFAULT_TAPE})
+        body_streams = (*ep.DEFAULT_TAPE, 'bounce_accuracy')
+        self.assertEqual({k: t1[k] for k in body_streams}, {k: t0[k] for k in body_streams})
         # Gen 3 batch W21: the optional held-item streams are on the tape too and replay with the body.
         self.assertEqual({k: t1[k] for k in ep.HELD_TAPE}, {k: t0[k] for k in ep.HELD_TAPE})
         self.assertEqual(t1['entry_ties'],mp._random_tape(ep, sc, 0, 1, streams)[1]['entry_ties'])
@@ -3083,9 +3092,10 @@ class DriverTapeToEngineChanceTests(unittest.TestCase):
         self.assertEqual(np.asarray(engine.seen[1][2].residual_ties)[0].tolist(), t0['residual_ties'])
         self.assertEqual(np.asarray(engine.seen[1][2].lock_fatigue)[0].tolist(), t0['lock_fatigue'])
         self.assertEqual(np.asarray(engine.seen[1][2].conversion_type)[0].tolist(), t0['conversion_type'])
-        # lane 1 is not suspended: its step-1 body is fresh (drawn with the banks: lock_fatigue/item_pick/crit_third/conversion_type follow)
+        self.assertEqual(np.asarray(engine.seen[1][2].bounce_accuracy)[0].tolist(), t0['bounce_accuracy'])
+        # lane 1 is not suspended: its step-1 body is fresh (drawn with the banks: lock_fatigue/item_pick/crit_third/conversion_type/bounce_accuracy follow)
         fresh = mp._random_tape(ep, sc, 1, 1, streams, mp._engine_tape_banks(engine))[0]
-        self.assertEqual({k: engine.seen[1][0][1][k] for k in ep.DEFAULT_TAPE}, {k: fresh[k] for k in ep.DEFAULT_TAPE})
+        self.assertEqual({k: engine.seen[1][0][1][k] for k in body_streams}, {k: fresh[k] for k in body_streams})
         self.assertEqual(result['status_counts'], {'EXACT': 2})
 
     def test_omitted_stream_mutation_fails_by_name(self):
@@ -3106,9 +3116,9 @@ class DriverTapeToEngineChanceTests(unittest.TestCase):
 
     def test_historical_body_is_refused_by_engine_chance_by_name(self):
         """Negative control: the pre-fix driver body (no appended streams) reproduces the reviewed fault at the consumer,
-        KeyError naming the stream, for each stream every tape must carry. conversion_type (W26) is the exception by design:
-        a step recorded before W26 carries none and leaves it to the engine's keys (chance_hooks.cjs then refuses every
-        simulator reader of it), and only a step that mixes the two is refused, by name."""
+        KeyError naming the stream, for each stream every tape must carry. conversion_type (W26) and bounce_accuracy (W27)
+        are the exceptions by design: a step recorded before either carries none and leaves it to the engine's keys
+        (chance_hooks.cjs then refuses every simulator reader of it), and only a step that mixes the two is refused, by name."""
         engine, world = _StandinEngine(3), _StandinWorld()
         with mock.patch.object(mp, '_engine_tape_streams', lambda engine: mp.NO_ENGINE_TAPE_STREAMS):
             with self.assertRaisesRegex(KeyError, 'random_power'):
@@ -3125,18 +3135,24 @@ class DriverTapeToEngineChanceTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, '^CONVERSION_TYPE_MIXED: '):
                         engine.inner.chance([complete, tape], [aux, aux])
                     continue
+                if name == 'bounce_accuracy':
+                    self.assertIsNone(engine.inner.chance([tape], [aux]).bounce_accuracy)
+                    with self.assertRaisesRegex(ValueError, '^BOUNCE_ACCURACY_BANK_MIXED: '):
+                        engine.inner.chance([complete, tape], [aux, aux])
+                    continue
                 with self.assertRaisesRegex(KeyError, name):
                     engine.inner.chance([tape], [aux])
 
     def test_declaration_mismatch_is_refused_by_name(self):
         ep, streams, sc = self.ep, self.streams(), standin_scenario()
         base = dict(DRAW_BOUNDS=ep.DRAW_BOUNDS, EFFECT_BOUNDS=ep.EFFECT_BOUNDS, DEFAULT_TAPE=ep.DEFAULT_TAPE,
-                    BOUNDS=ep.BOUNDS, _set=ep._set, _parse_field=ep._parse_field)
+                    OPTIONAL_TAPE=ep.OPTIONAL_TAPE, BOUNDS=ep.BOUNDS, _set=ep._set, _parse_field=ep._parse_field)
         for name, change in (('residual_ties', dict(BOUNDS=dict(ep.BOUNDS, residual_ties=3))),
                              ('crit_third', dict(BOUNDS=dict(ep.BOUNDS, crit_third=16))),
                              ('random_power', dict(DEFAULT_TAPE=dict(ep.DEFAULT_TAPE, random_power=[0, 0, 0]))),
                              ('lock_fatigue', dict(BOUNDS=dict(ep.BOUNDS, lock_fatigue=5))),
-                             ('lock_fatigue', dict(DEFAULT_TAPE=dict(ep.DEFAULT_TAPE, lock_fatigue=[0, 0, 0])))):
+                             ('lock_fatigue', dict(DEFAULT_TAPE=dict(ep.DEFAULT_TAPE, lock_fatigue=[0, 0, 0]))),
+                             ('bounce_accuracy', dict(BOUNDS=dict(ep.BOUNDS, bounce_accuracy=101)))):
             with self.subTest(stream=name):
                 with self.assertRaisesRegex(ValueError, f'^TAPE_STREAM_DECLARATION_MISMATCH: {name} '):
                     mp._random_tape(SimpleNamespace(**dict(base, **change)), sc, 0, 0, streams)
@@ -3163,7 +3179,8 @@ def effect_probe_tape_streams(engine):
              ('lock_fatigue', (2,), ep.LOCK_FATIGUE_BOUND),
              ('item_pick', (2,), ep.ITEM_PICK_BOUND),
              ('crit_third', (2, ep.CRIT_THIRD_HITS), ep.CRIT_THIRD_BOUND),
-             ('conversion_type', (2,), ep.CONVERSION_TYPE_BOUND)),
+             ('conversion_type', (2,), ep.CONVERSION_TYPE_BOUND),
+             ('bounce_accuracy', (2,), ep.BOUNDS['bounce_accuracy'])),
             tuple(ep.DEFAULT_TAPE) + tuple(ep.DEFAULT_AUX))
 
 
@@ -3223,7 +3240,8 @@ class DriverForcedAppendedStreamTests(unittest.TestCase):
         _, engine, _ = self.run_forced(sc, pending={(0, 1)})
         t0, t1 = engine.seen[0][0][0], engine.seen[1][0][0]
         self.assertIs(t1['resuming'], True)
-        self.assertEqual({k: t1[k] for k in self.ep.DEFAULT_TAPE}, {k: t0[k] for k in self.ep.DEFAULT_TAPE})
+        body_streams = (*self.ep.DEFAULT_TAPE, *mp.LATE_TAPE_STREAMS)
+        self.assertEqual({k: t1[k] for k in body_streams}, {k: t0[k] for k in body_streams})
         self.assertEqual(t1['random_power'][1], 7)
         self.assertEqual(engine.seen[1][0][1]['random_power'][1], 30299)
 
@@ -3347,7 +3365,8 @@ class DriverRealAdapterSmokeTests(unittest.TestCase):
         for k, j in resumed:
             self.assertGreater(k, 0)
             prev, cur = steps[k - 1]['tapes'][j], steps[k]['tapes'][j]
-            self.assertEqual({n: cur[n] for n in self.ep.DEFAULT_TAPE}, {n: prev[n] for n in self.ep.DEFAULT_TAPE},
+            body_streams = (*self.ep.DEFAULT_TAPE, *self.ep.OPTIONAL_TAPE)
+            self.assertEqual({n: cur[n] for n in body_streams}, {n: prev[n] for n in body_streams},
                              f'step {k} lane {j}: the resumed tape is not the saved body')
 
 

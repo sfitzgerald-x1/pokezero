@@ -60,6 +60,7 @@ from . import stockpile as stockpiling   # Gen 3 batch W16: Stockpile, Spit Up, 
 from . import special_damage   # Gen 3 batch W17: Low Kick, Fury Cutter, Beat Up, High Jump Kick, Jump Kick (M11d)
 from . import party_order      # Gen 3 batch W17: the one current party order (gate G1)
 from . import copy_moves   # Gen 3 batch W26 (M13 module, frozen: M13.R8 "No further helper algorithm change is required")
+from . import reflect_steal as interception   # Gen 3 batch W27 (M15 module, frozen): Snatch / Magic Coat
 from .markers import FORESIGHT as _W05_FORESIGHT
 from . import two_turn as two_turn_rules   # Gen 3 batch W07 (WIRE-RULINGS M04; module two_turn.py frozen)
 from . import markers as marker_rules   # Gen 3 batch W11: Lock-On, Mind Reader, Foresight, Odor Sleuth, Minimize (M09a module, frozen)
@@ -154,6 +155,31 @@ class MoveTable(NamedTuple):
     # Gen 3 batch W26 (WIRE-RULINGS M13), PROVISIONAL: copy_moves.CopyTable, appended last (index 52). None (no M13 member
     # in the vocabulary) keeps every old trajectory: no copy, ability, type or stage write is reachable.
     copy: copy_moves.CopyTable | None = None
+    # Gen 3 batch W27 (WIRE-RULINGS M15): the Snatch / Magic Coat rows (reflect_steal.ReflectStealTable), appended last
+    # (index 53). None keeps every old trajectory (no interception, no setter bit).
+    reflect_steal: interception.ReflectStealTable | None = None
+
+
+# Gen 3 batch W27 (M15.R1-R3, G9): the one-level redirect inside the step relies on two facts of the Gen 3 data
+# (tests/test_gpu_engine_gen3_reflect_steal.py SimulatorDataTests checks them over the whole Gen 3 move list): no move is
+# both snatchable and reflectable, and every reflectable move is a Status move (base power 0). The redirect also relies on
+# every snatchable move having accuracy true (its stolen copy reads no accuracy coordinate of either side). A table that
+# breaks any of these is refused by name here, before any step runs.
+W27_INTERCEPT_DOMAIN = 'W27_INTERCEPT_DOMAIN'
+
+
+def _w27_intercept_domain(metadata):
+    rows = metadata["moves"]
+    for row in rows:
+        if row is None:
+            continue
+        flags = row.get("flags") or {}
+        if flags.get("snatch") and flags.get("reflectable"):
+            raise ValueError(f"{W27_INTERCEPT_DOMAIN}: {row.get('id')!r} is both snatchable and reflectable")
+        if flags.get("reflectable") and row.get("base_power", 0) != 0:
+            raise ValueError(f"{W27_INTERCEPT_DOMAIN}: reflectable {row.get('id')!r} has nonzero base power")
+        if flags.get("snatch") and row.get("accuracy", True) is not True:
+            raise ValueError(f"{W27_INTERCEPT_DOMAIN}: snatchable {row.get('id')!r} has a numeric accuracy")
 
 
 # Gen 3 batch W09: the I1 member ids; tables_from_metadata builds berries.from_metadata only when the vocabulary names one.
@@ -295,6 +321,7 @@ def tables_from_metadata(metadata: dict) -> MoveTable:
     accuracy = field("accuracy", 100)
     if any(x is not True and (type(x) is not int or not 0 <= x <= 100) for x in accuracy):
         raise ValueError('ACCURACY_DOMAIN: integer accuracy0..100 or always-hit True required')
+    _w27_intercept_domain(metadata)
     # Gen 3 batch W12: Fake Out's 100% and Snore's 30% flinch secondaries (data/moves.ts:5108-5111, :17169-17172) join the
     # existing secondary table, so secondary.apply rolls them on the existing secondary coordinate and both planners read
     # the same `secondary.chance` row (with_flinch_rows refuses a member that already has a row). A vocabulary naming none
@@ -342,7 +369,8 @@ def tables_from_metadata(metadata: dict) -> MoveTable:
         two_turn=_w07_two_turn,move_targets=_w07_targets,
         restrictions=restriction_rules.from_metadata(metadata),markers=marker_rules.from_metadata(metadata),
         special_damage=special_damage.wire_from_metadata(metadata),
-        copy=_copy_table(metadata))
+        copy=_copy_table(metadata),
+        reflect_steal=interception.from_metadata(metadata))
 
 
 def state_from_pool(pool, team_indices, *, seed=0, table=None) -> BattleState:
@@ -1075,6 +1103,10 @@ class ChanceInputs(NamedTuple):
     # Gen 3 batch W26 (WIRE-RULINGS M13.R2, R8, X17; P7b), PROVISIONAL: Conversion / Conversion 2's own type draw, [B,2]
     # bound 12252240 = lcm(1..17), salt 4472135 (copy_moves.conversion_type_chance), the actor's column. Never caller_pick.
     conversion_type: jax.Array | None = None  # [B,2]; None means the value sample_chance_inputs draws
+    # Gen 3 batch W27 (WIRE-RULINGS M15.R6, G9; g01_multi_hit.md 3.3 row bounce_accuracy): the reflecting holder's
+    # bounced-copy accuracy roll, [B,2] bound 100, salt BOUNCE_ACCURACY_SALT, indexed by the REFLECTING HOLDER. Read only
+    # when Magic Coat's fresh hasBounced copy reaches a numeric accuracy roll. Nothing reads this field by position.
+    bounce_accuracy: jax.Array | None = None  # [B,2]; None means the value sample_chance_inputs draws
 
 
 # Fidelity patch R (design 2.1): ChanceInputs.effect is fold_in(step key, EFFECT_SALT), drawn from the same
@@ -1121,11 +1153,16 @@ ITEM_PICK_BOUND = 60
 # (copy_moves.conversion_type_chance), so no existing field and no key advance reads it. Distinct from every salt above.
 CONVERSION_TYPE_SALT = copy_moves.CONVERSION_TYPE_SALT
 CONVERSION_TYPE_BOUND = copy_moves.CONVERSION_TYPE_BOUND
+# Gen 3 batch W27 (G9): ChanceInputs.bounce_accuracy, fold_in(step key, 4582575) (g01_multi_hit.md 3.3 row
+# bounce_accuracy), its own fold_in from the same split key, so no existing field and no key advance reads it. Distinct
+# from every earlier salt. Uniform [0,100); the bounced copy hits when the draw is below its own accuracy.
+BOUNCE_ACCURACY_SALT = 4582575
+BOUNCE_ACCURACY_BOUND = 100
 # The appended, key-derived ChanceInputs streams: None means "the value sample_chance_inputs draws". The six original
 # fields are always required. Every name-keyed consumer of ChanceInputs reads this tuple rather than a positional cut.
 OPTIONAL_CHANCE_FIELDS = (
     'effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue','item_pick',
-    'quick_claw','held_extra','crit_third','conversion_type')
+    'quick_claw','held_extra','crit_third','conversion_type','bounce_accuracy')
 # Gen 3 batch W10 (WIRE-RULINGS M08.R5, X12): Taunt's 10/15 pair reads the frozen column 4. Disable has no residual order
 # in Gen 3 (unnumbered tail, subOrder 2) and its tick is state-inert per holder, so column 5 stays unread (reserved).
 RESIDUAL_TIE_COLUMN = {**RESIDUAL_TIE_COLUMN, "taunt": 4}
@@ -1157,6 +1194,13 @@ def lock_fatigue_chance(keys):
 def item_pick_chance(keys):
     """Gen 3 batch W19: ChanceInputs.item_pick [B,2] in [0, 60) from the step's split keys (split(state.keys,2)[:,1])."""
     return jax.vmap(lambda key:jax.random.randint(jax.random.fold_in(key,ITEM_PICK_SALT),(2,),0,ITEM_PICK_BOUND))(keys)
+
+
+def bounce_accuracy_chance(keys):
+    """Gen 3 batch W27: ChanceInputs.bounce_accuracy [B,2] in [0,100) from the step's split keys (split(state.keys,2)[:,1]),
+    column h = the reflecting holder on side h."""
+    return jax.vmap(lambda key:jax.random.randint(jax.random.fold_in(key,BOUNCE_ACCURACY_SALT),(2,),0,
+        BOUNCE_ACCURACY_BOUND))(keys)
 
 
 def effect_chance(keys):
@@ -1192,7 +1236,8 @@ def sample_chance_inputs(state: BattleState) -> ChanceInputs:
         item_pick=item_pick_chance(keys),
         quick_claw=held_rules.quick_claw_chance(keys),held_extra=held_rules.held_extra_chance(keys),
         crit_third=crits.crit_third_chance(keys),
-        conversion_type=copy_moves.conversion_type_chance(keys))
+        conversion_type=copy_moves.conversion_type_chance(keys),
+        bounce_accuracy=bounce_accuracy_chance(keys))
 
 
 def action_mask(state,table):
@@ -1439,13 +1484,14 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     # Name-keyed (Gen 3 batch W19: no positional reads of ChanceInputs); a ChanceInputs field without a declared shape fails.
     # W05's multihit is [B,2,20] (bounds multihit.MULTIHIT_BOUNDS), W08's delayed_accuracy [B,2] (bound DELAYED_ACCURACY_BOUND),
     # W06's lock_fatigue [B,2] (bound LOCK_FATIGUE_BOUND), W19's item_pick [B,2] (bound ITEM_PICK_BOUND), W21's
-    # quick_claw [B] and held_extra [B,2,15], W18's crit_third [B,2,6], and W26's conversion_type [B,2], optional like
-    # effect / shed_skin / random_power / residual_ties; no bounds table exists here for any stream, so only the shape is checked.
+    # quick_claw [B] and held_extra [B,2,15], W18's crit_third [B,2,6], W26's conversion_type [B,2], and W27's
+    # bounce_accuracy [B,2], optional like effect / shed_skin / random_power / residual_ties; no bounds table exists here
+    # for any stream, so only the shape is checked.
     shapes = dict(draws=(batch,2,12),phazing=(batch,2),secondary=(batch,2),sleep_talk=(batch,2),entry_ties=(batch,2),
         initial_tie=(batch,),effect=(batch,2,5),shed_skin=(batch,2),random_power=(batch,2),residual_ties=(batch,8),
         multihit=(batch,2,multihit_rules.MULTIHIT_WIDTH),delayed_accuracy=(batch,2),lock_fatigue=(batch,2),item_pick=(batch,2),
         quick_claw=(batch,),held_extra=(batch,2,held_rules.HELD_EXTRA_WIDTH),crit_third=(batch,2,crits.CRIT_THIRD_HITS),
-        conversion_type=(batch,2))
+        conversion_type=(batch,2),bounce_accuracy=(batch,2))
     if getattr(chance_inputs,'_fields',None)!=tuple(shapes):
         raise ValueError('chance inputs must have declared integer batch shapes')
     for name,shape in shapes.items():
@@ -1557,6 +1603,12 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     conversion_type_draws=chance_inputs.conversion_type
     if conversion_type_draws is None:conversion_type_draws=copy_moves.conversion_type_chance(splits[:,1])
     conversion_type_draws=jnp.where(resuming[:,None],state.conversion_type_draws,conversion_type_draws)
+    # Gen 3 batch W27 (G9; amended saved policy): the bounce_accuracy stream, the same way: sampled from these keys when
+    # absent, and a resumed suspended turn replays its saved copy (state.bounce_accuracy_draws) verbatim; the save below
+    # re-saves that replayed value on a repeated suspension, so the ORIGINAL draw is kept, never a fresh one.
+    bounce_accuracy_draws=chance_inputs.bounce_accuracy
+    if bounce_accuracy_draws is None:bounce_accuracy_draws=bounce_accuracy_chance(splits[:,1])
+    bounce_accuracy_draws=jnp.where(resuming[:,None],state.bounce_accuracy_draws,bounce_accuracy_draws)
     # Replacement requests do not consume another ordinary-turn chance block.
     # A separate counted fold-in distinguishes repeated hazard-KO entry ties.
     entry_ties = chance_inputs.entry_ties
@@ -1983,6 +2035,12 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         _faint_before_hp=work.hp
         side = jnp.where(order == 0, first, 1 - first)
         foe = 1 - side
+        # Gen 3 batch W27 (M15; X7 scope note): the runMove actor of this action. A Snatch steal (X7 5.1) or a Magic Coat
+        # bounce (X7 8.2) re-points `side` / `foe` at the EFFECTIVE user and target for the redirected useMove (positions
+        # 5-13, X13); every runMove-level write (PP, last_move, Choice lock, AfterMove onward) keeps this actor.
+        _w27_actor=side
+        _w27_stolen=jnp.zeros_like(live)
+        _w27_bounced=jnp.zeros_like(live)
         _bond_foe_hp=_active(work.hp,work,foe)
         move = moves[rows, side]
         chosen_slot=slot[rows,side]
@@ -2381,6 +2439,26 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         # fail it only after the line, so the reveal is decided here, ahead of those gates (B2 reveals it, 0 PP charged).
         _called_line=acts & (move!=caller_move)
         explodes=jnp.zeros_like(acts)
+        if table.reflect_steal is not None:
+            # Gen 3 batch W27 (WIRE-RULINGS M15.R1, R3; X1.1; X7 5.1; X13). SNATCH PREPAREHIT: X7 POSITION 5.1.
+            # Snatch's onAnyPrepareHit (data/mods/gen4/moves.ts:1238-1256) runs when the executed move (`move`, a Sleep
+            # Talk call included) reaches runEvent('PrepareHit') (data/mods/gen3/scripts.ts:292-293): after useMoveInner's
+            # PP and Pressure (above) and TryMove (Damp's onAnyTryMove), and BEFORE the original move's Try gates
+            # (X7 5.2 below). When the opposing active holds SNATCH (bit 23) and the move has flags.snatch, the holder
+            # removes its volatile, pays 1 extra PP on its Snatch slot if the ORIGINAL user has Pressure, and runs `move`
+            # as a fresh useMove on itself (no PP, no BeforeMove, no action count); the original move does nothing further.
+            _w27_steal=interception.steal(table.reflect_steal,move,_active(work.volatile,work,foe),
+                reaches_prepare_hit=acts,holder_alive=_active(work.hp,work,foe)>0)
+            _w27_stolen=_w27_steal.stolen
+            work=work._replace(volatile=_set_active(work.volatile,work,foe,_w27_steal.holder_volatile))
+            if table.pressure is not None:
+                work=work._replace(pp=_set_active(work.pp,work,foe,interception.steal_pressure_pp(table.reflect_steal,
+                    _active(work.moves,work,foe),_active(work.pp,work,foe),stolen=_w27_stolen,
+                    user_pressure=table.pressure.pressure[_active(work.ability,work,side)])))
+            side=jnp.where(_w27_stolen,foe,side)
+            foe=1-side
+            # No owning public receipt exists for the steal, the stolen move line or the snatcher's PP: UNKNOWN there.
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w27_stolen)
         if table.focus_punch is not None:
             acts &= ~focusing.failed(work,side,move,table.focus_punch)
         if table.damage_moves is not None:
@@ -2389,6 +2467,12 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # move queued at the start of the turn, so a Sleep Talk or same-turn Encore call fails.
             _counter_kind=table.damage_moves.counter_kind[move]
             acts &= ~((_counter_kind>0) & ((_taken_kind[rows,side]!=_counter_kind) | (moves[rows,side]!=move)))
+        # ---- X7 POSITION 5.2, THE ORIGINAL MOVE'S TRY GATES (WIRE-RULINGS M09d.R2, M15.R1, X1.1) ----
+        # Gen 3 batch W27 marker: every move-specific onTry gate sits HERE, after the Snatch PrepareHit above, with `side`
+        # already the EFFECTIVE user. W16's Spit Up / Swallow / Stockpile gates (M09d.R1-R2) read `_w16_user = side` below
+        # (a stolen Swallow checks the snatcher's layers; a stolen Stockpile the snatcher's cap). Focus Punch's lost focus
+        # and Counter / Mirror Coat (just above) are already here; Rest's and Endeavor's onTry stay in their effect /
+        # accuracy code, which also runs after this point.
         if table.gated_moves is not None:
             # Gen 3 batch W12 (X7 position 5.2): the onTry gates of the EXECUTED move (after Sleep Talk's dispatch, X3), after
             # PP and before the accuracy roll, Protect and immunity (data/mods/gen3/scripts.ts:302-304: a false Try ends the
@@ -2436,23 +2520,26 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                         acts & blocked & table.self_destruct.damp[_active(work.ability,work,_device_side)] & (_active(work.hp,work,_device_side)>0))
             acts &= ~blocked
             explodes=acts & table.self_destruct.move[move]
+        # Gen 3 batch W27: the declaration bookkeeping below is the ORIGINAL actor's (_w27_actor, identical to `side` on
+        # every lane that was not stolen above): its called-move line, Sleep Talk capture, public declaration and Protect
+        # count belong to its own runMove, not to the snatcher.
         if _device_public is not None:
-            device_public.move(_device_public,work,side,move,_called_line,pp_use=False,count_turn=False,caller_move=caller_move,
+            device_public.move(_device_public,work,_w27_actor,move,_called_line,pp_use=False,count_turn=False,caller_move=caller_move,
                 pressure_table=table.pressure)
         if _lifecycle_trace:
             from . import engine_self_move_callbacks as self_move_callbacks
             _self_move_context=_direct_hit_context if _direct_hit_context is not None and _direct_hit_registered else None
-            _sleep_failure=self_move_callbacks.awake_failure(_public_trace,work,side,caller_move,_self_move_context,eligible=caller_acts,acts=acts)
+            _sleep_failure=self_move_callbacks.awake_failure(_public_trace,work,_w27_actor,caller_move,_self_move_context,eligible=caller_acts,acts=acts)
         if _lifecycle_trace:
             _public_trace,_sleep_talk_capture=sleep_talk_callbacks.finish(_public_trace,_sleep_talk_pending,work,before,move,
-                usable if table.sleep_talk is not None else jnp.zeros_like(acts),sleep_talk_draws[rows,side],acts=acts,caller_acts=caller_acts,
+                usable if table.sleep_talk is not None else jnp.zeros_like(acts),sleep_talk_draws[rows,_w27_actor],acts=acts,caller_acts=caller_acts,
                 pressure=table.pressure)
             _sleep_talk_supported=sleep_talk_callbacks.captured_matches(_public_trace,_sleep_talk_capture)
         if _public_trace is not None:
             # A genuine ordinary declaration is known here, after the actual
             # suppression/preparation gates and before any main-hit callback.
-            _public_trace = public_callbacks.move(_public_trace,side,work.active[rows,side],
-                work.active[rows,foe],caller_move,eligible=caller_acts & ~(_sleep_talk_supported if _lifecycle_trace else jnp.zeros_like(acts)),
+            _public_trace = public_callbacks.move(_public_trace,_w27_actor,work.active[rows,_w27_actor],
+                work.active[rows,1-_w27_actor],caller_move,eligible=caller_acts & ~(_sleep_talk_supported if _lifecycle_trace else jnp.zeros_like(acts)),
                 unsupported=charge_locked | ((sleep_usable | ~acts) & ~(_sleep_failure if _lifecycle_trace else jnp.zeros_like(acts))))
         # Gen 3 batch W06 (M03.R4; X7 scope): an opposing-source Bide release enters tryMoveHit from inside BeforeMove, so
         # it skipped PP, moveUsed, the move line, the caller's ModifyMove and TryMove / Try gates above (caller_acts stays
@@ -2466,14 +2553,14 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             from . import engine_protect_callbacks as protect_callbacks
             _protect_pending=None;_protect_block_capture=None;_protect_block_mask=jnp.zeros_like(acts)
             if _direct_hit_context is not None and _direct_hit_registered and _direct_hit_context.data.protect is not None:
-                _protect_count=jnp.where(state.pending_residual,saved_stall[rows,side],_active(old_stall,work,side))
-                _public_trace,_protect_pending=protect_callbacks.begin(_public_trace,work,side,move,_protect_count,chance[:,8],
-                    jnp.full_like(acts,order==0),~state.pending_residual,~switches[rows,foe],
+                _protect_count=jnp.where(state.pending_residual,saved_stall[rows,_w27_actor],_active(old_stall,work,_w27_actor))
+                _public_trace,_protect_pending=protect_callbacks.begin(_public_trace,work,_w27_actor,move,_protect_count,chance[:,8],
+                    jnp.full_like(acts,order==0),~state.pending_residual,~switches[rows,1-_w27_actor],
                     _direct_hit_context,table.effects,eligible=acts)
-            _public_trace,_sleep_pending=self_move_callbacks.begin(_public_trace,work,side,caller_move,_self_move_context,code=self_move_callbacks.SLEEP_FAIL,eligible=_sleep_failure)
+            _public_trace,_sleep_pending=self_move_callbacks.begin(_public_trace,work,_w27_actor,caller_move,_self_move_context,code=self_move_callbacks.SLEEP_FAIL,eligible=_sleep_failure)
             _public_trace,_sleep_capture=self_move_callbacks.finish(_public_trace,_sleep_pending,work)
             _public_trace=kernel_risks.selected_on_tape(_public_trace,jnp.where(_sleep_failure,caller_move,move),
-                eligible=caller_acts,active=live,captured_focus=_focus_capture,state=work,side=side,caller_move=caller_move)
+                eligible=caller_acts,active=live,captured_focus=_focus_capture,state=work,side=_w27_actor,caller_move=caller_move)
         # Gen 3 batch W21 (WIRE-RULINGS I4.R2, X18): King's Rock is appended at ModifyMove from the user's item then, once per
         # move: an item lost or gained later in the move changes nothing. Shell Bell reads the item after the move instead.
         _w21_rock_item=_active(work.item,work,side)
@@ -2582,13 +2669,18 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         # Struggle's ??? (gen4 struggle onModifyMove) is resolved before the stat events: no type item matches it.
         is_struggle = move == table.struggle
         typ = jnp.where(is_struggle, 0, typ)
-        # Gen 3 batch W26 (M13.R5, P7a): the deepest use reached. `move` is the called move for a caller and `typ` its type
-        # after every ModifyMove (Hidden Power via variable.resolve, Weather Ball via gated.weather_ball, Beat Up '???' via
-        # W17, Struggle '???' above — Conversion 2 reads Struggle as Normal via copy_moves.conversion2).
+        # Gen 3 batch W26 (M13.R5, P7a) x W27 (M15.R4): the deepest use reached. `move` is the called move for a caller
+        # and `typ` its type after every ModifyMove (Hidden Power via variable.resolve, Weather Ball via gated.weather_ball,
+        # Beat Up '???' via W17, Struggle '???' above — Conversion 2 reads Struggle as Normal via copy_moves.conversion2).
+        # On a Snatch-stolen lane both the original user (_w27_actor) and the snatcher (`side`) ran useMoveInner (scripts.ts:145).
+        work=work._replace(last_used_move=_set_active(work.last_used_move,work,_w27_actor,
+                jnp.where(_w26_used,move,_active(work.last_used_move,work,_w27_actor))),
+            last_used_type=_set_active(work.last_used_type,work,_w27_actor,
+                jnp.where(_w26_used,typ.astype(jnp.int8),_active(work.last_used_type,work,_w27_actor))))
         work=work._replace(last_used_move=_set_active(work.last_used_move,work,side,
-                jnp.where(_w26_used,move,_active(work.last_used_move,work,side))),
+                jnp.where(_w27_stolen,move,_active(work.last_used_move,work,side))),
             last_used_type=_set_active(work.last_used_type,work,side,
-                jnp.where(_w26_used,typ.astype(jnp.int8),_active(work.last_used_type,work,side))))
+                jnp.where(_w27_stolen,typ.astype(jnp.int8),_active(work.last_used_type,work,side))))
         attack_num,attack_den = (1,1)
         if table.items is not None:
             # Damage modifiers: Silk Scarf's Atk factor reads the resolved type (items.attack_modifier).
@@ -2611,47 +2703,57 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             defense_num,defense_den = traits.defense_modifier(table.combat,_active(work.ability,work,foe),
                 _active(work.status,work,foe),physical,item_num=defense_num,item_den=defense_den)
         own_types = _active(work.types, work, side)
-        foe_types = _active(work.types, work, foe)
-        num = table.type_num[typ, foe_types[:, 0]] * table.type_num[typ, foe_types[:, 1]]
-        den = table.type_den[typ, foe_types[:, 0]] * table.type_den[typ, foe_types[:, 1]]
-        _w11_negated=jnp.zeros_like(acts)
-        if table.markers is not None:
-            # Gen 3 batch W11 (WIRE-RULINGS M09a.R4, X2): foresight's onNegateImmunity (data/moves.ts:6117-6119, read by
-            # sim/pokemon.ts:2272-2275) removes a Ghost holder's immunity to Normal and Fighting; the Ghost pairing then
-            # counts as neutral (markers.effectiveness: the same products as above everywhere else). This is the ONE
-            # resolved effectiveness: `immune`, Wonder Guard, Counter, the damage and every observer below read it.
-            _w11_num,_w11_den=marker_rules.effectiveness(table.markers,table.type_num,table.type_den,typ,foe_types,
-                _active(work.volatile,work,foe))
-            _w11_negated=(num==0) & (_w11_num!=0)
-            num,den=_w11_num,_w11_den
-        if _w17 is not None:
-            # Gen 3 batch W17 (M11d.R5): High Jump Kick and Jump Kick read target.runImmunity('Fighting') after Foresight's
-            # NegateImmunity (sim/pokemon.ts:2272-2275). With table.markers present, num is already Foresight-resolved; when
-            # markers is None (hand-built fixture), resolved_fighting_immunity applies the same rule for the two kicks.
-            _kick_immune=special_damage.resolved_fighting_immunity(num==0,
-                (_active(work.volatile,work,foe) & jnp.uint32(_W05_FORESIGHT))!=0)
-            _kick_num=(jnp.maximum(1,table.type_num[typ,foe_types[:,0]])*jnp.maximum(1,table.type_num[typ,foe_types[:,1]]))
-            num=jnp.where(_w17.crash[move] & (num==0) & ~_kick_immune,_kick_num,num)
-        immune = num == 0
-        if table.entry is not None:
-            immune |= (typ == table.entry.ground_type) & table.entry.levitate[_active(work.ability,work,foe)]
-        # Fidelity tier D: Wonder Guard (combat.wonder_guard_blocks) returns null from TryHit for a typed, non-Status hit
-        # that is not super-effective. Every effect gated on an immune hit (damage, fixed damage and Counter, the
-        # secondaries, contact, Knock Off, drain, recoil, self effects, the second hit) then does nothing, as for a type
-        # immunity; Protect's TryHit runs first and a missed move never reaches it (the reveal below).
-        if table.gated_moves is not None:
-            # Gen 3 batch W12 (M11b.R1): Dream Eater's onTryImmunity (data/mods/gen4/moves.ts:375-380) is false unless the
-            # target sleeps with no Substitute; a false TryImmunity is a natural immunity (data/mods/gen3/scripts.ts:333-340:
-            # naturalImmunity, which still rolls accuracy :386 and lets TryHit (Protect, Wonder Guard) act first, then prints
-            # -immune :398-404). Folded into `immune` exactly like a type immunity, so damage, drain, Counter's record,
-            # secondaries and contact skip it and the existing miss / Protect / Wonder Guard order is unchanged.
-            immune |= gated.dream_eater_immune(table.gated_moves,move,_active(work.status,work,foe),
-                _active(work.substitute_hp,work,foe))
-        _wonder=jnp.zeros_like(immune)
-        if table.combat is not None:
-            _wonder=traits.wonder_guard_blocks(table.combat,_active(work.ability,work,foe),move,typ,num,den)
-            immune |= _wonder
-            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & _wonder & ~(num==0))
+
+        def _type_gate(target):
+            """The target's natural type immunity (Foresight-resolved via W11 markers), Levitate, Dream Eater (W12) and
+            Wonder Guard for the resolved move type `typ`: one function, used for the original move here and (Gen 3 batch
+            W27) for Magic Coat's bounced copy against its new target. Reads the CURRENT `work` at the call.
+            Returns (target types, effectiveness num, den, immune, wonder, w11_negated)."""
+            target_types = _active(work.types, work, target)
+            gate_num = table.type_num[typ, target_types[:, 0]] * table.type_num[typ, target_types[:, 1]]
+            gate_den = table.type_den[typ, target_types[:, 0]] * table.type_den[typ, target_types[:, 1]]
+            gate_w11_negated, gate_kick_num, gate_kick_immune = jnp.zeros_like(acts), gate_num, jnp.zeros_like(acts)
+            if table.markers is not None:
+                # Gen 3 batch W11 (WIRE-RULINGS M09a.R4, X2): foresight's onNegateImmunity (data/moves.ts:6117-6119, read by
+                # sim/pokemon.ts:2272-2275) removes a Ghost holder's immunity to Normal and Fighting; the Ghost pairing then
+                # counts as neutral (markers.effectiveness: the same products as above everywhere else). This is the ONE
+                # resolved effectiveness: `immune`, Wonder Guard, Counter, the damage and every observer below read it.
+                _w11_num, _w11_den = marker_rules.effectiveness(table.markers, table.type_num, table.type_den, typ, target_types,
+                    _active(work.volatile, work, target))
+                gate_w11_negated = (gate_num == 0) & (_w11_num != 0)
+                gate_num, gate_den = _w11_num, _w11_den
+            if _w17 is not None:
+                # Gen 3 batch W17 (M11d.R5): High Jump Kick and Jump Kick read target.runImmunity('Fighting') after Foresight's
+                # NegateImmunity (sim/pokemon.ts:2272-2275). With table.markers present, num is already Foresight-resolved; when
+                # markers is None (hand-built fixture), resolved_fighting_immunity applies the same rule for the two kicks.
+                gate_kick_immune = special_damage.resolved_fighting_immunity(gate_num == 0,
+                    (_active(work.volatile, work, target) & jnp.uint32(_W05_FORESIGHT)) != 0)
+                gate_kick_num = (jnp.maximum(1, table.type_num[typ, target_types[:, 0]]) * jnp.maximum(1, table.type_num[typ, target_types[:, 1]]))
+                gate_num = jnp.where(_w17.crash[move] & (gate_num == 0) & ~gate_kick_immune, gate_kick_num, gate_num)
+            gate_immune = gate_num == 0
+            if table.entry is not None:
+                gate_immune |= (typ == table.entry.ground_type) & table.entry.levitate[_active(work.ability, work, target)]
+            # Fidelity tier D: Wonder Guard (combat.wonder_guard_blocks) returns null from TryHit for a typed, non-Status hit
+            # that is not super-effective. Every effect gated on an immune hit (damage, fixed damage and Counter, the
+            # secondaries, contact, Knock Off, drain, recoil, self effects, the second hit) then does nothing, as for a type
+            # immunity; Protect's TryHit runs first and a missed move never reaches it (the reveal below).
+            if table.gated_moves is not None:
+                # Gen 3 batch W12 (M11b.R1): Dream Eater's onTryImmunity (data/mods/gen4/moves.ts:375-380) is false unless the
+                # target sleeps with no Substitute; a false TryImmunity is a natural immunity (data/mods/gen3/scripts.ts:333-340:
+                # naturalImmunity, which still rolls accuracy :386 and lets TryHit (Protect, Wonder Guard) act first, then prints
+                # -immune :398-404). Folded into `immune` exactly like a type immunity, so damage, drain, Counter's record,
+                # secondaries and contact skip it and the existing miss / Protect / Wonder Guard order is unchanged.
+                gate_immune |= gated.dream_eater_immune(table.gated_moves, move, _active(work.status, work, target),
+                    _active(work.substitute_hp, work, target))
+            gate_wonder = jnp.zeros_like(gate_immune)
+            if table.combat is not None:
+                gate_wonder = traits.wonder_guard_blocks(table.combat, _active(work.ability, work, target), move, typ, gate_num, gate_den)
+                gate_immune |= gate_wonder
+            return target_types, gate_num, gate_den, gate_immune, gate_wonder, gate_w11_negated, gate_kick_num, gate_kick_immune
+
+        foe_types, num, den, immune, _wonder, _w11_negated, _kick_num, _kick_immune = _type_gate(foe)
+        if table.combat is not None and _lifecycle_trace:
+            _public_trace=status_callbacks.unknown(_public_trace,acts & _wonder & ~(num==0))
         weather_num,weather_den = (1,1)
         accuracy,always_hit = table.accuracy[move],table.always_hit[move]
         if table.weather is not None:
@@ -2916,14 +3018,45 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             guts=guts,
             final_num=_w07_final_num,final_den=_w07_final_den,
             effectiveness_num=_num_cc, effectiveness_den=_den_cc, immune=immune, roll=85 + _effect[:, 1], screen=_w04_screen)
-        # Gen3's Hustle accuracy handler checks TYPE, including Status moves.
-        # Hidden Power's actor-owned type has already been resolved above.
-        hustle_accuracy = (hustle & table.combat.physical_type[typ]
-            if table.combat is not None else jnp.zeros_like(acts))
-        compound_eyes = (table.combat.compound_eyes[_active(work.ability,work,side)]
-            if table.combat is not None else jnp.zeros_like(acts))
-        sand_veil = (table.weather.sand_veil[_active(work.ability,work,foe)]
-            & (effective_weather == climate.SAND) if table.weather is not None else jnp.zeros_like(acts))
+        def _accuracy_modifiers(user, target):
+            """(Hustle, Compound Eyes, Sand Veil) flags of the accuracy pipeline (X11) for one (user, target) pair, from the
+            CURRENT `work` at the call. Gen3's Hustle accuracy handler checks TYPE, including Status moves; Hidden Power's
+            actor-owned type has already been resolved above."""
+            return ((table.combat.hustle[_active(work.ability,work,user)] & table.combat.physical_type[typ]
+                    if table.combat is not None else jnp.zeros_like(acts)),
+                (table.combat.compound_eyes[_active(work.ability,work,user)]
+                    if table.combat is not None else jnp.zeros_like(acts)),
+                (table.weather.sand_veil[_active(work.ability,work,target)]
+                    & (effective_weather == climate.SAND) if table.weather is not None else jnp.zeros_like(acts)))
+
+        _base_always_hit = always_hit
+
+        def _accuracy_hit(user, target, accuracy_stage, evasion_stage, roll):
+            """The ordinary accuracy pipeline (X11) for one (user, target) pair: the user's accuracy stage against the
+            target's evasion stage (W11 Foresight-resolved), the pair's Lock-On sure-hit (W11), the user's Hustle and
+            Compound Eyes, the target's Sand Veil in sand (_accuracy_modifiers) and Bright Powder / Lax Incense (W21
+            held_extra.accuracy_hit), then roll < accuracy unless the move always hits. One function: used for the original
+            move here and (Gen 3 batch W27, G9) for Magic Coat's fresh hasBounced copy with reversed source / target, its
+            current modifiers and its own coordinate."""
+            hustle_flag, compound_flag, sand_flag = _accuracy_modifiers(user, target)
+            eff_always = _base_always_hit
+            eff_evasion = evasion_stage
+            if table.markers is not None:
+                eff_always = eff_always | marker_rules.sure_hit_pair(work.volatile,work.lock_on_target,user,
+                    work.active[rows,user],work.active[rows,target],targeted=jnp.ones_like(acts))
+                eff_evasion = marker_rules.evasion_stage(_active(work.volatile,work,target),evasion_stage)
+            if table.held_extra is None:
+                return m.accuracy_hit(accuracy, accuracy_stage, eff_evasion,
+                    roll,always_hit=eff_always,hustle=hustle_flag,
+                    compound_eyes=compound_flag,sand_veil=sand_flag)
+            # Gen 3 batch W21 (X19): the target's current Bright Powder / Lax Incense; no item is mechanics.accuracy_hit.
+            return held_rules.accuracy_hit(table.held_extra,_active(work.item,work,target),accuracy,accuracy_stage,
+                eff_evasion,roll,always_hit=eff_always,hustle=hustle_flag,
+                compound_eyes=compound_flag,sand_veil=sand_flag)
+
+        # The ORIGINAL pair's modifiers, also read by the W05 hit loop's Triple Kick re-rolls below (a multi-hit member is a
+        # damaging move, never snatchable or reflectable, so its lanes are never redirected by W27).
+        hustle_accuracy, compound_eyes, sand_veil = _accuracy_modifiers(side, foe)
         _w11_sure,_self_always_hit=jnp.zeros_like(acts),always_hit   # always_hit BEFORE the foe-pair lock: Bide's self check
         _w11_evasion,_self_evasion=defense_boosts[:, 6],attack_boosts[:, 6]
         if table.markers is not None:
@@ -2949,15 +3082,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 # No owning lifecycle receipt exists for a locked-on or foresight-adjusted accuracy yet (fail closed).
                 _public_trace=status_callbacks.unknown(_public_trace,acts & (_w11_sure | (_w11_evasion!=defense_boosts[:, 6])
                     | _w11_negated))
-        if table.held_extra is None:
-            hit = m.accuracy_hit(accuracy, attack_boosts[:, 5], _w11_evasion,
-                chance[:,6],always_hit=always_hit,hustle=hustle_accuracy,
-                compound_eyes=compound_eyes,sand_veil=sand_veil)
-        else:
-            # Gen 3 batch W21 (X19): the target's current Bright Powder / Lax Incense; no item is mechanics.accuracy_hit.
-            hit = held_rules.accuracy_hit(table.held_extra,_active(work.item,work,foe),accuracy,attack_boosts[:, 5],
-                _w11_evasion,chance[:,6],always_hit=always_hit,hustle=hustle_accuracy,
-                compound_eyes=compound_eyes,sand_veil=sand_veil)
+        hit = _accuracy_hit(side, foe, attack_boosts[:, 5], defense_boosts[:, 6], chance[:,6])
         # Gen 3 batch W07 (X7.6, M04.R5, X6): the Invulnerability event (data/mods/gen3/scripts.ts:322-327) for every move
         # that reaches tryMoveHit's per-target path, read from the target's REAL charging state (charge_move; no new bit).
         # _w07_semi is the RAW isSemiInvulnerable() (two_turn.semi_invulnerable; sim/pokemon.ts:2185-2188), the operand of
@@ -3109,6 +3234,58 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 _public_trace,_protect_block_capture=protect_callbacks.finish_block(_public_trace,_protect_block_pending,hit)
                 _protect_block_mask=protect_callbacks.captured_block_matches(_public_trace,_protect_block_capture)
             bypass_sub = table.effects.bypass_sub[move]
+        if table.reflect_steal is not None:
+            # Gen 3 batch W27 (WIRE-RULINGS M15.R2, R4, R6 / G9; X7 8.2). MAGIC COAT TRYHIT: X7 POSITION 8.2.
+            # Magic Coat's onTryHit (data/mods/gen4/moves.ts:814-823, onTryHitPriority 2, data/moves.ts:10717) runs only
+            # after the ORIGINAL move passed its own accuracy roll (draws[actor][6] above, its original coordinate) and
+            # Protect (priority 3, just above, both folded into `hit`), and BEFORE the ability TryHits (Soundproof, Wonder
+            # Guard's line, Sturdy, Volt / Water Absorb below), the natural-immunity report and the Substitute. So a Thunder
+            # Wave into a Ground holder, a sound move into a Soundproof holder and a move into a holder's Substitute are all
+            # bounced. Eligibility is the reflectable flag alone (reflect_steal.bounce): the reflectable allAdjacentFoes
+            # moves are NOT filtered to single target (M15.R2). A stolen move is never also bounced (no move is both).
+            # A fainted holder is not a target: useMoveInner returns before tryMoveHit (data/mods/gen3/scripts.ts:190-194).
+            _w27_bounce=interception.bounce(table.reflect_steal,move,_active(work.volatile,work,foe),
+                reaches_try_hit=acts & hit & ~_w27_stolen & (_active(work.hp,work,foe)>0))
+            _w27_bounced=_w27_bounce.bounced
+            work=work._replace(volatile=_set_active(work.volatile,work,foe,_w27_bounce.holder_volatile))
+            # Once the volatile is consumed, the original returns null and the holder uses a FRESH copy with hasBounced
+            # against the original user (gen4 :819-821): a useMove, not a runMove (no PP, no BeforeMove, no action count,
+            # M15.R4, M11b.R2). From here to the end of that useMove (just before AfterMove below) `side` is the holder and
+            # `foe` the original user. The copy runs its COMPLETE accuracy pipeline (_accuracy_hit, the same function as the
+            # original's) with reversed source / target and the CURRENT stages, abilities, items and weather, and reads
+            # bounce_accuracy[holder] (G9) as its roll: that draw only decides an outcome when the copy reaches a numeric roll
+            # (mechanics.accuracy_hit returns True for an always-hit move without reading it; Mean Look, Spider Web, Block
+            # and Yawn are reflectable accuracy-true moves). No reuse of the holder's draws[holder][6] (Proposal H rejected).
+            # The copy cannot bounce again (hasBounced, gen4 :815): it is never run through this block a second time.
+            _w27_holder=foe
+            side=jnp.where(_w27_bounced,_w27_holder,side)
+            foe=1-side
+            # Gen 3 batch W26 x W27: the bounced copy's useMoveInner records lastMoveUsed on the holder (scripts.ts:145).
+            work=work._replace(last_used_move=_set_active(work.last_used_move,work,side,
+                    jnp.where(_w27_bounced,move,_active(work.last_used_move,work,side))),
+                last_used_type=_set_active(work.last_used_type,work,side,
+                    jnp.where(_w27_bounced,typ.astype(jnp.int8),_active(work.last_used_type,work,side))))
+            _w27_bounce_hit=_accuracy_hit(side,foe,_active(work.boosts,work,side)[:,5],_active(work.boosts,work,foe)[:,6],
+                bounce_accuracy_draws[rows,_w27_holder])
+            if table.effects is not None:
+                # The copy's own Protect TryHit against its new target (the original user, who acted this turn: never set).
+                _w27_bounce_hit&=~(protected[rows,foe] & table.effects.protectable[move])
+            hit=jnp.where(_w27_bounced,_w27_bounce_hit,hit)
+            # The copy's natural immunity, Foresight, Levitate and Wonder Guard against its new target (the same _type_gate).
+            _w27_gate=_type_gate(foe)
+            foe_types=jnp.where(_w27_bounced[:,None],_w27_gate[0],foe_types)
+            num=jnp.where(_w27_bounced,_w27_gate[1],num)
+            den=jnp.where(_w27_bounced,_w27_gate[2],den)
+            immune=jnp.where(_w27_bounced,_w27_gate[3],immune)
+            _wonder=jnp.where(_w27_bounced,_w27_gate[4],_wonder)
+            # Every reflectable move is a Status move (W27_INTERCEPT_DOMAIN): no damage on either orientation.
+            damage=jnp.where(_w27_bounced,0,damage)
+            # Any OTHER random effect of the copy reads the ORIGINAL actor's own columns (`chance` = draws[actor]): its
+            # primary sleep 2+draws[actor][7] and its confusion 2+draws[actor][7]. Noncollision (M15.R6): on a bounced lane
+            # the original move's own effects never run, and draws[actor][7] has no other consumer in that actor's action,
+            # so the copy is its only reader this step; the holder's own action this turn was Magic Coat, which reads none.
+            # No owning public receipt exists for the bounce or the copy's lines: UNKNOWN there (fail closed).
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w27_bounced)
         if _device_public is not None:
             # Fidelity tier D: Wonder Guard's TryHit line, -immune|TARGET|[from] ability: Wonder Guard, prints only for a hit
             # that passed accuracy and Protect (gen3 tryMoveHit); B2 reveals the holder's ability from it. A natural
@@ -3770,20 +3947,23 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # Protect/Endure fail if there is no queued move left (including
             # when the foe switched before move execution). A failed use or a
             # non-stalling turn lets the previous stall counter expire.
+            # Gen 3 batch W27: the stall bookkeeping is the ORIGINAL actor's (_w27_actor; identical to `side` on every lane
+            # that was not redirected). Protect / Endure are never snatchable or reflectable, so on a redirected lane `stall`
+            # is False and only the actor's non-stalling reset below applies, to the actor, not to the snatcher / holder.
             stall = (acts & (effects.protect[move] | effects.endure[move])
-                & (order == 0) & ~state.pending_residual & ~switches[rows,foe])
-            count = jnp.where(state.pending_residual,saved_stall[rows,side],_active(old_stall,work,side))
+                & (order == 0) & ~state.pending_residual & ~switches[rows,1-_w27_actor])
+            count = jnp.where(state.pending_residual,saved_stall[rows,_w27_actor],_active(old_stall,work,_w27_actor))
             stall &= stall_success(count,chance[:,8])
-            protected = protected.at[rows,side].set(stall & effects.protect[move])
-            enduring = enduring.at[rows,side].set(stall & effects.endure[move])
-            work = work._replace(protect_counter=_set_active(work.protect_counter,work,side,
+            protected = protected.at[rows,_w27_actor].set(stall & effects.protect[move])
+            enduring = enduring.at[rows,_w27_actor].set(stall & effects.endure[move])
+            work = work._replace(protect_counter=_set_active(work.protect_counter,work,_w27_actor,
                 jnp.where(stall,jnp.minimum(8,jnp.maximum(2,count*2)),
-                          _active(work.protect_counter,work,side))))
+                          _active(work.protect_counter,work,_w27_actor))))
             if _device_public is not None:
-                device_public.feature(_device_public,side,work.active[rows,side],'stall_counter',jnp.ones_like(move),stall,add=True)
-                device_public.feature(_device_public,side,work.active[rows,side],'stall_counter',jnp.zeros_like(move),acts & ~stall)
+                device_public.feature(_device_public,_w27_actor,work.active[rows,_w27_actor],'stall_counter',jnp.ones_like(move),stall,add=True)
+                device_public.feature(_device_public,_w27_actor,work.active[rows,_w27_actor],'stall_counter',jnp.zeros_like(move),acts & ~stall)
             if _lifecycle_trace:
-                _public_trace=protect_callbacks.finish(_public_trace,_protect_pending,work,stall,protected[rows,side],acts&hit&~immune)
+                _public_trace=protect_callbacks.finish(_public_trace,_protect_pending,work,stall,protected[rows,_w27_actor],acts&hit&~immune)
             # Self effects use the active actor, never the opposing target.
             hp = _active(work.hp, work, side)
             max_hp = _active(work.max_hp, work, side)
@@ -4667,11 +4847,24 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                     _w14_line=(_w14_set.started | _w14_set.restarted) & (_w14_bit==jnp.uint32(_w14_mask))
                     device_public.volatile(_device_public,work,side,_w14_name,_w14_line,_w14_line)
             if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & (table.power_markers.sets[move]!=0))
+        if table.reflect_steal is not None:
+            # Gen 3 batch W27 (M15.R4, R5): Snatch / Magic Coat (priority +4, accuracy true, target self, no protect flag)
+            # add the turn-local volatile to the user: SNATCH bit 23 / MAGIC_COAT bit 24 (reflect_steal.use;
+            # g07_volatile_bits.md 1.1). Used once (the steal / bounce above removes it), cleared at the turn's actual residual
+            # (end of step, reflect_steal.clear_turn_end on the ordinary-turn lane), so it survives a suspended mid-turn
+            # request; cleared on departure (entry.py zeroes the whole mask) and at a faint (the faint union below); never
+            # Baton-copied (not in baton.py's copy mask). A setter is never itself stolen or bounced, so `side` is its user.
+            _w27_use=interception.use(table.reflect_steal,move,_active(work.volatile,work,side),acts=acts)
+            work=work._replace(volatile=_set_active(work.volatile,work,side,_w27_use.volatile))
+            # The -singleturn line has no owning public receipt: UNKNOWN there (fail closed).
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & (table.reflect_steal.sets_bit[move]!=0))
         if table.items is not None:
-            locked = _active(work.choice_move,work,side)
+            # Gen 3 batch W27 (X3 Choice identity): the lock is the ORIGINAL actor's (its outer move), never the snatcher's
+            # or the Magic Coat holder's: _w27_actor equals `side` on every lane that was not redirected.
+            locked = _active(work.choice_move,work,_w27_actor)
             lock = (caller_acts & (caller_move!=table.struggle)
-                & table.items.choice_band[_active(work.item,work,side)] & (locked == 0))
-            work = work._replace(choice_move=_set_active(work.choice_move,work,side,jnp.where(lock,caller_move,locked)))
+                & table.items.choice_band[_active(work.item,work,_w27_actor)] & (locked == 0))
+            work = work._replace(choice_move=_set_active(work.choice_move,work,_w27_actor,jnp.where(lock,caller_move,locked)))
         if table.linked_traps is not None:
             if _lifecycle_trace:
                 _public_trace=kernel_risks.branch_on_tape(_public_trace,kernel_risks.Branch.LINK_TRAP,
@@ -4872,6 +5065,16 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             if _device_public is not None:
                 device_public.reveal_item(_device_public,work,side,_active(work.item,work,side),_w21_bell)
                 device_public.hp_line(_device_public,work,side,_w21_bell,source_class=device_public.HP_ACTION)
+        # Gen 3 batch W27 (M15.R4; X7 positions 13-14): a stolen or bounced copy's useMove ends here. AfterMove (Spit Up's
+        # onAfterMove, White Herb, W14 Charge's onAfterMove, W10, W17, the faint handling and everything after) belong to
+        # the ORIGINAL actor's runMove, so `side` / `foe` return to it; the HP snapshots the faint queue reads are re-read
+        # in that orientation on the redirected lanes (identity elsewhere). Neither phazing nor Baton Pass is snatchable or
+        # reflectable in the Gen 3 view.
+        _w27_redirected=_w27_stolen | _w27_bounced
+        side=_w27_actor
+        foe=1-side
+        hp=jnp.where(_w27_redirected,_active(work.hp,work,side),hp)
+        foe_hp=jnp.where(_w27_redirected,_active(work.hp,work,foe),foe_hp)
         if table.stockpile is not None:
             # Gen 3 batch W16 (M09d.R1, X3): Spit Up's onAfterMove removeVolatile (data/moves.ts:17685-17687), a move
             # singleEvent of runMove's AfterMove (sim/battle-actions.ts:365-369), before the onAnyAfterMove White Herb
@@ -6026,10 +6229,11 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     # lock (choicelock), so a forced-replacement request sees neither; departure clears both later anyway.
     work=work._replace(**{name:jnp.where(work.hp>0,getattr(work,name),0) for name in ("confusion_counter","choice_move")})
     # clearVolatile at the faint also ends Destiny Bond (design 2.4) and volatiles['truant'] (24c80eef), and (Gen 3 batch
-    # W13, g07_volatile_bits.md bits 3, 18, 19) ingrain, nightmare and curse: residual_volatiles.FAINT_CLEAR; and (Gen 3
-    # batch W18, X8 F-CRIT row) focusenergy, bit 9.
+    # W13, g07_volatile_bits.md bits 3, 18, 19) ingrain, nightmare and curse: residual_volatiles.FAINT_CLEAR; (Gen 3
+    # batch W18, X8 F-CRIT row) focusenergy, bit 9; and (Gen 3 batch W27, X8 faint union, M15.R5) snatch / magiccoat
+    # (bits 23, 24: reflect_steal.TURN_LOCAL), OR-ed in.
     work=work._replace(volatile=jnp.where(work.hp>0,work.volatile,
-        work.volatile & jnp.uint32(~(DESTINY_BOND|TRUANT|residual_volatiles.FAINT_CLEAR|FOCUS_ENERGY)&0xffffffff)))
+        work.volatile & jnp.uint32(~(DESTINY_BOND|TRUANT|residual_volatiles.FAINT_CLEAR|FOCUS_ENERGY|interception.TURN_LOCAL)&0xffffffff)))
     # Gen 3 batch W14 (M09c.R4; X8 faint union; g07_volatile_bits.md bits 14-17): and charge, mudsport, watersport, rage.
     work=work._replace(volatile=power_markers.clear_all(work.volatile,where=work.hp<=0))
     if table.restrictions is not None:
@@ -6126,6 +6330,10 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     # suspension it is this step's fresh value; on a resumed step it is the replayed saved value (above), so a repeated
     # suspension keeps the original draw; completion (no deferral) zeroes it.
     work = work._replace(conversion_type_draws=jnp.where(defer_residual[:,None],conversion_type_draws,0))
+    # Gen 3 batch W27 (G9; amended saved policy): and of the bounce_accuracy stream (both holder columns), zero otherwise.
+    # bounce_accuracy_draws is already the replayed saved copy on a resumed step, so a repeated suspension keeps the
+    # original draw; completion zeroes it; a Baton transfer or a new request never resamples it.
+    work = work._replace(bounce_accuracy_draws=jnp.where(defer_residual[:,None],bounce_accuracy_draws,0))
     if _lifecycle_trace:
         from . import engine_baton_pass_callbacks as baton_callbacks
         _public_trace=baton_callbacks.finalize_request(_public_trace,work)
@@ -6178,6 +6386,11 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         _public_trace=kernel_risks.end_on_tape(_public_trace,work,active=live)
     work = work._replace(volatile=jnp.where(ordinary[:, None, None],
         work.volatile & jnp.uint32(~(FLINCH|FOCUS_PUNCH|FOCUS_LOST) & 0xffffffff), work.volatile))
+    if table.reflect_steal is not None:
+        # Gen 3 batch W27 (M15.R4, R5): snatch / magiccoat duration 1 ends at the residual of the turn they were set in
+        # (sim/battle.ts:530-537), on the same ordinary-turn lane as FLINCH: not on a suspended step (defer_residual), so
+        # the bits survive a suspended mid-turn request until the actual residual of the resumed step.
+        work = work._replace(volatile=interception.clear_turn_end(work.volatile,ordinary=ordinary))
     if table.items is not None:
         # endTurn's DisableMove: choicelock's onDisableMove (data/conditions.ts) removes a lock whose
         # holder no longer holds a Choice item (a Knock Off). endTurn runs when the turn's queue

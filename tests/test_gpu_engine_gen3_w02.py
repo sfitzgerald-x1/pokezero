@@ -166,7 +166,7 @@ class TableRowTests(unittest.TestCase):
         self.assertEqual(fields[37:], ('residual_volatiles', 'random_power', 'multihit', 'held_extra',
                                        'power_markers', 'berries', 'future_attack', 'gated_moves', 'stockpile',
                                        'locked_moves', 'two_turn', 'move_targets', 'restrictions', 'markers',
-                                       'special_damage', 'copy'))
+                                       'special_damage', 'copy', 'reflect_steal'))
         self.assertIsNone(self.transition.MoveTable._field_defaults['ohko'])
         rows = np.asarray(self.table.ohko.ohko)
         for i, move in enumerate(TRANSITION_MOVES):

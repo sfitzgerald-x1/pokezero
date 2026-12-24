@@ -314,7 +314,7 @@ class RawExecutor:
 # exactly as sample_chance_inputs does (as device_recorded_reencoding.decode_chance admits them). These are optional
 # HISTORICAL input streams only: a suspended root's saved operands are leaves of its own state, which the step replays;
 # they never come from here.
-OPTIONAL_CAPSULE_FIELDS=('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue','item_pick','quick_claw','held_extra','crit_third','conversion_type')
+OPTIONAL_CAPSULE_FIELDS=('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue','item_pick','quick_claw','held_extra','crit_third','conversion_type','bounce_accuracy')
 
 
 def chance_capsule(capsule):
@@ -332,7 +332,7 @@ def chance_capsule(capsule):
         random_power=((1,2),),residual_ties=((1,8),),multihit=((1,2,20),),delayed_accuracy=((1,2),),
         lock_fatigue=((1,2),),item_pick=((1,2),),
         # Gen 3 batch W21: [1] bound 5 and [1,2,15] per-column bounds (held_extra.HELD_EXTRA_BOUNDS; read only when present).
-        quick_claw=((1,),),held_extra=((1,2,15),),crit_third=((1,2,6),),conversion_type=((1,2),))
+        quick_claw=((1,),),held_extra=((1,2,15),),crit_third=((1,2,6),),conversion_type=((1,2),),bounce_accuracy=((1,2),))
     undeclared=sorted(set(fields)-set(shapes))
     if undeclared:raise ValueError('complete original chance capsule required: undeclared '+','.join(undeclared))
     missing=sorted(set(fields)-set(OPTIONAL_CAPSULE_FIELDS)-set(capsule));unknown=sorted(set(capsule)-set(fields))
@@ -350,7 +350,7 @@ def chance_capsule(capsule):
             else np.array(transition.multihit_rules.MULTIHIT_BOUNDS) if key=='multihit'
             else np.array(transition.held_rules.HELD_EXTRA_BOUNDS) if key=='held_extra'
             else transition.held_rules.QUICK_CLAW_BOUND if key=='quick_claw'
-            else 100 if key in ('secondary','shed_skin','delayed_accuracy') else 2 if key in ('entry_ties','initial_tie','residual_ties')
+            else 100 if key in ('secondary','shed_skin','delayed_accuracy','bounce_accuracy') else 2 if key in ('entry_ties','initial_tie','residual_ties')
             else 3 if key=='crit_third' else 30300 if key=='random_power' else 12252240 if key=='conversion_type' else transition.LOCK_FATIGUE_BOUND if key=='lock_fatigue' else 60)   # 60: phazing, sleep_talk, item_pick
         if a.shape not in shapes[key] or a.dtype.kind not in 'iu' or np.any(a<0) or np.any(a>=bound):
             raise ValueError('saved chance shape/range differs: '+key)

@@ -41,9 +41,10 @@ class EffectCoordinateTests(unittest.TestCase):
         # wave 6 (W19) appends the two item_pick axes (99 + 2 = 101),
         # Gen 3 batch W21 appends quick_claw and two seats x fifteen held_extra columns (101 + 31 = 132),
         # wave 9 (W18) appends two sides x six crit_third hits (finite_law.CRIT_THIRD_HITS): 132 + 12 = 144,
-        # and wave 11 (W26) appends one conversion_type coordinate per side: 144 + 2 = 146.
-        self.assertEqual(len(COORDINATES), 146)
-        self.assertEqual(len(dict(COORDINATES)), 146)
+        # wave 11 (W26) appends one conversion_type coordinate per side: 144 + 2 = 146,
+        # and wave 12 (W27) appends one bounce_accuracy coordinate per Magic Coat holder: 146 + 2 = 148.
+        self.assertEqual(len(COORDINATES), 148)
+        self.assertEqual(len(dict(COORDINATES)), 148)
         # The 33 original coordinates keep their positions; the stream follows initial_tie.
         self.assertEqual(COORDINATES[32], ('initial_tie', 2))
         self.assertEqual(COORDINATES[:24], tuple((f'draws.{s}.{c}', b) for s in range(2) for c, b in enumerate(DRAW_BOUNDS)))
@@ -54,17 +55,18 @@ class EffectCoordinateTests(unittest.TestCase):
         # The W13 binding: one coordinate per frozen residual_ties column, bound 2.
         self.assertEqual(COORDINATES[47:55], tuple((f'residual_ties.{c}', 2) for c in range(8)))
         # W05's block (wave-2 refit): seat-major, column-minor, each column's frozen MULTIHIT_BOUNDS bound; then the exact
-        # later suffix (W18): side-major, hits 1..6, bound 3.
+        # later suffixes (W08..W27).
         self.assertEqual(MULTIHIT_WIDTH, 20)
         self.assertEqual(COORDINATES[55:95], tuple((f'multihit.{s}.{c}', b) for s in range(2) for c, b in enumerate(MULTIHIT_BOUNDS)))
-        # The exact wave-3 (W08), wave-5 (W06), wave-6 (W19), wave-8 (W21), wave-9 (W18) and wave-11 (W26) suffixes.
+        # The exact wave-3 (W08), wave-5 (W06), wave-6 (W19), wave-8 (W21), wave-9 (W18), wave-11 (W26) and wave-12 (W27) suffixes.
         self.assertEqual(COORDINATES[95:97], (('delayed_accuracy.0', 100), ('delayed_accuracy.1', 100)))
         self.assertEqual(COORDINATES[97:99], (('lock_fatigue.0', 4), ('lock_fatigue.1', 4)))
         self.assertEqual(COORDINATES[99:101], (('item_pick.0', 60), ('item_pick.1', 60)))
         self.assertEqual(COORDINATES[101:132], (('quick_claw', 5),) + tuple(
             (f'held_extra.{s}.{c}', b) for s in range(2) for c, b in enumerate((100,) * 6 + (10,) * 9)))
         self.assertEqual(COORDINATES[132:144], tuple((f'crit_third.{s}.{h}', 3) for s in range(2) for h in range(1, 7)))
-        self.assertEqual(COORDINATES[144:], (('conversion_type.0', 12252240), ('conversion_type.1', 12252240)))   # W26
+        self.assertEqual(COORDINATES[144:146], (('conversion_type.0', 12252240), ('conversion_type.1', 12252240)))   # W26
+        self.assertEqual(COORDINATES[146:], (('bounce_accuracy.0', 100), ('bounce_accuracy.1', 100)))   # W27
         self.assertEqual(EFFECT_COORDINATES, tuple(name for name, _ in COORDINATES[33:43]))
 
     def test_an_inactive_effect_axis_is_one_point_and_an_active_one_partitions_its_bound(self):
@@ -84,10 +86,10 @@ class ChanceFieldsTests(unittest.TestCase):
                                         'lock_fatigue.1': 2,
                                         'quick_claw': 4, 'held_extra.0.5': 99, 'held_extra.1.13': 9,
                                         'crit_third.1.2': 2, 'conversion_type.1': 12252239}))
-        # The eighteen ChanceInputs fields: through W18's crit_third plus W26's conversion_type, all always passed.
+        # The nineteen ChanceInputs fields: through W26's conversion_type plus W27's bounce_accuracy, all always passed.
         self.assertEqual(set(fields), {'draws', 'phazing', 'secondary', 'sleep_talk', 'entry_ties', 'initial_tie', 'effect', 'shed_skin',
                                        'random_power', 'residual_ties', 'multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick',
-                                       'quick_claw', 'held_extra', 'crit_third', 'conversion_type'})
+                                       'quick_claw', 'held_extra', 'crit_third', 'conversion_type', 'bounce_accuracy'})
         self.assertEqual(fields['delayed_accuracy'], [0, 0])          # W08, the twelfth: both landing sides, never None
         self.assertEqual(fields['lock_fatigue'], [0, 2])              # W06, the thirteenth: both holder sides, never None
         self.assertEqual(fields['item_pick'], [0, 0])                 # W19, the fourteenth: both residual sides, never None
@@ -95,6 +97,7 @@ class ChanceFieldsTests(unittest.TestCase):
         self.assertEqual(fields['held_extra'], [[0] * 5 + [99] + [0] * 9, [0] * 13 + [9, 0]])
         self.assertEqual(fields['crit_third'], [[0] * 6, [0, 2, 0, 0, 0, 0]])     # W18, the seventeenth (hit 2 is column 1)
         self.assertEqual(fields['conversion_type'], [0, 12252239])    # W26, the eighteenth
+        self.assertEqual(fields['bounce_accuracy'], [0, 0])           # W27, the nineteenth
         self.assertEqual(fields['random_power'], [0, 0])
         self.assertEqual(fields['residual_ties'], [0] * 8)
         self.assertEqual(fields['multihit'], [[0] * MULTIHIT_WIDTH, [0] * (MULTIHIT_WIDTH - 1) + [3]])
@@ -166,8 +169,9 @@ class TransformLawTests(unittest.TestCase):
         self.assertIn('transform', conditional_law.KERNEL_MODULES)
         # 47 (both infatuation axes and W03b's random_power pair included) + 8 residual_ties columns (W13 binding) = 55,
         # + 40 multihit (W05) = 95, + 2 delayed_accuracy (W08) = 97, + 2 lock_fatigue (W06) = 99, + 2 item_pick (W19) = 101,
-        # + quick_claw and 30 held_extra (W21) = 132, + 12 crit_third (W18) = 144, + 2 conversion_type (W26) = 146; no Transform axis.
-        self.assertEqual(len(COORDINATES), 146)
+        # + quick_claw and 30 held_extra (W21) = 132, + 12 crit_third (W18) = 144, + 2 conversion_type (W26) = 146,
+        # + 2 bounce_accuracy (W27) = 148; no Transform axis.
+        self.assertEqual(len(COORDINATES), 148)
         self.assertFalse(any(name.startswith('transform') for name, _ in COORDINATES))
 
 

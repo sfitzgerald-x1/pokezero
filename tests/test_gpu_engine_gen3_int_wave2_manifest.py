@@ -182,6 +182,24 @@ W26_DELTA = {
 }
 
 
+W27_COORDINATES = tuple(f'bounce_accuracy.{side}:100' for side in range(2))
+W27_DELTA = {
+    'battle_state': ('bounce_accuracy_draws',),
+    'move_table': ('reflect_steal',),
+    'chance_inputs': ('bounce_accuracy',),
+    'coordinates': W27_COORDINATES,
+    'suspension_fields': ('bounce_accuracy_draws',),
+    'storage_generations': ('bounce_accuracy_draws',),
+    'key_banks': ('bounce_accuracy_draws',),
+    'complete_key_kwonly': ('saved_bounce_accuracy',),
+    'jax_only_chance': ('bounce_accuracy',),
+}
+
+
+def before_wave12(layout):
+    return manifest.revert_delta(layout, 'W27', W27_DELTA)
+
+
 def before_wave11(layout):
     return manifest.revert_delta(layout, 'W26', W26_DELTA)
 
@@ -334,7 +352,7 @@ def w2_tree_problems(read, expected=None, *, after_w21=True):
     read = _reads(read)
     try:
         layout = extract2(read)
-        layout = prefix_layout2(before_w21(before_wave9(before_wave10(before_wave11(layout)))) if after_w21 else layout)
+        layout = prefix_layout2(before_w21(before_wave9(before_wave10(before_wave11(before_wave12(layout))))) if after_w21 else layout)
     except _READ_ERRORS as error:
         return [f'unreadable structure or changed W05 prefix: {error!r}']
     problems = []
@@ -370,21 +388,21 @@ TEXT_MUTATIONS = (
      'MULTIHIT_BOUNDS = (8,) + (16,) * 8 + (100,) * 3 + (60,) * 4 + (4,) * 4',
      'MULTIHIT_BOUNDS = (8,) + (16,) * 8 + (100,) * 3 + (60,) * 3 + (61,) + (4,) * 4'),
     ('Baton suspension tail swapped', manifest.BATON,
-     "'residual_tie_draws','multihit_draws','delayed_accuracy_draws','lock_fatigue_draws','item_pick_draws','quick_claw_draw','held_extra_draws','crit_third_draws','conversion_type_draws')",
-     "'multihit_draws','residual_tie_draws','delayed_accuracy_draws','lock_fatigue_draws','item_pick_draws','quick_claw_draw','held_extra_draws','crit_third_draws','conversion_type_draws')"),
+     "'residual_tie_draws','multihit_draws','delayed_accuracy_draws','lock_fatigue_draws','item_pick_draws','quick_claw_draw','held_extra_draws','crit_third_draws','conversion_type_draws','bounce_accuracy_draws')",
+     "'multihit_draws','residual_tie_draws','delayed_accuracy_draws','lock_fatigue_draws','item_pick_draws','quick_claw_draw','held_extra_draws','crit_third_draws','conversion_type_draws','bounce_accuracy_draws')"),
     ('storage generation merged', manifest.STORAGE, 'PRE_FUTURE_ATTACK_FIELDS, PRE_MULTIHIT_FIELDS,\n',
      'PRE_FUTURE_ATTACK_FIELDS,\n'),
     ('_complete_key keywords swapped', manifest.CONDITIONED,
-     '*, saved_residual_ties, saved_multihit,\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick, saved_quick_claw, saved_held_extra,\n                  saved_crit_third, last_item, saved_conversion_type)',
-     '*, saved_multihit, saved_residual_ties,\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick, saved_quick_claw, saved_held_extra,\n                  saved_crit_third, last_item, saved_conversion_type)'),
+     '*, saved_residual_ties, saved_multihit,\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick, saved_quick_claw, saved_held_extra,\n                  saved_crit_third, last_item, saved_conversion_type, saved_bounce_accuracy)',
+     '*, saved_multihit, saved_residual_ties,\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick, saved_quick_claw, saved_held_extra,\n                  saved_crit_third, last_item, saved_conversion_type, saved_bounce_accuracy)'),
     ('_complete_key keyword defaulted', manifest.CONDITIONED,
-     '*, saved_residual_ties, saved_multihit,\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick, saved_quick_claw, saved_held_extra,\n                  saved_crit_third, last_item, saved_conversion_type)',
-     '*, saved_residual_ties, saved_multihit=None,\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick, saved_quick_claw, saved_held_extra,\n                  saved_crit_third, last_item, saved_conversion_type)'),
+     '*, saved_residual_ties, saved_multihit,\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick, saved_quick_claw, saved_held_extra,\n                  saved_crit_third, last_item, saved_conversion_type, saved_bounce_accuracy)',
+     '*, saved_residual_ties, saved_multihit=None,\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick, saved_quick_claw, saved_held_extra,\n                  saved_crit_third, last_item, saved_conversion_type, saved_bounce_accuracy)'),
     ('saved mapping keys a bank twice', manifest.CONDITIONED, 'SAVED_MULTIHIT: saved_multihit,\n',
      'SAVED_RESIDUAL_TIES: saved_multihit,\n'),
     ('JAX-only multihit dropped', manifest.ORDINARY,
-     "JAX_ONLY_CHANCE = ('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue',\n    'item_pick','quick_claw','held_extra','crit_third','conversion_type')",
-     "JAX_ONLY_CHANCE = ('effect','shed_skin','random_power','residual_ties','delayed_accuracy','lock_fatigue',\n    'item_pick','quick_claw','held_extra','crit_third','conversion_type')"),
+     "JAX_ONLY_CHANCE = ('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue',\n    'item_pick','quick_claw','held_extra','crit_third','conversion_type','bounce_accuracy')",
+     "JAX_ONLY_CHANCE = ('effect','shed_skin','random_power','residual_ties','delayed_accuracy','lock_fatigue',\n    'item_pick','quick_claw','held_extra','crit_third','conversion_type','bounce_accuracy')"),
     ('native step chance widened', manifest.ORDINARY,
      "NATIVE_STEP_CHANCE = ('draws','phazing','secondary','sleep_talk','entry_ties','initial_tie')",
      "NATIVE_STEP_CHANCE = ('draws','phazing','secondary','sleep_talk','entry_ties','initial_tie','multihit')"),
@@ -604,10 +622,10 @@ K_DOMAIN_MODULES = tuple(
     'infatuation items linked_traps mechanics ohko phazing pressure pursuit random_power request_law residual_order '
     'residual_volatiles secondary self_destruct side_conditions sleep_talk solar_beam state sustain transform transition '
     'variable_moves weather'.split())
-# Every module enrolled after wave 2: Rage / Leppa (2), wave 3 (W08, W12), wave 4 (W16 stockpile), wave 5 (W06 locked_moves), wave 6 (W07 two_turn), wave 7 (W10 restrictions), W17 (party_order, special_damage), wave 10 (W24 item_transfer), wave 11 (W26 copy_moves).
-POST_W2_MODULES = ('berries', 'power_markers', 'future_attack', 'gated_moves', 'stockpile', 'locked_moves', 'two_turn', 'restrictions', 'party_order', 'special_damage', 'item_transfer', 'copy_moves')
-K_DOMAIN_COUNT, ENROLLED_DOMAIN_COUNT = 35, 50      # ruling Q10: 35 -> 38; then POST_W2_MODULES: 40, 42, 43, 44, 45, 46, 48 (W17), 49 (W24), 50 (W26)
-K_WITNESS_COUNT, ENROLLED_WITNESS_COUNT = 98, 113   # ruling Q10: 98 -> 101; then POST_W2_MODULES: 103, 105, 106, 107, 108, 109, 111, 112 (W24), 113 (W26)
+# Every module enrolled after wave 2: Rage / Leppa (2), wave 3 (W08, W12), wave 4 (W16 stockpile), wave 5 (W06 locked_moves), wave 6 (W07 two_turn), wave 7 (W10 restrictions), W17 (party_order, special_damage), wave 10 (W24 item_transfer), wave 11 (W26 copy_moves), wave 12 (W27 reflect_steal).
+POST_W2_MODULES = ('berries', 'power_markers', 'future_attack', 'gated_moves', 'stockpile', 'locked_moves', 'two_turn', 'restrictions', 'party_order', 'special_damage', 'item_transfer', 'copy_moves', 'reflect_steal')
+K_DOMAIN_COUNT, ENROLLED_DOMAIN_COUNT = 35, 51      # ruling Q10: 35 -> 38; then POST_W2_MODULES: 40, 42, 43, 44, 45, 46, 48 (W17), 49 (W24), 50 (W26), 51 (W27)
+K_WITNESS_COUNT, ENROLLED_WITNESS_COUNT = 98, 114   # ruling Q10: 98 -> 101; then POST_W2_MODULES: 103, 105, 106, 107, 108, 109, 111, 112 (W24), 113 (W26), 114 (W27)
 MODULE_LISTS = (('chance_consumers.py', 'DOMAIN_MODULES'), ('phase_d_chance.py', 'DOMAIN_MODULES'),
                 ('conditional_law.py', 'KERNEL_MODULES'))
 DOMAIN_TABLES = tuple(pins.DOMAIN_TABLES)          # the four per-module pin tables and the list each binds
@@ -822,8 +840,11 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(manifest.chain_problems(W2_BASE, current, (*manifest.ORDER, 'W05'),
                                                  {**manifest.DELTAS, **W2_DELTAS}), [])
 
-    def test_live_tree_is_w17_plus_exactly_w21_w18_w24_and_w26(self):
-        wave11 = extract2(manifest.read_tree)
+    def test_live_tree_is_w17_plus_exactly_w21_w18_w24_w26_and_w27(self):
+        wave12 = extract2(manifest.read_tree)
+        wave11 = before_wave12(wave12)
+        self.assertEqual(manifest.apply_delta(wave11, 'W27', W27_DELTA), wave12)
+        self.assertEqual(tuple(len(wave12[k]) for k in ('battle_state', 'chance_inputs', 'move_table')), (121, 19, 54))
         wave10 = before_wave11(wave11)
         self.assertEqual(manifest.apply_delta(wave10, 'W26', W26_DELTA), wave11)
         self.assertEqual(tuple(len(wave11[k]) for k in ('battle_state', 'chance_inputs', 'move_table')), (120, 18, 53))
@@ -1030,8 +1051,8 @@ class PlannerMirrorPartitionTests(unittest.TestCase):
 
     def test_both_planners_declare_the_ruling(self):
         cc, pd = self.texts()
-        self.assertEqual(tuple(f'{n}:{b}' for n, b in finite_law.COORDINATES[-len(W21_COORDINATES + W18_COORDINATES + W26_COORDINATES):]),
-                         W21_COORDINATES + W18_COORDINATES + W26_COORDINATES)
+        self.assertEqual(tuple(f'{n}:{b}' for n, b in finite_law.COORDINATES[-len(W21_COORDINATES + W18_COORDINATES + W26_COORDINATES + W27_COORDINATES):]),
+                         W21_COORDINATES + W18_COORDINATES + W26_COORDINATES + W27_COORDINATES)
         self.assertEqual(planner_problems(cc, pd, W05_COORDINATES, self.hit_sample()), [])
         self.assertEqual(planner_multihit_coordinates(cc), RULING_MULTIHIT_COORDINATES)
         self.assertEqual(len(planner_multihit_coordinates(pd)), 40)

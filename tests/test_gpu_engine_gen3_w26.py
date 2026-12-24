@@ -111,16 +111,16 @@ class FragmentTests(unittest.TestCase):
                 self.assertEqual(row['family'], 'SG-' + row['id'])
                 self.assertIn('PROVISIONAL', row['note'])
 
-    def test_stolen_camouflage_requires_snatch_admission_in_w27(self):
+    def test_stolen_camouflage_admitted_in_w27(self):
         from gpu_engine import ported
         import test_gpu_engine_ported_refusal as refusal
 
         plist = ported.load()
         pool = refusal.Pool(plist)
-        pool.vocabulary = refusal.vocabulary_for(plist, ('moves', 'snatch'))
+        self.assertIn('snatch', plist.moves)
         members = [pool.member(0, 0, moves=('camouflage',)), pool.member(1, 0, moves=('snatch',))]
         self.assertEqual(ported.unported(members, pool.vocabulary, ported=plist, require_complete=True),
-                         (ported.Finding(1, 0, 'move', 'snatch', 'unported'),))
+                         ())
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
@@ -146,15 +146,15 @@ class AllocationSourceTests(unittest.TestCase):
         at = fields.index('residual_tie_draws')
         self.assertEqual(fields[at + 1], 'multihit_draws')                        # W05's leaf keeps position 83
         self.assertEqual(at + 1, 83)
-        self.assertEqual(tuple(fields[-len(W26_STATE_LEAVES):]), W26_STATE_LEAVES)
-        self.assertEqual(fields[fields.index('last_item') + 1:], list(W26_STATE_LEAVES))
+        start = fields.index('last_item') + 1
+        self.assertEqual(fields[start:start + len(W26_STATE_LEAVES)], list(W26_STATE_LEAVES))
 
     def test_chance_inputs_append(self):
         from gpu_engine import transition
         fields = transition.ChanceInputs._fields
         at = fields.index('crit_third')
         self.assertEqual(fields[at:at + 2], ('crit_third', 'conversion_type'))
-        self.assertEqual(fields[-1], 'conversion_type')
+        self.assertEqual(fields[at + 1:], ('conversion_type', 'bounce_accuracy'))
         self.assertIsNone(transition.ChanceInputs._field_defaults.get('conversion_type', 'missing'))
 
     def test_move_table_appends_copy_after_w05(self):
@@ -162,7 +162,7 @@ class AllocationSourceTests(unittest.TestCase):
         fields = transition.MoveTable._fields
         at = fields.index('special_damage')
         self.assertEqual(fields[at:at + 2], ('special_damage', 'copy'))
-        self.assertEqual(fields[-1], 'copy')
+        self.assertEqual(fields[at + 1:], ('copy', 'reflect_steal'))
         self.assertEqual(w13.appended_layout_problems(fields, w13.PRE_W13_MOVE_TABLE,
                                                       w13.W13_TABLE_FIELDS, w13.LATER_TABLE_FIELDS), [])
 

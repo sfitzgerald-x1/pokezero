@@ -167,10 +167,19 @@ CONVERSION_TYPE_EDITS=(
     (",transition.crits.CRIT_THIRD_BOUND)",",transition.crits.CRIT_THIRD_BOUND,transition.CONVERSION_TYPE_BOUND)"),
     ("'held_extra','crit_third')","'held_extra','crit_third','conversion_type')"))
 
-# The declared _chance deltas over SHED_SKIN_CHANCE, in their one accepted order (W26 appended last).
+# Gen 3 batch W27 constructor drift (M15, G9), applied over W26's: transition.ChanceInputs gained bounce_accuracy as its
+# NINETEENTH field (position 18, after conversion_type), a [B,2] integral stream in [0, transition.BOUNCE_ACCURACY_BOUND)
+# = [0, 100), optional key-derived.
+BOUNCE_ACCURACY_EDITS=(
+    (",(1,2,transition.crits.CRIT_THIRD_HITS),(1,2))",",(1,2,transition.crits.CRIT_THIRD_HITS),(1,2),(1,2))"),
+    (",transition.CONVERSION_TYPE_BOUND)",",transition.CONVERSION_TYPE_BOUND,transition.BOUNCE_ACCURACY_BOUND)"),
+    ("'crit_third','conversion_type')","'crit_third','conversion_type','bounce_accuracy')"))
+
+# The declared _chance deltas over SHED_SKIN_CHANCE, in their one accepted order (W27 appended last).
 CHANCE_DELTAS=(('W03b',RANDOM_POWER_EDITS),('W13',RESIDUAL_TIES_EDITS),('W05',MULTIHIT_EDITS),
                ('W08',DELAYED_ACCURACY_EDITS),('W06',LOCK_FATIGUE_EDITS),('W19',ITEM_PICK_EDITS),
-               ('W21',HELD_EXTRA_EDITS),('W18',CRIT_THIRD_EDITS),('W26',CONVERSION_TYPE_EDITS))
+               ('W21',HELD_EXTRA_EDITS),('W18',CRIT_THIRD_EDITS),('W26',CONVERSION_TYPE_EDITS),
+               ('W27',BOUNCE_ACCURACY_EDITS))
 
 
 def _apply_chance_deltas(deltas,text=SHED_SKIN_CHANCE):
@@ -187,7 +196,8 @@ LOCK_FATIGUE_CHANCE=_apply_chance_deltas(CHANCE_DELTAS[:5])
 ITEM_PICK_CHANCE=_apply_chance_deltas(CHANCE_DELTAS[:6])
 HELD_EXTRA_CHANCE=_apply_chance_deltas(CHANCE_DELTAS[:7])
 CRIT_THIRD_CHANCE=_apply_chance_deltas(CHANCE_DELTAS[:8])
-CONVERSION_TYPE_CHANCE=_apply_chance_deltas(CHANCE_DELTAS)   # the current eighteen-field declaration
+CONVERSION_TYPE_CHANCE=_apply_chance_deltas(CHANCE_DELTAS[:9])
+BOUNCE_ACCURACY_CHANCE=_apply_chance_deltas(CHANCE_DELTAS)   # the current nineteen-field declaration
 
 
 def _with_declared_chance(text,declaration=SHED_SKIN_CHANCE):
@@ -226,12 +236,12 @@ class CompositionTests(unittest.TestCase):
         # Gen 3: the OHKO enrolment added ohko.py (94); the W03 formula enrolment (section 0.3) adds formula_moves.py (95);
         # the W04 side-condition enrolment adds side_conditions.py (96); the W03b random-power enrolment adds random_power.py;
         # the wave-1 integration (W13) enrols residual_volatiles.py; wave 2 (W05) enrols held_extra.py, markers.py and multihit.py;
-        # RL / wave 4 enrols berries.py, power_markers.py and stockpile.py; wave 3 enrols future_attack.py (W08) and gated_moves.py (W12); wave 5 (W06) enrols locked_moves.py; wave 6 (W07) enrols two_turn.py; wave 7 (W10) enrols restrictions.py; W17 enrols party_order.py, special_damage.py; wave 10 (W24) enrols item_transfer.py; wave 11 (W26) enrols copy_moves.py.
+        # RL / wave 4 enrols berries.py, power_markers.py and stockpile.py; wave 3 enrols future_attack.py (W08) and gated_moves.py (W12); wave 5 (W06) enrols locked_moves.py; wave 6 (W07) enrols two_turn.py; wave 7 (W10) enrols restrictions.py; W17 enrols party_order.py, special_damage.py; wave 10 (W24) enrols item_transfer.py; wave 11 (W26) enrols copy_moves.py; wave 12 (W27) enrols reflect_steal.py.
         self.assertEqual(set(witness.SOURCE_PINS)-set(inherited),{'infatuation.py','transform.py','forecast.py','request_law.py',
             'ohko.py','formula_moves.py','side_conditions.py','random_power.py','residual_volatiles.py',
             'held_extra.py','markers.py','multihit.py',
             'berries.py','power_markers.py','future_attack.py','gated_moves.py','stockpile.py','locked_moves.py','two_turn.py',
-            'restrictions.py','party_order.py','special_damage.py','item_transfer.py','copy_moves.py'})
+            'restrictions.py','party_order.py','special_damage.py','item_transfer.py','copy_moves.py','reflect_steal.py'})
         self.assertEqual(set(inherited)-set(witness.SOURCE_PINS),set())
         from test_gpu_engine_direct_hit_span_diagnostics import _apply_inherited
         for file,expected,historical_count in [('engine_full_v4_event_device.py',62,34),('engine_lifecycle_event_device.py',53,41),('engine_kernel_frame_risk.py',107,28)]:
@@ -448,14 +458,23 @@ class CompositionTests(unittest.TestCase):
         w18_declared=_with_declared_chance(expected,CRIT_THIRD_CHANCE)
         self.assertNotEqual(w21_declared,w18_declared)
         self.assertNotEqual(w18_declared,shape(current))
-        # The W26 constructor drift (CONVERSION_TYPE_CHANCE): conversion_type (17), eighteenth and last field.
+        # The W26 constructor drift (CONVERSION_TYPE_CHANCE): conversion_type (17), eighteenth field.
         self.assertEqual(transition.ChanceInputs._fields.index('conversion_type'),17)
-        self.assertEqual(len(transition.ChanceInputs._fields),18)
         self.assertEqual(transition.CONVERSION_TYPE_BOUND,12252240)
         for before,after in CONVERSION_TYPE_EDITS:self.assertEqual(CONVERSION_TYPE_CHANCE.count(after),1)
-        self.assertEqual(_apply_chance_deltas(CHANCE_DELTAS),CONVERSION_TYPE_CHANCE)
-        declared=_with_declared_chance(expected,CONVERSION_TYPE_CHANCE)
-        self.assertNotEqual(w18_declared,declared)
+        self.assertEqual(_apply_chance_deltas(CHANCE_DELTAS[:9]),CONVERSION_TYPE_CHANCE)
+        w26_declared=_with_declared_chance(expected,CONVERSION_TYPE_CHANCE)
+        self.assertNotEqual(w18_declared,w26_declared)
+        # The W27 constructor drift (BOUNCE_ACCURACY_CHANCE), declared separately after W26's: bounce_accuracy is the
+        # nineteenth and last ChanceInputs field (position 18), shape (1,2), integral in [0,100), optional key-derived.
+        self.assertEqual(transition.ChanceInputs._fields.index('bounce_accuracy'),18)
+        self.assertEqual(len(transition.ChanceInputs._fields),19)
+        self.assertEqual(transition.BOUNCE_ACCURACY_BOUND,100)
+        for before,after in BOUNCE_ACCURACY_EDITS:self.assertEqual(BOUNCE_ACCURACY_CHANCE.count(after),1)
+        self.assertEqual(_apply_chance_deltas(CHANCE_DELTAS),BOUNCE_ACCURACY_CHANCE)
+        declared=_with_declared_chance(expected,BOUNCE_ACCURACY_CHANCE)
+        self.assertNotEqual(w26_declared,declared)
+        self.assertNotEqual(w26_declared,shape(current))
         self.assertNotEqual(w05_declared,shape(current))
         self.assertEqual(declared,shape(current))
         # Reconstruction is order- and membership-exact: dropping any declared delta, or swapping any pair,
@@ -470,13 +489,13 @@ class CompositionTests(unittest.TestCase):
                 try:text=_apply_chance_deltas(deltas)
                 except AssertionError:continue
                 self.assertNotEqual(_with_declared_chance(expected,text),shape(current))
-        names="name in ('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue','item_pick','quick_claw','held_extra','crit_third','conversion_type')"
+        names="name in ('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue','item_pick','quick_claw','held_extra','crit_third','conversion_type','bounce_accuracy')"
         for before,after,count in (
                 ('(1,2,len(transition.EFFECT_BOUNDS))','(1,2,4)',1),
                 ('np.array(transition.EFFECT_BOUNDS)','np.array(transition.EFFECT_BOUNDS[:-1])',1),
                 ('np.asarray(x)>=limit','np.asarray(x)>limit',1),
                 ("direct_hit_context=r['direct_hit_context']",'direct_hit_context=None',1),
-                # Shed Skin: the None pass, its shape and its limit (same mutations, on the current eighteen-field text).
+                # Shed Skin: the None pass, its shape and its limit (same mutations, on the current nineteen-field text).
                 (names,names.replace("'shed_skin',",''),1),
                 (',(1,2,len(transition.EFFECT_BOUNDS)),(1,2),(1,2),',',(1,2,len(transition.EFFECT_BOUNDS)),(1,),(1,2),',1),
                 ('np.array(transition.EFFECT_BOUNDS),100,30300,','np.array(transition.EFFECT_BOUNDS),101,30300,',1),
@@ -534,12 +553,17 @@ class CompositionTests(unittest.TestCase):
                 ('x.dtype!=j.int32',"(x.dtype!=j.int32 and name!='crit_third')",1),
                 # W26 conversion_type: the None pass, two wrong shapes, an out-of-bound and a non-integral limit, and a
                 # non-integral admission.
-                (names,names.replace(",'conversion_type'",''),1),
-                ('transition.crits.CRIT_THIRD_HITS),(1,2))','transition.crits.CRIT_THIRD_HITS),(1,))',1),
-                ('transition.crits.CRIT_THIRD_HITS),(1,2))','transition.crits.CRIT_THIRD_HITS),(1,2,1))',1),
-                (',transition.CONVERSION_TYPE_BOUND)',',transition.CONVERSION_TYPE_BOUND+1)',1),
-                (',transition.CONVERSION_TYPE_BOUND)',',transition.CONVERSION_TYPE_BOUND+.5)',1),
-                ('x.dtype!=j.int32',"(x.dtype!=j.int32 and name!='conversion_type')",1)):
+                (names,names.replace("'conversion_type',",''),1),
+                ('transition.crits.CRIT_THIRD_HITS),(1,2),(1,2))','transition.crits.CRIT_THIRD_HITS),(1,),(1,2))',1),
+                ('transition.crits.CRIT_THIRD_HITS),(1,2),(1,2))','transition.crits.CRIT_THIRD_HITS),(1,2,1),(1,2))',1),
+                (',transition.CONVERSION_TYPE_BOUND,',',transition.CONVERSION_TYPE_BOUND+1,',1),
+                (',transition.CONVERSION_TYPE_BOUND,',',transition.CONVERSION_TYPE_BOUND+.5,',1),
+                ('x.dtype!=j.int32',"(x.dtype!=j.int32 and name!='conversion_type')",1),
+                # W27 bounce_accuracy: the None pass, a wrong shape, an out-of-bound limit and a non-integral admission.
+                (names,names.replace(",'bounce_accuracy'",''),1),
+                ('transition.crits.CRIT_THIRD_HITS),(1,2),(1,2))','transition.crits.CRIT_THIRD_HITS),(1,2),(1,))',1),
+                (',transition.BOUNCE_ACCURACY_BOUND)',',transition.BOUNCE_ACCURACY_BOUND+1)',1),
+                ('x.dtype!=j.int32',"(x.dtype!=j.int32 and name!='bounce_accuracy')",1)):
             self.assertEqual(current.count(before),count)
             changed=current.replace(before,after)
             self.assertNotEqual(declared,shape(changed))
@@ -551,12 +575,12 @@ class CompositionTests(unittest.TestCase):
             old=subprocess.check_output(['git','show','766833fc8e6f40d2ffa80aa95a19fd940a519f33:gpu_engine/'+file],text=True)
             if file=='v5_hypothetical_batch.py':
                 # The inherited Shed Skin _chance drift and, after it, the W03b random_power drift, the W13 residual_ties
-                # drift, W05, W08, W06, W19, W21, W18 and then W26 conversion_type drift, each declared separately;
+                # drift, W05, W08, W06, W19, W21, W18, W26 and then W27 bounce_accuracy drift, each declared separately;
                 # all else stays bound. No earlier declaration reaches the source any longer.
                 current=normalize(Path('gpu_engine',file).read_text())
-                for earlier in (RANDOM_POWER_CHANCE,RESIDUAL_TIES_CHANCE,MULTIHIT_CHANCE,DELAYED_ACCURACY_CHANCE,LOCK_FATIGUE_CHANCE,ITEM_PICK_CHANCE,HELD_EXTRA_CHANCE,CRIT_THIRD_CHANCE):
+                for earlier in (RANDOM_POWER_CHANCE,RESIDUAL_TIES_CHANCE,MULTIHIT_CHANCE,DELAYED_ACCURACY_CHANCE,LOCK_FATIGUE_CHANCE,ITEM_PICK_CHANCE,HELD_EXTRA_CHANCE,CRIT_THIRD_CHANCE,CONVERSION_TYPE_CHANCE):
                     self.assertNotEqual(_with_declared_chance(old,earlier),current)
-                self.assertEqual(_with_declared_chance(old,CONVERSION_TYPE_CHANCE),current)
+                self.assertEqual(_with_declared_chance(old,BOUNCE_ACCURACY_CHANCE),current)
                 continue
             if file=='v5_public_branch.py':
                 current=normalize(Path('gpu_engine',file).read_text())

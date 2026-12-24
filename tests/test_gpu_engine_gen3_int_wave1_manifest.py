@@ -49,7 +49,15 @@ ROOT = HERE.parent
 for _path in (str(ROOT), str(HERE)):
     if _path not in sys.path:
         sys.path.insert(0, _path)
-import test_gpu_engine_gen3_w13 as w13  # noqa: E402  (frozen pre-W13 literals only; its TestCases are not re-collected)
+from types import SimpleNamespace
+
+# Read only the frozen declarations. Importing the W13 runtime harness would require NumPy.
+w13 = SimpleNamespace(**{
+    node.targets[0].id: ast.literal_eval(node.value)
+    for node in ast.parse((HERE / 'test_gpu_engine_gen3_w13.py').read_text()).body
+    if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
+    and node.targets[0].id in {'PRE_W13_BATTLE_STATE', 'PREDECESSOR_STREAM_FIELDS', 'PRE_W13_MOVE_TABLE'}
+})
 from gpu_engine import finite_law  # noqa: E402  (pure Python: no JAX)
 
 HAS_JAX = bool(importlib.util.find_spec('jax'))

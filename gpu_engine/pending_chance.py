@@ -1,4 +1,4 @@
-"""Prewarm the chance streams the DN2W32 host constructor's pending-residual tail saves (_Residual: six + 10 saved operands)."""
+"""Prewarm the chance streams the DN2W32 host constructor's pending-residual tail saves (_Residual: six + 11 saved operands)."""
 from collections import namedtuple
 from functools import lru_cache
 from threading import local
@@ -14,8 +14,10 @@ _Inputs = namedtuple("_Inputs", "keys replacement_count")
 # Gen 3 batch W21 (P8, P9): `quick_claw` and `held_extra` appended after it.
 # Gen 3 batch W18 (G8): `crit_third`, the ninth saved operand, appended after it.
 # Gen 3 batch W26 (M13): `conversion_type`, the tenth saved operand, appended after it.
+# Gen 3 batch W27 (M15.R6 / G9): `bounce_accuracy`, the eleventh saved operand, appended after it.
 _Residual = namedtuple("_Residual", "draws phazing secondary sleep_talk effect shed_skin random_power residual_ties multihit "
-                                    "delayed_accuracy lock_fatigue item_pick quick_claw held_extra crit_third conversion_type")
+                                    "delayed_accuracy lock_fatigue item_pick quick_claw held_extra crit_third conversion_type "
+                                    "bounce_accuracy")
 
 
 class _Queue(local):
@@ -108,13 +110,14 @@ def _warm_cpu(mode, state):
     # batch W08: likewise delayed_accuracy_draws and `delayed_accuracy`. Gen 3 batch W06: likewise lock_fatigue_draws and
     # `lock_fatigue`. Gen 3 batch W19: likewise item_pick_draws and `item_pick`. Gen 3 batch W21: likewise quick_claw_draw
     # and held_extra_draws. Gen 3 batch W18: and the crit_third_draws leaf, alike. Gen 3 batch W26: likewise
-    # conversion_type_draws and `conversion_type`.
+    # conversion_type_draws and `conversion_type`. Gen 3 batch W27: likewise bounce_accuracy_draws and `bounce_accuracy`.
     if (not getattr(world, "HOST_WORLDS", False) or not callable(getattr(world, "_host_arrays", None))
             or not callable(getattr(jax, "block_until_ready", None))
             or not {"effect_draws", "shed_skin_draws", "random_power_draws", "residual_tie_draws",
                     "multihit_draws", "delayed_accuracy_draws", "lock_fatigue_draws",
                     "item_pick_draws", "quick_claw_draw", "held_extra_draws",
-                    "crit_third_draws", "conversion_type_draws"}.issubset(engine.BattleState._fields)
+                    "crit_third_draws", "conversion_type_draws",
+                    "bounce_accuracy_draws"}.issubset(engine.BattleState._fields)
             or not set(_Residual._fields).issubset(getattr(getattr(transition, "ChanceInputs", None), "_fields", ()))
             or getattr(jax.config, "jax_enable_x64", True) or getattr(jax.config, "jax_disable_jit", True)
             or getattr(jax.config, "jax_default_prng_impl", None) != "threefry2x32"):

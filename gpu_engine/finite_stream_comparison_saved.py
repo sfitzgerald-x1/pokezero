@@ -229,7 +229,8 @@ def compare_saved(measured, pool, catalog, *, showdown_root, node, native_seed_s
     for name in CRIT_THIRD_FIELDS:
         if name in state_packet:
             crit_third_bank(state_packet[name], batch=len(ids))
-    # Every accepted layout other than the current one, including the complete Wave 10 layout before Gen 3 W26's five
+    # Every accepted layout other than the current one, including the complete Wave 11 layout before Gen 3 W27's saved
+    # bounce_accuracy copy (PRE_BOUNCE_ACCURACY_FIELDS; restore_state adds no_bounce_accuracy), the complete Wave 10 layout before Gen 3 W26's five
     # copy/conversion leaves (PRE_COPY_FIELDS; restore_state adds no_copy_leaves), the complete Wave 9 layout before W24's
     # last_item (PRE_LAST_ITEM_FIELDS), the complete W21 layout before Gen 3 W18's saved crit_third copy
     # (PRE_CRIT_THIRD_FIELDS), the complete W17 layout before Gen 3 W21's two I4 leaves (PRE_HELD_EXTRA_FIELDS), the

@@ -303,12 +303,12 @@ class LayoutTests(unittest.TestCase):
     """The appended state leaf (no JAX)."""
     def test_multihit_draws_ends_the_w05_battle_state_prefix(self):
         """Frozen layout (wave-2 integration on K): multihit_draws is position 83, the last of W05's 84 fields, right after
-        residual_tie_draws (82, K's W13 leaf), which follows random_power_draws (81). Waves 3..11 append 36
-        leaves after it (120 total)."""
+        residual_tie_draws (82, K's W13 leaf), which follows random_power_draws (81). Waves 3..12 append 37
+        leaves after it (121 total)."""
         tree = ast.parse((ROOT / 'gpu_engine' / 'state.py').read_text(encoding='utf-8'))
         state = next(n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.name == 'BattleState')
         fields = [s.target.id for s in state.body if isinstance(s, ast.AnnAssign)]
-        self.assertEqual(len(fields), 120)
+        self.assertEqual(len(fields), 121)
         self.assertEqual(fields.index('multihit_draws'), 83)
         self.assertEqual(fields[81:84], ['random_power_draws', 'residual_tie_draws', 'multihit_draws'])
         self.assertEqual(fields[84:], ['future_counter', 'future_move', 'future_damage', 'future_source',
@@ -321,7 +321,7 @@ class LayoutTests(unittest.TestCase):
                                        'fury_cutter_mult', 'fury_cutter_turns', 'party_order',
                                        'quick_claw_draw', 'held_extra_draws', 'crit_third_draws', 'last_item',
                                        'mimic_restore', 'pp_ups', 'last_used_move', 'last_used_type',
-                                       'conversion_type_draws'])
+                                       'conversion_type_draws', 'bounce_accuracy_draws'])
         self.assertEqual(fields.count('multihit_draws'), 1)
 
 
@@ -334,19 +334,21 @@ class TableRowTests(unittest.TestCase):
         cls.table = transition.tables_from_metadata(transition_metadata())
 
     def test_appended_fields(self):
-        """Frozen layout through wave 11 (W26): MoveTable 53 fields ending with copy (52); ChanceInputs 18 fields ending with conversion_type (17)."""
-        self.assertEqual(len(self.t.MoveTable._fields), 53)
+        """Frozen layout through wave 12 (W27): MoveTable 54 fields ending with reflect_steal (53); ChanceInputs 19 fields ending with bounce_accuracy (18)."""
+        self.assertEqual(len(self.t.MoveTable._fields), 54)
         self.assertEqual(self.t.MoveTable._fields[37:], ('residual_volatiles', 'random_power', 'multihit', 'held_extra',
                                                          'power_markers', 'berries', 'future_attack', 'gated_moves',
                                                          'stockpile', 'locked_moves', 'two_turn', 'move_targets',
-                                                         'restrictions', 'markers', 'special_damage', 'copy'))
+                                                         'restrictions', 'markers', 'special_damage', 'copy',
+                                                         'reflect_steal'))
         self.assertEqual((self.t.MoveTable._fields.index('multihit'), self.t.MoveTable._fields.index('held_extra')),
                          (39, 40))
         self.assertIsNone(self.t.MoveTable._field_defaults['multihit'])
         self.assertIsNone(self.t.MoveTable._field_defaults['held_extra'])
-        self.assertEqual(len(self.t.ChanceInputs._fields), 18)
+        self.assertEqual(len(self.t.ChanceInputs._fields), 19)
         self.assertEqual(self.t.ChanceInputs._fields[9:],
-                         ('residual_ties', 'multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type'))
+                         ('residual_ties', 'multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw',
+                          'held_extra', 'crit_third', 'conversion_type', 'bounce_accuracy'))
         self.assertEqual(self.t.ChanceInputs._fields.index('multihit'), 10)
         self.assertIsNone(self.t.ChanceInputs._field_defaults['multihit'])
         self.assertIsNotNone(self.table.multihit)
@@ -1167,7 +1169,8 @@ class PlannerPredicateTests(unittest.TestCase):
         self.assertEqual(names[101], 'quick_claw')                                                                   # W21
         self.assertEqual(tuple(finite_law.COORDINATES[132:144]),
                          tuple((f'crit_third.{s}.{h}', 3) for s in range(2) for h in range(1, 7)))                   # W18
-        self.assertEqual(tuple(finite_law.COORDINATES[144:]), CONVERSION_TYPE_LAYOUT)                                # W26
+        self.assertEqual(tuple(finite_law.COORDINATES[144:146]), CONVERSION_TYPE_LAYOUT)                             # W26
+        self.assertEqual(names[146:], ['bounce_accuracy.0', 'bounce_accuracy.1'])                                    # W27
         self.assertEqual(tuple(finite_law.MULTIHIT_COORDINATES), MULTIHIT_NAMES)
         for planner in (chance_consumers, phase_d_chance):
             with self.subTest(planner=planner.__name__):

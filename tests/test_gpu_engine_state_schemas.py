@@ -77,7 +77,8 @@ class StateSchemaTests(unittest.TestCase):
         # Wave 5: W06 (101). Wave 6: W19 (103). Wave 7: W10 (106), W11 (108). W17 (111, PRE_HELD_EXTRA_FIELDS).
         # Wave 8: W21 appends quick_claw_draw and held_extra_draws (113, PRE_CRIT_THIRD_FIELDS).
         # Wave 9: W18 appends crit_third_draws (114, PRE_LAST_ITEM_FIELDS). Wave 10: W24 appends last_item (115, PRE_COPY_FIELDS).
-        # Wave 11: W26 appends its five copy/conversion leaves (120, current).
+        # Wave 11: W26 appends its five copy/conversion leaves (120, PRE_BOUNCE_ACCURACY_FIELDS).
+        # Wave 12: W27 appends bounce_accuracy_draws (121, current).
         self.assertEqual(g.PRE_RANDOM_POWER_FIELDS,
                          g.PRE_SIDE_CONDITION_FIELDS
                          | {'reflect_counter', 'light_screen_counter', 'safeguard_counter', 'mist_counter'})
@@ -105,7 +106,10 @@ class StateSchemaTests(unittest.TestCase):
         self.assertEqual(g.PRE_COPY_FIELDS, g.PRE_LAST_ITEM_FIELDS | {'last_item'})
         self.assertEqual(g.PRE_COPY_FIELDS - {'last_item'}, g.PRE_LAST_ITEM_FIELDS)
         self.assertEqual(g.COPY_FIELDS, W26_LEAVES)
-        self.assertEqual(g.STATE_FIELDS, g.PRE_COPY_FIELDS | set(W26_LEAVES))
+        self.assertEqual(g.PRE_BOUNCE_ACCURACY_FIELDS, g.PRE_COPY_FIELDS | set(W26_LEAVES))
+        self.assertEqual(g.BOUNCE_ACCURACY_FIELDS, ('bounce_accuracy_draws',))
+        self.assertEqual(g.STATE_FIELDS, g.PRE_BOUNCE_ACCURACY_FIELDS | {'bounce_accuracy_draws'})
+        self.assertEqual(g.STATE_FIELDS - {'bounce_accuracy_draws'}, g.PRE_BOUNCE_ACCURACY_FIELDS)
         self.assertEqual(g.MULTIHIT_FIELDS, ('multihit_draws',))
         self.assertEqual(g.HELD_EXTRA_FIELDS, ('quick_claw_draw', 'held_extra_draws'))
         self.assertEqual(g.CRIT_THIRD_FIELDS, ('crit_third_draws',))
@@ -127,18 +131,19 @@ class StateSchemaTests(unittest.TestCase):
         self.assertEqual(len(g.PRE_CRIT_THIRD_FIELDS), 113)
         self.assertEqual(len(g.PRE_LAST_ITEM_FIELDS), 114)
         self.assertEqual(len(g.PRE_COPY_FIELDS), 115)
-        self.assertEqual(len(g.STATE_FIELDS), 120)
-        self.assertEqual(len(set(g.STATE_SCHEMAS)), 20)
-        # Newest first, every accepted generation exactly once; K's complete W13 layout and Wave 2..10 layouts are
+        self.assertEqual(len(g.PRE_BOUNCE_ACCURACY_FIELDS), 120)
+        self.assertEqual(len(g.STATE_FIELDS), 121)
+        self.assertEqual(len(set(g.STATE_SCHEMAS)), 21)
+        # Newest first, every accepted generation exactly once; K's complete W13 layout and Wave 2..11 layouts are
         # kept as historical generations.
-        self.assertEqual(g.STATE_SCHEMAS, (g.STATE_FIELDS, g.PRE_COPY_FIELDS, g.PRE_LAST_ITEM_FIELDS,
-                                           g.PRE_CRIT_THIRD_FIELDS, g.PRE_HELD_EXTRA_FIELDS, g.PRE_PARTY_ORDER_FIELDS,
-                                           g.PRE_LOCK_ON_FIELDS, g.PRE_RESTRICTION_FIELDS, g.PRE_ITEM_PICK_FIELDS,
-                                           g.PRE_LOCK_FIELDS, g.PRE_STOCKPILE_FIELDS, g.PRE_ACTIVE_MOVE_ACTIONS_FIELDS,
-                                           g.PRE_FUTURE_ATTACK_FIELDS, g.PRE_MULTIHIT_FIELDS,
-                                           g.PRE_RESIDUAL_TIES_FIELDS, g.PRE_RANDOM_POWER_FIELDS,
-                                           g.PRE_SIDE_CONDITION_FIELDS, g.PRE_SUSPENSION_FIELDS, g.PRE_CURE_FIELDS,
-                                           g.PRE_TRANSFORM_FIELDS))
+        self.assertEqual(g.STATE_SCHEMAS, (g.STATE_FIELDS, g.PRE_BOUNCE_ACCURACY_FIELDS, g.PRE_COPY_FIELDS,
+                                           g.PRE_LAST_ITEM_FIELDS, g.PRE_CRIT_THIRD_FIELDS, g.PRE_HELD_EXTRA_FIELDS,
+                                           g.PRE_PARTY_ORDER_FIELDS, g.PRE_LOCK_ON_FIELDS, g.PRE_RESTRICTION_FIELDS,
+                                           g.PRE_ITEM_PICK_FIELDS, g.PRE_LOCK_FIELDS, g.PRE_STOCKPILE_FIELDS,
+                                           g.PRE_ACTIVE_MOVE_ACTIONS_FIELDS, g.PRE_FUTURE_ATTACK_FIELDS,
+                                           g.PRE_MULTIHIT_FIELDS, g.PRE_RESIDUAL_TIES_FIELDS,
+                                           g.PRE_RANDOM_POWER_FIELDS, g.PRE_SIDE_CONDITION_FIELDS,
+                                           g.PRE_SUSPENSION_FIELDS, g.PRE_CURE_FIELDS, g.PRE_TRANSFORM_FIELDS))
         # W19: one of its leaves alone, or both on an older layout than W06's, is not an accepted schema.
         for leaf in g.ITEM_PICK_FIELDS:
             self.assertNotIn(g.PRE_ITEM_PICK_FIELDS | {leaf}, g.STATE_SCHEMAS)
@@ -202,30 +207,33 @@ class StateSchemaTests(unittest.TestCase):
                 self.assertNotIn(older | set(g.LOCK_FIELDS), g.STATE_SCHEMAS)
         self.assertNotIn(g.STATE_FIELDS - {'multihit_draws'}, g.STATE_SCHEMAS)
         self.assertNotIn(g.STATE_FIELDS - set(W12_LEAVES), g.STATE_SCHEMAS)
-        # Wave 7 + W17 + W21 + W18 + W24 + W26: each generation's leaves come together and only on its immediate predecessor.
+        # Wave 7 + W17 + W21 + W18 + W24 + W26 + W27: each generation's leaves come together and only on its immediate predecessor.
         for leaf in ('taunt_counter', 'disable_counter', 'disable_move', 'lock_on_counter', 'lock_on_target',
                      *g.W17_FIELDS, 'quick_claw_draw', 'held_extra_draws', 'crit_third_draws', 'last_item', *W26_LEAVES):
             with self.subTest(partial=leaf):
                 self.assertNotIn(g.STATE_FIELDS - {leaf}, g.STATE_SCHEMAS)
         self.assertNotIn(g.PRE_RESTRICTION_FIELDS | {'lock_on_counter', 'lock_on_target'}, g.STATE_SCHEMAS)
         self.assertNotIn(g.PRE_ITEM_PICK_FIELDS | {'taunt_counter', 'disable_counter', 'disable_move'}, g.STATE_SCHEMAS)
-        for older in g.STATE_SCHEMAS[6:]:
+        for older in g.STATE_SCHEMAS[7:]:
             self.assertNotIn(older | set(g.W17_FIELDS), g.STATE_SCHEMAS)
-        for older in g.STATE_SCHEMAS[5:]:
+        for older in g.STATE_SCHEMAS[6:]:
             with self.subTest(w21_on_older=len(older)):
                 self.assertNotIn(older | {'quick_claw_draw', 'held_extra_draws'}, g.STATE_SCHEMAS)
-        for older in g.STATE_SCHEMAS[4:]:
+        for older in g.STATE_SCHEMAS[5:]:
             with self.subTest(w18_on_older=len(older)):
                 self.assertNotIn(older | {'crit_third_draws'}, g.STATE_SCHEMAS)
-        for older in g.STATE_SCHEMAS[3:]:
+        for older in g.STATE_SCHEMAS[4:]:
             with self.subTest(w24_on_older=len(older)):
                 self.assertNotIn(older | {'last_item'}, g.STATE_SCHEMAS)
         for name in W26_LEAVES:
             with self.subTest(w26_leaf=name):
                 self.assertNotIn(g.PRE_COPY_FIELDS | {name}, g.STATE_SCHEMAS)
-        for older in g.STATE_SCHEMAS[2:]:
+        for older in g.STATE_SCHEMAS[3:]:
             with self.subTest(w26_on_older=len(older)):
                 self.assertNotIn(older | set(W26_LEAVES), g.STATE_SCHEMAS)
+        for older in g.STATE_SCHEMAS[2:]:
+            with self.subTest(bounce_on_older=len(older)):
+                self.assertNotIn(older | {'bounce_accuracy_draws'}, g.STATE_SCHEMAS)
 
     def test_pre_suspension_closed_and_suspended_packets_decode_with_neutral_queue_fields(self):
         fields = g.PRE_SUSPENSION_FIELDS
@@ -273,10 +281,11 @@ class StateSchemaTests(unittest.TestCase):
         bad_layout.update(layout(g.SIDE_CONDITION_FIELDS))
         # Gen 3 batches W03b and W13: the complete current layout also carries the two saved chance copies.
         bad_layout.update(layout(('random_power_draws',))); bad_layout.update(layout(('residual_tie_draws',)))
-        # Gen 3 batch W05: multihit; wave 3..11.
+        # Gen 3 batch W05: multihit; wave 3..12.
         bad_layout.update(layout(('multihit_draws', *W08_LEAVES, *W12_LEAVES, 'stockpile_layers', *g.LOCK_FIELDS,
                                   *g.ITEM_PICK_FIELDS, *g.RESTRICTION_FIELDS, *g.LOCK_ON_FIELDS, *g.W17_FIELDS,
-                                  'quick_claw_draw', 'held_extra_draws', 'crit_third_draws', 'last_item', *W26_LEAVES)))
+                                  'quick_claw_draw', 'held_extra_draws', 'crit_third_draws', 'last_item', *W26_LEAVES,
+                                  'bounce_accuracy_draws')))
         self.assertEqual(set(bad_layout), g.STATE_FIELDS)
         bad_layout['attract_source']['shape'] = [2]
         with self.assertRaisesRegex(ValueError, 'attract_source'):
@@ -334,7 +343,8 @@ class StateSchemaTests(unittest.TestCase):
         bad_layout.update(layout(('random_power_draws',))); bad_layout.update(layout(('residual_tie_draws',)))  # W03b, W13
         bad_layout.update(layout(('multihit_draws', *W08_LEAVES, *W12_LEAVES, 'stockpile_layers', *g.LOCK_FIELDS,
                                   *g.ITEM_PICK_FIELDS, *g.RESTRICTION_FIELDS, *g.LOCK_ON_FIELDS, *g.W17_FIELDS,
-                                  'quick_claw_draw', 'held_extra_draws', 'crit_third_draws', 'last_item', *W26_LEAVES)))   # W05..W26
+                                  'quick_claw_draw', 'held_extra_draws', 'crit_third_draws', 'last_item', *W26_LEAVES,
+                                  'bounce_accuracy_draws')))   # W05..W27
         self.assertEqual(set(bad_layout), g.STATE_FIELDS)
         bad_layout['queued_run_switch']['dtype'] = 'int32'
         with self.assertRaisesRegex(ValueError, 'queued_run_switch'):
@@ -440,7 +450,7 @@ class StateSchemaTests(unittest.TestCase):
                         g.decode_state(packet(fields), bad_layout)
 
     def test_w21_leaves_current_w05_historical_and_malformed_packets(self):
-        # Gen 3 batch W21: a current packet keeps its own two leaves; the complete W05 packet decodes with -1 (no Quick
+        # Gen 3 batch W21: a current packet keeps its own two leaves; the complete W17 packet decodes with -1 (no Quick
         # Claw roll) and the zero bank; one leaf alone, an older generation and malformed values refuse.
         lay = dict(r._state_layout())
         self.assertEqual((tuple(lay['quick_claw_draw']['shape']), lay['quick_claw_draw']['dtype']), ((), 'int32'))
@@ -482,6 +492,35 @@ class StateSchemaTests(unittest.TestCase):
             with self.subTest(column=column, value=value), self.assertRaisesRegex(
                     ValueError, 'outside its saved column bounds: held_extra_draws'):
                 g.decode_state(packet(g.STATE_FIELDS, held_extra_draws=[[[0] * 15, row]]), lay)
+
+    def test_bounce_accuracy_leaf_current_w26_historical_and_malformed_packets(self):
+        # Gen 3 batch W27: the current packet decodes with its own saved bounce_accuracy copy; W26's complete packet
+        # (PRE_BOUNCE_ACCURACY_FIELDS) decodes with the copy zero and its own multihit bank kept; the leaf on an older
+        # generation and a malformed current packet refuse.
+        lay = dict(r._state_layout())
+        self.assertEqual((list(lay['bounce_accuracy_draws']['shape']), lay['bounce_accuracy_draws']['dtype']), ([2], 'int32'))
+        for current_layout in (lay, layout(g.STATE_FIELDS)):
+            current = g.decode_state(packet(g.STATE_FIELDS, bounce_accuracy_draws=[[4, 99]]), current_layout)
+            self.assertEqual(current.bounce_accuracy_draws.dtype, np.dtype('int32'))
+            self.assertEqual(current.bounce_accuracy_draws.tolist(), [[4, 99]])
+        bank = [[MULTIHIT_TOP_ROW, [3] + [0] * 19]]
+        for pending in (False, True):
+            w26 = packet(g.PRE_BOUNCE_ACCURACY_FIELDS, pending_residual=[pending], multihit_draws=bank)
+            for w26_layout in (layout(g.PRE_BOUNCE_ACCURACY_FIELDS), lay):
+                with self.subTest(pending=pending, layout=len(w26_layout)):
+                    historical = g.decode_state(w26, w26_layout)
+                    self.assertEqual(historical.bounce_accuracy_draws.dtype, np.dtype('int32'))
+                    self.assertEqual(historical.bounce_accuracy_draws.tolist(), [[0, 0]])
+                    self.assertEqual(historical.multihit_draws.tolist(), bank)
+                    self.assertEqual(historical.pending_residual.tolist(), [pending])
+        for name in ('PRE_COPY_FIELDS', 'PRE_MULTIHIT_FIELDS', *OLDER_THAN_K):
+            with self.subTest(older=name):
+                with self.assertRaisesRegex(ValueError, 'literal complete actual state packet required'):
+                    g.decode_state(packet(getattr(g, name) | {'bounce_accuracy_draws'}), lay)
+        for case, value in {'three columns': [[0, 0, 0]], 'one column': [[0]]}.items():
+            with self.subTest(case=case):
+                with self.assertRaisesRegex(ValueError, 'bounce_accuracy_draws'):
+                    g.decode_state(packet(g.STATE_FIELDS, bounce_accuracy_draws=value), lay)
 
 
 class OrdinaryPanelRootTests(unittest.TestCase):

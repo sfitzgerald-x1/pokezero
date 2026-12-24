@@ -890,7 +890,8 @@ def saved_cure_block(state, post):
 K_SAVED_OPERANDS = ('random_power_draws', 'residual_tie_draws')
 W05_SAVED_OPERANDS = K_SAVED_OPERANDS + ('multihit_draws',)
 SAVED_OPERANDS = W05_SAVED_OPERANDS + ('delayed_accuracy_draws', 'lock_fatigue_draws', 'item_pick_draws',
-                                       'held_extra_draws', 'crit_third_draws', 'conversion_type_draws')
+                                       'held_extra_draws', 'crit_third_draws', 'conversion_type_draws',
+                                       'bounce_accuracy_draws')
 
 
 def kept_quick_claw(state):
@@ -905,10 +906,10 @@ def kept_quick_claw(state):
 
 def saved_operand_copies(state, post, operands=None):
     """Synthetic steps save the W03b random_power, W13 residual_ties, W05 multihit, W08 delayed_accuracy, W06
-    lock_fatigue, W19 item_pick, W21 held_extra and W18 crit_third copies too, by the engine's rule (transition.py, the
-    sample from split(keys,2)[:,1] or a resumed turn's saved copy, kept exactly where the step defers, else 0) that the
-    Stepper's *_ok checks verify independently. operands=K_SAVED_OPERANDS gives K's two copies only (the wave-1 stand-in),
-    W05_SAVED_OPERANDS W05's three."""
+    lock_fatigue, W19 item_pick, W21 held_extra, W18 crit_third, W26 conversion_type and W27 bounce_accuracy copies too,
+    by the engine's rule (transition.py, the sample from split(keys,2)[:,1] or a resumed turn's saved copy, kept exactly
+    where the step defers, else 0) that the Stepper's *_ok checks verify independently. operands=K_SAVED_OPERANDS gives
+    K's two copies only (the wave-1 stand-in), W05_SAVED_OPERANDS W05's three."""
     import jax
     import jax.numpy as j
     from gpu_engine import transition
@@ -922,7 +923,7 @@ def saved_operand_copies(state, post, operands=None):
          'multihit_draws':multihit_chance,'delayed_accuracy_draws':transition.delayed_accuracy_chance,
          'lock_fatigue_draws':transition.lock_fatigue_chance,'item_pick_draws':transition.item_pick_chance,
          'held_extra_draws':held_extra_chance,'crit_third_draws':crit_third_chance,
-         'conversion_type_draws':conversion_type_chance}
+         'conversion_type_draws':conversion_type_chance,'bounce_accuracy_draws':transition.bounce_accuracy_chance}
     copies={}
     for name in (SAVED_OPERANDS if operands is None else operands):
         fresh=law[name](keys)
@@ -1016,8 +1017,9 @@ class EffectAndResidualRuleTests(unittest.TestCase):
         code, report, _ = self.patched('effect-k-operands', clocked(lambda s, a, t: saving(s, a, t, operands=K_SAVED_OPERANDS), even))
         # Gen 3 batch W26: the stand-in saves no conversion_type copy either; its own counter catches it too.
         self.assertEqual(code, 1);self.assertGreater(report['counts']['multihit_integrity_failures'], 0)
-        # Batch W21 + W26: that stand-in also leaves both W21 leaves and W26's conversion_type unsaved.
-        for counter in ('held_extra_integrity_failures', 'quick_claw_integrity_failures', 'conversion_type_integrity_failures'):
+        # Batch W21 + W26 + W27: that stand-in also leaves both W21 leaves, W26's conversion_type and W27's bounce_accuracy unsaved.
+        for counter in ('held_extra_integrity_failures', 'quick_claw_integrity_failures',
+                        'conversion_type_integrity_failures', 'bounce_accuracy_integrity_failures'):
             self.assertGreater(report['counts'][counter], 0)
         for counter in ('shed_skin_integrity_failures', 'random_power_integrity_failures', 'residual_ties_integrity_failures'):
             self.assertEqual(report['counts'][counter], 0)

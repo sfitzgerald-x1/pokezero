@@ -122,6 +122,13 @@ def _last_item(data):
 SAVED_CONVERSION_TYPE = "conversion_type_draws"
 CONVERSION_TYPE_BOUND = 12252240   # copy_moves.CONVERSION_TYPE_BOUND, restated without importing JAX
 _NO_CONVERSION_TYPE = (0, 0)
+# Gen 3 batch W27 (M15.R6 / G9, X12, X13): the one saved suspended-turn copy of ChanceInputs.bounce_accuracy (state.py
+# bounce_accuracy_draws [B,2] int32, per lane (2,), each in [0, 100), indexed by the Magic Coat holder). JAX-only
+# exactly like SAVED_MULTIHIT: the version-1 native wire (CAPSULE_FIELDS, unchanged) has no such field, so the copy
+# joins every suspended key and a native successor takes it by the engine's save rule.
+SAVED_BOUNCE_ACCURACY = "bounce_accuracy_draws"
+BOUNCE_ACCURACY_BOUND = 100   # transition.BOUNCE_ACCURACY_BOUND, restated without JAX
+_NO_BOUNCE_ACCURACY = (0, 0)
 
 
 def _saved_cure(data):
@@ -288,6 +295,23 @@ def _saved_conversion_type(data):
     if shape != (2,) or any(type(v) is not int or not 0 <= v < CONVERSION_TYPE_BOUND for v in value):
         raise ValueError("INVALID_SAVED_CONVERSION_TYPE_BLOCK")
     return value
+
+
+def _saved_bounce_accuracy(data):
+    """Gen 3 batch W27: the saved bounce_accuracy copy, validated without casting: required on a pending root (the resumed
+    step replays it), (0, 0) on a closed root without the leaf (historical storage decoders zero-fill it before it reaches
+    here). Integral; exactly the per-lane shape (2,); each value in [0, 100). A malformed or partial bank refuses; nothing
+    is padded or truncated."""
+    if data.get("pending_residual") and SAVED_BOUNCE_ACCURACY not in data:
+        raise ValueError("MISSING_SAVED_BOUNCE_ACCURACY_BLOCK")
+    try:
+        value = mapping._freeze(data.get(SAVED_BOUNCE_ACCURACY, _NO_BOUNCE_ACCURACY))
+        shape = mapping._shape(value)
+    except (ValueError, TypeError):
+        raise ValueError("INVALID_SAVED_BOUNCE_ACCURACY_BLOCK") from None
+    if shape != (2,) or any(type(v) is not int or not 0 <= v < BOUNCE_ACCURACY_BOUND for v in value):
+        raise ValueError("INVALID_SAVED_BOUNCE_ACCURACY_BLOCK")
+    return value
 _EFFECT_BOUNDS = (16, 16, 4, 2, 2)
 _NO_BLOCK = ((0, 0, 0, 0, 0), (0, 0, 0, 0, 0))
 
@@ -334,6 +358,7 @@ def _check_binding(value):
     _saved_crit_third(dict(value.raw_jax))
     _last_item(dict(value.raw_jax))
     _saved_conversion_type(dict(value.raw_jax))
+    _saved_bounce_accuracy(dict(value.raw_jax))
     if (value.integrity_sha256 != _binding_digest(value.raw_native, value.raw_jax,
             value.capsule, value.certificate, value.source_certificate)
             or value.certificate.input_fields != value.raw_jax
@@ -466,7 +491,8 @@ def suspended_input_from_jax(state, index, metadata, *, certificate, module=None
                 saved_lock_fatigue=_saved_lock_fatigue(data), saved_item_pick=_saved_item_pick(data),
                 saved_quick_claw=_saved_quick_claw(data), saved_held_extra=_saved_held_extra(data),
                 saved_crit_third=_saved_crit_third(data), last_item=_last_item(data),
-                saved_conversion_type=_saved_conversion_type(data))
+                saved_conversion_type=_saved_conversion_type(data),
+                saved_bounce_accuracy=_saved_bounce_accuracy(data))
             if complete.key != native_successor.key:
                 raise ValueError("NATIVE_SUCCESSOR_KEY_MISMATCH")
         digest = _binding_digest(native_wire, raw, capsule, bound_certificate, certificate)
@@ -477,7 +503,7 @@ def suspended_input_from_jax(state, index, metadata, *, certificate, module=None
 
 def _complete_key(physical, capsule, saved_block, saved_cure, saved_random_power, *, saved_residual_ties, saved_multihit,
                   saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick, saved_quick_claw, saved_held_extra,
-                  saved_crit_third, last_item, saved_conversion_type):
+                  saved_crit_third, last_item, saved_conversion_type, saved_bounce_accuracy):
     if isinstance(physical, mapping.Refused):
         return physical
     # Complete physical state and all future-reused/external carry participate.
@@ -508,6 +534,8 @@ def _complete_key(physical, capsule, saved_block, saved_cure, saved_random_power
     last_item = _last_item({LAST_ITEM: last_item})
     # Gen 3 batch W26 (P7b): saved_conversion_type likewise: REQUIRED KEYWORD-ONLY, re-validated here.
     saved_conversion_type = _saved_conversion_type({SAVED_CONVERSION_TYPE: saved_conversion_type})
+    # Gen 3 batch W27 (G9): saved_bounce_accuracy likewise: REQUIRED KEYWORD-ONLY, re-validated here.
+    saved_bounce_accuracy = _saved_bounce_accuracy({SAVED_BOUNCE_ACCURACY: saved_bounce_accuracy})
     # Gen 3 batch W17 (G1): both sides' party order is part of the physical key (future_state), suspended or completed. A
     # physical key without all twelve entries is not a complete future.
     if sum(name.startswith(mapping.PARTY_ORDER_FIELD + "[") for name, _ in physical.key) != 12:
@@ -523,7 +551,8 @@ def _complete_key(physical, capsule, saved_block, saved_cure, saved_random_power
                                                             SAVED_QUICK_CLAW: saved_quick_claw,
                                                             SAVED_HELD_EXTRA: saved_held_extra,
                                                             SAVED_CRIT_THIRD: saved_crit_third,
-                                                            SAVED_CONVERSION_TYPE: saved_conversion_type},
+                                                            SAVED_CONVERSION_TYPE: saved_conversion_type,
+                                                            SAVED_BOUNCE_ACCURACY: saved_bounce_accuracy},
                         "persistent": {LAST_ITEM: last_item}})))),
         physical.certificate, physical.raw_jax, physical.raw_native, capsule)
 
@@ -596,7 +625,8 @@ def canonical_resumed_jax(state, index, metadata, *, native_input):
             saved_lock_fatigue=_saved_lock_fatigue(sampled), saved_item_pick=_saved_item_pick(sampled),
             saved_quick_claw=_saved_quick_claw(sampled), saved_held_extra=_saved_held_extra(sampled),
             saved_crit_third=_saved_crit_third(sampled), last_item=resumed_last,
-            saved_conversion_type=_saved_conversion_type(sampled))
+            saved_conversion_type=_saved_conversion_type(sampled),
+            saved_bounce_accuracy=_saved_bounce_accuracy(sampled))
     except (ValueError, TypeError, KeyError, IndexError) as error:
         return mapping.Refused((mapping.Gap("capsule", "INVALID_SUCCESSOR_CAPSULE", str(error)),),
             physical.raw_jax)
@@ -682,6 +712,8 @@ def native_successors(native_input, replacement, entry_ties, *, module=None, rul
         resumed_last_item = _last_item(dict(native_input.raw_jax))
         # Gen 3 batch W26: and the saved conversion_type copy, by the same rule (kept while still suspended, else 0).
         resumed_conversion_type = _saved_conversion_type(dict(native_input.raw_jax))
+        # Gen 3 batch W27: and the saved bounce_accuracy copy, by the same rule (kept while still suspended, else 0).
+        resumed_bounce_accuracy = _saved_bounce_accuracy(dict(native_input.raw_jax))
         if choices is None:
             report = json.loads(module.conditioned_resume(native_input.raw_native, json.dumps(capsule), replacement, ties))
         else:
@@ -725,7 +757,8 @@ def native_successors(native_input, replacement, entry_ties, *, module=None, rul
                 saved_held_extra=resumed_held_extra if dict(carry)["pending_residual"] else _NO_HELD_EXTRA,
                 saved_crit_third=resumed_crit_third if dict(carry)["pending_residual"] else _NO_CRIT_THIRD,
                 last_item=resumed_last_item,
-                saved_conversion_type=resumed_conversion_type if dict(carry)["pending_residual"] else _NO_CONVERSION_TYPE)))
+                saved_conversion_type=resumed_conversion_type if dict(carry)["pending_residual"] else _NO_CONVERSION_TYPE,
+                saved_bounce_accuracy=resumed_bounce_accuracy if dict(carry)["pending_residual"] else _NO_BOUNCE_ACCURACY)))
         if not results or abs(math.fsum(mass for mass, _ in results) - 1) > 1e-6:
             raise ValueError("CONDITIONAL_MASS_NOT_ONE")
         return tuple(results)

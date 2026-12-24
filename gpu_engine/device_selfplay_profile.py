@@ -54,7 +54,7 @@ def _validate(snapshot):
         initial_tie=(b,), effect=(b, 2, len(EFFECT_BOUNDS)), shed_skin=(b, 2), random_power=(b, 2),
         residual_ties=(b, RESIDUAL_TIES_COLUMNS), multihit=(b, 2, MULTIHIT_WIDTH), delayed_accuracy=(b, 2),
         lock_fatigue=(b, 2), item_pick=(b, 2), quick_claw=(b,), held_extra=(b, 2, HELD_EXTRA_WIDTH),
-        crit_third=(b, 2, CRIT_THIRD_HITS), conversion_type=(b, 2))
+        crit_third=(b, 2, CRIT_THIRD_HITS), conversion_type=(b, 2), bounce_accuracy=(b, 2))
     if tuple(shapes) != ChanceInputs._fields:
         raise ValueError('original complete int32 chance capsule required: undeclared '
             + ','.join(sorted(set(shapes) ^ set(ChanceInputs._fields))))
