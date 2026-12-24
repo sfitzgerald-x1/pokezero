@@ -1639,10 +1639,10 @@ class FamilyTableTests(unittest.TestCase):
         self.assertIn('doublekick', self.admitted['move'])
         doc = self.mutated()
         # A waiting family (S25's role until W14 admitted Mud Sport and Water Sport).
-        self.assertEqual(fam(self.doc, 'SG-camouflage')['status'], 'WAIT')
-        add_member(doc, 'SG-camouflage', 'move', 'brickbreak')  # admitted: B00 lists it; M05 retired only its conditional
+        self.assertEqual(fam(self.doc, WAITING_FIXTURE)['status'], 'WAIT')
+        add_member(doc, WAITING_FIXTURE, 'move', 'brickbreak')  # admitted: B00 lists it; M05 retired only its conditional
         self.assertFlags(check_status_vs_ported(doc, self.admitted),
-                         "SG-camouflage: waiting family has admitted members ['brickbreak']")
+                         f"{WAITING_FIXTURE}: waiting family has admitted members ['brickbreak']")
         doc = self.mutated()
         fam(doc, 'S24').update(status='WAIT', wire_batch='W04')  # M05 (W04) admits Reflect and Light Screen
         self.assertFlags(check_status_vs_ported(doc, self.admitted),

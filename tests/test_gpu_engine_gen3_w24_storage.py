@@ -272,7 +272,9 @@ class TableGateTests(unittest.TestCase):
                                                   world_metadata=metadata)
                     self.assertEqual(ident['snapshot_schema'], G.V13_SNAPSHOT_SCHEMA)
                     self.assertEqual(np.asarray(snap.states[0].last_item).tolist(), [[0, 0], [0, 0]])
-                    self.assertEqual(snap.historical_fills, ('state.last_item',))
+                    self.assertEqual(snap.historical_fills, (
+                        'state.conversion_type_draws', 'state.last_item', 'state.last_used_move',
+                        'state.last_used_type', 'state.mimic_restore', 'state.pp_ups'))
                     # A proven fill is still never restamped as the current layout, nor a replay root.
                     with self.assertRaisesRegex(G.Refused, G.HISTORICAL_LAST_ITEM_REFUSAL):
                         G.save_snapshot(Path(d) / 'restamped.npz', snap, schema=G.SCHEMA, games=2)

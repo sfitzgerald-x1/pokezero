@@ -640,13 +640,13 @@ class DeclaredDeltaTests(unittest.TestCase):
                 self.assertFalse(value.any())
 
     def test_w05_initialiser_executes_as_declared(self):
-        # W05's initialiser itself, executed: live position 83 (of 114 since W21), a [B,2,20] int32 array of zeros for any batch size.
+        # W05's initialiser itself, executed: live position 83 (of 120 since W26), a [B,2,20] int32 array of zeros for any batch size.
         import importlib.util
         if not importlib.util.find_spec('jax'):
             self.skipTest('requires JAX')
         import numpy as np
         from gpu_engine.state import BattleState, empty_state
-        self.assertEqual(len(BattleState._fields), 115)
+        self.assertEqual(len(BattleState._fields), 120)
         self.assertEqual(BattleState._fields.index(GEN3_W05_STATE_FIELD), 83)
         for batch in (1, 3):
             with self.subTest(batch=batch):

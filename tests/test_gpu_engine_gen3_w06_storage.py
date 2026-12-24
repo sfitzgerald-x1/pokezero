@@ -92,7 +92,8 @@ class RegistrationTests(unittest.TestCase):
         self.assertEqual(names[at + 50:at + 55], ['lock_fatigue.0', 'lock_fatigue.1', 'item_pick.0', 'item_pick.1',
                                                   'quick_claw'])
         self.assertEqual(names[at + 55:at + 85], [f'held_extra.{s}.{c}' for s in range(2) for c in range(15)])
-        self.assertEqual(names[at + 85:], [f'crit_third.{s}.{h}' for s in range(2) for h in range(1, 7)])
+        self.assertEqual(names[at + 85:at + 97], [f'crit_third.{s}.{h}' for s in range(2) for h in range(1, 7)])
+        self.assertEqual(names[at + 97:], ['conversion_type.0', 'conversion_type.1'])
         for name in names:
             self.assertEqual(names.count(name), 1, name)
 
@@ -119,7 +120,8 @@ class RegistrationTests(unittest.TestCase):
         self.assertEqual(consts['NATIVE_STEP_CHANCE'], ('draws', 'phazing', 'secondary', 'sleep_talk', 'entry_ties',
                                                         'initial_tie'))
         self.assertEqual(consts['JAX_ONLY_CHANCE'], ('effect', 'shed_skin', 'random_power', 'residual_ties', 'multihit',
-                                                     'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third'))
+                                                     'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw',
+                                                     'held_extra', 'crit_third', 'conversion_type'))
         self.assertEqual(consts['LOCK_FATIGUE_REFUSAL'], 'ORDINARY_NATIVE_LOCK_FATIGUE_CONSUMER')
         text = source('ordinary_law.py')
         self.assertIn("(f'{conditioned_future.SAVED_LOCK_FATIGUE}.{s}',coordinate,LOCK_FATIGUE_BOUND)", text)   # bank rows
@@ -128,20 +130,22 @@ class RegistrationTests(unittest.TestCase):
         tail = ('conditioned_future.SAVED_RESIDUAL_TIES,conditioned_future.SAVED_MULTIHIT,'
                 'conditioned_future.SAVED_DELAYED_ACCURACY,conditioned_future.SAVED_LOCK_FATIGUE,'
                 'conditioned_future.SAVED_ITEM_PICK,conditioned_future.SAVED_QUICK_CLAW,'
-                'conditioned_future.SAVED_HELD_EXTRA,conditioned_future.SAVED_CRIT_THIRD')
+                'conditioned_future.SAVED_HELD_EXTRA,conditioned_future.SAVED_CRIT_THIRD,'
+                'conditioned_future.SAVED_CONVERSION_TYPE')
         self.assertIn(tail + '}', flat)
         self.assertIn(tail + ')', flat)
 
     def test_suspension_fields(self):
         consts = module_constants('engine_baton_pass_callbacks.py')
         fields = consts['SUSPENSION_FIELDS']
-        self.assertEqual(fields[-9:], ('random_power_draws', 'residual_tie_draws', 'multihit_draws',
-                                       'delayed_accuracy_draws', 'lock_fatigue_draws', 'item_pick_draws',
-                                       'quick_claw_draw', 'held_extra_draws', 'crit_third_draws'))
+        self.assertEqual(fields[-10:], ('random_power_draws', 'residual_tie_draws', 'multihit_draws',
+                                        'delayed_accuracy_draws', 'lock_fatigue_draws', 'item_pick_draws',
+                                        'quick_claw_draw', 'held_extra_draws', 'crit_third_draws', 'conversion_type_draws'))
         self.assertEqual(fields.count('lock_fatigue_draws'), 1)
         # Captured with the (2,) per-lane tail like the other saved [B,2] banks.
         text = source('engine_baton_pass_callbacks.py')
-        self.assertIn("'random_power_draws','delayed_accuracy_draws','lock_fatigue_draws','item_pick_draws')else()", text)
+        self.assertIn("'random_power_draws','delayed_accuracy_draws','lock_fatigue_draws','item_pick_draws',"
+                      "'conversion_type_draws')else()", text)
 
 
 # ------------------------------------------------------------------------------------------------------- conditioned key
@@ -365,9 +369,12 @@ class StorageGenerationTests(unittest.TestCase):
                 for name in drop:
                     if name == 'quick_claw_draw':
                         self.assertEqual(np.asarray(out.quick_claw_draw).tolist(), [-1])
+                    elif name == 'mimic_restore':
+                        self.assertTrue((np.asarray(out.mimic_restore) == -1).all())
                     elif name not in ('bide_source', 'future_source', 'lock_on_target', 'party_order'):
                         self.assertFalse(np.asarray(getattr(out, name)).any(), name)
-                    self.assertEqual(np.asarray(getattr(out, name)).dtype, np.int32, name)
+                    dtype = np.int8 if name in ('mimic_restore', 'pp_ups', 'last_used_type') else np.int32
+                    self.assertEqual(np.asarray(getattr(out, name)).dtype, dtype, name)
 
     def test_partial_and_ambiguous_layouts_refused(self):
         # Each is refused on the current layout and on wave 5's (without later leaves). The last three are intermediate

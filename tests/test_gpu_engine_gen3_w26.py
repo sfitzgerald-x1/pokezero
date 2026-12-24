@@ -1,7 +1,7 @@
 """Gen 3 batch W26 (M13: Mimic, Sketch, Role Play, Skill Swap, Conversion, Conversion 2, Camouflage, Psych Up), PROVISIONAL.
 
-Written from the rulings (docs/gen3/WIRE-RULINGS.md M13.R1-R8) and the Showdown source, then refitted on the tree that has
-Gen 3 batch W05: W26's leaves and its stream follow W05's multihit, not W13's residual_ties.
+Written from the rulings (docs/gen3/WIRE-RULINGS.md M13.R1-R8) and the Showdown source.
+W26's leaves follow last_item and its stream follows crit_third.
 
 This file: the fragment, the allocation (leaf names, dtypes, defaults, append positions, no position reads), the
 conversion_type stream (distinct salt, exact sample, None equivalence, suspended save / replay, repeated suspension, mixed
@@ -9,8 +9,6 @@ with residual_ties and multihit), Mimic / Sketch (restore records, written-slot 
 departure and faint revert after Transform's), Conversion / Conversion 2 / Camouflage (anchors, last_used vs last_move) and
 the last_used history. Ability members and Psych Up: test_gpu_engine_gen3_w26_abilities.py; public projection and planners:
 test_gpu_engine_gen3_w26_public.py; storage and registries: test_gpu_engine_gen3_w26_storage.py.
-
-Contingent cases skip with a reason starting `PENDING-REFIT:` (W10 disable_move, W27 stolen members).
 """
 import importlib.util
 import json
@@ -112,6 +110,17 @@ class FragmentTests(unittest.TestCase):
                 self.assertEqual(row['family'], 'SG-' + row['id'])
                 self.assertIn('PROVISIONAL', row['note'])
 
+    def test_stolen_camouflage_requires_snatch_admission_in_w27(self):
+        from gpu_engine import ported
+        import test_gpu_engine_ported_refusal as refusal
+
+        plist = ported.load()
+        pool = refusal.Pool(plist)
+        pool.vocabulary = refusal.vocabulary_for(plist, ('moves', 'snatch'))
+        members = [pool.member(0, 0, moves=('camouflage',)), pool.member(1, 0, moves=('snatch',))]
+        self.assertEqual(ported.unported(members, pool.vocabulary, ported=plist, require_complete=True),
+                         (ported.Finding(1, 0, 'move', 'snatch', 'unported'),))
+
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
 class AllocationSourceTests(unittest.TestCase):
@@ -136,7 +145,8 @@ class AllocationSourceTests(unittest.TestCase):
         at = fields.index('residual_tie_draws')
         self.assertEqual(fields[at + 1], 'multihit_draws')                        # W05's leaf keeps position 83
         self.assertEqual(at + 1, 83)
-        self.assertEqual(tuple(fields[at + 2:at + 2 + len(W26_STATE_LEAVES)]), W26_STATE_LEAVES)
+        self.assertEqual(tuple(fields[-len(W26_STATE_LEAVES):]), W26_STATE_LEAVES)
+        self.assertEqual(fields[fields.index('last_item') + 1:], list(W26_STATE_LEAVES))
 
     def test_chance_inputs_append(self):
         from gpu_engine import transition
@@ -339,10 +349,6 @@ class ConversionTests(W26Harness, unittest.TestCase):
         s = self.play(self.build(lanes), self.chance(2))
         self.assertEqual(np.asarray(s.types)[:, 0, 0].tolist(), [[NORMAL, 0], [NORMAL, 0]])
 
-    @unittest.skip('PENDING-REFIT: W27 stolen Camouflage (Snatch effective user, X13)')
-    def test_stolen_camouflage(self):
-        pass
-
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
 class LastUsedTests(W26Harness, unittest.TestCase):
@@ -395,9 +401,26 @@ class MimicSketchTests(W26Harness, unittest.TestCase):
         self.assertEqual(int(np.asarray(s.mimic_restore)[0, 0, 0, 0]), 10)
         self.assertEqual(np.asarray(s.last_action_index)[:, 0].tolist(), [1, -1])
 
-    @unittest.skip('PENDING-REFIT: W10 disable_move (P11: the recorded Disable identity is W10\'s leaf; not allocated here)')
-    def test_written_slot_clears_the_recorded_disable_identity(self):
-        pass
+    def test_written_slot_preserves_the_recorded_disable_identity(self):
+        """X16/P11: isolate the write after BeforeMove and before the residual Disable tick."""
+        import jax.numpy as j
+        from gpu_engine import restrictions
+
+        # A second Mimic remains disabled and provides a positive control for the recomputed mask.
+        edits = w13.merge(self.FOE_LAST, slots(0, [MIMIC, MIMIC, EMBER, SPLASH]),
+                          {'disabled': [((0, 0, 0), True), ((0, 0, 1), True)], 'disable_move': [((0, 0), MIMIC)],
+                           'disable_counter': [((0, 0), 3)]})
+        state = self.build([(MIMIC, edits)])
+        s, _ = self.t._copy_and_change(state, self.table, j.array([0]), j.array([MIMIC]),
+                                       acts=j.array([True]), hit=j.array([True]), draw=j.array([0]))
+        self.assertEqual(int(s.moves[0, 0, 0, 0]), THUNDERBOLT)
+        self.assertFalse(bool(s.disabled[0, 0, 0, 0]))
+        self.assertEqual(int(s.disable_move[0, 0, 0]), MIMIC)
+        self.assertEqual(int(s.disable_counter[0, 0, 0]), 3)
+        mask = restrictions.disable_mask(self.table.restrictions, s.moves, disable_move=s.disable_move,
+                                         counter=s.disable_counter)
+        self.assertEqual(mask[0, 0, 0].tolist(), [False, True, False, False])
+        np.testing.assert_array_equal(s.disabled[0, 0, 0], mask[0, 0, 0])
 
     def test_sketch_is_permanent_with_full_pp_and_keeps_pp_ups(self):
         lanes = [(SKETCH, w13.merge(self.FOE_LAST, slots(0, [SKETCH, TACKLE, EMBER, SPLASH])))]
