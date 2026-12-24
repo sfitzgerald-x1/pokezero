@@ -592,9 +592,9 @@ class RefusalTests(W17Harness, unittest.TestCase):
         meta = json.loads((HERE / 'fixtures/kernel_witness/part1_pool_metadata.json').read_text())
         # Unmodified production pool metadata carries no species weight/base-stat columns; wire_from_metadata binds the committed dex table directly.
         self.assertTrue(bool(self.sd.wire_from_metadata(meta).species_ready))
-        # part1_pool_metadata.json predates W07's per-move Showdown target column; supply only move targets (never species data) for full tables_from_metadata.
+        # part1_pool_metadata.json predates W07 and carries non-Gen-3 CAP move 'paleowave' without a Showdown target; fill only 'paleowave' (never species data).
         meta_with_targets = dict(meta, moves=[
-            (dict(row, target='normal') if isinstance(row, dict) and not row.get('target') else row)
+            (dict(row, target='normal') if isinstance(row, dict) and row.get('id') == 'paleowave' and not row.get('target') else row)
             for row in meta['moves']
         ])
         table = self.t.tables_from_metadata(meta_with_targets)
