@@ -1,0 +1,21 @@
+{
+ "schema": "pokezero.monthly_metas.v1",
+ "selection": "Last version in force at month end by scripts/gen3_generator_items.json commit_date. October 2025 predates the table and uses the audited upstream commit. Rules identify the Gen 3 item/set profile in randbat.py (see docs/search_tables.md).",
+ "months": [
+  {"name": "gen3rb-2025-10", "commit": "b1192c40e5d1ff87605d742fb3e22e30fa489e57", "commit_date": "2025-10-01", "rules": "ad9d7add", "weight": 1},
+  {"name": "gen3rb-2025-11", "commit": "08bcb3991275fb94c0f531adc62efbe07e250195", "commit_date": "2025-11-25", "rules": "ad9d7add", "weight": 1},
+  {"name": "gen3rb-2025-12", "commit": "08bcb3991275fb94c0f531adc62efbe07e250195", "commit_date": "2025-11-25", "rules": "ad9d7add", "weight": 1},
+  {"name": "gen3rb-2026-01", "commit": "ad9d7add4b9b643b4a2b2162cf643240c9d22151", "commit_date": "2026-01-01", "rules": "ad9d7add", "weight": 1},
+  {"name": "gen3rb-2026-02", "commit": "ccdc32dd7cde25fd9e4bed64820e885f66e78a4e", "commit_date": "2026-02-01", "rules": "f76228a1", "weight": 1},
+  {"name": "gen3rb-2026-03", "commit": "1d8968acdf011351c454021965561f851fe3dcc2", "commit_date": "2026-03-01", "rules": "f76228a1", "weight": 1},
+  {"name": "gen3rb-2026-04", "commit": "f76228a1354b5d0f307ca2d16101294ad3a2308b", "commit_date": "2026-04-16", "rules": "f76228a1", "weight": 1},
+  {"name": "gen3rb-2026-05", "commit": "a83c88b8ebc58f05ffea429ce10cb566f02e235b", "commit_date": "2026-05-13", "rules": "a83c88b8", "weight": 1},
+  {"name": "gen3rb-2026-06", "commit": "2079c747dfe15f7a0a3e0f0b14e52b99a0dd27fc", "commit_date": "2026-06-01", "rules": "db93869d", "weight": 1},
+  {"name": "gen3rb-2026-07", "commit": "636de89dd23cae71267f4a4a81bca833324926b0", "commit_date": "2026-07-05", "rules": "db93869d", "weight": 1},
+  {"name": "gen3rb-2026-08", "commit": "db93869dcc216c0be39e7f86e9a64edcc7496d89", "commit_date": "2026-08-01", "rules": "db93869d", "weight": 1},
+  {"name": "gen3rb-2026-09", "commit": "0490edb43b60fdaf2fad7db6010f1379f225e8e7", "commit_date": "2026-09-13", "rules": "24c80eef", "weight": 1},
+  {"name": "gen3rb-2026-10", "commit": "c211813aa69765bfdd4d8fa7392496901f3214f0", "commit_date": "2026-10-01", "rules": "24c80eef", "weight": 1},
+  {"name": "gen3rb-2026-11", "commit": "51d66c4096cbc62343fd76d075810e5bf269a8d1", "commit_date": "2026-11-29", "rules": "24c80eef", "weight": 1},
+  {"name": "gen3rb-2026-12", "commit": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7", "commit_date": "2026-12-10", "rules": "24c80eef", "weight": 1}
+ ]
+}
