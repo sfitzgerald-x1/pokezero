@@ -339,37 +339,62 @@ class TableGateTests(unittest.TestCase):
 
     @unittest.skipUnless(HAS_JAX, 'requires JAX')
     def test_canonical_v1_fixture_loads_marked_and_modified_copy_refuses(self):
-        import tempfile
-        from _showdown_root import has_showdown
-        from gpu_engine import table_gate_fixture as F
-        from gpu_engine.table_gate_world import CorpusWorld, FIXTURE
+        import os, shutil, tempfile, dataclasses, jax
+        from _showdown_root import has_showdown, showdown_root
+        from pokezero.dex import load_showdown_dex_cached
+        from pokezero.live_protocol_actor import ActorContract
+        from pokezero.randbat import load_gen3_randbat_source_cached
+        from pokezero.randbat_vocab import gen3_category_vocabulary
+        from gpu_engine import engine_device_observation as encoder, source_provenance, table_gate_fixture as F, team_pool, transition
+        from gpu_engine.state import empty_state
+        from gpu_engine.table_gate_world import FIXTURE
         if not has_showdown():
             self.skipTest('the fixture is bound to the pinned generator\'s teams and tables')
         G = self.G
-        class _CanonWorld(CorpusWorld):
-            _cache = {}
-        _CanonWorld.build()
-        try:
-            state_tpl, public_tpl = _CanonWorld.templates()
+        root = str(showdown_root())
+        node_bin = os.environ.get('NODE') or shutil.which('node') or 'node'
+        with tempfile.TemporaryDirectory() as td:
+            folder = Path(td)
+            team_pool.generate(folder / 'teams.npz', teams=4, seed_start=1, node=node_bin,
+                               showdown_root=root, source_commit_label=F.APRIL_SHOWDOWN_COMMIT)
+            metadata = source_provenance.load_constructor_pool(folder / 'teams.npz').metadata()
+            contract = dataclasses.replace(ActorContract.champion(), self_moves=True, set_posterior_law=3)
+            catalog = F._compile_fixture_catalog(
+                load_gen3_randbat_source_cached(root), load_showdown_dex_cached(root),
+                gen3_category_vocabulary(root, include_feature_pack_v4=True), contract)
+            obs_tables = encoder.compile_tables(metadata, catalog=catalog)
+            engine_tables = transition.tables_from_metadata(metadata)
+            out_shape = jax.eval_shape(
+                lambda s: transition.initialize_with_public(s, engine_tables, belief_tables=obs_tables.belief),
+                empty_state(32))
+            state_tpl, public_tpl = out_shape.state, out_shape.trackers
             snap, identity = G.load_snapshot(FIXTURE, state_tpl, public_tpl)
             self.assertEqual(G.snapshot_digest(snap), F.STORED_STATE_SNAPSHOT_SHA256)
             self.assertIn('state.last_item', snap.historical_fills)
+            # Encode-only proof: encode_snapshot succeeds and never reads state.last_item (bit-identical under perturbation).
+            bundle = G.Bundle(obs_tables)
+            enc0 = G.encode_snapshot(snap, engine_tables, bundle)
+            perturbed = G.Snapshot(
+                snap.steps, snap.requested,
+                [s._replace(last_item=np.full_like(np.asarray(s.last_item), 17)) for s in snap.states],
+                snap.publics,
+            )
+            enc1 = G.encode_snapshot(perturbed, engine_tables, bundle)
+            for name in sorted(enc0.observation):
+                np.testing.assert_array_equal(enc0.observation[name], enc1.observation[name], name)
             with self.assertRaisesRegex(G.Refused, G.HISTORICAL_LAST_ITEM_REFUSAL):
                 G.refuse_last_item_fill(snap)
-            with tempfile.TemporaryDirectory() as td:
-                out = Path(td) / 'restamp.npz'
-                with self.assertRaisesRegex(G.Refused, G.HISTORICAL_LAST_ITEM_REFUSAL):
-                    G.save_snapshot(out, snap, schema=G.SCHEMA, games=32)
-                # Perturb 1 byte of the canonical fixture: file_sha no longer matches TRUSTED_HISTORICAL_FIXTURES -> refuses!
-                with np.load(FIXTURE, allow_pickle=False) as data:
-                    mutated = {k: data[k].copy() for k in data.files}
-                mutated['1/state.turn'][0] = mutated['1/state.turn'][0] + 1
-                bad = Path(td) / 'mutated.npz'
-                np.savez(bad, **mutated)
-                with self.assertRaisesRegex(G.Refused, G.HISTORICAL_LAST_ITEM_REFUSAL):
-                    G.load_snapshot(bad, state_tpl, public_tpl, expected_schema=G.LEGACY_SNAPSHOT_SCHEMA)
-        finally:
-            _CanonWorld.cleanup()
+            out = folder / 'restamp.npz'
+            with self.assertRaisesRegex(G.Refused, G.HISTORICAL_LAST_ITEM_REFUSAL):
+                G.save_snapshot(out, snap, schema=G.SCHEMA, games=32)
+            # Perturb 1 byte of the canonical fixture: file_sha no longer matches TRUSTED_HISTORICAL_FIXTURES -> refuses!
+            with np.load(FIXTURE, allow_pickle=False) as data:
+                mutated = {k: data[k].copy() for k in data.files}
+            mutated['1/state.turn'][0] = mutated['1/state.turn'][0] + 1
+            bad = folder / 'mutated.npz'
+            np.savez(bad, **mutated)
+            with self.assertRaisesRegex(G.Refused, G.HISTORICAL_LAST_ITEM_REFUSAL):
+                G.load_snapshot(bad, state_tpl, public_tpl, expected_schema=G.LEGACY_SNAPSHOT_SCHEMA)
 
     def test_registry_and_schemas(self):
         G = self.G
