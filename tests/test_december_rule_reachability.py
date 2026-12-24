@@ -2,7 +2,8 @@
 
 Needs built checkouts of both registered simulator revisions: POKEZERO_SHOWDOWN_ROOT (f76228a1, the default
 search-table pin) and POKEZERO_SEARCH_TABLES_ROOT_24C80EEF (24c80eef, the second pin and the engine's mechanics
-revision; POKEZERO_ENGINE_SHOWDOWN_ROOT names the same commit). A missing checkout FAILS, never skips: a
+revision; POKEZERO_ENGINE_SHOWDOWN_ROOT names the same commit). Each monthly pin also needs its PIN_ROOT_ENV checkout.
+A missing checkout FAILS, never skips: a
 reachability proof that did not run proves nothing.
 
 1. Intimidate's deferred December trigger. The public ledgers resolve a queued "no Intimidate on switch-in" at the
@@ -27,10 +28,21 @@ import tempfile
 import unittest
 from pathlib import Path
 
-PIN_ROOT_ENV = {'pinned': 'POKEZERO_SHOWDOWN_ROOT', 'sets-24c80eef': 'POKEZERO_SEARCH_TABLES_ROOT_24C80EEF'}
+PIN_ROOT_ENV = {
+    'pinned': 'POKEZERO_SHOWDOWN_ROOT',
+    'sets-24c80eef': 'POKEZERO_SEARCH_TABLES_ROOT_24C80EEF',
+    'sets-1d8968ac': 'POKEZERO_SEARCH_TABLES_ROOT_1D8968AC',
+    'sets-a83c88b8': 'POKEZERO_SEARCH_TABLES_ROOT_A83C88B8',
+    'sets-2079c747': 'POKEZERO_SEARCH_TABLES_ROOT_2079C747',
+    'sets-636de89d': 'POKEZERO_SEARCH_TABLES_ROOT_636DE89D',
+    'sets-db93869d': 'POKEZERO_SEARCH_TABLES_ROOT_DB93869D',
+    'sets-0490edb4': 'POKEZERO_SEARCH_TABLES_ROOT_0490EDB4',
+    'sets-c211813a': 'POKEZERO_SEARCH_TABLES_ROOT_C211813A',
+    'sets-51d66c40': 'POKEZERO_SEARCH_TABLES_ROOT_51D66C40',
+}
 REVISION_ROOT_ENV = {'f76228a1354b5d0f307ca2d16101294ad3a2308b': 'POKEZERO_SHOWDOWN_ROOT',
                      '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7': 'POKEZERO_SEARCH_TABLES_ROOT_24C80EEF'}
-# The Intimidate holders of both registered sets.json files (one ability each).
+# The Intimidate holders of the registered sets.json files (one ability each).
 INTIMIDATE_HOLDERS = frozenset({'arbok', 'arcanine', 'tauros', 'gyarados', 'granbull', 'stantler', 'hitmontop',
                                 'mightyena', 'masquerain', 'mawile', 'salamence'})
 

@@ -45,7 +45,32 @@ APRIL_BYTES = (b'{"format":"gen3randombattle","mechanics_revision":null,"name":"
 APRIL_SHA256 = '2346a67aec018d907c17578f092fed68763c43e071e623a9d1003de2587bcd5e'
 # Monthly set sources registered beside December, in registry order: (name, canonical bytes, sha256), pasted from the
 # report of tools/register_set_source_snapshot.py after review.
-MONTHLY = ()
+MONTHLY = (
+    ('gen3rb-2026-03',
+     b'{"format":"gen3randombattle","mechanics_revision":"24c80eefdadc02bbcac1d3a3e69c9f89dad244f7","name":"gen3rb-2026-03","schema":"pokezero.ruleset.v1","set_source":"sets-1d8968ac","simulator_compiled_tree_sha256":"291c46c77cf9b43193ee5888861bdc7193f2b58e91fb4b65cf07a14ef9e1c059","team_builder":"gpu_engine/regenerate_packed.cjs"}',
+     '98a86b7787f440515218ebba51d0fa01de8e2a7c1c382deaab3b2bd3f080f590'),
+    ('gen3rb-2026-05',
+     b'{"format":"gen3randombattle","mechanics_revision":"24c80eefdadc02bbcac1d3a3e69c9f89dad244f7","name":"gen3rb-2026-05","schema":"pokezero.ruleset.v1","set_source":"sets-a83c88b8","simulator_compiled_tree_sha256":"291c46c77cf9b43193ee5888861bdc7193f2b58e91fb4b65cf07a14ef9e1c059","team_builder":"gpu_engine/regenerate_packed.cjs"}',
+     '1bc77138b1982b3718921f976d61b39a8a46f9e00abe478bbf40792ada329563'),
+    ('gen3rb-2026-06',
+     b'{"format":"gen3randombattle","mechanics_revision":"24c80eefdadc02bbcac1d3a3e69c9f89dad244f7","name":"gen3rb-2026-06","schema":"pokezero.ruleset.v1","set_source":"sets-2079c747","simulator_compiled_tree_sha256":"291c46c77cf9b43193ee5888861bdc7193f2b58e91fb4b65cf07a14ef9e1c059","team_builder":"gpu_engine/regenerate_packed.cjs"}',
+     '44ad16f8d45ea12a2cfafdee8a84544a2577ebe1b68250567c434d6c3ec0ab92'),
+    ('gen3rb-2026-07',
+     b'{"format":"gen3randombattle","mechanics_revision":"24c80eefdadc02bbcac1d3a3e69c9f89dad244f7","name":"gen3rb-2026-07","schema":"pokezero.ruleset.v1","set_source":"sets-636de89d","simulator_compiled_tree_sha256":"291c46c77cf9b43193ee5888861bdc7193f2b58e91fb4b65cf07a14ef9e1c059","team_builder":"gpu_engine/regenerate_packed.cjs"}',
+     '6fc6d384273ee251cc875a963fc2efa09647d04a143be91d106d62145d216332'),
+    ('gen3rb-2026-08',
+     b'{"format":"gen3randombattle","mechanics_revision":"24c80eefdadc02bbcac1d3a3e69c9f89dad244f7","name":"gen3rb-2026-08","schema":"pokezero.ruleset.v1","set_source":"sets-db93869d","simulator_compiled_tree_sha256":"291c46c77cf9b43193ee5888861bdc7193f2b58e91fb4b65cf07a14ef9e1c059","team_builder":"gpu_engine/regenerate_packed.cjs"}',
+     '2e449c39cde0b69b9016eaeda9f547a561e800f16efa806738b0badbbd4ccf99'),
+    ('gen3rb-2026-09',
+     b'{"format":"gen3randombattle","mechanics_revision":"24c80eefdadc02bbcac1d3a3e69c9f89dad244f7","name":"gen3rb-2026-09","schema":"pokezero.ruleset.v1","set_source":"sets-0490edb4","simulator_compiled_tree_sha256":"291c46c77cf9b43193ee5888861bdc7193f2b58e91fb4b65cf07a14ef9e1c059","team_builder":"gpu_engine/regenerate_packed.cjs"}',
+     '0cd08f2b3dcedab3d0d86b6167f6dc106d08e23d87acc4522da89eca4f165fa5'),
+    ('gen3rb-2026-10',
+     b'{"format":"gen3randombattle","mechanics_revision":"24c80eefdadc02bbcac1d3a3e69c9f89dad244f7","name":"gen3rb-2026-10","schema":"pokezero.ruleset.v1","set_source":"sets-c211813a","simulator_compiled_tree_sha256":"291c46c77cf9b43193ee5888861bdc7193f2b58e91fb4b65cf07a14ef9e1c059","team_builder":"gpu_engine/regenerate_packed.cjs"}',
+     '9b25a5b383c89f3968bbdf4411a0e0b0eca7fe04714d03d0891047afec964549'),
+    ('gen3rb-2026-11',
+     b'{"format":"gen3randombattle","mechanics_revision":"24c80eefdadc02bbcac1d3a3e69c9f89dad244f7","name":"gen3rb-2026-11","schema":"pokezero.ruleset.v1","set_source":"sets-51d66c40","simulator_compiled_tree_sha256":"291c46c77cf9b43193ee5888861bdc7193f2b58e91fb4b65cf07a14ef9e1c059","team_builder":"gpu_engine/regenerate_packed.cjs"}',
+     'e2c4f9c2e5cc7afe095b4659939172a1fee1c8e1e51d5881aee47c19781b9679'),
+)
 FOULPLAY_BYTES = (b'{"opponent":"foulplay","revision":1,"ruleset":"gen3rb-2026-12","schema":"pokezero.ruleset_opponent.v2",'
                   b'"set_prediction_file_bytes":87194,'
                   b'"set_prediction_file_sha256":"29d2047e869b05d083cee48716fe8bb5ac14a925c8f7cfc6aa3d7143562a4302"}')
@@ -154,6 +179,13 @@ class RegisteredValueTests(RefusalAssertions):
                 self.assertEqual(record.name, name)
                 self.assertEqual(record.format, 'gen3randombattle')
                 self.assertTrue((REPO / record.team_builder).is_file())
+
+    def test_monthly_sources_resolve_on_december_mechanics(self):
+        for name, canonical, _ in MONTHLY:
+            with self.subTest(name=name):
+                pin = json.loads(canonical)['set_source']
+                self.assertEqual(rulesets.of(pin, DEC_REV), rulesets.get(name))
+                self.assertEqual(set_source.lineage(pin).pin, pin)
 
     def test_the_december_pair_is_the_declared_lineage_and_revision(self):
         record = _view_record(DEC)
@@ -375,11 +407,12 @@ class TrustedBaselineTests(RefusalAssertions):
         extra = ('gen3rb-2026-13', 'gen3randombattle', DEC_SETS, None, '0' * 64, 'gpu_engine/regenerate_packed.cjs')
         extra_pin = ('gen3rb-2026-13', hashlib.sha256(_canonical(dict(zip(RuleSet._fields, extra),
                                                                           schema='pokezero.ruleset.v1'))).hexdigest())
-        cases = {'a record added without a pin': ((april, december, extra), rulesets._PINNED_SHA256),
-                 'a pin added without a record': ((april, december), (*rulesets._PINNED_SHA256, extra_pin)),
-                 'December removed': ((april,), rulesets._PINNED_SHA256),
-                 'December re-pinned': ((april, december), (rulesets._PINNED_SHA256[0], (DEC, '0' * 64))),
-                 'the records swapped': ((december, april), rulesets._PINNED_SHA256)}
+        baseline = rulesets._PINNED_SHA256[:2]
+        cases = {'a record added without a pin': ((april, december, extra), baseline),
+                 'a pin added without a record': ((april, december), (*baseline, extra_pin)),
+                 'December removed': ((april,), baseline),
+                 'December re-pinned': ((april, december), (baseline[0], (DEC, '0' * 64))),
+                 'the records swapped': ((december, april), baseline)}
         for label, (records, pins) in cases.items():
             with mock.patch.object(rulesets, '_RECORDS', records), mock.patch.object(rulesets, '_PINNED_SHA256', pins):
                 self.assert_every_lookup_refused(label)
@@ -749,12 +782,12 @@ class PairUniquenessTests(RefusalAssertions):
                                     text='one record per name and per (set_source, mechanics_revision) pair')
 
     def test_a_second_correctly_pinned_name_for_a_registered_pair_is_refused(self):
-        april, december = rulesets._RECORDS
+        april, december = rulesets._RECORDS[:2]
         self.refused_with_pins("a second name for December's pair", (april, december, ('gen3rb-2026-13',) + december[1:]))
         self.refused_with_pins("a second name for April's pair", (april, december, ('gen3rb-2026-05',) + april[1:]))
 
     def test_the_same_name_with_another_pair_is_refused(self):
-        april, december = rulesets._RECORDS
+        april, december = rulesets._RECORDS[:2]
         other = december[:3] + (OTHER_REV,) + december[4:]
         self.refused_with_pins('December named twice, on two pairs', (april, december, other))
 

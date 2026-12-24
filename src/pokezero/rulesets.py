@@ -93,11 +93,27 @@ _RECORDS = (
     # The December sets on the December mechanics. Refused by get/of until the revision is declarable.
     ('gen3rb-2026-12', FORMAT, 'sets-24c80eef', '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7',
      '291c46c77cf9b43193ee5888861bdc7193f2b58e91fb4b65cf07a14ef9e1c059', _TEAM_BUILDER),
+    ('gen3rb-2026-03', 'gen3randombattle', 'sets-1d8968ac', '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7', '291c46c77cf9b43193ee5888861bdc7193f2b58e91fb4b65cf07a14ef9e1c059', 'gpu_engine/regenerate_packed.cjs'),
+    ('gen3rb-2026-05', 'gen3randombattle', 'sets-a83c88b8', '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7', '291c46c77cf9b43193ee5888861bdc7193f2b58e91fb4b65cf07a14ef9e1c059', 'gpu_engine/regenerate_packed.cjs'),
+    ('gen3rb-2026-06', 'gen3randombattle', 'sets-2079c747', '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7', '291c46c77cf9b43193ee5888861bdc7193f2b58e91fb4b65cf07a14ef9e1c059', 'gpu_engine/regenerate_packed.cjs'),
+    ('gen3rb-2026-07', 'gen3randombattle', 'sets-636de89d', '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7', '291c46c77cf9b43193ee5888861bdc7193f2b58e91fb4b65cf07a14ef9e1c059', 'gpu_engine/regenerate_packed.cjs'),
+    ('gen3rb-2026-08', 'gen3randombattle', 'sets-db93869d', '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7', '291c46c77cf9b43193ee5888861bdc7193f2b58e91fb4b65cf07a14ef9e1c059', 'gpu_engine/regenerate_packed.cjs'),
+    ('gen3rb-2026-09', 'gen3randombattle', 'sets-0490edb4', '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7', '291c46c77cf9b43193ee5888861bdc7193f2b58e91fb4b65cf07a14ef9e1c059', 'gpu_engine/regenerate_packed.cjs'),
+    ('gen3rb-2026-10', 'gen3randombattle', 'sets-c211813a', '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7', '291c46c77cf9b43193ee5888861bdc7193f2b58e91fb4b65cf07a14ef9e1c059', 'gpu_engine/regenerate_packed.cjs'),
+    ('gen3rb-2026-11', 'gen3randombattle', 'sets-51d66c40', '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7', '291c46c77cf9b43193ee5888861bdc7193f2b58e91fb4b65cf07a14ef9e1c059', 'gpu_engine/regenerate_packed.cjs'),
 )
 # The baseline: each name's sha256 of its record's canonical JSON. A record that hashes otherwise is refused.
 _PINNED_SHA256 = (
     ('gen3rb-2026-04', '2346a67aec018d907c17578f092fed68763c43e071e623a9d1003de2587bcd5e'),
     ('gen3rb-2026-12', '7bcd4519f40ff51e5f33ddc066e51526c146bdd8d9aecb791e933cd6d6c26d28'),
+    ('gen3rb-2026-03', '98a86b7787f440515218ebba51d0fa01de8e2a7c1c382deaab3b2bd3f080f590'),
+    ('gen3rb-2026-05', '1bc77138b1982b3718921f976d61b39a8a46f9e00abe478bbf40792ada329563'),
+    ('gen3rb-2026-06', '44ad16f8d45ea12a2cfafdee8a84544a2577ebe1b68250567c434d6c3ec0ab92'),
+    ('gen3rb-2026-07', '6fc6d384273ee251cc875a963fc2efa09647d04a143be91d106d62145d216332'),
+    ('gen3rb-2026-08', '2e449c39cde0b69b9016eaeda9f547a561e800f16efa806738b0badbbd4ccf99'),
+    ('gen3rb-2026-09', '0cd08f2b3dcedab3d0d86b6167f6dc106d08e23d87acc4522da89eca4f165fa5'),
+    ('gen3rb-2026-10', '9b25a5b383c89f3968bbdf4411a0e0b0eca7fe04714d03d0891047afec964549'),
+    ('gen3rb-2026-11', 'e2c4f9c2e5cc7afe095b4659939172a1fee1c8e1e51d5881aee47c19781b9679'),
 )
 
 

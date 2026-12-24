@@ -228,6 +228,14 @@ jobs:
       POKEZERO_SHOWDOWN_ROOT: ${{ github.workspace }}/.ci/pokemon-showdown
       # The second search-table pin (src/pokezero/search_tables.py 'sets-24c80eef') and engine mechanics pin (24c80eef).
       POKEZERO_SEARCH_TABLES_ROOT_24C80EEF: ${{ github.workspace }}/.ci/pokemon-showdown-24c80eef
+      POKEZERO_SEARCH_TABLES_ROOT_1D8968AC: ${{ github.workspace }}/.ci/pokemon-showdown-1d8968ac
+      POKEZERO_SEARCH_TABLES_ROOT_A83C88B8: ${{ github.workspace }}/.ci/pokemon-showdown-a83c88b8
+      POKEZERO_SEARCH_TABLES_ROOT_2079C747: ${{ github.workspace }}/.ci/pokemon-showdown-2079c747
+      POKEZERO_SEARCH_TABLES_ROOT_636DE89D: ${{ github.workspace }}/.ci/pokemon-showdown-636de89d
+      POKEZERO_SEARCH_TABLES_ROOT_DB93869D: ${{ github.workspace }}/.ci/pokemon-showdown-db93869d
+      POKEZERO_SEARCH_TABLES_ROOT_0490EDB4: ${{ github.workspace }}/.ci/pokemon-showdown-0490edb4
+      POKEZERO_SEARCH_TABLES_ROOT_C211813A: ${{ github.workspace }}/.ci/pokemon-showdown-c211813a
+      POKEZERO_SEARCH_TABLES_ROOT_51D66C40: ${{ github.workspace }}/.ci/pokemon-showdown-51d66c40
       POKEZERO_ENGINE_SHOWDOWN_ROOT: ${{ github.workspace }}/.ci/pokemon-showdown-24c80eef
     steps:
       - uses: actions/checkout@v5
@@ -250,6 +258,54 @@ jobs:
           ref: 24c80eefdadc02bbcac1d3a3e69c9f89dad244f7
           path: .ci/pokemon-showdown-24c80eef
           persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: smogon/pokemon-showdown
+          ref: 1d8968acdf011351c454021965561f851fe3dcc2
+          path: .ci/pokemon-showdown-1d8968ac
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: smogon/pokemon-showdown
+          ref: a83c88b8ebc58f05ffea429ce10cb566f02e235b
+          path: .ci/pokemon-showdown-a83c88b8
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: smogon/pokemon-showdown
+          ref: 2079c747dfe15f7a0a3e0f0b14e52b99a0dd27fc
+          path: .ci/pokemon-showdown-2079c747
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: smogon/pokemon-showdown
+          ref: 636de89dd23cae71267f4a4a81bca833324926b0
+          path: .ci/pokemon-showdown-636de89d
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: smogon/pokemon-showdown
+          ref: db93869dcc216c0be39e7f86e9a64edcc7496d89
+          path: .ci/pokemon-showdown-db93869d
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: smogon/pokemon-showdown
+          ref: 0490edb43b60fdaf2fad7db6010f1379f225e8e7
+          path: .ci/pokemon-showdown-0490edb4
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: smogon/pokemon-showdown
+          ref: c211813aa69765bfdd4d8fa7392496901f3214f0
+          path: .ci/pokemon-showdown-c211813a
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: smogon/pokemon-showdown
+          ref: 51d66c4096cbc62343fd76d075810e5bf269a8d1
+          path: .ci/pokemon-showdown-51d66c40
+          persist-credentials: false
       - uses: actions/setup-node@v5
         with:
           node-version: '22.22.2'
@@ -257,11 +313,19 @@ jobs:
           cache-dependency-path: |
             .ci/pokemon-showdown/package-lock.json
             .ci/pokemon-showdown-24c80eef/package-lock.json
-      - name: Install CPU dependencies and build both pinned Showdown checkouts
+            .ci/pokemon-showdown-1d8968ac/package-lock.json
+            .ci/pokemon-showdown-a83c88b8/package-lock.json
+            .ci/pokemon-showdown-2079c747/package-lock.json
+            .ci/pokemon-showdown-636de89d/package-lock.json
+            .ci/pokemon-showdown-db93869d/package-lock.json
+            .ci/pokemon-showdown-0490edb4/package-lock.json
+            .ci/pokemon-showdown-c211813a/package-lock.json
+            .ci/pokemon-showdown-51d66c40/package-lock.json
+      - name: Install CPU dependencies and build pinned Showdown checkouts
         run: |
           python -m pip install 'jax==0.12.0' 'numpy==2.5.4' 'scipy==1.18.1' 'websockets==15.0.1'
           python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.13.0+cpu'
-          for root in "$POKEZERO_SHOWDOWN_ROOT" "$POKEZERO_SEARCH_TABLES_ROOT_24C80EEF"; do
+          for root in "$POKEZERO_SHOWDOWN_ROOT" "$GITHUB_WORKSPACE"/.ci/pokemon-showdown-*; do
             npm ci --prefix "$root"
             npm run build --prefix "$root"
           done

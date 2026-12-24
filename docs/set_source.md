@@ -164,7 +164,7 @@ Showdown revision declares it (`pokezero.mechanics_revision`), separately from i
 | Set source | Mechanics | Status |
 |---|---|---|
 | default (April) | champion's (April), neither declared | supported: the champion, byte-identical to before |
-| declared (`sets-24c80eef`) | declared (`24c80eef`) | supported: the December run |
+| declared (March or May through December 2026) | declared (`24c80eef`) | all nine monthly rule sets use December mechanics |
 | default (April) | declared | refused by name (`mechanics_revision.require_supported`): the default set source is read from the mechanics checkout, so it cannot follow other mechanics |
 | declared (`sets-24c80eef`) | champion's (April) | constructible: the pairing this stack was first built on. It cannot run through main's engine once the engine-side guard merges, because the engine's rules are December's. The two dexes agree on every move and species field the tables read (a measurement of both checkouts' dex data) |
 
@@ -281,12 +281,12 @@ That leaves 14 months and 13 candidate formats. With unit monthly weights the sh
    ```
 
 3. **Register each missing commit once**, then merge the text of its `REPORT.md` (see above). Use November for
-   the shared commit. December 2026 (`sets-24c80eef`) is already registered and supplies the mechanics checkout.
-   The other 12 candidates still need registration, including the check for duplicate generator/set pairs.
+   the shared commit. March and May through December 2026 are registered. December (`sets-24c80eef`) supplies
+   the mechanics checkout. Four distinct candidates remain across October 2025 through February 2026.
 
    ```sh
-   python tools/monthly_metas.py register 2026-06 --checkouts "$CHECKOUTS" \
-     --mechanics-root "$CHECKOUTS/sets-24c80eef" --out "$REPORTS/2026-06"
+   python tools/monthly_metas.py register 2026-02 --checkouts "$CHECKOUTS" \
+     --mechanics-root "$CHECKOUTS/sets-24c80eef" --out "$REPORTS/2026-02"
    ```
 
 4. **Write the pool jobs** from a draft plan recipe (next section) whose `trunk.formats` is `[]`, then run every job. The
@@ -315,8 +315,16 @@ scans the declared streams once using the mixture seed and integer weights. Use 
 ranges printed for each pin. Packed jobs list the team counts in `segment_teams`, one per segment.
 Each segment holds whole rounds and splits into nonempty shards that differ by at most one team.
 
-For a four-rank throughput smoke, use a fresh run ID and output paths, set `specialize` to null and add
-`--packed --smoke-games 40000` to both commands. Two rounds of 5,000 games per rank require 80,000 teams
+For a four-rank throughput smoke across the nine registered formats, use a fresh run ID and output paths,
+set `specialize` to null and replace the exclusion in both commands with these arguments.
+
+```sh
+--packed --smoke-games 40000 \
+  --exclude gen3rb-2025-10 --exclude gen3rb-2025-11 --exclude gen3rb-2025-12 \
+  --exclude gen3rb-2026-01 --exclude gen3rb-2026-02 --exclude gen3rb-2026-04
+```
+
+Two rounds of 5,000 games per rank require 80,000 teams
 total. Smoke sizes are 40,000, 60,000, 80,000 or 100,000 games. The flag overrides the draft game count
 and sets `trunk.smoke` to true. The declaration and launch record both mark the smoke, and the generated
 fused launch requires `--smoke`. Production trunks remain 100M, 150M or 200M games. `--max-iterations`

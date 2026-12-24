@@ -33,7 +33,7 @@ REPO = Path(__file__).resolve().parents[1]
 DEC, REVISION = foundation.HISTORICAL, foundation.MECHANICS
 OTHER_REVISION = '0123456789abcdef0123456789abcdef01234567'
 JUNE, SEPTEMBER, JANUARY = 'sets-aaaaaaaa', 'sets-bbbbbbbb', 'sets-cccccccc'
-MONTHS = {JUNE: '2026-06', SEPTEMBER: '2026-09', JANUARY: '2027-01'}
+MONTHS = {JUNE: '2025-06', SEPTEMBER: '2025-09', JANUARY: '2027-01'}
 MILLION = 1_000_000
 
 
@@ -95,7 +95,7 @@ class LineageRegistryTests(unittest.TestCase):
                 self.assertEqual((world.set_source, world.mechanics_revision), (name, REVISION))
                 self.assertEqual(set_source.name_of_source_hash(set_source.lineage(name).source_hash), name)
                 self.assertEqual(set_source.set_generator(name)['set_source'], name)
-            self.assertEqual(rulesets.get('gen3rb-2026-06').set_source, JUNE)
+            self.assertEqual(rulesets.get('gen3rb-2025-06').set_source, JUNE)
         with self.assertRaisesRegex(ValueError, 'no declarable lineage'):
             set_source.lineage(JUNE)
 
@@ -129,13 +129,13 @@ class LineageRegistryTests(unittest.TestCase):
         with registered(JUNE), mock.patch.object(rulesets, '_RECORDS', (*rulesets._RECORDS[:-1], other)), \
                 mock.patch.object(rulesets, '_PINNED_SHA256', (*rulesets._PINNED_SHA256[:-1], (other[0], digest))):
             with self.assertRaisesRegex(ValueError, 'another compiled simulator tree'):
-                rulesets.get('gen3rb-2026-06')
+                rulesets.get('gen3rb-2025-06')
 
 
 class SnapshotAdmissionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.shared = shared_vocabulary('gen3-2026-06')
+        cls.shared = shared_vocabulary('gen3-2025-06')
 
     def names(self, **changes):
         return dict(dict(species=['species3'], moves=['move1'], abilities=['ability5'], items=['leftovers']), **changes)
@@ -372,7 +372,7 @@ class RealSnapshotTests(unittest.TestCase):
 # ---------------------------------------------------------------------------------------------------- the builder
 
 TREE = rulesets.RULESETS['gen3rb-2026-12'].simulator_compiled_tree_sha256
-FORMATS = {JUNE: 'gen3-2026-06', SEPTEMBER: 'gen3-2026-09', JANUARY: 'gen3-2027-01'}
+FORMATS = {JUNE: 'gen3-2025-06', SEPTEMBER: 'gen3-2025-09', JANUARY: 'gen3-2027-01'}
 
 
 def addresses(start, seeds):
@@ -552,7 +552,7 @@ class PlanBuilderTests(unittest.TestCase):
         for revision in (OTHER_REVISION, None):
             with self.subTest(revision=revision), self.assertRaisesRegex(ValueError, 'no declarable mechanics|no rule set'):
                 builder.trunk_plan(self.changed('mechanics_revision', value=revision), self.profile, self.shared)
-        with self.assertRaisesRegex(ValueError, "not that of rule set 'gen3rb-2026-06'"):
+        with self.assertRaisesRegex(ValueError, "not that of rule set 'gen3rb-2025-06'"):
             builder.trunk_plan(self.changed('runtime', 'showdown', 'compiled_tree_sha256', value='0' * 64), self.profile, self.shared)
         # A lineage without a rule set on these mechanics is not enough.
         with mock.patch.object(rulesets, '_RECORDS', rulesets._RECORDS[:2]), \
@@ -634,7 +634,7 @@ class PlanBuilderTests(unittest.TestCase):
             if Path(path).stem == SEPTEMBER:
                 del pool.header['seed_start']
             return pool
-        with self.assertRaisesRegex(ValueError, "'gen3-2026-09' pool: its header states no valid seed range"):
+        with self.assertRaisesRegex(ValueError, "'gen3-2025-09' pool: its header states no valid seed range"):
             build(without_start)
         with self.assertRaisesRegex(ValueError, 'but its rows record'):
             build(lambda path: pool_for(Path(path).stem, seeds=(1, 420 * MILLION + 1)))

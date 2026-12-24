@@ -25,8 +25,9 @@ default.
 - `getItem` moves Shedinja's Lum Berry below the Choice Band rules, and Farfetch'd's Stick below the Berry Sweeper
   rules.
 
-The 15 monthly snapshots use five existing Gen 3 item and set profiles. Only April and December 2026 have
-registered search-table pins. The full upstream revisions and dates are in `tools/gen3_monthly_metas.json`.
+The 15 monthly snapshots use five existing Gen 3 item and set profiles. March through December 2026 have
+registered search-table pins. April is the implicit default. The other nine can be declared together in a
+mixture. The full upstream revisions and dates are in `tools/gen3_monthly_metas.json`.
 
 | Version | Snapshots | Rules |
 | --- | --- | --- |
