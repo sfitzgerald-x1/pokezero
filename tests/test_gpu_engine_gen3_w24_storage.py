@@ -340,10 +340,10 @@ class TableGateTests(unittest.TestCase):
     @unittest.skipUnless(HAS_JAX, 'requires JAX')
     def test_canonical_v1_fixture_loads_marked_and_modified_copy_refuses(self):
         import tempfile
-        from _showdown_root import showdown_root
+        from _showdown_root import has_showdown
         from gpu_engine import table_gate_fixture as F
         from gpu_engine.table_gate_world import CorpusWorld, FIXTURE
-        if showdown_root() is None:
+        if not has_showdown():
             self.skipTest('the fixture is bound to the pinned generator\'s teams and tables')
         G = self.G
         class _CanonWorld(CorpusWorld):
