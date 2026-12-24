@@ -46,8 +46,8 @@ CONSUMERS = {
         ("phazing", "phazing.choose_bench modulo bench count OR secondary.apply_contact Static/Poison Point/Flame Body/Cute Charm<20, Effect Spore<6 then its status draw//2 (<2, <4); dispatched Gen3 moves are disjoint; a W05 per-hit contact row (Double Kick and the contact multi-hit members) reads it for hit 1 only, its hits 2-5 read the seat's multihit columns 12-15"),
         ("secondary", "secondary.apply and secondary.apply_chance_effects: shared draw<chance*SereneGrace (Tri Attack's chance 20 through random_power.secondary_chance); Gen 3 W12: Fake Out's 100 and Snore's 30 flinch rows (gated_moves.with_flinch_rows, gated_moves.flinch_chance), the executing side's column"),
         ("sleep_talk", "sleep_talk.choose: draw modulo callable count before PP test"))},
-    "entry_ties.0": ("transition resumed switch installation ordering OR non-resuming second voluntary runSwitch callback ordering (transition.py:1910-1914, chance_hooks.cjs:675-676)",),
-    "entry_ties.1": ("transition resumed runSwitch callback ordering (transition.py:1786, non-resuming drag_entry_tie in chance_hooks.cjs:666-667 is simulator-only; transition.py/phazing.py never reads it)",),
+    "entry_ties.0": ("transition resumed switch installation ordering OR non-resuming second voluntary runSwitch callback ordering (transition.py:1962-1966, chance_hooks.cjs:690-691)",),
+    "entry_ties.1": ("transition resumed runSwitch callback ordering (transition.py:1838, non-resuming drag_entry_tie in chance_hooks.cjs:681-682 is simulator-only; transition.py/phazing.py never reads it)",),
     "initial_tie": ("transition.initialize unresolved initial entry ordering",),
     **{f"shed_skin.{s}": ("transition residual Shed Skin: independent roll<33 of 100",) for s in range(2)},
     # Fidelity R (design 2.1): the appended effect stream's consumers, finite_law.COORDINATES' effect.{s}.{c} axes (§6).
@@ -118,7 +118,40 @@ CONSUMERS = {
     # candidates) and Conversion 2 (draw % n over the GEN3_TYPE_NAMES candidates resisting the target's lastMoveUsed type).
     # Never caller_pick.
     **{f"conversion_type.{s}": ("transition._copy_and_change: copy_moves.conversion pick draw % n (n <= 4 slot candidates) and copy_moves.conversion2 pick draw % n (n = the resisting/immune types of the target's lastMoveUsed type, GEN3_TYPE_NAMES order); the executing side's column",) for s in range(2)},
+    # Gen 3 batch W27 (M15.R6 / G9): the appended bounce_accuracy stream, read on the Magic Coat HOLDER's column
+    # (bounce_accuracy_draws[rows, holder]) by the reflected copy's numeric accuracy roll; simulator side chance_hooks.cjs
+    # (tryMoveHit with activeMove.hasBounced, role bounce_accuracy).
+    **{f"bounce_accuracy.{h}": ("transition Magic Coat TryHit: the reflected copy's accuracy roll < accuracy_count(move accuracy, holder accuracy stage, original user's evasion stage; holder Hustle / Compound Eyes, original user's Sand Veil in sand and Bright Powder / Lax Incense), read only on a numeric roll of a bounced lane (transition.py:3268-3269, chance_hooks.cjs:430-432)",) for h in range(2)},
 }
+
+# Gen 3 batch W27: the turn-local setter bits (reflect_steal.SNATCH / MAGIC_COAT), restated without JAX.
+W27_SNATCH_BIT, W27_MAGIC_COAT_BIT = 1 << 23, 1 << 24
+
+
+def _w27_redirected(table, selected):
+    """Gen 3 batch W27: per seat h, the moves h may EXECUTE through interception this step: a snatchable move of seat
+    1-h's closed set when h's closed set has Snatch (h runs it on itself), and a reflectable move of 1-h's closed set when
+    h's has Magic Coat (h runs the reflected copy at 1-h). Over-declared: the turn order and the setter's success are not
+    decided here."""
+    def sets(seat, bit):
+        return any(int(_opt(table, "reflect_steal", "sets_bit", move, 0)) == bit for move in selected[seat])
+    out = [set(), set()]
+    for h in range(2):
+        if sets(h, W27_SNATCH_BIT):
+            out[h].update(m for m in selected[1-h] if _opt(table, "reflect_steal", "snatchable", m, False))
+        if sets(h, W27_MAGIC_COAT_BIT):
+            out[h].update(m for m in selected[1-h] if _opt(table, "reflect_steal", "reflectable", m, False))
+    return out
+
+
+def _w27_bounce_moves(table, selected):
+    """Gen 3 batch W27: per holder h, the reflectable moves of seat 1-h's closed set h may bounce (h's closed set has
+    Magic Coat)."""
+    out = [set(), set()]
+    for h in range(2):
+        if any(int(_opt(table, "reflect_steal", "sets_bit", move, 0)) == W27_MAGIC_COAT_BIT for move in selected[h]):
+            out[h].update(m for m in selected[1-h] if _opt(table, "reflect_steal", "reflectable", m, False))
+    return out
 
 # Gen 3 batch W18 (WIRE-RULINGS X20; W18 condition 6), declared: Focus Energy's success creates NO same-turn later draw.
 # Its user has one action this turn, and that action is Focus Energy (accuracy true: no accuracy draw; self target: no
@@ -135,8 +168,8 @@ FOCUS_ENERGY_BIT = 512   # state.FOCUS_ENERGY (volatile bit 9), restated without
 
 # Changing any source that supplies the consumer/domain proof requires review: SOURCE_PINS and DOMAIN_PINS (one
 # whole-file sha256 per domain module, in DOMAIN_MODULES order) live in chance_consumers_pins.py.
-# Gen 3 wave 7 (W10) + W17 + W24 + W26: restrictions, party_order, special_damage, item_transfer, copy_moves enrolled in sorted places.
-DOMAIN_MODULES = tuple("absorption action_history baton berries combat copy_moves critical damage_moves effects encore entry focus_punch forecast formula_moves future_attack gated_moves held_extra infatuation item_transfer items linked_traps locked_moves markers mechanics multihit ohko party_order phazing power_markers pressure pursuit random_power request_law residual_order residual_volatiles restrictions secondary self_destruct side_conditions sleep_talk solar_beam special_damage state stockpile sustain transform transition two_turn variable_moves weather".split())
+# Gen 3 wave 7 (W10) + W17 + W24 + W26 + W27: restrictions, party_order, special_damage, item_transfer, copy_moves, reflect_steal enrolled in sorted places.
+DOMAIN_MODULES = tuple("absorption action_history baton berries combat copy_moves critical damage_moves effects encore entry focus_punch forecast formula_moves future_attack gated_moves held_extra infatuation item_transfer items linked_traps locked_moves markers mechanics multihit ohko party_order phazing power_markers pressure pursuit random_power reflect_steal request_law residual_order residual_volatiles restrictions secondary self_destruct side_conditions sleep_talk solar_beam special_damage state stockpile sustain transform transition two_turn variable_moves weather".split())
 
 
 def _domain_certificate(root):
@@ -622,8 +655,11 @@ ITEM_PICK_TAIL = tuple((f"item_pick.{s}", ITEM_PICK_BOUND) for s in range(2))
 CRIT_THIRD_LAYOUT = tuple((f"crit_third.{s}.{h}", CRIT_THIRD_BOUND) for s in range(2) for h in range(1, CRIT_THIRD_HITS + 1))
 # Gen 3 batch W26: the frozen tail that follows crit_third.* (finite_law.CONVERSION_TYPE_BOUND, restated).
 CONVERSION_TYPE_COORDINATES = tuple((f"conversion_type.{s}", 12252240) for s in range(2))
+# Gen 3 batch W27 (G9): the frozen tail that follows conversion_type.*, one per reflecting holder.
+BOUNCE_ACCURACY_COORDINATES = tuple((f"bounce_accuracy.{h}", 100) for h in range(2))
 # finite_law must register exactly MULTIHIT_COORDINATES right after residual_ties.*, then DELAYED_ACCURACY_COORDINATES,
-# then LOCK_FATIGUE_COORDINATES, then ITEM_PICK_TAIL, then HELD_COORDINATES, then CRIT_THIRD_LAYOUT, then CONVERSION_TYPE_COORDINATES, last: else a whole-root refusal.
+# then LOCK_FATIGUE_COORDINATES, then ITEM_PICK_TAIL, then HELD_COORDINATES, then CRIT_THIRD_LAYOUT, then
+# CONVERSION_TYPE_COORDINATES, then BOUNCE_ACCURACY_COORDINATES, last: else a whole-root refusal.
 MULTIHIT_LAYOUT_REFUSAL = "MULTIHIT_COORDINATE_LAYOUT"
 MULTIHIT_RANGE_2_5 = -1                     # multihit.RANGE_2_5
 MULTIHIT_MAX_HITS = 5                       # multihit.MAX_HITS
@@ -655,17 +691,23 @@ HELD_KINGS_ROCK_CHANCE = 10                 # held_extra.KINGS_ROCK_CHANCE
 
 
 def _multihit_layout_problem():
-    """Gen 3 waves 2, 3, 5, 6, 8, 9 and 11: None when finite_law.COORDINATES holds exactly MULTIHIT_COORDINATES (names and bounds),
+    """Gen 3 waves 2, 3, 5, 6, 8, 9, 11 and 12: None when finite_law.COORDINATES holds exactly MULTIHIT_COORDINATES (names and bounds),
     registers no other multihit/tail coordinate, puts them right after the eight residual_ties coordinates, followed by
     (wave 3) DELAYED_ACCURACY_COORDINATES, (wave 5) LOCK_FATIGUE_COORDINATES, (wave 6) ITEM_PICK_TAIL, (wave 8, W21)
-    HELD_COORDINATES, (wave 9, W18) CRIT_THIRD_LAYOUT, and (wave 11, W26) CONVERSION_TYPE_COORDINATES at the end; else the problem."""
+    HELD_COORDINATES, (wave 9, W18) CRIT_THIRD_LAYOUT, (wave 11, W26) CONVERSION_TYPE_COORDINATES, and (wave 12, W27)
+    BOUNCE_ACCURACY_COORDINATES at the end; else the problem."""
     width = len(MULTIHIT_COORDINATES)
-    delayed_tail, fatigue_tail, item_tail, held_tail, crit_tail, conv_tail = (
+    delayed_tail, fatigue_tail, item_tail, held_tail, crit_tail, conv_tail, bounce_tail = (
         len(DELAYED_ACCURACY_COORDINATES), len(LOCK_FATIGUE_COORDINATES), len(ITEM_PICK_TAIL), len(HELD_COORDINATES),
-        len(CRIT_THIRD_LAYOUT), len(CONVERSION_TYPE_COORDINATES))
-    if tuple(COORDINATES[-conv_tail:]) != CONVERSION_TYPE_COORDINATES:
-        return "finite_law.COORDINATES does not end with the two conversion_type.{seat} coordinates and bounds"
-    before_conv = COORDINATES[:-conv_tail]
+        len(CRIT_THIRD_LAYOUT), len(CONVERSION_TYPE_COORDINATES), len(BOUNCE_ACCURACY_COORDINATES))
+    if tuple(COORDINATES[-bounce_tail:]) != BOUNCE_ACCURACY_COORDINATES:
+        return "finite_law.COORDINATES does not end with the two bounce_accuracy.{holder} coordinates and bounds"
+    before_bounce = COORDINATES[:-bounce_tail]
+    if any(name.startswith("bounce_accuracy.") for name, _ in before_bounce):
+        return "finite_law.COORDINATES registers a bounce_accuracy coordinate outside the tail"
+    if tuple(before_bounce[-conv_tail:]) != CONVERSION_TYPE_COORDINATES:
+        return "finite_law.COORDINATES does not hold the two conversion_type.{seat} coordinates and bounds before bounce_accuracy.*"
+    before_conv = before_bounce[:-conv_tail]
     if any(name.startswith("conversion_type.") for name, _ in before_conv):
         return "finite_law.COORDINATES registers a conversion_type coordinate outside the tail"
     if tuple(before_conv[-crit_tail:]) != CRIT_THIRD_LAYOUT:
@@ -861,7 +903,7 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
         data = mapping._sample(state, index)
         if data["pending_residual"]:
             # A resumed suspended turn replays its saved blocks (residual_draws.., and effect_draws at transition.py:
-            # 1497-1503), never fresh coordinates: conditional_law plans those roots. The input mapper refuses them first.
+            # 1543-1549), never fresh coordinates: conditional_law plans those roots. The input mapper refuses them first.
             return refuse("SUSPENDED_ROOT_SAVED_BLOCKS", "A pending-residual root reads its saved draws and effect blocks")
         t = _host(table._asdict() if hasattr(table, "_asdict") else table)
         if not isinstance(t, dict):
@@ -926,6 +968,11 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
                             selected[s].add(last)
                 if any(_at(t, "phazing", "move", move) for move in selected[1-s]):
                     participants[s].update(p for p in range(6) if data["hp"][s][p] > 0)
+            # Gen 3 batch W27 (M15.R1, R2): a Snatch holder executes the other seat's snatchable move and a Magic Coat
+            # holder its reflected copy, so those moves join the holder's closed set (their status, Leech Seed, boosts and
+            # draws are then declared for the holder's effective use; over-declared, never under).
+            for s, moves in enumerate(_w27_redirected(t, selected)):
+                selected[s].update(moves)
             changed = before != tuple(tuple(sorted(x)) for x in selected)
         # Gen 3 batch W03b amendment: computed on the CLOSED set (Sleep Talk callables and Encore included), declared below.
         random_power_seats = _random_power_seats(t, selected)
@@ -1245,6 +1292,42 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
             if conversion_observations[s]:
                 use(f"conversion_type.{s}", *conversion_observations[s])
 
+        # Gen 3 batch W27 (M15.R6 / G9): the reflected copy's accuracy roll reads bounce_accuracy[h], h the Magic Coat
+        # holder, against the holder's accuracy stage and the ORIGINAL user's (seat 1-h's) evasion stage (Foresight-resolved
+        # via _marker_evasions, W11), with the holder's Hustle / Compound Eyes and the original user's Sand Veil and Bright
+        # Powder / Lax Incense (evasion_items, W21; transition.py _accuracy_hit(side=holder, foe=original user)). Only a
+        # numeric roll reads it: an always-hit reflectable move (Mean Look, Block, Spider Web, Yawn) declares nothing.
+        bounce_moves = _w27_bounce_moves(t, selected)
+        compound = (t.get('combat') or {}).get('compound_eyes')
+        sand = (t.get('weather') or {}).get('sand_veil')
+        for h in range(2):
+            thresholds = set()
+            bounce_evasions = _marker_evasions(t, data, h, participants, stages[1-h][1])
+            for move in sorted(bounce_moves[h]):
+                if t["always_hit"][move]:
+                    continue
+                if type(t["accuracy"][move]) is not int or not 0 <= t["accuracy"][move] <= 100:
+                    return refuse('ACCURACY_DOMAIN',
+                        'Actual numeric kernel accuracy must be an integer in0..100 before partitioning')
+                for climate in weather:
+                    for a in stages[h][0]:
+                        for e in bounce_evasions:
+                            for ability in abilities[h]:
+                                for target in abilities[1-h]:
+                                    hustle = bool(_at(t, 'combat', 'hustle', ability)
+                                                  and _at(t, 'combat', 'physical_type', t["type"][move]))
+                                    for item in evasion_items:
+                                        thresholds.add(Fraction(held_extra.accuracy_count(t["accuracy"][move], a, e,
+                                            evasion_item=item, hustle=hustle,
+                                            compound_eyes=bool(compound is not None and compound[ability]),
+                                            sand_veil=bool(climate == 3 and sand is not None and sand[target]))))
+            if thresholds and live_move[h] and live_move[1-h]:
+                use(f"bounce_accuracy.{h}", *(Observation("less_than", value) for value in sorted(thresholds)))
+            else:
+                inactive(f"bounce_accuracy.{h}", "No Magic Coat in this seat's closed selected set facing a reflectable "
+                    "numeric-accuracy move in the other seat's closed set (both seats must use a move this step); the "
+                    "reflected copy's accuracy roll is the stream's only reader in transition.py")
+
         # Binary physical coins stay binary unless all uses are immaterial by
         # source/domain proof. Do not infer inactivity from one rollout/order.
         if all(live_move):
@@ -1258,22 +1341,22 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
             elif not replacement and t.get("entry") is not None:
                 use("entry_ties.0", Observation("identity"))
         if any_voluntary_switch and t.get("entry") is not None:
-            inactive("draws.1.10", "Non-resuming first voluntary runSwitch reads draws.1.10 (selector transition.py:1786, ordinary run-switch use transition.py:1910-1914; chance_hooks.cjs:668-674) for one entrant only (ord_entering has one True side); onAnySwitchIn White Herb touches only its own holder and commutes, so the coin cannot change the outcome")
+            inactive("draws.1.10", "Non-resuming first voluntary runSwitch reads draws.1.10 (selector transition.py:1838, ordinary run-switch use transition.py:1962-1966; chance_hooks.cjs:684-689) for one entrant only (ord_entering has one True side); onAnySwitchIn White Herb touches only its own holder and commutes, so the coin cannot change the outcome")
         seed = [any(data["volatile"][s][p] & 4 for p in participants[s]) or
                 any(_at(t, "sustain", "seed", move) for move in selected[1-s]) for s in range(2)]
         if not replacement and all(seed):
             use("draws.0.10", Observation("identity"))
         if not replacement and all(statuses[s] & {2, 3, 4} for s in range(2)):
             use("draws.1.9", Observation("identity"))
-        # §6: the appended effect stream (fidelity R, design 2.1; M2's residual consumers). transition.py:1497-1503 reads
+        # §6: the appended effect stream (fidelity R, design 2.1; M2's residual consumers). transition.py:1543-1549 reads
         # ChanceInputs.effect; a resumed suspended turn reads the saved block instead (refused above).
         for s in range(2):
-            # Attract can land before the slower actor reads its roll (transition.py:2102-2103).
+            # Attract can land before the slower actor reads its roll (transition.py:2160-2161).
             # selected includes callable Sleep Talk and Encore closure.
             if live_move[s] and (any(data['volatile'][s][p] & 128 for p in participants[s])
                     or any(_opt(t, 'infatuation', 'attract', move, False) for move in selected[1-s])):
                 use(f'effect.{s}.4', Observation('less_than', 1))
-            # Bonemerang's second hit (transition.py:2874-2918, run when damage_moves.hits>1 at transition.py:3473-3474): its own critical
+            # Bonemerang's second hit (transition.py:2979-3020, run when damage_moves.hits>1 at transition.py:3650-3651): its own critical
             # roll effect[s][0] (critical.is_critical: below 2 for a high-crit move, else below 1; below 1 without the
             # table) and damage roll 85+effect[s][1]. Callers and Encore are already in the selected closure.
             critical = (t.get("critical") or {}).get("high")
@@ -1293,8 +1376,8 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
                                   "or a W18 holder column, so no hit-2 crit cut can be derived")
                 crit_third_live[s][2] = _crit_cuts(f"effect.{s}.0", f"crit_third.{s}.2", ratios, use)
                 use(f"effect.{s}.1", Observation("identity"))
-            # Yawn's residual sleep (transition.py:5634-5670): a holder whose count is 1 when this residual runs sleeps
-            # for 2+effect[s][2], s the drowsy mon's own side. A Yawn landing this turn sets 2 (transition.py:4376-4391), which ends
+            # Yawn's residual sleep (transition.py:5837-5861): a holder whose count is 1 when this residual runs sleeps
+            # for 2+effect[s][2], s the drowsy mon's own side. A Yawn landing this turn sets 2 (transition.py:4556-4571), which ends
             # at the next turn's residual, and only a holder that stays in keeps a count (entry.py, baton.py drop it).
             if not replacement and any(_counter(data, "yawn_counter", s, p) == 1 for p in participants[s]):
                 use(f"effect.{s}.2", Observation("identity"))
@@ -1426,14 +1509,14 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
         for s in range(2):
             if not replacement and any(_opt(t,'entry','shed_skin',a,False) for a in abilities[s]):
                 use(f'shed_skin.{s}',Observation('less_than',33))
-        # The order-10 partial-trap pair (transition.py:5249, transition.py:5613-5633 with residual_order): effect[0][3] orders the two
-        # Wrap holders' events at equal Speed. A seat holds a trap already or gets one from the other's Wrap (transition.py:4686-4691).
+        # The order-10 partial-trap pair (transition.py:5452, transition.py:5816-5836 with residual_order): effect[0][3] orders the two
+        # Wrap holders' events at equal Speed. A seat holds a trap already or gets one from the other's Wrap (transition.py:4879-4884).
         trapped = [any(_counter(data, "partial_trap_counter", s, p) > 0 for p in participants[s])
                    or any(_at(t, "effects", "wrap", move) for move in selected[1-s]) for s in range(2)]
         if not replacement and all(trapped):
             use("effect.0.3", Observation("identity"))
-        # Perish Song's order-12 pair (transition.py:5907-5935): effect[1][3] orders the two holders at equal Speed.
-        # Perish Song gives every active without a count one (transition.py:4363-4369), so either seat's use reaches both.
+        # Perish Song's order-12 pair (transition.py:6111-6132): effect[1][3] orders the two holders at equal Speed.
+        # Perish Song gives every active without a count one (transition.py:4543-4549), so either seat's use reaches both.
         perish_song = any(_at(t, "effects", "perishsong", move) for choices in selected for move in choices)
         if not replacement and all(perish_song or any(_counter(data, "perish_counter", s, p) > 0 for p in participants[s])
                                    for s in range(2)):
@@ -1521,9 +1604,9 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
             if not conversion_observations[s]:
                 inactive(f"conversion_type.{s}", "No Conversion or Conversion 2 in this seat's closed selected set (Sleep Talk callables and Encore lock included); they are the stream's only readers in transition.py (W26)")
         if not observations["entry_ties.0"]:
-            inactive("entry_ties.0", "Full input mapper refuses pending_residual; non-resuming second voluntary runSwitch tie (transition.py:1910-1915, chance_hooks.cjs:675-676) is read only on a double voluntary switch with an entry table")
+            inactive("entry_ties.0", "Full input mapper refuses pending_residual; non-resuming second voluntary runSwitch tie (transition.py:1962-1966, chance_hooks.cjs:690-691) is read only on a double voluntary switch with an entry table")
         if any(_at(t, "phazing", "move", move) for choices in selected for move in choices):
-            inactive("entry_ties.1", "Full input mapper refuses pending_residual; on a non-resuming drag, chance_hooks.cjs:666-667 couples entry_ties.1 on the simulator side only — transition.py/phazing.py never reads it, at most one entrant enters (clearVolatile zeroes its boosts), and White Herb commutes")
+            inactive("entry_ties.1", "Full input mapper refuses pending_residual; on a non-resuming drag, chance_hooks.cjs:681-682 couples entry_ties.1 on the simulator side only — transition.py/phazing.py never reads it, at most one entrant enters (clearVolatile zeroes its boosts), and White Herb commutes")
         else:
             inactive("entry_ties.1", "Full input mapper refuses pending_residual; resuming is false and no phazing move is in the reachable closure, so entry_ties.1 is not read")
 

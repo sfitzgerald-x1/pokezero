@@ -62,14 +62,16 @@ class DeviceSelfplayProfileTests(unittest.TestCase):
                 ChanceInputs(*snapshot.chance[:14]),                 # W19's fourteen-field block: before W21
                 ChanceInputs(*snapshot.chance[:16]),                 # W21's sixteen-field block: before W18
                 ChanceInputs(*snapshot.chance[:17]),                 # W18's seventeen-field block: before W26
+                ChanceInputs(*snapshot.chance[:18]),                 # W26's eighteen-field block: before W27
                 snapshot.chance._replace(delayed_accuracy=None),
                 snapshot.chance._replace(lock_fatigue=j.array([[0,1],[2,3],[1,0],[3,2]],j.int32)),
                 snapshot.chance._replace(held_extra=None),
                 snapshot.chance._replace(crit_third=j.asarray(np.arange(48).reshape(4,2,6)%3,j.int32)),
-                snapshot.chance._replace(conversion_type=None)):
+                snapshot.chance._replace(conversion_type=None),
+                snapshot.chance._replace(bounce_accuracy=None)):
             original=p.FixedInputs(snapshot.state,snapshot.trackers,snapshot.actions,chance,snapshot.active_rows)
             tail,meta=p.gather_tail(original,capacity=3)
-            for name in ('effect','shed_skin','multihit','delayed_accuracy','lock_fatigue','item_pick','quick_claw','held_extra','crit_third','conversion_type'):
+            for name in ('effect','shed_skin','multihit','delayed_accuracy','lock_fatigue','item_pick','quick_claw','held_extra','crit_third','conversion_type','bounce_accuracy'):
                 value=getattr(chance,name)
                 if value is None:self.assertIsNone(getattr(tail.chance,name))
                 else:np.testing.assert_array_equal(getattr(tail.chance,name),np.asarray(value)[meta['source_rows']])
@@ -88,7 +90,7 @@ class DeviceSelfplayProfileTests(unittest.TestCase):
         snapshot=fixture()
         def check(chance):
             return p._validate(p.FixedInputs(snapshot.state,snapshot.trackers,snapshot.actions,chance,snapshot.active_rows))
-        self.assertEqual(check(sample_chance_inputs(snapshot.state)),4)   # a real sampled eighteen-field block (through W26)
+        self.assertEqual(check(sample_chance_inputs(snapshot.state)),4)   # a real sampled nineteen-field block (through W27)
         self.assertEqual(check(snapshot.chance),4)
         for historical in (ChanceInputs(*snapshot.chance[:8]),                       # before W03b: no random_power
                            ChanceInputs(*snapshot.chance[:9]),                       # before W13: no residual_ties
@@ -103,11 +105,13 @@ class DeviceSelfplayProfileTests(unittest.TestCase):
                            snapshot.chance._replace(multihit=None),
                            ChanceInputs(*snapshot.chance[:14]),                      # before W21 (W19)
                            ChanceInputs(*snapshot.chance[:17]),                      # before W26 (W18)
+                           ChanceInputs(*snapshot.chance[:18]),                      # before W27 (W26)
                            snapshot.chance._replace(delayed_accuracy=None),
                            snapshot.chance._replace(lock_fatigue=None),
                            snapshot.chance._replace(quick_claw=None),
                            snapshot.chance._replace(held_extra=None),
-                           snapshot.chance._replace(conversion_type=None)):
+                           snapshot.chance._replace(conversion_type=None),
+                           snapshot.chance._replace(bounce_accuracy=None)):
             self.assertEqual(check(historical),4)
         for name,value in (('residual_ties',j.zeros((4,2),j.int32)),('residual_ties',j.zeros((4,8),j.float32)),
                            ('residual_ties',j.zeros((4,9),j.int32)),('random_power',j.zeros((4,8),j.int32)),
@@ -123,7 +127,8 @@ class DeviceSelfplayProfileTests(unittest.TestCase):
                            ('held_extra',j.zeros((4,2,14),j.int32)),('held_extra',j.zeros((4,2,15),j.bool_)),
                            ('crit_third',j.zeros((4,2),j.int32)),('crit_third',j.zeros((4,2,5),j.int32)),
                            ('crit_third',j.zeros((4,2,6),j.float32)),('crit_third',j.zeros((4,2,6),j.bool_)),
-                           ('conversion_type',j.zeros((4,2),j.float32)),('conversion_type',j.zeros((4,3),j.int32))):
+                           ('conversion_type',j.zeros((4,2),j.float32)),('conversion_type',j.zeros((4,3),j.int32)),
+                           ('bounce_accuracy',j.zeros((4,1),j.int32)),('bounce_accuracy',j.zeros((4,2),j.float32))):
             with self.subTest(name=name,shape=value.shape,dtype=str(value.dtype)),self.assertRaisesRegex(ValueError,name):
                 check(snapshot.chance._replace(**{name:value}))
         for name in ('draws','phazing','secondary','sleep_talk','entry_ties','initial_tie'):

@@ -196,7 +196,8 @@ class SourceEnrolmentTests(unittest.TestCase):
                 self.assertEqual(names, sorted(names))
                 self.assertEqual(names.count('random_power'), 1)
                 i = names.index('random_power')
-                self.assertEqual(names[i-1:i+2], ['pursuit', 'random_power', 'request_law'])
+                # Gen 3 batch W27 enrols reflect_steal in the next sorted position (before request_law).
+                self.assertEqual(names[i-1:i+3], ['pursuit', 'random_power', 'reflect_steal', 'request_law'])
                 self.assertEqual(len(names), pins.PIN_COUNTS[('chance_consumers_pins.py', 'DOMAIN_PINS')])
         for (file, var), (holder, listing) in pins.DOMAIN_TABLES.items():
             with self.subTest(table=f'{file}:{var}'):
@@ -785,7 +786,7 @@ class SavedCopyBindingTests(unittest.TestCase):
         fatigue = (0, 0)
         self.assertEqual(c._NO_RESIDUAL_TIES, NO_RESIDUAL_TIES)
         self.assertEqual(c._NO_MULTIHIT, NO_MULTIHIT)
-        # Gen 3 batch W08, W06, W19, W21, W18, W24 and W26: the required keyword-only banks.
+        # Gen 3 batch W08..W27: the required keyword-only banks.
         self.assertEqual(c._NO_DELAYED_ACCURACY, (0, 0))
         self.assertEqual(c._NO_LOCK_FATIGUE, fatigue)
         self.assertEqual(c._NO_ITEM_PICK, (0, 0))
@@ -793,7 +794,9 @@ class SavedCopyBindingTests(unittest.TestCase):
         self.assertEqual(c._NO_HELD_EXTRA, w21['saved_held_extra'])
         self.assertEqual(c._NO_CRIT_THIRD, ((0,) * 6,) * 2)
         self.assertEqual(c._NO_CONVERSION_TYPE, (0, 0))
-        third = dict(saved_crit_third=c._NO_CRIT_THIRD, last_item=(0, 0), saved_conversion_type=(0, 0))
+        self.assertEqual(c._NO_BOUNCE_ACCURACY, (0, 0))
+        third = dict(saved_crit_third=c._NO_CRIT_THIRD, last_item=(0, 0), saved_conversion_type=(0, 0),
+                     saved_bounce_accuracy=(0, 0))
         a = c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
                             saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=(0, 0), saved_lock_fatigue=fatigue,
                             saved_item_pick=(0, 0), **w21, **third)
@@ -823,7 +826,13 @@ class SavedCopyBindingTests(unittest.TestCase):
         with self.assertRaises(TypeError):     # W26 only: no conversion_type bank
             c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
                             saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=(0, 0), saved_lock_fatigue=fatigue,
-                            saved_item_pick=(0, 0), **w21, saved_crit_third=c._NO_CRIT_THIRD, last_item=(0, 0))
+                            saved_item_pick=(0, 0), **w21, saved_crit_third=c._NO_CRIT_THIRD, last_item=(0, 0),
+                            saved_bounce_accuracy=(0, 0))
+        with self.assertRaises(TypeError):     # W27 only: no bounce_accuracy bank
+            c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
+                            saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=(0, 0), saved_lock_fatigue=fatigue,
+                            saved_item_pick=(0, 0), **w21, saved_crit_third=c._NO_CRIT_THIRD, last_item=(0, 0),
+                            saved_conversion_type=(0, 0))
         # A caller predating the W13 binding (five positional arguments, no bank) also fails loudly: the bank is
         # keyword-only and has no default, so it is never silently zero.
         with self.assertRaises(TypeError):
@@ -857,7 +866,8 @@ class SavedCopyBindingTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
                             saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=(0, 0), saved_lock_fatigue=fatigue,
-                            saved_item_pick=(0, 0), **w21, last_item=(0, 0), saved_conversion_type=(0, 0))
+                            saved_item_pick=(0, 0), **w21, last_item=(0, 0), saved_conversion_type=(0, 0),
+                            saved_bounce_accuracy=(0, 0))
         # Only the multihit bank differs (one cell, seat 1 column 11, bound 100): the key changes, and the cell is keyed
         # by its own path in both keys.
         cell = [list(row) for row in NO_MULTIHIT];cell[1][11] = 57

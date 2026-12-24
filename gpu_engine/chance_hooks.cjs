@@ -62,6 +62,9 @@ const ITEM_PICK_BOUND=60,ITEM_PICK_CONFUSION_SPAN=4;
 const FLAVOUR_BERRIES=['figyberry','wikiberry','magoberry','aguavberry','iapapaberry'];
 // Gen 3 batch W26 (M13): optional conversion_type [2] in [0, lcm(1..17)) (ChanceInputs.conversion_type).
 const CONVERSION_TYPE_BOUND=12252240;
+// Gen 3 batch W27 (M15.R6 / G9): optional bounce_accuracy [2] in [0,100) on any tape schema, the engine's appended
+// ChanceInputs.bounce_accuracy, indexed by the Magic Coat holder (see the randomChance tryMoveHit branch).
+const BOUNCE_ACCURACY_BOUND=100;
 const hasPhazing=c=>[TAPE_V3,TAPE_V4,TAPE_V5,TAPE_V6].includes(c.schema);
 const hasEntryTies=c=>c.schema===TAPE_V4||c.schema===TAPE_V6;
 const hasInfatuation=c=>c.schema===TAPE_V5||c.schema===TAPE_V6;
@@ -86,7 +89,8 @@ function validTape(c){
     &&(c.protect_stall_order===undefined||c.protect_stall_order===0||c.protect_stall_order===1)
     &&(c.crit_third===undefined||Array.isArray(c.crit_third)&&c.crit_third.length===2
       &&c.crit_third.every(x=>row(x,CRIT_THIRD_ROW)))
-    &&(c.conversion_type===undefined||row(c.conversion_type,[CONVERSION_TYPE_BOUND,CONVERSION_TYPE_BOUND]));
+    &&(c.conversion_type===undefined||row(c.conversion_type,[CONVERSION_TYPE_BOUND,CONVERSION_TYPE_BOUND]))
+    &&(c.bounce_accuracy===undefined||row(c.bounce_accuracy,[BOUNCE_ACCURACY_BOUND,BOUNCE_ACCURACY_BOUND]));
 }
 // Gen 3 batch W18 (F-CRIT): optional crit_third [2][6] in {0,1,2} on any tape schema, the engine's appended
 // ChanceInputs.crit_third. The Gen 3 getDamage critical roll at ratio 4 is randomChance(1, 3) (critMult [0,16,8,4,3,2]):
@@ -416,6 +420,17 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
     if(effect==='static'&&n===1&&d===3&&singles(this)&&from.includes('Battle.onDamagingHit')
       &&this.activeMove?.flags?.contact&&this.effectState?.target===this.sides[1-s].active[0])
       return contactRoll(this,c,(c.schema===TAPE_V3||c.schema===TAPE_V5)?'contact_static':'static',s)<20;
+    // Gen 3 batch W27 (M15.R6 / G9): Magic Coat's onTryHit (data/moves.ts magiccoat) runs a fresh useMove of the reflected
+    // copy with hasBounced set, its user the holder; Gen 3 useMove sets activePokemon to the holder, so s is the
+    // reflecting seat. The copy's numeric accuracy roll reads the tape's optional bounce_accuracy[s] (the engine's
+    // ChanceInputs.bounce_accuracy, indexed by the holder; the saved copy on a resumed turn), never the holder's own
+    // draws[s][6]. One read per holder per nonce (key bounce_accuracy:s); a tape without the field leaves the bounced roll
+    // unresolved (BOUNCE_ACCURACY_STREAM_ABSENT). Before W05's accuracyRoll: no reflectable move has a multihit count.
+    // Snatch never draws here: every snatchable move is accuracy-true (transition.W27_INTERCEPT_DOMAIN).
+    if(from.includes('tryMoveHit')&&d===100&&this.activeMove?.hasBounced){
+      if(!Array.isArray(c.bounce_accuracy))return unknown('BOUNCE_ACCURACY_STREAM_ABSENT',{side:s});
+      return take(c,'bounce_accuracy',s,c.bounce_accuracy[s],undefined,n)<n;
+    }
     if(from.includes('tryMoveHit')&&d===100)return accuracyRoll(this,c,s,n);
     if(from.includes('getDamage')&&Number.isInteger(16*n/d)){
       const hit=multihitIndex(this);

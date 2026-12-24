@@ -62,7 +62,8 @@ class FaintBoostResetTests(unittest.TestCase):
             held_extra=j.broadcast_to(j.array(held_extra.HELD_EXTRA_BOUNDS,j.int32)-1,(b,2,held_extra.HELD_EXTRA_WIDTH)),
             # W18 crit_third: nonzero in every cell (and never a ratio-4 critical, which these roots cannot reach).
             crit_third=j.broadcast_to(j.array([[1,2,1,2,1,2],[2,1,2,1,2,1]],j.int32),(b,2,6)),
-            conversion_type=j.broadcast_to(j.array([7,12252239],j.int32),(b,2)))   # Gen 3 batch W26
+            conversion_type=j.broadcast_to(j.array([7,12252239],j.int32),(b,2)),   # Gen 3 batch W26
+            bounce_accuracy=j.broadcast_to(j.array([98,99],j.int32),(b,2)))   # Gen 3 batch W27: likewise nonzero
 
     def compare_original(self,before,table,actions):
         chance=self.chance(len(actions))
@@ -74,7 +75,7 @@ class FaintBoostResetTests(unittest.TestCase):
         for name in actual.state._fields:
             if name not in ('boosts','effect_draws','shed_skin_draws','queued_switch_target','queued_run_switch','attract_source','random_power_draws','residual_tie_draws','multihit_draws',
                             'delayed_accuracy_draws','active_move_actions','stockpile_layers','lock_fatigue_draws','item_pick_draws',*locks,'party_order','quick_claw_draw','held_extra_draws','crit_third_draws','last_item',
-                            'mimic_restore','pp_ups','last_used_move','last_used_type','conversion_type_draws'):
+                            'mimic_restore','pp_ups','last_used_move','last_used_type','conversion_type_draws','bounce_accuracy_draws'):
                 np.testing.assert_array_equal(getattr(actual.state,name),getattr(old.state,name),err_msg=name)
         np.testing.assert_array_equal(actual.state.shed_skin_draws,
             j.where(actual.state.pending_residual[:,None],chance.shed_skin,0))
@@ -123,6 +124,8 @@ class FaintBoostResetTests(unittest.TestCase):
             np.testing.assert_array_equal(getattr(actual.state,name),getattr(before,name),err_msg=name)
         for name in ('last_used_move','last_used_type'):
             self.assertFalse(bool(np.asarray(getattr(actual.state,name))[np.asarray(actual.state.hp)<=0].any()),name)
+        np.testing.assert_array_equal(actual.state.bounce_accuracy_draws,
+            j.where(actual.state.pending_residual[:,None],chance.bounce_accuracy,0),err_msg='bounce_accuracy_draws')
         np.testing.assert_array_equal(actual.state.queued_switch_target,j.full((len(actions),2),-1,j.int32))
         np.testing.assert_array_equal(actual.state.queued_run_switch,j.zeros((len(actions),2),j.bool_))
         np.testing.assert_array_equal(actual.state.attract_source,j.full((len(actions),2,6),-1,j.int32))

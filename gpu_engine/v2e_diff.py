@@ -66,11 +66,11 @@ def _identity():
 
 
 def _chance():
-    """The six compared ChanceInputs fields plus the key advance, and the twelve deferred streams, all by name. The
+    """The six compared ChanceInputs fields plus the key advance, and the thirteen deferred streams, all by name. The
     hand-written CUDA chance kernel draws only CUDA_CHANCE_COMPARED and the key advance; CUDA_CHANCE_DEFERRED
     (effect, shed_skin, random_power, residual_ties, multihit, delayed_accuracy, lock_fatigue, item_pick, quick_claw,
-    held_extra, crit_third, conversion_type) is unsupported until CUDA option A / design 13 item 6 draws it. Its side
-    reports each deferred stream as CUDA_DEFERRED_SENTINEL, so this module fails on those twelve leaves."""
+    held_extra, crit_third, conversion_type, bounce_accuracy) is unsupported until CUDA option A / design 13 item 6
+    draws it. Its side reports each deferred stream as CUDA_DEFERRED_SENTINEL, so this module fails on those thirteen leaves."""
     import jax
     from gpu_engine import transition, v2e_cuda
     def reference(s, a, t, c):
@@ -93,10 +93,10 @@ def _chance():
 # ChanceInputs.lock_fatigue (W06, position 12, [B,2], bound 4) likewise. Gen 3 wave 6: ChanceInputs.item_pick (W19,
 # position 13, [B,2], bound 60) likewise.
 CUDA_CHANCE_COMPARED = ('draws', 'phazing', 'secondary', 'sleep_talk', 'entry_ties', 'initial_tie')
-# Gen 3 batch W21: ChanceInputs.quick_claw and held_extra; W18: crit_third; W26: conversion_type, deferred by name alike.
+# Gen 3 batch W21: ChanceInputs.quick_claw and held_extra; W18: crit_third; W26: conversion_type; W27: bounce_accuracy, deferred by name alike.
 CUDA_CHANCE_DEFERRED = (
     'effect', 'shed_skin', 'random_power', 'residual_ties', 'multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick',
-    'quick_claw', 'held_extra', 'crit_third', 'conversion_type')
+    'quick_claw', 'held_extra', 'crit_third', 'conversion_type', 'bounce_accuracy')
 CUDA_CHANCE_KEY_ADVANCE = 'next_keys'
 CUDA_CHANCE_OUTPUTS = len(CUDA_CHANCE_COMPARED) + 1     # v2e_cuda.chance: the six streams, then the next keys
 # Every deferred stream is drawn in [0, bound) with bound > 0, so -1 differs from the reference on every lane.

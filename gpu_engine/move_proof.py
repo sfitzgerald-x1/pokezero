@@ -777,12 +777,13 @@ def lane_teams(scenario, lane):
 # (DRAWN_AFTER_BANKS), so every earlier wave's draws keep their value for every seed.
 # Gen 3 batch W26 (M13), PROVISIONAL: conversion_type [2] in [0, transition.CONVERSION_TYPE_BOUND) is a LATE_TAPE_STREAMS
 # row, drawn after DRAWN_AFTER_BANKS so every earlier wave's seeded draws stay identical.
+# Gen 3 batch W27 (M15): bounce_accuracy [2] in [0, transition.BOUNCE_ACCURACY_BOUND) follows it in LATE_TAPE_STREAMS.
 APPENDED_TAPE_STREAMS = ('random_power', 'residual_ties', 'lock_fatigue', 'crit_third')
 # The appended streams that landed after the optional W05 bank below: drawn after the banks, so the multihit rows (and every
 # other earlier draw) keep their value for every seed.
 POST_BANK_TAPE_STREAMS = ('lock_fatigue',)
 DRAWN_AFTER_BANKS = ('crit_third',)
-LATE_TAPE_STREAMS = ('conversion_type',)
+LATE_TAPE_STREAMS = ('conversion_type', 'bounce_accuracy')
 # Gen 3 batch W05: the OPTIONAL per-hit bank (chance_hooks.cjs validMultihit; effect_probe.OPTIONAL_TAPE), drawn after
 # the appended streams, and only when the loaded engine's ChanceInputs declares it (_engine_tape_banks): every
 # historical draw keeps its value for every seed, and a tape for an engine without the bank is the K tape exactly.
@@ -824,6 +825,8 @@ def _engine_tape_streams(engine):
         declared += (('crit_third', (2, crits.CRIT_THIRD_HITS), crits.CRIT_THIRD_BOUND),)
     if 'conversion_type' in fields:
         declared += (('conversion_type', (2,), transition.CONVERSION_TYPE_BOUND),)
+    if 'bounce_accuracy' in fields:
+        declared += (('bounce_accuracy', (2,), transition.BOUNCE_ACCURACY_BOUND),)
     return declared, fields
 
 
@@ -864,9 +867,10 @@ def _random_tape(ep, scenario, lane, step, streams=NO_ENGINE_TAPE_STREAMS, banks
     # body lacked. The simulator's adapter (chance_hooks.cjs validTape) and effect_probe (DEFAULT_TAPE / BOUNDS) must
     # declare the same shape and bound, else a named refusal rather than a tape one side would reject.
     def draw_stream(name, shape, bound):
-        if np.shape(ep.DEFAULT_TAPE.get(name)) != shape or ep.BOUNDS.get(name) != bound:
+        declared = (getattr(ep, 'OPTIONAL_TAPE', {}) if name in getattr(ep, 'OPTIONAL_TAPE', {}) else ep.DEFAULT_TAPE).get(name)
+        if np.shape(declared) != shape or ep.BOUNDS.get(name) != bound:
             raise ValueError(f'TAPE_STREAM_DECLARATION_MISMATCH: {name} is {shape} in [0,{bound}) for the engine, '
-                             f'{np.shape(ep.DEFAULT_TAPE.get(name))} in [0,{ep.BOUNDS.get(name)}) for effect_probe')
+                             f'{np.shape(declared)} in [0,{ep.BOUNDS.get(name)}) for effect_probe')
         if len(shape) == 1:body[name] = [r.randrange(bound) for _ in range(shape[0])]
         else:body[name] = [[r.randrange(bound) for _ in range(shape[1])] for _ in range(shape[0])]   # W18 crit_third [2,6]
     _post = set(POST_BANK_TAPE_STREAMS) | set(LATER_TAPE_STREAMS) | set(DRAWN_AFTER_BANKS) | set(LATE_TAPE_STREAMS)
@@ -895,9 +899,9 @@ def _random_tape(ep, scenario, lane, step, streams=NO_ENGINE_TAPE_STREAMS, banks
         if name in _later_banks:draw_bank(name, shape, bounds)
     for name, shape, bound in appended:      # W18 crit_third, after all earlier waves (DRAWN_AFTER_BANKS)
         if name in DRAWN_AFTER_BANKS:draw_stream(name, shape, bound)
-    for name, shape, bound in appended:      # W26 conversion_type, after crit_third (LATE_TAPE_STREAMS)
+    for name, shape, bound in appended:      # W26 conversion_type, then W27 bounce_accuracy (LATE_TAPE_STREAMS)
         if name in LATE_TAPE_STREAMS:draw_stream(name, shape, bound)
-    missing = [n for n in chance_fields if n in ep.DEFAULT_TAPE and n not in body]
+    missing = [n for n in chance_fields if (n in ep.DEFAULT_TAPE or n in LATE_TAPE_STREAMS) and n not in body]
     if missing:
         raise ValueError(f'{TAPE_STREAM_MISSING}: the move-proof tape body lacks {", ".join(missing)} '
                          '(declared by transition.ChanceInputs)')

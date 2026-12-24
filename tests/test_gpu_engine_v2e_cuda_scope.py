@@ -8,8 +8,9 @@ streams must never be credited as equal: the CUDA side's assembly reports each a
 Gen 3 wave 2 (W05 multi-hit refit on K, VERDICT-W05-DESIGN Q9): ChanceInputs.multihit (position 10) is the FIFTH
 deferred stream, by name; the kernel is not widened. The previous four deferred streams, the compared six, the key
 advance and the sentinel are unchanged; the total width was eleven.
-Waves 3..9 append delayed_accuracy (11), lock_fatigue (12), item_pick (13), quick_claw (14), held_extra (15) and
-crit_third (16); the kernel is not widened and the total width is seventeen (11 deferred streams).
+Waves 3..12 append delayed_accuracy (11), lock_fatigue (12), item_pick (13), quick_claw (14), held_extra (15),
+crit_third (16), conversion_type (17) and bounce_accuracy (18); the kernel is not widened and the total width is
+nineteen (13 deferred streams).
 
 No CUDA, nvcc or GPU is needed: v2e_cuda.chance is never called; a JAX stand-in plays the kernel's seven outputs.
 No CUDA parity is claimed; the implementation belongs to CUDA option A / design 13 item 6.
@@ -28,8 +29,8 @@ from gpu_engine.state import empty_state
 
 # The verdict enumerates these four by name; they are deferred, never compared as equal (K's scope, kept as history).
 PREVIOUS_DEFERRED = ('effect', 'shed_skin', 'random_power', 'residual_ties')
-# VERDICT-W05-DESIGN Q9: multihit (5th), delayed_accuracy (6th), lock_fatigue (7th), item_pick (8th), quick_claw (9th), held_extra (10th), crit_third (11th), conversion_type (12th).
-DEFERRED = PREVIOUS_DEFERRED + ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type')
+# VERDICT-W05-DESIGN Q9: multihit (5th), delayed_accuracy (6th), lock_fatigue (7th), item_pick (8th), quick_claw (9th), held_extra (10th), crit_third (11th), conversion_type (12th), bounce_accuracy (13th).
+DEFERRED = PREVIOUS_DEFERRED + ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type', 'bounce_accuracy')
 COMPARED = ('draws', 'phazing', 'secondary', 'sleep_talk', 'entry_ties', 'initial_tie')
 LANES = 8
 
@@ -61,10 +62,10 @@ class CudaChanceScopeInventoryTest(unittest.TestCase):
         self.assertIs(v2e_diff.chance_scope(transition.ChanceInputs(*[None] * 6)).__class__, transition.ChanceInputs)
 
     def test_the_deferred_streams_are_exactly_the_four_named(self):
-        # K's four, in K's order, then W05, W08, W06, W19, W21, W18 and W26.
+        # K's four, in K's order, then W05, W08, W06, W19, W21, W18, W26 and W27.
         self.assertEqual(v2e_diff.CUDA_CHANCE_DEFERRED[:4], PREVIOUS_DEFERRED)
         self.assertEqual(v2e_diff.CUDA_CHANCE_DEFERRED[4:],
-                         ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type'))
+                         ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type', 'bounce_accuracy'))
         self.assertEqual(v2e_diff.CUDA_CHANCE_DEFERRED, DEFERRED)
 
     def test_the_compared_six_are_the_positional_six_disjoint_from_the_deferred(self):
@@ -75,9 +76,9 @@ class CudaChanceScopeInventoryTest(unittest.TestCase):
         self.assertEqual(set(compared) & set(deferred), set())
         self.assertEqual(len(set(compared + deferred)), len(compared) + len(deferred))
         self.assertEqual(len(transition.ChanceInputs._fields), len(compared) + len(deferred))
-        self.assertEqual(len(transition.ChanceInputs._fields), 18)
+        self.assertEqual(len(transition.ChanceInputs._fields), 19)
         self.assertEqual(transition.ChanceInputs._fields[10:],
-                         ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type'))
+                         ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type', 'bounce_accuracy'))
         self.assertEqual(v2e_diff.CUDA_CHANCE_KEY_ADVANCE, 'next_keys')
         self.assertEqual(v2e_diff.CUDA_CHANCE_OUTPUTS, len(compared) + 1)
         self.assertEqual(v2e_diff.CUDA_CHANCE_OUTPUTS, 7)                    # the kernel is not widened (Q9)
@@ -99,17 +100,18 @@ class CudaChanceScopeInventoryTest(unittest.TestCase):
                     v2e_diff.chance_scope(shrunk(*[None] * len(fewer)))
 
     def test_ks_ten_field_chance_inputs_is_out_of_the_current_scope(self):
-        """K's ten-field through W18's seventeen-field ChanceInputs are no longer the declared scope: each fails by naming
+        """K's ten-field through W26's eighteen-field ChanceInputs are no longer the declared scope: each fails by naming
         what it lacks."""
         ten = transition.ChanceInputs._fields[:10]
         self.assertEqual(ten, COMPARED + PREVIOUS_DEFERRED)
-        for width, missing in ((10, ['multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type']),
-                               (11, ['delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type']),
-                               (12, ['lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type']),
-                               (13, ['item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type']),
-                               (14, ['quick_claw', 'held_extra', 'crit_third', 'conversion_type']),
-                               (16, ['crit_third', 'conversion_type']),
-                               (17, ['conversion_type'])):
+        for width, missing in ((10, ['multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type', 'bounce_accuracy']),
+                               (11, ['delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type', 'bounce_accuracy']),
+                               (12, ['lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type', 'bounce_accuracy']),
+                               (13, ['item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type', 'bounce_accuracy']),
+                               (14, ['quick_claw', 'held_extra', 'crit_third', 'conversion_type', 'bounce_accuracy']),
+                               (16, ['crit_third', 'conversion_type', 'bounce_accuracy']),
+                               (17, ['conversion_type', 'bounce_accuracy']),
+                               (18, ['bounce_accuracy'])):
             with self.subTest(width=width):
                 fields = transition.ChanceInputs._fields[:width]
                 self.assertEqual(v2e_diff.chance_scope_problems(fields), dict(unscoped=[], missing=missing))
@@ -120,7 +122,7 @@ class CudaChanceScopeInventoryTest(unittest.TestCase):
 
 class CudaChanceDeferredSentinelTest(unittest.TestCase):
     """The real v2e_diff chance reference against the real CUDA-side assembly, on CPU, with a bit-exact stand-in
-    for the kernel's seven outputs: only the twelve deferred leaves may differ, and on every lane."""
+    for the kernel's seven outputs: only the thirteen deferred leaves may differ, and on every lane."""
 
     def test_the_sentinel_is_outside_every_deferred_stream(self):
         x = transition.sample_chance_inputs(_state())
@@ -130,7 +132,7 @@ class CudaChanceDeferredSentinelTest(unittest.TestCase):
                 self.assertGreaterEqual(int(j.min(getattr(x, name))), 0)
 
     def test_only_the_deferred_four_differ_and_on_every_lane(self):
-        # The deferred twelve (K's four, W05, W08, W06, W19, W21 quick_claw and held_extra, W18 crit_third, W26 conversion_type).
+        # The deferred thirteen (K's four, W05, W08, W06, W19, W21 quick_claw and held_extra, W18 crit_third, W26 conversion_type, W27 bounce_accuracy).
         reference, _ = v2e_diff._chance()
         s = _state()
         want = reference(s, None, None, None)
@@ -151,6 +153,8 @@ class CudaChanceDeferredSentinelTest(unittest.TestCase):
                          ((LANES,), (LANES, 2, 15)))
         self.assertEqual(np.asarray(got['crit_third']).shape, (LANES, 2, 6))
         self.assertTrue((np.asarray(got['crit_third']) == v2e_diff.CUDA_DEFERRED_SENTINEL).all())
+        self.assertEqual(np.asarray(got['bounce_accuracy']).shape, (LANES, 2))
+        self.assertTrue((np.asarray(got['bounce_accuracy']) == v2e_diff.CUDA_DEFERRED_SENTINEL).all())
 
     def test_a_compared_field_difference_is_still_seen(self):
         reference, _ = v2e_diff._chance()
@@ -188,7 +192,7 @@ class CudaChanceDeferredSentinelTest(unittest.TestCase):
         self.assertEqual(result['lane_steps_differing'], LANES)
         self.assertEqual(result['differing_by_leaf'], {_leaf(n): LANES for n in DEFERRED})
         self.assertEqual(result['output_leaves'], len(v2e_diff.CUDA_CHANCE_COMPARED) + 1 + len(DEFERRED))
-        self.assertEqual(result['output_leaves'], 19)                         # 6 compared + key advance + 12 deferred
+        self.assertEqual(result['output_leaves'], 20)                         # 6 compared + key advance + 13 deferred
 
 
 if __name__ == '__main__':

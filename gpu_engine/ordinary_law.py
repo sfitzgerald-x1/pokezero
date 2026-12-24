@@ -18,7 +18,8 @@ from pathlib import Path
 
 from . import carry_law as algebra, chance_consumers, conditioned_future, future_state as mapping
 from .fidelity_panel import JaxCaseExecutor, WholeSlotUnknown, chunks
-from .finite_law import (Axis, CONVERSION_TYPE_BOUND, CONVERSION_TYPE_COORDINATES, COORDINATES, DRAW_BOUNDS,
+from .finite_law import (Axis, BOUNCE_ACCURACY_BOUND, BOUNCE_ACCURACY_COORDINATES, CONVERSION_TYPE_BOUND,
+    CONVERSION_TYPE_COORDINATES, COORDINATES, DRAW_BOUNDS,
     EFFECT_BOUNDS, RANDOM_POWER_COORDINATES, CardinalityRefusal, DELAYED_ACCURACY_BOUND, DELAYED_ACCURACY_COORDINATES,
     HELD_EXTRA_BOUNDS, HELD_EXTRA_COORDINATES, ITEM_PICK_BOUND, ITEM_PICK_COORDINATES, LOCK_FATIGUE_BOUND,
     LOCK_FATIGUE_COORDINATES, MULTIHIT_BOUNDS, MULTIHIT_COORDINATES, Observation, Plan, QUICK_CLAW_BOUND,
@@ -64,6 +65,7 @@ DOMAIN_PINS = {
     'pressure.py': '73eefb16678fedf1885a4e11cbc8954d15706592742caa6b0b673fb4d63d698c',
     'pursuit.py': '4c1797bdac4635b88c640a474bedf34d92b7b2b46ad7f53cae54f1d6029160f5',
     'random_power.py': '19de7a7ae880a2e0a937a415aa166d96fb672d2f26af4d78e4ad292c4db46a6f',
+    'reflect_steal.py': 'a77902262f46b614b79c6c237626872686bbcf3f4eac854080a47c158d4f61f7',
     'request_law.py': '8acf28d930a70919282730766efed27305bc3e227c403ef3952c590960cb8a20',
     'residual_order.py': '9626de85cfcba4ed55043a4907d71d1d74cd8cb509b6f645a41f8cb3987f27ca',
     'residual_volatiles.py': '84b6e38592e08a7ffa9fd6f07433ec8d735555f1be2a26cc3f37ad4274dea46b',
@@ -74,11 +76,11 @@ DOMAIN_PINS = {
     'sleep_talk.py': '968a78ddde87158b13f68dfcacc2158f07336d82c1be472d2283421e8583c154',
     'solar_beam.py': '5463e103392e24df7cc560003740b7e425aba766a0d1bba90ff4428606849155',
     'special_damage.py': 'dea5cbd72a435d9b115f20957f87731438ae6b4393bad35a1c84282dabf57bd0',
-    'state.py': 'dcd0297fed94fbd6c8436278897571b7bcb2379d3c0ec15c2872be120e28d558',
+    'state.py': '5b04852d79b3942533146507af09352c628e71c069612e0a409a65575e07b23a',
     'stockpile.py': '19a1a0c6b28df3591b19272ca9e82b907a93028d586d8fb5aff8efa7c20e713c',
     'sustain.py': '0b575a55f091312679058e0ab990116b1f2348f163654ae777e293c1e7b51b24',
     'transform.py': 'e0f6319372ddcb533d5d5cdc3724461d171b940dd54d3fc16dec855eba90f3f3',
-    'transition.py': '60876dc2f24d94dca3213e8842661c9715b912965363280e1483a644c9bad62d',
+    'transition.py': '4c583da810dd611a0e01151169be26028214c84b10f563f3eee6ad06972ad1c5',
     'two_turn.py': 'ff85923a1efa74c18c1d3b7befd0171378d751e88eb34e0a773def30f24d7819',
     'variable_moves.py': '0d3655aac5b547782457be46ebfee0b8b66ece3a360d05d4ec34cebbf801ea6d',
     'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',
@@ -86,11 +88,11 @@ DOMAIN_PINS = {
 # Filled only after reviewed implementation stabilizes; drift must refuse.
 MAPPING_PINS = {
     'carry_law.py': '905b11660d3bd3adfcfa7c98af01b0e1c9261c726769a58a5521b07821f536db',
-    'chance_consumers.py': '8aae151b1c597c7bcb5a5b1e439ae8a0fe6ef9d64888a8efcebfbd60c6a1e71c',
-    'conditioned_future.py': 'a9b37c9e87a6ea502bca2879d04f8dbb4bb3b8cd9f9e8f672084099660f239bb',
+    'chance_consumers.py': 'ce018524a4da4f12dd6ee81d78f3c53cd816aec1e807780c4d8d610295cc1499',
+    'conditioned_future.py': '7b853aafc621f309728b3665ae0629e8adeec018ca0f356f4e305f956e44a76e',
     'fidelity_panel.py': 'ec399ca76feadbc9cf67188c5d1b21dde614abaffb1001c20385a818fbb0944c',
-    'finite_law.py': 'e5c504b121602d1361b251b774a596a20bf39f79eae21acfaa53d5051e2f89f9',
-    'future_state.py': '19580128606f563ff4fc8c142c3246e7c3626778806fef44e3dede4c389977bb',
+    'finite_law.py': 'f28d48cd38e78f7c57fbf028d67b5b4fc31b11e32f2b631179528082df54b2c5',
+    'future_state.py': 'cbf79d54618c708de6396fa437e34240462448d084db388686fc25e36d8a401b',
 }
 NATIVE_BANK = tuple([(f'residual_draws.{s}.{i}', f'draws.{s}.{i}', bound)
     for s in range(2) for i,bound in enumerate(DRAW_BOUNDS)]
@@ -149,27 +151,31 @@ assert tuple(coordinate for _,coordinate,_ in CRIT_THIRD_BANK)==CRIT_THIRD_COORD
 # its position. Its pending copy domain is a finite_law.ResidueDomain, never a listed 12252240-value tuple.
 CONVERSION_TYPE_BANK = tuple((f'{conditioned_future.SAVED_CONVERSION_TYPE}.{s}',coordinate,CONVERSION_TYPE_BOUND)
     for s,coordinate in enumerate(CONVERSION_TYPE_COORDINATES))
+# Gen 3 batch W27 (M15.R6 / G9): the saved bounce_accuracy copy (transition.py's suspended save of bounce_accuracy_draws),
+# JAX-only exactly like multihit above: the two RAW values, bound 100, in their own rows after CONVERSION_TYPE_BANK.
+BOUNCE_ACCURACY_BANK = tuple((f'{conditioned_future.SAVED_BOUNCE_ACCURACY}.{h}',coordinate,BOUNCE_ACCURACY_BOUND)
+    for h,coordinate in enumerate(BOUNCE_ACCURACY_COORDINATES))
 KEPT_FIELDS = frozenset({conditioned_future.SAVED_QUICK_CLAW})
 JAX_ONLY_BANK = (EFFECT_BANK + MULTIHIT_BANK + DELAYED_ACCURACY_BANK + LOCK_FATIGUE_BANK + ITEM_PICK_BANK
-    + QUICK_CLAW_BANK + HELD_EXTRA_BANK + CRIT_THIRD_BANK + CONVERSION_TYPE_BANK)
+    + QUICK_CLAW_BANK + HELD_EXTRA_BANK + CRIT_THIRD_BANK + CONVERSION_TYPE_BANK + BOUNCE_ACCURACY_BANK)
 BANK = NATIVE_BANK + JAX_ONLY_BANK
 SPACE = algebra.OutputSpace(tuple((name,bound) for name,_,bound in BANK))
 BANK_FIELDS = {'residual_draws','phazing_draws','secondary_draws','sleep_talk_draws',conditioned_future.SAVED_BLOCK,conditioned_future.SAVED_CURE,
     conditioned_future.SAVED_RANDOM_POWER,conditioned_future.SAVED_RESIDUAL_TIES,conditioned_future.SAVED_MULTIHIT,
     conditioned_future.SAVED_DELAYED_ACCURACY,conditioned_future.SAVED_LOCK_FATIGUE,conditioned_future.SAVED_ITEM_PICK,
     conditioned_future.SAVED_QUICK_CLAW,conditioned_future.SAVED_HELD_EXTRA,conditioned_future.SAVED_CRIT_THIRD,
-    conditioned_future.SAVED_CONVERSION_TYPE}
+    conditioned_future.SAVED_CONVERSION_TYPE,conditioned_future.SAVED_BOUNCE_ACCURACY}
 CAPSULE = (*conditioned_future.CAPSULE_FIELDS,conditioned_future.SAVED_BLOCK,conditioned_future.SAVED_CURE,
     conditioned_future.SAVED_RANDOM_POWER,conditioned_future.SAVED_RESIDUAL_TIES,conditioned_future.SAVED_MULTIHIT,
     conditioned_future.SAVED_DELAYED_ACCURACY,conditioned_future.SAVED_LOCK_FATIGUE,conditioned_future.SAVED_ITEM_PICK,
     conditioned_future.SAVED_QUICK_CLAW,conditioned_future.SAVED_HELD_EXTRA,conditioned_future.SAVED_CRIT_THIRD,
-    conditioned_future.SAVED_CONVERSION_TYPE)
+    conditioned_future.SAVED_CONVERSION_TYPE,conditioned_future.SAVED_BOUNCE_ACCURACY)
 # The native ordinary-step wire (rust/pokezero-search/src/conditioned_step.rs:21) accepts EXACTLY these six chance fields.
 # Every other ChanceInputs field is a JAX-only bank: the JAX executor receives it from the case, the native output takes its
 # saved carry by the engine's save rule (_native_output).
 NATIVE_STEP_CHANCE = ('draws','phazing','secondary','sleep_talk','entry_ties','initial_tie')
 JAX_ONLY_CHANCE = ('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue',
-    'item_pick','quick_claw','held_extra','crit_third','conversion_type')
+    'item_pick','quick_claw','held_extra','crit_third','conversion_type','bounce_accuracy')
 # Gen 3 W03b F1: version 1 of the native ordinary step has no random_power operand. A plan whose JAX source domain declares
 # a random_power consumer (chance_consumers: a Psywave in a seat's closed selected set) refuses the whole slot by this
 # name rather than stripping an operand the native successor would need.
@@ -206,6 +212,10 @@ CRIT_THIRD_REFUSAL = 'ORDINARY_NATIVE_CRIT_THIRD_CONSUMER'
 # declares a conversion_type coordinate active (a Conversion / Conversion 2 in a seat's closed selected set) refuses the
 # whole slot by this name.
 CONVERSION_TYPE_REFUSAL = 'ORDINARY_NATIVE_CONVERSION_TYPE_CONSUMER'
+# Gen 3 batch W27 (M15.R6 / G9), the same rule for bounce_accuracy: excluded from the six-field native request, and a plan
+# whose law declares a bounce_accuracy coordinate active (Magic Coat facing a reflectable numeric-accuracy move) refuses
+# the whole slot by this name.
+BOUNCE_ACCURACY_REFUSAL = 'ORDINARY_NATIVE_BOUNCE_ACCURACY_CONSUMER'
 
 
 def _source_certificate():
@@ -368,7 +378,9 @@ def _native_output(branch,certificate,values,*,installations=None):
         conditioned_future.SAVED_CRIT_THIRD:[[values[f'crit_third.{side}.{hit}'] if pending else 0
             for hit in range(1,conditioned_future.CRIT_THIRD_HITS+1)] for side in range(2)],
         # Gen 3 batch W26 (P7b): and the case's two raw conversion_type values (transition.py's conversion_type_draws save).
-        conditioned_future.SAVED_CONVERSION_TYPE:[values[name] if pending else 0 for name in CONVERSION_TYPE_COORDINATES]})
+        conditioned_future.SAVED_CONVERSION_TYPE:[values[name] if pending else 0 for name in CONVERSION_TYPE_COORDINATES],
+        # Gen 3 batch W27 (G9): and the case's two raw bounce_accuracy values (transition.py's bounce_accuracy_draws save).
+        conditioned_future.SAVED_BOUNCE_ACCURACY:[values[name] if pending else 0 for name in BOUNCE_ACCURACY_COORDINATES]})
     if type(branch['bank']) is not list or len(branch['bank'])!=len(NATIVE_BANK):
         raise ValueError('COMPLETE_NATIVE_BANK_OUTPUT_REQUIRED')
     expressions=[]
@@ -470,6 +482,13 @@ def _conversion_type_consumers(law):
         if axis.coordinate in CONVERSION_TYPE_COORDINATES and axis.observations)
 
 
+def _bounce_accuracy_consumers(law):
+    """Gen 3 batch W27 (G9): the bounce_accuracy coordinates the bound law declares ACTIVE (chance_consumers: Magic Coat
+    facing a reflectable numeric-accuracy move)."""
+    return tuple(axis.coordinate for axis in law.axes
+        if axis.coordinate in BOUNCE_ACCURACY_COORDINATES and axis.observations)
+
+
 def _native_request(plan,fields):
     """The version-1 native ordinary-step request for one case's chance_fields: exactly NATIVE_STEP_CHANCE.
 
@@ -498,6 +517,8 @@ def _native_request(plan,fields):
     if consumers:raise ValueError(CRIT_THIRD_REFUSAL+': '+','.join(consumers))
     consumers=_conversion_type_consumers(plan.law)
     if consumers:raise ValueError(CONVERSION_TYPE_REFUSAL+': '+','.join(consumers))
+    consumers=_bounce_accuracy_consumers(plan.law)
+    if consumers:raise ValueError(BOUNCE_ACCURACY_REFUSAL+': '+','.join(consumers))
     if type(fields) is not dict or set(fields)!={*NATIVE_STEP_CHANCE,*JAX_ONLY_CHANCE}:
         raise ValueError('ORDINARY_CHANCE_FIELDS_DIFFER')
     chance={name:value for name,value in fields.items() if name not in JAX_ONLY_CHANCE}
@@ -616,6 +637,13 @@ def plan_for_state(state,actions,table,metadata,*,cap,native_input):
             'The JAX source domain declares '+','.join(consumers)+' (Conversion / Conversion 2 reachable in the closed '
             'selected set); the version-1 native ordinary step (six chance fields) cannot receive the conversion_type '
             'operand'),),mapping._freeze(data),raw_actions=slots)
+    consumers=_bounce_accuracy_consumers(law)
+    if consumers:
+        # Gen 3 batch W27 (G9): the same whole-slot named refusal for a declared bounce_accuracy consumer.
+        return mapping.Refused((mapping.Gap('ordinary_plan',BOUNCE_ACCURACY_REFUSAL,
+            'The JAX source domain declares '+','.join(consumers)+' (Magic Coat facing a reflectable numeric-accuracy '
+            'move); the version-1 native ordinary step (six chance fields) cannot receive the bounce_accuracy operand'),),
+            mapping._freeze(data),raw_actions=slots)
     import jax
     # Bind advancement before any transition is executed. Never read it from
     # a JAX successor to label a native one.
@@ -670,6 +698,8 @@ def compare_plan(plan,state,actions,table,*,cap,batch_size,max_nodes,retain_evid
         if consumers:raise ValueError(CRIT_THIRD_REFUSAL+': '+','.join(consumers))
         consumers=_conversion_type_consumers(plan.law)
         if consumers:raise ValueError(CONVERSION_TYPE_REFUSAL+': '+','.join(consumers))
+        consumers=_bounce_accuracy_consumers(plan.law)
+        if consumers:raise ValueError(BOUNCE_ACCURACY_REFUSAL+': '+','.join(consumers))
         # execution_cells checks the complete cardinality before returning.
         # Keep only the current batch instead of materializing the full grid.
         cells=algebra.execution_cells(plan.law,cap=cap)

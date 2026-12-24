@@ -43,15 +43,16 @@ def chance(*,k_historical=False):
     from gpu_engine.transition import ChanceInputs, EFFECT_BOUNDS, RESIDUAL_TIES_COLUMNS
     # Gen 3 batch W13 appended ChanceInputs.residual_ties, [B,RESIDUAL_TIES_COLUMNS] = [1,8], not [1,2].
     # Gen 3 batch W05 appended ChanceInputs.multihit [1,2,20]; W08 delayed_accuracy [1,2]; W06 lock_fatigue [1,2];
-    # W19 item_pick [1,2]; W21 quick_claw [1] and held_extra [1,2,15]; W18 crit_third [1,2,6] (current seventeen-field
-    # packet). k_historical=True is the ten-field K packet saved before those streams existed.
+    # W19 item_pick [1,2]; W21 quick_claw [1] and held_extra [1,2,15]; W18 crit_third [1,2,6]; W26 conversion_type [1,2];
+    # W27 bounce_accuracy [1,2] (current nineteen-field packet). k_historical=True is the ten-field K packet saved before
+    # those streams existed.
     value={key:np.zeros((1,2,12)if key=='draws'else(1,)if key in('initial_tie','quick_claw')
             else(1,2,len(EFFECT_BOUNDS))if key=='effect'else(1,RESIDUAL_TIES_COLUMNS)if key=='residual_ties'
             else(1,2,20)if key=='multihit'else(1,2,15)if key=='held_extra'
             else(1,2,6)if key=='crit_third'else(1,2),np.int32).tolist()
         for key in ChanceInputs._fields}
     if k_historical:
-        for key in('multihit','delayed_accuracy','lock_fatigue','item_pick','quick_claw','held_extra','crit_third','conversion_type'):del value[key]
+        for key in('multihit','delayed_accuracy','lock_fatigue','item_pick','quick_claw','held_extra','crit_third','conversion_type','bounce_accuracy'):del value[key]
     return value
 
 
@@ -261,7 +262,7 @@ class DeviceRecordedReencodingTests(unittest.TestCase):
         self.assertEqual(decoded_chance.delayed_accuracy.shape,(1,2))
         self.assertEqual(decoded_chance.delayed_accuracy.dtype,np.int32)
         eleven=chance()
-        for k in('delayed_accuracy','lock_fatigue','item_pick','quick_claw','held_extra','crit_third','conversion_type'):del eleven[k]
+        for k in('delayed_accuracy','lock_fatigue','item_pick','quick_claw','held_extra','crit_third','conversion_type','bounce_accuracy'):del eleven[k]
         eleven=r.decode_chance(eleven)
         self.assertIsNone(eleven.delayed_accuracy);self.assertIsNone(eleven.lock_fatigue);self.assertEqual(eleven.multihit.shape,(1,2,20))
         for value in ([[100,0]],[[-1,0]],[[0.0,0]],[[True,0]],[[0]],[0,0]):
@@ -297,6 +298,14 @@ class DeviceRecordedReencodingTests(unittest.TestCase):
         for value in ([[12252240,0]],[[-1,0]],[[0]],[[0.0,0.0]]):
             bad=chance();bad['conversion_type']=value
             with self.assertRaisesRegex(ValueError,'saved chance shape/range differs: conversion_type'):r.decode_chance(bad)
+        # Gen 3 batch W27: the bounce_accuracy bank decodes as [1,2] int32; an earlier packet stays loadable without
+        # it; a malformed bank (one seat, a float cell, a negative value, the bound 100) refuses.
+        self.assertEqual(decoded_chance.bounce_accuracy.shape,(1,2));self.assertEqual(decoded_chance.bounce_accuracy.dtype,np.int32)
+        w26=chance();del w26['bounce_accuracy']
+        self.assertIsNone(r.decode_chance(w26).bounce_accuracy);self.assertIsNotNone(r.decode_chance(w26).multihit)
+        for value in ([[0]],[[0.0,0]],[[-1,0]],[[0,100]]):
+            bad=chance();bad['bounce_accuracy']=value
+            with self.assertRaisesRegex(ValueError,'saved chance shape/range differs: bounce_accuracy'):r.decode_chance(bad)
         with self.assertRaises(ValueError):r.decode_actions([[True,False]])
         runtime=Runtime();replay=r.Replay(runtime);replay.constructor(dict(raw=packet(original),initialized=packet(original)))
         record=dict(before=packet(original),actions=[[0,1]],chance=chance(),engine_error={'literal':'original'})

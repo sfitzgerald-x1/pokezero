@@ -203,12 +203,12 @@ class TableRowTests(unittest.TestCase):
         # side_conditions at its fixed position 36; then exactly residual_volatiles (W13) and random_power (W15).
         self.assertEqual(transition.MoveTable._fields[36], 'side_conditions')
         # Gen 3 batch W05 (wave-2 refit, design ruling Q8): the frozen wave-1 suffix at 37-38, then W05's multihit (39)
-        # and held_extra (40), then W06's locked_moves (41), declared separately and exactly.
+        # and held_extra (40), then waves 3..12 through copy (52) and reflect_steal (53), declared separately and exactly.
         self.assertEqual(transition.MoveTable._fields[37:39], ('residual_volatiles', 'random_power'))
         self.assertEqual(transition.MoveTable._fields[39:], ('multihit', 'held_extra', 'power_markers', 'berries',
                                                              'future_attack', 'gated_moves', 'stockpile', 'locked_moves',
                                                              'two_turn', 'move_targets', 'restrictions', 'markers',
-                                                             'special_damage', 'copy'))
+                                                             'special_damage', 'copy', 'reflect_steal'))
         self.assertIsNone(transition.MoveTable._field_defaults['side_conditions'])
         codes = {'reflect': sc.REFLECT, 'lightscreen': sc.LIGHT_SCREEN, 'mist': sc.MIST, 'safeguard': sc.SAFEGUARD}
         self.assertEqual(np.asarray(table.side_conditions.sets).tolist(), [codes.get(n, sc.NONE) for n in TRANSITION_MOVES])

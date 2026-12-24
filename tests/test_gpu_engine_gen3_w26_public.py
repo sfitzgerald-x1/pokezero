@@ -63,10 +63,11 @@ class RegistrationTests(unittest.TestCase):
         from gpu_engine import conditioned_future, ordinary_law
         self.assertEqual(ordinary_law.NATIVE_STEP_CHANCE,
                          ('draws', 'phazing', 'secondary', 'sleep_talk', 'entry_ties', 'initial_tie'))
-        self.assertEqual(ordinary_law.JAX_ONLY_CHANCE[-2:], ('crit_third', 'conversion_type'))
+        self.assertEqual(ordinary_law.JAX_ONLY_CHANCE[-3:], ('crit_third', 'conversion_type', 'bounce_accuracy'))
         self.assertEqual(ordinary_law.CONVERSION_TYPE_REFUSAL, 'ORDINARY_NATIVE_CONVERSION_TYPE_CONSUMER')
         self.assertIn(conditioned_future.SAVED_CONVERSION_TYPE, ordinary_law.BANK_FIELDS)
-        self.assertEqual(ordinary_law.CAPSULE[-1], conditioned_future.SAVED_CONVERSION_TYPE)
+        self.assertEqual(ordinary_law.CAPSULE[-2:],
+                         (conditioned_future.SAVED_CONVERSION_TYPE, conditioned_future.SAVED_BOUNCE_ACCURACY))
         # The native capsule (six-field wire) itself is unchanged.
         self.assertNotIn(conditioned_future.SAVED_CONVERSION_TYPE, conditioned_future.CAPSULE_FIELDS)
 
@@ -94,7 +95,7 @@ class RegistrationTests(unittest.TestCase):
                          (w26.CONVERSION_TYPE_SALT, w26.CONVERSION_TYPE_BOUND))
         self.assertEqual(effect_probe.BOUNDS['conversion_type'], w26.CONVERSION_TYPE_BOUND)
         self.assertEqual(effect_probe.DEFAULT_TAPE['conversion_type'], [0, 0])
-        self.assertEqual(move_proof.LATE_TAPE_STREAMS, ('conversion_type',))
+        self.assertEqual(move_proof.LATE_TAPE_STREAMS, ('conversion_type', 'bounce_accuracy'))
         hooks = (ROOT / 'gpu_engine' / 'chance_hooks.cjs').read_text(encoding='utf-8')
         self.assertIn('const CONVERSION_TYPE_BOUND=12252240;', hooks)
         self.assertIn("(c.conversion_type===undefined||row(c.conversion_type,[CONVERSION_TYPE_BOUND,CONVERSION_TYPE_BOUND]))",
@@ -105,7 +106,7 @@ class RegistrationTests(unittest.TestCase):
     @unittest.skipUnless(HAS_JAX, 'requires JAX')
     def test_cuda_gap_is_registered(self):
         from gpu_engine import v2e_diff
-        self.assertEqual(v2e_diff.CUDA_CHANCE_DEFERRED[-1], 'conversion_type')
+        self.assertEqual(v2e_diff.CUDA_CHANCE_DEFERRED[-2:], ('conversion_type', 'bounce_accuracy'))
         self.assertNotIn('conversion_type', v2e_diff.CUDA_CHANCE_COMPARED)
 
 
@@ -117,7 +118,7 @@ class LateTapeStreamTests(unittest.TestCase):
     def test_no_earlier_value_moves(self):
         from gpu_engine import effect_probe as ep, move_proof as mp
         from test_gpu_engine_move_proof import standin_scenario
-        self.assertEqual(mp.LATE_TAPE_STREAMS, ('conversion_type',))
+        self.assertEqual(mp.LATE_TAPE_STREAMS, ('conversion_type', 'bounce_accuracy'))
         early = (('random_power', (2,), 30300), ('residual_ties', (8,), 2))
         late = (('conversion_type', (2,), w26.CONVERSION_TYPE_BOUND),)
         names = ('random_power', 'residual_ties')

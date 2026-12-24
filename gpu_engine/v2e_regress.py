@@ -268,6 +268,11 @@ CRIT_THIRD_SALT, CRIT_THIRD_HITS, CRIT_THIRD_BOUND = 3605551, 6, 3
 # copy, checked like random_power_draws against an independent copy of its law (fold_in(split key, 4472135)).
 CONVERSION_TYPE_DRAWS = 'state.conversion_type_draws'
 CONVERSION_TYPE_SALT, CONVERSION_TYPE_BOUND = 4472135, 12252240
+# Gen 3 batch W27 (M15.R6 / G9): the appended bounce_accuracy stream ([B,2], bound 100, indexed by the Magic Coat holder)
+# and its one saved suspended-turn copy, checked like random_power_draws against an independent copy of its law
+# (fold_in(split key, 4582575), uniform [0, 100)).
+BOUNCE_ACCURACY_DRAWS = 'state.bounce_accuracy_draws'
+BOUNCE_ACCURACY_SALT, BOUNCE_ACCURACY_BOUND = 4582575, 100
 MEANLOOK = "trackers.mon_features['meanlook_trap']"
 PRE_TRACKERS = (MEANLOOK, 'trackers.active_slot')
 TRAP_MOVES = ('meanlook', 'spiderweb', 'block')
@@ -1357,7 +1362,7 @@ def lane_verdict(changed, effects, side_axis, *, cascade=None, waive=(), cascade
     optional retype_ok=callable(leaf, side) -> bool: that side's RETYPE_LEAVES differ from the base only at a Color Change
     holder that fainted this step here or (un)fainted relative to the base), optional shed_skin_ok / random_power_ok /
     multihit_ok / delayed_accuracy_ok / lock_fatigue_ok / item_pick_ok / held_extra_ok / crit_third_ok /
-    conversion_type_ok=[2] bool and residual_ties_ok / quick_claw_ok=bool (one per lane; no side axis): this tree's saved copy equals its law copy).
+    conversion_type_ok / bounce_accuracy_ok=[2] bool and residual_ties_ok / quick_claw_ok=bool (one per lane; no side axis): this tree's saved copy equals its law copy).
     effect_ok: independent saved-block validation, including lanes without a cascade; false is never waived.
     shed_skin_member_ok: required per-member status evidence for the Shed Skin allowance.
     cascade_accepted: an optional list that collects the entries only CASCADE_ALLOWED accepted (listed, so they stay visible).
@@ -1425,6 +1430,8 @@ def lane_verdict(changed, effects, side_axis, *, cascade=None, waive=(), cascade
                       and bool(cascade['crit_third_ok'][side]))
                   or (side is not None and leaf == CONVERSION_TYPE_DRAWS and cascade.get('conversion_type_ok') is not None
                       and bool(cascade['conversion_type_ok'][side]))
+                  or (side is not None and leaf == BOUNCE_ACCURACY_DRAWS and cascade.get('bounce_accuracy_ok') is not None
+                      and bool(cascade['bounce_accuracy_ok'][side]))
                   or (side is not None and leaf in RETYPE_LEAVES and cascade.get('retype_ok') is not None
                       and bool(cascade['retype_ok'](leaf, side)))
                   or (side is not None and (leaf.startswith('trackers.') or allowed_leaf(leaf, ('ko_action',)))
@@ -1444,12 +1451,14 @@ def lane_verdict(changed, effects, side_axis, *, cascade=None, waive=(), cascade
 # Gen 3 wave 6: the item_pick (W19) copy likewise (Stepper: item_pick_ok).
 # Gen 3 batch W18: so is the crit_third copy (crit_third_ok).
 # Gen 3 batch W26 (M13): and the conversion_type copy (conversion_type_ok).
+# Gen 3 batch W27 (M15): and the bounce_accuracy copy (bounce_accuracy_ok).
 INTEGRITY_COUNTERS = ('shed_skin_integrity_failures', 'random_power_integrity_failures', 'residual_ties_integrity_failures',
                       'multihit_integrity_failures', 'delayed_accuracy_integrity_failures',
                       'lock_fatigue_integrity_failures', 'item_pick_integrity_failures',
                       # Gen 3 batch W21: held_extra_ok and quick_claw_ok, counted and summed the same way.
                       'held_extra_integrity_failures', 'quick_claw_integrity_failures',
-                      'crit_third_integrity_failures', 'conversion_type_integrity_failures')
+                      'crit_third_integrity_failures', 'conversion_type_integrity_failures',
+                      'bounce_accuracy_integrity_failures')
 
 
 def run_failures(counts):
@@ -2445,6 +2454,17 @@ class Stepper:
                 saved=j.where(out.step.state.pending_residual[:,None],used,0)
                 reference=j.where(live[:,None],saved,state.conversion_type_draws)
                 conversion_type_ok=out.step.state.conversion_type_draws==reference
+            bounce_accuracy_ok = None
+            if hasattr(state,'bounce_accuracy_draws'):
+                # Gen 3 batch W27: an independent copy of the bounce_accuracy law and save/replay rule; [L,2].
+                split=jax.vmap(lambda k:jax.random.split(k,2))(state.keys)[:,1]
+                fresh=jax.vmap(lambda k:jax.random.randint(jax.random.fold_in(k,BOUNCE_ACCURACY_SALT),(2,),0,
+                    BOUNCE_ACCURACY_BOUND))(split)
+                live=~state.done & ~out.step.invalid_actions
+                used=j.where((live & state.pending_residual)[:,None],state.bounce_accuracy_draws,fresh)
+                saved=j.where(out.step.state.pending_residual[:,None],used,0)
+                reference=j.where(live[:,None],saved,state.bounce_accuracy_draws)
+                bounce_accuracy_ok=out.step.state.bounce_accuracy_draws==reference
             # M1 rule arrays: this tree's post values the recharge and ledger rules read (absent leaves: None).
             m1 = {}
             if 'state.recharge_counter' in named_out:m1['counter'] = named_out['state.recharge_counter']
@@ -2484,7 +2504,7 @@ class Stepper:
                 residual_ties_ok=residual_ties_ok, multihit_ok=multihit_ok, delayed_accuracy_ok=delayed_accuracy_ok,
                 lock_fatigue_ok=lock_fatigue_ok, item_pick_ok=item_pick_ok,
                 held_extra_ok=held_extra_ok, quick_claw_ok=quick_claw_ok, crit_third_ok=crit_third_ok,
-                conversion_type_ok=conversion_type_ok,
+                conversion_type_ok=conversion_type_ok, bounce_accuracy_ok=bounce_accuracy_ok,
                 wit={n: named_out[n] for n in witness_names(named_out)}, m2=m2,
                 wh=whe if wh_ids is not None else None,
                 narrowing=narrowing.result() if narrowing is not None else None)
@@ -2729,6 +2749,7 @@ def patched_pass(args, *, step_override=None, prepared=None):
                   delayed_accuracy_integrity_failures=0, lock_fatigue_integrity_failures=0,
                   item_pick_integrity_failures=0, held_extra_integrity_failures=0, quick_claw_integrity_failures=0,
                   crit_third_integrity_failures=0, conversion_type_integrity_failures=0,
+                  bounce_accuracy_integrity_failures=0,
                   recharge_leaves=0, bag_leaves=0, trick_witness_leaves=0, ledger_leaves=0, m2_leaves=0, m2_wrong_mon=0, m2_forced=0,
                   wh_leaves=0, wh_bad=0, wh_trick_order=0, wh_dropped=0, facade_dropped=0, sacredfire_dropped=0,
                   sacredfire_stopped=0, pinch_leaves=0, encoder_explained=0, encoder_failed_lanes=0, narrowing_bad=0)
@@ -2815,6 +2836,8 @@ def patched_pass(args, *, step_override=None, prepared=None):
                 counts['crit_third_integrity_failures'] += int((~np.asarray(result['crit_third_ok'])[:real]).any(-1).sum())
             if result.get('conversion_type_ok') is not None:
                 counts['conversion_type_integrity_failures'] += int((~np.asarray(result['conversion_type_ok'])[:real]).any(-1).sum())
+            if result.get('bounce_accuracy_ok') is not None:
+                counts['bounce_accuracy_integrity_failures'] += int((~np.asarray(result['bounce_accuracy_ok'])[:real]).any(-1).sum())
             base = np.load(base_dir / f'digest-{path.stem}.npz')
             encoder_witness = None
             if encoder_rules:
@@ -2861,6 +2884,8 @@ def patched_pass(args, *, step_override=None, prepared=None):
                     diff[:,position[n]]=~np.asarray(result['crit_third_ok'])[:real]
                 if n == CONVERSION_TYPE_DRAWS and n not in base_names and result.get('conversion_type_ok') is not None:
                     diff[:,position[n]]=~np.asarray(result['conversion_type_ok'])[:real]
+                if n == BOUNCE_ACCURACY_DRAWS and n not in base_names and result.get('bounce_accuracy_ok') is not None:
+                    diff[:,position[n]]=~np.asarray(result['bounce_accuracy_ok'])[:real]
             for n in new_outputs:
                 if n not in result['pre_names']:diff[:, position[n]] = True          # a new output with no pre value
             if effect_rule:
@@ -3138,6 +3163,7 @@ def patched_pass(args, *, step_override=None, prepared=None):
                                         quick_claw_ok=None if result.get('quick_claw_ok') is None else np.asarray(result['quick_claw_ok'])[lane],
                                         crit_third_ok=None if result.get('crit_third_ok') is None else np.asarray(result['crit_third_ok'])[lane],
                                         conversion_type_ok=None if result.get('conversion_type_ok') is None else np.asarray(result['conversion_type_ok'])[lane],
+                                        bounce_accuracy_ok=None if result.get('bounce_accuracy_ok') is None else np.asarray(result['bounce_accuracy_ok'])[lane],
                                         retype_ok=retype_ok)
                 by_cascade = []
                 timing_sides = np.flatnonzero(timing_actors[lane]).tolist() if not cascade else []

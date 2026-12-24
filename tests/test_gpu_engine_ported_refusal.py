@@ -725,6 +725,9 @@ FRAGMENT_DELTAS = {
     'i6.json': ('W22', _ids('item', 'metalpowder'), ()),
     # Gen 3 batch W26 (M13): the eight copy moves, no retirement.
     'm13.json': ('W26', _ids('move', 'mimic sketch roleplay skillswap conversion conversion2 camouflage psychup'), ()),
+    # Gen 3 batch W27 (M15; X24 literal delta): Snatch and Magic Coat, no retirement (W04's m05 conditionals naming them
+    # stay in place).
+    'm15.json': ('W27', _ids('move', 'magiccoat snatch'), ()),
     'm16.json': ('M16', _ids('move', 'helpinghand followme'), ()),
     # Rage / Leppa batch (RL): one move and one item; Charge, the Sports and the status berries stay unported.
     'rage_leppa.json': ('RL', _ids('move', 'rage') | _ids('item', 'leppaberry'), ()),
@@ -1671,9 +1674,21 @@ class W04FragmentTests(unittest.TestCase):
                     self.assertEqual(w04(self.found(*pool)), [])
 
     def test_unported_callers_stay_refused_on_their_own(self):
-        for other in ('magiccoat', 'metronome', 'snatch'):
+        """Of W04_CALLERS only Metronome is still unported. Sleep Talk is B00's; Gen 3 batch W27 (m15.json) ported Magic
+        Coat and Snatch, so each is admitted on its own, and refused by name under the list without m15.json. All four
+        stay refused next to a W04 setter (test_each_refusal_names_the_setter_and_the_operand)."""
+        unported_callers, w27_callers = ('metronome',), ('magiccoat', 'snatch')
+        self.assertEqual(sorted((*unported_callers, *w27_callers, 'sleeptalk')), sorted(W04_CALLERS))
+        for other in unported_callers:
             with self.subTest(other=other):
                 self.assertIn(ported.Finding(0, 0, 'move', other, 'unported'), self.found(self.m(0, 0, moves=(other,))))
+        without_w27 = _list_without('m15.json')
+        for other in w27_callers:
+            with self.subTest(ported=other):
+                self.assertEqual(self.found(self.m(0, 0, moves=(other,))), ())
+                self.assertIn(ported.Finding(0, 0, 'move', other, 'unported'),
+                              self.found(self.m(0, 0, moves=(other,)), plist=without_w27))
+        self.assertEqual(self.found(self.m(0, 0, moves=('sleeptalk',))), ())
 
     def test_an_unrelated_existing_pool_is_unaffected(self):
         pool = (self.m(0, 0, moves=('tackle', 'surf', 'brickbreak'), item='leftovers'),

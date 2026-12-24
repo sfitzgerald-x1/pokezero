@@ -186,11 +186,19 @@ def _batched(raw, *, i2_table=None, installations=None):
     # (INVALID_PARTY_ORDER). A root from before W17 records no order: it decodes only with both sides' complete
     # installation histories (`installations`), else it refuses PARTY_ORDER_HISTORY_UNAVAILABLE; its Fury Cutter leaves are
     # zero (no earlier engine admitted the move).
-    from .finite_gameplay_comparison import (COPY_FIELDS, CRIT_THIRD_FIELDS, CRIT_THIRD_SHAPE, FURY_CUTTER_FIELDS,
-                                             HELD_EXTRA_FIELDS, LAST_ITEM_FIELDS, LOCK_ON_FIELDS, W17_FIELDS,
-                                             crit_third_bank, held_extra_leaf, historical_last_item,
+    from .finite_gameplay_comparison import (BOUNCE_ACCURACY_FIELDS, COPY_FIELDS, CRIT_THIRD_FIELDS, CRIT_THIRD_SHAPE,
+                                             FURY_CUTTER_FIELDS, HELD_EXTRA_FIELDS, LAST_ITEM_FIELDS, LOCK_ON_FIELDS,
+                                             W17_FIELDS, crit_third_bank, held_extra_leaf, historical_last_item,
                                              historical_party_order, no_copy_leaves, no_crit_third, no_fury_cutter,
                                              no_held_extra, party_order_rows)
+    # Gen 3 batch W27: W27's saved bounce_accuracy copy (BOUNCE_ACCURACY_FIELDS, [2] per root) exists only in the current
+    # layout: a root carrying it must also carry W26's copy/conversion leaves (otherwise it is an older layout with a leaf
+    # it never had: refused). A root without it is the complete W26 layout or older, and gains it as zero (no earlier
+    # engine dispatched Magic Coat, the copy's only reader).
+    bounce_present = {name: raw[name] for name in BOUNCE_ACCURACY_FIELDS if name in raw}
+    raw = {name: value for name, value in raw.items() if name not in bounce_present}
+    if bounce_present and not all(name in raw for name in COPY_FIELDS):
+        raise ValueError('bounce_accuracy copy on a layout from before W26: refused')
     # Gen 3 batch W26 (M13): the five copy/conversion leaves (COPY_FIELDS) come all together or not at all, and only on a
     # root carrying W24's last_item (otherwise: an older layout with leaves it never had, refused). A root without them
     # gains no_copy_leaves().
@@ -435,13 +443,17 @@ def _batched(raw, *, i2_table=None, installations=None):
             getattr(i2_table, 'consumed', None)).items()})
     copy_vals = (copy_present if copy_present
                  else {name: value[0].tolist() for name, value in no_copy_leaves().items()})
-    raw = {**raw, **fury, 'party_order': order[0].tolist(), **held_vals, **crit_vals, **last_item_vals, **copy_vals}
+    bounce_vals = (bounce_present if bounce_present
+                   else {name: [0, 0] for name in BOUNCE_ACCURACY_FIELDS})
+    raw = {**raw, **fury, 'party_order': order[0].tolist(), **held_vals, **crit_vals, **last_item_vals, **copy_vals,
+           **bounce_vals}
     return BattleState(**{name: np.asarray([raw[name]], dtype=np.uint32 if name in ('keys', 'volatile')
         else np.int32 if name in ('queued_switch_target', 'attract_source', *SIDE_CONDITION_FIELDS, *RANDOM_POWER_FIELDS,
                                   *RESIDUAL_TIES_FIELDS, *MULTIHIT_FIELDS, *FUTURE_ATTACK_FIELDS,
                                   *ACTIVE_MOVE_ACTIONS_FIELDS, *STOCKPILE_FIELDS, *lock_leaves, *ITEM_PICK_FIELDS,
                                   *RESTRICTION_FIELDS, *LOCK_ON_FIELDS, *W17_FIELDS, *HELD_EXTRA_FIELDS,
-                                  *CRIT_THIRD_FIELDS, *LAST_ITEM_FIELDS, 'last_used_move', 'conversion_type_draws')
+                                  *CRIT_THIRD_FIELDS, *LAST_ITEM_FIELDS, 'last_used_move', 'conversion_type_draws',
+                                  *BOUNCE_ACCURACY_FIELDS)
         else np.int8 if name in ('mimic_restore', 'pp_ups', 'last_used_type')
         else np.bool_ if name == 'queued_run_switch'
         else None)

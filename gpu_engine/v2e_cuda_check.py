@@ -6,7 +6,7 @@ p0: the real collector chunk with every tick's lane carry passed through the
     tick, kernels and host graph launches per chunk.
 p2: CUDA chance inputs and key advance against transition.sample_chance_inputs
     and jax.random.split on random and edge keys (>= 100M draws), six fields. Deferred
-    effect, shed_skin, random_power, residual_ties, multihit, delayed_accuracy, lock_fatigue, item_pick, quick_claw, held_extra, crit_third (v2e_diff.CUDA_CHANCE_DEFERRED;
+    effect, shed_skin, random_power, residual_ties, multihit, delayed_accuracy, lock_fatigue, item_pick, quick_claw, held_extra, crit_third, conversion_type, bounce_accuracy (v2e_diff.CUDA_CHANCE_DEFERRED;
     CUDA option A, design 13 item 6) are not drawn: each counts every lane as differing.
 
 All paths are command-line arguments.

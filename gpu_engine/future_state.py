@@ -161,6 +161,11 @@ PP_UPS_FIELD = "pp_ups"
 LAST_USED_FIELDS = ("last_used_move", "last_used_type")
 CONVERSION_TYPE_FIELD = "conversion_type_draws"
 W26_FIELDS = (MIMIC_RESTORE_FIELD, PP_UPS_FIELD, *LAST_USED_FIELDS, CONVERSION_TYPE_FIELD)
+# Gen 3 batch W27 (WIRE-RULINGS M15.R6 / G9, X12, X13): the saved suspended-turn copy of the bounce_accuracy stream ([B,2]
+# int32, bound 100, state.py, indexed by the Magic Coat holder), the same policy as RESIDUAL_TIES_FIELD. A historical state
+# without it maps. The two turn-local volatile bits W27 sets (reflect_steal.SNATCH bit 23, MAGIC_COAT bit 24) have no entry
+# in VOLATILES, so a live one is refused by the existing UNMAPPED_VOLATILE_BITS gap.
+BOUNCE_ACCURACY_FIELD = "bounce_accuracy_draws"
 
 # Every field must have an explicit policy, including external chance addresses.
 FIELD_POLICY = {
@@ -263,6 +268,7 @@ FIELD_POLICY = {
     "last_used_move": "lastMoveUsed history (W26, P7a); refuses when nonzero with Conversion 2 in the inventory, else inactive",
     "last_used_type": "lastMoveUsed type after ModifyMove (W26, P7a); refuses when nonzero with Conversion 2 in the inventory, else inactive",
     CONVERSION_TYPE_FIELD: "future-reused while suspended; otherwise inactive consumed conversion_type draw (Conversion / Conversion 2, W26)",
+    BOUNCE_ACCURACY_FIELD: "future-reused while suspended; otherwise inactive consumed bounce_accuracy draw (Magic Coat copy, W27)",
 }
 NATIVE_PATHS = {
     "species": ("side[].pokemon[].id",), "level": ("side[].pokemon[].level",),
@@ -361,6 +367,7 @@ NATIVE_PATHS = {
     "last_used_move": ("UNRESOLVED: native lastMoveUsed not certified (refused when nonzero and Conversion 2 is reachable)",),
     "last_used_type": ("UNRESOLVED: native lastMoveUsed type not certified (refused when nonzero and Conversion 2 is reachable)",),
     CONVERSION_TYPE_FIELD: ("EXTERNAL_CHANCE: conversion_type (Conversion / Conversion 2) draw, saved while suspended",),
+    BOUNCE_ACCURACY_FIELD: ("EXTERNAL_CHANCE: bounce_accuracy (Magic Coat reflected copy's accuracy) draw, saved while suspended",),
 }
 SIDE_NAMES = ("side_one", "side_two")
 BOOST_NAMES = ("attack", "defense", "special_attack", "special_defense", "speed", "accuracy", "evasion")
@@ -393,7 +400,8 @@ SHAPES.update({name: (2,) for name in ("active", "entry_pending", "active_turns"
     "baton_pass", "queued_actions", "queued_stall", "phazing_draws", "secondary_draws", "sleep_talk_draws",
     "spikes", "wish_counter", "wish_amount", "keys", "transformed", "transform_species",
     "queued_switch_target", "queued_run_switch", *SIDE_CONDITION_FIELDS, RANDOM_POWER_FIELD,
-    *FUTURE_SLOT_FIELDS, DELAYED_ACCURACY_FIELD, ACTIVE_MOVE_ACTIONS_FIELD, ITEM_PICK_FIELD, LAST_ITEM_FIELD)})
+    *FUTURE_SLOT_FIELDS, DELAYED_ACCURACY_FIELD, ACTIVE_MOVE_ACTIONS_FIELD, ITEM_PICK_FIELD, LAST_ITEM_FIELD,
+    BOUNCE_ACCURACY_FIELD)})
 SHAPES[NATURE_FIELD] = (2, 6)
 SHAPES.update({name: () for name in ("queued_actor", "pending_residual", "replacement_count", "weather",
     "weather_counter", "turn", "done", "winner", QUICK_CLAW_FIELD)})
@@ -657,7 +665,8 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
         *TRANSFORM_FIELDS, *SIDE_CONDITION_FIELDS, RANDOM_POWER_FIELD, RESIDUAL_TIES_FIELD, MULTIHIT_FIELD,
         *FUTURE_SLOT_FIELDS, DELAYED_ACCURACY_FIELD, ACTIVE_MOVE_ACTIONS_FIELD, STOCKPILE_FIELD, *LOCK_FIELDS,
         ITEM_PICK_FIELD, NATURE_FIELD, *RESTRICTION_FIELDS, *LOCK_ON_FIELDS, *FURY_CUTTER_FIELDS,
-        QUICK_CLAW_FIELD, HELD_EXTRA_FIELD, CRIT_THIRD_FIELD, LAST_ITEM_FIELD, *W26_FIELDS}  # legacy fields remain explicitly unknown
+        QUICK_CLAW_FIELD, HELD_EXTRA_FIELD, CRIT_THIRD_FIELD, LAST_ITEM_FIELD, *W26_FIELDS,
+        BOUNCE_ACCURACY_FIELD}  # legacy fields remain explicitly unknown
     if set(data) - set(FIELD_POLICY) or expected - set(data):
         add("schema", "UNCLASSIFIED_JAX_FIELD", repr(sorted(set(data) ^ expected)))
         return None, gaps, (), False, False
@@ -1143,7 +1152,7 @@ def _native_input_from_data(data, metadata, *, module=None,
     for name in ("effect_draws", "shed_skin_draws", "queued_switch_target", "queued_run_switch", *SIDE_CONDITION_FIELDS,
                  RANDOM_POWER_FIELD, RESIDUAL_TIES_FIELD, MULTIHIT_FIELD, *FUTURE_SLOT_FIELDS, DELAYED_ACCURACY_FIELD,
                  STOCKPILE_FIELD, LOCK_FATIGUE_FIELD, ITEM_PICK_FIELD, *RESTRICTION_FIELDS, *LOCK_ON_FIELDS,
-                 CRIT_THIRD_FIELD, LAST_ITEM_FIELD, *W26_FIELDS):
+                 CRIT_THIRD_FIELD, LAST_ITEM_FIELD, *W26_FIELDS, BOUNCE_ACCURACY_FIELD):
         if name in data:inactive += ((name, data[name]),)
     certificate = Certificate(tuple((k, FIELD_POLICY[k]) for k in sorted(data)),
         tuple((k, NATIVE_PATHS[k]) for k in sorted(data)), raw, static, _metadata_sha(metadata), last, damage, inactive)

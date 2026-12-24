@@ -575,12 +575,14 @@ class UnchangedTests(StepHarness, unittest.TestCase):
         self.assertEqual(self.t.ChanceInputs._fields[8], 'random_power')
         self.assertIsNone(self.t.ChanceInputs._field_defaults['random_power'])
         # Gen 3 batch W05 (wave-2 refit, design ruling Q8): W13's residual_ties stays at CI 9 (frozen prefix); W05's
-        # multihit at CI 10 (None default) is declared separately and exactly.
+        # multihit at CI 10 and W27's bounce_accuracy at CI 11 (None defaults) are declared separately and exactly.
         self.assertEqual(self.t.ChanceInputs._fields[9:10], ('residual_ties',))
         self.assertIsNone(self.t.ChanceInputs._field_defaults['residual_ties'])
         self.assertEqual(self.t.ChanceInputs._fields[10:],
-                         ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type'))
-        for name in ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type'):
+                         ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra',
+                          'crit_third', 'conversion_type', 'bounce_accuracy'))
+        for name in ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra',
+                     'crit_third', 'conversion_type', 'bounce_accuracy'):
             self.assertIsNone(self.t.ChanceInputs._field_defaults[name])
 
     def test_ordinary_moves_are_unchanged_by_the_wiring(self):

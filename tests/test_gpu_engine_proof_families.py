@@ -59,7 +59,7 @@ What is enforced:
   table lists them.
 
 Gen 3 batch W05 (wave-2 refit on K): the waiting-family fixtures that used D03a (WAIT at W05 before W05 landed) now use
-SG-magiccoat, a family that is still WAIT (at W27) with the same shape for these checks: one status / wire_batch pair
+SG-assist, a family that is still WAIT (at W25) with the same shape for these checks: one status / wire_batch pair
 that check_wire_batches and the verifier read, no owner-decision metadata, and no admitted member. Each such test also
 keeps D03a's history: the same mutation on D03a, TODAY now, is flagged as a TODAY family naming a wire batch. The
 unadmitted-member fixture on D04a uses Assist (SG-assist, WAIT at W25; Beat Up until W17 admitted it) instead of
@@ -192,9 +192,9 @@ W11_ADMITTED_FAMILIES = ('S22', 'S23', 'SG-minimize')
 W21_ITEM_LEAVES = {'brightpowder': 'evasion_item', 'laxincense': 'evasion_item', 'machobrace': 'macho_brace',
                    'quickclaw': 'quick_claw', 'focusband': 'focus_band', 'kingsrock': 'kings_rock',
                    'shellbell': 'shell_bell'}
-# The waiting-family fixture of the wire-batch tests (D03a's role until W05 landed): still WAIT, at W27, no admitted
-# member, no owner-decision metadata.
-WAITING_FIXTURE, WAITING_FIXTURE_BATCH = 'SG-magiccoat', 'W27'
+# The waiting-family fixture of the wire-batch tests (D03a's role until W05, SG-magiccoat's until W27): still WAIT, at
+# W25, no admitted member, no owner-decision metadata.
+WAITING_FIXTURE, WAITING_FIXTURE_BATCH = 'SG-assist', 'W25'
 # Gen 3 batch W17 (gpu_engine/ported/m11d.json) admits the five special-damage moves; their four families are TODAY.
 W17_MOVES = frozenset(('lowkick', 'furycutter', 'highjumpkick', 'jumpkick', 'beatup'))
 W17_ADMITTED_FAMILIES = ('S20', 'SG-lowkick', 'SG-furycutter', 'SG-beatup')

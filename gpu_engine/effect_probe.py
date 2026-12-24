@@ -101,7 +101,12 @@ DEFAULT_AUX = dict(entry_ties=[0, 0], initial_tie=0)
 # accuracy hits (0), no second poison (99), no contact proc (59), the shortest Effect Spore sleep (0).
 MULTIHIT_BOUNDS = (8,) + (16,) * 8 + (100,) * 3 + (60,) * 4 + (4,) * 4
 MULTIHIT_ROW = [0] + [15, 0] * 4 + [0, 0, 99] + [59] * 4 + [0] * 4
-OPTIONAL_TAPE = dict(multihit=[list(MULTIHIT_ROW), list(MULTIHIT_ROW)])
+# Gen 3 batch W27: bounce_accuracy [2] in [0, 100), the engine's ChanceInputs.bounce_accuracy, indexed by the Magic Coat
+# holder, is an optional appended bank on the same terms (carries_bank), so a tape recorded before it still steps as
+# recorded. chance_hooks.cjs answers the reflected copy's tryMoveHit roll from bounce_accuracy[holder] (role
+# 'bounce_accuracy') and refuses a reader of it on a tape without it (BOUNCE_ACCURACY_STREAM_ABSENT). Neutral value 0
+# hits (0 < any positive threshold), like the neutral accuracy draw.
+OPTIONAL_TAPE = dict(multihit=[list(MULTIHIT_ROW), list(MULTIHIT_ROW)], bounce_accuracy=[0, 0])
 MULTIHIT_HIT_SAMPLE = (2, 2, 2, 3, 3, 3, 4, 5)    # data/mods/gen3/scripts.ts:420 (multihit.HIT_SAMPLE)
 MULTIHIT_MAX_HITS = 5                             # multihit.MAX_HITS
 MULTIHIT_BEAT_UP_HITS = 6                         # Gen 3 batch W17: Beat Up's sixth hit has a critical and a damage roll only
@@ -119,7 +124,7 @@ BOUNDS = dict(draws=DRAW_BOUNDS, effect=EFFECT_BOUNDS, secondary=100, sleep_talk
               random_power=RANDOM_POWER_BOUND, residual_ties=2, multihit=MULTIHIT_BOUNDS,
               lock_fatigue=LOCK_FATIGUE_BOUND, item_pick=ITEM_PICK_BOUND,
               quick_claw=QUICK_CLAW_BOUND, held_extra=HELD_EXTRA_BOUNDS,
-              crit_third=CRIT_THIRD_BOUND, conversion_type=CONVERSION_TYPE_BOUND)
+              crit_third=CRIT_THIRD_BOUND, conversion_type=CONVERSION_TYPE_BOUND, bounce_accuracy=100)
 
 
 def psywave_percent(draw):
@@ -151,7 +156,8 @@ OPTIONAL = {
 # effect (ChanceInputs.effect), transform (the Transform leaves: compare_lane's transform fields), multihit
 # (ChanceInputs.multihit) and held_extra (ChanceInputs.quick_claw and held_extra); a scenario requiring one of the last two
 # also carries its streams on its tapes.
-REQUIRABLE = tuple(OPTIONAL) + ('item_knocked', 'destiny_bond', 'effect', 'transform', 'multihit', 'held_extra')
+REQUIRABLE = tuple(OPTIONAL) + ('item_knocked', 'destiny_bond', 'effect', 'transform', 'multihit', 'held_extra',
+                                'bounce_accuracy')
 # Transform's state leaves (gpu_engine/state.py); a scenario requiring 'transform' needs them all.
 TRANSFORM_LEAVES = ('transformed', 'transform_species', 'transform_stats', 'transform_moves', 'transform_pp',
                     'transform_hidden_power')
@@ -215,10 +221,16 @@ def _check_value(field, value):
     if type(value) is not int or not 0 <= value < bound:raise ValueError(f'{field}={value}: outside [0,{bound})')
 
 
+def carries_bank(scenario, name):
+    """Whether this scenario's tapes carry the optional bank `name` (OPTIONAL_TAPE): it requires the field, or its
+    tape, tape_steps or axes name one of the bank's fields. Each bank is decided on its own."""
+    return _names_stream(scenario, (name,))
+
+
 def carries_multihit(scenario):
     """Whether this scenario's tapes carry the optional multihit bank (OPTIONAL_TAPE): it requires the field, or its
     tape, tape_steps or axes name one of the bank's fields."""
-    return _names_stream(scenario, ('multihit',))
+    return carries_bank(scenario, 'multihit')
 
 
 def carries_held_extra(scenario):
@@ -263,7 +275,7 @@ def _set(tape, field, value):
 def step_inputs(scenario, case, step):
     """(Showdown tape body, engine auxiliary inputs) for one ordinary step of one case."""
     tape = copy.deepcopy(DEFAULT_TAPE);aux = copy.deepcopy(DEFAULT_AUX)
-    if carries_multihit(scenario):tape.update(copy.deepcopy(OPTIONAL_TAPE))
+    tape.update({name: copy.deepcopy(bank) for name, bank in OPTIONAL_TAPE.items() if carries_bank(scenario, name)})
     if carries_held_extra(scenario):tape.update(copy.deepcopy(HELD_TAPE))
     for field, value in scenario.get('tape', {}).items():_set(tape if _parse_field(field)[0] in tape else aux, field, value)
     for field, value in scenario.get('tape_steps', {}).get(str(step), {}).items():
@@ -598,7 +610,7 @@ class Engine:
         self.fields |= ({'destiny_bond'} if self.destiny_bond is not None else set())
         self.fields |= ({'effect'} if 'effect' in transition.ChanceInputs._fields else set())
         self.fields |= ({'transform'} if set(TRANSFORM_LEAVES) <= set(state_module.BattleState._fields) else set())
-        self.fields |= ({'multihit'} if 'multihit' in transition.ChanceInputs._fields else set())
+        self.fields |= {name for name in OPTIONAL_TAPE if name in transition.ChanceInputs._fields}
         self.fields |= ({'held_extra'} if {'quick_claw', 'held_extra'} <= set(transition.ChanceInputs._fields) else set())
         self.has_effect = 'effect' in transition.ChanceInputs._fields
         self.pstep = None
@@ -686,6 +698,13 @@ class Engine:
             if any(carried) and not all(carried):
                 raise ValueError('MULTIHIT_BANK_MIXED: every tape of one step carries the multihit bank, or none does')
             if all(carried):fields['multihit']=stack('multihit')
+        # Gen 3 batch W27: the optional bounce_accuracy pair on the same terms (absent: the engine's key-derived stream,
+        # and chance_hooks.cjs refuses every simulator reader of it, BOUNCE_ACCURACY_STREAM_ABSENT).
+        if 'bounce_accuracy' in self.transition.ChanceInputs._fields:
+            carried = ['bounce_accuracy' in t for t in tapes]
+            if any(carried) and not all(carried):
+                raise ValueError('BOUNCE_ACCURACY_BANK_MIXED: every tape of one step carries bounce_accuracy, or none does')
+            if all(carried):fields['bounce_accuracy']=stack('bounce_accuracy')
         # Gen 3 batch W06: the same explicit lock_fatigue pair the Showdown tape carries (never key-derived here).
         if 'lock_fatigue' in self.transition.ChanceInputs._fields:fields['lock_fatigue']=stack('lock_fatigue')
         # Gen 3 batch W21: the two held-item streams, by the same rule (every tape of the step carries both, or none does).
@@ -968,7 +987,7 @@ def run_scenario(scenario, engine, showdown, metadata, device=None):
     for record in records:counts[record['status']] = counts.get(record['status'], 0) + 1
     out = dict(schema=RESULT_SCHEMA, move=scenario['move'], format=scenario['format'], cases=len(records),
         status_counts=counts, expectation=scenario.get('expect'), expectation_met=met, expectation_detail=reason,
-        engine_fields=sorted(engine.fields), neutral_engine_fields=sorted(set(REQUIRABLE) - engine.fields - {'effect', 'multihit', 'held_extra'}),
+        engine_fields=sorted(engine.fields), neutral_engine_fields=sorted(set(REQUIRABLE) - engine.fields - {'effect', 'held_extra', *OPTIONAL_TAPE}),
         require_fields=scenario.get('require_fields', []),
         effect_stream_in_engine=engine.has_effect, sets=prepared['sets'], script=scenario['script'],
         axes=scenario.get('axes', []), results=records)

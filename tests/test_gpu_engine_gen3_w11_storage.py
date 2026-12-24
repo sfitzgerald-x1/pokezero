@@ -48,13 +48,14 @@ class ComparisonGenerationTests(unittest.TestCase):
         self.assertEqual(f.LOCK_ON_FIELDS, LOCK_ON_FIELDS)
         self.assertEqual(f.STATE_FIELDS, frozenset(self.State._fields))
         self.assertEqual(f.STATE_SCHEMAS[0], f.STATE_FIELDS)
-        self.assertEqual(f.STATE_SCHEMAS[1], f.PRE_COPY_FIELDS)
-        self.assertEqual(f.STATE_SCHEMAS[2], f.PRE_LAST_ITEM_FIELDS)
-        self.assertEqual(f.STATE_SCHEMAS[3], f.PRE_CRIT_THIRD_FIELDS)
-        self.assertEqual(f.STATE_SCHEMAS[4], f.PRE_HELD_EXTRA_FIELDS)
-        self.assertEqual(f.STATE_SCHEMAS[5], f.PRE_PARTY_ORDER_FIELDS)
-        self.assertEqual(f.STATE_SCHEMAS[6], f.PRE_LOCK_ON_FIELDS)
-        self.assertEqual(f.STATE_SCHEMAS[7], f.PRE_RESTRICTION_FIELDS)
+        self.assertEqual(f.STATE_SCHEMAS[1], f.PRE_BOUNCE_ACCURACY_FIELDS)
+        self.assertEqual(f.STATE_SCHEMAS[2], f.PRE_COPY_FIELDS)
+        self.assertEqual(f.STATE_SCHEMAS[3], f.PRE_LAST_ITEM_FIELDS)
+        self.assertEqual(f.STATE_SCHEMAS[4], f.PRE_CRIT_THIRD_FIELDS)
+        self.assertEqual(f.STATE_SCHEMAS[5], f.PRE_HELD_EXTRA_FIELDS)
+        self.assertEqual(f.STATE_SCHEMAS[6], f.PRE_PARTY_ORDER_FIELDS)
+        self.assertEqual(f.STATE_SCHEMAS[7], f.PRE_LOCK_ON_FIELDS)
+        self.assertEqual(f.STATE_SCHEMAS[8], f.PRE_RESTRICTION_FIELDS)
         self.assertEqual(f.PRE_LOCK_ON_FIELDS, f.PRE_PARTY_ORDER_FIELDS - frozenset(LOCK_ON_FIELDS))
         self.assertEqual(f.PRE_LOCK_ON_FIELDS, f.PRE_RESTRICTION_FIELDS | frozenset(RESTRICTION_FIELDS))
         self.assertEqual(len(f.STATE_SCHEMAS), len(set(f.STATE_SCHEMAS)))
@@ -126,14 +127,14 @@ class OrdinaryPanelTests(unittest.TestCase):
         state = self.batched(raw)
         self.assertEqual(np.asarray(state.lock_on_counter)[0].tolist(), raw['lock_on_counter'])
         self.assertEqual(np.asarray(state.lock_on_target)[0].tolist(), raw['lock_on_target'])
-        later = g.W17_FIELDS + g.HELD_EXTRA_FIELDS + g.CRIT_THIRD_FIELDS + g.LAST_ITEM_FIELDS + g.COPY_FIELDS
+        later = g.W17_FIELDS + g.HELD_EXTRA_FIELDS + g.CRIT_THIRD_FIELDS + g.LAST_ITEM_FIELDS + g.COPY_FIELDS + g.BOUNCE_ACCURACY_FIELDS
         older = self.batched(self.raw(drop=LOCK_ON_FIELDS + later), installations=g.FRESH_CONSTRUCTION)
         self.assertEqual(np.asarray(older.lock_on_counter)[0].tolist(), [[0] * 6] * 2)
         self.assertEqual(np.asarray(older.lock_on_target)[0].tolist(), [[-1] * 6] * 2)
 
     def test_refusals(self):
         from gpu_engine import finite_gameplay_comparison as g
-        later = g.W17_FIELDS + g.HELD_EXTRA_FIELDS + g.CRIT_THIRD_FIELDS + g.LAST_ITEM_FIELDS + g.COPY_FIELDS
+        later = g.W17_FIELDS + g.HELD_EXTRA_FIELDS + g.CRIT_THIRD_FIELDS + g.LAST_ITEM_FIELDS + g.COPY_FIELDS + g.BOUNCE_ACCURACY_FIELDS
         with self.assertRaisesRegex(ValueError, 'partial Lock-On layout'):
             self.batched(self.raw(drop=('lock_on_target',) + later))
         with self.assertRaisesRegex(ValueError, 'Lock-On leaves on a layout from before W10'):
@@ -153,7 +154,8 @@ class TableGateGenerationTests(unittest.TestCase):
 
     def test_registry_and_schemas(self):
         tg = self.tg
-        self.assertEqual(tg.CURRENT_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v15')
+        self.assertEqual(tg.CURRENT_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v16')
+        self.assertEqual(tg.V15_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v15')
         self.assertEqual(tg.V14_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v14')
         self.assertEqual(tg.V13_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v13')
         self.assertEqual(tg.V12_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v12')
@@ -164,7 +166,7 @@ class TableGateGenerationTests(unittest.TestCase):
         counter, target = (tg.get_added_leaf('state.' + n) for n in LOCK_ON_FIELDS)
         self.assertEqual((counter.shape_suffix, counter.dtype, counter.fill), ((2, 6), 'int32', 0))
         self.assertEqual((target.shape_suffix, target.dtype, target.fill), ((2, 6), 'int32', -1))
-        w26 = ('state.conversion_type_draws', 'state.last_used_move', 'state.last_used_type', 'state.mimic_restore', 'state.pp_ups')
+        w26 = ('state.bounce_accuracy_draws', 'state.conversion_type_draws', 'state.last_used_move', 'state.last_used_type', 'state.mimic_restore', 'state.pp_ups')
         self.assertEqual(tg.get_snapshot_schema(tg.V9_SNAPSHOT_SCHEMA).omitted_leaves,
                          tuple(sorted(('state.crit_third_draws', 'state.fury_cutter_mult', 'state.fury_cutter_turns',
                                        'state.held_extra_draws', 'state.last_item', 'state.lock_on_counter', 'state.lock_on_target',
@@ -213,7 +215,7 @@ class TableGateGenerationTests(unittest.TestCase):
 
     def test_historical_v9_and_v8_fill_the_empty_pair_and_refuse_a_live_bit(self):
         later = ('fury_cutter_mult', 'fury_cutter_turns', 'party_order', 'quick_claw_draw', 'held_extra_draws', 'crit_third_draws', 'last_item',
-                 'mimic_restore', 'pp_ups', 'last_used_move', 'last_used_type', 'conversion_type_draws')
+                 'mimic_restore', 'pp_ups', 'last_used_move', 'last_used_type', 'conversion_type_draws', 'bounce_accuracy_draws')
         for schema, dropped in ((self.tg.V9_SNAPSHOT_SCHEMA, LOCK_ON_FIELDS + later),
                                 (self.tg.V8_SNAPSHOT_SCHEMA, RESTRICTION_FIELDS + LOCK_ON_FIELDS + later)):
             with self.subTest(schema=schema), tempfile.TemporaryDirectory() as folder:

@@ -145,7 +145,7 @@ W13_STATE_LEAVES = ('residual_tie_draws',)          # state.py:128-132
 # Gen 3 batch W05 (wave-2 refit, frozen layout): W05's saved multihit copy is the one later leaf declared after W13's
 # (BattleState position 83, after residual_tie_draws at 82). Before W05 this was () ("no later wave's leaf is declared in
 # state.py at this head").
-# Gen 3 wave 3..11 (W26 leaves 115-119).
+# Gen 3 wave 3..12 (W26 leaves 115-119, W27 leaf 120).
 LATER_STATE_LEAVES = ('multihit_draws', 'future_counter', 'future_move', 'future_damage', 'future_source',
                       'delayed_accuracy_draws', 'active_move_actions', 'stockpile_layers',
                       'locked_move', 'locked_counter', 'locked_aux', 'bide_damage', 'bide_source',
@@ -154,7 +154,8 @@ LATER_STATE_LEAVES = ('multihit_draws', 'future_counter', 'future_move', 'future
                       'taunt_counter', 'disable_counter', 'disable_move', 'lock_on_counter', 'lock_on_target',
                       'fury_cutter_mult', 'fury_cutter_turns', 'party_order',
                       'quick_claw_draw', 'held_extra_draws', 'crit_third_draws', 'last_item',
-                      'mimic_restore', 'pp_ups', 'last_used_move', 'last_used_type', 'conversion_type_draws')
+                      'mimic_restore', 'pp_ups', 'last_used_move', 'last_used_type', 'conversion_type_draws',
+                      'bounce_accuracy_draws')
 # gpu_engine/transition.py:58-94: MoveTable through Gen 3 batch W04's side_conditions, in declaration order; W13's
 # residual_volatiles follows it (:95-96); W15's random_power is declared after it, "appended last" (:97-98).
 PRE_W13_MOVE_TABLE = (
@@ -165,10 +166,10 @@ PRE_W13_MOVE_TABLE = (
     'formula_moves', 'side_conditions')
 W13_TABLE_FIELDS = ('residual_volatiles',)          # transition.py:95-96
 # W15, declared after W13; then Gen 3 batch W05's multihit and held_extra (wave-2 refit, frozen layout: MoveTable
-# positions 39 and 40). Before W05 this was ('random_power',). Rage / Leppa batch through W26 (copy 52).
+# positions 39 and 40). Before W05 this was ('random_power',). Rage / Leppa batch through W26 (copy 52) and W27 (reflect_steal 53).
 LATER_TABLE_FIELDS = ('random_power', 'multihit', 'held_extra', 'power_markers', 'berries', 'future_attack',
                       'gated_moves', 'stockpile', 'locked_moves', 'two_turn', 'move_targets', 'restrictions', 'markers',
-                      'special_damage', 'copy')
+                      'special_damage', 'copy', 'reflect_steal')
 
 
 def appended_layout_problems(names, prefix, own, later=()):
@@ -263,8 +264,8 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(names.index('residual_ties'), 9)
         self.assertEqual(names.count('residual_ties'), 1)
         self.assertIsNone(fields[9].value.value)
-        self.assertEqual(names[10:], ['multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type'])
-        for i in range(10, 18):
+        self.assertEqual(names[10:], ['multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type', 'bounce_accuracy'])
+        for i in range(10, 19):
             self.assertIsNone(fields[i].value.value)
 
     def test_the_state_leaf_is_last_and_the_table_field_appended(self):
@@ -383,8 +384,10 @@ class SourceTests(unittest.TestCase):
                 previous = sync_at
 
     def test_the_faint_block_clears_faint_clear(self):
-        # Mutation negative "faint block not clearing CURSED" (also FaintClearTests).
-        self.assertIn('~(DESTINY_BOND|TRUANT|residual_volatiles.FAINT_CLEAR|FOCUS_ENERGY)', self.source)   # W18 appends bit 9
+        # Mutation negative "faint block not clearing CURSED" (also FaintClearTests). The whole mask, exactly once:
+        # W18 appended FOCUS_ENERGY (bit 9) and W27 appended interception.TURN_LOCAL (bits 23-24), keeping every earlier term.
+        mask = '~(DESTINY_BOND|TRUANT|residual_volatiles.FAINT_CLEAR|FOCUS_ENERGY|interception.TURN_LOCAL)&0xffffffff)'
+        self.assertEqual(self.source.count(mask), 1)
 
 
 class ModuleLiteralTests(unittest.TestCase):
@@ -1040,15 +1043,19 @@ class PlannerPredicateTests(unittest.TestCase):
         bounds = (8,) + (16,) * 8 + (100,) * 3 + (60,) * 4 + (4,) * 4
         w05 = [(f'multihit.{s}.{c}', bound) for s in range(2) for c, bound in enumerate(bounds)]
         self.assertEqual(list(finite_law.COORDINATES[at + 8:at + 48]), w05)
-        # Gen 3 waves 3..9 declared suffix after W05's multihit block.
+        # Gen 3 waves 3..12 declared suffix after W05's multihit block.
         self.assertEqual(list(finite_law.COORDINATES[at + 48:at + 54]),
                          [('delayed_accuracy.0', 100), ('delayed_accuracy.1', 100),
                           ('lock_fatigue.0', 4), ('lock_fatigue.1', 4),
                           ('item_pick.0', 60), ('item_pick.1', 60)])
         self.assertEqual(list(finite_law.COORDINATES[at + 54:at + 85]),
                          [('quick_claw', 5)] + [(f'held_extra.{s}.{c}', 100 if c < 6 else 10) for s in range(2) for c in range(15)])
-        self.assertEqual(list(finite_law.COORDINATES[at + 85:]),
+        self.assertEqual(list(finite_law.COORDINATES[at + 85:at + 97]),
                          [(f'crit_third.{s}.{h}', 3) for s in range(2) for h in range(1, 7)])
+        self.assertEqual(list(finite_law.COORDINATES[at + 97:at + 99]),
+                         [('conversion_type.0', 12252240), ('conversion_type.1', 12252240)])
+        self.assertEqual(list(finite_law.COORDINATES[at + 99:]),
+                         [('bounce_accuracy.0', 100), ('bounce_accuracy.1', 100)])
 
     def test_future_state_policy(self):
         source = (ROOT / 'gpu_engine' / 'future_state.py').read_text(encoding='utf-8')

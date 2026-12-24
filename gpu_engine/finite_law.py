@@ -73,6 +73,9 @@ CRIT_THIRD_BOUND = 3
 # ChanceInputs.conversion_type [B,2] in [0, 12252240), salt 4472135; 12252240 = lcm(1..17), so Observation("modulo", n) is
 # exact for every candidate count n <= 17 (Conversion n <= 4, Conversion 2 n <= 17). Its cells are ResidueDomains (below).
 CONVERSION_TYPE_BOUND = 12252240
+# Gen 3 batch W27 (WIRE-RULINGS M15.R6 / G9): transition.BOUNCE_ACCURACY_BOUND restated without importing JAX.
+# ChanceInputs.bounce_accuracy [B,2] in [0, 100), salt 4582575, indexed by the Magic Coat holder.
+BOUNCE_ACCURACY_BOUND = 100
 # Names follow ChanceInputs, without importing JAX or mutating a native flag. The effect stream is appended last
 # (§6), so every earlier coordinate keeps its position.
 COORDINATES = tuple(
@@ -116,6 +119,9 @@ COORDINATES = tuple(
     # Gen 3 batch W26 (P7b): ChanceInputs.conversion_type, appended after crit_third.* so every earlier coordinate keeps its
     # position. One coordinate per side (the actor's column).
     + [(f"conversion_type.{side}", CONVERSION_TYPE_BOUND) for side in range(2)]
+    # Gen 3 batch W27 (G9): ChanceInputs.bounce_accuracy, appended after conversion_type.* so every earlier coordinate keeps its
+    # position. One coordinate per REFLECTING HOLDER side.
+    + [(f"bounce_accuracy.{holder}", BOUNCE_ACCURACY_BOUND) for holder in range(2)]
 )
 EFFECT_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("effect."))
 RANDOM_POWER_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("random_power."))
@@ -127,6 +133,7 @@ ITEM_PICK_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith
 HELD_EXTRA_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("held_extra."))
 CRIT_THIRD_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("crit_third."))
 CONVERSION_TYPE_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("conversion_type."))
+BOUNCE_ACCURACY_COORDINATES = tuple(name for name, _ in COORDINATES if name.startswith("bounce_accuracy."))
 
 
 def chance_fields(values: Mapping[str, int]) -> dict:
@@ -144,6 +151,7 @@ def chance_fields(values: Mapping[str, int]) -> dict:
     And for `item_pick` (W19, registered at wave 6): both sides are always passed.
     And for `quick_claw` (one value) and `held_extra` ([2][15]) (W21): always passed, never left None.
     And for `conversion_type` (W26): both sides are always passed.
+    And for `bounce_accuracy` (W27): both holder columns are always passed.
     """
     missing = [name for name, _ in COORDINATES if name not in values]
     if missing:
@@ -165,6 +173,7 @@ def chance_fields(values: Mapping[str, int]) -> dict:
         # Gen 3 batch W18: all twelve crit_third coordinates are always passed, never left None.
         crit_third=[[values[f"crit_third.{s}.{h}"] for h in range(1, CRIT_THIRD_HITS + 1)] for s in range(2)],
         conversion_type=[values[name] for name in CONVERSION_TYPE_COORDINATES],
+        bounce_accuracy=[values[f"bounce_accuracy.{h}"] for h in range(2)],
         effect=[[values[f"effect.{s}.{c}"] for c in range(len(EFFECT_BOUNDS))] for s in range(2)])
 
 

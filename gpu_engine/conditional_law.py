@@ -17,8 +17,8 @@ from .fidelity_panel import WholeSlotUnknown, table_snapshot
 from .finite_law import Axis, Case, COORDINATES, Observation, Plan
 
 
-# Gen 3 wave 7 (W10) + W17 + W24 + W26: restrictions, party_order, special_damage, item_transfer, copy_moves enrolled in sorted places (equal to the planners' module lists).
-KERNEL_MODULES = tuple("absorption action_history baton berries combat copy_moves critical damage_moves effects encore entry focus_punch forecast formula_moves future_attack gated_moves held_extra infatuation item_transfer items linked_traps locked_moves markers mechanics multihit ohko party_order phazing power_markers pressure pursuit random_power request_law residual_order residual_volatiles restrictions secondary self_destruct side_conditions sleep_talk solar_beam special_damage state stockpile sustain transform transition two_turn variable_moves weather".split())
+# Gen 3 wave 7 (W10) + W17 + W24 + W26 + W27: restrictions, party_order, special_damage, item_transfer, copy_moves, reflect_steal enrolled in sorted places (equal to the planners' module lists).
+KERNEL_MODULES = tuple("absorption action_history baton berries combat copy_moves critical damage_moves effects encore entry focus_punch forecast formula_moves future_attack gated_moves held_extra infatuation item_transfer items linked_traps locked_moves markers mechanics multihit ohko party_order phazing power_markers pressure pursuit random_power reflect_steal request_law residual_order residual_volatiles restrictions secondary self_destruct side_conditions sleep_talk solar_beam special_damage state stockpile sustain transform transition two_turn variable_moves weather".split())
 # One whole-file sha256 per kernel module, in KERNEL_MODULES order (it replaced a single KERNEL_SHA256 over them).
 KERNEL_PINS = {
     'absorption.py': '2d684602eb9aa69bc470b215c188533b0e1c4d8495dd5b71ca2508dc38f20623',
@@ -53,6 +53,7 @@ KERNEL_PINS = {
     'pressure.py': '73eefb16678fedf1885a4e11cbc8954d15706592742caa6b0b673fb4d63d698c',
     'pursuit.py': '4c1797bdac4635b88c640a474bedf34d92b7b2b46ad7f53cae54f1d6029160f5',
     'random_power.py': '19de7a7ae880a2e0a937a415aa166d96fb672d2f26af4d78e4ad292c4db46a6f',
+    'reflect_steal.py': 'a77902262f46b614b79c6c237626872686bbcf3f4eac854080a47c158d4f61f7',
     'request_law.py': '8acf28d930a70919282730766efed27305bc3e227c403ef3952c590960cb8a20',
     'residual_order.py': '9626de85cfcba4ed55043a4907d71d1d74cd8cb509b6f645a41f8cb3987f27ca',
     'residual_volatiles.py': '84b6e38592e08a7ffa9fd6f07433ec8d735555f1be2a26cc3f37ad4274dea46b',
@@ -63,20 +64,20 @@ KERNEL_PINS = {
     'sleep_talk.py': '968a78ddde87158b13f68dfcacc2158f07336d82c1be472d2283421e8583c154',
     'solar_beam.py': '5463e103392e24df7cc560003740b7e425aba766a0d1bba90ff4428606849155',
     'special_damage.py': 'dea5cbd72a435d9b115f20957f87731438ae6b4393bad35a1c84282dabf57bd0',
-    'state.py': 'dcd0297fed94fbd6c8436278897571b7bcb2379d3c0ec15c2872be120e28d558',
+    'state.py': '5b04852d79b3942533146507af09352c628e71c069612e0a409a65575e07b23a',
     'stockpile.py': '19a1a0c6b28df3591b19272ca9e82b907a93028d586d8fb5aff8efa7c20e713c',
     'sustain.py': '0b575a55f091312679058e0ab990116b1f2348f163654ae777e293c1e7b51b24',
     'transform.py': 'e0f6319372ddcb533d5d5cdc3724461d171b940dd54d3fc16dec855eba90f3f3',
-    'transition.py': '60876dc2f24d94dca3213e8842661c9715b912965363280e1483a644c9bad62d',
+    'transition.py': '4c583da810dd611a0e01151169be26028214c84b10f563f3eee6ad06972ad1c5',
     'two_turn.py': 'ff85923a1efa74c18c1d3b7befd0171378d751e88eb34e0a773def30f24d7819',
     'variable_moves.py': '0d3655aac5b547782457be46ebfee0b8b66ece3a360d05d4ec34cebbf801ea6d',
     'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',
 }
 MAPPING_PINS = {
-    'conditioned_future.py': 'a9b37c9e87a6ea502bca2879d04f8dbb4bb3b8cd9f9e8f672084099660f239bb',
+    'conditioned_future.py': '7b853aafc621f309728b3665ae0629e8adeec018ca0f356f4e305f956e44a76e',
     'fidelity_panel.py': 'ec399ca76feadbc9cf67188c5d1b21dde614abaffb1001c20385a818fbb0944c',
-    'finite_law.py': 'e5c504b121602d1361b251b774a596a20bf39f79eae21acfaa53d5051e2f89f9',
-    'future_state.py': '19580128606f563ff4fc8c142c3246e7c3626778806fef44e3dede4c389977bb',
+    'finite_law.py': 'f28d48cd38e78f7c57fbf028d67b5b4fc31b11e32f2b631179528082df54b2c5',
+    'future_state.py': 'cbf79d54618c708de6396fa437e34240462448d084db388686fc25e36d8a401b',
 }
 
 
@@ -166,6 +167,12 @@ def _law():
             # (conditioned_future.SAVED_CONVERSION_TYPE).
             axes.append(Axis(name, (), inactive_reason="A legal live pending-residual request replays its saved "
                 "conversion_type copy (state.conversion_type_draws), overriding this fresh coordinate"))
+        elif name.startswith("bounce_accuracy."):
+            # Gen 3 batch W27 (M15.R6 / G9): the resumed step reads state.bounce_accuracy_draws (transition.py,
+            # where(resuming, state.bounce_accuracy_draws, ..)); the copy joins every suspended key
+            # (conditioned_future.SAVED_BOUNCE_ACCURACY). A queued reader is refused by name in plan_for_suspension.
+            axes.append(Axis(name, (), inactive_reason="A legal live pending-residual request replays its saved "
+                "bounce_accuracy copy (state.bounce_accuracy_draws), overriding this fresh coordinate"))
         else:
             reason = ("No unresolved initial entry; initial_tie is not consumed" if name == "initial_tie"
                 else "A legal live pending-residual request uses its saved capsule, overriding this fresh coordinate")
@@ -586,6 +593,42 @@ def _queued_crit_ratio_four(table, data):
                for move in data["moves"][actor][active])
 
 
+# Gen 3 batch W27 (WIRE-RULINGS M15.R6 / G9, X12, X13): the saved bounce_accuracy copy. A resumed step replays
+# state.bounce_accuracy_draws (transition.py: bounce_accuracy_draws = where(resuming, state.bounce_accuracy_draws, fresh)),
+# read only when a Magic Coat holder reflects a numeric-accuracy move. conditioned_future binds the copy into every
+# suspended key (SAVED_BOUNCE_ACCURACY, the required keyword-only `saved_bounce_accuracy` of _complete_key). The version-1
+# native resume wire (CAPSULE_FIELDS, unchanged) cannot carry it, so a resumed root is refused by this name when the
+# queued actor's active knows a reflectable move AND any member of the opposing party holds the MAGIC_COAT bit.
+SAVED_BOUNCE_ACCURACY_QUEUED_MOVE = "SAVED_BOUNCE_ACCURACY_QUEUED_MOVE"
+SAVED_BOUNCE_ACCURACY_MAGIC_COAT = 1 << 24   # reflect_steal.MAGIC_COAT, restated without importing JAX
+
+
+def _reflectable_flags(table):
+    """Gen 3 batch W27: per move, Gen 3 flags.reflectable (MoveTable.reflect_steal.reflectable); () for a table (or host
+    dictionary) without the family."""
+    group = table.get("reflect_steal") if isinstance(table, dict) else getattr(table, "reflect_steal", None)
+    if group is None:
+        return ()
+    values = group.get("reflectable") if isinstance(group, dict) else getattr(group, "reflectable", None)
+    if values is None:
+        return ()
+    return tuple(bool(value) for value in (values.tolist() if hasattr(values, "tolist") else values))
+
+
+def _queued_bounce_accuracy_reachable(table, data):
+    """Gen 3 batch W27: whether the resumed step can read the saved bounce_accuracy copy: a live queued actor whose ACTIVE
+    knows a reflectable move (the same active-moves argument as _queued_random_power_reachable) and an opposing party
+    member holding the MAGIC_COAT bit."""
+    actor = data["queued_actor"]
+    if actor not in (0, 1):
+        return False
+    flags = _reflectable_flags(table)
+    active = data["active"][actor]
+    if not any(0 <= move < len(flags) and flags[move] for move in data["moves"][actor][active]):
+        return False
+    return any(int(data["volatile"][1 - actor][p]) & SAVED_BOUNCE_ACCURACY_MAGIC_COAT for p in range(6))
+
+
 def plan_for_suspension(state, index, actions, table, metadata, *, certificate,
                         cap, native_module=None, search_module=None):
     """Bind legality and all four fresh entry-tie cases before JAX executes.
@@ -694,6 +737,11 @@ def plan_for_suspension(state, index, actions, table, metadata, *, certificate,
             return refuse(SAVED_CONVERSION_TYPE_QUEUED_MOVE, "The queued actor's active knows Conversion or Conversion 2, "
                 "which reads the saved conversion_type_draws copy in the resumed step (W26, P7b); the version-1 native "
                 "resume wire (CAPSULE_FIELDS) cannot carry it, so the native successor cannot be conditioned on the same draw")
+        # Gen 3 batch W27: after the refusals above, so none of their names changes.
+        if _queued_bounce_accuracy_reachable(table, data):
+            return refuse(SAVED_BOUNCE_ACCURACY_QUEUED_MOVE, "The queued actor's active knows a reflectable move and the "
+                "opposing party holds a Magic Coat bit: the reflected copy's accuracy reads the saved bounce_accuracy_draws "
+                "copy in the resumed step (W27), which the version-1 native resume wire (CAPSULE_FIELDS) cannot carry")
         from .transition import action_mask
         # The actual supplied table participates in legality. No native-value
         # equality test is used to hide deterministic table divergences.

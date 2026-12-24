@@ -72,7 +72,9 @@ def poisoned(state, reference):
         quick_claw_draw=j.asarray((np.asarray(reference.quick_claw) + 1) % 5, j.int32),
         held_extra_draws=j.asarray((np.asarray(reference.held_extra) + 1) % W21_BOUNDS, j.int32),
         crit_third_draws=j.asarray((np.asarray(reference.crit_third) + 1) % 3, j.int32),   # W18: every cell differs
-        conversion_type_draws=j.asarray((np.asarray(reference.conversion_type) + 1) % W26_BOUND, j.int32))
+        conversion_type_draws=j.asarray((np.asarray(reference.conversion_type) + 1) % W26_BOUND, j.int32),
+        # W27 (G9): the saved bounce_accuracy operand, poisoned the same way.
+        bounce_accuracy_draws=j.asarray((np.asarray(reference.bounce_accuracy) + 1) % 100, j.int32))
 
 
 class TailSavedOperands(unittest.TestCase):
@@ -90,7 +92,8 @@ class TailSavedOperands(unittest.TestCase):
                              ('multihit_draws', 'multihit'), ('delayed_accuracy_draws', 'delayed_accuracy'),
                              ('lock_fatigue_draws', 'lock_fatigue'), ('item_pick_draws', 'item_pick'),
                              ('quick_claw_draw', 'quick_claw'), ('held_extra_draws', 'held_extra'),
-                             ('crit_third_draws', 'crit_third'), ('conversion_type_draws', 'conversion_type')):
+                             ('crit_third_draws', 'crit_third'), ('conversion_type_draws', 'conversion_type'),
+                             ('bounce_accuracy_draws', 'bounce_accuracy')):
             with self.subTest(leaf=leaf):
                 np.testing.assert_array_equal(np.asarray(getattr(state, leaf)), np.asarray(getattr(sample, stream)))
 
@@ -192,7 +195,12 @@ class TailSavedOperands(unittest.TestCase):
             quick_claw_two_rows=r._replace(quick_claw=j.concatenate((r.quick_claw, r.quick_claw))),
             held_extra_none=r._replace(held_extra=None),
             held_extra_fourteen_columns=r._replace(held_extra=r.held_extra[:, :, :14]),
-            held_extra_float=r._replace(held_extra=r.held_extra.astype(j.float32)))
+            held_extra_float=r._replace(held_extra=r.held_extra.astype(j.float32)),
+            # W27: malformed bounce_accuracy operands refuse by the same name.
+            bounce_accuracy_none=r._replace(bounce_accuracy=None),
+            bounce_accuracy_eight_columns=r._replace(bounce_accuracy=j.zeros((1, 8), j.int32)),
+            bounce_accuracy_two_rows=r._replace(bounce_accuracy=j.concatenate((r.bounce_accuracy, r.bounce_accuracy))),
+            bounce_accuracy_float=r._replace(bounce_accuracy=r.bounce_accuracy.astype(j.float32)))
         for label, sample in cases.items():
             with self.subTest(sample=label), patch.object(pending_chance, 'sample_chance_inputs', return_value=sample):
                 with self.assertRaisesRegex(ValueError, '^' + tail.SAVED_OPERAND_UNAVAILABLE + '$'):
@@ -307,16 +315,17 @@ class TailSavedOperands(unittest.TestCase):
         np.testing.assert_array_equal(np.asarray(state.held_extra_draws), np.asarray(start.held_extra_draws))
         np.testing.assert_array_equal(np.asarray(state.crit_third_draws), np.asarray(start.crit_third_draws))
         np.testing.assert_array_equal(np.asarray(state.conversion_type_draws), np.asarray(start.conversion_type_draws))
+        np.testing.assert_array_equal(np.asarray(state.bounce_accuracy_draws), np.asarray(start.bounce_accuracy_draws))
 
     def test_the_optimized_residual_tuple_carries_both_operands(self):
         """Before: _Residual had six fields, so consumed() dropped both operands (AttributeError on .random_power).
-        W05..W26 append their saved operands in exact order."""
+        W05..W27 append their saved operands in exact order."""
         self.assertEqual(pending_chance._Residual._fields[:6],
                          ('draws', 'phazing', 'secondary', 'sleep_talk', 'effect', 'shed_skin'))
         self.assertEqual(pending_chance._Residual._fields[6:8], ('random_power', 'residual_ties'))
         self.assertEqual(pending_chance._Residual._fields[8:],
                          ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra',
-                          'crit_third', 'conversion_type'))
+                          'crit_third', 'conversion_type', 'bounce_accuracy'))
         self.assertTrue(set(pending_chance._Residual._fields) <= set(transition.ChanceInputs._fields))
         self.assertEqual(tail.SAVED_OPERANDS[:2], (('random_power_draws', 'random_power'),
                                                    ('residual_tie_draws', 'residual_ties')))
@@ -327,11 +336,13 @@ class TailSavedOperands(unittest.TestCase):
                                                    ('quick_claw_draw', 'quick_claw'),
                                                    ('held_extra_draws', 'held_extra'),
                                                    ('crit_third_draws', 'crit_third'),
-                                                   ('conversion_type_draws', 'conversion_type')))
+                                                   ('conversion_type_draws', 'conversion_type'),
+                                                   ('bounce_accuracy_draws', 'bounce_accuracy')))
         self.assertEqual({leaf for leaf, _ in tail.SAVED_OPERANDS},
                          {'random_power_draws', 'residual_tie_draws', 'multihit_draws',
                           'delayed_accuracy_draws', 'lock_fatigue_draws', 'item_pick_draws',
-                          'quick_claw_draw', 'held_extra_draws', 'crit_third_draws', 'conversion_type_draws'})
+                          'quick_claw_draw', 'held_extra_draws', 'crit_third_draws', 'conversion_type_draws',
+                          'bounce_accuracy_draws'})
         consumed = pending_chance.consumed(self.reference)
         for stream in pending_chance._Residual._fields:
             with self.subTest(stream=stream):
@@ -358,7 +369,8 @@ class RegressIntegritySum(unittest.TestCase):
                       multihit_integrity_failures=0, delayed_accuracy_integrity_failures=0,
                       lock_fatigue_integrity_failures=0, item_pick_integrity_failures=0,
                       held_extra_integrity_failures=0, quick_claw_integrity_failures=0,
-                      crit_third_integrity_failures=0, conversion_type_integrity_failures=0)
+                      crit_third_integrity_failures=0, conversion_type_integrity_failures=0,
+                      bounce_accuracy_integrity_failures=0)
         counts.update(changed)
         return counts
 
@@ -381,7 +393,9 @@ class RegressIntegritySum(unittest.TestCase):
                                                          'held_extra_integrity_failures',
                                                          'quick_claw_integrity_failures',
                                                          'crit_third_integrity_failures',
-                                                         'conversion_type_integrity_failures'))     # W08..W26 last
+                                                         'conversion_type_integrity_failures',
+                                                         'bounce_accuracy_integrity_failures'))     # W08..W27 last
+        self.assertEqual(v2e_regress.run_failures(self.counts(bounce_accuracy_integrity_failures=1)), 1)
 
     def test_a_crit_third_integrity_failure_fails_the_run(self):
         """W18 only: a crit_third integrity failure alone fails the run, adds to the others, and is never a silent zero."""
@@ -419,7 +433,7 @@ class RegressIntegritySum(unittest.TestCase):
         self.assertIn('multihit_integrity_failures=0', source)
         self.assertIn("counts['multihit_integrity_failures'] +=", source)
         self.assertIn("multihit_ok=None if result.get('multihit_ok') is None", source)
-        # W06, W19, W18 & W26: and the lock_fatigue, item_pick, crit_third and conversion_type counters.
+        # W06, W19, W18, W26 & W27: and the lock_fatigue, item_pick, crit_third, conversion_type and bounce_accuracy counters.
         self.assertIn('lock_fatigue_integrity_failures=0', source)
         self.assertIn("counts['lock_fatigue_integrity_failures'] +=", source)
         self.assertIn("lock_fatigue_ok=None if result.get('lock_fatigue_ok') is None", source)
@@ -430,6 +444,9 @@ class RegressIntegritySum(unittest.TestCase):
         self.assertIn("crit_third_ok=None if result.get('crit_third_ok') is None", source)
         self.assertIn('conversion_type_integrity_failures=0', source)
         self.assertIn("counts['conversion_type_integrity_failures'] +=", source)
+        self.assertIn('bounce_accuracy_integrity_failures=0', source)
+        self.assertIn("counts['bounce_accuracy_integrity_failures'] +=", source)
+        self.assertIn("bounce_accuracy_ok=None if result.get('bounce_accuracy_ok') is None", source)
 
 
 class RegressResidualTiesCascade(unittest.TestCase):

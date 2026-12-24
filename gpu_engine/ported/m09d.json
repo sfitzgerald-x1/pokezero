@@ -17,11 +17,11 @@
      "invalid_with": {"items": ["focusband", "kingsrock"]},
      "reason": "W16 refuses the unwired held-item interactions until I4 (W21), which retires this rule as W16:spitup: King's Rock's Gen 3 ModifyMove list names spitup (data/mods/gen3/items.ts:141-150) and Focus Band's Damage handler (priority -40, data/items.ts:2271-2277) can meet a Spit Up hit (the W15 magnitude pattern)."},
     {"id": "stockpile", "kind": "move", "source": "data/mods/gen3/moves.ts:591",
-     "invalid_with": {"moves": ["metronome", "snatch"]},
-     "reason": "W16 refuses the later-batch caller and stealer of a self move (flags snatch, metronome): Snatch stealing Stockpile (W27 M15: its PrepareHit precedes this Try and rebinds the effective user to the snatcher, M09d.R2) and Metronome calling it (callers, W25 M12) are not wired. Sleep Talk calling it is wired (the executing user is the effective user). W27 retires the Snatch operand after its stolen-Stockpile test; W25 the Metronome operand."},
+     "invalid_with": {"moves": ["metronome"]},
+     "reason": "Metronome calling this move awaits W25. W27 runs the Try gate and effect on the Snatch holder."},
     {"id": "swallow", "kind": "move", "source": "data/moves.ts:18580",
-     "invalid_with": {"moves": ["metronome", "snatch"]},
-     "reason": "As stockpile: Swallow carries flags snatch, heal, metronome (data/moves.ts:18580-18605). A stolen Swallow checks and spends the SNATCHER's layers (M09d.R2), which needs W27's PrepareHit; Metronome calling it needs W25. Sleep Talk calling it is wired."}
+     "invalid_with": {"moves": ["metronome"]},
+     "reason": "Metronome calling this move awaits W25. W27 runs the Try gate and effect on the Snatch holder."}
   ],
   "retires": []
 }

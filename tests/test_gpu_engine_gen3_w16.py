@@ -5,7 +5,7 @@ tests/test_gpu_engine_gen3_stockpile.py):
 - gpu_engine/state.py: BattleState.stockpile_layers ([B,2,6] int32, 0 in empty_state), index 84 (the last leaf, after
   W05's multihit_draws) at the wave-4 integration, and read by NAME only;
 - gpu_engine/transition.py: MoveTable.stockpile (appended last), Spit Up's basePowerCallback before the BasePower event,
-  the three Try gates where W27's Snatch PrepareHit will precede them (`_w16_user`), the Stockpile / Swallow effects on
+  the three Try gates where W27's Snatch PrepareHit precedes them (`_w16_user`), the Stockpile / Swallow effects on
   the effective user, Spit Up's AfterMove removal on the EXECUTED move (`_w16_executed`), and the faint clear;
 - gpu_engine/entry.py: depart zeroes the departing mon's layers (Baton Pass copies nothing: baton.copy_to_recipient
   names its leaves);
@@ -16,8 +16,7 @@ tests/test_gpu_engine_gen3_stockpile.py):
 WIRE-RULINGS M09d Proof (docs/gen3/WIRE-RULINGS.md:66), one test class each: layers 1 to 3 and a failing fourth
 Stockpile with no stat boosts; Spit Up at zero layers and at 100, 200 and 300 BP; Spit Up into miss, Protect and Ghost;
 Spit Up aborted, called by a successful Sleep Talk and selected by a failed Sleep Talk; Swallow at odd maximum HP, at
-full HP and with layer removal; Switch and Baton Pass. "Both snatched moves" cannot execute before W27 (M15 Snatch is not
-written): SnatchBoundaryTests checks the insertion boundary and runs the admission refusal that stands until then.
+full HP and with layer removal; Switch and Baton Pass. W27 covers both stolen moves.
 
 Simulator (Showdown 24c80eef, Gen 3 view): Stockpile data/moves.ts:17967 (onTry :17976-17978) with the Gen 3 condition
 data/mods/gen3/moves.ts:591-610 (no boosts, noCopy :595, -start stockpileN :598/:603, -end :607); Spit Up
@@ -161,7 +160,7 @@ class LayoutTests(unittest.TestCase):
         from gpu_engine.state import BattleState
         fields = BattleState._fields
         self.assertEqual(fields.count('stockpile_layers'), 1)
-        self.assertEqual((len(fields), fields[82:91]), (111, ('residual_tie_draws', 'multihit_draws', 'future_counter',
+        self.assertEqual((len(fields), fields[82:91]), (121, ('residual_tie_draws', 'multihit_draws', 'future_counter',
                                                              'future_move', 'future_damage', 'future_source',
                                                              'delayed_accuracy_draws', 'active_move_actions',
                                                              'stockpile_layers')))
@@ -170,7 +169,10 @@ class LayoutTests(unittest.TestCase):
                                        'lock_fatigue_draws', 'nature', 'item_pick_draws',
                                        'taunt_counter', 'disable_counter', 'disable_move',
                                        'lock_on_counter', 'lock_on_target',
-                                       'fury_cutter_mult', 'fury_cutter_turns', 'party_order'))
+                                       'fury_cutter_mult', 'fury_cutter_turns', 'party_order',
+                                       'quick_claw_draw', 'held_extra_draws', 'crit_third_draws', 'last_item',
+                                       'mimic_restore', 'pp_ups', 'last_used_move', 'last_used_type',
+                                       'conversion_type_draws', 'bounce_accuracy_draws'))
 
     def test_empty_state_and_table(self):
         from gpu_engine import transition
@@ -178,8 +180,8 @@ class LayoutTests(unittest.TestCase):
         layers = np.asarray(empty_state(3).stockpile_layers)
         self.assertEqual((layers.shape, layers.dtype, int(layers.sum())), ((3, 2, 6), np.dtype('int32'), 0))
         self.assertEqual((len(transition.MoveTable._fields), transition.MoveTable._fields[45:]),
-                         (53, ('stockpile', 'locked_moves', 'two_turn', 'move_targets', 'restrictions', 'markers',
-                               'special_damage', 'copy')))
+                         (54, ('stockpile', 'locked_moves', 'two_turn', 'move_targets', 'restrictions', 'markers',
+                               'special_damage', 'copy', 'reflect_steal')))
         self.assertIsNone(transition.MoveTable._field_defaults['stockpile'])
         table = transition.tables_from_metadata(metadata())
         self.assertEqual(np.flatnonzero(np.asarray(table.stockpile.stockpile)).tolist(), [STOCKPILE])
@@ -326,8 +328,7 @@ class TableAbsentTests(StepHarness, unittest.TestCase):
 
 
 class SnatchBoundaryTests(unittest.TestCase):
-    """M09d.R2 / X1: Spit Up's and Swallow's Try gates sit where W27's Snatch PrepareHit will precede them. W27 is not
-    written, so no stolen move can execute; what W16 owns is the boundary and the standing refusal."""
+    """M09d.R2 / X1: W27 rebinds the user before the W16 Try gates."""
 
     @unittest.skipUnless(HAS_JAX, 'requires JAX')
     def test_the_try_gate_reads_the_effective_user_binding(self):
@@ -346,18 +347,14 @@ class SnatchBoundaryTests(unittest.TestCase):
         self.assertLess(source.index('acts &= ~sleep_usable | executes'), executed)
         self.assertIn('reached=_w16_executed', source)
 
-    def test_snatch_and_metronome_are_refused_with_the_self_moves(self):
+    def test_only_metronome_is_refused_with_the_self_moves(self):
         doc = json.loads((ROOT / 'gpu_engine' / 'ported' / 'm09d.json').read_text(encoding='utf-8'))
         rules = {r['id']: r['invalid_with'] for r in doc['conditional']}
-        self.assertEqual(rules['stockpile'], {'moves': ['metronome', 'snatch']})
-        self.assertEqual(rules['swallow'], {'moves': ['metronome', 'snatch']})
+        self.assertEqual(rules['stockpile'], {'moves': ['metronome']})
+        self.assertEqual(rules['swallow'], {'moves': ['metronome']})
         self.assertNotIn('moves', rules['spitup'])       # Spit Up has no snatch flag
 
-    def test_both_snatched_moves_are_refused_at_admission(self):
-        """The loaded list refuses Snatch and Metronome themselves, and refuses Stockpile and Swallow beside either one,
-        on the same member or on another team of the pool. The three W16 moves without them are admitted."""
-        # W27 adds the stolen-move execution proofs when Snatch lands: a stolen Stockpile adds a layer to the snatcher,
-        # and a stolen Swallow checks and spends the snatcher's layers (WIRE-RULINGS M09d.R2).
+    def test_snatch_admitted_and_metronome_still_refused(self):
         from gpu_engine import ported
         plist = ported.load()
         names = {key: ['_none', *sorted(set(ids) | {'normal', 'a'} if key in ('types', 'species') else ids)]
@@ -371,15 +368,18 @@ class SnatchBoundaryTests(unittest.TestCase):
         def refusals(*members):
             return ported.unported(members, names, ported=plist, require_complete=True)
         self.assertEqual(refusals(member(0, 'stockpile', 'spitup', 'swallow', 'tackle')), ())
-        for thief in ('snatch', 'metronome'):
-            self.assertNotIn(thief, plist.moves)
-            for move in ('stockpile', 'swallow'):
-                with self.subTest(move=move, thief=thief):
-                    rule = ported.Finding(0, 0, 'move', move, f'W16:{move}:invalid_with:move:{thief}')
-                    self.assertEqual(set(refusals(member(0, move, thief))),
-                                     {rule, ported.Finding(0, 0, 'move', thief, 'unported')})
-                    self.assertEqual(set(refusals(member(0, move), member(1, thief))),
-                                     {rule, ported.Finding(1, 0, 'move', thief, 'unported')})
+        for move in ('stockpile', 'swallow'):
+            self.assertEqual(refusals(member(0, move, 'snatch')), ())
+            self.assertEqual(refusals(member(0, move), member(1, 'snatch')), ())
+        thief = 'metronome'
+        self.assertNotIn(thief, plist.moves)
+        for move in ('stockpile', 'swallow'):
+            with self.subTest(move=move, thief=thief):
+                rule = ported.Finding(0, 0, 'move', move, f'W16:{move}:invalid_with:move:{thief}')
+                self.assertEqual(set(refusals(member(0, move, thief))),
+                                 {rule, ported.Finding(0, 0, 'move', thief, 'unported')})
+                self.assertEqual(set(refusals(member(0, move), member(1, thief))),
+                                 {rule, ported.Finding(1, 0, 'move', thief, 'unported')})
 
 
 class FragmentTests(unittest.TestCase):
@@ -400,8 +400,8 @@ class FragmentTests(unittest.TestCase):
         self.assertEqual(d['noop'], {'moves': [], 'abilities': [], 'items': []})
         self.assertEqual({r['id']: (r['kind'], r['invalid_with']) for r in d['conditional']},
                          {'spitup': ('move', {'items': ['focusband', 'kingsrock']}),
-                          'stockpile': ('move', {'moves': ['metronome', 'snatch']}),
-                          'swallow': ('move', {'moves': ['metronome', 'snatch']})})
+                          'stockpile': ('move', {'moves': ['metronome']}),
+                          'swallow': ('move', {'moves': ['metronome']})})
         plist = ported.load()
         self.assertIn('W16', plist.batches)
         self.assertTrue({'stockpile', 'spitup', 'swallow'} <= set(plist.moves))

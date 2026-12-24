@@ -15,8 +15,8 @@
   "noop": {"moves": [], "abilities": [], "items": []},
   "conditional": [
     {"id": "focusenergy", "kind": "move", "source": "data/moves.ts:5985",
-     "invalid_with": {"moves": ["metronome", "sleeptalk", "snatch"]},
-     "reason": "W18 refuses the later-batch callers and stealers of Focus Energy (flags snatch, metronome, data/moves.ts:5985): Snatch stealing it (W27 M15) and Sleep Talk or Metronome calling it (callers, W25 M12) are not wired with the bit-9 write and its effective-user tests. Psych Up copying it is W26's (no Psych Up handling here). W25 retires the caller operands; W27 retires Snatch."}
+     "invalid_with": {"moves": ["metronome", "sleeptalk"]},
+     "reason": "Sleep Talk and Metronome calling Focus Energy await W25. W27 sets the stolen volatile on the Snatch holder."}
   ],
   "retires": ["B00:stick", "B00:trick"]
 }
