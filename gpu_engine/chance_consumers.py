@@ -1371,7 +1371,7 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
             if live_move[s] and (any(data['volatile'][s][p] & 128 for p in participants[s])
                     or any(_opt(t, 'infatuation', 'attract', move, False) for move in selected[1-s])):
                 use(f'effect.{s}.4', Observation('less_than', 1))
-            # Bonemerang's second hit (transition.py:3034-3075, run when damage_moves.hits>1 at transition.py:3713-3714): its own critical
+            # Bonemerang's second hit (transition.py:3034-3075, run when damage_moves.hits>1 at transition.py:3718-3719): its own critical
             # roll effect[s][0] (critical.is_critical: below 2 for a high-crit move, else below 1; below 1 without the
             # table) and damage roll 85+effect[s][1]. Callers and Encore are already in the selected closure.
             critical = (t.get("critical") or {}).get("high")
@@ -1391,8 +1391,8 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
                                   "or a W18 holder column, so no hit-2 crit cut can be derived")
                 crit_third_live[s][2] = _crit_cuts(f"effect.{s}.0", f"crit_third.{s}.2", ratios, use)
                 use(f"effect.{s}.1", Observation("identity"))
-            # Yawn's residual sleep (transition.py:5900-5924): a holder whose count is 1 when this residual runs sleeps
-            # for 2+effect[s][2], s the drowsy mon's own side. A Yawn landing this turn sets 2 (transition.py:4619-4634), which ends
+            # Yawn's residual sleep (transition.py:5905-5929): a holder whose count is 1 when this residual runs sleeps
+            # for 2+effect[s][2], s the drowsy mon's own side. A Yawn landing this turn sets 2 (transition.py:4624-4639), which ends
             # at the next turn's residual, and only a holder that stays in keeps a count (entry.py, baton.py drop it).
             if not replacement and any(_counter(data, "yawn_counter", s, p) == 1 for p in participants[s]):
                 use(f"effect.{s}.2", Observation("identity"))
@@ -1524,14 +1524,14 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
         for s in range(2):
             if not replacement and any(_opt(t,'entry','shed_skin',a,False) for a in abilities[s]):
                 use(f'shed_skin.{s}',Observation('less_than',33))
-        # The order-10 partial-trap pair (transition.py:5515, transition.py:5879-5899 with residual_order): effect[0][3] orders the two
-        # Wrap holders' events at equal Speed. A seat holds a trap already or gets one from the other's Wrap (transition.py:4942-4947).
+        # The order-10 partial-trap pair (transition.py:5520, transition.py:5884-5904 with residual_order): effect[0][3] orders the two
+        # Wrap holders' events at equal Speed. A seat holds a trap already or gets one from the other's Wrap (transition.py:4947-4952).
         trapped = [any(_counter(data, "partial_trap_counter", s, p) > 0 for p in participants[s])
                    or any(_at(t, "effects", "wrap", move) for move in selected[1-s]) for s in range(2)]
         if not replacement and all(trapped):
             use("effect.0.3", Observation("identity"))
-        # Perish Song's order-12 pair (transition.py:6181-6202): effect[1][3] orders the two holders at equal Speed.
-        # Perish Song gives every active without a count one (transition.py:4606-4612), so either seat's use reaches both.
+        # Perish Song's order-12 pair (transition.py:6186-6207): effect[1][3] orders the two holders at equal Speed.
+        # Perish Song gives every active without a count one (transition.py:4611-4617), so either seat's use reaches both.
         perish_song = any(_at(t, "effects", "perishsong", move) for choices in selected for move in choices)
         if not replacement and all(perish_song or any(_counter(data, "perish_counter", s, p) > 0 for p in participants[s])
                                    for s in range(2)):

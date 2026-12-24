@@ -115,6 +115,39 @@ HIDDEN_POWER = "hiddenpower"    # sim/pokemon.ts:1639 hasMove folds every hidden
 HIDDEN_POWER_NUM = 237          # data/moves.ts:8635 (each typed placeholder has the same num, e.g. :8652)
 HIDDEN_POWER_METRONOME = True   # base Hidden Power has flags.metronome (data/moves.ts:8643); the typed ones do not
 
+# M12.R1, Showdown 24c80eef: Gen 3 Metronome pool sorted by num (gen4/moves.ts:862-873).
+GEN3_METRONOME_ORDER = tuple("""
+pound karatechop doubleslap cometpunch megapunch payday firepunch icepunch thunderpunch scratch visegrip
+guillotine razorwind swordsdance cut gust wingattack whirlwind fly bind slam vinewhip stomp doublekick megakick
+jumpkick rollingkick sandattack headbutt hornattack furyattack horndrill tackle bodyslam wrap takedown thrash
+doubleedge tailwhip poisonsting twineedle pinmissile leer bite growl roar sing supersonic sonicboom disable acid
+ember flamethrower mist watergun hydropump surf icebeam blizzard psybeam bubblebeam aurorabeam hyperbeam peck
+drillpeck submission lowkick seismictoss strength absorb megadrain leechseed growth razorleaf solarbeam
+poisonpowder stunspore sleeppowder petaldance stringshot dragonrage firespin thundershock thunderbolt
+thunderwave thunder rockthrow earthquake fissure dig toxic confusion psychic hypnosis meditate agility
+quickattack rage teleport nightshade screech doubleteam recover harden minimize smokescreen confuseray withdraw
+defensecurl barrier lightscreen haze reflect focusenergy bide mirrormove selfdestruct eggbomb lick smog sludge
+boneclub fireblast waterfall clamp swift skullbash spikecannon constrict amnesia kinesis softboiled highjumpkick
+glare dreameater poisongas barrage leechlife lovelykiss skyattack transform bubble dizzypunch spore flash
+psywave splash acidarmor crabhammer explosion furyswipes bonemerang rest rockslide hyperfang sharpen conversion
+triattack superfang slash substitute triplekick spiderweb mindreader nightmare flamewheel snore curse flail
+conversion2 aeroblast cottonspore reversal spite powdersnow machpunch scaryface feintattack sweetkiss bellydrum
+sludgebomb mudslap octazooka spikes zapcannon foresight perishsong icywind bonerush lockon outrage sandstorm
+gigadrain charm rollout falseswipe swagger milkdrink spark furycutter steelwing meanlook attract healbell return
+present frustration safeguard painsplit sacredfire magnitude dynamicpunch megahorn dragonbreath batonpass encore
+pursuit rapidspin sweetscent irontail metalclaw vitalthrow morningsun synthesis moonlight hiddenpower crosschop
+twister raindance sunnyday crunch psychup extremespeed ancientpower shadowball futuresight rocksmash whirlpool
+beatup fakeout uproar stockpile spitup swallow heatwave hail torment flatter willowisp memento facade
+smellingsalts naturepower charge taunt roleplay wish assist ingrain superpower magiccoat recycle revenge
+brickbreak yawn knockoff endeavor eruption skillswap imprison refresh grudge secretpower dive armthrust
+camouflage tailglow lusterpurge mistball featherdance teeterdance blazekick mudsport iceball needlearm slackoff
+hypervoice poisonfang crushclaw blastburn hydrocannon meteormash astonish weatherball aromatherapy faketears
+aircutter overheat odorsleuth rocktomb silverwind metalsound grasswhistle tickle cosmicpower waterspout
+signalbeam shadowpunch extrasensory skyuppercut sandtomb sheercold muddywater bulletseed aerialace iciclespear
+irondefense block howl dragonclaw frenzyplant bulkup bounce mudshot poisontail volttackle magicalleaf watersport
+calmmind leafblade dragondance rockblast shockwave waterpulse doomdesire psychoboost
+""".split())
+
 # Caller kinds in CallerTable.kind (0: not a caller handled here).
 KIND_NONE, KIND_METRONOME, KIND_ASSIST, KIND_MIRROR_MOVE, KIND_NATURE_POWER = 0, 1, 2, 3, 4
 CALLER_KINDS = {METRONOME: KIND_METRONOME, ASSIST: KIND_ASSIST, MIRROR_MOVE: KIND_MIRROR_MOVE,
@@ -257,9 +290,8 @@ def from_metadata(metadata, *, metronome_count=None, metronome_order=None):
 
     `metronome_count`: when given (the wire batch pins the simulator's Gen 3 count, 336), the table refuses a
     vocabulary whose flags give a different candidate count. `metronome_order`: the simulator's num-ordered candidate
-    ids; without it every candidate row must carry `num`. The module checks only that the given order names exactly
-    the candidates once each; it cannot check that the ORDER is the simulator's. A count match or a set match is not
-    an identity proof: the wire must pin the full ordered ids (or authoritative per-row nums) against the simulator. The table also refuses Nature Power without Swift, and a
+    ids; without it every candidate row must carry `num`. Both paths must reproduce the exact pinned Gen 3
+    order for a full pool. The table also refuses Nature Power without Swift, and a
     flag set whose caller chains are cyclic or deeper than MAX_CALL_DEPTH.
 
     Hidden Power is one candidate whenever the vocabulary holds any hiddenpower* id (module docstring); typed ids
@@ -293,6 +325,11 @@ def from_metadata(metadata, *, metronome_count=None, metronome_order=None):
         raise ValueError(f"METRONOME_COUNT: the vocabulary gives {len(candidates)} Metronome candidates, "
                          f"the simulator {metronome_count}")
     candidates = _metronome_order(names, rows, candidates, canonical, metronome_order)
+    if len(candidates) == len(GEN3_METRONOME_ORDER):
+        actual = tuple(HIDDEN_POWER if i == canonical else names[i] for i in candidates)
+        if actual != GEN3_METRONOME_ORDER:
+            rank = next(i for i, name in enumerate(actual) if name != GEN3_METRONOME_ORDER[i])
+            raise ValueError(f"METRONOME_ORDER: rank {rank} expected {GEN3_METRONOME_ORDER[rank]}, got {actual[rank]}")
     rank = [-1] * len(names)
     for r, i in enumerate(candidates):
         rank[i] = r

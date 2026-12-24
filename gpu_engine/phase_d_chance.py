@@ -176,7 +176,7 @@ SOURCE_PINS = {
     'secondary.py': '6f5901c850a547dbadcf6e1f301a28afd18c937b9045c778a187c1cd2a1a420e',
     'sleep_talk.py': '968a78ddde87158b13f68dfcacc2158f07336d82c1be472d2283421e8583c154',
     'state.py': '1049eb6fc6edb10490c1bdd5f307cb8025c06305e0755fee4aea0f00cd0c1dee',
-    'transition.py': '54d4d6acabf48589daaba796540aeabadd5b3dda4b3cac6e7f030d086e461e31',
+    'transition.py': 'e3daea0666e81d2ec7c1958e227b8cc3dfe55e9b5414fca694ad67fef8a67a2b',
     'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',
 }
 # Gen 3 wave 7 (W10) + W17 + W24 + W26 + W27 + W25: restrictions, party_order, special_damage, item_transfer, copy_moves, reflect_steal, caller_wire, callers enrolled in sorted places.
@@ -186,8 +186,8 @@ DOMAIN_PINS = {
     'action_history.py': 'a47bdb2712f7eadaed12d91ede70be2ebe9f1c1ae3f70fe56495437997212407',
     'baton.py': 'e30d896cfda2ff3e6668579d8c35356a22a61050ea0beff6933e19e52b16cb11',
     'berries.py': 'cd6b5d5e4b45ec054051c9d18a5aa45176df9939181c6776149e0c8702410dc4',
-    'caller_wire.py': '7f173fdc2358aab28d440c0d36877b4700dfc3e5e2c3f1352d4069e06c1a72c0',
-    'callers.py': '71028f60ed0208e3c5b7e8cccf21c56c7c46059cdaaf2a6097278f2676563e36',
+    'caller_wire.py': 'ba6be372c93e6037050e801394c49f8972cdaaf3cf47220853eafddf91b935a0',
+    'callers.py': '0162ef83755b57c4565649a287d3d227ce876ce3c7f68b6c82b73ef296360334',
     'combat.py': 'f687af3b5699e160542eaf7b32bb6fc61d67ff877e77891db150da1e224365b0',
     'copy_moves.py': '5cef75c072f4abe2287d2ca8b36ef1e1a96d9cc41a0824a4d641860641f04c6d',
     'critical.py': '22ff5f703ed351a040c4f9f87adb6657440bdc9c045436fbd786659e074f9831',
@@ -231,7 +231,7 @@ DOMAIN_PINS = {
     'stockpile.py': '19a1a0c6b28df3591b19272ca9e82b907a93028d586d8fb5aff8efa7c20e713c',
     'sustain.py': '0b575a55f091312679058e0ab990116b1f2348f163654ae777e293c1e7b51b24',
     'transform.py': 'e0f6319372ddcb533d5d5cdc3724461d171b940dd54d3fc16dec855eba90f3f3',
-    'transition.py': '54d4d6acabf48589daaba796540aeabadd5b3dda4b3cac6e7f030d086e461e31',
+    'transition.py': 'e3daea0666e81d2ec7c1958e227b8cc3dfe55e9b5414fca694ad67fef8a67a2b',
     'two_turn.py': 'ff85923a1efa74c18c1d3b7befd0171378d751e88eb34e0a773def30f24d7819',
     'variable_moves.py': '0d3655aac5b547782457be46ebfee0b8b66ece3a360d05d4ec34cebbf801ea6d',
     'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',
@@ -1389,7 +1389,7 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
             if live_move[s] and (any(data['volatile'][s][p] & 128 for p in participants[s])
                     or any(_opt(t, 'infatuation', 'attract', move, False) for move in selected[1-s])):
                 use(f'effect.{s}.4', Observation('less_than', 1))
-            # Bonemerang's second hit (transition.py:3034-3075, run when damage_moves.hits>1 at transition.py:3713-3714): its own critical
+            # Bonemerang's second hit (transition.py:3034-3075, run when damage_moves.hits>1 at transition.py:3718-3719): its own critical
             # roll effect[s][0] (critical.is_critical: below 2 for a high-crit move, else below 1; below 1 without the
             # table) and damage roll 85+effect[s][1]. Callers and Encore are already in the selected closure.
             critical = (t.get("critical") or {}).get("high")
@@ -1408,8 +1408,8 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
                                   "or a W18 holder column, so no hit-2 crit cut can be derived")
                 crit_third_live[s][2] = _crit_cuts(f"effect.{s}.0", f"crit_third.{s}.2", ratios, use)
                 use(f"effect.{s}.1", Observation("identity"))
-            # Yawn's residual sleep (transition.py:5900-5924): a holder whose count is 1 when this residual runs sleeps
-            # for 2+effect[s][2], s the drowsy mon's own side. A Yawn landing this turn sets 2 (transition.py:4619-4634), which ends
+            # Yawn's residual sleep (transition.py:5905-5929): a holder whose count is 1 when this residual runs sleeps
+            # for 2+effect[s][2], s the drowsy mon's own side. A Yawn landing this turn sets 2 (transition.py:4624-4639), which ends
             # at the next turn's residual, and only a holder that stays in keeps a count (entry.py, baton.py drop it).
             if not replacement and any(_counter(data, "yawn_counter", s, p) == 1 for p in participants[s]):
                 use(f"effect.{s}.2", Observation("identity"))
@@ -1541,14 +1541,14 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
         for s in range(2):
             if not replacement and any(_opt(t,'entry','shed_skin',a,False) for a in abilities[s]):
                 use(f'shed_skin.{s}',Observation('less_than',33))
-        # The order-10 partial-trap pair (transition.py:5515, transition.py:5879-5899 with residual_order): effect[0][3] orders the two
-        # Wrap holders' events at equal Speed. A seat holds a trap already or gets one from the other's Wrap (transition.py:4942-4947).
+        # The order-10 partial-trap pair (transition.py:5520, transition.py:5884-5904 with residual_order): effect[0][3] orders the two
+        # Wrap holders' events at equal Speed. A seat holds a trap already or gets one from the other's Wrap (transition.py:4947-4952).
         trapped = [any(_counter(data, "partial_trap_counter", s, p) > 0 for p in participants[s])
                    or any(_at(t, "effects", "wrap", move) for move in selected[1-s]) for s in range(2)]
         if not replacement and all(trapped):
             use("effect.0.3", Observation("identity"))
-        # Perish Song's order-12 pair (transition.py:6181-6202): effect[1][3] orders the two holders at equal Speed.
-        # Perish Song gives every active without a count one (transition.py:4606-4612), so either seat's use reaches both.
+        # Perish Song's order-12 pair (transition.py:6186-6207): effect[1][3] orders the two holders at equal Speed.
+        # Perish Song gives every active without a count one (transition.py:4611-4617), so either seat's use reaches both.
         perish_song = any(_at(t, "effects", "perishsong", move) for choices in selected for move in choices)
         if not replacement and all(perish_song or any(_counter(data, "perish_counter", s, p) > 0 for p in participants[s])
                                    for s in range(2)):

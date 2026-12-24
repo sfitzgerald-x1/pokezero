@@ -42,15 +42,15 @@ CALLERS = ('metronome', 'assist', 'mirrormove', 'naturepower')
 
 MOVES = ['_none', 'struggle', 'splash', 'tackle', 'swift', 'protect', 'substitute', 'sleeptalk', 'batonpass', 'spikes',
          'futuresight', 'doomdesire', 'hiddenpower', 'hiddenpowerbug', 'hiddenpowerfire', 'metronome', 'assist',
-         'mirrormove', 'naturepower']
+         'mirrormove', 'naturepower', 'roar', 'bide']
 (STRUGGLE, SPLASH, TACKLE, SWIFT, PROTECT, SUBSTITUTE, SLEEPTALK, BATONPASS, SPIKES, FUTURESIGHT, DOOMDESIRE, HIDDENPOWER,
- HPBUG, HPFIRE, METRONOME, ASSIST, MIRRORMOVE, NATUREPOWER) = range(1, len(MOVES))
-ABILITIES = ['_none', 'pressure', 'hustle', 'compoundeyes', 'sandveil']
-PRESSURE, HUSTLE, COMPOUNDEYES, SANDVEIL = range(1, 5)
+ HPBUG, HPFIRE, METRONOME, ASSIST, MIRRORMOVE, NATUREPOWER, ROAR, BIDE) = range(1, len(MOVES))
+ABILITIES = ['_none', 'pressure', 'hustle', 'compoundeyes', 'sandveil', 'soundproof']
+PRESSURE, HUSTLE, COMPOUNDEYES, SANDVEIL, SOUNDPROOF = range(1, 6)
 ITEMS = ['_none', 'choiceband', 'brightpowder', 'laxincense']
 CHOICEBAND, BRIGHTPOWDER, LAXINCENSE = range(1, 4)
-# This vocabulary's Metronome candidates, num ascending (33, 119, 129, 150, 164, 191, 226, 237, 248, 267, 274, 353).
-ORDER = ['tackle', 'mirrormove', 'swift', 'splash', 'substitute', 'spikes', 'batonpass', 'hiddenpower', 'futuresight',
+# This vocabulary's Metronome candidates, num ascending (33, 46, 117, 119, 129, 150, 164, 191, 226, 237, 248, 267, 274, 353).
+ORDER = ['tackle', 'roar', 'bide', 'mirrormove', 'swift', 'splash', 'substitute', 'spikes', 'batonpass', 'hiddenpower', 'futuresight',
          'naturepower', 'assist', 'doomdesire']
 N = 8
 SWIFT_DAMAGE, TACKLE_DAMAGE = 78, 46
@@ -81,7 +81,9 @@ def transition_metadata():
             row('metronome', 0, NORMAL, 'Status', True, sim('metronome')),
             row('assist', 0, NORMAL, 'Status', True, sim('assist')),
             row('mirrormove', 0, 10, 'Status', True, sim('mirrormove')),
-            row('naturepower', 0, NORMAL, 'Status', 95, sim('naturepower'))]
+            row('naturepower', 0, NORMAL, 'Status', 95, sim('naturepower')),
+            row('roar', 0, NORMAL, 'Status', 100, dict(hit, sound=1, bypasssub=1), priority=-6, pp=20),
+            row('bide', 0, NORMAL, 'Physical', 100, dict(met, protect=1, contact=1, nosleeptalk=1))]
     chart = np.ones((17, 17))
     chart[NORMAL - 1, GHOST - 1] = 0
     return {'vocabulary': dict(moves=MOVES, abilities=ABILITIES, items=ITEMS,
@@ -299,6 +301,20 @@ class WireTableTests(unittest.TestCase):
             self.w.from_metadata(dict(md, metronome_order=ORDER[:-1] + ['protect']), metronome_count=len(ORDER))
         self.assertEqual((self.w.METRONOME_COUNT, self.w.METRONOME_BOUND), (336, 336))
 
+    def test_full_metronome_pool_rejects_same_set_permutations(self):
+        order = list(self.c.GEN3_METRONOME_ORDER)
+        self.assertEqual([name for name in order if name in ORDER], ORDER)
+        md = json.loads((HERE / 'fixtures/kernel_witness/part1_pool_metadata.json').read_text())
+        self.w.from_metadata(dict(md, metronome_order=order))
+        order[0], order[1] = order[1], order[0]
+        with self.assertRaisesRegex(ValueError, 'METRONOME_ORDER: rank 0 expected pound, got karatechop'):
+            self.w.from_metadata(dict(md, metronome_order=order))
+        for row in md['moves']:
+            if row and row['id'] in order:
+                row['num'] = order.index(row['id']) + 1
+        with self.assertRaisesRegex(ValueError, 'METRONOME_ORDER'):
+            self.w.from_metadata(md)
+
     def test_a_vocabulary_without_callers_has_no_group(self):
         self.assertIsNone(self.w.from_metadata(w03.transition_metadata()))
 
@@ -306,7 +322,7 @@ class WireTableTests(unittest.TestCase):
         """M12.R5: only a move aimed at the opposing Pokemon can reach gotAttacked."""
         wire = self.w.from_metadata(transition_metadata())
         self.assertEqual([n for n, ok in zip(MOVES, np.asarray(wire.records)) if ok],
-                         ['struggle', 'tackle', 'swift', 'hiddenpower', 'hiddenpowerbug', 'hiddenpowerfire'])
+                         ['struggle', 'tackle', 'swift', 'hiddenpower', 'hiddenpowerbug', 'hiddenpowerfire', 'roar'])
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
@@ -566,6 +582,31 @@ class RecordWriteTests(W25Harness, unittest.TestCase):
         self.assertEqual(self.leaf(s, 'last_attacked_move', 8, side=1), [TACKLE, 0, 0, 0, TACKLE, 0, 0, SWIFT])
         self.assertEqual(self.leaf(s, 'last_attacker', 8, side=1), [0, -1, -1, -1, 0, -1, -1, 2])     # lane 6 fainted
         self.assertEqual(self.lost(s, 1), [TACKLE_DAMAGE])
+
+    def test_soundproof_blocks_roar_before_recording(self):
+        # No bench means the control cannot drag the target and erase its new record on departure.
+        prior = merge(record(1, SWIFT, 0), {'hp': [((1, mon), 0) for mon in range(1, 6)]})
+        s = self.run_lanes([(ROAR, merge(prior, foe('ability', SOUNDPROOF))), (ROAR, prior),
+                            (ROAR, foe('ability', SOUNDPROOF))])
+        self.assertEqual(self.leaf(s, 'last_attacked_move', 3, side=1), [SWIFT, ROAR, 0])
+        self.assertEqual(self.leaf(s, 'last_attacker', 3, side=1), [0, 0, -1])
+
+    def test_mirror_move_copies_only_the_opposing_bide_release(self):
+        from gpu_engine import locked_moves
+        # Faster Bide stores one Tackle. The slower foe uses Mirror Move on the release turn.
+        s = self.run_lanes([(BIDE, merge(foe('moves', TACKLE, 0), foe('moves', MIRRORMOVE, 1)))])
+        stored = int(s.bide_damage[0, 0, 0])
+        self.assertGreater(stored, 0)
+        for turn in (1, 2):
+            if turn == 2:
+                s = self.play(s, self.chance(), actions=[[0, 2]])  # Splash
+            self.assertEqual(int(s.last_attacked_move[0, 1, 0]), 0)
+            self.assertEqual(int(s.last_attacker[0, 1, 0]), -1)
+        s = self.play(s, self.chance(), actions=[[0, 1]])
+        self.assertEqual(self.lost(s, 1), [2 * stored])
+        self.assertEqual(int(s.last_attacked_move[0, 1, 0]), BIDE)
+        self.assertEqual(int(s.last_attacker[0, 1, 0]), 0)
+        self.assertEqual(int(s.locked_move[0, 1, 0, locked_moves.SLOT_BIDE]), BIDE)
 
     def test_departure_clears_and_nothing_is_copied(self):
         """R8: switch-out and Baton Pass both clear; the Baton entrant starts empty."""

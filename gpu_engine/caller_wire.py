@@ -22,7 +22,7 @@ from . import weather as climate
 from .markers import FORESIGHT
 
 
-METRONOME_COUNT = 336     # the Gen 3 candidate count (WIRE-RULINGS M12.R1)
+METRONOME_COUNT = len(callers.GEN3_METRONOME_ORDER)     # the Gen 3 candidate count (WIRE-RULINGS M12.R1)
 # ChanceInputs.metronome's static bound. sample_chance_inputs has no table, so the bound is the pinned count, which a
 # wired table is required to have: draw % count is then the identity.
 METRONOME_BOUND = METRONOME_COUNT
@@ -191,7 +191,8 @@ def write_record(state, record):
     return state._replace(**dict(zip(RECORD_FIELDS, record)))
 
 
-def record_hit(wire, state, side, move, *, landed, natural_immune, status_immune, own_types, pressure):
+def record_hit(wire, state, side, move, *, landed, natural_immune, status_immune, own_types, pressure,
+               bide_release):
     """gotAttacked for the executed `move` [B] of `side` [B] on the opposing active.
 
     `landed` [B]: it acted, hit, and passed Protect and every TryHit against a target that was alive. A Substitute hit, a
@@ -203,7 +204,9 @@ def record_hit(wire, state, side, move, *, landed, natural_immune, status_immune
     hit, which turn_start_trim promotes when the setter is no longer active."""
     rows = jnp.arange(move.shape[0])
     foe = 1 - side
-    recorded = landed & wire.records[move] & ~jnp.where(wire.damaging[move], natural_immune, status_immune)
+    # Only the opposing release overrides Bide's self target. Charging turns keep the static exclusion.
+    recorded = landed & (wire.records[move] | bide_release)
+    recorded &= ~jnp.where(wire.damaging[move], natural_immune, status_immune)
     if pressure is not None:
         recorded &= ~pressure.curse[move] | jnp.any(own_types == pressure.ghost_type, axis=-1)
     return write_record(state, callers.record_attack(read_record(state), foe, state.active[rows, foe], move,

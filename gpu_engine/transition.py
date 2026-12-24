@@ -3512,8 +3512,13 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # A drag or faint below empties the target's record again (entry.depart, caller_wire.faint_clear).
             _w25_status_immune=(jnp.zeros_like(acts) if table.effects is None or table.effects.immune_type is None else
                 jnp.any(foe_types==table.effects.immune_type[move][:,None],axis=1))
-            work=caller_wire.record_hit(table.callers,work,side,move,landed=acts & hit & (hp>0),natural_immune=immune,
-                status_immune=_w25_status_immune,own_types=own_types,pressure=table.pressure)
+            # Roar bypasses effects.sound. Its TryHit immunity precedes the drag and its bench check.
+            _w25_landed=acts & hit & (hp>0)
+            if table.phazing is not None:
+                _w25_landed &= ~(table.phazing.move[move] &
+                    dragging.soundproof_blocks(table.phazing,move,_active(work.ability,work,foe)))
+            work=caller_wire.record_hit(table.callers,work,side,move,landed=_w25_landed,natural_immune=immune,
+                status_immune=_w25_status_immune,own_types=own_types,pressure=table.pressure,bide_release=_w06_release)
         if _device_public is not None:
             device_public.damage(_device_public,work,side,jnp.where(hits_sub,0,dealt),jnp.where(hits_sub,0,dealt),acts)
             if _sp_hit_by is not None:
