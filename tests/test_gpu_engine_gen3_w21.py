@@ -1053,7 +1053,8 @@ class SimulatorProofTests(unittest.TestCase):
                     advance = lambda s, a: engine.step(s, a, chance)
                 # Select the sole move on each side, leaving legal-action and state comparison intact.
                 with mock.patch.object(fidelity.random.Random, 'choice', side_effect=min), \
-                     mock.patch.object(fidelity, 'chance_tape', return_value=tape):
+                     mock.patch.object(fidelity, 'chance_tape', return_value=tape), \
+                     mock.patch.object(fidelity.reference_actions, 'table', engine.table, create=True):
                     row = fidelity.run_one_game(current, *packed, self.metadata, Path(self.root), NODE,
                         fidelity.SLEEP_CLAUSE_FORMAT, advance,
                         game=0, seed_offset=0, request_cap=1)
