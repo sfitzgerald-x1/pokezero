@@ -710,7 +710,7 @@ class RuleTests(unittest.TestCase):
         for name, bad, message in (
                 ('missing', missing, f'observation: 1 manifest leaves missing ({sea})'),
                 ('version 1', version1, 'observation: 4 manifest leaves missing'),
-                ('version 2', version2, 'observation: 2 manifest leaves missing'),
+                ('version 2', version2, f'observation: {len(MANIFEST_V3_ADDED)} manifest leaves missing'),
                 ('extra', extra, 'observation: 1 leaves not in the manifest'),
                 ('retyped', retyped, f'{boost} is int64 of rank 1 [130], the manifest says int32'),
                 ('reshaped', reshaped, f'observation:{sea} is [221], the manifest says [421]')):

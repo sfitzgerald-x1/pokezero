@@ -98,6 +98,19 @@ class StateSchemaTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'FOCUS_ENERGY without a saved crit_third copy'):
                     self.g.decode_state(p, self.w04.layout(fields), **kw)
 
+    def test_historical_party_order_layouts_validate_permutation(self):
+        from gpu_engine.party_order import PartyOrderError
+        for fields in (self.g.PRE_CRIT_THIRD_FIELDS, self.g.PRE_HELD_EXTRA_FIELDS):
+            lay = self.w04.layout(fields)
+            for label, bad_order in (
+                ('duplicate', [[[0, 0, 2, 3, 4, 5], [0, 1, 2, 3, 4, 5]]]),
+                ('active_mismatch', [[[1, 0, 2, 3, 4, 5], [0, 1, 2, 3, 4, 5]]]),
+            ):
+                with self.subTest(fields=len(fields), case=label):
+                    p = self.w04.packet(fields, party_order=bad_order)
+                    with self.assertRaises(PartyOrderError):
+                        self.g.decode_state(p, lay)
+
     def test_a_current_root_round_trips_literally(self):
         from unittest.mock import patch
         volatile = np.zeros((1, 2, 6), np.uint32);volatile[0, 1, 0] = FOCUS_ENERGY      # lawful beside its copy

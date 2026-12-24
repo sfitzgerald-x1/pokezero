@@ -593,8 +593,8 @@ def _state_values(packet, layout):
     for name in STOCKPILE_FIELDS:
         if name in values and (np.any(values[name] < 0) or np.any(values[name] > STOCKPILE_MAX_LAYERS)):
             raise ValueError('state value outside its domain: '+name)
-    if fields == STATE_FIELDS:
-        # W17: the current packet's order is validated against that packet's own active and roster.
+    if 'party_order' in fields:
+        # W17+: every packet carrying party_order (current or historical W17/W21) is validated against its own active and roster.
         party_order_rows(packet['party_order'], values['active'], values['species'])
     return values, fields != STATE_FIELDS
 
