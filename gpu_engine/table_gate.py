@@ -1612,24 +1612,33 @@ def _is_neutral_added_leaf(leaf_path, array, registry=None, *, expected_batch=No
 
 def refuse_missing_i2_nature(states, item_table, *, what='snapshot'):
     """Gen 3 batch W19. Refuse, by HISTORICAL_I2_NATURE_REFUSAL, any state in which a battle holds an I2 berry
-    (``item_table``'s i2_heal / i2_flavour columns) while a member of that battle has nature 0 (no record). A historical
-    layout (v1 to v7) neutral-fills ``state.nature`` with 0, which is not a nature: the constructor loads a verified
-    nature for every member of an I2 battle (berries.verify_nature_provenance), so 0 there means the real nature is
-    unavailable. No neutral nature is invented. ``item_table`` None (no I2 columns) checks nothing."""
+    (``item_table``'s i2_heal / i2_flavour columns) while any member of that battle, on either side (Trick can hand the
+    berry to any of them), has no known nature: 0 (no record), a negative id, or an id past the table's nature vocabulary
+    (``nature_minus``; the 25 Gen 3 natures where the table has no such column). A historical layout (v1 to v7)
+    neutral-fills ``state.nature`` with 0, which is not a nature: the constructor loads a verified nature for every member
+    of an I2 battle (berries.verify_nature_provenance), so 0 there means the real nature is unavailable. No neutral nature
+    is invented. ``item_table`` None (no I2 columns) checks nothing."""
     if item_table is None or getattr(item_table, 'i2_heal', None) is None:
         return
     i2 = (np.asarray(item_table.i2_heal) > 0) | (np.asarray(item_table.i2_flavour) > 0)
     if not i2.any():
         return
+    minus = getattr(item_table, 'nature_minus', None)
+    if minus is None:
+        from .berries import NATURE_MINUS
+        size = 1 + len(NATURE_MINUS)   # id 0 is '_none'
+    else:
+        size = int(np.asarray(minus).shape[0])
     for index, state in enumerate(states):
         items = np.asarray(getattr(state, 'item'))
         nature = np.asarray(getattr(state, 'nature'))
         inside = (items >= 0) & (items < i2.shape[0])
         holders = np.where(inside, i2[np.clip(items, 0, i2.shape[0] - 1)], False)
         battles = holders.reshape(items.shape[0], -1).any(axis=-1)
-        if battles.any() and np.any(nature[battles] <= 0):
-            raise Refused(f'{HISTORICAL_I2_NATURE_REFUSAL}: {what} state {index} holds an I2 berry but carries no '
-                          'nature (historical layout or unrecorded nature); no neutral nature is invented')
+        if battles.any() and np.any((nature[battles] <= 0) | (nature[battles] >= size)):
+            raise Refused(f'{HISTORICAL_I2_NATURE_REFUSAL}: {what} state {index} holds an I2 berry but a member carries '
+                          'no known nature (historical layout, unrecorded or out-of-vocabulary nature); no neutral '
+                          'nature is invented')
 
 
 def load_snapshot(path, state_template, public_template, *, expected_schema=None, item_table=None):
@@ -1640,8 +1649,9 @@ def load_snapshot(path, state_template, public_template, *, expected_schema=None
     matches a registered ``TRUSTED_HISTORICAL_FIXTURES`` pin; an explicit ``expected_schema`` binds the required layout
     externally instead of trusting the file's replaceable header. At every step the stored extension-path set must equal
     ``ADDED_LEAVES - schema.omitted_leaves`` and every present extension array is validated directly against its
-    ``ADDED_LEAVES`` declaration as well as the template. With ``item_table`` (the engine's items table), a historical
-    snapshot whose neutral-filled nature an I2 berry would need is refused (``refuse_missing_i2_nature``)."""
+    ``ADDED_LEAVES`` declaration as well as the template. With ``item_table`` (the engine's items table), a snapshot of
+    any generation in which an I2 berry would need a nature that is neutral-filled, unrecorded or out of vocabulary is
+    refused (``refuse_missing_i2_nature``)."""
     import json
     registry = validate_added_leaves(ADDED_LEAVES)
     schemas = validate_snapshot_schemas(SNAPSHOT_SCHEMAS, registry)
@@ -1757,9 +1767,10 @@ def load_snapshot(path, state_template, public_template, *, expected_schema=None
         states.append(trees[0]); publics.append(trees[1])
     if stored:
         raise Refused('stored snapshot has leaves the template lacks: ' + ', '.join(sorted(stored)[:3]))
-    if 'state.nature' in omitted:
-        # W19: a historical layout's neutral-filled nature is refused where an I2 berry would need it.
-        refuse_missing_i2_nature(states, item_table, what=f'historical {schema_rec.name!r} snapshot')
+    # W19: a historical layout's neutral-filled nature, or a current layout's stored nature that is not a known id, is
+    # refused where an I2 berry would need it.
+    generation = 'historical' if 'state.nature' in omitted else 'current'
+    refuse_missing_i2_nature(states, item_table, what=f'{generation} {schema_rec.name!r} snapshot')
     return Snapshot(steps, requested, states, publics), identity
 
 

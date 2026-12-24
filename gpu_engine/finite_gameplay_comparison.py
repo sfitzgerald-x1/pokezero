@@ -132,7 +132,8 @@ PRE_ITEM_PICK_FIELDS = PRE_LOCK_FIELDS | frozenset(LOCK_FIELDS)
 # carrying only one of them is not accepted and refuses. Every layout above predates both and decodes with both zero,
 # which is exact only while the root holds no I2 berry (no earlier engine ate one, so no saved turn could need either).
 # With the engine's item table (decode_state(..., i2_table=...)) a historical root holding an I2 berry REFUSES by name
-# (HISTORICAL_I2_NATURE_UNAVAILABLE): its nature was never stored, and no neutral nature is invented.
+# (HISTORICAL_I2_NATURE_UNAVAILABLE): its nature was never stored, and no neutral nature is invented. A current root holding
+# one refuses under the same name unless every member's stored nature is a known id (refuse_unverified_i2_nature).
 ITEM_PICK_FIELDS = ('nature', 'item_pick_draws')
 ITEM_PICK_BOUND = 60   # transition.ITEM_PICK_BOUND
 STATE_FIELDS = PRE_ITEM_PICK_FIELDS | frozenset(ITEM_PICK_FIELDS)
@@ -582,6 +583,20 @@ def refuse_historical_i2(values, i2_table):
                          'stored')
 
 
+def refuse_unverified_i2_nature(values, i2_table):
+    """Gen 3 batch W19: the constructor's invariant (berries.verify_nature_provenance) for a root that DOES carry `nature`.
+    A battle holding an I2 berry anywhere needs a known nature id on every member of both sides (Trick can hand the berry
+    to any of them); 0, a negative id or an id past the table's nature vocabulary refuses, under the same name as a
+    historical root. A battle without an I2 berry is not checked. `i2_table` None skips the check."""
+    if i2_table is None:
+        return
+    from .berries import verify_nature_provenance
+    try:
+        verify_nature_provenance(i2_table, values['item'], values['nature'])
+    except ValueError as error:
+        raise ValueError(f'{HISTORICAL_I2_NATURE_UNAVAILABLE}: {error}') from None
+
+
 def _no_suspension_queue(values):
     """A layout from before PR 2's switch-queue suspension leaves: neutral defaults (-1, False), not a missing
     chance operand, so closed and suspended turns both decode. It also predates the infatuation source, bound once
@@ -660,6 +675,7 @@ def decode_state(packet, layout, *, i2_table=None):
     values, old = _state_values(packet, layout)
     if old:
         return restore_state(values, i2_table=i2_table)
+    refuse_unverified_i2_nature(values, i2_table)
     return BattleState(**values)
 
 

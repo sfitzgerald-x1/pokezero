@@ -221,7 +221,7 @@ def _batched(raw, *, i2_table=None):
                                              RESIDUAL_TIES_FIELDS, SIDE_CONDITION_FIELDS, STOCKPILE_FIELDS,
                                              STOCKPILE_MAX_LAYERS, SUSPENSION_QUEUE_FIELDS, check_future_slots,
                                              integral_cells, multihit_bank, no_active_move_actions, no_future_attack,
-                                             refuse_historical_i2, wave3_leaf)
+                                             refuse_historical_i2, refuse_unverified_i2_nature, wave3_leaf)
     from .state import LOCK_MON_LEAVES, LOCK_SLOT_LEAVES
     lock_leaves = (*LOCK_SLOT_LEAVES, *LOCK_MON_LEAVES, 'lock_fatigue_draws')
     w19 = [name for name in ITEM_PICK_FIELDS if name in raw]
@@ -234,6 +234,12 @@ def _batched(raw, *, i2_table=None):
         if (not integral_cells(pick) or np.asarray(pick).shape != (2,) or np.any(np.asarray(pick) < 0)
                 or np.any(np.asarray(pick) >= ITEM_PICK_BOUND)):
             raise ValueError('actual state shape/type changed: item_pick_draws')
+        nature = raw['nature']
+        if not integral_cells(nature) or np.asarray(nature).shape != (2, 6):
+            raise ValueError('actual state shape/type changed: nature')
+        if 'item' in raw:
+            # A stored nature is verified as the constructor verifies it, wherever the item table is available.
+            refuse_unverified_i2_nature({'item': np.asarray([raw['item']]), 'nature': np.asarray([nature])}, i2_table)
     else:
         if 'item' in raw:
             refuse_historical_i2({'item': np.asarray([raw['item']])}, i2_table)

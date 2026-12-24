@@ -2152,6 +2152,35 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
             np.testing.assert_array_equal(loaded_v8.states[0].item_pick_draws, live.item_pick_draws)
             G.refuse_missing_i2_nature(loaded_v8.states, i2_table)
 
+            # Current v8 snapshots through load_snapshot(item_table=...). Battle 0 holds Figy on side 0's lead (nature 1);
+            # battle 1 holds no I2 berry and keeps nature 0 throughout. The nature bound is the table's own column where it
+            # has one, else the 25 Gen 3 natures.
+            with_column = namedtuple('WithColumn', 'i2_heal i2_flavour nature_minus')(*i2_table, np.zeros(26, np.int32))
+            held = np.zeros((2, 2, 6), np.int32); held[0, 0, 0] = 3
+            known = np.zeros((2, 2, 6), np.int32); known[0] = np.arange(1, 13).reshape(2, 6)
+
+            def load(label, item, nature, table):
+                path = Path(d) / f'v8_{label}.npz'
+                state = live._replace(item=item, nature=nature.astype(np.int32))
+                G.save_snapshot(path, G.Snapshot(np.array([0], np.int32), np.zeros((1, 2, 2), np.bool_), [state],
+                                                 [P(np.full((2,), 5, np.int32))]), schema=G.SCHEMA, games=2)
+                return G.load_snapshot(path, tpl_item, public_tpl, item_table=table)[0].states[0]
+
+            for tname, table in (('fallback', i2_table), ('column', with_column)):
+                for value in range(1, 26):
+                    nature = known.copy(); nature[0] = value
+                    np.testing.assert_array_equal(load('known', held, nature, table).nature, nature)
+                # The holder, a bench ally and both opposing potential Trick recipients (active and bench).
+                for side, mon in ((0, 0), (0, 4), (1, 0), (1, 5)):
+                    for bad in (0, -1, 26, 99):
+                        with self.subTest(table=tname, side=side, mon=mon, nature=bad):
+                            nature = known.copy(); nature[0, side, mon] = bad
+                            with self.assertRaisesRegex(G.Refused, G.HISTORICAL_I2_NATURE_REFUSAL):
+                                load('bad', held, nature, table)
+                            load('no_table', held, nature, None)                       # no item table: not checked
+                # No I2 berry (item 1): unset natures stay accepted.
+                load('no_i2', np.ones((2, 2, 6), np.int32), np.zeros((2, 2, 6), np.int32), table)
+
     def test_swapped_same_shape_extension_leaves_produce_distinct_digests(self):
         """Negative control: two registered extension leaves of identical shape and dtype (e.g. reflect_turns and
         light_screen_turns, both int32 (2,) fill 0) MUST produce distinct digests when their non-neutral value moves
@@ -3327,7 +3356,7 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
             'params_digest': ('non_taker', 'digests actor parameters'),
             'record': ('non_taker', 'records uniform-random games'),
             'recording_digest': ('non_taker', 'digests a Recording'),
-            'refuse_missing_i2_nature': ('non_taker', 'refuses historical snapshots holding I2 berries without stored nature'),
+            'refuse_missing_i2_nature': ('non_taker', 'refuses snapshots holding I2 berries without a known nature on every member'),
             'save_encoded': ('non_taker', 'writes an Encoded npz'),
             'save_recording': ('non_taker', 'writes a Recording npz'),
             'save_snapshot': ('non_taker', 'writes a Snapshot npz; validates schema internally'),

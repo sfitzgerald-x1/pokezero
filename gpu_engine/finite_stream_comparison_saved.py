@@ -152,7 +152,7 @@ def compare_saved(measured, pool, catalog, *, showdown_root, node, native_seed_s
     from .finite_gameplay_comparison import (ACTIVE_MOVE_ACTIONS_FIELDS, FUTURE_ATTACK_FIELDS, FUTURE_SLOT_FIELDS,
                                              HISTORICAL_I2_NATURE_UNAVAILABLE, MULTIHIT_FIELDS, STATE_FIELDS,
                                              STATE_SCHEMAS, check_future_slots, missing_saved_cure, multihit_bank,
-                                             restore_state, wave3_leaf)
+                                             refuse_unverified_i2_nature, restore_state, wave3_leaf)
 
     if original_ivs is not None and original_ivs.pool_sha256 != measured.get('pool_receipt', {}).get('pool_sha256'):
         raise ValueError('saved measurement original pool binding differs')
@@ -209,8 +209,9 @@ def compare_saved(measured, pool, catalog, *, showdown_root, node, native_seed_s
         raise ValueError('literal legacy pending-residual flags required')
     # Gen 3 batch W19: a legacy packet stored no `nature`. restore_state is given the engine's I2 columns from this
     # measurement's own pool, and a root holding an I2 berry (or any legacy root when the supplied pool cannot establish
-    # eligibility) stays UNKNOWN by name.
-    i2_table = _saved_i2_table(pool) if legacy else None
+    # eligibility) stays UNKNOWN by name. A current packet stored its natures: where the pool gives the I2 columns, a root
+    # holding an I2 berry with an unknown nature on any member stays UNKNOWN under the same name.
+    i2_table = _saved_i2_table(pool)
     rows = []
     for index, root_id in enumerate(ids):
         values = {name:value[index:index+1] for name,value in arrays.items()}
@@ -225,6 +226,8 @@ def compare_saved(measured, pool, catalog, *, showdown_root, node, native_seed_s
                     message='Legacy state stored no nature and the pool metadata cannot establish I2 eligibility.')))
             continue
         try:
+            if not legacy and i2_table is not _NO_I2_TABLE:
+                refuse_unverified_i2_nature(values, i2_table)
             state = restore_state(values, i2_table=i2_table) if legacy else BattleState(**values)
         except ValueError as error:
             if not str(error).startswith(HISTORICAL_I2_NATURE_UNAVAILABLE):

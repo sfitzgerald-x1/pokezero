@@ -632,7 +632,7 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
         if(group.every(h=>h.effect?.id==='truant'&&h.order===27&&originalCallback(h,'Residual'))){
           audit({kind:'INERT_TRUANT_TIE',nonce:c.nonce});return;
         }
-        const heals=new Set(['leftovers','oranberry','sitrusberry','liechiberry','ganlonberry','salacberry','petayaberry','apicotberry','lansatberry','starfberry']);
+        const heals=new Set(['leftovers','oranberry','sitrusberry',...FLAVOUR_BERRIES,'liechiberry','ganlonberry','salacberry','petayaberry','apicotberry','lansatberry','starfberry']);
         const category=h=>heals.has(h.effect?.id)?['heal_tie',0,9,4]:
           ['psn','tox','brn'].includes(h.effect?.id)?['status_tie',1,9,6]:
           {speedboost:['ability_tie',1,0,3],shedskin:['ability_tie',1,0,3],raindish:['ability_tie',1,0,3],leechseed:['seed_tie',0,10,5],encore:['encore_tie',1,11,14]}[h.effect?.id];

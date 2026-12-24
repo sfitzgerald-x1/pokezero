@@ -31,13 +31,20 @@ Wave-6 cross tests (W07 x W19 charge / interruption through residual 10/4; W19 x
 import ast
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
+import shutil
+import subprocess
+import sys
 import unittest
 
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / 'tests') not in sys.path:
+    sys.path.insert(0, str(ROOT / 'tests'))              # _showdown_root, however this module is imported
+NODE = os.environ.get('NODE') or shutil.which('node')
 HAS_JAX = bool(importlib.util.find_spec('jax'))
 TEST = 'tests/test_gpu_engine_gen3_w19.py'
 TYPES = ['_none', 'normal', 'fire', 'water', 'electric', 'grass', 'ice', 'fighting', 'poison', 'ground', 'flying',
@@ -64,6 +71,43 @@ LEFTOVERS, ORAN, SITRUS, FIGY, WIKI, MAGO, AGUAV, IAPAPA = range(1, 9)
 FLAVOURS = (FIGY, WIKI, MAGO, AGUAV, IAPAPA)
 
 ITEM_PICK_SALT, ITEM_PICK_BOUND = 4123105, 60       # WIRE-RULINGS W19 binding coordinate
+
+
+# One tied turn per case on the pinned simulator with the chance hooks installed (test_gpu_engine_gen3_w20.py's harness): two
+# identical Snorlax at floor(maxhp / 2) use Splash; draws[0][9] is the 10/4 pair's coin.
+TIE_SCRIPT = r'''
+const path=require('node:path');
+const root=process.argv[1],hooks=process.argv[2];
+const {Battle}=require(path.join(root,'dist/sim/battle.js'));
+const {PRNG}=require(path.join(root,'dist/sim/prng.js'));
+let tape=null,events=[],nonce=0;
+require(hooks).install(Battle,PRNG,()=>tape,e=>events.push(e),()=>null,path.join(root,'dist/sim/pokemon.js'));
+const row=()=>[0,99,99,99,15,0,0,0,0,0,0,0];
+const mon=(item,nature)=>({species:'Snorlax',ability:'Thick Fat',gender:'M',moves:['splash'],level:100,item,nature,
+ evs:{hp:0,atk:0,def:0,spa:0,spd:0,spe:0},ivs:{hp:31,atk:31,def:31,spa:31,spd:31,spe:31}});
+function run(c){
+ tape=null;
+ const b=new Battle({formatid:'gen3customgame@@@sleepclausemod',seed:[1,2,3,4]});
+ for(const s of [0,1])b.setPlayer('p'+(s+1),{name:'p'+(s+1),team:[mon(c.items[s],c.natures[s])]});
+ const mons=b.sides.map(s=>s.active[0]);
+ for(const p of mons)p.hp=Math.floor(p.maxhp/2);
+ const before=mons.map(p=>p.hp),order=[],single=b.singleEvent;
+ b.singleEvent=function(event,effect,state,p,...rest){
+  if(event==='Residual'&&effect.effectType==='Item')order.push(p.side.n);
+  return single.call(this,event,effect,state,p,...rest);
+ };
+ events=[];let error=null;const draws=[row(),row()];draws[0][9]=c.tie;
+ tape={schema:'pokezero.gpu_chance_tape.v6',nonce:String(++nonce),draws,secondary:[99,99],sleep_talk:[0,0],phazing:[0,0],
+  effect:[[15,0,0,0,1],[15,0,0,0,1]],entry_ties:[0,0],resuming:false,item_pick:c.pick};
+ try{b.makeChoices('move 1','move 1');}catch(e){error=e.message;}finally{tape=null;}
+ const coupled=role=>events.filter(e=>e.kind==='COUPLED'&&e.role===role).map(e=>[e.side,e.raw]);
+ return {error,before,order,maxhp:mons.map(p=>p.maxhp),hp:mons.map(p=>p.hp),item:mons.map(p=>p.item),
+  confusion:mons.map(p=>p.volatiles.confusion?p.volatiles.confusion.time:0),
+  ties:coupled('heal_tie'),picks:coupled('item_pick_confusion'),
+  unresolved:events.filter(e=>e.kind==='UNRESOLVED').map(e=>e.role)};
+}
+process.stdout.write(JSON.stringify(JSON.parse(process.argv[3]).map(run)));
+'''
 
 
 def fragment_doc():
@@ -445,6 +489,48 @@ class ResidualTests(StepHarness, unittest.TestCase):
         for v in (0, 1):
             keys = [ro.event_key(200, ro.EVENT_SUBORDER[first + s], v ^ s) for s in (0, 1)]
             self.assertEqual(keys[0] < keys[1], v == 0)
+
+    @unittest.skipUnless(NODE, 'requires node')
+    def test_flavour_berry_residual_ties_match_showdown_under_both_coins(self):
+        """The pinned simulator under gpu_engine/chance_hooks.cjs and the engine, on the same tied turn: Figy versus
+        Leftovers from either seat, and Figy versus Wiki with two disliked berries, where each holder's confusion lasts
+        2 + item_pick[own side] % 4. Both sides are the same species at equal Speed and use Splash."""
+        from _showdown_root import engine_showdown_root
+        from gpu_engine import residual_order as ro
+        names = {'Figy Berry': FIGY, 'Wiki Berry': WIKI, 'Leftovers': LEFTOVERS}
+        # (items by side, natures by side, item_pick by side, confusion durations by side)
+        rows = [(('Figy Berry', 'Leftovers'), ('modest', 'hardy'), (3, 0), (5, 0)),
+                (('Leftovers', 'Figy Berry'), ('hardy', 'modest'), (0, 2), (0, 4)),
+                (('Figy Berry', 'Wiki Berry'), ('modest', 'adamant'), (1, 2), (3, 4)),
+                (('Figy Berry', 'Wiki Berry'), ('modest', 'adamant'), (2, 1), (4, 3)),
+                (('Figy Berry', 'Wiki Berry'), ('modest', 'adamant'), (59, 40), (5, 2))]
+        cases = [dict(items=items, natures=natures, pick=pick, tie=tie)
+                 for items, natures, pick, _ in rows for tie in (0, 1)]
+        results = json.loads(subprocess.check_output(
+            [NODE, '-e', TIE_SCRIPT, str(engine_showdown_root()), str(ROOT / 'gpu_engine' / 'chance_hooks.cjs'),
+             json.dumps(cases)], text=True))
+        self.assertEqual(len(results), len(cases))
+        first, _ = ro.kind_events('heal')
+        for (items, natures, pick, turns), tie, sim in zip([row for row in rows for _ in (0, 1)], (0, 1) * len(rows), results):
+            with self.subTest(items=items, pick=pick, tie=tie):
+                self.assertIsNone(sim['error'], sim)
+                self.assertEqual(sim['unresolved'], [])
+                # One read of the shared 10/4 coin; the side it names runs first, in the simulator and in the engine's keys.
+                self.assertEqual(sim['ties'], [[0, tie]])
+                self.assertEqual(sim['order'], [tie, 1 - tie])
+                keys = [ro.event_key(200, ro.EVENT_SUBORDER[first + s], tie ^ s) for s in (0, 1)]
+                self.assertEqual(sorted((0, 1), key=lambda s: keys[s]), sim['order'])
+                # Each disliked berry reads its own side's item_pick, in handler order, and nothing else does.
+                self.assertEqual(sim['picks'], [[s, pick[s]] for s in sim['order'] if turns[s]])
+                self.assertEqual(sim['confusion'], list(turns))
+                edits = merge(EQUAL_SPEED, *(merge(HP(s, sim['before'][s], sim['maxhp'][s]), ITEM(s, names[items[s]]),
+                                                   NATURE(s, natures[s])) for s in (0, 1)))
+                s = self.play(self.build([(SPLASH, edits)]), self.chance(1, pick=[pick], tie=tie))
+                self.assertEqual(np.asarray(s.hp)[0, :, 0].tolist(), sim['hp'])
+                self.assertEqual(np.asarray(s.confusion_counter)[0, :, 0].tolist(), sim['confusion'])
+                left = [LEFTOVERS if name == 'leftovers' else 0 for name in sim['item']]
+                self.assertEqual(sim['item'], ['leftovers' if name == 'Leftovers' else '' for name in items])
+                self.assertEqual(np.asarray(s.item)[0, :, 0].tolist(), left)
 
     def test_trick_and_knock_off_before_the_residual(self):
         """Lane 0: side 0 Tricks its Figy onto side 1 (160 HP, modest): side 1 eats it at the residual and is confused
