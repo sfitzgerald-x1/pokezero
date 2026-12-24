@@ -167,7 +167,7 @@ class SchemaDeclarationTests(unittest.TestCase):
         # W19's leaves on the complete W13 or W03b layout without W05's copy (a skipped generation) are not a schema.
         self.assertNotIn(W13_COMPLETE | frozenset(W19), g.STATE_SCHEMAS)
         self.assertNotIn(W03B_COMPLETE | frozenset(W19), g.STATE_SCHEMAS)
-        for schema in g.STATE_SCHEMAS[3:]:
+        for schema in g.STATE_SCHEMAS[g.STATE_SCHEMAS.index(W18_COMPLETE) + 1:]:
             with self.subTest(w24_on_older=len(schema)):
                 self.assertNotIn(schema | frozenset(W24), g.STATE_SCHEMAS)
 
@@ -407,14 +407,15 @@ class W10GenerationTests(unittest.TestCase):
         self.assertEqual(g.RESTRICTION_FIELDS, W10)
         self.assertEqual(g.PRE_RESTRICTION_FIELDS, W19_COMPLETE)
         self.assertEqual(g.PRE_LOCK_ON_FIELDS, W10_COMPLETE)
-        self.assertEqual(g.STATE_SCHEMAS[1:3], (W10_COMPLETE, W19_COMPLETE))
-        for schema in g.STATE_SCHEMAS[2:]:
+        at = g.STATE_SCHEMAS.index(W10_COMPLETE)
+        self.assertEqual(g.STATE_SCHEMAS[at + 1], W19_COMPLETE)
+        for schema in g.STATE_SCHEMAS[at + 1:]:
             with self.subTest(fields=len(schema)):
                 self.assertFalse(set(W10) & schema)
 
     def test_a_complete_w05_root_decodes_with_zero_restriction_leaves(self):
         p = packet(W05_COMPLETE, pending_residual=[True], random_power_draws=SAVED, **LIVE_W04)
-        state = g.decode_state(p, layout(W05_COMPLETE))
+        state = g.decode_state(p, layout(W05_COMPLETE), installations=g.FRESH_CONSTRUCTION)
         for name in W10:
             value = np.asarray(getattr(state, name))
             self.assertEqual((value.shape, value.dtype, value.any()), ((1, 2, 6), np.dtype('int32'), False), name)
@@ -442,7 +443,7 @@ class W10GenerationTests(unittest.TestCase):
                         g.decode_state(packet(fields), layout(fields))
 
     def test_ordinary_panel_w10_generation(self):
-        state = ordinary_panel._batched(root(W05_COMPLETE))
+        state = ordinary_panel._batched(root(W05_COMPLETE), installations=g.FRESH_CONSTRUCTION)
         for name in W10:
             self.assertEqual(np.asarray(getattr(state, name)).tolist(), [[[0] * 6] * 2], name)
         with self.assertRaisesRegex(ValueError, 'partial restriction layout'):

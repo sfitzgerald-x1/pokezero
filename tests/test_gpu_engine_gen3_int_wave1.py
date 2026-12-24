@@ -732,7 +732,7 @@ class LayoutDecodeTests(unittest.TestCase):
             if set(dropped) & set(held) and not set(dropped) & set(w24):
                 dropped = (*dropped, *w18, *w24)
             if set(dropped) & set(w24):
-                dropped = (*dropped, *w26)
+                dropped = (*dropped, *w26, *w27)
             with self.subTest(dropped=dropped), self.assertRaisesRegex(ValueError, message):
                 ordinary_panel._batched({k: v for k, v in raw.items() if k not in dropped})
         # Wave 5's complete root keeps its lock leaves and gains the two W19 leaves as zero.
@@ -786,9 +786,10 @@ class W10GenerationLayoutTests(unittest.TestCase):
         from gpu_engine import finite_gameplay_comparison as g
         self.assertEqual(g.RESTRICTION_FIELDS, self.W10)
         self.assertEqual(g.PRE_RESTRICTION_FIELDS, g.PRE_ITEM_PICK_FIELDS | frozenset(g.ITEM_PICK_FIELDS))
-        self.assertEqual(g.STATE_SCHEMAS[6:8], (g.PRE_LOCK_ON_FIELDS, g.PRE_RESTRICTION_FIELDS))
-        self.assertEqual(g.STATE_SCHEMAS[7] | frozenset(self.W10), g.STATE_SCHEMAS[6])
-        for schema in g.STATE_SCHEMAS[8:]:
+        at = g.STATE_SCHEMAS.index(g.PRE_LOCK_ON_FIELDS)
+        self.assertEqual(g.STATE_SCHEMAS[at + 1], g.PRE_RESTRICTION_FIELDS)
+        self.assertEqual(g.PRE_RESTRICTION_FIELDS | frozenset(self.W10), g.PRE_LOCK_ON_FIELDS)
+        for schema in g.STATE_SCHEMAS[at + 2:]:
             self.assertNotIn(schema | frozenset(self.W10), g.STATE_SCHEMAS)
 
     def test_the_w05_layout_and_older_zero_fill(self):
@@ -837,7 +838,7 @@ class W10GenerationLayoutTests(unittest.TestCase):
         raw = {k: v[0].tolist() for k, v in _arrays().items()}
         w19 = {k: v for k, v in raw.items()
                if k not in (*self.W10, 'lock_on_counter', 'lock_on_target', *g.W17_FIELDS, *g.HELD_EXTRA_FIELDS, *g.CRIT_THIRD_FIELDS,
-                            *g.LAST_ITEM_FIELDS, *g.COPY_FIELDS)}
+                            *g.LAST_ITEM_FIELDS, *g.COPY_FIELDS, *g.BOUNCE_ACCURACY_FIELDS)}
         out = ordinary_panel._batched(w19, installations=g.FRESH_CONSTRUCTION).taunt_counter
         self.assertEqual((np.asarray(out).tolist(), np.asarray(out).dtype), ([[[0] * 6] * 2], np.int32))
         with self.assertRaisesRegex(ValueError, 'partial restriction layout'):

@@ -144,7 +144,7 @@ MUTATIONS = (
     ('the finite-law bound changed', manifest.FINITE_LAW, 'ITEM_PICK_BOUND = 60\n', 'ITEM_PICK_BOUND = 61\n'),
     ('Baton suspension leaf dropped', manifest.BATON, "'lock_fatigue_draws','item_pick_draws','quick_claw_draw','held_extra_draws','crit_third_draws','conversion_type_draws','bounce_accuracy_draws')\n", "'lock_fatigue_draws','quick_claw_draw','held_extra_draws','crit_third_draws','conversion_type_draws','bounce_accuracy_draws')\n"),
     ('storage generation merged into W06', manifest.STORAGE,
-     'PRE_RESTRICTION_FIELDS, PRE_ITEM_PICK_FIELDS,', 'PRE_RESTRICTION_FIELDS,'),
+     'PRE_ITEM_PICK_FIELDS, PRE_LOCK_FIELDS,', 'PRE_LOCK_FIELDS,'),
     ('_complete_key keyword defaulted', manifest.CONDITIONED, 'saved_lock_fatigue, saved_item_pick, saved_quick_claw, saved_held_extra,\n                  saved_crit_third, last_item, saved_conversion_type, saved_bounce_accuracy):',
      'saved_lock_fatigue, saved_item_pick=None, saved_quick_claw, saved_held_extra,\n                  saved_crit_third, last_item, saved_conversion_type, saved_bounce_accuracy):'),
     ('saved mapping keys a bank twice', manifest.CONDITIONED, 'SAVED_ITEM_PICK: saved_item_pick,\n',

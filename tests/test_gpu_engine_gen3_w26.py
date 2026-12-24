@@ -146,8 +146,8 @@ class AllocationSourceTests(unittest.TestCase):
         at = fields.index('residual_tie_draws')
         self.assertEqual(fields[at + 1], 'multihit_draws')                        # W05's leaf keeps position 83
         self.assertEqual(at + 1, 83)
-        self.assertEqual(tuple(fields[-len(W26_STATE_LEAVES):]), W26_STATE_LEAVES)
-        self.assertEqual(fields[fields.index('last_item') + 1:], list(W26_STATE_LEAVES))
+        start = fields.index('last_item') + 1
+        self.assertEqual(fields[start:start + len(W26_STATE_LEAVES)], list(W26_STATE_LEAVES))
 
     def test_chance_inputs_append(self):
         from gpu_engine import transition

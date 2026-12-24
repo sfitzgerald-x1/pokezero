@@ -350,9 +350,13 @@ class PlannerTests(unittest.TestCase):
                 names += [extra]
         active = data['active']
         for seat, move in enumerate(moves):
-            data['moves'][seat][active[seat]][0] = names.index(move)
             held = data['moves'][seat][active[seat]]
-            self.assertEqual(held.count(names.index(move)), 1, (seat, held))
+            move_id = names.index(move)
+            if move_id in held:
+                slot = held.index(move_id)
+                held[slot] = held[0]
+            held[0] = move_id
+            self.assertEqual(held.count(move_id), 1, (seat, held))
         for p in range(6):
             data['stats'][faster][p][5] = 400
             data['stats'][1 - faster][p][5] = 100

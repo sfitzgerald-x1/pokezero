@@ -267,7 +267,8 @@ class StorageDecodeTests(unittest.TestCase):
                'party_order': [[list(range(6)), list(range(6))]],
                'quick_claw_draw': [-1], 'held_extra_draws': [[[0] * 15] * 2], 'crit_third_draws': [[[0] * 6] * 2],
                'last_item': [[0, 0]], 'mimic_restore': [[[[-1] * 4] * 6] * 2], 'pp_ups': [[[[0] * 4] * 6] * 2],
-               'last_used_move': [[[0] * 6] * 2], 'last_used_type': [[[0] * 6] * 2], 'conversion_type_draws': [[0, 0]]}
+               'last_used_move': [[[0] * 6] * 2], 'last_used_type': [[[0] * 6] * 2], 'conversion_type_draws': [[0, 0]],
+               'bounce_accuracy_draws': [[0, 0]]}
 
     def arrays(self):
         import numpy as np
