@@ -790,7 +790,7 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
             ('v12_without_held_extra', {'schema': G.SCHEMA, 'snapshot_schema': V12},
              dict(both, **src, **w1, **w2, **w3, **w4, **w5, **w6, **w7, **w17, **w21_but_held), {}, 'missing required leaf 0/state.held_extra_draws'),
             ('v12_without_w21', {'schema': G.SCHEMA, 'snapshot_schema': V12},
-             dict(both, **src, **w1, **w2, **w3, **w4, **w5, **w6, **w7, **w17), {'expected_schema': V12}, 'missing required leaf 0/state.quick_claw_draw'),
+             dict(both, **src, **w1, **w2, **w3, **w4, **w5, **w6, **w7, **w17), {'expected_schema': V12}, 'missing required leaf 0/state.held_extra_draws'),
             ('v3_with_one_wave3_leaf', {'schema': G.SCHEMA, 'snapshot_schema': V3},
              dict(both, **src, **w1, **one_future_source), {'expected_schema': V3}, 'partial or mismatched layout'),
             ('v1_legacy_only_future_source', {'schema': G.SCHEMA}, one_future_source,

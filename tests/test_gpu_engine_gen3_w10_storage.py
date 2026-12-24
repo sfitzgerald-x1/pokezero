@@ -215,7 +215,7 @@ class OrdinaryPanelTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'partial restriction layout'):
             ordinary_panel._batched(self.raw(drop=('taunt_counter',)))
         with self.assertRaisesRegex(ValueError, 'delayed-attack leaves on a layout from before W05'):
-            ordinary_panel._batched(self.raw(drop=('multihit_draws',) + W11 + w17))
+            ordinary_panel._batched(self.raw(drop=('multihit_draws',) + W11 + later))
         with self.assertRaisesRegex(ValueError, 'restriction leaves on a layout from before W19'):
             ordinary_panel._batched(self.raw(drop=('nature', 'item_pick_draws') + W11 + later))
         volatile = [[0] * 6, [TORMENT, 0, 0, 0, 0, 0]]

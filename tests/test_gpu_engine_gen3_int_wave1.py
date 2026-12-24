@@ -704,15 +704,16 @@ class LayoutDecodeTests(unittest.TestCase):
                        [[0.5] * 20] * 2):
             with self.subTest(broken=broken), self.assertRaises(ValueError):
                 ordinary_panel._batched(dict(raw, multihit_draws=broken))
-        # W21: W05's complete 84-field root gains -1 and the zero held_extra copy; one leaf without the other, both on a
-        # root without W05's leaf, and a malformed current copy refuse.
-        w05 = ordinary_panel._batched({k: v for k, v in raw.items() if k not in held})
+        # W21: W05's complete 84-field root gains -1 and the zero held_extra copy.
+        w05_root = {k: v for k, v in raw.items() if k not in wave34567}
+        self.assertEqual(len(w05_root), 84)
+        w05 = ordinary_panel._batched(w05_root, installations=fresh)
         self.assertEqual((np.asarray(w05.quick_claw_draw).tolist(), np.asarray(w05.held_extra_draws).tolist()),
                          ([-1], [[[0] * 15] * 2]))
         self.assertEqual(np.asarray(w05.multihit_draws).tolist(), [W05_BANK])
-        for dropped in (('quick_claw_draw',), ('held_extra_draws',), ('multihit_draws',)):
-            with self.subTest(dropped=dropped), self.assertRaisesRegex(ValueError, 'held item leaves on a partial layout'):
-                ordinary_panel._batched({k: v for k, v in raw.items() if k not in dropped})
+        for name in held:
+            with self.subTest(added=name), self.assertRaisesRegex(ValueError, 'partial held-item layout: refused'):
+                ordinary_panel._batched({**w05_root, name: raw[name]}, installations=fresh)
         for name, broken in (('quick_claw_draw', 5), ('quick_claw_draw', -2), ('quick_claw_draw', True),
                              ('held_extra_draws', [[0] * 14] * 2), ('held_extra_draws', [[100] + [0] * 14, [0] * 15])):
             with self.subTest(name=name, broken=broken), self.assertRaisesRegex(ValueError, name):

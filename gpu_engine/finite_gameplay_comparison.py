@@ -806,6 +806,7 @@ def restore_state(values, *, i2_table=None, installations=None):
     side-condition counters as zero; missing switch-queue suspension leaves are filled as inactive (-1, False); missing
     saved chance operands (layouts before the Shed Skin bank) decode only on a closed turn. Any other field set refuses."""
     if values.keys() == PRE_HELD_EXTRA_FIELDS:
+        refuse_unverified_i2_nature(values, i2_table)
         return BattleState(**values, **no_held_extra())
     return BattleState(**_restore_wave7_fields(values, i2_table=i2_table), **no_fury_cutter(),
                        party_order=historical_party_order(values, installations), **no_held_extra())

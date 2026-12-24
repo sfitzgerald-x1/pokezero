@@ -108,13 +108,17 @@ class ManifestTests(unittest.TestCase):
         oldest, _ = manifest.storage_layout(text)
         live, accepted = live_layout(), manifest.accepted_storage_sets(text)
         self.assertTrue(manifest.storage_complete(live, oldest))
-        self.assertEqual([len(fields) for fields in accepted[-4:]], [103, 106, 108, 111])
-        self.assertEqual(accepted[-2], frozenset(live['battle_state']))
+        self.assertEqual(len(accepted), 17)
+        self.assertEqual([len(fields) for fields in accepted[-5:-1]], [103, 106, 108, 111])
+        wave7, w17, w21 = accepted[-3:]
+        self.assertEqual(len(w21), 113)
+        self.assertEqual(w21, w17 | {'quick_claw_draw', 'held_extra_draws'})
+        self.assertEqual(wave7, frozenset(live['battle_state']))
         # Each batch's leaves come together or not at all, and W11's never without W10's.
         for name in W10_DELTA['battle_state'] + W11_DELTA['battle_state']:
             with self.subTest(without=name):
-                self.assertNotIn(accepted[-2] - {name}, accepted)
-        self.assertNotIn(accepted[-2] - set(W10_DELTA['battle_state']), accepted)
+                self.assertNotIn(wave7 - {name}, accepted)
+        self.assertNotIn(wave7 - set(W10_DELTA['battle_state']), accepted)
 
     def test_restrictions_enrolment(self):
         state = full_enrolment()

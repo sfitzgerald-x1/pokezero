@@ -90,21 +90,18 @@ class ComparisonLayoutTests(unittest.TestCase):
             np.testing.assert_array_equal(np.asarray(getattr(out, name)), np.asarray(packet[name]), name)
 
     def test_every_older_complete_layout_decodes_with_zero_w19_leaves(self):
-        decoded = 0
-        for schema in self.f.STATE_SCHEMAS[5:]:
+        historical = self.f.STATE_SCHEMAS[len(_nature_layouts(self.f)):]
+        self.assertEqual(len(historical), 12)
+        for schema in historical:
             with self.subTest(schema=len(schema)):
                 _, packet, layout = _layout_and_packet([n for n in self.State._fields if n in schema])
-                try:
-                    out = self.f.decode_state(packet, layout, installations=self.f.FRESH_CONSTRUCTION)
-                except ValueError as error:
-                    # The oldest layouts refuse on their own named grounds (e.g. effect_draws' old width); never on W19.
-                    self.assertNotIn('nature', str(error));self.assertNotIn('item_pick', str(error))
-                    continue
-                decoded += 1
+                if schema == self.f.PRE_TRANSFORM_FIELDS:
+                    # This generation predates the fifth effect column.
+                    packet['effect_draws'] = np.zeros((1, 2, 4), np.int32)
+                    layout['effect_draws']['shape'] = [2, 4]
+                out = self.f.decode_state(packet, layout, installations=self.f.FRESH_CONSTRUCTION)
                 self.assertEqual(np.asarray(out.nature).tolist(), [[[0] * 6] * 2])
                 self.assertEqual(np.asarray(out.item_pick_draws).tolist(), [[0, 0]])
-        # Every generation from the suspension layouts on really decodes here: only PRE_TRANSFORM_FIELDS may refuse.
-        self.assertGreaterEqual(decoded, len(self.f.STATE_SCHEMAS) - 5)
 
     def test_the_w05_layout_against_the_complete_layout_declaration(self):
         _, packet, layout = _layout_and_packet(sorted(self.f.PRE_ITEM_PICK_FIELDS))

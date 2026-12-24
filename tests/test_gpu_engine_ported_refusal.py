@@ -876,7 +876,7 @@ class W03FragmentTests(unittest.TestCase):
     def test_w03_alone_does_not_admit_psywave(self):
         # W03's historical scope, as a negative control: under the list WITHOUT W03b's fragment (m11a_psywave.json) but
         # with m11a.json, Psywave is refused as unported, alone and next to each W03 move.
-        without_w03b = _list_without('m11a_psywave.json')
+        without_w03b = _before_w21(exclude=('m11a_psywave.json',))
         found = ported.unported([self.m(0, 0, moves=('psywave', 'tackle'))], self.vocabulary, ported=without_w03b)
         self.assertEqual(found, (ported.Finding(0, 0, 'move', 'psywave', 'unported'),))
         for move in W03_MOVES:
@@ -892,7 +892,7 @@ class W03FragmentTests(unittest.TestCase):
         pool = [self.m(0, 0, moves=('tackle', 'surf'), item='leftovers'),
                 self.m(1, 0, moves=('earthquake', 'fissure'), item='choiceband', ability='intimidate')]
         self.assertEqual(ported.unported(pool, self.vocabulary, ported=self.plist), ())
-        without = _list_without('m11a.json')
+        without = _before_w21(exclude=('m11a.json',))
         self.assertEqual(ported.unported(pool, self.vocabulary, ported=without), ())
         # m11a.json contributes exactly the five (Psywave stays admitted by W03b's own fragment).
         self.assertEqual(self.plist.moves - without.moves, frozenset(W03_MOVES))
