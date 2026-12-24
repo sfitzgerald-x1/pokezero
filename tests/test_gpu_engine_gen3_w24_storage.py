@@ -339,46 +339,37 @@ class TableGateTests(unittest.TestCase):
 
     @unittest.skipUnless(HAS_JAX, 'requires JAX')
     def test_canonical_v1_fixture_loads_marked_and_modified_copy_refuses(self):
-        import tempfile, jax
+        import tempfile
+        from _showdown_root import showdown_root
         from gpu_engine import table_gate_fixture as F
-        from gpu_engine.table_gate_world import FIXTURE
-        from gpu_engine.state import empty_state
+        from gpu_engine.table_gate_world import CorpusWorld, FIXTURE
+        if showdown_root() is None:
+            self.skipTest('the fixture is bound to the pinned generator\'s teams and tables')
         G = self.G
-        with np.load(FIXTURE, allow_pickle=False) as data:
-            raw = {k: data[k] for k in data.files}
-        def _build_tree(prefix, mapping):
-            tree = {}
-            for k, arr in sorted(mapping.items()):
-                if not k.startswith(prefix):
-                    continue
-                parts = k[len(prefix):].split('.')
-                cur = tree
-                for p in parts[:-1]:
-                    cur = cur.setdefault(p, {})
-                cur[parts[-1]] = jax.ShapeDtypeStruct(arr.shape, arr.dtype)
-            def _to_nt(name, d):
-                fields = sorted(d)
-                NT = namedtuple(name, fields)
-                return NT(*(_to_nt(f'{name}_{f}', d[f]) if isinstance(d[f], dict) else d[f] for f in fields))
-            return _to_nt('PublicTpl', tree)
-        state_tpl = empty_state(32)
-        public_tpl = _build_tree('0/public.', raw)
-        snap, identity = G.load_snapshot(FIXTURE, state_tpl, public_tpl)
-        self.assertEqual(G.snapshot_digest(snap), F.STORED_STATE_SNAPSHOT_SHA256)
-        self.assertIn('state.last_item', snap.historical_fills)
-        with self.assertRaisesRegex(G.Refused, G.HISTORICAL_LAST_ITEM_REFUSAL):
-            G.refuse_last_item_fill(snap)
-        with tempfile.TemporaryDirectory() as td:
-            out = Path(td) / 'restamp.npz'
+        class _CanonWorld(CorpusWorld):
+            _cache = {}
+        _CanonWorld.build()
+        try:
+            state_tpl, public_tpl = _CanonWorld.templates()
+            snap, identity = G.load_snapshot(FIXTURE, state_tpl, public_tpl)
+            self.assertEqual(G.snapshot_digest(snap), F.STORED_STATE_SNAPSHOT_SHA256)
+            self.assertIn('state.last_item', snap.historical_fills)
             with self.assertRaisesRegex(G.Refused, G.HISTORICAL_LAST_ITEM_REFUSAL):
-                G.save_snapshot(out, snap, schema=G.SCHEMA, games=32)
-            # Perturb 1 byte of the canonical fixture: file_sha no longer matches TRUSTED_HISTORICAL_FIXTURES -> refuses!
-            mutated = {k: v.copy() for k, v in raw.items()}
-            mutated['1/state.turn'][0] = mutated['1/state.turn'][0] + 1
-            bad = Path(td) / 'mutated.npz'
-            np.savez(bad, **mutated)
-            with self.assertRaisesRegex(G.Refused, G.HISTORICAL_LAST_ITEM_REFUSAL):
-                G.load_snapshot(bad, state_tpl, public_tpl, expected_schema=G.LEGACY_SNAPSHOT_SCHEMA)
+                G.refuse_last_item_fill(snap)
+            with tempfile.TemporaryDirectory() as td:
+                out = Path(td) / 'restamp.npz'
+                with self.assertRaisesRegex(G.Refused, G.HISTORICAL_LAST_ITEM_REFUSAL):
+                    G.save_snapshot(out, snap, schema=G.SCHEMA, games=32)
+                # Perturb 1 byte of the canonical fixture: file_sha no longer matches TRUSTED_HISTORICAL_FIXTURES -> refuses!
+                with np.load(FIXTURE, allow_pickle=False) as data:
+                    mutated = {k: data[k].copy() for k in data.files}
+                mutated['1/state.turn'][0] = mutated['1/state.turn'][0] + 1
+                bad = Path(td) / 'mutated.npz'
+                np.savez(bad, **mutated)
+                with self.assertRaisesRegex(G.Refused, G.HISTORICAL_LAST_ITEM_REFUSAL):
+                    G.load_snapshot(bad, state_tpl, public_tpl, expected_schema=G.LEGACY_SNAPSHOT_SCHEMA)
+        finally:
+            _CanonWorld.cleanup()
 
     def test_registry_and_schemas(self):
         G = self.G
