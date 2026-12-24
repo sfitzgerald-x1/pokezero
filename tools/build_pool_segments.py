@@ -37,12 +37,22 @@ def check_job(job) -> dict:
     pool_segments._exact(job, KEYS, 'the job')
     if job['schema'] != SCHEMA:
         raise ValueError(f'the job schema is {SCHEMA!r}')
-    numbers = {key: job[key] for key in ('row_start', 'seed_start', 'segments', 'segment_teams', 'shards_per_segment')}
+    sizes = job['segment_teams']
+    numbers = {key: job[key] for key in ('row_start', 'seed_start', 'segments', 'shards_per_segment')}
+    if type(sizes) is not list:
+        numbers['segment_teams'] = sizes
     if any(type(value) is not int or value < (key not in ('row_start', 'seed_start')) for key, value in numbers.items()):
         raise ValueError(f'the job counts are positive ints, and its starts nonnegative ones: {numbers}')
-    if job['segment_teams'] % job['shards_per_segment']:
-        raise ValueError('segment_teams is a multiple of shards_per_segment')
-    if job['seed_start'] + job['segments'] * job['segment_teams'] > 2**32:
+    if type(sizes) is list:
+        if job['row_start'] != 0 or len(sizes) != job['segments'] or any(
+                type(n) is not int or n % 2 or n < job['shards_per_segment'] for n in sizes):
+            raise ValueError('packed sizes require zero start and one even team count per segment with nonempty shards')
+        total = sum(sizes)
+    else:
+        if sizes % job['shards_per_segment']:
+            raise ValueError('segment_teams is a multiple of shards_per_segment')
+        total = job['segments'] * sizes
+    if job['seed_start'] + total > 2**32:
         raise ValueError('the job runs past the 32-bit team seeds')
     if any(type(job[key]) is not str or not Path(job[key]).is_absolute() for key in ('snapshot_root', 'out')):
         raise ValueError('snapshot_root and out are absolute paths')
@@ -56,9 +66,17 @@ def shard_of(job, index) -> dict:
     """Shard ``index``: its file, first row and seed range."""
     if not 0 <= index < job['segments'] * job['shards_per_segment']:
         raise ValueError(f'the job has no shard {index}')
-    teams = job['segment_teams'] // job['shards_per_segment']
-    start = job['seed_start'] + index * teams
-    return dict(path=str(Path(job['out']) / f'shard-{index:05d}.npz'), row_start=job['row_start'] + index * teams,
+    sizes, each = job['segment_teams'], job['shards_per_segment']
+    segment, shard = divmod(index, each)
+    if type(sizes) is list:
+        size, offset = sizes[segment], sum(sizes[:segment])
+    else:
+        size, offset = sizes, segment * sizes
+    begin = shard * size // each
+    teams = (shard + 1) * size // each - begin
+    offset += begin
+    start = job['seed_start'] + offset
+    return dict(path=str(Path(job['out']) / f'shard-{index:05d}.npz'), row_start=job['row_start'] + offset,
                 seeds=[start, start + teams])
 
 

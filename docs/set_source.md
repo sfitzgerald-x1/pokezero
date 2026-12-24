@@ -306,15 +306,21 @@ That leaves 14 months and 13 candidate formats. With unit monthly weights the sh
    python tools/build_multimeta_plan.py recipe.json --out "$PLAN"
    ```
 
-Pass the same exclusions to both commands. Weights select the format played per stream. Every format must cover
-the same global row addresses, with two rows per game and no cycling. For 200M games the helper makes 250 segments
-of 1.6M teams per format (eight 200k shards each), or 5.2 billion teams across 13 formats.
+Use the same draft, exclusions and flags for `jobs` and `recipe`. The default global layout covers the whole
+run in each format. At 200M games that takes 5.2 billion teams across 13 formats.
 
-For a fresh four-rank run, two rounds cover 40,000 games globally (5,000 per rank per round) and address 80,000
-rows per format, or 1,040,000 across 13. `--max-iterations 2` limits execution only. The builder accepts trunks of
-100M, 150M or 200M games and checks all declared rows before launch. The smallest supported trunk therefore needs
-200M rows per format (2.6 billion total), even for this smoke. Segmented pools start at `team_start`. Plain pools
-also need the preceding rows.
+Add `--packed` to both commands to set `trunk.pool_addressing` to `"packed"`. Each format gets exactly two
+rows per game assigned to it, in stream order. That takes 400 million teams total for 200M games. Sizing
+scans the declared streams once using the mixture seed and integer weights. Use the shard and segment
+ranges printed for each pin. Packed jobs list the team counts in `segment_teams`, one per segment.
+Each segment holds whole rounds and splits into nonempty shards that differ by at most one team.
+
+For a four-rank throughput smoke, use a fresh run ID and output paths, set `specialize` to null and add
+`--packed --smoke-games 40000` to both commands. Two rounds of 5,000 games per rank require 80,000 teams
+total. Smoke sizes are 40,000, 60,000, 80,000 or 100,000 games. The flag overrides the draft game count
+and sets `trunk.smoke` to true. The declaration and launch record both mark the smoke, and the generated
+fused launch requires `--smoke`. Production trunks remain 100M, 150M or 200M games. `--max-iterations`
+only limits execution and leaves the declared pool requirements unchanged.
 
 ## Cross-meta plans
 
@@ -353,7 +359,7 @@ The numbers above show the shape; they are not a recommended recipe. The rules:
   revision, on that rule set's simulator build. The trunk's weights are ints that add up to 10,000.
 - **Format ids.** `unknown_per_10000` and `live_per_10000` are both positive in the trunk. A later format has no row of
   its own, so its games are shown only as `live/latest` or `unknown`, and the trunk must have trained both.
-- **Pools.** All pools of a run hold the same number of teams, reach the run's last team address (two teams per game) and
+- **Pools.** All plain pools of a run hold the same number of teams, reach the run's last team address (two teams per game) and
   carry their set source's `set_generator`. A run too long to hold its pools names segments instead (next section), for
   every format or for none. A pool's header states its `seed_start`, and its `seeds` rows are exactly the contiguous
   range from there; a pool without either is refused, because its teams could not be compared with another run's.
@@ -370,7 +376,7 @@ The numbers above show the shape; they are not a recommended recipe. The rules:
 
 ### Pools in segments
 
-200M games construct 400M teams per format. `gpu_engine/pool_segments.py` splits a format's teams into files, of which a
+`gpu_engine/pool_segments.py` splits a format's teams into files, of which a
 run holds one at a time. In the recipe, `pool_segments` replaces `constructor_pool` and `gender_policy`:
 
 ```json
@@ -389,8 +395,8 @@ run holds one at a time. In the recipe, `pool_segments` replaces `constructor_po
 Run `shard 0` to `shard 1999` in any order, `segment 0` to `segment 39` once their shards are finished, then `manifest`,
 which prints the record for the recipe. A one-segment job also gives an ordinary pool and gender policy.
 
-- **Rows.** `row_start` is the run's `team_start`. The segments cover every team row of the plan, and no batch may cross a
-  file; a multiple of 40,000 teams per segment keeps whole rounds together.
+- **Rows.** Global jobs start at `team_start`. Packed jobs start at zero for each format. A batch's assigned rows
+  must fit in one segment. The collector computes offsets before rank slicing, so a resumed rank sees the same teams.
 - **Memory.** A loaded team takes 384 bytes. The largest segments of all formats together must fit in 8 GiB per rank: two
   formats at 10M teams need 7.2 GiB. Every rank loads its own copy.
 - **No overlap.** Inside a manifest no seed, file or digest repeats. The plan builder also refuses a specialize run that

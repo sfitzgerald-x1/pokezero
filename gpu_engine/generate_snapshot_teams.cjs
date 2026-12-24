@@ -41,7 +41,10 @@ function encoder(root) {
     return {id:name, type:moveTypeId(m.type, vocabulary.types), source_type:m.type,
       category:m.category === 'Status' ? 'Status' : SPECIAL.has(m.type) ? 'Special' : 'Physical',
       base_power:m.basePower, pp:m.pp, accuracy:m.accuracy, priority:m.priority,
-      flags:m.flags, implemented:false};
+      flags:m.flags, implemented:false,
+      // Gen 3 batch W07 (WIRE-RULINGS M04.R1): the declared Showdown move.target of the Gen 3 view, the column
+      // gpu_engine/two_turn.foe_targeted requires for the Invulnerability event (an absent entry is refused).
+      target:m.target};
   });
   const chart = TYPES.map(attack => TYPES.map(defend => [1, 2, 0.5, 0][dex.types.get(defend).damageTaken[attack] || 0]));
   function member(mon) {

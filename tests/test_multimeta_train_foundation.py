@@ -512,10 +512,10 @@ class SpecializeParentTests(unittest.TestCase):
                               lr_start=dict(declared_window=dict(end_game=20 * (i + 1))))) for i in range(2)])
 
             def resolve(digest=snapshots[1].checkpoint_sha256, start=100, lr_policy=policy, carry=True, games=20,
-                        trunk=identity, **changes):
+                        trunk=identity, child_smoke=False, **changes):
                 (root / 'state.json').write_text(v5_run._json(dict(ledger, **changes)))
                 return v2_fused.specialize_parent(root, digest, lr_policy, carry_schedule=carry, parent_games=games,
-                    parent_declaration_identity=trunk, child_declaration=dict(iterations=[batch(start)]),
+                    parent_declaration_identity=trunk, child_declaration=dict(iterations=[batch(start)], smoke=child_smoke),
                     parent_declaration_path=root / 'declaration.json')
 
             parent = resolve()
@@ -561,6 +561,16 @@ class SpecializeParentTests(unittest.TestCase):
             self.assertIsNone(state.read_specialize_receipt(root, binding, committed=False))
             with self.assertRaisesRegex(ValueError, 'original initializer receipt'):
                 state.read_specialize_receipt(root, binding, committed=True)
+
+            with self.assertRaisesRegex(ValueError, 'smoke child'):
+                resolve(child_smoke=True)
+            # Keep the selected checkpoint at 20 games. The entire declaration determines the horizon.
+            short = json.loads(json.dumps(declaration))
+            short['iterations'][-1][0]['games']['game_count'] = 40_000 - 40
+            for smoke_parent in (dict(declaration, smoke=True), short):
+                (root / 'declaration.json').write_text(v5_run._json(smoke_parent))
+                with self.subTest(parent=smoke_parent), self.assertRaisesRegex(ValueError, 'smoke parent'):
+                    resolve(trunk=state.declaration_identity(smoke_parent), declaration_sha256=v5_run._sha(smoke_parent))
 
 
 @restore_after_each_test

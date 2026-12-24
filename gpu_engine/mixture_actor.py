@@ -109,7 +109,7 @@ def load(path, *, plan, expected_archive_sha256, expected_checkpoint_sha256, inh
     mixture, revision = _plan_mixture(plan, context)
     mixture_runtime.check_lineage(list(inherited), context=context)
     admitted = [mixture_runtime.training_identity(plan),
-                *({name: item[name] for name in mixture_runtime.IDENTITY_FIELDS} for item in inherited)]
+                *({key: value for key, value in item.items() if key != 'declaration_identity'} for item in inherited)]
     for value in (expected_archive_sha256, expected_checkpoint_sha256):
         contract._binding(value)
     v5_model._sources()

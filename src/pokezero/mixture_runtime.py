@@ -71,18 +71,25 @@ IDENTITY_FIELDS = ('run_id', 'pool_sha256', 'team_rows')
 ANCESTOR_FIELDS = (*IDENTITY_FIELDS, 'declaration_identity')
 
 
-def _identity(run_id: Any, pool_sha256: Any, spans: list) -> dict[str, Any]:
+def _identity(run_id: Any, pool_sha256: Any, spans: list, addressing: str) -> dict[str, Any]:
     if type(run_id) is not str or not run_id or not mixtures._hex64(pool_sha256) or not spans:
         raise _refuse('a training identity needs a run id, the declared pool sha256 and at least one batch')
-    return dict(run_id=run_id, pool_sha256=pool_sha256,
-                team_rows=[min(start for start, _ in spans), max(start + 2 * games for start, games in spans)])
+    identity = dict(run_id=run_id, pool_sha256=pool_sha256,
+                    team_rows=[min(start for start, _ in spans), max(start + 2 * games for start, games in spans)])
+    # Global addressing predates this field. Keep those archive identities byte-for-byte.
+    if addressing == 'packed':
+        identity['pool_addressing'] = addressing
+    elif addressing != 'global':
+        raise _refuse('unknown pool addressing in training identity')
+    return identity
 
 
 def training_identity(plan: Any) -> dict[str, Any]:
     """What a run draws its training teams from: its id, its declared pools and its whole declared team row range. An
     archive states it, so weights cannot be read beside another run's declaration and vouched for by that run's pools."""
     return _identity(plan.run_id, plan.pool_sha256,
-                     [(batch.games.team_start, len(batch.games)) for batches in plan.iterations for batch in batches])
+                     [(batch.games.team_start, len(batch.games)) for batches in plan.iterations for batch in batches],
+                     getattr(plan, 'pool_addressing', 'global'))
 
 
 def ancestor_identity(declaration: Mapping) -> dict[str, Any]:
@@ -91,7 +98,8 @@ def ancestor_identity(declaration: Mapping) -> dict[str, Any]:
     from .v2_fused_state import declaration_identity
     games = [batch['games'] for batches in declaration['iterations'] for batch in batches]
     return dict(_identity(declaration['run_id'], declaration['pool_sha256'],
-                          [(item['team_start'], item['game_count']) for item in games]),
+                          [(item['team_start'], item['game_count']) for item in games],
+                          declaration.get('pool_addressing', 'global')),
                 declaration_identity=declaration_identity(declaration))
 
 
@@ -100,11 +108,14 @@ def check_lineage(value: Any, *, context: str) -> list[dict] | None:
     if value is None:
         return None
     if type(value) is not list or any(
-            type(item) is not dict or set(item) != set(ANCESTOR_FIELDS) or type(item['run_id']) is not str
+            type(item) is not dict or set(item) - {'pool_addressing'} != set(ANCESTOR_FIELDS)
+            or ('pool_addressing' in item and item['pool_addressing'] != 'packed')
+            or type(item['run_id']) is not str
             or not mixtures._hex64(item['pool_sha256']) or not mixtures._hex64(item['declaration_identity'])
             or type(item['team_rows']) is not list or len(item['team_rows']) != 2
             or any(type(row) is not int for row in item['team_rows']) for item in value):
-        raise _refuse(f'{context}: a training lineage is a list of ancestors with exactly {ANCESTOR_FIELDS}')
+        raise _refuse(f'{context}: a training lineage is a list of ancestors with {ANCESTOR_FIELDS} '
+                      'and optionally packed pool_addressing')
     return value
 
 
@@ -121,6 +132,27 @@ def segment_manifests(formats: Any, *, compiled_tree_sha256: str) -> list[dict]:
         manifests.append(manifest)
     pool_segments.require_memory(manifests, context='mixture segments')
     return manifests
+
+
+def packed_offsets(plan):
+    """Global batch order, independent of rank, resume point and absolute team addresses."""
+    from .mixture_schedule import prefixes
+    mixture = plan.set_source_mixture
+    ranges = tuple((b.games.stream_start, len(b.games)) for batches in plan.iterations for b in batches)
+    return prefixes(mixture.sampling_seed, tuple(f.weight for f in mixture.formats), ranges)
+
+
+def require_coverage(plan, manifests, *, context):
+    from gpu_engine import pool_segments
+    packed = getattr(plan, 'pool_addressing', 'global') == 'packed'
+    offsets = packed_offsets(plan) if packed else None
+    for index, (item, manifest) in enumerate(zip(plan.set_source_mixture.formats, manifests, strict=True)):
+        name = f'{context}: format {item.format_id!r}'
+        if packed:
+            pool_segments.require_packed(manifest, offsets, index, context=name)
+        else:
+            pool_segments.require_rows(manifest, plan.iterations, context=name)
+    return offsets
 
 
 def check_plan(plan: Any, *, context: str) -> mixtures.SetSourceMixture:
@@ -196,6 +228,8 @@ def metadata(runtime: Any, declaration: Mapping, *, verify_pool_files: bool = Tr
     formats, show = runtime[FORMATS_KEY], runtime['showdown']
     for item in formats:
         worker._absolute(item['root'])
+    if declaration.get('pool_addressing') == 'packed' and not is_segmented(formats):
+        raise _refuse('packed addressing requires segment manifests')
     if formats_binding(formats) != declaration['pool_sha256']:
         raise _refuse('runtime: the declared constructor pools differ')
     if is_segmented(formats):
@@ -260,10 +294,10 @@ def prepare_formats(inputs: Any, *, checkout: Any) -> tuple[Any, mixtures.Format
     genders = inputs.gender_policy
     manifests = None
     if is_segmented(runtime[FORMATS_KEY]):
-        from gpu_engine import pool_segments
         manifests = segment_manifests(runtime[FORMATS_KEY], compiled_tree_sha256=runtime['showdown']['compiled_tree_sha256'])
-        for item, manifest in zip(mixture.formats, manifests):   # before anything is compiled
-            pool_segments.require_rows(manifest, plan.iterations, context=f'{context}: format {item.format_id!r}')
+        require_coverage(plan, manifests, context=context)
+    elif getattr(plan, 'pool_addressing', 'global') == 'packed':
+        raise _refuse('packed addressing requires segment manifests')
     devices = {}
     teams = set()
     for index, item in enumerate(mixture.formats):
