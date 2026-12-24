@@ -498,7 +498,7 @@ class ConditionedKeyTests(unittest.TestCase):
         c = self.c
         return dict(saved_residual_ties=c._NO_RESIDUAL_TIES, saved_multihit=c._NO_MULTIHIT,
                     saved_delayed_accuracy=(0, 0), saved_lock_fatigue=(0, 0),
-                    saved_item_pick=c._NO_ITEM_PICK, saved_quick_claw=c._NO_QUICK_CLAW,
+                    saved_item_pick=c._NO_ITEM_PICK, saved_quick_claw=c.NO_QUICK_CLAW_ROLL,
                     saved_held_extra=c._NO_HELD_EXTRA, saved_crit_third=c._NO_CRIT_THIRD)
 
     def key(self, last_item):

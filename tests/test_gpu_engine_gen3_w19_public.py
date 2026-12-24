@@ -90,8 +90,9 @@ class PlannerSeatTests(unittest.TestCase):
         from gpu_engine import finite_law
         self.assertEqual([c for c in finite_law.COORDINATES if c[0].startswith('item_pick.')],
                          [('item_pick.0', 60), ('item_pick.1', 60)])
-        # Appended after W06's two lock_fatigue coordinates, last: every earlier coordinate keeps its index.
-        self.assertEqual([name for name, _ in finite_law.COORDINATES[-3:]], ['lock_fatigue.1', 'item_pick.0', 'item_pick.1'])
+        # W19 occupies indices 99 and 100 even after later waves append coordinates.
+        self.assertEqual([name for name, _ in finite_law.COORDINATES[98:101]],
+                         ['lock_fatigue.1', 'item_pick.0', 'item_pick.1'])
         self.assertEqual(finite_law.ITEM_PICK_COORDINATES, ('item_pick.0', 'item_pick.1'))
         self.assertEqual(finite_law.ITEM_PICK_CONFUSION_MODULUS, 4)
         self.assertEqual(60 % finite_law.ITEM_PICK_CONFUSION_MODULUS, 0)

@@ -197,7 +197,7 @@ class ConditionedBankTests(unittest.TestCase):
         self.assertEqual([a.arg for a in fn.args.kwonlyargs],
                          ['saved_residual_ties', 'saved_multihit', 'saved_delayed_accuracy', 'saved_lock_fatigue',
                           'saved_item_pick', 'saved_quick_claw', 'saved_held_extra', 'saved_crit_third', 'last_item'])
-        self.assertEqual(fn.args.kw_defaults, [None] * 8)                            # no default for any
+        self.assertEqual(fn.args.kw_defaults, [None] * 9)                            # no default for any
 
 
 # ------------------------------------------------------------------------------------------------------- future_state

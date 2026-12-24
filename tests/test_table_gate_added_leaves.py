@@ -821,7 +821,7 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
              dict(both, **src, **w1, **w2, **w3, **w4, **w5, **w6, **w7, **w17, **w21), {}, 'historical downgrade refused'),
             ('v12_with_w18', {'schema': G.SCHEMA, 'snapshot_schema': V12},
              dict(both, **src, **w1, **w2, **w3, **w4, **w5, **w6, **w7, **w17, **w21, **w18), {'expected_schema': V12},
-             'omitted leaves'),
+             '0/state.crit_third_draws is present (partial or mismatched layout)'),
             # The W18 generation v13 is historical on this head.
             ('v13_by_default', {'schema': G.SCHEMA, 'snapshot_schema': V13},
              dict(both, **src, **w1, **w2, **w3, **w4, **w5, **w6, **w7, **w17, **w21, **w18), {}, 'historical downgrade refused'),
@@ -3249,10 +3249,11 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             G.make_trusted_historical_fixture(canon_sha)
 
-        # Positive resolve_snapshot_schema lookups. v3..v12 now resolve only when expected; v13 is current.
-        self.assertEqual(G.resolve_snapshot_schema({'snapshot_schema': 'pokezero.table_gate.snapshot.v13'}),
-                         G.make_snapshot_schema('pokezero.table_gate.snapshot.v13', ()))
+        # Historical schemas require explicit selection. Only v14 is current.
+        self.assertEqual(G.resolve_snapshot_schema({'snapshot_schema': V14}),
+                         G.make_snapshot_schema(V14, ()))
         for hist_name, hist_omitted in (
+            (V13, v13_omitted),
             ('pokezero.table_gate.snapshot.v12', v12_omitted),
             ('pokezero.table_gate.snapshot.v11', v11_omitted),
             ('pokezero.table_gate.snapshot.v10', v10_omitted),
@@ -3390,7 +3391,7 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
         valid_leaf = G.make_added_leaf('state.queued_switch_target', (2,), 'int32', -1)
         valid_leaf2 = G.make_added_leaf('state.queued_run_switch', (2,), 'bool', False)
         valid_v1 = G.make_snapshot_schema('pokezero.table_gate.snapshot.v1', v1_omitted)
-        valid_v2 = G.make_snapshot_schema('pokezero.table_gate.snapshot.v13', ())  # the complete current generation
+        valid_v2 = G.make_snapshot_schema(V14, ())  # the complete current generation
         valid_fix = G.make_trusted_historical_fixture(canon_sha, 'pokezero.table_gate.snapshot.v1')
 
         malformed_leaf_registries = [
@@ -3440,7 +3441,7 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
             ('key_sha_mismatch', MappingProxyType({'a' * 64: valid_fix})),
             ('malformed_entry', MappingProxyType({canon_sha: over_long_fix})),
             ('current_schema_bound', MappingProxyType({
-                canon_sha: G.make_trusted_historical_fixture(canon_sha, 'pokezero.table_gate.snapshot.v13')})),
+                canon_sha: G.make_trusted_historical_fixture(canon_sha, V14)})),
             ('preserved_v4_bound', MappingProxyType({
                 canon_sha: G.make_trusted_historical_fixture(canon_sha, 'pokezero.table_gate.snapshot.v4')})),
             ('preserved_v3_bound', MappingProxyType({
@@ -3463,8 +3464,8 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
             ('non_str', 1),
             ('userstring', UserString('pokezero.table_gate.snapshot.v3')),
             ('strsub', _StrSub('pokezero.table_gate.snapshot.v3')),
-            ('userstring_current', UserString('pokezero.table_gate.snapshot.v13')),
-            ('strsub_current', _StrSub('pokezero.table_gate.snapshot.v13')),
+            ('userstring_current', UserString(V14)),
+            ('strsub_current', _StrSub(V14)),
             ('unregistered', 'pokezero.table_gate.snapshot.v99'),
         ]
 
@@ -3480,7 +3481,7 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
         malformed_identities = [
             ('non_dict', []),
             ('dictsub', _DictSub({'snapshot_schema': 'pokezero.table_gate.snapshot.v3'})),
-            ('dictsub_current', _DictSub({'snapshot_schema': 'pokezero.table_gate.snapshot.v13'})),
+            ('dictsub_current', _DictSub({'snapshot_schema': V14})),
             ('historical_v4_downgrade_by_default', {'snapshot_schema': 'pokezero.table_gate.snapshot.v4'}),
             ('empty', {}),
             ('unstamped_legacy_header_by_default', {'schema': G.SCHEMA}),
@@ -3490,8 +3491,8 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
             ('historical_v3_downgrade_by_default', {'snapshot_schema': 'pokezero.table_gate.snapshot.v3'}),
             ('userstring_snapshot_schema', {'snapshot_schema': UserString('pokezero.table_gate.snapshot.v3')}),
             ('strsub_snapshot_schema', {'snapshot_schema': _StrSub('pokezero.table_gate.snapshot.v3')}),
-            ('userstring_current_snapshot_schema', {'snapshot_schema': UserString('pokezero.table_gate.snapshot.v13')}),
-            ('strsub_current_snapshot_schema', {'snapshot_schema': _StrSub('pokezero.table_gate.snapshot.v13')}),
+            ('userstring_current_snapshot_schema', {'snapshot_schema': UserString(V14)}),
+            ('strsub_current_snapshot_schema', {'snapshot_schema': _StrSub(V14)}),
             ('unknown_snapshot_schema', {'snapshot_schema': 'pokezero.table_gate.snapshot.v99'}),
             ('unknown_legacy_schema', {'schema': 'pokezero.table_gate.v99'}),
         ]
@@ -3934,7 +3935,7 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
                             with self.assertRaises(G.Refused):
                                 fn({'snapshot_schema': 'pokezero.table_gate.snapshot.v12'}, expected_schema=bad)
                             with self.assertRaises(G.Refused):
-                                fn({'snapshot_schema': 'pokezero.table_gate.snapshot.v13'}, expected_schema=bad)
+                                fn({'snapshot_schema': V14}, expected_schema=bad)
                 elif role == 'constructor':
                     if name in ('AddedLeaf', 'make_added_leaf'):
                         for label, bad in malformed_leaves:

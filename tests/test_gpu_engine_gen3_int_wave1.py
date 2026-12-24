@@ -806,7 +806,8 @@ class W10GenerationLayoutTests(unittest.TestCase):
         from gpu_engine import finite_gameplay_comparison as g, ordinary_panel
         raw = {k: v[0].tolist() for k, v in _arrays().items()}
         w19 = {k: v for k, v in raw.items()
-               if k not in (*self.W10, 'lock_on_counter', 'lock_on_target', *g.W17_FIELDS, *g.HELD_EXTRA_FIELDS, *g.CRIT_THIRD_FIELDS)}
+               if k not in (*self.W10, 'lock_on_counter', 'lock_on_target', *g.W17_FIELDS, *g.HELD_EXTRA_FIELDS, *g.CRIT_THIRD_FIELDS,
+                            *g.LAST_ITEM_FIELDS)}
         out = ordinary_panel._batched(w19, installations=g.FRESH_CONSTRUCTION).taunt_counter
         self.assertEqual((np.asarray(out).tolist(), np.asarray(out).dtype), ([[[0] * 6] * 2], np.int32))
         with self.assertRaisesRegex(ValueError, 'partial restriction layout'):

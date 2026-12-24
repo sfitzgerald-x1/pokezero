@@ -216,7 +216,7 @@ class OrdinaryPanelTests(unittest.TestCase):
     def test_wave2_root_zero_fills_and_partial_refuses(self):
         import numpy as np
         from gpu_engine import finite_gameplay_comparison as g, ordinary_panel
-        later = g.W17_FIELDS + g.HELD_EXTRA_FIELDS + g.CRIT_THIRD_FIELDS
+        later = g.W17_FIELDS + g.HELD_EXTRA_FIELDS + g.CRIT_THIRD_FIELDS + g.LAST_ITEM_FIELDS
         state = ordinary_panel._batched(self.raw(drop=W10 + W11 + later), installations=g.FRESH_CONSTRUCTION)
         for name in W10:
             self.assertEqual(np.asarray(getattr(state, name)).tolist(), [[[0] * 6] * 2], name)

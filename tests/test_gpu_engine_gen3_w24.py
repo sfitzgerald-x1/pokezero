@@ -198,18 +198,18 @@ class SourceTests(unittest.TestCase):
         cls.state = ast.parse(read('state.py'))
         cls.entry, cls.baton = read('entry.py'), read('baton.py')
 
-    def test_last_item_is_appended_after_item_pick_draws(self):
+    def test_last_item_is_appended_after_crit_third_draws(self):
         battle = next(n for n in ast.walk(self.state) if isinstance(n, ast.ClassDef) and n.name == 'BattleState')
         names = tuple(s.target.id for s in battle.body if isinstance(s, ast.AnnAssign))
         self.assertEqual(names.count('last_item'), 1)
-        self.assertEqual(names[names.index('item_pick_draws') + 1], 'last_item')
+        self.assertEqual(names[-2:], ('crit_third_draws', 'last_item'))
 
     def test_every_site_writes_through_its_own_mask(self):
         """_w24_record's callers: the I2 hook (3), Lum (5), White Herb (6), the status berry (1), Leppa (2), the pinch
-        berry (4); each passes that site's own mask, never the W09 [B] union _w09_eaten."""
+        berry (4), and Lansat / Starf (9); each passes that site's own mask, never the W09 [B] union _w09_eaten."""
         masks = sorted(ast.unparse(c.args[3]) for c in _calls(self.transition, '_w24_record'))
         self.assertEqual(masks, sorted(['result.eaten', 'result.item != _w24_lum_before', 'used', 'cure.eaten',
-                                        'leppa.eaten', 'item != _w24_pinch_before']))
+                                        'leppa.eaten', 'item != _w24_pinch_before', '_w20.eaten']))
         for call in _calls(self.transition, '_w24_record') + _calls(self.transition, 'record_consumption'):
             self.assertNotIn('_w09_eaten', ast.unparse(call))
 

@@ -40,9 +40,8 @@ from tests.test_gpu_engine_runswitch_speed_transition_delta import (
 ROOT = Path(__file__).resolve().parents[1]
 PREVIOUS_TRANSITION_SHA256 = '565b242dfba91176d539d908d7340e8dfc6f6d29fdfc46c6c59748413aa2cb8a'  # sha256 of transition.py source text before request law
 PREVIOUS_STATE_SHA256 = 'a4e8b505c4ee5e1a0df143c392f5a9f2897bc0f71176ee413e4140c6dc0bf33c'
-# The wave-1 integration's state.py identities (sha256 of the git blobs): the current source (the W13 merge 2effffe5cd;
-# W15 and later commits leave state.py unchanged) and the W13 merge's first parent a9d9c3e766.
-CURRENT_STATE_SHA256 = 'f7ed4ac1eac491d953868ab033eef044284cd7f65b0f605053af8cc7d86953e6'
+# SHA-256 of the live state.py bytes after W24 appended last_item.
+CURRENT_STATE_SHA256 = 'fa634f6ff76148f8ee6ccf59bd1094a0165805c2e75a5eaf5f41f2e15212a91a'
 BEFORE_W21_STATE_SHA256 = '15fb5df36b69c5a7357b781b5ddb8067de1163e76312e37f8fe2fea4d14ebf9b'
 BEFORE_W17_STATE_SHA256 = '9c49e9b98f62c995516976cc74bfa60241477837ae2db746c5e3aab52eca7321'
 BEFORE_WAVE7_STATE_SHA256 = '6448d6eaa2e6ab48bc8f5779637e2da4d8378f708220f593a2829d82cd363b8f'
@@ -488,8 +487,7 @@ class DeclaredDeltaTests(unittest.TestCase):
         self.assertEqual(restored, _undo_k_state(undone_w05))
 
     def test_current_state_identity(self):
-        # PIN STEP: the W17 state.py identity (live source with tests/gen3_w21_delta.py undone). The restoration above
-        # does not depend on it.
+        # Check both the live source and the W17 source restored by undoing later waves.
         self.assertIsNotNone(CURRENT_STATE_SHA256, 'CURRENT_STATE_SHA256 is unfilled: measure gpu_engine/state.py')
         self.assertEqual(hashlib.sha256((ROOT / 'gpu_engine/state.py').read_bytes()).hexdigest(), CURRENT_STATE_SHA256)
         self.assertEqual(_sha256(before_w21_state()), BEFORE_W21_STATE_SHA256)
@@ -631,7 +629,7 @@ class DeclaredDeltaTests(unittest.TestCase):
         self.assertEqual(BattleState._fields[83:], (GEN3_W05_STATE_FIELD, *GEN3_W08_STATE_FIELDS, GEN3_W12_STATE_FIELD,
                                                     GEN3_W16_STATE_FIELD, *GEN3_W06_STATE_FIELDS, *GEN3_W19_STATE_FIELDS,
                                                     *GEN3_WAVE7_STATE_FIELDS, *GEN3_W17_STATE_FIELDS,
-                                                    *GEN3_W21_STATE_FIELDS, 'crit_third_draws'))
+                                                    *GEN3_W21_STATE_FIELDS, 'crit_third_draws', 'last_item'))
         for batch in (1, 3):
             with self.subTest(batch=batch):
                 value = np.asarray(empty_state(batch).residual_tie_draws)

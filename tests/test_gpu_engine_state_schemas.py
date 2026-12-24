@@ -829,7 +829,7 @@ class HistoricalTruantTests(unittest.TestCase):
         for fields in (g.PRE_SUSPENSION_FIELDS, g.PRE_CURE_FIELDS, g.PRE_TRANSFORM_FIELDS):
             with self.subTest(route='decode_state', schema=len(fields)):
                 p = self._packet_from(base, fields)
-                restored = g.decode_state(p, self._layout_for(fields), installations=g.FRESH_CONSTRUCTION)
+                restored = _decode(p, self._layout_for(fields), installations=g.FRESH_CONSTRUCTION)
                 for name in fields:
                     expected = np.asarray(getattr(base, name))
                     actual = np.asarray(getattr(restored, name))
@@ -839,7 +839,7 @@ class HistoricalTruantTests(unittest.TestCase):
                     self.assertEqual(actual.dtype, expected.dtype, name)
                     self.assertEqual(actual.tobytes(), expected.tobytes(), name)
         raw = {name: np.asarray(getattr(base, name))[0].tolist() for name in g.PRE_SUSPENSION_FIELDS}
-        batched = ordinary_panel._batched(raw, installations=g.FRESH_CONSTRUCTION)
+        batched = _batched(raw, installations=g.FRESH_CONSTRUCTION)
         self.assertEqual(batched.volatile.dtype, np.dtype('uint32'))
         self.assertEqual(batched.volatile.tobytes(), np.asarray(base.volatile, dtype=np.uint32).tobytes())
         for name in g.PRE_SUSPENSION_FIELDS:

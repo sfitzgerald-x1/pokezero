@@ -470,10 +470,10 @@ class TableGateTests(unittest.TestCase):
         from gpu_engine import items
         from tests.test_gpu_engine_gen3_w19 import transition_metadata
         table = items.from_metadata(transition_metadata())
-        S = namedtuple('S', 'item nature')
+        S = namedtuple('S', 'item nature last_item')
         for label, item, nature, refused in _nature_controls():
             with self.subTest(label):
-                states = [S(np.asarray([item], np.int32), np.asarray([nature], np.int32))]
+                states = [S(np.asarray([item], np.int32), np.asarray([nature], np.int32), np.zeros((1, 2), np.int32))]
                 if refused:
                     with self.assertRaisesRegex(self.G.Refused, self.G.HISTORICAL_I2_NATURE_REFUSAL):
                         self.G.refuse_missing_i2_nature(states, table)
