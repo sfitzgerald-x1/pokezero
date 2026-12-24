@@ -646,7 +646,7 @@ class DeclaredDeltaTests(unittest.TestCase):
             self.skipTest('requires JAX')
         import numpy as np
         from gpu_engine.state import BattleState, empty_state
-        self.assertEqual(len(BattleState._fields), 114)
+        self.assertEqual(len(BattleState._fields), 115)
         self.assertEqual(BattleState._fields.index(GEN3_W05_STATE_FIELD), 83)
         for batch in (1, 3):
             with self.subTest(batch=batch):

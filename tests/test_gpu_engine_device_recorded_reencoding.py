@@ -55,6 +55,16 @@ def chance(*,k_historical=False):
     return value
 
 
+def no_consumed_provenance():
+    """Gen 3 batch W24: a stored legacy packet has no last_item, and the decode zero-fills it only with provenance. These
+    legacy fixtures are authored storage whose vocabulary names no eaten or used item; the module's own decode_state has
+    no such vocabulary to consult, so the test supplies it (consumed all False) and the refusal test below does not."""
+    from gpu_engine.finite_gameplay_comparison import decode_state
+    return patch.object(r, 'decode_state',
+        lambda packet, *, installations=None: decode_state(packet, r._state_layout(), installations=installations,
+                                                           consumed=np.zeros(1, np.bool_)))
+
+
 class Runtime:
     def __init__(self,*,bad_after=False,bad_initial=False):
         self.bindings={'test':'new-source'};self.calls=[];self.bad_after=bad_after;self.bad_initial=bad_initial
@@ -158,7 +168,7 @@ class DeviceRecordedReencodingTests(unittest.TestCase):
                 self.assertEqual(row['original_tensor_sha256'],c.digest(row['original_tensor_path']))
 
     def test_legacy_suspension_refuses_one_root_and_completes_the_stored_report(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory() as folder, no_consumed_provenance():
             root,plan,summary,bindings=dataset(folder,legacy_suspended=True)
             writer=c.Evidence(Path(folder)/'new');runtime=Runtime()
             try:result=r.reencode_records(runtime,root,plan,summary,bindings,root/'physical.jsonl',root/'decisions.jsonl',writer)
@@ -190,6 +200,22 @@ class DeviceRecordedReencodingTests(unittest.TestCase):
             invalid['effect'] = [[[0, 0, 0, 2], [0, 0, 0, 0]]]
             with self.assertRaisesRegex(ValueError, 'saved chance shape/range differs: effect'):
                 r.decode_chance(invalid)
+
+    def test_legacy_packets_without_last_item_provenance_refuse_every_root_by_name(self):
+        """Gen 3 batch W24 (reviewer ruling): the module's own decode has no provenance for a stored legacy packet's
+        missing last_item, so each legacy root whose entries are resolved refuses by name; nothing advances and the
+        stored report is still reproduced."""
+        from gpu_engine.finite_gameplay_comparison import HISTORICAL_LAST_ITEM_UNAVAILABLE
+        with tempfile.TemporaryDirectory() as folder:
+            root,plan,summary,bindings=dataset(folder,legacy_suspended=True)
+            writer=c.Evidence(Path(folder)/'new');runtime=Runtime()
+            try:result=r.reencode_records(runtime,root,plan,summary,bindings,root/'physical.jsonl',root/'decisions.jsonl',writer)
+            finally:writer.close()
+            self.assertTrue(result['original_report_recomputed_exact'])
+            self.assertFalse(any(call[0]=='advance' for call in runtime.calls))
+            for cell in result['reencoding_cells']:
+                self.assertIn(HISTORICAL_LAST_ITEM_UNAVAILABLE,cell['reencoding_stopped']['reason'])
+            self.assertFalse(result['full_B4_pass'])
 
     def test_numeric_mismatch_stops_root_refuses_but_keeps_original_agreement(self):
         with tempfile.TemporaryDirectory()as folder:

@@ -205,21 +205,22 @@ class StepTests(unittest.TestCase):
             arrays['moves'][i, 1 - side, 0, 0] = lane.get('foe', SPLASH)
         return self.State(**{k: j.asarray(v, dtype=getattr(s, k).dtype) for k, v in arrays.items()})
 
-    def chance(self, n):
+    def chance(self, n, *, item_pick=None):
         """Hits land, no critical hit, fixed damage rolls, no secondary."""
         import jax.numpy as j
         d = np.zeros((n, 2, 12), np.int32);d[:, :, 1:4] = 99;d[:, :, 4] = 15;d[:, :, 5] = 15
         e = np.zeros((n, 2, 4), np.int32);e[:, :, 0] = 15
         z = j.zeros((n, 2), j.int32)
+        pick = z if item_pick is None else j.asarray(np.broadcast_to(np.asarray(item_pick), (n, 2)), j.int32)
         return self.t.ChanceInputs(draws=j.asarray(d), phazing=z, secondary=j.full((n, 2), 99, j.int32), sleep_talk=z,
-                                   entry_ties=z, initial_tie=j.zeros(n, j.int32), effect=j.asarray(e))
+                                   entry_ties=z, initial_tie=j.zeros(n, j.int32), effect=j.asarray(e), item_pick=pick)
 
-    def play(self, lanes, *, table=None, max_hp=1000):
+    def play(self, lanes, *, table=None, max_hp=1000, item_pick=None):
         import jax
         import jax.numpy as j
         with jax.disable_jit():
             out = self.t.step_with_chance(self.build(lanes, max_hp), j.zeros((len(lanes), 2), j.int32),
-                                          table or self.table, self.chance(len(lanes)))
+                                          table or self.table, self.chance(len(lanes), item_pick=item_pick))
         self.assertFalse(bool(np.asarray(out.invalid_actions).any()))
         return out.state
 
@@ -284,32 +285,25 @@ class StepTests(unittest.TestCase):
         self.assertEqual(self.holder(state, lanes, 1), (0, 250, FOCUS, [0] * 7))
         self.assertTrue((np.asarray(state.substitute_hp)[:, 0, 0] < 500).all())   # the Substitute really was hit
 
-    def test_starf_is_not_eaten_by_the_step_of_this_base(self):
-        lanes = [dict(item=STARF, hp=1, side=side) for side in (0, 1)]
-        state = self.play(lanes)
-        for i in (0, 1):
-            self.assertEqual(self.holder(state, lanes, i), (STARF, 1, 0, [0] * 7))
-
-    def test_starf_wiring_with_a_supplied_pick(self):
-        """The step's call site writes Starf's result to the holder. The pick is supplied by the test, in place of the
-        None the step passes; the production draw is W19's and is not exercised here."""
-        import jax.numpy as j
-        from gpu_engine import held_extra
-        real = held_extra.consume_pinch_extra
+    def test_starf_eats_with_item_pick_and_records_last_item(self):
+        """Now that W18, W19 (item_pick) and W24 (last_item) have landed, the step eats Starf at hp*4 <= max_hp using
+        ChanceInputs.item_pick and records last_item on every real Lansat and Starf eat."""
         lanes = [dict(item=STARF, hp=hp, side=side, boosts=boosts) for side in (0, 1)
                  for hp, boosts in ((250, (0, 0, 0, 0, 0, 0, 0)), (250, (6, 5, 6, 0, 6, 0, 0)),
                                     (250, (6, 6, 6, 6, 6, 0, 0)), (251, (0, 0, 0, 0, 0, 0, 0)))]
         for pick in (0, 1, 4):
-            def supplied(table, item, boosts, volatile, hp, max_hp, item_pick, *, eligible=True):
-                self.assertIsNone(item_pick)
-                return real(table, item, boosts, volatile, hp, max_hp, j.full_like(item, pick), eligible=eligible)
-            with mock.patch.object(held_extra, 'consume_pinch_extra', supplied):
-                state = self.play(lanes)
+            state = self.play(lanes, item_pick=pick)
             for i, lane in enumerate(lanes):
                 with self.subTest(pick=pick, **lane):
                     eaten = lane['hp'] == 250
                     want = starf_model(lane['boosts'], pick)[0] if eaten else list(lane['boosts'])
                     self.assertEqual(self.holder(state, lanes, i), (0 if eaten else STARF, lane['hp'], 0, want))
+                    self.assertEqual(int(np.asarray(state.last_item)[i, lane['side']]), STARF if eaten else 0)
+        lansat_lanes = [dict(item=LANSAT, hp=250, side=0, volatile=0),
+                        dict(item=LANSAT, hp=250, side=1, volatile=FOCUS),
+                        dict(item=LANSAT, hp=251, side=0, volatile=0)]
+        lstate = self.play(lansat_lanes)
+        self.assertEqual(np.asarray(lstate.last_item).tolist(), [[LANSAT, 0], [0, LANSAT], [0, 0]])
 
     def test_an_eaten_lansat_is_revealed_and_removed_in_the_public_carry(self):
         import jax
@@ -354,16 +348,12 @@ class ProvisionalTests(unittest.TestCase):
         self.assertEqual((self.doc['moves'], self.doc['abilities'], self.doc['retires']), ([], [], []))
         self.assertEqual(self.doc['noop'], {'moves': [], 'abilities': [], 'items': []})
 
-    def test_every_holder_is_refused_and_only_by_the_provisional_rule(self):
-        stripped = ported.build([
-            (path.name, {**doc, 'conditional': []} if path == FRAGMENT else doc)
-            for path in sorted(FRAGMENT.parent.glob('*.json'), key=lambda p: p.name)
-            for doc in [ported.loads_fragment(path.read_text(encoding='utf-8'))]])
+    def test_both_berries_are_unconditionally_admitted(self):
+        """Now that W18, W19 and W24 have landed, i3.json's provisional refusals are removed and both berries pass."""
+        self.assertEqual(self.doc['conditional'], [])
         for item in ('lansatberry', 'starfberry'):
             with self.subTest(item):
-                self.assertEqual(self.findings(item, self.plist),
-                                 (ported.Finding(0, 0, 'item', item, f'W20:{item}:invalid_if_holder[0]'),))
-                self.assertEqual(self.findings(item, stripped), ())
+                self.assertEqual(self.findings(item, self.plist), ())
         self.assertEqual(self.findings('leftovers', self.plist), ())
 
     @unittest.skipUnless(HAS_JAX, 'requires JAX')

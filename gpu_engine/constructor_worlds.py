@@ -564,6 +564,15 @@ class KnockedItemUnavailable(ValueError):
     (KNOCKED_ITEM_UNAVAILABLE), never completed on a guess."""
 
 
+LAST_ITEM_UNAVAILABLE='LAST_ITEM_UNAVAILABLE'
+
+
+class LastItemUnavailable(ValueError):
+    """Gen 3 batch W24: the item the lines show a side's active position last ate or used (LineFacts.last_item) is outside
+    the engine namespace, or the world state has no last_item leaf to hold it, or (review fix 7) a started root has no lines
+    to show it: the root is refused (LAST_ITEM_UNAVAILABLE), never completed with an invented empty history."""
+
+
 CURSE_TARGET_UNAVAILABLE='CURSE_TARGET_UNAVAILABLE'
 
 
@@ -574,7 +583,7 @@ class CurseTargetUnavailable(ValueError):
 
 
 COMPLETION_REFUSALS=((PeerOrderUnavailable,'PEER_REQUEST_ORDER_UNAVAILABLE'),(KnockedItemUnavailable,KNOCKED_ITEM_UNAVAILABLE),
-    (CurseTargetUnavailable,CURSE_TARGET_UNAVAILABLE))
+    (CurseTargetUnavailable,CURSE_TARGET_UNAVAILABLE),(LastItemUnavailable,LAST_ITEM_UNAVAILABLE))
 
 
 def _completion_kind(error):
@@ -643,6 +652,11 @@ class LineFacts:
     # a Curse that would be charged refuses (CURSE_TARGET_UNAVAILABLE).
     owner_move_user_ghost:tuple=()
     owner_call_user_ghost:tuple=()
+    # Gen 3 batch W24: per side (p1, p2), the normalized item the side's active POSITION last ate or used (pokemon.lastItem,
+    # which a Gen 3 switch-in moves to the incoming active, sim/battle-actions.ts:147-150): the item of the latest
+    # |-enditem|X|Item|[eat] (eatItem) or bare |-enditem|X|Item (useItem, sim/pokemon.ts:1791-1866) line of that side, ''
+    # after a |-item|X|Item|[from] move: Recycle line (Recycle empties it) or when none (line_facts)
+    last_item:tuple=('','')
 
 
 @dataclass(frozen=True)
@@ -816,6 +830,7 @@ def line_facts(lines,owner,*,peer_damage=False):
     tracers={'p1':set(),'p2':set()};private=set();public=set()   # redaction ledger only (never decides PP charges)
     knocked={'p1':{},'p2':{}}   # species -> the item Knock Off removed (the first: a knocked-off item is gone for good)
     holding={'p1':{},'p2':{}}   # knocked species -> the item it received since (knocked_holding)
+    last={'p1':'','p2':''}   # W24: per side, the active position's lastItem as the lines show it (last_item)
     member=lambda seat,name:species.get((seat,name))or normalize_id(name)
     count={'p1':0,'p2':0}   # recharge_counter: 2 at -mustrecharge, -1 at each residual's |upkeep|, 0 when cleared
     donors={};copied={}   # Transform: per seat, the current copy's donor species and its copied-slot uses (TransformFacts)
@@ -845,6 +860,8 @@ def line_facts(lines,owner,*,peer_damage=False):
         if kind=='-enditem'and seat in holding:holding[seat].pop(member(seat,name),None)   # whatever it held is gone
         if kind=='-enditem'and seat in knocked and '[from] move: knock off'in tags:   # |-enditem|X|Item|[from] move: Knock Off|[of] Y
             knocked[seat].setdefault(member(seat,name),normalize_id(parts[3]))
+        if kind=='-enditem'and seat in last and('[eat]'in tags or len(parts)==4):last[seat]=normalize_id(parts[3])   # eatItem / useItem
+        if kind=='-item'and seat in last and '[from] move: recycle'in tags:last[seat]=''   # Recycle empties lastItem
         if kind=='-item'and seat in knocked and member(seat,name)in knocked[seat]:   # |-item|X|Item|[from] move: Trick (Thief, Covet)
             received_item=normalize_id(parts[3])
             if received_item:holding[seat][member(seat,name)]=received_item
@@ -906,6 +923,7 @@ def line_facts(lines,owner,*,peer_damage=False):
         (tuple(sorted(tracers['p1'])),tuple(sorted(tracers['p2']))),(hidden,())if own=='p1'else((),hidden),
         knocked=tuple(tuple(sorted(knocked[seat].items()))for seat in('p1','p2')),
         knocked_holding=tuple(tuple(sorted(holding[seat].items()))for seat in('p1','p2')),
+        last_item=(last['p1'],last['p2']),
         recharge_counter=tuple(count[seat]if recharge[seat]else 0 for seat in('p1','p2')),
         transform=tuple(TransformFacts(donors[seat],tuple(copied[seat].items()),tuple(calls[seat].items()),
             undecided_curse=bool(undecided.get(seat)))if seat in donors else None for seat in('p1','p2')),
@@ -1461,6 +1479,44 @@ def fix_knocked_items(state,owner,facts,tables):
     return state if np.array_equal(new,knocked)else state._replace(item_knocked=jnp.asarray(new))
 
 
+def fix_last_item(state,owner,facts,tables):
+    """Gen 3 batch W24 (WIRE-RULINGS M10.R1-R3): the world state with last_item[0, side] set to the item the lines show that
+    side's active position last ate or used (LineFacts.last_item; '' is 0). Every eat and use prints a public line and Recycle
+    prints its restore, so the per-position lastItem is public; from_b2 and the materializer predate the leaf and leave 0.
+    Refuses (LastItemUnavailable) rather than guesses when a name is outside the engine namespace, or when the lines show a
+    consumption but the state has no last_item leaf (a legacy layout). Review fix 7: the leaf is written symmetrically, so a
+    position the lines show no consumption for is set to 0 (not left as found). Without facts (no lines) the 0 stands only
+    where zero eat / use history is proven from the state itself (every row turn 0 and before its initial entry, or a
+    never-started template: done at turn 0); any other root is refused (LAST_ITEM_LINES_REQUIRED). A state without the leaf
+    and without a shown consumption makes no lastItem claim and is returned as it is. A second pass is a no-op."""
+    has_leaf='last_item'in getattr(state,'_fields',())
+    names=('','')if facts is None else facts.last_item   # read directly: a LineFacts always carries it
+    if not has_leaf:
+        if any(names):
+            raise LastItemUnavailable('LAST_ITEM_LEAF_REQUIRED: the lines show an eaten or used item, but the world state has no '
+                                      'last_item leaf')
+        return state
+    _leaf(state.last_item,(1,2),np.int32,'state.last_item')
+    current=_host(state.last_item);new=np.zeros_like(current)
+    if facts is None and not _zero_last_item_history(state):
+        raise LastItemUnavailable('LAST_ITEM_LINES_REQUIRED: a started root without lines: its last_item (from_b2, the '
+                                  'materializer: 0) is not proven, and the lines that would show it are absent')
+    for side,name in enumerate(names):
+        if not name:continue
+        if name not in tables.item_names:raise LastItemUnavailable(f'p{side+1}: last eaten or used item {name!r} outside the engine namespace')
+        new[0,side]=tables.item_names.index(name)
+    return state if np.array_equal(new,current)else state._replace(last_item=jnp.asarray(new))
+
+
+def _zero_last_item_history(state):
+    """Gen 3 batch W24: whether the state itself proves no item was ever eaten or used (finite_gameplay_comparison.
+    zero_last_item_history's row test): every row at turn 0 and either before its initial entry (all entry_pending) or a
+    never-started template (done at turn 0). A state without those leaves proves nothing."""
+    if not all(name in state._fields for name in('turn','entry_pending','done')):return False
+    turn=_host(state.turn).reshape(-1);entry=_host(state.entry_pending).reshape(turn.shape[0],-1);done=_host(state.done).reshape(-1)
+    return bool(np.all((turn==0)&(np.all(entry,axis=-1)|done)))
+
+
 def private_reveal_slots(public,owner,facts,tables):
     """(matched, unmatched) for the owner's side-private reveals (facts.private_reveals[owner]) on a public carry: matched
     = [(public slot, species, ability id)] whose original_ability shows that ability (what B2's fold recorded from the
@@ -1801,6 +1857,7 @@ def complete_carry(state,public,tables,owner,*,facts=None,root=None,redact_priva
     copied Pressure has Trace as its own ability, so earlier moves against it are not recharged, and a second pass, which
     sees the corrected state, gives the same carry)."""
     fixed=fix_recharge(fix_knocked_items(fix_trace_base_ability(fix_peer_base_ability(state,public,owner),owner,facts,tables),owner,facts,tables),facts)
+    fixed=fix_last_item(fixed,owner,facts,tables)   # Gen 3 batch W24
     fixed=fix_copied_pp(fixed,owner,facts,tables)
     view_b={'peer_view_b':True}if peer_view_b else{}
     return fixed,complete_public(fixed,public,tables,owner,facts=facts,root=root,redact_private_reveals=redact_private_reveals,**view_b)
@@ -2059,7 +2116,7 @@ def prepare_roots(constructor,protocol_requests,*,start_index=0,device='cpu',red
                 reveals=dict(enabled=False,error=f'{type(error).__name__}: {error}'[:500],found=[dict(species=who,ability=ability)
                     for who,ability in facts.private_reveals[detached.address.owner]],applicable=None,redacted=[],unmatched=None)
             try:made=_completed(made,complete,detached.address.owner,facts,getattr(detached,'public',None),redact_private_reveals,peer_view_b)
-            except(PeerOrderUnavailable,KnockedItemUnavailable,CurseTargetUnavailable)as error:
+            except(PeerOrderUnavailable,KnockedItemUnavailable,CurseTargetUnavailable,LastItemUnavailable)as error:
                 out.append(RootRefusal(rid,_completion_kind(error),str(error),time.perf_counter()-clock,stamp));continue
             jax.block_until_ready([(w.state,w.public)for w in made.worlds if w.state is not None])
             out.append(Prepared(rid,detached,made,tuple(map(bool,legal)),time.perf_counter()-clock,stamp,facts,reveals,
@@ -2197,7 +2254,7 @@ def build(constructor,prepared,pricer,params,*,binding,recipe,learner_actor=0,op
         # A world without a state always names its refusal, so it stays this root's refusal (the pricer refuses the frame otherwise).
         try:worlds=tuple(_complete(complete,w,detached.address.owner,item.facts,getattr(detached,'public',None),_redacting(item),_projecting(item))
             if w.state is not None else w if w.refusals else replace(w,refusals=(UNNAMED,))for w in made.worlds)
-        except(PeerOrderUnavailable,KnockedItemUnavailable,CurseTargetUnavailable)as error:
+        except(PeerOrderUnavailable,KnockedItemUnavailable,CurseTargetUnavailable,LastItemUnavailable)as error:
             roots.append(dict(base,status='REFUSED',reason=_constructor_reason(_completion_kind(error),str(error)),constructed=0,refused_worlds=None,
                 refused_world_share=None));continue
         refused=tuple(w.index for w in worlds if w.state is None);kinds=';'.join(sorted({r for w in worlds for r in w.refusals}))

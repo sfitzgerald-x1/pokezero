@@ -792,7 +792,7 @@ class SavedCopyBindingTests(unittest.TestCase):
         w21 = dict(saved_quick_claw=-1, saved_held_extra=((0,) * 15,) * 2)
         self.assertEqual(c._NO_HELD_EXTRA, w21['saved_held_extra'])
         self.assertEqual(c._NO_CRIT_THIRD, ((0,) * 6,) * 2)
-        third = dict(saved_crit_third=c._NO_CRIT_THIRD)
+        third = dict(saved_crit_third=c._NO_CRIT_THIRD, last_item=(0, 0))
         a = c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
                             saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=(0, 0), saved_lock_fatigue=fatigue,
                             saved_item_pick=(0, 0), **w21, **third)
@@ -803,14 +803,15 @@ class SavedCopyBindingTests(unittest.TestCase):
         self.assertIn(('saved.random_power_draws[1]', 57), a.key)
         with self.assertRaises(TypeError):     # W19: the item_pick copy is required too
             c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
-                            saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=(0, 0), saved_lock_fatigue=fatigue)
+                            saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=(0, 0), saved_lock_fatigue=fatigue,
+                            **w21, **third)
         with self.assertRaisesRegex(ValueError, '^INVALID_SAVED_ITEM_PICK_BLOCK$'):
             c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
                             saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=(0, 0), saved_lock_fatigue=fatigue,
-                            saved_item_pick=(0, 60))
+                            saved_item_pick=(0, 60), **w21, **third)
         e = c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
                             saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=(0, 0), saved_lock_fatigue=fatigue,
-                            saved_item_pick=(0, 59))
+                            saved_item_pick=(0, 59), **w21, **third)
         self.assertNotEqual(a.key, e.key)
         self.assertIn(('saved.item_pick_draws[1]', 59), e.key)
         with self.assertRaises(TypeError):     # a caller predating the copy fails loudly
@@ -851,7 +852,7 @@ class SavedCopyBindingTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             c._complete_key(physical, (), block, cure, (0, 57), saved_residual_ties=NO_RESIDUAL_TIES,
                             saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=(0, 0), saved_lock_fatigue=fatigue,
-                            saved_item_pick=(0, 0), **w21)
+                            saved_item_pick=(0, 0), **w21, last_item=(0, 0))
         # Only the multihit bank differs (one cell, seat 1 column 11, bound 100): the key changes, and the cell is keyed
         # by its own path in both keys.
         cell = [list(row) for row in NO_MULTIHIT];cell[1][11] = 57

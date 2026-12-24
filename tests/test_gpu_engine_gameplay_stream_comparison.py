@@ -122,8 +122,9 @@ class GameplayCaptureTests(unittest.TestCase):
             self.assertTrue(pending['pending_residual'][0])
             self.assertNotIn('shed_skin_draws',pending)
             self.assertNotIn('shed_skin_draws',header['state_layout'])
+            # W24's last_item provenance is supplied (a vocabulary that eats nothing), so the refusal is Shed Skin's own.
             with self.assertRaisesRegex(ValueError,'legacy suspended state lacks saved Shed Skin draws'):
-                comparison.decode_state(pending,header['state_layout'])
+                comparison.decode_state(pending,header['state_layout'],consumed=np.zeros(1,bool))
 
     def test_actual_boundaries_semantics_hashchain_terminal_and_bounded_capture(self):
         with tempfile.TemporaryDirectory()as tmp:

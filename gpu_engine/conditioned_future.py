@@ -89,6 +89,30 @@ _NO_HELD_EXTRA = ((0,) * HELD_EXTRA_WIDTH,) * 2
 SAVED_CRIT_THIRD = "crit_third_draws"
 CRIT_THIRD_HITS, CRIT_THIRD_BOUND = 6, 3   # critical.CRIT_THIRD_HITS / _BOUND, restated without JAX
 _NO_CRIT_THIRD = ((0,) * CRIT_THIRD_HITS,) * 2
+# Gen 3 batch W24 (reviewer ruling G, review fix 3): the PERSISTENT per-position lastItem (state.py last_item
+# [B,2] int32, per lane (2,)). The bound certificate drops the inactive addresses, so the leaf joins every complete key
+# here (required keyword-only `last_item` of _complete_key, no default): two states differing only in it are distinct
+# futures. The version-1 native wire has no lastItem, so a native successor takes the bound input's (a replacement keeps it
+# with the position); a resumed JAX successor whose last_item differs from the bound input's (an eat or use in the resumed
+# step, which the native successor cannot carry) is refused by LAST_ITEM_RESUMED_UNREPRESENTED.
+LAST_ITEM = mapping.LAST_ITEM_FIELD
+LAST_ITEM_RESUMED_UNREPRESENTED = "LAST_ITEM_RESUMED_UNREPRESENTED"
+
+
+def _last_item(data):
+    """Gen 3 batch W24: the persistent last_item, validated without casting. Required (storage decoders establish a
+    historical root's zero history or refuse before it reaches here; no zero is supplied here); exactly (2,)
+    non-negative ints."""
+    if LAST_ITEM not in data:
+        raise ValueError("MISSING_LAST_ITEM")
+    value = mapping._freeze(data[LAST_ITEM])
+    try:
+        shape = mapping._shape(value)
+    except ValueError:
+        shape = None
+    if shape != (2,) or any(type(v) is not int or v < 0 for v in value):
+        raise ValueError("INVALID_LAST_ITEM")
+    return value
 
 
 def _saved_cure(data):
@@ -283,6 +307,7 @@ def _check_binding(value):
     _saved_quick_claw(dict(value.raw_jax))
     _saved_held_extra(dict(value.raw_jax))
     _saved_crit_third(dict(value.raw_jax))
+    _last_item(dict(value.raw_jax))
     if (value.integrity_sha256 != _binding_digest(value.raw_native, value.raw_jax,
             value.capsule, value.certificate, value.source_certificate)
             or value.certificate.input_fields != value.raw_jax
@@ -358,6 +383,7 @@ def suspended_input_from_jax(state, index, metadata, *, certificate, module=None
         _saved_quick_claw(data)
         _saved_held_extra(data)
         _saved_crit_third(data)
+        _last_item(data)
         if not isinstance(certificate, mapping.Certificate):
             raise ValueError("SUSPENSION_PROVENANCE_REQUIRED")
         required_static = {f"{side}.pokemon[{p}]" for side in mapping.SIDE_NAMES for p in range(6)}
@@ -412,7 +438,7 @@ def suspended_input_from_jax(state, index, metadata, *, certificate, module=None
                 saved_multihit=_saved_multihit(data), saved_delayed_accuracy=_saved_delayed_accuracy(data),
                 saved_lock_fatigue=_saved_lock_fatigue(data), saved_item_pick=_saved_item_pick(data),
                 saved_quick_claw=_saved_quick_claw(data), saved_held_extra=_saved_held_extra(data),
-                saved_crit_third=_saved_crit_third(data))
+                saved_crit_third=_saved_crit_third(data), last_item=_last_item(data))
             if complete.key != native_successor.key:
                 raise ValueError("NATIVE_SUCCESSOR_KEY_MISMATCH")
         digest = _binding_digest(native_wire, raw, capsule, bound_certificate, certificate)
@@ -423,7 +449,7 @@ def suspended_input_from_jax(state, index, metadata, *, certificate, module=None
 
 def _complete_key(physical, capsule, saved_block, saved_cure, saved_random_power, *, saved_residual_ties, saved_multihit,
                   saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick, saved_quick_claw, saved_held_extra,
-                  saved_crit_third):
+                  saved_crit_third, last_item):
     if isinstance(physical, mapping.Refused):
         return physical
     # Complete physical state and all future-reused/external carry participate.
@@ -449,6 +475,9 @@ def _complete_key(physical, capsule, saved_block, saved_cure, saved_random_power
     saved_held_extra = _saved_held_extra({SAVED_HELD_EXTRA: saved_held_extra})
     # Gen 3 batch W18 (G8): saved_crit_third is likewise a REQUIRED KEYWORD-ONLY argument (no default), validated again.
     saved_crit_third = _saved_crit_third({SAVED_CRIT_THIRD: saved_crit_third})
+    # Gen 3 batch W24 (review fix 3): the persistent last_item, a REQUIRED KEYWORD-ONLY argument (no default),
+    # validated the same way and keyed under "persistent" (it is no saved chance copy).
+    last_item = _last_item({LAST_ITEM: last_item})
     # Gen 3 batch W17 (G1): both sides' party order is part of the physical key (future_state), suspended or completed. A
     # physical key without all twelve entries is not a complete future.
     if sum(name.startswith(mapping.PARTY_ORDER_FIELD + "[") for name, _ in physical.key) != 12:
@@ -463,7 +492,8 @@ def _complete_key(physical, capsule, saved_block, saved_cure, saved_random_power
                                                             SAVED_ITEM_PICK: saved_item_pick,
                                                             SAVED_QUICK_CLAW: saved_quick_claw,
                                                             SAVED_HELD_EXTRA: saved_held_extra,
-                                                            SAVED_CRIT_THIRD: saved_crit_third}})))),
+                                                            SAVED_CRIT_THIRD: saved_crit_third},
+                        "persistent": {LAST_ITEM: last_item}})))),
         physical.certificate, physical.raw_jax, physical.raw_native, capsule)
 
 
@@ -524,12 +554,17 @@ def canonical_resumed_jax(state, index, metadata, *, native_input):
         physical = mapping.canonical_jax_future(state, index, metadata, certificate=native_input.certificate)
     try:
         sampled = mapping._sample(state, index)
+        resumed_last = _last_item(sampled)
+        if resumed_last != _last_item(dict(native_input.raw_jax)):
+            return mapping.Refused((*getattr(physical, "gaps", ()), mapping.Gap("suspension", LAST_ITEM_RESUMED_UNREPRESENTED,
+                "An item was eaten or used in the resumed step; the native successor has no lastItem to carry it")),
+                physical.raw_jax)
         return _complete_key(physical, _from_data(sampled), _saved_block(sampled), _saved_cure(sampled),
             _saved_random_power(sampled), saved_residual_ties=_saved_residual_ties(sampled),
             saved_multihit=_saved_multihit(sampled), saved_delayed_accuracy=_saved_delayed_accuracy(sampled),
             saved_lock_fatigue=_saved_lock_fatigue(sampled), saved_item_pick=_saved_item_pick(sampled),
             saved_quick_claw=_saved_quick_claw(sampled), saved_held_extra=_saved_held_extra(sampled),
-            saved_crit_third=_saved_crit_third(sampled))
+            saved_crit_third=_saved_crit_third(sampled), last_item=resumed_last)
     except (ValueError, TypeError, KeyError, IndexError) as error:
         return mapping.Refused((mapping.Gap("capsule", "INVALID_SUCCESSOR_CAPSULE", str(error)),),
             physical.raw_jax)
@@ -611,6 +646,8 @@ def native_successors(native_input, replacement, entry_ties, *, module=None, rul
         resumed_held_extra = _saved_held_extra(dict(native_input.raw_jax))
         # Gen 3 batch W18 (G8): and its saved crit_third copy, the original block through every repeated pause.
         resumed_crit_third = _saved_crit_third(dict(native_input.raw_jax))
+        # Gen 3 batch W24: the persistent last_item, the bound input's on every branch (pending or not).
+        resumed_last_item = _last_item(dict(native_input.raw_jax))
         if choices is None:
             report = json.loads(module.conditioned_resume(native_input.raw_native, json.dumps(capsule), replacement, ties))
         else:
@@ -652,7 +689,8 @@ def native_successors(native_input, replacement, entry_ties, *, module=None, rul
                                  else _NO_ITEM_PICK),
                 saved_quick_claw=resumed_quick_claw,
                 saved_held_extra=resumed_held_extra if dict(carry)["pending_residual"] else _NO_HELD_EXTRA,
-                saved_crit_third=resumed_crit_third if dict(carry)["pending_residual"] else _NO_CRIT_THIRD)))
+                saved_crit_third=resumed_crit_third if dict(carry)["pending_residual"] else _NO_CRIT_THIRD,
+                last_item=resumed_last_item)))
         if not results or abs(math.fsum(mass for mass, _ in results) - 1) > 1e-6:
             raise ValueError("CONDITIONAL_MASS_NOT_ONE")
         return tuple(results)

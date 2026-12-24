@@ -731,6 +731,8 @@ FRAGMENT_DELTAS = {
     'm04.json': ('W07', _ids('move', 'fly dig dive bounce skullbash razorwind skyattack'), ()),
     # Gen 3 batch W19 (I2; X24 literal delta): the seven residual 10/4 berries, no retirement.
     'i2.json': ('W19', _ids('item', 'oranberry sitrusberry figyberry wikiberry magoberry aguavberry iapapaberry'), ()),
+    # Gen 3 batch W24 (M10; X24 literal delta): Thief, Covet, Recycle and Mail, no retirement.
+    'm10.json': ('W24', _ids('move', 'thief covet recycle') | _ids('item', 'mail'), ()),
     # Gen 3 batch W23 (A2; X24 literal delta): Rain Dish, no retirement.
     'a2.json': ('W23', _ids('ability', 'raindish'), ()),
     'r1.json': ('R1', _ids('move', 'blazekick dragonbreath ember flamewheel heatwave lick poisonfang poisonsting '
@@ -1705,14 +1707,15 @@ class SharedItemAdapterTests(unittest.TestCase):
         self.assertEqual(len(ported.GEN3_EFFECT_ITEMS), 60)
         self.assertFalse(ported.GEN3_EFFECT_ITEMS & (NOOP_ITEMS | PAST_ITEMS | {'mail', 'berryjuice'}))
         plist = ported.load()
-        self.assertLessEqual(plist.items - plist.noop_items, ported.GEN3_EFFECT_ITEMS)
+        self.assertIn(ported.MAIL, plist.items - plist.noop_items)
+        self.assertLessEqual(plist.items - plist.noop_items, ported.GEN3_EFFECT_ITEMS | {ported.MAIL})
         if FULL_VOCABULARY_FIXTURE.exists():
             items = set(json.loads(FULL_VOCABULARY_FIXTURE.read_text(encoding='utf-8'))['vocabulary']['items'])
             if len(items) > 100:
                 self.assertEqual(items - {'_none'}, NOOP_ITEMS | ported.GEN3_EFFECT_ITEMS | PAST_ITEMS
                                  | {'mail', 'berryjuice'})
 
-    def test_shared_id_maps_to_an_admitted_noop_item_and_mail_stays_refused(self):
+    def test_shared_id_maps_to_an_admitted_noop_item_and_b00_refuses_mail(self):
         adapted = ported.adapt_shared_item_vocabulary(self.shared, ported=self.plist)
         self.assertEqual(self.shared['items'][1], ported.SHARED_NOEFFECT_ITEM)  # the input is not modified
         self.assertEqual(adapted['items'][1], min(NOOP_ITEMS))

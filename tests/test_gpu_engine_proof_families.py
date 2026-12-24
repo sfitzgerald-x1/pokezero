@@ -183,6 +183,8 @@ WAVE4_STILL_WAITING = {'W09': (), 'W14': (), 'W16': ()}
 # Gen 3 batch W06 (gpu_engine/ported/m03.json) admits Thrash, Outrage, Petal Dance (D10), Rollout, Ice Ball (S21), Defense
 # Curl, Uproar and Bide: their families are TODAY.
 W06_ADMITTED_FAMILIES = ('D10', 'S21', 'SG-bide', 'SG-defensecurl', 'SG-uproar')
+# Gen 3 batch W24 (gpu_engine/ported/m10.json): the families its admissions complete.
+W24_ADMITTED_FAMILIES = ('S19', 'SG-recycle', 'I-mail')
 # Gen 3 batch W10 (gpu_engine/ported/m08.json) and batch W11 (gpu_engine/ported/m09a.json): their families are TODAY.
 W10_ADMITTED_FAMILIES = ('SG-disable', 'SG-grudge', 'SG-imprison', 'SG-spite', 'SG-taunt', 'SG-torment')
 W11_ADMITTED_FAMILIES = ('S22', 'S23', 'SG-minimize')
@@ -1482,6 +1484,14 @@ class FamilyTableTests(unittest.TestCase):
             self.assertTrue(all(k in self.admitted[kind] for kind, k in refs(family)), fid)
         self.assertNotIn('W04', {f['wire_batch'] for f in self.doc['families'].values()})
 
+    def test_w24_families_are_today(self):
+        for fid in W24_ADMITTED_FAMILIES:
+            family = fam(self.doc, fid)
+            self.assertEqual((family['status'], family['wire_batch']), ('TODAY', None), fid)
+            self.assertTrue(all(k in self.admitted[kind] for kind, k in refs(family)), fid)
+        self.assertEqual(self.doc['spec']['member_checks']['I-mail']['mail']['numerical'],
+                         {'class': 'table', 'leaves': ['.items.mail']})
+
     def test_w05_families_are_today(self):
         """Gen 3 batch W05 (gpu_engine/ported/m01.json) admits the fifteen multi-hit moves W05_MOVES: their six families
         are TODAY with every member admitted, they hold exactly those moves, and no family waits at W05 any more (W05
@@ -1625,10 +1635,10 @@ class FamilyTableTests(unittest.TestCase):
         self.assertFlags(check_status_vs_ported(doc, self.admitted),
                          "SG-safeguard: waiting family has admitted members ['safeguard']")
         doc = self.mutated()
-        # Mail is a single-member family still waiting on W24.
-        fam(doc, 'I-mail').update(status='TODAY', wire_batch=None)
+        # W24 admitted Mail, so moving it back to WAIT must fail.
+        fam(doc, 'I-mail').update(status='WAIT', wire_batch='W24')
         self.assertFlags(check_status_vs_ported(doc, self.admitted),
-                         "I-mail: TODAY family has unadmitted members ['mail']")
+                         "I-mail: waiting family has admitted members ['mail']")
         # The admitted family cannot be sent back to waiting (W23's own negative).
         doc = self.mutated()
         fam(doc, 'A-raindish').update(status='WAIT', wire_batch='W23')
@@ -1978,8 +1988,8 @@ class FamilyTableTests(unittest.TestCase):
         doc = self.mutated()
         doc['spec']['member_checks']['A-static']['static']['numerical'] = {'class': 'await_wire', 'wire_batch': 'W23'}
         self.assertFlags(check_member_checks(doc), "A-static: 'static' awaits 'W23', but the family is TODAY")
-        doc = self.mutated()   # re-targeted from A-raindish (table-classified since W23) to another await_wire member
-        doc['spec']['member_checks']['I-mail']['mail']['numerical']['wire_batch'] = 'W25'
+        doc = self.mutated()
+        doc['spec']['member_checks']['I-mail']['mail']['numerical'] = {'class': 'await_wire', 'wire_batch': 'W25'}
         self.assertFlags(check_member_checks(doc), "I-mail: 'mail' awaits 'W25'")
         doc = self.mutated()   # W23: the admitted TODAY family cannot keep an await_wire classification
         doc['spec']['member_checks']['A-raindish']['raindish']['numerical'] = {'class': 'await_wire', 'wire_batch': 'W23'}

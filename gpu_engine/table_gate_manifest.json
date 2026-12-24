@@ -3,7 +3,7 @@
  "counts": {
   "binding": 1,
   "calculator": 129,
-  "observation": 184
+  "observation": 190
  },
  "leaves": {
   "binding": {
@@ -1530,6 +1530,20 @@
      421
     ]
    },
+   ".belief.law_strike.posterior.items.consumed": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     130
+    ]
+   },
+   ".belief.law_strike.posterior.items.covet": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     374
+    ]
+   },
    ".belief.law_strike.posterior.items.deep_sea_scale": {
     "dtype": "bool",
     "rank": 1,
@@ -1600,6 +1614,20 @@
      130
     ]
    },
+   ".belief.law_strike.posterior.items.mail": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     130
+    ]
+   },
+   ".belief.law_strike.posterior.items.mail_allows": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     374
+    ]
+   },
    ".belief.law_strike.posterior.items.metal_powder": {
     "dtype": "bool",
     "rank": 1,
@@ -1619,6 +1647,13 @@
     "rank": 1,
     "shape": [
      130
+    ]
+   },
+   ".belief.law_strike.posterior.items.recycle": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     374
     ]
    },
    ".belief.law_strike.posterior.items.sea_species": {
@@ -1647,6 +1682,13 @@
     "rank": 1,
     "shape": [
      130
+    ]
+   },
+   ".belief.law_strike.posterior.items.thief": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     374
     ]
    },
    ".belief.law_strike.posterior.items.trick": {
@@ -2281,7 +2323,7 @@
    }
   }
  },
- "mapping": "Version 3 retains all 309 version 2 leaves with unchanged paths, ranks, dtypes and shapes. ItemTable in gpu_engine/items.py adds five rank-1 observation leaves. W19 adds .belief.law_strike.posterior.items.i2_heal int32 [130] (HP per item), .belief.law_strike.posterior.items.i2_flavour int32 [130] (minus-stat code per item) and .belief.law_strike.posterior.items.nature_minus int32 [26] (minus-stat code per nature ID including _none). W22 adds .belief.law_strike.posterior.items.metal_powder bool [130] (per item) and .belief.law_strike.posterior.items.ditto_species bool [421] (per engine species). The 80 source species axis leaves and 27 rank-0 leaves are unchanged. Version 3 has 184 observation, 129 calculator and 1 binding leaf, 314 in total. Before it, version 1 to version 2: every leaf of version 1 is kept unchanged, same path, rank, dtype and shape (175 observation, 129 calculator, 1 binding: 305; the 80 leaves on the 221-row source species axis and the 27 rank-0 leaves unchanged); four observation leaves are added by the Gen 3 batch R4 held-item table (commit f161ec7dc; gpu_engine/items.py:33-37 ItemTable fields, :79-106 from_metadata and _boost_q12): .belief.law_strike.posterior.items.boost_q12 int32 rank 1 [130] (per item, the Q12 factor of a type item), .belief.law_strike.posterior.items.deep_sea_scale bool rank 1 [130] (per item), .belief.law_strike.posterior.items.deep_sea_tooth bool rank 1 [130] (per item), .belief.law_strike.posterior.items.sea_species bool rank 1 [421] (per engine species, not on the source species axis); version 2 counts: 179 observation, 129 calculator, 1 binding: 309",
+ "mapping": "Version 3 retains all 309 version 2 leaves with unchanged paths, ranks, dtypes and shapes. ItemTable in gpu_engine/items.py adds eleven rank-1 observation leaves. W19 adds .belief.law_strike.posterior.items.i2_heal int32 [130] (HP per item), .belief.law_strike.posterior.items.i2_flavour int32 [130] (minus-stat code per item) and .belief.law_strike.posterior.items.nature_minus int32 [26] (minus-stat code per nature ID including _none). W22 adds .belief.law_strike.posterior.items.metal_powder bool [130] (per item) and .belief.law_strike.posterior.items.ditto_species bool [421] (per engine species). W24 adds .belief.law_strike.posterior.items.thief bool [374], .belief.law_strike.posterior.items.covet bool [374], .belief.law_strike.posterior.items.recycle bool [374], .belief.law_strike.posterior.items.mail_allows bool [374], .belief.law_strike.posterior.items.mail bool [130], .belief.law_strike.posterior.items.consumed bool [130]. The 80 source species axis leaves and 27 rank-0 leaves are unchanged. Version 3 has 190 observation, 129 calculator and 1 binding leaf, 320 in total. Before it, version 1 to version 2: every leaf of version 1 is kept unchanged, same path, rank, dtype and shape (175 observation, 129 calculator, 1 binding: 305; the 80 leaves on the 221-row source species axis and the 27 rank-0 leaves unchanged); four observation leaves are added by the Gen 3 batch R4 held-item table (commit f161ec7dc; gpu_engine/items.py:33-37 ItemTable fields, :79-106 from_metadata and _boost_q12): .belief.law_strike.posterior.items.boost_q12 int32 rank 1 [130] (per item, the Q12 factor of a type item), .belief.law_strike.posterior.items.deep_sea_scale bool rank 1 [130] (per item), .belief.law_strike.posterior.items.deep_sea_tooth bool rank 1 [130] (per item), .belief.law_strike.posterior.items.sea_species bool rank 1 [421] (per engine species, not on the source species axis); version 2 counts: 179 observation, 129 calculator, 1 binding: 309",
  "previous": null,
  "schema": "pokezero.table-gate.leaves",
  "species_axis": {

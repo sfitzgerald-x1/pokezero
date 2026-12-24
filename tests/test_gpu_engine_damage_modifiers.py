@@ -95,12 +95,14 @@ class TableTests(unittest.TestCase):
         # Appended only: White Herb and the type items keep their positions (13, 14) and order; Gen 3 batch R4 appended
         # four fields after them (gpu_engine/items.py ItemTable), ending with deep_sea_scale and sea_species.
         self.assertEqual(items.ItemTable._fields[13:15], ('white_herb', 'type_boost'))
-        # CHANGED EXPECTATION (Gen 3 W19 + W22): R4's fields are checked at their fixed positions 13..18, batch W19's
-        # appended suffix (i2_heal, i2_flavour, nature_minus) at 19..21, and batch W22's (metal_powder, ditto_species) at 22..23.
+        # CHANGED EXPECTATION (Gen 3 W19 + W22 + W24): R4's fields are checked at their fixed positions 13..18, batch
+        # W19's appended suffix (i2_heal, i2_flavour, nature_minus) at 19..21, batch W22's (metal_powder, ditto_species)
+        # at 22..23, and batch W24's M10 columns at 24..29.
         self.assertEqual(items.ItemTable._fields[13:19], ('white_herb', 'type_boost', 'boost_q12', 'deep_sea_tooth',
                                                           'deep_sea_scale', 'sea_species'))
-        self.assertEqual(items.ItemTable._fields[19:], ('i2_heal', 'i2_flavour', 'nature_minus',
-                                                        'metal_powder', 'ditto_species'))
+        self.assertEqual(items.ItemTable._fields[19:24], ('i2_heal', 'i2_flavour', 'nature_minus',
+                                                          'metal_powder', 'ditto_species'))
+        self.assertEqual(items.ItemTable._fields[24:], ('thief', 'covet', 'recycle', 'mail_allows', 'mail', 'consumed'))
         c = combat.from_metadata(meta)
         self.assertEqual(np.flatnonzero(np.asarray(c.marvel_scale)).tolist(), [MARVELSCALE])
         self.assertEqual(np.flatnonzero(np.asarray(c.plus)).tolist(), [PLUS])

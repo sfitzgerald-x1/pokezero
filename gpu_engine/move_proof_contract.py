@@ -1013,8 +1013,9 @@ def requirements(move, contract, cov, scenario_uses, *, cases, mutations, contro
 # ---------------------------------------------------------------------------------------------------- comparison contract
 
 COMPARED = (
-    'every mon: hp, max hp, fainted, status and its counters, item, knocked-off item, pp, species, stats, types, '
-    'ability, move identities, gender; transform flags',
+    'every mon: hp, max hp, fainted, status and its counters, item, knocked-off item, last item (lastItem: the '
+    'active slot\'s against last_item, none elsewhere), pp, species, stats, types, ability, move identities, gender; '
+    'transform flags',
     'every living mon on and off the field: stat stages, confusion, choice lock, Encore, Substitute HP, '
     'perish/yawn/partial-trap/recharge counters, Destiny Bond, Attract, Protect\'s stall counter, the mapped '
     'volatile set (a bench mon must hold none)',

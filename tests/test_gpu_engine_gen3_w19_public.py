@@ -30,8 +30,8 @@ NATURE_MINUS = [0, 3, 0, 1, 5, 1, 3, 0, 2, 0, 2, 3, 3, 4, 2, 2, 1, 4, 4, 5, 0, 4
 
 
 def record(items, natures=None):
-    """A host root record: items[s][p], natures[s][p] (default hardy)."""
-    return {'item': items, 'nature': natures or [[NAT_HARDY] * 6, [NAT_HARDY] * 6]}
+    """A host root record: items[s][p], natures[s][p] (default hardy), and W24's persistent last_item."""
+    return {'item': items, 'nature': natures or [[NAT_HARDY] * 6, [NAT_HARDY] * 6], 'last_item': [0, 0]}
 
 
 def table(trick_moves=()):
@@ -126,8 +126,8 @@ class RefusalTests(unittest.TestCase):
         self.assertEqual(c.SAVED_ITEM_PICK_NATIVE, 'SAVED_ITEM_PICK_NATIVE_UNSUPPORTED')
         items = type('Items', (), {'i2_flavour': FLAVOUR})()
         t = type('T', (), {'items': items})()
-        self.assertTrue(c._saved_item_pick_reachable(t, {'item': [[0, 0, 0, 0, 0, FIGY], [0] * 6]}))
-        self.assertFalse(c._saved_item_pick_reachable(t, {'item': [[ORAN] * 6, [0] * 6]}))
+        self.assertTrue(c._saved_item_pick_reachable(t, {'item': [[0, 0, 0, 0, 0, FIGY], [0] * 6], 'last_item': [0, 0]}))
+        self.assertFalse(c._saved_item_pick_reachable(t, {'item': [[ORAN] * 6, [0] * 6], 'last_item': [0, 0]}))
         self.assertFalse(c._saved_item_pick_reachable(type('T', (), {'items': None})(), {'item': [[FIGY] * 6] * 2}))
         source = (ROOT / 'gpu_engine' / 'conditional_law.py').read_text(encoding='utf-8')
         self.assertIn('SAVED_ITEM_PICK_NATIVE', source[source.index('def plan_for_suspension'):])

@@ -53,6 +53,7 @@ from . import multihit as multihit_rules
 from . import held_extra as held_rules
 from . import power_markers   # Gen 3 batch W14: Charge, Mud Sport, Water Sport, Rage (M09c module, frozen)
 from . import berries   # Gen 3 batch W09 (WIRE-RULINGS I1): status-cure berries, Persim, Leppa (module I1-mod)
+from . import item_transfer   # Gen 3 batch W24 (WIRE-RULINGS M10): Thief, Covet, Recycle, Mail and the lastItem write
 from . import future_attack as delayed
 from . import gated_moves as gated
 from . import stockpile as stockpiling   # Gen 3 batch W16: Stockpile, Spit Up, Swallow (M09d module, frozen)
@@ -461,10 +462,21 @@ def _w19_i2_eat_site_hook(work,side,result):
 
     eatItem sets lastItem (sim/pokemon.ts:1791-1829 as WIRE-RULINGS W19 cites it). W19 precedes W24, so W24 must retrofit
     its last_item write HERE (WIRE-RULINGS W19 restriction 1; M10.R3; wave plan v3.1 wave 10): `result.eaten` is the [B]
-    mask of holders that ate and `result.berry` the eaten item id, on the active of `side`. Until W24 nothing is written
-    (no last_item leaf exists yet); Recycle is not admitted before W24."""
-    del side,result
-    return work
+    mask of holders that ate and `result.berry` the eaten item id, on the active of `side`.
+    Gen 3 batch W24 (site 3): the hook writes last_item = result.berry where result.eaten, called right after the I2 item
+    write with no observer between (the same transition)."""
+    return _w24_record(work,side,result.berry,result.eaten)
+
+
+def _w24_record(state,side,item_before,consumed):
+    """Gen 3 batch W24 (WIRE-RULINGS M10.R1-R3; reviewer ruling: the SAME consumption state transition): eatItem / useItem
+    set lastItem = the item before clearing it (sim/pokemon.ts:1823-1824, :1864-1865) on `side`'s active POSITION.
+
+    Each real eat / use site calls this immediately after its own item write, inside the same function and before any
+    observer, with the item it read before that write and its own site-local eaten / used mask (never a union mask), so no
+    later handler sees the cleared item with stale history. Never called for a Knock Off, Thief, Covet, Trick or drag
+    removal (takeItem leaves lastItem alone). Persistent: no switch, faint, Baton Pass or drag writes it."""
+    return state._replace(last_item=item_transfer.record_at(state.last_item,side,item_before,consumed=consumed))
 
 
 def _lum_update(state,table,eligible,_status_trace=None,*,_device_public=None,_infatuation_update=True,_source_update=None):
@@ -493,8 +505,10 @@ def _lum_update(state,table,eligible,_status_trace=None,*,_device_public=None,_i
                 old_item,_active(state.status,state,side),result.status,
                 (_active(state.confusion_counter,state,side)>0) & (result.confusion==0),
                 eligible=result.item!=old_item)
+        _w24_lum_before=_active(state.item,state,side)
         for name,value in zip(("item","status","status_counter","confusion_counter"),result):
             state = state._replace(**{name:_set_active(getattr(state,name),state,side,value)})
+        state=_w24_record(state,side,_w24_lum_before,result.item!=_w24_lum_before)   # W24: Lum's eatItem (site 5)
         state=state._replace(sleep_skipped=_set_active(state.sleep_skipped,state,side,
             jnp.where(result.status==m.SLP,_active(state.sleep_skipped,state,side),0)),
             rest_origin=_set_active(state.rest_origin,state,side,
@@ -558,7 +572,8 @@ def _w09_update(state,table,eligible,_status_trace=None,*,_device_public=None):
     _w09_leppa=jnp.zeros_like(eligible)
     for side in range(2):
         old_status=_active(state.status,state,side)
-        cure=berries.consume_status_berry(table.berries,_active(state.item,state,side),old_status,
+        _w24_cure_before=_active(state.item,state,side)
+        cure=berries.consume_status_berry(table.berries,_w24_cure_before,old_status,
             _active(state.status_counter,state,side),_active(state.confusion_counter,state,side),
             _active(state.volatile,state,side),_active(state.hp,state,side),eligible=eligible)
         slept=cure.eaten & (old_status==m.SLP) & (cure.status!=m.SLP)
@@ -569,12 +584,15 @@ def _w09_update(state,table,eligible,_status_trace=None,*,_device_public=None):
             sleep_skipped=_set_active(state.sleep_skipped,state,side,
                 jnp.where(slept,0,_active(state.sleep_skipped,state,side))),
             rest_origin=_set_active(state.rest_origin,state,side,_active(state.rest_origin,state,side) & ~slept))
+        state=_w24_record(state,side,_w24_cure_before,cure.eaten)   # W24: a status berry's / Persim's eatItem (site 1)
         slots=_active(state.moves,state,side)
-        leppa=berries.consume_leppa(table.berries,_active(state.item,state,side),slots,_active(state.pp,state,side),
+        _w24_leppa_before=_active(state.item,state,side)
+        leppa=berries.consume_leppa(table.berries,_w24_leppa_before,slots,_active(state.pp,state,side),
             berries.slot_max_pp(table.berries,slots,state.transformed[:,side],state.transform_moves[:,side]),
             _active(state.hp,state,side),eligible=eligible)
         state=state._replace(item=_set_active(state.item,state,side,leppa.item),
             pp=_set_active(state.pp,state,side,leppa.pp))
+        state=_w24_record(state,side,_w24_leppa_before,leppa.eaten)   # W24: Leppa's eatItem (site 2)
         _w09_eaten=_w09_eaten | cure.eaten | leppa.eaten
         _w09_leppa=_w09_leppa | leppa.eaten
     if _device_public is not None:
@@ -633,6 +651,7 @@ def _white_herb(state,table,side,eligible,*,_device_public=None):
     item,boosts,used=held.white_herb(table.items,_active(state.item,state,side),_active(state.boosts,state,side),
         _active(state.hp,state,side),eligible=jnp.broadcast_to(jnp.asarray(eligible),(state.hp.shape[0],)))
     state=state._replace(item=_set_active(state.item,state,side,item),boosts=_set_active(state.boosts,state,side,boosts))
+    state=_w24_record(state,side,_active(before.item,before,side),used)   # W24: White Herb's useItem (site 6)
     if _device_public is not None:device_public.white_herb(_device_public,before,state,side,used)
     return state,used
 
@@ -647,11 +666,14 @@ def _white_herb_pair(state,table,first,eligible,*,_device_public=None):
     before=state
     item,boosts,used=held.white_herb(table.items,state.item[rows,sides,active],state.boosts[rows,sides,active],
         state.hp[rows,sides,active],eligible=jnp.broadcast_to(jnp.asarray(eligible),(state.hp.shape[0],))[:,None])
-    state=state._replace(item=state.item.at[rows,sides,active].set(item),boosts=state.boosts.at[rows,sides,active].set(boosts))
+    state=state._replace(item=state.item.at[rows,sides,active].set(item),boosts=state.boosts.at[rows,sides,active].set(boosts),
+        # W24: White Herb's useItem (site 6, the pair form): each position's own pre-write item and own `used` mask.
+        last_item=item_transfer.record_consumption(before.last_item,before.item[rows,sides,active],consumed=used))
     if _device_public is not None:
         first=jnp.broadcast_to(jnp.asarray(first,jnp.int32),(state.hp.shape[0],));own=sides==first[:,None]
         mid=before._replace(item=jnp.where(own[:,:,None],state.item,before.item),
-            boosts=jnp.where(own[:,:,None,None],state.boosts,before.boosts))
+            boosts=jnp.where(own[:,:,None,None],state.boosts,before.boosts),
+            last_item=jnp.where(own,state.last_item,before.last_item))
         r=rows[:,0]
         device_public.white_herb(_device_public,before,mid,first,used[r,first])
         device_public.white_herb(_device_public,mid,state,1-first,used[r,1-first])
@@ -3886,10 +3908,17 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 # nullification on later re-entry); fails only when neither holds an item; otherwise the items
                 # swap, an identical pair included (unchanged state; the device still sees the -item lines).
                 # The Choice lock follows the current item: the lock site below and the end-of-turn unlock.
-                _trick=(acts & hit & table.items.trick[move] & (_active(work.hp,work,side)>0) & (_active(work.hp,work,foe)>0)
+                # Gen 3 batch W24 (g09 section 4.2): Mail on either side refuses Trick's TakeItem (data/items.ts:3766-3769 via
+                # data/moves.ts:19885-19899): -fail, no swap (item_transfer.trick_fails).
+                _trick_reaches=(acts & hit & table.items.trick[move] & (_active(work.hp,work,side)>0) & (_active(work.hp,work,foe)>0)
                     & ((_active(work.substitute_hp,work,foe)==0) | effects.bypass_sub[move])
                     & ~table.items.sticky_hold[_active(work.ability,work,foe)]
                     & ((_active(work.item,work,side)>0) | (_active(work.item,work,foe)>0)))
+                _trick_mail=_trick_reaches & item_transfer.trick_fails(table.items,move,_active(work.item,work,side),
+                    _active(work.item,work,foe))
+                _trick=_trick_reaches & ~_trick_mail
+                if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_trick_mail)
+                if _device_public is not None:device_public.w24_unprojected(_device_public,_trick_mail)
                 if _device_public is not None:_device_trick_before=work
                 _trick_own=_active(work.item,work,side);_trick_foe=_active(work.item,work,foe)
                 work=work._replace(item=_set_active(work.item,work,side,jnp.where(_trick,_trick_foe,_trick_own)))
@@ -3907,6 +3936,20 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 if _device_public is not None:
                     device_public.trick(_device_public,_device_trick_before,_trick_swapped,side,_trick,table.items.choice_band,
                         herb_used=_herb)
+                # Gen 3 batch W24 (WIRE-RULINGS M10; g09 section 4.3): Recycle (data/moves.ts:14826-14846; Gen 3's flags are
+                # data/mods/gen4/moves.ts:1122-1125, no snatch). Accuracy true and target self: `acts` alone gates it, as the
+                # other self-target status moves above. onHit fails when the user holds an item or its position's lastItem
+                # is empty; otherwise lastItem = 0 and setItem gives the user that item (item_transfer.recycle), whose Start
+                # runs at once (sim/pokemon.ts:1908-1910): a restored White Herb is used on a negative stage there, writing
+                # lastItem again (site 6). No other Gen 3 item's Start acts; a restored berry waits for its own trigger.
+                _recycle=item_transfer.recycle(table.items,move,_active(work.item,work,side),work.last_item[rows,side],
+                    eligible=acts)
+                work=work._replace(item=_set_active(work.item,work,side,_recycle.item),
+                    last_item=work.last_item.at[rows,side].set(_recycle.last_item))
+                if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_recycle.restored|_recycle.failed)
+                if _device_public is not None:device_public.w24_unprojected(_device_public,_recycle.restored|_recycle.failed)
+                work,_recycle_herb=_white_herb(work,table,side,_recycle.restored,_device_public=_device_public)
+                if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_recycle_herb)
             if table.transform is not None:
                 # Transform (data/moves.ts transform, sim/pokemon.ts transformInto; gpu_engine/transform.py): accuracy true and
                 # no protect flag, so `hit` holds; bypasssub, so no Substitute gate; a Status move ignores type immunity. `move`
@@ -4561,6 +4604,28 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             if _device_public is not None:
                 device_public.reveal_ability(_device_public,work,foe,_sticky)
                 device_public.knock_off(_device_public,_device_knock_before,work,foe,_knocked)
+            # Gen 3 batch W24 (WIRE-RULINGS M10.R4-R5; g09 section 4.1): Thief and Covet (data/moves.ts:19318-19333, :3111-3127;
+            # Gen 3 Thief data/mods/gen5/moves.ts:926-930, Gen 3 Covet data/mods/gen3/moves.ts:184-187, NO contact flag)
+            # take at AfterHit, the Knock Off gate's AfterHit above: after the secondaries and before DamagingHit, for a
+            # damaged non-Substitute target with the attacker still up; a target KO'd by the hit still loses its item. The
+            # attacker must hold nothing; Sticky Hold blocks (-activate, gen4 abilities.ts); Mail lets them through
+            # (item_transfer.take). takeItem never writes lastItem. setItem runs the received item's Start at once (a
+            # received White Herb is used on a negative stage); a received Choice Band locks at this move's AfterMove
+            # (data/mods/gen4/items.ts:33-39) onto the ORIGINAL caller's move, as the lock site above.
+            _take=item_transfer.take(table.items,move,_active(work.item,work,side),_active(work.item,work,foe),
+                _active(work.ability,work,foe),_active(work.hp,work,side),after_hit=acts & hit & ~immune & ~hits_sub)
+            work=work._replace(item=_set_active(work.item,work,side,_take.user_item))
+            work=work._replace(item=_set_active(work.item,work,foe,_take.target_item))
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_take.taken|_take.sticky_blocked)
+            if _device_public is not None:
+                device_public.reveal_ability(_device_public,work,foe,_take.sticky_blocked)
+                device_public.w24_unprojected(_device_public,_take.taken)
+            work,_take_herb=_white_herb(work,table,side,_take.taken,_device_public=_device_public)
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_take_herb)
+            _take_locked=_active(work.choice_move,work,side)
+            _take_lock=(_take.taken & caller_acts & (caller_move!=table.struggle)
+                & table.items.choice_band[_active(work.item,work,side)] & (_take_locked==0))
+            work=work._replace(choice_move=_set_active(work.choice_move,work,side,jnp.where(_take_lock,caller_move,_take_locked)))
         if table.absorption is not None:
             # Gen 3 onDamagingHit follows secondaries: a frozen target cannot
             # receive this Fire hit's burn, then thaws. Original-catalog Fire
@@ -5154,11 +5219,13 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                     _active(work.max_hp,work,side),eligible=eligible & heal_event)
                 if _device_public is not None:
                     device_public.reveal_item(_device_public,work,side,_active(work.item,work,side),eligible & heal_event & (healed>hp))
-                item,boosts=held.consume_pinch(table.items,_active(work.item,work,side),
+                _w24_pinch_before=_active(work.item,work,side)
+                item,boosts=held.consume_pinch(table.items,_w24_pinch_before,
                     _active(work.boosts,work,side),hp,_active(work.max_hp,work,side),
                     eligible=eligible & heal_event)
                 work=work._replace(item=_set_active(work.item,work,side,item),
                     boosts=_set_active(work.boosts,work,side,boosts))
+                work=_w24_record(work,side,_w24_pinch_before,item!=_w24_pinch_before)   # W24: a pinch berry's eatItem (site 4)
                 # Gen 3 batch W19 (WIRE-RULINGS "W19: I2"; X7 position 17): Oran, Sitrus and the five flavour berries in the
                 # SAME existing residual 10/4 "heal" event pair as Leftovers and the pinch berries (residual_order.py:30-40):
                 # one handler per side, both tied orders, no new event and no new tie. One held item per holder, so this
@@ -5183,17 +5250,21 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 if _lifecycle_trace:
                     # No owning lifecycle receipt exists for the I2 eat lines yet: every eat is UNKNOWN (fail closed).
                     _public_trace=status_callbacks.unknown(_public_trace,_w19.eaten)
-                # Gen 3 batch W20 (I3, provisional until W18+W24): Lansat and Starf, the same residual 10/4 handler slot
-                # (held_extra.consume_pinch_extra). Kept provisional (_w20_item_pick=None, Starf uneaten) while W20's
-                # fragment refuses all holders and before W18/W24 + planner item_pick Starf cut land.
+                # Gen 3 batch W20 (I3, unrefused now that W18 FOCUS_ENERGY, W19 item_pick and W24 last_item are all wired):
+                # Lansat and Starf, the same residual 10/4 handler slot (held_extra.consume_pinch_extra). Starf reads W19's
+                # item_pick stream (replayed on resume); every real eat writes last_item (W24 site 9).
                 if table.held_extra is not None:
-                    _w20_item_pick=None
-                    _w20=held_rules.consume_pinch_extra(table.held_extra,_active(work.item,work,side),
+                    _w20_item_before=_active(work.item,work,side)
+                    _w20=held_rules.consume_pinch_extra(table.held_extra,_w20_item_before,
                         _active(work.boosts,work,side),_active(work.volatile,work,side),hp,_active(work.max_hp,work,side),
-                        _w20_item_pick,eligible=eligible & heal_event)
+                        item_pick_draws[rows,side],eligible=eligible & heal_event)
                     work=work._replace(item=_set_active(work.item,work,side,_w20.item),
                         boosts=_set_active(work.boosts,work,side,_w20.boosts),
                         volatile=_set_active(work.volatile,work,side,_w20.volatile))
+                    work=_w24_record(work,side,_w20_item_before,_w20.eaten)   # W20 + W24: Lansat / Starf eatItem (site 9)
+                    if _device_public is not None:
+                        device_public.volatile(_device_public,work,side,'focusenergy',
+                            (_active(work.volatile,work,side)&jnp.uint32(FOCUS_ENERGY))!=0,_w20.focus_started)
                     if _lifecycle_trace:   # no FULL callback for these eats: the frame is refused, never silently admitted
                         _public_trace=status_callbacks.unknown(_public_trace,_w20.eaten)
                 if _device_public is not None:device_public.item_changes(_device_public,_device_residual_before,work,eligible & heal_event)

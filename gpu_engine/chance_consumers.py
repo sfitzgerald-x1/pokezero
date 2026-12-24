@@ -46,7 +46,7 @@ CONSUMERS = {
         ("phazing", "phazing.choose_bench modulo bench count OR secondary.apply_contact Static/Poison Point/Flame Body/Cute Charm<20, Effect Spore<6 then its status draw//2 (<2, <4); dispatched Gen3 moves are disjoint; a W05 per-hit contact row (Double Kick and the contact multi-hit members) reads it for hit 1 only, its hits 2-5 read the seat's multihit columns 12-15"),
         ("secondary", "secondary.apply and secondary.apply_chance_effects: shared draw<chance*SereneGrace (Tri Attack's chance 20 through random_power.secondary_chance); Gen 3 W12: Fake Out's 100 and Snore's 30 flinch rows (gated_moves.with_flinch_rows, gated_moves.flinch_chance), the executing side's column"),
         ("sleep_talk", "sleep_talk.choose: draw modulo callable count before PP test"))},
-    "entry_ties.0": ("transition resumed switch installation ordering OR non-resuming second voluntary runSwitch callback ordering (transition.py:1762-1766, chance_hooks.cjs:661-662)",),
+    "entry_ties.0": ("transition resumed switch installation ordering OR non-resuming second voluntary runSwitch callback ordering (transition.py:1784-1788, chance_hooks.cjs:661-662)",),
     "entry_ties.1": ("transition resumed runSwitch callback ordering (non-resuming drag_entry_tie in chance_hooks.cjs:652-653 is simulator-only; transition.py/phazing.py never reads it)",),
     "initial_tie": ("transition.initialize unresolved initial entry ordering",),
     **{f"shed_skin.{s}": ("transition residual Shed Skin: independent roll<33 of 100",) for s in range(2)},
@@ -93,11 +93,11 @@ CONSUMERS = {
     # lock_fatigue.{s} is the holder side's lockedmove fatigue confusion 2+v (locked_moves.fatigue_confusion).
     "residual_ties.3": ("transition residual Uproar pair ordering, order 10 subOrder 11 (both actives hold uproar at equal Speed; state-inert: each tick touches only its holder's lock)",),
     **{f"lock_fatigue.{s}": ("transition residual tail: lockedmove onEnd with trueDuration<=1 adds confusion 2+draw (locked_moves.fatigue_confusion), the holder side's column; read only where confusion's Start runs (not already confused, no Own Tempo)",) for s in range(2)},
-    # Gen 3 batch W19 (wave 6; WIRE-RULINGS "W19: I2" condition 6): the appended item_pick stream, read on the residual
-    # holder's side by transition.py's residual 10/4 I2 handler (berries.consume_i2_berry): a flavour berry's confusion
-    # Start reads 2 + v % 4 iff the Start runs (eaten at hp*2 <= max_hp, disliked nature, not already confused, not Own
-    # Tempo). Oran and Sitrus read nothing. Simulator side: chance_hooks.cjs role item_pick_confusion.
-    **{f"item_pick.{s}": ("transition residual 10/4 flavour-berry confusion Start: duration 2 + draw % 4 on the holder's side (berries.consume_i2_berry), read iff the Start runs; over-declared when the eat or the dislike is only possible",) for s in range(2)},
+    # Gen 3 batch W19 (wave 6; WIRE-RULINGS "W19: I2" condition 6) + W20 (I3 condition 5): the appended item_pick stream,
+    # read on the residual holder's side at residual 10/4 by berries.consume_i2_berry (flavour-berry confusion Start:
+    # duration 2 + v % 4) or held_extra.consume_pinch_extra (Starf Berry: stat index v % n over stages < 6 in atk..spe
+    # order; one held item per holder, so never both on the same seat). Oran, Sitrus and Lansat read nothing.
+    **{f"item_pick.{s}": ("transition residual 10/4 flavour-berry confusion Start (berries.consume_i2_berry, 2 + draw % 4) and Starf Berry stat pick (held_extra.consume_pinch_extra, draw % n over eligible stats 1..5) on the holder's side",) for s in range(2)},
     # Gen 3 batch W21 (WIRE-RULINGS I4.R1-R5, X20): the registered quick_claw roll and held_extra columns, including
     # Beat Up hit 6 (columns 5 and 11, W17), delayed impact (column 12, W08), confusion self-hit (13), kick crash (14, W17).
     "quick_claw": ("transition._speeds through held_extra.action_speed: a Quick Claw holder's action speed is 65535 on draw<1 (move, switch, runSwitch and residual order); one battle-wide roll per turn",),
@@ -130,8 +130,8 @@ FOCUS_ENERGY_BIT = 512   # state.FOCUS_ENERGY (volatile bit 9), restated without
 
 # Changing any source that supplies the consumer/domain proof requires review: SOURCE_PINS and DOMAIN_PINS (one
 # whole-file sha256 per domain module, in DOMAIN_MODULES order) live in chance_consumers_pins.py.
-# Gen 3 wave 7 (W10) + W17: restrictions, party_order, special_damage enrolled in sorted places.
-DOMAIN_MODULES = tuple("absorption action_history baton berries combat critical damage_moves effects encore entry focus_punch forecast formula_moves future_attack gated_moves held_extra infatuation items linked_traps locked_moves markers mechanics multihit ohko party_order phazing power_markers pressure pursuit random_power request_law residual_order residual_volatiles restrictions secondary self_destruct side_conditions sleep_talk solar_beam special_damage state stockpile sustain transform transition two_turn variable_moves weather".split())
+# Gen 3 wave 7 (W10) + W17 + W24: restrictions, party_order, special_damage, item_transfer enrolled in sorted places.
+DOMAIN_MODULES = tuple("absorption action_history baton berries combat critical damage_moves effects encore entry focus_punch forecast formula_moves future_attack gated_moves held_extra infatuation item_transfer items linked_traps locked_moves markers mechanics multihit ohko party_order phazing power_markers pressure pursuit random_power request_law residual_order residual_volatiles restrictions secondary self_destruct side_conditions sleep_talk solar_beam special_damage state stockpile sustain transform transition two_turn variable_moves weather".split())
 
 
 def _domain_certificate(root):
@@ -410,19 +410,29 @@ def _lock_fatigue_seats(table, data, abilities):
 # Gen 3 batch W19 (wave 6): the flavour-berry confusion duration's only observation, 2 + v % 4 (finite_law.
 # ITEM_PICK_CONFUSION_MODULUS; 4 divides the bound 60, so the cells have equal mass).
 ITEM_PICK_CONFUSION_OBSERVATION = Observation("modulo", ITEM_PICK_CONFUSION_MODULUS)
+# Gen 3 batch W20 (I3, WIRE-RULINGS condition 5): Starf Berry samples v % n over n in 1..5 stages below +6; each modulus
+# 1..5 divides ITEM_PICK_BOUND (60) and refines ITEM_PICK_CONFUSION_OBSERVATION (modulo 4).
+ITEM_PICK_STARF_OBSERVATIONS = tuple(Observation("modulo", count) for count in range(1, 6))
 
 
 def _item_pick_seats(t, data, selected, participants):
-    """Gen 3 batch W19: per seat, whether a flavour-berry confusion Start MAY run at this step's residual 10/4 (the only
-    W19 reader of item_pick.{s}). Over-declared, never under: any participant of the seat may hold a flavour berry now,
+    """Gen 3 batch W19: per seat, whether a flavour-berry confusion Start MAY run at this step's residual 10/4 (the W19
+    reader of item_pick.{s}). Over-declared, never under: any participant of the seat may hold a flavour berry now,
     or receive one by Trick from the opposing participants when either closed selected set holds Trick; the dislike is
     the holder's recorded nature's minus stat (items.nature_minus), and a nature without a usable record (0 or out of
-    range) is treated as possibly disliked. HP, an existing confusion and Own Tempo are not checked (over-declaring)."""
+    range) is treated as possibly disliked. HP, an existing confusion and Own Tempo are not checked (over-declaring).
+    Gen 3 batch W24 (reviewer ruling, nature gate): Thief and Covet move an item between the actives like Trick, and when
+    either closed selected set holds Recycle a berry present only in an active position's last_item may be restored and
+    eaten at this residual, so it counts as held by that seat (and as receivable by the other when an item can move)."""
     items = t.get("items") or {}
     flavour, minus = items.get("i2_flavour"), items.get("nature_minus")
     if flavour is None or minus is None or not any(flavour):
         return (False, False)
-    trick = any(_opt(t, "items", "trick", move, False) for choices in selected for move in choices)
+    moves = [move for choices in selected for move in choices]
+    trick = any(_opt(t, "items", "trick", move, False) or _opt(t, "items", "thief", move, False)
+                or _opt(t, "items", "covet", move, False) for move in moves)
+    recycle = any(_opt(t, "items", "recycle", move, False) for move in moves)
+    last = data["last_item"]   # W24 (review fix 5): indexed directly; a root without the leaf fails loudly
     natures = data.get("nature", ((0,) * 6,) * 2)
 
     def berry(item):
@@ -435,10 +445,41 @@ def _item_pick_seats(t, data, selected, participants):
     seats = []
     for s in range(2):
         held = [berry(data["item"][s][p]) for p in participants[s]]
+        if recycle:
+            held.append(berry(last[s]))
         if trick:
             held += [berry(data["item"][1 - s][p]) for p in participants[1 - s]]
+            if recycle:
+                held.append(berry(last[1 - s]))
         codes = {code for code in held if code > 0}
         seats.append(any(disliked(s, p, code) for p in participants[s] for code in codes))
+    return tuple(seats)
+
+
+def _starf_pick_seats(t, data, selected, participants):
+    """Gen 3 batch W20 (I3, WIRE-RULINGS condition 5): per seat, whether a Starf Berry stat selection MAY run at this
+    step's residual 10/4 (held_extra.consume_pinch_extra, v % n over eligible stats 1..5). Over-declared, never under:
+    any participant may hold Starf Berry, restore it from last_item via Recycle, or receive it via Trick / Thief / Covet."""
+    held_extra_t = t.get("held_extra") or {}
+    starf = held_extra_t.get("starf")
+    if starf is None or not any(starf):
+        return (False, False)
+    moves = [move for choices in selected for move in choices]
+    transfer = any(_opt(t, "items", "trick", move, False) or _opt(t, "items", "thief", move, False)
+                   or _opt(t, "items", "covet", move, False) for move in moves)
+    recycle = any(_opt(t, "items", "recycle", move, False) for move in moves)
+    last = data["last_item"]
+    is_starf = lambda item: 0 <= item < len(starf) and bool(starf[item])
+    seats = []
+    for s in range(2):
+        held = [data["item"][s][p] for p in participants[s]]
+        if recycle:
+            held.append(last[s])
+        if transfer:
+            held += [data["item"][1 - s][p] for p in participants[1 - s]]
+            if recycle:
+                held.append(last[1 - s])
+        seats.append(any(is_starf(item) for item in held))
     return tuple(seats)
 
 
@@ -773,7 +814,7 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
         data = mapping._sample(state, index)
         if data["pending_residual"]:
             # A resumed suspended turn replays its saved blocks (residual_draws.., and effect_draws at transition.py:
-            # 1362-1368), never fresh coordinates: conditional_law plans those roots. The input mapper refuses them first.
+            # 1384-1390), never fresh coordinates: conditional_law plans those roots. The input mapper refuses them first.
             return refuse("SUSPENDED_ROOT_SAVED_BLOCKS", "A pending-residual root reads its saved draws and effect blocks")
         t = _host(table._asdict() if hasattr(table, "_asdict") else table)
         if not isinstance(t, dict):
@@ -1154,14 +1195,14 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
             elif not replacement and t.get("entry") is not None:
                 use("entry_ties.0", Observation("identity"))
         if any_voluntary_switch and t.get("entry") is not None:
-            inactive("draws.1.10", "Non-resuming first voluntary runSwitch reads draws.1.10 (selector transition.py:1638, ordinary run-switch use transition.py:1762-1766; chance_hooks.cjs:654-660) for one entrant only (ord_entering has one True side); onAnySwitchIn White Herb touches only its own holder and commutes, so the coin cannot change the outcome")
+            inactive("draws.1.10", "Non-resuming first voluntary runSwitch reads draws.1.10 (selector transition.py:1660, ordinary run-switch use transition.py:1784-1788; chance_hooks.cjs:654-660) for one entrant only (ord_entering has one True side); onAnySwitchIn White Herb touches only its own holder and commutes, so the coin cannot change the outcome")
         seed = [any(data["volatile"][s][p] & 4 for p in participants[s]) or
                 any(_at(t, "sustain", "seed", move) for move in selected[1-s]) for s in range(2)]
         if not replacement and all(seed):
             use("draws.0.10", Observation("identity"))
         if not replacement and all(statuses[s] & {2, 3, 4} for s in range(2)):
             use("draws.1.9", Observation("identity"))
-        # §6: the appended effect stream (fidelity R, design 2.1; M2's residual consumers). transition.py:1362-1368 reads
+        # §6: the appended effect stream (fidelity R, design 2.1; M2's residual consumers). transition.py:1384-1390 reads
         # ChanceInputs.effect; a resumed suspended turn reads the saved block instead (refused above).
         for s in range(2):
             # Attract can land before the slower actor's move in this step.
@@ -1169,7 +1210,7 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
             if live_move[s] and (any(data['volatile'][s][p] & 128 for p in participants[s])
                     or any(_opt(t, 'infatuation', 'attract', move, False) for move in selected[1-s])):
                 use(f'effect.{s}.4', Observation('less_than', 1))
-            # Bonemerang's second hit (transition.py:2707-2751, run when damage_moves.hits>1 at :3306-3307): its own critical
+            # Bonemerang's second hit (transition.py:2729-2773, run when damage_moves.hits>1 at :3328-3329): its own critical
             # roll effect[s][0] (critical.is_critical: below 2 for a high-crit move, else below 1; below 1 without the
             # table) and damage roll 85+effect[s][1]. Callers and Encore are already in the selected closure.
             critical = (t.get("critical") or {}).get("high")
@@ -1189,7 +1230,7 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
                                   "or a W18 holder column, so no hit-2 crit cut can be derived")
                 crit_third_live[s][2] = _crit_cuts(f"effect.{s}.0", f"crit_third.{s}.2", ratios, use)
                 use(f"effect.{s}.1", Observation("identity"))
-            # Yawn's residual sleep (transition.py:5391-5415): a holder whose count is 1 when this residual runs sleeps
+            # Yawn's residual sleep (transition.py:5461-5496): a holder whose count is 1 when this residual runs sleeps
             # for 2+effect[s][2], s the drowsy mon's own side. A Yawn landing this turn sets 2 (:1803-1811), which ends
             # at the next turn's residual, and only a holder that stays in keeps a count (entry.py, baton.py drop it).
             if not replacement and any(_counter(data, "yawn_counter", s, p) == 1 for p in participants[s]):
@@ -1322,13 +1363,13 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
         for s in range(2):
             if not replacement and any(_opt(t,'entry','shed_skin',a,False) for a in abilities[s]):
                 use(f'shed_skin.{s}',Observation('less_than',33))
-        # The order-10 partial-trap pair (transition.py:5011, 5369-5386 with residual_order): effect[0][3] orders the two
+        # The order-10 partial-trap pair (transition.py:5076, 5440-5460 with residual_order): effect[0][3] orders the two
         # Wrap holders' events at equal Speed. A seat holds a trap already or gets one from the other's Wrap (:2011-2016).
         trapped = [any(_counter(data, "partial_trap_counter", s, p) > 0 for p in participants[s])
                    or any(_at(t, "effects", "wrap", move) for move in selected[1-s]) for s in range(2)]
         if not replacement and all(trapped):
             use("effect.0.3", Observation("identity"))
-        # Perish Song's order-12 pair (transition.py:5648-5674): effect[1][3] orders the two holders at equal Speed.
+        # Perish Song's order-12 pair (transition.py:5733-5759): effect[1][3] orders the two holders at equal Speed.
         # Perish Song gives every active without a count one (:1790-1798), so either seat's use reaches both.
         perish_song = any(_at(t, "effects", "perishsong", move) for choices in selected for move in choices)
         if not replacement and all(perish_song or any(_counter(data, "perish_counter", s, p) > 0 for p in participants[s])
@@ -1392,17 +1433,21 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
         for name, _ in DELAYED_ACCURACY_COORDINATES:
             inactive(name, "Only a Future Sight / Doom Desire impact reads the delayed_accuracy stream; a root that can reach "
                 "one was refused (DELAYED_IMPACT_UNPLANNED)")
-        # Gen 3 batch W19 (condition 6): item_pick.{s} is live iff a flavour-berry confusion Start may run on seat s at this
-        # step's residual 10/4 (_item_pick_seats); its consequence is the next turn's confusion self-hit, nothing else this
-        # turn (X20, INFERRED). The native consumer has no item_pick operand: ordinary_law refuses an active axis by name.
+        # Gen 3 batch W19 (condition 6) + W20 (I3 condition 5): item_pick.{s} is live iff a flavour-berry confusion Start
+        # (_item_pick_seats) or a Starf Berry stat selection (_starf_pick_seats) may run on seat s at this step's residual
+        # 10/4; one held item per holder, so never both on the same seat. The native consumer has no item_pick operand:
+        # ordinary_law refuses an active axis by name.
         item_pick_seats = _item_pick_seats(t, data, selected, participants)
+        starf_pick_seats = _starf_pick_seats(t, data, selected, participants)
         for s in range(2):
-            if not replacement and item_pick_seats[s]:
+            if not replacement and starf_pick_seats[s]:
+                use(f"item_pick.{s}", *ITEM_PICK_STARF_OBSERVATIONS)
+            elif not replacement and item_pick_seats[s]:
                 use(f"item_pick.{s}", ITEM_PICK_CONFUSION_OBSERVATION)
             else:
-                inactive(f"item_pick.{s}", "No flavour-berry confusion Start can run on this seat at this residual "
+                inactive(f"item_pick.{s}", "No flavour-berry confusion Start or Starf Berry pick can run on this seat at this residual "
                     + ("(a replacement request runs no order-10 residual)" if replacement else
-                       "(no participant may hold or receive a flavour berry it dislikes; Oran and Sitrus read nothing)"))
+                       "(no participant may hold or receive a disliked flavour berry or Starf Berry; Oran, Sitrus and Lansat read nothing)"))
         inactive("draws.1.0","Speed Boost/Shed Skin paired callbacks change only their own holder; neither can KO or alter the frozen residual ordering")
         inactive("draws.0.9", "Selected item callbacks heal or boost only their own live holder; neither can KO, resurrect, or alter the frozen residual ordering or the other's callback")
         inactive("draws.1.11", "Encore residual callbacks change only own counter/lock and cannot KO or alter the other's callback")
@@ -1411,7 +1456,7 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
             if not random_power_seats[s]:
                 inactive(f"random_power.{s}", "No Psywave, Magnitude, Present or Tri Attack in this seat's closed selected set (Sleep Talk callables and Encore lock included); these four are the stream's only readers in transition.py")
         if not observations["entry_ties.0"]:
-            inactive("entry_ties.0", "Full input mapper refuses pending_residual; non-resuming second voluntary runSwitch tie (transition.py:1762-1766, chance_hooks.cjs:661-662) is read only on a double voluntary switch with an entry table")
+            inactive("entry_ties.0", "Full input mapper refuses pending_residual; non-resuming second voluntary runSwitch tie (transition.py:1784-1788, chance_hooks.cjs:661-662) is read only on a double voluntary switch with an entry table")
         if any(_at(t, "phazing", "move", move) for choices in selected for move in choices):
             inactive("entry_ties.1", "Full input mapper refuses pending_residual; on a non-resuming drag, chance_hooks.cjs:652-653 couples entry_ties.1 on the simulator side only — transition.py/phazing.py never reads it, at most one entrant enters (clearVolatile zeroes its boosts), and White Herb commutes")
         else:

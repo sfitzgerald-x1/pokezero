@@ -12,6 +12,7 @@ from typing import NamedTuple
 import jax
 import jax.numpy as jnp
 
+from . import item_transfer
 from .state import ATTRACT
 
 
@@ -116,7 +117,10 @@ def update(state, table, *, eligible, source_update=None, _device_public=None):
                 ability_cure | herb, old & ~jnp.uint32(ATTRACT), old)),
             attract_source=state.attract_source.at[rows, side, own].set(jnp.where(
                 ability_cure | herb, -1, state.attract_source[rows, side, own])),
-            item=state.item.at[rows, side, own].set(jnp.where(herb, 0, held)))
+            item=state.item.at[rows, side, own].set(jnp.where(herb, 0, held)),
+            # Gen 3 batch W24 (WIRE-RULINGS M10.R3; reviewer ruling: the shared write, every caller): Mental Herb's useItem
+            # (data/mods/gen4/items.ts:313-317; sim/pokemon.ts:1864-1865) sets lastItem in this same transition.
+            last_item=item_transfer.record_at(state.last_item, side, held, consumed=herb))
         if _device_public is not None:
             public.reveal_ability(_device_public, state, side, ability_cure)
             public.item_changes(_device_public, before, state, herb)

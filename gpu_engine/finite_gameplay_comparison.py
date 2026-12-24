@@ -185,20 +185,32 @@ HELD_EXTRA_FIELDS = ('quick_claw_draw', 'held_extra_draws')
 # The complete W21 layout (113 fields): the current layout before Gen 3 batch W18's saved crit_third copy.
 PRE_CRIT_THIRD_FIELDS = PRE_HELD_EXTRA_FIELDS | frozenset(HELD_EXTRA_FIELDS)
 # + Gen 3 batch W18's one saved suspended-turn copy of ChanceInputs.crit_third (G8 binding text; [B,2,6] int32, each cell
-# in [0, 3), zero when the turn is not suspended; state.crit_third_draws): the current layout (114 fields). Every layout
+# in [0, 3), zero when the turn is not suspended; state.crit_third_draws): the Wave 9 layout (114 fields). Every layout
 # above predates it and decodes with it zero, which is exact: its only reader is a crit at ratio 4, which no admitted pool
 # before W18 could reach (B00:stick and B00:trick refused the only path; Focus Energy, Scope Lens and Lucky Punch were
 # unadmitted, and the FOCUS_ENERGY bit 9 was never set, so a historical root carrying it refuses: no_crit_third). A layout
 # carrying the leaf must be exactly the current one; the leaf on any older layout is not accepted and refuses.
 CRIT_THIRD_FIELDS = ('crit_third_draws',)
-STATE_FIELDS = PRE_CRIT_THIRD_FIELDS | frozenset(CRIT_THIRD_FIELDS)
-STATE_SCHEMAS = (STATE_FIELDS, PRE_CRIT_THIRD_FIELDS, PRE_HELD_EXTRA_FIELDS, PRE_PARTY_ORDER_FIELDS, PRE_LOCK_ON_FIELDS,
-                 PRE_RESTRICTION_FIELDS, PRE_ITEM_PICK_FIELDS, PRE_LOCK_FIELDS, PRE_STOCKPILE_FIELDS,
-                 PRE_ACTIVE_MOVE_ACTIONS_FIELDS, PRE_FUTURE_ATTACK_FIELDS, PRE_MULTIHIT_FIELDS,
-                 PRE_RESIDUAL_TIES_FIELDS, PRE_RANDOM_POWER_FIELDS,
+# The complete Wave 9 / W18 layout (114 fields): the layout before Gen 3 batch W24's persistent last_item.
+PRE_LAST_ITEM_FIELDS = PRE_CRIT_THIRD_FIELDS | frozenset(CRIT_THIRD_FIELDS)
+# + Gen 3 batch W24 (WIRE-RULINGS M10.R1-R3): the PERSISTENT per-position lastItem ([B,2] int32, item vocabulary id,
+# 0 = none), written at every real eat / use site and read by Recycle. Every layout above predates it. Unlike the saved
+# chance copies, zero is NOT exact for them in general: every engine since Lum / White Herb ate or used items, and "no
+# consumable item held now" is no evidence that none was eaten. So an older layout decodes ONLY where provenance
+# establishes zero history (historical_last_item): a genuinely fresh initialisation (every row at turn 0 before any entry,
+# or a never-started template), or demonstrably inactive history (the supplied engine item table's vocabulary names no
+# item any handler eats or uses, items.ItemTable.consumed). Otherwise it REFUSES by name
+# (HISTORICAL_LAST_ITEM_UNAVAILABLE); no zero history is invented.
+LAST_ITEM_FIELDS = ('last_item',)
+STATE_FIELDS = PRE_LAST_ITEM_FIELDS | frozenset(LAST_ITEM_FIELDS)
+STATE_SCHEMAS = (STATE_FIELDS, PRE_LAST_ITEM_FIELDS, PRE_CRIT_THIRD_FIELDS, PRE_HELD_EXTRA_FIELDS,
+                 PRE_PARTY_ORDER_FIELDS, PRE_LOCK_ON_FIELDS, PRE_RESTRICTION_FIELDS, PRE_ITEM_PICK_FIELDS,
+                 PRE_LOCK_FIELDS, PRE_STOCKPILE_FIELDS, PRE_ACTIVE_MOVE_ACTIONS_FIELDS, PRE_FUTURE_ATTACK_FIELDS,
+                 PRE_MULTIHIT_FIELDS, PRE_RESIDUAL_TIES_FIELDS, PRE_RANDOM_POWER_FIELDS,
                  PRE_SIDE_CONDITION_FIELDS, PRE_SUSPENSION_FIELDS,
                  PRE_CURE_FIELDS, PRE_TRANSFORM_FIELDS)
 HISTORICAL_I2_NATURE_UNAVAILABLE = 'HISTORICAL_I2_NATURE_UNAVAILABLE'
+HISTORICAL_LAST_ITEM_UNAVAILABLE = 'HISTORICAL_LAST_ITEM_UNAVAILABLE'
 MULTIHIT_SHAPE = (2, 20)   # per lane: [seat, column], the frozen W05 layout of multihit_draws
 HELD_EXTRA_SHAPE = (2, 15)   # per lane: [seat, column], the frozen W21 layout of held_extra_draws
 assert len(HELD_EXTRA_BOUNDS) == HELD_EXTRA_SHAPE[1]
@@ -553,7 +565,8 @@ def _state_values(packet, layout):
                                      *((name, 'int32', FURY_CUTTER_SHAPE) for name in FURY_CUTTER_FIELDS),
                                      *((name, 'int32', PARTY_ORDER_SHAPE) for name in PARTY_ORDER_FIELDS),
                                      ('quick_claw_draw', 'int32', ()), ('held_extra_draws', 'int32', HELD_EXTRA_SHAPE),
-                                     *((name, 'int32', CRIT_THIRD_SHAPE) for name in CRIT_THIRD_FIELDS)):
+                                     *((name, 'int32', CRIT_THIRD_SHAPE) for name in CRIT_THIRD_FIELDS),
+                                     ('last_item', 'int32', (2,))):
         if extra in layout:
             spec = layout[extra]
             if tuple(spec['shape']) != extra_shape or np.dtype(spec['dtype']) != np.dtype(kind):
@@ -737,11 +750,15 @@ def no_item_pick():
 def refuse_historical_i2(values, i2_table):
     """Gen 3 batch W19 (lead's conservative reading): a historical root (no stored nature) holding an I2 berry on any
     member would need a real nature that was never stored; refuse it by name instead of inventing one. `i2_table` is the
-    engine's items table (anything with berries.I2Columns' fields); None skips the check."""
+    engine's items table (anything with berries.I2Columns' fields); None skips the check.
+    Gen 3 batch W24 (reviewer ruling, nature gate): a berry present only in a position's last_item can become live again
+    through Recycle, so where the values carry last_item it is audited with the held items."""
     if i2_table is None:
         return
     heal, flavour = np.asarray(i2_table.i2_heal), np.asarray(i2_table.i2_flavour)
     items = np.asarray(values['item'])
+    if 'last_item' in values:
+        items = np.concatenate((items.reshape(-1), np.asarray(values['last_item']).reshape(-1)))
     inside = (items >= 0) & (items < heal.shape[0])
     clipped = np.clip(items, 0, heal.shape[0] - 1)
     if np.any(inside & ((heal[clipped] > 0) | (flavour[clipped] > 0))):
@@ -759,8 +776,42 @@ def refuse_unverified_i2_nature(values, i2_table):
     from .berries import verify_nature_provenance
     try:
         verify_nature_provenance(i2_table, values['item'], values['nature'])
+        if 'last_item' in values:
+            recyclable = np.broadcast_to(np.asarray(values['last_item'])[..., None], np.shape(values['item']))
+            verify_nature_provenance(i2_table, recyclable, values['nature'])
     except ValueError as error:
         raise ValueError(f'{HISTORICAL_I2_NATURE_UNAVAILABLE}: {error}') from None
+
+
+def no_last_item():
+    """W24's last_item for a recognised layout from before W24 (STATE_SCHEMAS[1:]): zero ([1,2] int32). Exact ONLY where
+    historical_last_item establishes zero history; restore_state calls that first. Used only on restore_state's path."""
+    return {'last_item': np.zeros((1, 2), np.int32)}
+
+
+def zero_last_item_history(values, consumed=None):
+    """Gen 3 batch W24 (reviewer ruling: refuse unless provenance establishes zero history). True when a historical
+    layout's missing last_item is provably zero:
+    - a genuinely fresh initialisation: every row at turn 0 and either before its initial entry (all entry_pending) or a
+      never-started template (done at turn 0: a battle cannot end before its first turn); no eat or use has run; or
+    - demonstrably inactive history: `consumed` (items.ItemTable.consumed, [I] bool from the engine's own vocabulary) is
+      supplied and names no item any handler eats or uses, so no lastItem can ever have been written.
+    Never from the items held now: an eaten berry leaves 0, the same as an empty hand."""
+    turn = np.asarray(values['turn']).reshape(-1)
+    entry = np.asarray(values['entry_pending']).reshape(turn.shape[0], -1)
+    done = np.asarray(values['done']).reshape(-1)
+    if np.all((turn == 0) & (np.all(entry, axis=-1) | done)):
+        return True
+    return consumed is not None and not np.any(np.asarray(consumed))
+
+
+def historical_last_item(values, consumed=None):
+    """W24's zero last_item for a historical layout, or a named refusal (HISTORICAL_LAST_ITEM_UNAVAILABLE) when its zero
+    history cannot be established (zero_last_item_history)."""
+    if not zero_last_item_history(values, consumed):
+        raise ValueError(HISTORICAL_LAST_ITEM_UNAVAILABLE + ': a historical root stored no last_item and its provenance '
+                         'does not establish zero eat / use history')
+    return no_last_item()
 
 
 def restored_restrictions(values):
@@ -852,31 +903,38 @@ def _no_suspension_queue(values):
             **restored_restrictions(values), **no_lock_on(values)}
 
 
-def restore_state(values, *, i2_table=None, installations=None):
-    """Decode a validated older layout. The complete W17 layout gains W21's quick_claw_draw as -1 and held_extra_draws as
-    zero, and so does every layout below. The complete Wave 7 layout also gains W17's Fury Cutter leaves as zero and its
-    party order from the supplied complete installation histories (historical_party_order; no histories refuses, never an
-    assumed identity), and so does every layout below. Every layout before W11 also gains W11's empty Lock-On pair
-    (no_lock_on, refusing a historical LOCK_ON bit); the complete Wave 6 layout and every older one also gain W10's three
-    restriction leaves as zero, or refuse where a real value would be needed (restored_restrictions); the complete Wave 5
-    layout and every older one also gain W19's nature and saved item_pick copy as zero (with `i2_table`, a root predating
-    W19 holding an I2 berry refuses by HISTORICAL_I2_NATURE_UNAVAILABLE); the complete Wave 4 layout also gains W06's ten
-    lock leaves as neutral (refused by name where two answerers' order is unknown), and so does every layout below; the
-    complete W12 layout also gains W16's Stockpile layers as zero; the complete W08 layout also gains W12's action count
-    as zero; the complete W05 layout also gains W08's five leaves as empty; the complete W13 layout also gains W05's saved
-    multihit copy as zero; the complete W03b layout also gains W13's saved residual_ties copy as zero; the complete W04
-    layout also gains W03b's saved random_power copy as zero; the complete layout before W04 also gains its four
-    side-condition counters as zero; missing switch-queue suspension leaves are filled as inactive (-1, False); missing
-    saved chance operands (layouts before the Shed Skin bank) decode only on a closed turn. Any other field set refuses."""
+def restore_state(values, *, i2_table=None, installations=None, consumed=None):
+    """Decode a validated older layout. The complete Wave 9 / W18 layout gains W24's last_item as zero only where
+    zero_last_item_history holds (else HISTORICAL_LAST_ITEM_UNAVAILABLE), and so does every layout below (`consumed`
+    defaults to `i2_table.consumed` where the item table carries it). The complete W17 layout gains W21's
+    quick_claw_draw as -1 and held_extra_draws as zero, and so does every layout below. The complete Wave 7 layout also
+    gains W17's Fury Cutter leaves as zero and its party order from the supplied complete installation histories
+    (historical_party_order; no histories refuses, never an assumed identity), and so does every layout below. Every
+    layout before W11 also gains W11's empty Lock-On pair (no_lock_on, refusing a historical LOCK_ON bit); the complete
+    Wave 6 layout and every older one also gain W10's three restriction leaves as zero, or refuse where a real value
+    would be needed (restored_restrictions); the complete Wave 5 layout and every older one also gain W19's nature and
+    saved item_pick copy as zero (with `i2_table`, a root predating W19 holding an I2 berry refuses by
+    HISTORICAL_I2_NATURE_UNAVAILABLE); the complete Wave 4 layout also gains W06's ten lock leaves as neutral (refused
+    by name where two answerers' order is unknown), and so does every layout below; the complete W12 layout also gains
+    W16's Stockpile layers as zero; the complete W08 layout also gains W12's action count as zero; the complete W05
+    layout also gains W08's five leaves as empty; the complete W13 layout also gains W05's saved multihit copy as zero;
+    the complete W03b layout also gains W13's saved residual_ties copy as zero; the complete W04 layout also gains W03b's
+    saved random_power copy as zero; the complete layout before W04 also gains its four side-condition counters as zero;
+    missing switch-queue suspension leaves are filled as inactive (-1, False); missing saved chance operands (layouts
+    before the Shed Skin bank) decode only on a closed turn. Any other field set refuses."""
+    if consumed is None and i2_table is not None:
+        consumed = getattr(i2_table, 'consumed', None)
+    if values.keys() in (PRE_LAST_ITEM_FIELDS, PRE_CRIT_THIRD_FIELDS, PRE_HELD_EXTRA_FIELDS):
+        refuse_unverified_i2_nature(values, i2_table)
+    if values.keys() == PRE_LAST_ITEM_FIELDS:
+        return BattleState(**values, **historical_last_item(values, consumed))
     if values.keys() == PRE_CRIT_THIRD_FIELDS:
-        refuse_unverified_i2_nature(values, i2_table)
-        return BattleState(**values, **no_crit_third(values))
+        return BattleState(**values, **no_crit_third(values), **historical_last_item(values, consumed))
     if values.keys() == PRE_HELD_EXTRA_FIELDS:
-        refuse_unverified_i2_nature(values, i2_table)
-        return BattleState(**values, **no_held_extra(), **no_crit_third(values))
+        return BattleState(**values, **no_held_extra(), **no_crit_third(values), **historical_last_item(values, consumed))
     return BattleState(**_restore_wave7_fields(values, i2_table=i2_table), **no_fury_cutter(),
                        party_order=historical_party_order(values, installations), **no_held_extra(),
-                       **no_crit_third(values))
+                       **no_crit_third(values), **historical_last_item(values, consumed))
 
 
 def _restore_wave7_fields(values, *, i2_table=None):
@@ -940,12 +998,13 @@ def _restore_closed_state(values):
     return dict(**_no_suspension_queue(values), shed_skin_draws=np.zeros((1, 2), np.int32))
 
 
-def decode_state(packet, layout, *, i2_table=None, installations=None):
+def decode_state(packet, layout, *, i2_table=None, installations=None, consumed=None):
     """One saved boundary as a BattleState. `installations` is read only by a layout from before W17 (restore_state); a
-    current packet carries its own order, already validated."""
+    current packet carries its own order, already validated. `consumed` (items.ItemTable.consumed) feeds W24's historical
+    last_item provenance check when decoding a layout predating last_item."""
     values, old = _state_values(packet, layout)
     if old:
-        return restore_state(values, i2_table=i2_table, installations=installations)
+        return restore_state(values, i2_table=i2_table, installations=installations, consumed=consumed)
     refuse_unverified_i2_nature(values, i2_table)
     return BattleState(**values)
 

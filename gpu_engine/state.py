@@ -236,6 +236,15 @@ class BattleState(NamedTuple):
     # zeroed on completion; never resampled by Baton Pass or a new request. Appended after held_extra_draws (wave-9
     # integration on the complete W21 layout); never read by position.
     crit_third_draws: jax.Array        # [B,2,6] int32, saved ChanceInputs.crit_third while suspended; 0 otherwise
+    # Gen 3 batch W24 (WIRE-RULINGS M10.R1-R3; docs/gen3/g09_item_state.md section 2, amended). Appended after W18's
+    # crit_third_draws (wave-10 integration on the complete Wave 9 layout). No consumer reads it by position.
+    # Showdown's pokemon.lastItem of the Pokemon in each ACTIVE POSITION, as a frozen engine item id (0 = none). Written only
+    # at a real eatItem / useItem site, from that site's pre-write item and its own mask, inside the same state transition
+    # (item_transfer.record_consumption; never on a Knock Off, Thief, Covet, Trick or switch-in strip). Recycle restores it
+    # and clears it. Kept by the position through switching, faint replacement, phazing and Baton Pass (Gen 3 moves it to
+    # the incoming Pokemon, sim/battle-actions.ts:145-150): no departure, faint or Baton handler touches it. PERSISTENT
+    # state, not turn-local.
+    last_item: jax.Array               # [B,2] int32, item id of the position's lastItem; 0 = none
 
 
 # Gen 3 batch W06: the getLockedMove answerer index of the two external answerers in get_locked_move (the module's
@@ -319,7 +328,8 @@ def empty_state(batch_size: int, *, seed: int = 0) -> BattleState:
         party_order=jnp.broadcast_to(jnp.arange(6,dtype=jnp.int32),(b,2,6)),
         quick_claw_draw=jnp.full((b,),-1,jnp.int32),
         held_extra_draws=jnp.zeros((b,2,15),jnp.int32),
-        crit_third_draws=jnp.zeros((b,2,6),jnp.int32))
+        crit_third_draws=jnp.zeros((b,2,6),jnp.int32),
+        last_item=side())
 
 
 def bench_indices(active: jax.Array) -> jax.Array:

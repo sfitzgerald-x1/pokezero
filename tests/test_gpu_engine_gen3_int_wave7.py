@@ -54,7 +54,7 @@ ORDER = ('W10', 'W11')
 DELTAS = {'W10': W10_DELTA, 'W11': W11_DELTA}
 BASE = wave6.WAVE6_LAYOUT
 WAVE7_LAYOUT = manifest.forward(BASE, ORDER, DELTAS)[-1]
-ENROLLED_DOMAIN_COUNT, ENROLLED_WITNESS_COUNT = 48, 111
+ENROLLED_DOMAIN_COUNT, ENROLLED_WITNESS_COUNT = 49, 112
 
 
 def prefix_layout7(layout, target=None):
@@ -108,9 +108,11 @@ class ManifestTests(unittest.TestCase):
         oldest, _ = manifest.storage_layout(text)
         live, accepted = live_layout(), manifest.accepted_storage_sets(text)
         self.assertTrue(manifest.storage_complete(live, oldest))
-        self.assertEqual(len(accepted), 18)
-        self.assertEqual([len(fields) for fields in accepted[-6:-2]], [103, 106, 108, 111])
-        wave7, w17, w21, w18 = accepted[-4:]
+        self.assertEqual(len(accepted), 19)
+        self.assertEqual([len(fields) for fields in accepted[-7:-3]], [103, 106, 108, 111])
+        wave7, w17, w21, w18, w24 = accepted[-5:]
+        self.assertEqual(len(w24), 115)
+        self.assertEqual(w24, w18 | {'last_item'})
         self.assertEqual(len(w18), 114)
         self.assertEqual(w18, w21 | {'crit_third_draws'})
         self.assertEqual(len(w21), 113)

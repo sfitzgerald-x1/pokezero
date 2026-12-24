@@ -1,0 +1,20 @@
+{
+  "schema": "pokezero.ported.fragment.v1",
+  "batch": "W24",
+  "moves": [
+    {"id": "thief", "family": "S19", "source": "data/moves.ts:19309", "test": "tests/test_gpu_engine_gen3_w24.py",
+     "note": "W24 (M10, PROVISIONAL): Gen 3 Thief (base power 40, data/mods/gen5/moves.ts:926-930). onAfterHit (data/moves.ts:19318-19333) at the Knock Off AfterHit gate: an empty-handed attacker with HP takes the damaged non-Substitute target's item (a target KO'd by the hit included); Sticky Hold blocks; Mail lets it through; no lastItem write (item_transfer.take). The received item's Start runs at once; a received Choice Band locks the original caller's move at AfterMove."},
+    {"id": "covet", "family": "S19", "source": "data/moves.ts:3102", "test": "tests/test_gpu_engine_gen3_w24.py",
+     "note": "W24 (M10, PROVISIONAL): Gen 3 Covet (base power 40, data/mods/gen4/moves.ts:252-255; NO contact flag, data/mods/gen3/moves.ts:184-187). The same onAfterHit take as Thief (data/moves.ts:3111-3127), printing only the -item line."},
+    {"id": "recycle", "family": "SG-recycle", "source": "data/moves.ts:14826", "test": "tests/test_gpu_engine_gen3_w24.py",
+     "note": "W24 (M10, PROVISIONAL): onHit (data/moves.ts:14835-14841; Gen 3 flags data/mods/gen4/moves.ts:1122-1125): fails when the user holds an item or its position's lastItem is empty; otherwise item = lastItem, lastItem = 0, and the item's Start runs (item_transfer.recycle). lastItem is written at every real eat / use site (transition._w24_record and the shared infatuation / secondary writes)."}
+  ],
+  "abilities": [],
+  "items": [
+    {"id": "mail", "family": "I-mail", "source": "data/items.ts:3763", "test": "tests/test_gpu_engine_gen3_w24.py",
+     "note": "W24 (M10, PROVISIONAL): its own engine id (WIRE-RULINGS M10.R2); legal in Gen 3 (data/mods/gen5/items.ts:263-266). No battle effect; onTakeItem refuses every taker but Knock Off, Thief and Covet (data/items.ts:3766-3769), so Trick fails on it (item_transfer.trick_fails)."}
+  ],
+  "noop": {"moves": [], "abilities": [], "items": []},
+  "conditional": [],
+  "retires": []
+}

@@ -108,8 +108,9 @@ SPECIES_FIELDS = frozenset({'club_species', 'ball_species', 'dew_species', 'sea_
 OLD_FIELDS = ('leftovers', 'lum', 'choice_band', 'thick_club', 'light_ball', 'club_species', 'ball_species', 'soul_dew',
               'dew_species', 'pinch_stat', 'knock_off', 'sticky_hold', 'trick', 'white_herb', 'type_boost')
 NEW_FIELDS = ('boost_q12', 'deep_sea_tooth', 'deep_sea_scale', 'sea_species')
-# Gen 3 batch W22 (I6) appended two fields after R4's (gpu_engine/items.py ItemTable); R4's positions are unchanged.
+# Gen 3 batch W22 (I6) appended two fields after W19's, and W24 (M10) appended six after W22's.
 W22_FIELDS = ('metal_powder', 'ditto_species')
+W24_FIELDS = ('thief', 'covet', 'recycle', 'mail_allows', 'mail', 'consumed')
 
 
 def metadata(items=ITEMS, species=SPECIES):
@@ -146,11 +147,10 @@ class IdentityTests(unittest.TestCase):
 
     def test_fields_are_appended_and_old_rows_hold(self):
         from gpu_engine import items
-        # CHANGED EXPECTATION (Gen 3 W19 + W22): R4's fields keep their positions; batch W19's declared suffix
-        # ('i2_heal', 'i2_flavour', 'nature_minus') and batch W22's (W22_FIELDS) are appended after them.
+        # CHANGED EXPECTATION (Gen 3 W19 + W22 + W24): R4's fields keep their positions; W19, W22 and W24 follow.
         self.assertEqual(items.ItemTable._fields[:len(OLD_FIELDS + NEW_FIELDS)], OLD_FIELDS + NEW_FIELDS)
         self.assertEqual(items.ItemTable._fields,
-                         OLD_FIELDS + NEW_FIELDS + ('i2_heal', 'i2_flavour', 'nature_minus') + W22_FIELDS)
+                         OLD_FIELDS + NEW_FIELDS + ('i2_heal', 'i2_flavour', 'nature_minus') + W22_FIELDS + W24_FIELDS)
         t = items.from_metadata(metadata())
         row = lambda field, name: int(np.asarray(getattr(t, field))[ITEMS.index(name)])
         # Silk Scarf and Twisted Spoon: unchanged type and factor (4505 was the hard-coded value before R4).

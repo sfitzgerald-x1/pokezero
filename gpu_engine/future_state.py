@@ -131,6 +131,23 @@ QUICK_CLAW_FIELD, HELD_EXTRA_FIELD = "quick_claw_draw", "held_extra_draws"
 # anyway), otherwise an inactive consumed draw. A historical state without it maps. FOCUS_ENERGY (bit 9) has no VOLATILES
 # entry below, so a live one is refused by the existing UNMAPPED_VOLATILE_BITS gap (never guessed).
 CRIT_THIRD_FIELD = "crit_third_draws"
+# Gen 3 batch W24 (WIRE-RULINGS M10.R1-R3): the PERSISTENT per-position lastItem ([B,2] int32 item vocabulary id,
+# 0 none). The native engine has no lastItem; its only reader is Recycle. So whenever Recycle is in the fixed move
+# inventory (any caller that could reach Recycle otherwise is already DYNAMIC_HISTORY_CONTEXT_UNRESOLVED) the state is
+# refused (LAST_ITEM_UNREPRESENTED; reviewer ruling G), unless no lastItem can exist now or be written later: the state
+# carries last_item, it is 0 on both positions, and no Pokemon on either side holds an item that some handler eats or
+# uses (RECYCLE_CONSUMABLE_ITEMS: held by the user, or stealable from the foe by Thief / Covet / Trick, it could be
+# eaten in the future and Recycled from a lastItem the native state cannot carry). Without Recycle the leaf has no
+# reader; it is bound into the complete future key (conditioned_future). A historical state without it maps only
+# without Recycle.
+LAST_ITEM_FIELD = "last_item"
+# The items some handler eats or uses, so whose eating writes lastItem: item_transfer.CONSUMED_ITEMS, repeated here so
+# this mapper imports no engine module (tests/test_gpu_engine_gen3_w24_storage.py binds the two equal).
+RECYCLE_CONSUMABLE_ITEMS = frozenset((
+    "lumberry", "apicotberry", "ganlonberry", "liechiberry", "petayaberry", "salacberry", "whiteherb", "mentalherb",
+    "cheriberry", "chestoberry", "pechaberry", "rawstberry", "aspearberry", "persimberry", "leppaberry", "oranberry",
+    "sitrusberry", "figyberry", "wikiberry", "magoberry", "aguavberry", "iapapaberry", "lansatberry", "starfberry",
+    "berryjuice"))
 
 # Every field must have an explicit policy, including external chance addresses.
 FIELD_POLICY = {
@@ -227,6 +244,7 @@ FIELD_POLICY = {
     QUICK_CLAW_FIELD: "kept through replacement and suspended requests, overwritten by an ordinary one; a live roll facing a replacement with a Quick Claw holder refuses (W21)",
     HELD_EXTRA_FIELD: "future-reused while suspended; otherwise inactive consumed held_extra draws (King's Rock, Focus Band, W21)",
     CRIT_THIRD_FIELD: "future-reused while suspended; otherwise inactive consumed crit_third draws (ratio-4 crit, W18)",
+    LAST_ITEM_FIELD: "persistent per-position lastItem (W24); no native reader without Recycle, bound in the complete future key; refused beside a Recycle inventory unless 0 with no consumable item held",
 }
 NATIVE_PATHS = {
     "species": ("side[].pokemon[].id",), "level": ("side[].pokemon[].level",),
@@ -319,6 +337,7 @@ NATIVE_PATHS = {
     QUICK_CLAW_FIELD: ("EXTERNAL_CHANCE: quick_claw (battle.quickClawRoll) draw, kept until the next ordinary request",),
     HELD_EXTRA_FIELD: ("EXTERNAL_CHANCE: held_extra (King's Rock, Focus Band) draws, saved while suspended",),
     CRIT_THIRD_FIELD: ("EXTERNAL_CHANCE: crit_third (ratio-4 crit, actor row, hit-1 column) draws, saved while suspended",),
+    LAST_ITEM_FIELD: ("UNRESOLVED: native has no lastItem (Recycle's only input; beside a Recycle inventory refused unless 0 with no consumable item held)",),
 }
 SIDE_NAMES = ("side_one", "side_two")
 BOOST_NAMES = ("attack", "defense", "special_attack", "special_defense", "speed", "accuracy", "evasion")
@@ -351,7 +370,7 @@ SHAPES.update({name: (2,) for name in ("active", "entry_pending", "active_turns"
     "baton_pass", "queued_actions", "queued_stall", "phazing_draws", "secondary_draws", "sleep_talk_draws",
     "spikes", "wish_counter", "wish_amount", "keys", "transformed", "transform_species",
     "queued_switch_target", "queued_run_switch", *SIDE_CONDITION_FIELDS, RANDOM_POWER_FIELD,
-    *FUTURE_SLOT_FIELDS, DELAYED_ACCURACY_FIELD, ACTIVE_MOVE_ACTIONS_FIELD, ITEM_PICK_FIELD)})
+    *FUTURE_SLOT_FIELDS, DELAYED_ACCURACY_FIELD, ACTIVE_MOVE_ACTIONS_FIELD, ITEM_PICK_FIELD, LAST_ITEM_FIELD)})
 SHAPES[NATURE_FIELD] = (2, 6)
 SHAPES.update({name: () for name in ("queued_actor", "pending_residual", "replacement_count", "weather",
     "weather_counter", "turn", "done", "winner", QUICK_CLAW_FIELD)})
@@ -612,7 +631,7 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
         *TRANSFORM_FIELDS, *SIDE_CONDITION_FIELDS, RANDOM_POWER_FIELD, RESIDUAL_TIES_FIELD, MULTIHIT_FIELD,
         *FUTURE_SLOT_FIELDS, DELAYED_ACCURACY_FIELD, ACTIVE_MOVE_ACTIONS_FIELD, STOCKPILE_FIELD, *LOCK_FIELDS,
         ITEM_PICK_FIELD, NATURE_FIELD, *RESTRICTION_FIELDS, *LOCK_ON_FIELDS, *FURY_CUTTER_FIELDS,
-        QUICK_CLAW_FIELD, HELD_EXTRA_FIELD, CRIT_THIRD_FIELD}  # legacy fields remain explicitly unknown
+        QUICK_CLAW_FIELD, HELD_EXTRA_FIELD, CRIT_THIRD_FIELD, LAST_ITEM_FIELD}  # legacy fields remain explicitly unknown
     if set(data) - set(FIELD_POLICY) or expected - set(data):
         add("schema", "UNCLASSIFIED_JAX_FIELD", repr(sorted(set(data) ^ expected)))
         return None, gaps, (), False, False
@@ -806,6 +825,14 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
         add("queued_actor", "UNSUPPORTED_SUSPENSION_QUEUE", "Queued actor must be the waiter, or an explicitly empty queue")
     if inventory & DYNAMIC_INVENTORY:
         add("moves", "DYNAMIC_HISTORY_CONTEXT_UNRESOLVED", "Dynamic move acquisition/callers defeat the fixed-inventory inactive-history proof; do not erase lastMove/damage conditioning")
+    if LAST_ITEM_FIELD in data and any(type(value) is not int or value < 0 for value in data[LAST_ITEM_FIELD]):
+        add(LAST_ITEM_FIELD, "INVALID_LAST_ITEM", "Expected a non-negative item id per active position")
+    elif "recycle" in inventory:
+        # Ruling G: refused unless no lastItem exists now (the leaf present and 0) and none can be written later (no
+        # consumable item held on either side: one held, or stolen by Thief / Covet / Trick, could be eaten and Recycled).
+        held = {_vocab(metadata, "items", data["item"][side][p]) for side in range(2) for p in range(6)}
+        if LAST_ITEM_FIELD not in data or any(data[LAST_ITEM_FIELD]) or held & RECYCLE_CONSUMABLE_ITEMS:
+            add(LAST_ITEM_FIELD, "LAST_ITEM_UNREPRESENTED", "Native has no lastItem; Recycle restores Showdown's lastItem, which the native state cannot carry, and an item held or stealable here could be eaten and Recycled")
     for side, side_name in enumerate(SIDE_NAMES):
         # Transform: the copy is written in place and the saves are only the revert's; native pre_transform is not certified.
         if data.get("transformed", (False, False))[side] or any(not _all(data.get(name, ((0,),)*2)[side])
@@ -1079,7 +1106,7 @@ def _native_input_from_data(data, metadata, *, module=None,
     for name in ("effect_draws", "shed_skin_draws", "queued_switch_target", "queued_run_switch", *SIDE_CONDITION_FIELDS,
                  RANDOM_POWER_FIELD, RESIDUAL_TIES_FIELD, MULTIHIT_FIELD, *FUTURE_SLOT_FIELDS, DELAYED_ACCURACY_FIELD,
                  STOCKPILE_FIELD, LOCK_FATIGUE_FIELD, ITEM_PICK_FIELD, *RESTRICTION_FIELDS, *LOCK_ON_FIELDS,
-                 CRIT_THIRD_FIELD):
+                 CRIT_THIRD_FIELD, LAST_ITEM_FIELD):
         if name in data:inactive += ((name, data[name]),)
     certificate = Certificate(tuple((k, FIELD_POLICY[k]) for k in sorted(data)),
         tuple((k, NATIVE_PATHS[k]) for k in sorted(data)), raw, static, _metadata_sha(metadata), last, damage, inactive)

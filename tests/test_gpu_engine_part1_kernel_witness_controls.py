@@ -245,6 +245,31 @@ class HistoricalTapeCompatibilityTests(unittest.TestCase):
         found = self.findings(vocabulary=vocabulary)
         self.assertTrue(any('carries no abilities' in f for f in found), found)
 
+    # -- item_pick (Gen 3 wave 10, W19): the stream every committed recording predates ---------------------------------
+
+    def test_a_recording_before_item_pick_is_filled_only_without_a_flavour_berry(self):
+        engine = _FakeEngine(self.transition)
+        engine.table = {'items': {'i2_flavour': [0, 0, 3]}}
+        aux = [copy.deepcopy(self.probe.DEFAULT_AUX)]
+        tape = self.current(random_power=[5, 6])
+        del tape['item_pick']
+        self.assertEqual(self.generation([tape]), kwt.CURRENT)
+
+        def state(item=0, last=0):
+            held = np.zeros((1, 2, 6), np.int64)
+            held[0, 1, 4] = item
+            return SimpleNamespace(item=held, last_item=np.asarray([[last, 0]]))
+
+        def step(value):
+            return kwt.advance_recorded(engine, value, [[0, 0]], [tape], aux, vocabulary={})
+
+        step(state(item=1, last=1))
+        self.assertEqual(engine.calls, [[dict(tape, item_pick=[0, 0])]])
+        self.refused('item_pick is reachable: item holds', step, state(item=2))
+        self.refused('item_pick is reachable: last_item holds', step, state(last=2))
+        self.assertEqual(len(engine.calls), 1)
+        self.refused('disagree on the item_pick stream', self.generation, [tape, self.current()])
+
     # -- advance_recorded: order of the checks, suspension and the mutation control -----------------------------------
 
     def test_current_tapes_step_as_recorded_without_a_fill(self):

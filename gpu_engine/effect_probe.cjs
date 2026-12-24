@@ -222,6 +222,8 @@ function snapshot(battle) {
         // gen3-PV14 D: only for a member authored with happiness (absent: no key, the snapshot as before)
         ...(p.set.happiness !== undefined ? {happiness:p.happiness} : {}),
         boosts:BOOSTS.map(b => p.boosts[b]), item:p.item || '', item_knocked:!!p.itemKnockedOff,
+        // Gen 3 batch W24: pokemon.lastItem (eatItem / useItem; moved to the incoming active on a Gen 3 switch-in).
+        last_item:p.lastItem || '',
         moves:p.moveSlots.map(m => m.id), pp:p.moveSlots.map(m => m.pp),
         volatiles:{
           confusion:v.confusion ? v.confusion.time : null,

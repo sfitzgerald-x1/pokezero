@@ -16,6 +16,7 @@ from . import random_power
 from . import side_conditions as side_rules
 from .effects import DROP_BLOCK, from_metadata as effects_from_metadata
 from .items import consume_lum
+from .item_transfer import record_at
 from .state import FLINCH,FOCUS_PUNCH
 from .weather import SUN
 
@@ -372,6 +373,9 @@ def after_status_event(state, source, afflicted, status, table, *, applied, item
             updates={}
             for name,value in zip(('item','status','status_counter','confusion_counter'),result):
                 updates[name]=getattr(state,name).at[rows,side,active].set(value)
+            # Gen 3 batch W24 (reviewer ruling, the eighth eat site): this nested Lum eat sets lastItem in the same
+            # transition, from THIS iteration's own pre-write item and consumed mask.
+            updates['last_item']=record_at(state.last_item,side,old_item,consumed=consumed)
             for name in ('sleep_skipped','rest_origin'):
                 old=getattr(state,name)
                 updates[name]=old.at[rows,side,active].set(jnp.where(consumed,jnp.zeros_like(get(old)),get(old)))

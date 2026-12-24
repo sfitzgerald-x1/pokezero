@@ -1,5 +1,7 @@
 """Gen 3 Thief, Covet, Recycle, Mail and the held-item rules of the shared no-effect id (batch M10-mod): table builder
-and pure functions, not yet wired.
+and pure functions. Wired by Gen 3 batch W24 (PROVISIONAL write-ahead): the step reads these rules through
+items.ItemTable's appended M10 columns (items.from_metadata takes them from from_metadata below), and every real eat /
+use site writes BattleState.last_item through record_at / record_consumption.
 
 State (supersedes docs/gen3/g09_item_state.md where they differ): one leaf `last_item` of shape [B,2],
 ONE value PER ACTIVE POSITION (side), NOT [B,2,6] per Pokemon. It is Showdown's `pokemon.lastItem` of whichever Pokemon
@@ -72,6 +74,18 @@ import jax.numpy as jnp
 TAKE_MOVES = ("thief", "covet")                          # data/moves.ts:19318-19333, :3111-3127
 MAIL_ALLOWED_MOVES = ("knockoff", "thief", "covet")      # data/items.ts:3768
 MAIL_ITEM = "mail"                                       # data/items.ts:3763, legal by data/mods/gen5/items.ts:263-266
+# Gen 3 batch W24: every Gen 3 item that some handler eats (eatItem) or uses (useItem), so that a position's lastItem can
+# hold it. Used ONLY as provenance for historical layouts without last_item (a vocabulary naming none of these can never
+# have written lastItem) and by the planners' over-declaring item audits; never as a consumption mask (each real site
+# passes its own mask to record_consumption). Members: Lum (data/items.ts:3557-3580), the five pinch berries
+# (data/mods/gen3/items.ts:13-23, :102-112, :176-186, :280-290, :307-317), White Herb (data/items.ts:7653-7707, useItem),
+# Mental Herb (data/mods/gen4/items.ts:313-317, useItem), the I1 berries (gpu_engine/berries.py), the I2 berries
+# (berries.I2_IDS), and, conservatively, the eaten / used items this composition still refuses: Lansat and Starf (W20)
+# and Berry Juice (useItem, data/mods/gen3/items.ts:24-37; refused by B00).
+CONSUMED_ITEMS = ("lumberry", "apicotberry", "ganlonberry", "liechiberry", "petayaberry", "salacberry", "whiteherb",
+                  "mentalherb", "cheriberry", "chestoberry", "pechaberry", "rawstberry", "aspearberry", "persimberry",
+                  "leppaberry", "oranberry", "sitrusberry", "figyberry", "wikiberry", "magoberry", "aguavberry",
+                  "iapapaberry", "lansatberry", "starfberry", "berryjuice")
 
 
 class ItemTransferTable(NamedTuple):
@@ -186,3 +200,14 @@ def record_consumption(last_item, item_before, *, consumed):
     """
     item_before = jnp.asarray(item_before)
     return jnp.where(jnp.asarray(consumed) & (item_before > 0), item_before, jnp.asarray(last_item))
+
+
+def record_at(last_item, side, item_before, *, consumed):
+    """record_consumption on ONE active position of the [B,2] last_item leaf (Gen 3 batch W24).
+
+    `side` is an int or a [B] side index; `item_before` [B] is that active's item immediately before the site's own item
+    write and `consumed` [B] that site's own eaten / used mask for this side. Returns the whole [B,2] leaf; the other
+    position is unchanged."""
+    last_item = jnp.asarray(last_item)
+    rows = jnp.arange(last_item.shape[0])
+    return last_item.at[rows, side].set(record_consumption(last_item[rows, side], item_before, consumed=consumed))

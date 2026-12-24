@@ -183,11 +183,20 @@ def _batched(raw, *, i2_table=None, installations=None):
     # installation histories (`installations`), else it refuses PARTY_ORDER_HISTORY_UNAVAILABLE; its Fury Cutter leaves are
     # zero (no earlier engine admitted the move).
     from .finite_gameplay_comparison import (CRIT_THIRD_FIELDS, CRIT_THIRD_SHAPE, FURY_CUTTER_FIELDS, HELD_EXTRA_FIELDS,
-                                             LOCK_ON_FIELDS, W17_FIELDS, crit_third_bank, held_extra_leaf,
-                                             historical_party_order, no_crit_third, no_fury_cutter, no_held_extra,
-                                             party_order_rows)
-    # Gen 3 batch W18 (G8): W18's saved crit_third copy (CRIT_THIRD_FIELDS, [2,6] per root) exists only in the current
-    # layout: a root carrying it must also carry W21's held-item leaves (otherwise it is an older layout with a leaf it
+                                             LAST_ITEM_FIELDS, LOCK_ON_FIELDS, W17_FIELDS, crit_third_bank,
+                                             held_extra_leaf, historical_last_item, historical_party_order, no_crit_third,
+                                             no_fury_cutter, no_held_extra, party_order_rows)
+    # Gen 3 batch W24: the persistent per-position last_item (LAST_ITEM_FIELDS, [2] per root) exists only in the current
+    # layout: a root carrying it must also carry W18's crit_third_draws (otherwise it is an older layout with a leaf it
+    # never had: refused). A root without it is the complete W18 layout or older and gains it as zero ONLY where
+    # provenance establishes zero eat / use history (historical_last_item: fresh initialisation, or i2_table.consumed
+    # all False), else HISTORICAL_LAST_ITEM_UNAVAILABLE.
+    last_item = {name: raw[name] for name in LAST_ITEM_FIELDS if name in raw}
+    raw = {name: value for name, value in raw.items() if name not in last_item}
+    if last_item and not all(name in raw for name in CRIT_THIRD_FIELDS):
+        raise ValueError('W24 last_item on a layout from before W18: refused')
+    # Gen 3 batch W18 (G8): W18's saved crit_third copy (CRIT_THIRD_FIELDS, [2,6] per root) exists only from W18 on:
+    # a root carrying it must also carry W21's held-item leaves (otherwise it is an older layout with a leaf it
     # never had: refused), and the copy is validated on its own (crit_third_bank). A root without it is the complete W21
     # layout or older, and gains it as zero (no_crit_third: exact, since no pre-W18 admitted pool reached ratio 4; a
     # FOCUS_ENERGY bit on such a root refuses).
@@ -308,7 +317,10 @@ def _batched(raw, *, i2_table=None, installations=None):
             raise ValueError('actual state shape/type changed: nature')
         if 'item' in raw:
             # A stored nature is verified as the constructor verifies it, wherever the item table is available.
-            refuse_unverified_i2_nature({'item': np.asarray([raw['item']]), 'nature': np.asarray([nature])}, i2_table)
+            values = {'item': np.asarray([raw['item']]), 'nature': np.asarray([nature])}
+            if last_item:
+                values['last_item'] = np.asarray([last_item['last_item']])
+            refuse_unverified_i2_nature(values, i2_table)
     else:
         if 'item' in raw:
             refuse_historical_i2({'item': np.asarray([raw['item']])}, i2_table)
@@ -403,13 +415,17 @@ def _batched(raw, *, i2_table=None, installations=None):
                  else {name: value[0].tolist() for name, value in no_held_extra().items()})
     crit_vals = ({name: crit_third_bank([crit[name]])[0].tolist() for name in CRIT_THIRD_FIELDS} if crit
                  else {name: np.zeros(CRIT_THIRD_SHAPE, np.int32).tolist() for name in CRIT_THIRD_FIELDS})
-    raw = {**raw, **fury, 'party_order': order[0].tolist(), **held_vals, **crit_vals}
+    last_item_vals = (last_item if last_item else {
+        name: value[0].tolist() for name, value in historical_last_item(
+            {name: np.asarray([raw[name]]) for name in ('turn', 'entry_pending', 'done')},
+            getattr(i2_table, 'consumed', None)).items()})
+    raw = {**raw, **fury, 'party_order': order[0].tolist(), **held_vals, **crit_vals, **last_item_vals}
     return BattleState(**{name: np.asarray([raw[name]], dtype=np.uint32 if name in ('keys', 'volatile')
         else np.int32 if name in ('queued_switch_target', 'attract_source', *SIDE_CONDITION_FIELDS, *RANDOM_POWER_FIELDS,
                                   *RESIDUAL_TIES_FIELDS, *MULTIHIT_FIELDS, *FUTURE_ATTACK_FIELDS,
                                   *ACTIVE_MOVE_ACTIONS_FIELDS, *STOCKPILE_FIELDS, *lock_leaves, *ITEM_PICK_FIELDS,
                                   *RESTRICTION_FIELDS, *LOCK_ON_FIELDS, *W17_FIELDS, *HELD_EXTRA_FIELDS,
-                                  *CRIT_THIRD_FIELDS)
+                                  *CRIT_THIRD_FIELDS, *LAST_ITEM_FIELDS)
         else np.bool_ if name == 'queued_run_switch'
         else None)
         for name in BattleState._fields})
