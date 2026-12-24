@@ -249,18 +249,20 @@ class SourceDeltaTests(unittest.TestCase):
                     self.assertNotIn(name, text)
 
     def test_negative_control_an_edited_statement_is_refused(self):
-        live = (ROOT / 'gpu_engine' / 'transition.py').read_text(encoding='utf-8')
+        from tests.gpu_engine_gen3_wave9_delta import before_wave9_transition
+        live = before_wave9_transition()
         changed = live.replace('_w21_total=jnp.where(_w05_move,_w05_total_damage,_w21_total)',
                                '_w21_total=jnp.where(_w05_move,_w21_total,_w21_total)')
         self.assertNotEqual(live, changed)
         with self.assertRaisesRegex(AssertionError, 'declared W21 edit not found exactly once'):
             delta.before_w21_transition(changed)
 
-    def test_state_fields_are_the_last_two(self):
+    def test_state_fields_follow_w17(self):
         tree = ast.parse((ROOT / 'gpu_engine' / 'state.py').read_text(encoding='utf-8'))
         state = next(n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.name == 'BattleState')
         fields = [s.target.id for s in state.body if isinstance(s, ast.AnnAssign)]
-        self.assertEqual((len(fields), fields[111:]), (113, ['quick_claw_draw', 'held_extra_draws']))
+        self.assertEqual((len(fields), fields[111:113], fields[113:]),
+                         (114, ['quick_claw_draw', 'held_extra_draws'], ['crit_third_draws']))
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
@@ -275,7 +277,7 @@ class LayoutTests(unittest.TestCase):
         self.assertFalse(np.asarray(s.held_extra_draws).any())
         fields = transition.ChanceInputs._fields
         self.assertEqual((len(fields), fields[10:]),
-                         (16, ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra')))
+                         (17, ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third')))
         for name in ('quick_claw', 'held_extra'):
             self.assertIsNone(transition.ChanceInputs._field_defaults[name])
 
@@ -741,7 +743,7 @@ class HeldReadTests(unittest.TestCase):
 
     def test_reads_and_partitions(self):
         from gpu_engine import chance_consumers, finite_law, phase_d_chance
-        self.assertEqual(tuple(finite_law.COORDINATES[-31:]), HELD_LAYOUT)
+        self.assertEqual(tuple(finite_law.COORDINATES[-43:-12]), HELD_LAYOUT)
         bounds = dict(HELD_LAYOUT)
         want = {'quick_claw': [Fraction(1, 5), Fraction(4, 5)],
                 'held_extra.0.0': [Fraction(1, 10), Fraction(1, 10), Fraction(4, 5)],

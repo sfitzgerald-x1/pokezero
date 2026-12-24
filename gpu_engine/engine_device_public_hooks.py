@@ -1504,8 +1504,9 @@ def baton_copy(c,state,side,outgoing,use):
     # Gen 3 batch W06: bide and uproar are in B2's transferred set as well (showdown.py:5170-5172).
     # Gen 3 batch W10: taunt and grudge are transferred too (showdown.py:5170; baton.py copies taunt_counter and GRUDGE);
     # disable, torment and imprison are not (baton.py drops the disable leaves and bits 20/21).
+    # Gen 3 W18 (wave-9 integration): focusenergy likewise (showdown.py:5172; baton.py copies FOCUS_ENERGY).
     names={'confusion','leechseed','substitute','solarbeam','partiallytrapped','ingrain','curse','rage','bide','uproar',
-           'taunt','grudge',*PERISH_BAG}
+           'taunt','grudge','focusenergy',*PERISH_BAG}
     allowed=j.asarray([name in names for name in VOLATILE_NAMES])
     bag=_li.take(c.trackers.public_volatiles,r,side,src)&allowed[None,:]
     c=c._replace(trackers=_write(c.trackers,'public_volatiles',side,p,bag,use))

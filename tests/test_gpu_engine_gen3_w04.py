@@ -121,10 +121,10 @@ class StepSourceTests(unittest.TestCase):
         self.assertEqual(names[76], 'attract_source')
         self.assertEqual(names[77:81], ['reflect_counter', 'light_screen_counter', 'safeguard_counter', 'mist_counter'])
         # Gen 3 batch W05 (wave-2 refit, design ruling Q8): the wave-1 suffix stays at 81-82 (frozen prefix); W05's
-        # multihit_draws 83, then W06's ten lock leaves 84-93, are declared separately and exactly.
+        # multihit_draws 83, then waves 3..9 leaves, are declared separately and exactly.
         self.assertEqual(names[81:83], ['random_power_draws', 'residual_tie_draws'])
         self.assertEqual(names[83:84], ['multihit_draws'])
-        # Gen 3 wave 3..7 + W17 + W21 (quick_claw_draw 111, held_extra_draws 112).
+        # Gen 3 wave 3..7 + W17 + W21 + W18 (crit_third_draws 113).
         self.assertEqual(names[84:], ['future_counter', 'future_move', 'future_damage', 'future_source',
                                       'delayed_accuracy_draws', 'active_move_actions', 'stockpile_layers',
                                       'locked_move', 'locked_counter', 'locked_aux', 'bide_damage', 'bide_source',
@@ -133,7 +133,7 @@ class StepSourceTests(unittest.TestCase):
                                       'taunt_counter', 'disable_counter', 'disable_move',
                                       'lock_on_counter', 'lock_on_target',
                                       'fury_cutter_mult', 'fury_cutter_turns', 'party_order',
-                                      'quick_claw_draw', 'held_extra_draws'])
+                                      'quick_claw_draw', 'held_extra_draws', 'crit_third_draws'])
 
 
 class ModuleLiteralTests(unittest.TestCase):

@@ -148,6 +148,23 @@ W21_DELTA = {
 }
 
 
+W18_COORDINATES = tuple(f'crit_third.{s}.{h}:3' for s in range(2) for h in range(1, 7))
+W18_DELTA = {
+    'battle_state': ('crit_third_draws',),
+    'chance_inputs': ('crit_third',),
+    'coordinates': W18_COORDINATES,
+    'suspension_fields': ('crit_third_draws',),
+    'storage_generations': ('crit_third_draws',),
+    'key_banks': ('crit_third_draws',),
+    'complete_key_kwonly': ('saved_crit_third',),
+    'jax_only_chance': ('crit_third',),
+}
+
+
+def before_wave9(layout):
+    return manifest.revert_delta(layout, 'W18', W18_DELTA)
+
+
 def before_w21(layout):
     """The live layout with W21's exact delta undone; DeltaRefused when a structure does not end with it."""
     return manifest.revert_delta(layout, 'W21', W21_DELTA)
@@ -288,7 +305,7 @@ def w2_tree_problems(read, expected=None, *, after_w21=True):
     read = _reads(read)
     try:
         layout = extract2(read)
-        layout = prefix_layout2(before_w21(layout) if after_w21 else layout)
+        layout = prefix_layout2(before_w21(before_wave9(layout)) if after_w21 else layout)
     except _READ_ERRORS as error:
         return [f'unreadable structure or changed W05 prefix: {error!r}']
     problems = []
@@ -324,21 +341,21 @@ TEXT_MUTATIONS = (
      'MULTIHIT_BOUNDS = (8,) + (16,) * 8 + (100,) * 3 + (60,) * 4 + (4,) * 4',
      'MULTIHIT_BOUNDS = (8,) + (16,) * 8 + (100,) * 3 + (60,) * 3 + (61,) + (4,) * 4'),
     ('Baton suspension tail swapped', manifest.BATON,
-     "'residual_tie_draws','multihit_draws','delayed_accuracy_draws','lock_fatigue_draws','item_pick_draws','quick_claw_draw','held_extra_draws')",
-     "'multihit_draws','residual_tie_draws','delayed_accuracy_draws','lock_fatigue_draws','item_pick_draws','quick_claw_draw','held_extra_draws')"),
+     "'residual_tie_draws','multihit_draws','delayed_accuracy_draws','lock_fatigue_draws','item_pick_draws','quick_claw_draw','held_extra_draws','crit_third_draws')",
+     "'multihit_draws','residual_tie_draws','delayed_accuracy_draws','lock_fatigue_draws','item_pick_draws','quick_claw_draw','held_extra_draws','crit_third_draws')"),
     ('storage generation merged', manifest.STORAGE, 'PRE_FUTURE_ATTACK_FIELDS, PRE_MULTIHIT_FIELDS,\n',
      'PRE_FUTURE_ATTACK_FIELDS,\n'),
     ('_complete_key keywords swapped', manifest.CONDITIONED,
-     '*, saved_residual_ties, saved_multihit,\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick, saved_quick_claw, saved_held_extra)',
-     '*, saved_multihit, saved_residual_ties,\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick, saved_quick_claw, saved_held_extra)'),
+     '*, saved_residual_ties, saved_multihit,\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick, saved_quick_claw, saved_held_extra,\n                  saved_crit_third)',
+     '*, saved_multihit, saved_residual_ties,\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick, saved_quick_claw, saved_held_extra,\n                  saved_crit_third)'),
     ('_complete_key keyword defaulted', manifest.CONDITIONED,
-     '*, saved_residual_ties, saved_multihit,\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick, saved_quick_claw, saved_held_extra)',
-     '*, saved_residual_ties, saved_multihit=None,\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick, saved_quick_claw, saved_held_extra)'),
+     '*, saved_residual_ties, saved_multihit,\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick, saved_quick_claw, saved_held_extra,\n                  saved_crit_third)',
+     '*, saved_residual_ties, saved_multihit=None,\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick, saved_quick_claw, saved_held_extra,\n                  saved_crit_third)'),
     ('saved mapping keys a bank twice', manifest.CONDITIONED, 'SAVED_MULTIHIT: saved_multihit,\n',
      'SAVED_RESIDUAL_TIES: saved_multihit,\n'),
     ('JAX-only multihit dropped', manifest.ORDINARY,
-     "JAX_ONLY_CHANCE = ('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue',\n    'item_pick','quick_claw','held_extra')",
-     "JAX_ONLY_CHANCE = ('effect','shed_skin','random_power','residual_ties','delayed_accuracy','lock_fatigue',\n    'item_pick','quick_claw','held_extra')"),
+     "JAX_ONLY_CHANCE = ('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue',\n    'item_pick','quick_claw','held_extra','crit_third')",
+     "JAX_ONLY_CHANCE = ('effect','shed_skin','random_power','residual_ties','delayed_accuracy','lock_fatigue',\n    'item_pick','quick_claw','held_extra','crit_third')"),
     ('native step chance widened', manifest.ORDINARY,
      "NATIVE_STEP_CHANCE = ('draws','phazing','secondary','sleep_talk','entry_ties','initial_tie')",
      "NATIVE_STEP_CHANCE = ('draws','phazing','secondary','sleep_talk','entry_ties','initial_tie','multihit')"),
@@ -776,8 +793,11 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(manifest.chain_problems(W2_BASE, current, (*manifest.ORDER, 'W05'),
                                                  {**manifest.DELTAS, **W2_DELTAS}), [])
 
-    def test_live_tree_is_w17_plus_exactly_w21(self):
-        live = extract2(manifest.read_tree)
+    def test_live_tree_is_w17_plus_exactly_w21_and_w18(self):
+        current = extract2(manifest.read_tree)
+        live = before_wave9(current)
+        self.assertEqual(manifest.apply_delta(live, 'W18', W18_DELTA), current)
+        self.assertEqual(tuple(len(current[k]) for k in ('battle_state', 'chance_inputs', 'move_table')), (114, 17, 52))
         predecessor = before_w21(live)
         self.assertEqual(manifest.digest(predecessor), W17_LAYOUT_SHA256)
         self.assertEqual(manifest.apply_delta(predecessor, 'W21', W21_DELTA), live)
@@ -975,7 +995,8 @@ class PlannerMirrorPartitionTests(unittest.TestCase):
 
     def test_both_planners_declare_the_ruling(self):
         cc, pd = self.texts()
-        self.assertEqual(tuple(f'{n}:{b}' for n, b in finite_law.COORDINATES[-len(W21_COORDINATES):]), W21_COORDINATES)
+        self.assertEqual(tuple(f'{n}:{b}' for n, b in finite_law.COORDINATES[-len(W21_COORDINATES + W18_COORDINATES):]),
+                         W21_COORDINATES + W18_COORDINATES)
         self.assertEqual(planner_problems(cc, pd, W05_COORDINATES, self.hit_sample()), [])
         self.assertEqual(planner_multihit_coordinates(cc), RULING_MULTIHIT_COORDINATES)
         self.assertEqual(len(planner_multihit_coordinates(pd)), 40)

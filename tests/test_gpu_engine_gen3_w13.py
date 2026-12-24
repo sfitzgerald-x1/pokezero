@@ -145,7 +145,7 @@ W13_STATE_LEAVES = ('residual_tie_draws',)          # state.py:128-132
 # Gen 3 batch W05 (wave-2 refit, frozen layout): W05's saved multihit copy is the one later leaf declared after W13's
 # (BattleState position 83, after residual_tie_draws at 82). Before W05 this was () ("no later wave's leaf is declared in
 # state.py at this head").
-# Gen 3 wave 3..7 + W17 + W21 (quick_claw_draw 111, held_extra_draws 112).
+# Gen 3 wave 3..7 + W17 + W21 + W18 (crit_third_draws 113).
 LATER_STATE_LEAVES = ('multihit_draws', 'future_counter', 'future_move', 'future_damage', 'future_source',
                       'delayed_accuracy_draws', 'active_move_actions', 'stockpile_layers',
                       'locked_move', 'locked_counter', 'locked_aux', 'bide_damage', 'bide_source',
@@ -153,7 +153,7 @@ LATER_STATE_LEAVES = ('multihit_draws', 'future_counter', 'future_move', 'future
                       'nature', 'item_pick_draws',
                       'taunt_counter', 'disable_counter', 'disable_move', 'lock_on_counter', 'lock_on_target',
                       'fury_cutter_mult', 'fury_cutter_turns', 'party_order',
-                      'quick_claw_draw', 'held_extra_draws')
+                      'quick_claw_draw', 'held_extra_draws', 'crit_third_draws')
 # gpu_engine/transition.py:58-94: MoveTable through Gen 3 batch W04's side_conditions, in declaration order; W13's
 # residual_volatiles follows it (:95-96); W15's random_power is declared after it, "appended last" (:97-98).
 PRE_W13_MOVE_TABLE = (
@@ -264,8 +264,8 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(names.index('residual_ties'), 9)
         self.assertEqual(names.count('residual_ties'), 1)
         self.assertIsNone(fields[9].value.value)
-        self.assertEqual(names[10:], ['multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra'])
-        for i in range(10, 16):
+        self.assertEqual(names[10:], ['multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third'])
+        for i in range(10, 17):
             self.assertIsNone(fields[i].value.value)
 
     def test_the_state_leaf_is_last_and_the_table_field_appended(self):
@@ -385,7 +385,7 @@ class SourceTests(unittest.TestCase):
 
     def test_the_faint_block_clears_faint_clear(self):
         # Mutation negative "faint block not clearing CURSED" (also FaintClearTests).
-        self.assertIn('~(DESTINY_BOND|TRUANT|residual_volatiles.FAINT_CLEAR)', self.source)
+        self.assertIn('~(DESTINY_BOND|TRUANT|residual_volatiles.FAINT_CLEAR|FOCUS_ENERGY)', self.source)   # W18 appends bit 9
 
 
 class ModuleLiteralTests(unittest.TestCase):
@@ -404,11 +404,11 @@ class ModuleLiteralTests(unittest.TestCase):
 
     def test_baton_mask(self):
         from gpu_engine import baton, power_markers
-        from gpu_engine.state import LEECH_SEED, TRUANT
+        from gpu_engine.state import FOCUS_ENERGY, LEECH_SEED, TRUANT
         # Gen 3 batch W14 (M09c) adds its own copied markers; wave 7 adds Grudge (bit 22, W10) and Lock-On (bit 13, W11);
-        # W13's part of the mask is unchanged.
+        # wave 9 (W18) adds FOCUS_ENERGY (bit 9); W13's part of the mask is unchanged.
         self.assertEqual(baton.BATON_VOLATILE_COPY,
-                         LEECH_SEED | TRUANT | ROOTED | CURSED | power_markers.ALL_BITS | (1 << 22) | (1 << 13))
+                         LEECH_SEED | TRUANT | ROOTED | CURSED | power_markers.ALL_BITS | (1 << 22) | (1 << 13) | FOCUS_ENERGY)
         self.assertFalse(baton.BATON_VOLATILE_COPY & NIGHTMARE)   # mutation negative "Baton copying NIGHTMARE"
 
 
@@ -1041,8 +1041,15 @@ class PlannerPredicateTests(unittest.TestCase):
         bounds = (8,) + (16,) * 8 + (100,) * 3 + (60,) * 4 + (4,) * 4
         w05 = [(f'multihit.{s}.{c}', bound) for s in range(2) for c, bound in enumerate(bounds)]
         self.assertEqual(list(finite_law.COORDINATES[at + 8:at + 48]), w05)
-        # Gen 3 batch W06's declared suffix, after W05's.
-        self.assertEqual(list(finite_law.COORDINATES[at + 48:]), [('lock_fatigue.0', 4), ('lock_fatigue.1', 4)])
+        # Gen 3 waves 3..9 declared suffix after W05's multihit block.
+        self.assertEqual(list(finite_law.COORDINATES[at + 48:at + 54]),
+                         [('delayed_accuracy.0', 100), ('delayed_accuracy.1', 100),
+                          ('lock_fatigue.0', 4), ('lock_fatigue.1', 4),
+                          ('item_pick.0', 60), ('item_pick.1', 60)])
+        self.assertEqual(list(finite_law.COORDINATES[at + 54:at + 85]),
+                         [('quick_claw', 5)] + [(f'held_extra.{s}.{c}', 100 if c < 6 else 10) for s in range(2) for c in range(15)])
+        self.assertEqual(list(finite_law.COORDINATES[at + 85:]),
+                         [(f'crit_third.{s}.{h}', 3) for s in range(2) for h in range(1, 7)])
 
     def test_future_state_policy(self):
         source = (ROOT / 'gpu_engine' / 'future_state.py').read_text(encoding='utf-8')

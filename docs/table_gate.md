@@ -43,8 +43,8 @@ law_valid, law_logp, law_p1 and law_count and the calculator's K1 class tables),
 are reported as their own family.
 
 Before any comparison, each side on its own must match the committed **leaf manifest**
-(`gpu_engine/table_gate_manifest.json`, version 2): exactly its leaf paths per family (version 2: 179 observation leaves,
-129 calculator leaves and 1 binding leaf, 309 in all; 27 are rank 0), each of its rank, dtype and whole shape (every
+(`gpu_engine/table_gate_manifest.json`, version 3): exactly its leaf paths per family (version 3: 181 observation leaves,
+129 calculator leaves and 1 binding leaf, 311 in all; 27 are rank 0), each of its rank, dtype and whole shape (every
 dimension). A leaf missing on both sides is refused there, as is any extra leaf. Every leaf must be nonempty (a
 zero-byte leaf refuses, and so does a comparison of zero bytes), and the 80 leaves the manifest puts on the source
 species axis must have its 221 rows (padding row 0 and the 220 species), so a zero-length species axis refuses. A
@@ -68,6 +68,12 @@ that the other 305 are version 1's counts per family, and that a dump missing on
 or holding one of another dtype or shape still refuses. A base tree that still carries version 1 is refused by the
 identity profile (it lists other leaves); that refusal is kept, and the comparison across the two versions is the
 mapping, not an identity run.
+
+**Version 3** keeps every leaf of version 2 (179 observation, 129 calculator and 1 binding leaf: 309) and adds the two
+Gen 3 W22 held-item leaves under `.belief.law_strike.posterior.items`: `.metal_powder` (bool, rank 1, `[130]`, per item)
+and `.ditto_species` (bool, rank 1, `[421]`, per engine species, so not on the source species axis). The 80 species-axis
+leaves and the 27 rank-0 leaves are unchanged. `tests/test_table_gate.py` checks both by name, and that today's tables
+without them hash to the wave-2 identity.
 
 ## The gate command: a comparison and nothing else
 

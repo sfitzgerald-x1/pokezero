@@ -94,9 +94,9 @@ class GridCell:
 
 # The appended ChanceInputs streams a step derives from its keys when absent (transition.step_with_chance: effect,
 # shed_skin, W03b random_power, W13 residual_ties, W05 multihit, W08 delayed_accuracy, W06 lock_fatigue, W19 item_pick,
-# W21 quick_claw and held_extra), so None is lawful for these ten only; the six original streams are required. A resumed
-# suspended root replays its saved copies from its own state, not from this input block.
-KEY_DERIVED_CHANCE=('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue','item_pick','quick_claw','held_extra')
+# W21 quick_claw and held_extra, W18 crit_third), so None is lawful for these eleven only; the six original streams are
+# required. A resumed suspended root replays its saved copies from its own state, not from this input block.
+KEY_DERIVED_CHANCE=('effect','shed_skin','random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue','item_pick','quick_claw','held_extra','crit_third')
 
 
 def grid_chance_shapes():
@@ -105,7 +105,8 @@ def grid_chance_shapes():
         effect=(1,2,len(transition.EFFECT_BOUNDS)),shed_skin=(1,2),random_power=(1,2),
         residual_ties=(1,transition.RESIDUAL_TIES_COLUMNS),multihit=(1,2,transition.multihit_rules.MULTIHIT_WIDTH),
         delayed_accuracy=(1,2),lock_fatigue=(1,2),item_pick=(1,2),
-        quick_claw=(1,),held_extra=(1,2,transition.held_rules.HELD_EXTRA_WIDTH))
+        quick_claw=(1,),held_extra=(1,2,transition.held_rules.HELD_EXTRA_WIDTH),
+        crit_third=(1,2,transition.crits.CRIT_THIRD_HITS))
 
 
 def check_grid_chance(chance):

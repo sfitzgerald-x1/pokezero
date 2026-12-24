@@ -71,10 +71,10 @@ class ProbePinGuardTests(unittest.TestCase):
 
     def test_every_replayed_tape_has_its_familys_expected_generation(self):
         """The witness and the observation control are the scenarios run_kernel_probe replays. Every step of both has
-        its family's expected generation in EXPECTED_TAPE_GENERATION (five re-recorded families current, the two
+        its family's expected generation in EXPECTED_TAPE_GENERATION (five re-recorded families pre_crit_third, the two
         retained families historical; freeze ruling B.1), by assert_record_generation, and each has a step."""
         self.assertEqual(set(EXPECTED_TAPE_GENERATION), set(WITNESS_SPECS))
-        self.assertEqual(sorted(EXPECTED_TAPE_GENERATION.values()), ['current'] * 5 + ['historical'] * 2)
+        self.assertEqual(sorted(EXPECTED_TAPE_GENERATION.values()), ['historical'] * 2 + ['pre_crit_third'] * 5)
         for field, (w_file, w_sha, c_file, c_sha, _i_file, _i_sha) in WITNESS_SPECS.items():
             for role, name, sha in (('witness', w_file, w_sha), ('control', c_file, c_sha)):
                 with self.subTest(field=field, role=role):
@@ -96,14 +96,14 @@ class ProbePinGuardTests(unittest.TestCase):
         record = witness.load_scenario(w_file, w_sha)
         assert_record_generation(w_file, record, expected)
         steps = record['inputs']['kwargs']['cases'][0]['steps']
-        self.assertEqual({generation(st_in) for st_in in steps}, {False})
+        self.assertEqual({generation(st_in) for st_in in steps}, {'pre_crit_third'})
 
         mixed = copy.deepcopy(record)
         mixed_steps = mixed['inputs']['kwargs']['cases'][0]['steps']
-        for name in kwt.HISTORICAL_ABSENT:
+        for name in ('random_power', 'residual_ties'):
             del mixed_steps[0]['tape'][name]
-        self.assertEqual({generation(st_in) for st_in in mixed_steps}, {True, False})
-        with self.assertRaisesRegex(AssertionError, 'tape generation is historical, expected current'):
+        self.assertEqual({generation(st_in) for st_in in mixed_steps}, {'historical', 'pre_crit_third'})
+        with self.assertRaisesRegex(AssertionError, 'tape generation is historical, expected pre_crit_third'):
             assert_record_generation(w_file, mixed, expected)
 
         empty = copy.deepcopy(record)
@@ -113,7 +113,7 @@ class ProbePinGuardTests(unittest.TestCase):
 
         for drop, pattern in ((('random_power',), 'unknown tape generation'),
                               (('residual_ties',), 'unknown tape generation'),
-                              (kwt.HISTORICAL_ABSENT + ('effect',), 'incomplete predecessor tape')):
+                              (('random_power', 'residual_ties', 'effect'), 'incomplete predecessor tape')):
             broken = copy.deepcopy(steps[0])
             for name in drop:
                 del broken['tape'][name]

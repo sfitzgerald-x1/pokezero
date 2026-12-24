@@ -81,8 +81,16 @@ function validTape(c){
     &&(c.item_pick===undefined||row(c.item_pick,[ITEM_PICK_BOUND,ITEM_PICK_BOUND]))
     &&(c.quick_claw===undefined||(Number.isInteger(c.quick_claw)&&c.quick_claw>=NO_QUICK_CLAW_ROLL&&c.quick_claw<QUICK_CLAW_BOUND))
     &&(c.held_extra===undefined||(Array.isArray(c.held_extra)&&c.held_extra.length===2&&c.held_extra.every(r=>row(r,HELD_EXTRA_BOUNDS))))
-    &&(c.protect_stall_order===undefined||c.protect_stall_order===0||c.protect_stall_order===1);
+    &&(c.protect_stall_order===undefined||c.protect_stall_order===0||c.protect_stall_order===1)
+    &&(c.crit_third===undefined||Array.isArray(c.crit_third)&&c.crit_third.length===2
+      &&c.crit_third.every(x=>row(x,CRIT_THIRD_ROW)));
 }
+// Gen 3 batch W18 (F-CRIT): optional crit_third [2][6] in {0,1,2} on any tape schema, the engine's appended
+// ChanceInputs.crit_third. The Gen 3 getDamage critical roll at ratio 4 is randomChance(1, 3) (critMult [0,16,8,4,3,2]):
+// it is true exactly when crit_third[s][hit-1] is 0 (hit h -> column h-1; hits 2-5 of a W05 multi-hit move included).
+// There is no 5/16 stand-in. A tape without the field leaves a ratio-4 roll unresolved (CRIT_THIRD_STREAM_ABSENT); a hit
+// beyond 5 is refused (MULTIHIT_HIT_RANGE) except for Beat Up's sixth hit.
+const CRIT_THIRD_ROW=[3,3,3,3,3,3];
 function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',options={}) {
   const strictNoRng=options.strictNoRng===true;
   if(strictNoRng&&(!Battle.prototype.setPlayer||!Battle.prototype.getTeam||!PRNG.prototype.setSeed))
@@ -411,6 +419,14 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
       if(hit===2)return effectDraw(c,'critical_hit2',s,0,hitTag(this,c,s,2,{threshold:16*n/d},behindSubstitute))<16*n/d;
       if(hit>2)return multihitTake(this,c,'critical_hit'+hit,s,2*hit-5,hit,16*n/d,{},behindSubstitute)<16*n/d;
       return take(c,'critical',s,c.draws[s][4],undefined,16*n/d,hitTag(this,c,s,1,{},behindSubstitute))<16*n/d;
+    }
+    if(from.includes('getDamage')&&n===1&&d===3){
+      const hit=multihitIndex(this)??1;
+      const maxHit=this.activeMove?.id==='beatup'?MULTIHIT_BEAT_UP_HITS:MULTIHIT_MAX_HITS;
+      if(!Number.isInteger(hit)||hit<1||hit>maxHit)return unknown('MULTIHIT_HIT_RANGE',{role:'critical_third',side:s,hit});
+      if(!Array.isArray(c.crit_third))return unknown('CRIT_THIRD_STREAM_ABSENT',{side:s,hit});
+      return take(c,'critical_third',s,c.crit_third[s][hit-1],'crit_third:'+s+':'+(hit-1),1,
+        hitTag(this,c,s,hit,{},behindSubstitute))<1;
     }
     if(effect==='par'&&n===1&&d===4)return take(c,'paralysis',s,c.draws[s][2])<25;
     if(effect==='frz'&&n===1&&d===5)return take(c,'thaw',s,c.draws[s][1])<20;

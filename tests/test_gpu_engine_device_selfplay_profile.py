@@ -24,9 +24,9 @@ def fixture():
     public=hooks.initialize(s).trackers
     # The real sampled shapes (transition.ChanceInputs / sample_chance_inputs): residual_ties is [B,8], not [B,2].
     # Gen 3 batch W05 appends the eleventh field multihit, [B,2,20]; K's ten-field block is ChanceInputs(*chance[:10]).
-    # Gen 3 batch W06 appends the twelfth field lock_fatigue, [B,2] (the default shape); W05's block is chance[:11].
+    # Gen 3 batch W21 appends quick_claw and held_extra; W18 appends the seventeenth field, crit_third [B,2,6].
     shapes=dict(draws=(4,2,12),initial_tie=(4,),effect=(4,2,len(EFFECT_BOUNDS)),residual_ties=(4,RESIDUAL_TIES_COLUMNS),
-        multihit=(4,2,20),quick_claw=(4,),held_extra=(4,2,15))   # Gen 3 batch W21 appends the last two (thirteen fields)
+        multihit=(4,2,20),quick_claw=(4,),held_extra=(4,2,15),crit_third=(4,2,6))
     chance=ChanceInputs(**{k:j.zeros(shapes.get(k,(4,2)),j.int32) for k in ChanceInputs._fields})
     return p.FixedInputs(s,public,j.zeros((4,2),j.int32),chance,~s.done)
 
@@ -60,12 +60,14 @@ class DeviceSelfplayProfileTests(unittest.TestCase):
                 ChanceInputs(*snapshot.chance[:11]),                 # W05's eleven-field block
                 ChanceInputs(*snapshot.chance[:12]),                 # W08's twelve-field block
                 ChanceInputs(*snapshot.chance[:14]),                 # W19's fourteen-field block: before W21
+                ChanceInputs(*snapshot.chance[:16]),                 # W21's sixteen-field block: before W18
                 snapshot.chance._replace(delayed_accuracy=None),
                 snapshot.chance._replace(lock_fatigue=j.array([[0,1],[2,3],[1,0],[3,2]],j.int32)),
-                snapshot.chance._replace(held_extra=None)):
+                snapshot.chance._replace(held_extra=None),
+                snapshot.chance._replace(crit_third=j.asarray(np.arange(48).reshape(4,2,6)%3,j.int32))):
             original=p.FixedInputs(snapshot.state,snapshot.trackers,snapshot.actions,chance,snapshot.active_rows)
             tail,meta=p.gather_tail(original,capacity=3)
-            for name in ('effect','shed_skin','multihit','delayed_accuracy','lock_fatigue','item_pick','quick_claw','held_extra'):
+            for name in ('effect','shed_skin','multihit','delayed_accuracy','lock_fatigue','item_pick','quick_claw','held_extra','crit_third'):
                 value=getattr(chance,name)
                 if value is None:self.assertIsNone(getattr(tail.chance,name))
                 else:np.testing.assert_array_equal(getattr(tail.chance,name),np.asarray(value)[meta['source_rows']])
@@ -84,7 +86,7 @@ class DeviceSelfplayProfileTests(unittest.TestCase):
         snapshot=fixture()
         def check(chance):
             return p._validate(p.FixedInputs(snapshot.state,snapshot.trackers,snapshot.actions,chance,snapshot.active_rows))
-        self.assertEqual(check(sample_chance_inputs(snapshot.state)),4)   # a real sampled sixteen-field block (through W21)
+        self.assertEqual(check(sample_chance_inputs(snapshot.state)),4)   # a real sampled seventeen-field block (through W18)
         self.assertEqual(check(snapshot.chance),4)
         for historical in (ChanceInputs(*snapshot.chance[:8]),                       # before W03b: no random_power
                            ChanceInputs(*snapshot.chance[:9]),                       # before W13: no residual_ties
@@ -92,6 +94,8 @@ class DeviceSelfplayProfileTests(unittest.TestCase):
                            ChanceInputs(*snapshot.chance[:11]),                      # before W08: no delayed_accuracy
                            ChanceInputs(*snapshot.chance[:12]),                      # before W06: no lock_fatigue
                            ChanceInputs(*snapshot.chance[:13]),                      # before W19: no item_pick
+                           ChanceInputs(*snapshot.chance[:16]),                      # before W18: no crit_third
+                           snapshot.chance._replace(crit_third=None),
                            snapshot.chance._replace(random_power=None),
                            snapshot.chance._replace(residual_ties=None),
                            snapshot.chance._replace(multihit=None),
@@ -112,7 +116,9 @@ class DeviceSelfplayProfileTests(unittest.TestCase):
                            ('lock_fatigue',j.zeros((4,1),j.int32)),('lock_fatigue',j.zeros((4,2),j.float32)),
                            ('item_pick',j.zeros((4,1),j.int32)),('item_pick',j.zeros((4,2),j.float32)),
                            ('quick_claw',j.zeros((4,2),j.int32)),('quick_claw',j.zeros((4,),j.float32)),
-                           ('held_extra',j.zeros((4,2,14),j.int32)),('held_extra',j.zeros((4,2,15),j.bool_))):
+                           ('held_extra',j.zeros((4,2,14),j.int32)),('held_extra',j.zeros((4,2,15),j.bool_)),
+                           ('crit_third',j.zeros((4,2),j.int32)),('crit_third',j.zeros((4,2,5),j.int32)),
+                           ('crit_third',j.zeros((4,2,6),j.float32)),('crit_third',j.zeros((4,2,6),j.bool_))):
             with self.subTest(name=name,shape=value.shape,dtype=str(value.dtype)),self.assertRaisesRegex(ValueError,name):
                 check(snapshot.chance._replace(**{name:value}))
         for name in ('draws','phazing','secondary','sleep_talk','entry_ties','initial_tie'):

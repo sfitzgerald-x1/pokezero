@@ -149,11 +149,12 @@ def _saved_i2_table(pool):
 
 def compare_saved(measured, pool, catalog, *, showdown_root, node, native_seed_start, env_config=None,
                   original_ivs=None):
-    from .finite_gameplay_comparison import (ACTIVE_MOVE_ACTIONS_FIELDS, FRESH_CONSTRUCTION, FUTURE_ATTACK_FIELDS,
-                                             FUTURE_SLOT_FIELDS, HELD_EXTRA_FIELDS, HISTORICAL_I2_NATURE_UNAVAILABLE,
-                                             MULTIHIT_FIELDS, PARTY_ORDER_FIELDS, STATE_FIELDS, STATE_SCHEMAS,
-                                             check_future_slots, held_extra_leaf, missing_saved_cure, multihit_bank,
-                                             party_order_rows, refuse_unverified_i2_nature, restore_state, wave3_leaf)
+    from .finite_gameplay_comparison import (ACTIVE_MOVE_ACTIONS_FIELDS, CRIT_THIRD_FIELDS, FRESH_CONSTRUCTION,
+                                             FUTURE_ATTACK_FIELDS, FUTURE_SLOT_FIELDS, HELD_EXTRA_FIELDS,
+                                             HISTORICAL_I2_NATURE_UNAVAILABLE, MULTIHIT_FIELDS, PARTY_ORDER_FIELDS,
+                                             STATE_FIELDS, STATE_SCHEMAS, check_future_slots, crit_third_bank,
+                                             held_extra_leaf, missing_saved_cure, multihit_bank, party_order_rows,
+                                             refuse_unverified_i2_nature, restore_state, wave3_leaf)
 
     if original_ivs is not None and original_ivs.pool_sha256 != measured.get('pool_receipt', {}).get('pool_sha256'):
         raise ValueError('saved measurement original pool binding differs')
@@ -194,11 +195,17 @@ def compare_saved(measured, pool, catalog, *, showdown_root, node, native_seed_s
     for name in PARTY_ORDER_FIELDS:
         if name in state_packet:
             party_order_rows(state_packet[name], arrays['active'], arrays['species'], batch=len(ids))
-    # Gen 3 batch W21: likewise its two leaves, which only the current layout carries.
+    # Gen 3 batch W21: likewise its two leaves.
     for name in HELD_EXTRA_FIELDS:
         if name in state_packet:
             held_extra_leaf(name, state_packet[name], batch=len(ids))
-    # Every accepted layout other than the current one, including the complete W17 layout before Gen 3 W21's two I4 leaves
+    # Gen 3 batch W18: a packet carrying the saved crit_third copy is the current layout, validated alike: exactly [B,2,6],
+    # integral cells in [0, 3) (finite_gameplay_comparison.crit_third_bank), never decoded as an older layout.
+    for name in CRIT_THIRD_FIELDS:
+        if name in state_packet:
+            crit_third_bank(state_packet[name], batch=len(ids))
+    # Every accepted layout other than the current one, including the complete W21 layout before Gen 3 W18's saved
+    # crit_third copy (PRE_CRIT_THIRD_FIELDS), the complete W17 layout before Gen 3 W21's two I4 leaves
     # (PRE_HELD_EXTRA_FIELDS), the complete Wave 7 layout before Gen 3 W17's leaves (PRE_PARTY_ORDER_FIELDS), the complete
     # W10 layout before W11's Lock-On leaves (PRE_LOCK_ON_FIELDS), the complete Wave 6 layout before W10's restriction
     # leaves (PRE_RESTRICTION_FIELDS), the complete Wave 5 layout before Gen 3 W19's nature and saved item_pick copy

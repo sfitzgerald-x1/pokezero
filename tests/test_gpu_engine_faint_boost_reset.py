@@ -54,7 +54,9 @@ class FaintBoostResetTests(unittest.TestCase):
             item_pick=j.broadcast_to(j.array([17,59],j.int32),(b,2)),
             # Gen 3 batch W21: explicit quick_claw 3 and held_extra at each column's largest in-bound value.
             quick_claw=j.full(b,3,j.int32),
-            held_extra=j.broadcast_to(j.array(held_extra.HELD_EXTRA_BOUNDS,j.int32)-1,(b,2,held_extra.HELD_EXTRA_WIDTH)))
+            held_extra=j.broadcast_to(j.array(held_extra.HELD_EXTRA_BOUNDS,j.int32)-1,(b,2,held_extra.HELD_EXTRA_WIDTH)),
+            # W18 crit_third: nonzero in every cell (and never a ratio-4 critical, which these roots cannot reach).
+            crit_third=j.broadcast_to(j.array([[1,2,1,2,1,2],[2,1,2,1,2,1]],j.int32),(b,2,6)))
 
     def compare_original(self,before,table,actions):
         chance=self.chance(len(actions))
@@ -65,7 +67,7 @@ class FaintBoostResetTests(unittest.TestCase):
         locks=(*state.LOCK_SLOT_LEAVES,*state.LOCK_MON_LEAVES)
         for name in actual.state._fields:
             if name not in ('boosts','effect_draws','shed_skin_draws','queued_switch_target','queued_run_switch','attract_source','random_power_draws','residual_tie_draws','multihit_draws',
-                            'delayed_accuracy_draws','active_move_actions','stockpile_layers','lock_fatigue_draws','item_pick_draws',*locks,'party_order','quick_claw_draw','held_extra_draws'):
+                            'delayed_accuracy_draws','active_move_actions','stockpile_layers','lock_fatigue_draws','item_pick_draws',*locks,'party_order','quick_claw_draw','held_extra_draws','crit_third_draws'):
                 np.testing.assert_array_equal(getattr(actual.state,name),getattr(old.state,name),err_msg=name)
         np.testing.assert_array_equal(actual.state.shed_skin_draws,
             j.where(actual.state.pending_residual[:,None],chance.shed_skin,0))
@@ -103,6 +105,8 @@ class FaintBoostResetTests(unittest.TestCase):
         moved=~before.done & ~actual.invalid_actions & ~request_law.seat_requests(before).replacement
         np.testing.assert_array_equal(actual.state.quick_claw_draw,
             j.where(moved,chance.quick_claw,before.quick_claw_draw),err_msg='quick_claw_draw')
+        np.testing.assert_array_equal(actual.state.crit_third_draws,
+            j.where(actual.state.pending_residual[:,None,None],chance.crit_third,0),err_msg='crit_third_draws')
         np.testing.assert_array_equal(actual.state.queued_switch_target,j.full((len(actions),2),-1,j.int32))
         np.testing.assert_array_equal(actual.state.queued_run_switch,j.zeros((len(actions),2),j.bool_))
         np.testing.assert_array_equal(actual.state.attract_source,j.full((len(actions),2,6),-1,j.int32))
@@ -127,6 +131,7 @@ class FaintBoostResetTests(unittest.TestCase):
         result,old=self.compare_original(s,f.table,j.zeros((2,2),j.int32))
         # Not vacuous: this suspended turn saves the explicit nonzero draws in all four new banks.
         self.assertTrue(bool(result.lock_fatigue_draws.any()))
+        self.assertTrue(bool(result.crit_third_draws.any()))
         self.assertTrue(bool(result.random_power_draws.any()));self.assertTrue(bool(result.residual_tie_draws.any()))
         self.assertTrue(bool(result.multihit_draws.any()))
         self.assertEqual(int(result.hp[0,1,0]),0);self.assertEqual(int(result.hp[1,0,0]),0)
@@ -164,7 +169,7 @@ class FaintBoostResetTests(unittest.TestCase):
         # accepted GEN3_TRANSITION_DELTA, as the Seismic Toss and direct-KO controls do); the original whole-program
         # comparison, normalisation and HP / RNG mutation controls then run on the restored program. Its identity: the
         # remaining declared reversals reach the anchor.
-        restored=undo_transition_delta(before_w21_transition(source),GEN3_TRANSITION_DELTA)
+        restored=undo_transition_delta(before_w21_transition(),GEN3_TRANSITION_DELTA)
         self.assertEqual(hashlib.sha256(undo_transition_delta(restored,PART3_TRANSITION_DELTA+SPEED_DELTA).encode()).hexdigest(),PREVIOUS_TRANSITION_SHA256)
         certified=subprocess.check_output(['git','show',CURRENT_TRANSITION+':gpu_engine/transition.py'])
         self.assertEqual(restored.encode(),certified)

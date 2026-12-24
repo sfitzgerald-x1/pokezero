@@ -1,4 +1,4 @@
-"""Prewarm the chance streams the DN2W32 host constructor's pending-residual tail saves (_Residual: six + 8 saved operands)."""
+"""Prewarm the chance streams the DN2W32 host constructor's pending-residual tail saves (_Residual: six + 9 saved operands)."""
 from collections import namedtuple
 from functools import lru_cache
 from threading import local
@@ -12,8 +12,9 @@ _Inputs = namedtuple("_Inputs", "keys replacement_count")
 # Gen 3 batch W06 (wave 5): `lock_fatigue`, the fifth saved operand, appended after it.
 # Gen 3 batch W19 (wave 6): `item_pick`, the sixth saved operand, appended after it.
 # Gen 3 batch W21 (P8, P9): `quick_claw` and `held_extra` appended after it.
+# Gen 3 batch W18 (G8): `crit_third`, the ninth saved operand, appended after it.
 _Residual = namedtuple("_Residual", "draws phazing secondary sleep_talk effect shed_skin random_power residual_ties multihit "
-                                    "delayed_accuracy lock_fatigue item_pick quick_claw held_extra")
+                                    "delayed_accuracy lock_fatigue item_pick quick_claw held_extra crit_third")
 
 
 class _Queue(local):
@@ -104,12 +105,14 @@ def _warm_cpu(mode, state):
     # Gen 3 batch W05: the startup check also requires the multihit_draws leaf (BattleState 83); an engine without it, or a
     # ChanceInputs without `multihit`, leaves the optimization off and the original sampler serves every request. Gen 3
     # batch W08: likewise delayed_accuracy_draws and `delayed_accuracy`. Gen 3 batch W06: likewise lock_fatigue_draws and
-    # `lock_fatigue`. Gen 3 batch W19: likewise item_pick_draws and `item_pick`.
+    # `lock_fatigue`. Gen 3 batch W19: likewise item_pick_draws and `item_pick`. Gen 3 batch W21: likewise quick_claw_draw
+    # and held_extra_draws. Gen 3 batch W18: and the crit_third_draws leaf, alike.
     if (not getattr(world, "HOST_WORLDS", False) or not callable(getattr(world, "_host_arrays", None))
             or not callable(getattr(jax, "block_until_ready", None))
             or not {"effect_draws", "shed_skin_draws", "random_power_draws", "residual_tie_draws",
                     "multihit_draws", "delayed_accuracy_draws", "lock_fatigue_draws",
-                    "item_pick_draws", "quick_claw_draw", "held_extra_draws"}.issubset(engine.BattleState._fields)
+                    "item_pick_draws", "quick_claw_draw", "held_extra_draws",
+                    "crit_third_draws"}.issubset(engine.BattleState._fields)
             or not set(_Residual._fields).issubset(getattr(getattr(transition, "ChanceInputs", None), "_fields", ()))
             or getattr(jax.config, "jax_enable_x64", True) or getattr(jax.config, "jax_disable_jit", True)
             or getattr(jax.config, "jax_default_prng_impl", None) != "threefry2x32"):

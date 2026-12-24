@@ -126,6 +126,11 @@ DRAG_MOVES = frozenset(("roar", "whirlwind"))
 # Claw draw outlives its turn: an ordinary request overwrites it, but a replacement request still sorts with it, and the
 # native state has no such field, so a live roll that could order a replacement is refused below. Historical states map.
 QUICK_CLAW_FIELD, HELD_EXTRA_FIELD = "quick_claw_draw", "held_extra_draws"
+# Gen 3 batch W18 (G8 binding text): the saved suspended-turn copy of the crit_third stream ([B,2,6] int32, bound 3,
+# state.py), the policy of RESIDUAL_TIES_FIELD: future-reused while suspended (where this ordinary mapper refuses the root
+# anyway), otherwise an inactive consumed draw. A historical state without it maps. FOCUS_ENERGY (bit 9) has no VOLATILES
+# entry below, so a live one is refused by the existing UNMAPPED_VOLATILE_BITS gap (never guessed).
+CRIT_THIRD_FIELD = "crit_third_draws"
 
 # Every field must have an explicit policy, including external chance addresses.
 FIELD_POLICY = {
@@ -221,6 +226,7 @@ FIELD_POLICY = {
     PARTY_ORDER_FIELD: "future identity on both sides (W17, G1): external root carry; native successor by independent installation proof only",
     QUICK_CLAW_FIELD: "kept through replacement and suspended requests, overwritten by an ordinary one; a live roll facing a replacement with a Quick Claw holder refuses (W21)",
     HELD_EXTRA_FIELD: "future-reused while suspended; otherwise inactive consumed held_extra draws (King's Rock, Focus Band, W21)",
+    CRIT_THIRD_FIELD: "future-reused while suspended; otherwise inactive consumed crit_third draws (ratio-4 crit, W18)",
 }
 NATIVE_PATHS = {
     "species": ("side[].pokemon[].id",), "level": ("side[].pokemon[].level",),
@@ -312,6 +318,7 @@ NATIVE_PATHS = {
     PARTY_ORDER_FIELD: ("EXTERNAL_ROOT_CARRY: no native field; key entry party_order[side][position]",),
     QUICK_CLAW_FIELD: ("EXTERNAL_CHANCE: quick_claw (battle.quickClawRoll) draw, kept until the next ordinary request",),
     HELD_EXTRA_FIELD: ("EXTERNAL_CHANCE: held_extra (King's Rock, Focus Band) draws, saved while suspended",),
+    CRIT_THIRD_FIELD: ("EXTERNAL_CHANCE: crit_third (ratio-4 crit, actor row, hit-1 column) draws, saved while suspended",),
 }
 SIDE_NAMES = ("side_one", "side_two")
 BOOST_NAMES = ("attack", "defense", "special_attack", "special_defense", "speed", "accuracy", "evasion")
@@ -350,7 +357,7 @@ SHAPES.update({name: () for name in ("queued_actor", "pending_residual", "replac
     "weather_counter", "turn", "done", "winner", QUICK_CLAW_FIELD)})
 SHAPES.update(types=(2, 6, 2), base_types=(2, 6, 2), stats=(2, 6, 6), moves=(2, 6, 4), pp=(2, 6, 4), disabled=(2, 6, 4),
     boosts=(2, 6, 7), residual_draws=(2, 12), effect_draws=(2, 5), shed_skin_draws=(2,), residual_tie_draws=(8,),
-    **{MULTIHIT_FIELD: (2, 20), PARTY_ORDER_FIELD: (2, 6), HELD_EXTRA_FIELD: (2, 15)},
+    **{MULTIHIT_FIELD: (2, 20), PARTY_ORDER_FIELD: (2, 6), HELD_EXTRA_FIELD: (2, 15), CRIT_THIRD_FIELD: (2, 6)},
     transform_stats=(2, 5), transform_moves=(2, 4), transform_pp=(2, 4), transform_hidden_power=(2, 2))
 SHAPES.update({name: (2, 6, 5) for name in LOCK_SLOT_FIELDS})        # Gen 3 batch W06
 SHAPES.update({name: (2, 6) for name in LOCK_MON_FIELDS})
@@ -605,7 +612,7 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
         *TRANSFORM_FIELDS, *SIDE_CONDITION_FIELDS, RANDOM_POWER_FIELD, RESIDUAL_TIES_FIELD, MULTIHIT_FIELD,
         *FUTURE_SLOT_FIELDS, DELAYED_ACCURACY_FIELD, ACTIVE_MOVE_ACTIONS_FIELD, STOCKPILE_FIELD, *LOCK_FIELDS,
         ITEM_PICK_FIELD, NATURE_FIELD, *RESTRICTION_FIELDS, *LOCK_ON_FIELDS, *FURY_CUTTER_FIELDS,
-        QUICK_CLAW_FIELD, HELD_EXTRA_FIELD}  # legacy fields remain explicitly unknown
+        QUICK_CLAW_FIELD, HELD_EXTRA_FIELD, CRIT_THIRD_FIELD}  # legacy fields remain explicitly unknown
     if set(data) - set(FIELD_POLICY) or expected - set(data):
         add("schema", "UNCLASSIFIED_JAX_FIELD", repr(sorted(set(data) ^ expected)))
         return None, gaps, (), False, False
@@ -1071,7 +1078,8 @@ def _native_input_from_data(data, metadata, *, module=None,
     # choice word, and this compares state leaf names, not rule values.)
     for name in ("effect_draws", "shed_skin_draws", "queued_switch_target", "queued_run_switch", *SIDE_CONDITION_FIELDS,
                  RANDOM_POWER_FIELD, RESIDUAL_TIES_FIELD, MULTIHIT_FIELD, *FUTURE_SLOT_FIELDS, DELAYED_ACCURACY_FIELD,
-                 STOCKPILE_FIELD, LOCK_FATIGUE_FIELD, ITEM_PICK_FIELD, *RESTRICTION_FIELDS, *LOCK_ON_FIELDS):
+                 STOCKPILE_FIELD, LOCK_FATIGUE_FIELD, ITEM_PICK_FIELD, *RESTRICTION_FIELDS, *LOCK_ON_FIELDS,
+                 CRIT_THIRD_FIELD):
         if name in data:inactive += ((name, data[name]),)
     certificate = Certificate(tuple((k, FIELD_POLICY[k]) for k in sorted(data)),
         tuple((k, NATIVE_PATHS[k]) for k in sorted(data)), raw, static, _metadata_sha(metadata), last, damage, inactive)

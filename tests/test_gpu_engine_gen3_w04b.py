@@ -464,7 +464,8 @@ class PursuitScreenTests(unittest.TestCase):
                 chance = j.zeros((n, 12), j.int32).at[:, 4].set(j.asarray([0 if c[2] else 1 for c in self.CASES]))
                 chance = chance.at[:, 5].set(15)
                 r, used, fainted = self.p.intercept(s, pursuer, j.zeros(n, j.int32), j.ones(n, j.int32), chance,
-                                                    self.table, eligible=True, contact_roll=j.zeros(n, j.int32))
+                                                    self.table, eligible=True, contact_roll=j.zeros(n, j.int32),
+                                                    crit_third=j.ones(n, j.int32))
                 self.assertEqual((10000 - np.asarray(r.hp)[:, 1 - pursuer, 0]).tolist(), [c[3] for c in self.CASES])
                 self.assertTrue(bool(np.asarray(used).all()));self.assertFalse(bool(np.asarray(fainted).any()))
 
@@ -485,7 +486,7 @@ class PursuitScreenTests(unittest.TestCase):
                 chance = j.zeros((n, 12), j.int32).at[:, 4].set(1).at[:, 5].set(15)
                 r, used, _, (holder, _attacker) = self.p.intercept(s, pursuer, j.zeros(n, j.int32), j.ones(n, j.int32),
                     chance, self.contact_table, eligible=True, contact_roll=j.zeros(n, j.int32),
-                    sleep_roll=j.zeros(n, j.int32), _reveal_masks=True)
+                    sleep_roll=j.zeros(n, j.int32), crit_third=j.ones(n, j.int32), _reveal_masks=True)
                 self.assertTrue(bool(np.asarray(used).all()))
                 self.assertEqual(np.asarray(r.status)[:, pursuer, 0].tolist(), [c[1] for c in cases])
                 self.assertEqual(np.asarray(holder).tolist(), [c[2] for c in cases])

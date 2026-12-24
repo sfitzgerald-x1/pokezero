@@ -1625,10 +1625,10 @@ class FamilyTableTests(unittest.TestCase):
         self.assertFlags(check_status_vs_ported(doc, self.admitted),
                          "SG-safeguard: waiting family has admitted members ['safeguard']")
         doc = self.mutated()
-        # Metal Powder is a single-member family still waiting on W22.
-        fam(doc, 'I-metalpowder').update(status='TODAY', wire_batch=None)
+        # Mail is a single-member family still waiting on W24.
+        fam(doc, 'I-mail').update(status='TODAY', wire_batch=None)
         self.assertFlags(check_status_vs_ported(doc, self.admitted),
-                         "I-metalpowder: TODAY family has unadmitted members ['metalpowder']")
+                         "I-mail: TODAY family has unadmitted members ['mail']")
         # The admitted family cannot be sent back to waiting (W23's own negative).
         doc = self.mutated()
         fam(doc, 'A-raindish').update(status='WAIT', wire_batch='W23')
@@ -1979,8 +1979,8 @@ class FamilyTableTests(unittest.TestCase):
         doc['spec']['member_checks']['A-static']['static']['numerical'] = {'class': 'await_wire', 'wire_batch': 'W23'}
         self.assertFlags(check_member_checks(doc), "A-static: 'static' awaits 'W23', but the family is TODAY")
         doc = self.mutated()   # re-targeted from A-raindish (table-classified since W23) to another await_wire member
-        doc['spec']['member_checks']['I-metalpowder']['metalpowder']['numerical']['wire_batch'] = 'W24'
-        self.assertFlags(check_member_checks(doc), "I-metalpowder: 'metalpowder' awaits 'W24'")
+        doc['spec']['member_checks']['I-mail']['mail']['numerical']['wire_batch'] = 'W25'
+        self.assertFlags(check_member_checks(doc), "I-mail: 'mail' awaits 'W25'")
         doc = self.mutated()   # W23: the admitted TODAY family cannot keep an await_wire classification
         doc['spec']['member_checks']['A-raindish']['raindish']['numerical'] = {'class': 'await_wire', 'wire_batch': 'W23'}
         self.assertFlags(check_member_checks(doc), "A-raindish: 'raindish' awaits 'W23', but the family is TODAY")

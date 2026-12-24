@@ -28,6 +28,10 @@ ATTRACT = 128  # noCopy; source is the opposing active, cleared on its departure
 # clearVolatile on switch-out/faint (unlike truantTurn), is copied by Baton Pass (no noCopy), and is
 # what Gen 3 onBeforeMove (inherited from gen4/abilities.ts:570) and Pursuit (gen3/moves.ts:491) check.
 TRUANT = 256  # volatile bit 8
+# Gen 3 batch W18 (g07_volatile_bits.md:31; WIRE-RULINGS W18 "State", X8 F-CRIT row): volatiles.focusenergy, bit 9. Set by
+# Focus Energy (data/moves.ts:5977-6006; a second use fails, no onRestart); Baton-copied (no noCopy); not cleared by Gen 3
+# Haze; not copied by Transform; cleared on departure (entry.depart zeroes the mask) and at a faint (clearVolatile).
+FOCUS_ENERGY = 512  # volatile bit 9
 
 
 class BattleState(NamedTuple):
@@ -226,6 +230,12 @@ class BattleState(NamedTuple):
     # 4242640; column bounds held_extra.HELD_EXTRA_BOUNDS). Saved like multihit_draws when a turn is suspended, zero
     # otherwise; a resumed step replays it.
     held_extra_draws: jax.Array        # [B,2,15] int32, saved ChanceInputs.held_extra while suspended; 0 otherwise
+    # Gen 3 batch W18 (G8 binding text; WIRE-RULINGS W18 "Draws"): the one saved suspended-turn copy of the crit_third
+    # stream ([B,2,6], bound 3, salt 3605551; column hit-1 of the actor's row). Saved on suspension, preserved through
+    # replacement / hazard chains, restored before resumed execution, the original kept through repeated suspension,
+    # zeroed on completion; never resampled by Baton Pass or a new request. Appended after held_extra_draws (wave-9
+    # integration on the complete W21 layout); never read by position.
+    crit_third_draws: jax.Array        # [B,2,6] int32, saved ChanceInputs.crit_third while suspended; 0 otherwise
 
 
 # Gen 3 batch W06: the getLockedMove answerer index of the two external answerers in get_locked_move (the module's
@@ -308,7 +318,8 @@ def empty_state(batch_size: int, *, seed: int = 0) -> BattleState:
         # An empty state is a scaffold before members are populated: no installation has happened, so identity is exact.
         party_order=jnp.broadcast_to(jnp.arange(6,dtype=jnp.int32),(b,2,6)),
         quick_claw_draw=jnp.full((b,),-1,jnp.int32),
-        held_extra_draws=jnp.zeros((b,2,15),jnp.int32))
+        held_extra_draws=jnp.zeros((b,2,15),jnp.int32),
+        crit_third_draws=jnp.zeros((b,2,6),jnp.int32))
 
 
 def bench_indices(active: jax.Array) -> jax.Array:

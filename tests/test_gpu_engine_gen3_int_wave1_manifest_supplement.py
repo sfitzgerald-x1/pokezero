@@ -88,7 +88,10 @@ LOGICAL_IDENTITY_DIGESTS = {'W13-complete': 'fab0a3b422eac54c7adce8eb8da53a0879c
 # ---------------------------------------------------------------------------------------------------------------------
 # (a) Reading a planner's ACTUAL declarations (any revision's source text; no import, no JAX).
 
-PLANNER_EXTRA = {'Observation': finite_law.Observation, 'PSYWAVE_MODULUS': finite_law.PSYWAVE_MODULUS}
+# Names a planner imports from finite_law and uses inside its constants. The two CRIT_THIRD names (Gen 3 batch W18) are read
+# only by a planner text that imports them, so every earlier revision's declarations read exactly as before.
+PLANNER_EXTRA = {'Observation': finite_law.Observation, 'PSYWAVE_MODULUS': finite_law.PSYWAVE_MODULUS,
+                 'CRIT_THIRD_HITS': finite_law.CRIT_THIRD_HITS, 'CRIT_THIRD_BOUND': finite_law.CRIT_THIRD_BOUND}
 CODE = re.compile(r'[A-Z][A-Z0-9_]{3,}')
 
 
