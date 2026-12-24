@@ -260,7 +260,9 @@ class StorageDecodeTests(unittest.TestCase):
                **{name: [[[[0] * 5 for _ in range(6)] for _ in range(2)]] for name in ('locked_move', 'locked_counter', 'locked_aux', 'locked_stamp')},
                **{name: [[[-1 if name == 'bide_source' else 0] * 6 for _ in range(2)]] for name in ('bide_damage', 'bide_source', 'lock_clock', 'charge_stamp', 'recharge_stamp')},
                'lock_fatigue_draws': [[0, 0]],
-               'nature': [[[0] * 6] * 2], 'item_pick_draws': [[0, 0]]}
+               'nature': [[[0] * 6] * 2], 'item_pick_draws': [[0, 0]],
+               'taunt_counter': [[[0] * 6] * 2], 'disable_counter': [[[0] * 6] * 2], 'disable_move': [[[0] * 6] * 2],
+               'lock_on_counter': [[[0] * 6] * 2], 'lock_on_target': [[[-1] * 6] * 2]}
 
     def arrays(self):
         import numpy as np

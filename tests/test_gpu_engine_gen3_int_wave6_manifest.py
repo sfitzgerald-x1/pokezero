@@ -45,7 +45,7 @@ DIGEST_COMMAND = 'python -B -m tests.test_gpu_engine_gen3_int_wave6_manifest --p
 WAVE6_STRUCTURAL_COMMIT = 'db2c11c0ec631b48976542542e30a94d6dcb77c5'     # PR #2159 on main: the ONE first-parent commit after WAVE6_BASE_COMMIT that carries wave 6
 FROZEN_W6_STEP_DIGESTS = {
     'W06': '220963b2b45451e673da14ed3857a0460d616b18bc20ac601c2a622931364b7b',     # does not depend on WAVE6_STRUCTURAL_COMMIT
-    'wave6': None,     # re-capture: the digest binds WAVE6_STRUCTURAL_COMMIT, which changed at the squash
+    'wave6': 'a4c164ff609611335f22b2d3ccafbb18bf8f0c8db4b03b683152daa7546d8873',
 }     # DIGEST_COMMAND output
 # =====================================================================================================================
 

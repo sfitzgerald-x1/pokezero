@@ -747,7 +747,8 @@ class DeclaredDeltaTests(unittest.TestCase):
                          GEN3_WAVE7_TRANSITION_DELTA + GEN3_WAVE6_TRANSITION_DELTA + GEN3_WAVE5_TRANSITION_DELTA
                          + GEN3_WAVE4_TRANSITION_DELTA + GEN3_W3_TRANSITION_DELTA + w20 + rage_leppa + w05
                          + GEN3_K_TRANSITION_DELTA)
-        wave5 = undo_stored_speeds(live, GEN3_WAVE6_TRANSITION_DELTA)
+        wave6 = undo_stored_speeds(live, GEN3_WAVE7_TRANSITION_DELTA)
+        wave5 = undo_stored_speeds(wave6, GEN3_WAVE6_TRANSITION_DELTA)
         self.assertEqual(_sha256(wave5), BEFORE_WAVE6_TRANSITION_SHA256)
         wave4 = undo_stored_speeds(wave5, GEN3_WAVE5_TRANSITION_DELTA)
         self.assertEqual(_sha256(wave4), BEFORE_WAVE5_TRANSITION_SHA256)

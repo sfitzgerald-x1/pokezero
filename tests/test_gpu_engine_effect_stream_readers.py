@@ -92,7 +92,7 @@ REVIEWED = {
     ('step_with_chance', 'effect_draws[rows, side, 2]', 'ea96e049c275d980'): 1,
     # Gen 3 W12 (wave 3): before_move's sleep_usable is _sleep_eligible (Snore acts while asleep). The Attract roll still
     # reads column 4 under the same infatuation relation.
-    ('step_with_chance', 'effect_draws[rows, side, 4]', '81044637b1d71cf6'): 1,
+    ('step_with_chance', 'effect_draws[rows, side, 4]', '658e9e652eeac7a6'): 1,
     ('step_with_chance', 'effect_draws[rows, side]', '7f5df1dc7c8e6bf2'): 1,
     # Gen 3 W08 (wave 3): a mon whose delayed-attack KO is still queued (_w08_pending) runs its Perish handler and keeps
     # the battle open for it. The pair's order (_perish_first, effect[1][3]) is read and used as before.
@@ -140,8 +140,8 @@ REVIEWED = {
     # Gen 3 W03b random_power stream: a whole-ChanceInputs access (the stream is not an effect coordinate).
     ('step_with_chance', 'chance_inputs.random_power', '7519c2134e78d2af'): 1,
     # W13 retains effect.0.3 exclusively for the partial-trap pair; both-seat reachability and identity observation remain unchanged. Ingrain, Nightmare and Curse append independent residual_ties columns 0–2, with no effect-column reuse. The separate planners declare or refuse those consumers; ordinary_law refuses an active unsupported residual operand. Gen 3 W06 (wave 5) appends the Uproar pair on residual_ties column 3 (UPROAR_RESIDUAL_TIE_COLUMN) at the end of the same concatenation, so effect.0.3 keeps its position and its one consumer. Gen 3 W10 (wave 7) appends the Taunt pair on residual_ties column 4 the same way. Columns 5–7 have no reader in this statement.
-    ('step_with_chance', 'gate tie', 'a545f7b0c4ef3c6b'): 1,
-    ('step_with_chance', 'effect_draws[:, 0, 3, None]', 'a545f7b0c4ef3c6b'): 1,
+    ('step_with_chance', 'gate tie', '8ae921d9049e712c'): 1,
+    ('step_with_chance', 'effect_draws[:, 0, 3, None]', '8ae921d9049e712c'): 1,
     ('step_with_chance', 'chance_inputs.residual_ties', 'a9d539dea1992cd9'): 1,
     # Gen 3 W05 multi-hit loop. The Bonemerang second-hit gate and the two post-move apply_contact calls gain
     # `& ~_w05_move` and nothing else (test_the_w05_exclusions_restore_the_k_statements): a W05 lane (multihit.hits != 0

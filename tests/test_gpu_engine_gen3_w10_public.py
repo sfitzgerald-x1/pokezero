@@ -209,10 +209,12 @@ class PublicLineTests(unittest.TestCase):
         for name in ("('taunt',", "('disable',", "('torment',", "('imprison',", "('grudge',"):
             self.assertIn(name, body, name)
         start = self.hooks.index('def baton_copy(')
-        line = next(l for l in self.hooks[start:].splitlines() if l.strip().startswith('names={'))
-        self.assertIn("'taunt'", line);self.assertIn("'grudge'", line)
+        names_start = self.hooks.index('names={', start)
+        names_end = self.hooks.index('}', names_start) + 1
+        block = self.hooks[names_start:names_end]
+        self.assertIn("'taunt'", block);self.assertIn("'grudge'", block)
         for absent in ("'disable'", "'torment'", "'imprison'"):
-            self.assertNotIn(absent, line, absent)
+            self.assertNotIn(absent, block, absent)
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')

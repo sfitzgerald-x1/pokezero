@@ -205,7 +205,7 @@ class OrdinaryPanelTests(unittest.TestCase):
             self.assertEqual(np.asarray(getattr(state, name)).tolist(), [[[0] * 6] * 2], name)
         with self.assertRaisesRegex(ValueError, 'partial restriction layout'):
             ordinary_panel._batched(self.raw(drop=('taunt_counter',)))
-        with self.assertRaisesRegex(ValueError, 'restriction leaves on a layout from before W05'):
+        with self.assertRaisesRegex(ValueError, 'delayed-attack leaves on a layout from before W05'):
             ordinary_panel._batched(self.raw(drop=('multihit_draws',) + W11))
         volatile = [[0] * 6, [TORMENT, 0, 0, 0, 0, 0]]
         with self.assertRaisesRegex(ValueError, 'torment/imprison/grudge'):
