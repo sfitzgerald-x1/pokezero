@@ -176,7 +176,7 @@ SOURCE_PINS = {
     'secondary.py': '6f5901c850a547dbadcf6e1f301a28afd18c937b9045c778a187c1cd2a1a420e',
     'sleep_talk.py': '968a78ddde87158b13f68dfcacc2158f07336d82c1be472d2283421e8583c154',
     'state.py': '5b04852d79b3942533146507af09352c628e71c069612e0a409a65575e07b23a',
-    'transition.py': '4c583da810dd611a0e01151169be26028214c84b10f563f3eee6ad06972ad1c5',
+    'transition.py': 'c6a1ab991422e5bae76120e9a80a1ea4409b2e6a47604633984658bfaecc3aff',
     'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',
 }
 # Gen 3 wave 7 (W10) + W17 + W24 + W26 + W27: restrictions, party_order, special_damage, item_transfer, copy_moves, reflect_steal enrolled in sorted places.
@@ -229,7 +229,7 @@ DOMAIN_PINS = {
     'stockpile.py': '19a1a0c6b28df3591b19272ca9e82b907a93028d586d8fb5aff8efa7c20e713c',
     'sustain.py': '0b575a55f091312679058e0ab990116b1f2348f163654ae777e293c1e7b51b24',
     'transform.py': 'e0f6319372ddcb533d5d5cdc3724461d171b940dd54d3fc16dec855eba90f3f3',
-    'transition.py': '4c583da810dd611a0e01151169be26028214c84b10f563f3eee6ad06972ad1c5',
+    'transition.py': 'c6a1ab991422e5bae76120e9a80a1ea4409b2e6a47604633984658bfaecc3aff',
     'two_turn.py': 'ff85923a1efa74c18c1d3b7befd0171378d751e88eb34e0a773def30f24d7819',
     'variable_moves.py': '0d3655aac5b547782457be46ebfee0b8b66ece3a360d05d4ec34cebbf801ea6d',
     'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',

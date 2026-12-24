@@ -2712,7 +2712,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             target_types = _active(work.types, work, target)
             gate_num = table.type_num[typ, target_types[:, 0]] * table.type_num[typ, target_types[:, 1]]
             gate_den = table.type_den[typ, target_types[:, 0]] * table.type_den[typ, target_types[:, 1]]
-            gate_w11_negated = jnp.zeros_like(acts)
+            gate_w11_negated, gate_kick_num, gate_kick_immune = jnp.zeros_like(acts), gate_num, jnp.zeros_like(acts)
             if table.markers is not None:
                 # Gen 3 batch W11 (WIRE-RULINGS M09a.R4, X2): foresight's onNegateImmunity (data/moves.ts:6117-6119, read by
                 # sim/pokemon.ts:2272-2275) removes a Ghost holder's immunity to Normal and Fighting; the Ghost pairing then
@@ -2726,10 +2726,10 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 # Gen 3 batch W17 (M11d.R5): High Jump Kick and Jump Kick read target.runImmunity('Fighting') after Foresight's
                 # NegateImmunity (sim/pokemon.ts:2272-2275). With table.markers present, num is already Foresight-resolved; when
                 # markers is None (hand-built fixture), resolved_fighting_immunity applies the same rule for the two kicks.
-                _kick_immune = special_damage.resolved_fighting_immunity(gate_num == 0,
+                gate_kick_immune = special_damage.resolved_fighting_immunity(gate_num == 0,
                     (_active(work.volatile, work, target) & jnp.uint32(_W05_FORESIGHT)) != 0)
-                _kick_num = (jnp.maximum(1, table.type_num[typ, target_types[:, 0]]) * jnp.maximum(1, table.type_num[typ, target_types[:, 1]]))
-                gate_num = jnp.where(_w17.crash[move] & (gate_num == 0) & ~_kick_immune, _kick_num, gate_num)
+                gate_kick_num = (jnp.maximum(1, table.type_num[typ, target_types[:, 0]]) * jnp.maximum(1, table.type_num[typ, target_types[:, 1]]))
+                gate_num = jnp.where(_w17.crash[move] & (gate_num == 0) & ~gate_kick_immune, gate_kick_num, gate_num)
             gate_immune = gate_num == 0
             if table.entry is not None:
                 gate_immune |= (typ == table.entry.ground_type) & table.entry.levitate[_active(work.ability, work, target)]
@@ -2749,9 +2749,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             if table.combat is not None:
                 gate_wonder = traits.wonder_guard_blocks(table.combat, _active(work.ability, work, target), move, typ, gate_num, gate_den)
                 gate_immune |= gate_wonder
-            return target_types, gate_num, gate_den, gate_immune, gate_wonder, gate_w11_negated
+            return target_types, gate_num, gate_den, gate_immune, gate_wonder, gate_w11_negated, gate_kick_num, gate_kick_immune
 
-        foe_types, num, den, immune, _wonder, _w11_negated = _type_gate(foe)
+        foe_types, num, den, immune, _wonder, _w11_negated, _kick_num, _kick_immune = _type_gate(foe)
         if table.combat is not None and _lifecycle_trace:
             _public_trace=status_callbacks.unknown(_public_trace,acts & _wonder & ~(num==0))
         weather_num,weather_den = (1,1)
