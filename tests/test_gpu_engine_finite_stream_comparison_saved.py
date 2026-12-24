@@ -202,7 +202,7 @@ class SavedConstructorComparisonTests(unittest.TestCase):
         # leaves as neutral. A mon with a live charge_move and a live recharge_counter has two locks whose order Wave 4
         # never recorded: refused.
         packet=self.packet()
-        for name in self.LOCK_LEAVES:packet['initial_engine_state'].pop(name)
+        for name in (*self.LOCK_LEAVES,'nature','item_pick_draws'):packet['initial_engine_state'].pop(name)
         packet['initial_engine_state']['pending_residual']=[False,False]
         self.assertEqual(len(packet['initial_engine_state']),91)
         original=copy.deepcopy(packet);calls=[]
@@ -233,8 +233,8 @@ class SavedConstructorComparisonTests(unittest.TestCase):
     def test_wave3_intermediate_layouts_decode_neutral_and_partial_or_malformed_ones_refuse(self):
         neutral={name:-1 if name=='future_source' else 0 for name in self.WAVE3}
         w08=tuple(self.WAVE3)[:5]
-        for dropped,count in (((*self.WAVE3,'stockpile_layers',*self.LOCK_LEAVES),84),
-                              (('active_move_actions','stockpile_layers',*self.LOCK_LEAVES),89)):
+        for dropped,count in (((*self.WAVE3,'stockpile_layers',*self.LOCK_LEAVES,'nature','item_pick_draws'),84),
+                              (('active_move_actions','stockpile_layers',*self.LOCK_LEAVES,'nature','item_pick_draws'),89)):
             packet=self.packet();state_packet=packet['initial_engine_state']
             for name in dropped:state_packet.pop(name)
             state_packet['pending_residual']=[False,False]
