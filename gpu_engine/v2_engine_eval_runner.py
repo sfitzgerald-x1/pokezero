@@ -732,8 +732,8 @@ def _v5_opponent(model_config, tables):
     from . import engine_device_observation as encoder, v5_model
     from .v2_engine_evaluation_device import _choose, _observe
 
-    def choose(params, state, public, sides, legal, seeds, requests):
-        observation = _observe(state, public, sides, legal, tables)
+    def choose(params, state, public, sides, legal, seeds, requests, *, known_disabled=None):
+        observation = _observe(state, public, sides, legal, tables, known_disabled=known_disabled)
         output = v5_model.forward(params, encoder.actor_inputs(observation), model_config, compute_dtype='float32')
         action, valid = _choose(output, observation)
         return encoder.map_actions(observation, state, sides, action), valid

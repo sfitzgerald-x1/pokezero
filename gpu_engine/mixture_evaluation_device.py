@@ -37,6 +37,7 @@ def make_conditioned_batch(engine_tables, candidate_tables, model_config, oppone
             opponent_tables, context='mixture_evaluation_device.make_conditioned_batch opponent')
         if opponent_tables is not None else candidate_legality
     )
+    move_retry = getattr(engine_tables, 'restrictions', None) is not None
     separate_fold = opponent_tables is not None and opponent_tables.belief is not candidate_tables.belief
 
     def evaluate(raw, seats, seeds, enabled, candidate_params, opponent_params):
@@ -73,7 +74,14 @@ def make_conditioned_batch(engine_tables, candidate_tables, model_config, oppone
             else:
                 is_candidate_seat = (jnp.arange(2)[None, :] == seats[:, None])[..., None]
                 shown = jnp.where(is_candidate_seat, own_legal, foe_legal)
-            own = condition_observation(device._observe(state, batch.public, seats, own_legal, candidate_tables),
+
+            def disclosed(owners, legality):
+                if move_retry and legality == request_view.REQUEST:
+                    return dict(known_disabled=batch.known_disabled[rows, owners])
+                return {}
+
+            own = condition_observation(device._observe(state, batch.public, seats, own_legal, candidate_tables,
+                                                        **disclosed(seats, candidate_legality)),
                                         jnp.full(len(seats), format_row, jnp.int32))   # the one difference
             output = v5_model.forward(candidate_params, encoder.actor_inputs(own), model_config,
                                       compute_dtype='float32')
@@ -82,7 +90,7 @@ def make_conditioned_batch(engine_tables, candidate_tables, model_config, oppone
             foe = 1 - seats
             foe_public = batch.opponent_public if separate_fold else batch.public
             foe_dispatch, foe_valid = opponent(opponent_params, state, foe_public, foe, foe_legal,
-                                               seeds, batch.requests)
+                                               seeds, batch.requests, **disclosed(foe, opponent_legality))
             assembled = jnp.zeros_like(exec_legal[..., 0], dtype=jnp.int32)
             assembled = assembled.at[rows, seats].set(own_dispatch).at[rows, foe].set(foe_dispatch)
             actions = jnp.where(batch.held_valid, batch.held_engine_action, assembled)

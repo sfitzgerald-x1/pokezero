@@ -664,7 +664,7 @@ class ConditionedPlayTests(unittest.TestCase):
         legal, seen = jnp.ones((2, 2, 9), bool), []
         blank = encoder.Observation(*(None,) * len(encoder.Observation._fields))
 
-        def observe(state, public, owners, legal, tables):
+        def observe(state, public, owners, legal, tables, *, known_disabled=None):
             return blank._replace(categorical_ids=jnp.zeros((2, 29, 41), jnp.int32), error=jnp.zeros(2, jnp.int32),
                                   legal_action_mask=legal[:, 0])
 
@@ -725,8 +725,8 @@ class ConditionedPlayTests(unittest.TestCase):
                 ('def make_batch(', 'def make_conditioned_batch(', 1),
                 ('*, max_requests, opponent_tables=None', '*, max_requests, format_row, opponent_tables=None', 1),
                 ('v2_engine_evaluation_device.make_batch', 'mixture_evaluation_device.make_conditioned_batch', 5),
-                ('own = _observe(state, batch.public, seats, own_legal, candidate_tables)',
-                 'own = condition_observation(device._observe(state, batch.public, seats, own_legal, candidate_tables), '
+                ('own = _observe(state, batch.public, seats, own_legal, candidate_tables, **disclosed(seats, candidate_legality))',
+                 'own = condition_observation(device._observe(state, batch.public, seats, own_legal, candidate_tables, **disclosed(seats, candidate_legality)), '
                  'jnp.full(len(seats), format_row, jnp.int32))', 1)):
             self.assertEqual(expected.count(old), count, old)
             expected = expected.replace(old, new)

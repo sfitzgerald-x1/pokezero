@@ -71,6 +71,51 @@ class ClosureStepTests(unittest.TestCase):
         refused = self.t._w17_refused(s._replace(moves=moves), table, actions, actions == 0, s.done)
         self.assertEqual(refused.tolist(), [True, True, True, False])
 
+    def test_slower_encore_overrides_uproar_with_metronome_calling_rollout(self):
+        from gpu_engine import locked_moves
+        s, c = self.setup_turn(["metronome"])
+        s = s._replace(moves=s.moves.at[0, 1, 0, 0].set(self.move("encore")))
+        c = c._replace(draws=c.draws.at[0, 0, 7].set(3))
+        first = self.play(s, c._replace(metronome=c.metronome.at[0, 0].set(self.rank("uproar"))))
+        self.assertEqual(int(first.encore_move[0, 0, 0]), self.move("metronome"))
+        self.assertEqual(int(self.state.get_locked_move(first).move[0, 0]), self.move("uproar"))
+        second = self.play(first, c._replace(metronome=c.metronome.at[0, 0].set(self.rank("rollout"))))
+        self.assertEqual(int(second.last_move[0, 0, 0]), self.move("metronome"))
+        self.assertEqual(int(second.last_used_move[0, 0, 0]), self.move("rollout"))
+        self.assertEqual(int(second.locked_move[0, 0, 0, locked_moves.SLOT_ROLLOUT]), self.move("rollout"))
+        self.assertEqual(int(self.state.get_locked_move(second).move[0, 0]), self.move("uproar"))
+        self.assertEqual(int(second.pp[0, 0, 0, 0]), 9)
+
+    def test_unknown_fly_release_cannot_encore_transport_slot(self):
+        # Both lanes release Fly into a slower Encore. Only the second user actually knows Fly.
+        s, c = self.setup_turn(["assist", "fly"])
+        moves = s.moves.at[0, 0, 1, 0].set(self.move("fly")).at[:, 1, 0, 1].set(self.move("encore"))
+        s = s._replace(moves=moves, pp=s.pp.at[:, 1, 0, 1].set(10))
+        first = self.play(s, c)
+        self.assertEqual(first.charge_move[:, 0, 0].tolist(), [self.move("fly")] * 2)
+        result = self.step(first, self.j.asarray([[0, 1]] * 2), self.table, c)
+        self.assertFalse(bool(result.invalid_actions.any()))
+        end = result.state
+        self.assertEqual(end.charge_move[:, 0, 0].tolist(), [0, 0])
+        self.assertEqual(end.last_move[:, 0, 0].tolist(), [self.move("fly")] * 2)
+        self.assertEqual(end.pp[:, 1, 0, 1].tolist(), [9, 9])
+        self.assertEqual(end.last_action_index[:, 0].tolist(), [-1, 0])
+        self.assertEqual(end.encore_move[:, 0, 0].tolist(), [0, self.move("fly")])
+        self.assertEqual((end.encore_counter[:, 0, 0] > 0).tolist(), [False, True])
+
+    def test_assist_refuses_poison_before_mutating_any_leaf(self):
+        s, c = self.setup_turn(["assist", "assist"])
+        s = s._replace(moves=s.moves.at[:, 0, 1, 0].set(self.move("tackle")),
+                       party_order=s.party_order.at[0, 0].set(-1).at[1, 0, 2].set(1))
+        actions = self.j.zeros_like(s.active)
+        no_beat_up = self.table._replace(special_damage=None)
+        refused = self.t._w17_refused(s, no_beat_up, actions, actions == 0, s.done)
+        self.assertEqual(refused.tolist(), [True, True])
+        result = self.step(s, actions, self.table, c)
+        self.assertEqual(result.invalid_actions.tolist(), [True, True])
+        for field in s._fields:
+            self.assertTrue(bool(self.j.array_equal(getattr(s, field), getattr(result.state, field))), field)
+
     def test_glare_against_ghost(self):
         s, c = self.setup_turn(["foresight", "odorsleuth", "splash"])
         types = s.types.at[:, 1, 0, 0].set(self.v["types"].index("ghost"))
@@ -169,3 +214,59 @@ class ClosureStepTests(unittest.TestCase):
             self.assertEqual(control.pp[:, 1, 0, 0].tolist(), [8] * 7)
             no_band = self.play(start, c._replace(held_extra=c.held_extra.at[:, 0, 6].set(9)))
             self.assertEqual(no_band.hp[:, 1, 0].tolist(), [0] * 7)
+
+
+class EvaluationRetryTests(unittest.TestCase):
+    def test_imprison_retry_reencodes_only_the_rejected_seat(self):
+        import sys
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import jax
+        import jax.numpy as j
+        from gpu_engine import mechanics_guard, mixture_evaluation, mixture_evaluation_device as mixture
+        from gpu_engine import restrictions, state, v2_engine_eval_runner, v2_engine_evaluation_device as device
+
+        with patch.object(sys, "path", [str(Path(__file__).parent), *sys.path]):
+            from test_gpu_engine_device_observation import DeviceObservationTests
+            DeviceObservationTests.setUpClass()
+            facts, public, seats, _ = DeviceObservationTests().facts()
+        # Both policies choose Surf. Only seat zero faces Imprison, and it can retry Body Slam.
+        raw = state.empty_state(2)._replace(**facts._asdict())
+        raw = raw._replace(volatile=raw.volatile.at[:, 1, 1].set(restrictions.IMPRISON),
+                           moves=raw.moves.at[:, 1, 1, 1].set(0), pp=raw.pp.at[:, 1, 1, 1].set(0),
+                           party_order=raw.party_order.at[:, :, :2].set(j.asarray([1, 0])))
+        rules = restrictions.RestrictionTable(j.zeros(4, j.int32), j.zeros(4, bool),
+                                              j.arange(4, dtype=j.int32), j.asarray(3, j.int32))
+        engine = SimpleNamespace(combat=None, restrictions=rules)
+        tables = DeviceObservationTests.tables._replace(restrictions=rules)
+        seen = []
+
+        def forward(params, inputs, config, *, compute_dtype):
+            features = inputs["numeric_features"][:, 0, 13]
+            seen.append((config, features[:, device.encoder._index("LEGAL")].tolist(),
+                         features[:, device.encoder._index("ACTIVE")].tolist()))
+            return SimpleNamespace(policy_logits=j.zeros((2, 9)), value=j.zeros(2), valid=j.ones(2, bool))
+
+        def step(before, actions, engine, public, **kwargs):
+            return SimpleNamespace(step=SimpleNamespace(state=before, invalid_actions=j.zeros(2, bool)), trackers=public)
+
+        # Keep both evaluation loops, the request law, refusal, encoder and action mapping real.
+        with (jax.disable_jit(), patch.object(mechanics_guard, "require_admitted_tables"),
+              patch.object(device.request_view, "switch_legality_of", return_value=device.request_view.REQUEST),
+              patch.object(device.transition, "initialize_with_public", return_value=(raw, public)),
+              patch.object(device.trackers, "readout", side_effect=lambda view, owners: view),
+              patch.object(device.transition, "sample_chance_inputs", return_value=None),
+              patch.object(device.transition, "step_with_public", side_effect=step),
+              patch.object(device.v5_model, "forward", side_effect=forward)):
+            for factory, rival, options in (
+                    (device.make_batch, v2_engine_eval_runner._v5_opponent("foe", tables), {}),
+                    (mixture.make_conditioned_batch, mixture_evaluation.policy_opponent("foe", tables, 22),
+                     dict(format_row=20))):
+                with self.subTest(factory=factory.__name__):
+                    seen.clear()
+                    play = factory(engine, tables, "own", rival, max_requests=2, **options)
+                    status, _, requests = play(raw, seats, seats, j.ones(2, bool), None, None)
+                    self.assertEqual(status.tolist(), [device.CAPPED] * 2)
+                    self.assertEqual(requests.tolist(), [2, 2])
+                    self.assertEqual(seen, [("own", [1, 1], [1, 1]), ("foe", [1, 1], [1, 1]),
+                                            ("own", [0, 1], [0, 1]), ("foe", [1, 0], [1, 0])])

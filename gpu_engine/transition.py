@@ -1341,15 +1341,18 @@ def _reachable_moves(state,table,flag,actions,requested,replacement):
 
 
 def _w17_refused(state,table,actions,requested,replacement):
-    """[B] bool: the step must not run (Gen 3 batch W17; gate G1 ruling 3C). A reachable Beat Up whose side has no valid
-    party order, or a reachable Low Kick / Beat Up without simulator species data. The caller adds it to
-    `invalid_actions`, so the whole row is returned unchanged."""
+    """Refuse invalid order for Assist or Beat Up, and missing species data for Low Kick or Beat Up."""
     rules=table.special_damage
-    if rules is None:return jnp.zeros(state.hp.shape[0],jnp.bool_)
-    order_reader=_reachable_moves(state,table,rules.beat_up,actions,requested,replacement)
-    species_reader=_reachable_moves(state,table,rules.low_kick|rules.beat_up,actions,requested,replacement)
-    return jnp.any((order_reader & ~party_order.state_valid(state))
-        | (species_reader & ~jnp.asarray(rules.species_ready,bool)),axis=1)
+    if rules is None and table.callers is None:return jnp.zeros_like(state.done)
+    readers=jnp.zeros_like(table.type,dtype=bool) if rules is None else rules.beat_up
+    if table.callers is not None:
+        readers=readers | (table.callers.table.kind==caller_rules.KIND_ASSIST)
+    order_reader=_reachable_moves(state,table,readers,actions,requested,replacement)
+    refused=order_reader & ~party_order.state_valid(state)
+    if rules is not None:
+        species_reader=_reachable_moves(state,table,rules.low_kick|rules.beat_up,actions,requested,replacement)
+        refused|=species_reader & ~jnp.asarray(rules.species_ready,bool)
+    return jnp.any(refused,axis=1)
 
 
 def step(state: BattleState, actions: jax.Array, table: MoveTable) -> StepResult:
@@ -2408,7 +2411,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 jnp.where(acts,caller_move,_active(work.last_used_move,work,side))),
             last_used_type=_set_active(work.last_used_type,work,side,
                 jnp.where(acts,table.type[caller_move].astype(jnp.int8),_active(work.last_used_type,work,side))))
-        work=history.record_move(work,side,chosen_slot,eligible=acts,struggle=struggle[rows,side])
+        # A lock can transport an unknown move through slot zero. Encore needs a real slot for the outer move.
+        history_slot=jnp.where(work.moves[rows,side,active,chosen_slot]==caller_move,chosen_slot,-1)
+        work=history.record_move(work,side,history_slot,eligible=acts,struggle=struggle[rows,side])
         placeholders += acts.astype(jnp.int32)
         caller_acts=acts
         if table.effects is not None:
@@ -2464,7 +2469,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # SELECTED caller's and stays so (X13: caller_move); everything below runs the executed `move`, with its own
             # ModifyMove, Snatch PrepareHit, Try, accuracy, Protect, immunity and targeting. A caller that cannot hand off
             # stops the action here.
-            _w25_locked=charge_locked | _w06_exempt
+            # Encore can replace the queued lock with a caller. Only the lock itself skips dispatch (M03.R3).
+            _w25_locked=_w06_choice.held[rows,side] & (_w06_choice.move[rows,side]==caller_move)
             _w25=caller_wire.dispatch(table,work,side,move,acts=acts & ~_w25_locked,
                 metronome_draw=metronome_draws[rows,side],caller_pick_draw=caller_pick_draws[rows,side],
                 accuracy_roll=chance[:,6])

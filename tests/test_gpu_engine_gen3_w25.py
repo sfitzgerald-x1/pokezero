@@ -335,7 +335,7 @@ class WireTableTests(unittest.TestCase):
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
 class PartyOrderTests(unittest.TestCase):
-    """M12.R9: a -1 never reaches take_along_axis; and the one place W17's leaf plugs in."""
+    """M12.R9: only present donors in W17 party order are eligible."""
     @classmethod
     def setUpClass(cls):
         import jax.numpy as j
@@ -343,33 +343,19 @@ class PartyOrderTests(unittest.TestCase):
         cls.j, cls.w, cls.c = j, caller_wire, callers
 
     def test_short_party_after_a_switch(self):
-        """Three members, physical 1 switched in for 0: Showdown's order is [1, 0, 2]. Physical 5 holds a planted Swift that
-        no real absent slot has, so a -1 that wrapped to the last member would show."""
-        orders = self.j.asarray([[1, 0, 2, -1, -1, -1], [2, -1, 0, -1, 1, -1], [5, 4, 3, 2, 1, 0], [-1] * 6], self.j.int32)
-        got = np.asarray(self.w.complete_permutation(orders))
-        self.assertEqual(got.tolist(), [[1, 0, 2, 3, 4, 5], [2, 3, 0, 4, 1, 5], [5, 4, 3, 2, 1, 0], [0, 1, 2, 3, 4, 5]])
-        moves = np.zeros((1, 6, 4), np.int32)
-        moves[0, 0, 0], moves[0, 1, 0], moves[0, 2, 0], moves[0, 5, 0] = TACKLE, ASSIST, SPLASH, SWIFT
-        raw = np.asarray(self.c.party_order_moves(moves, orders[:1]))
-        self.assertIn(SWIFT, raw[0, 3])                              # the hazard: raw -1 reads physical slot 5
-        done = np.asarray(self.c.party_order_moves(moves, got[:1]))
-        self.assertEqual(done[0, :, 0].tolist(), [ASSIST, TACKLE, SPLASH, 0, 0, SWIFT])      # position 5 is slot 5 itself
-
-    def test_provisional_order_and_the_w17_leaf(self):
         j = self.j
-        side = j.asarray([0, 1, 0], j.int32)
-        state = SimpleNamespace(active=j.asarray([[2, 0], [0, 3], [0, 0]], j.int32))
-        order, position = self.w.party_order(state, side)
-        self.assertEqual(np.asarray(order).tolist(), [[2, 1, 0, 3, 4, 5], [3, 1, 2, 0, 4, 5], [0, 1, 2, 3, 4, 5]])
-        self.assertEqual(np.asarray(position).tolist(), [0, 0, 0])
-        # W17's leaf wins as soon as the state has it. 0 -> 2 -> 1 gives [1, 2, 0], which the provisional order cannot know.
-        leaf = np.full((3, 2, 6), -1, np.int32);leaf[:, :, :3] = [1, 2, 0]
-        state = SimpleNamespace(active=j.asarray([[1, 1]] * 3, j.int32), party_order=j.asarray(leaf))
-        order, position = self.w.party_order(state, side)
-        self.assertEqual(np.asarray(order).tolist(), [[1, 2, 0, 3, 4, 5]] * 3)
-        self.assertEqual(np.asarray(position).tolist(), [0, 0, 0])
-        provisional, _ = self.w.party_order(SimpleNamespace(active=state.active), side)
-        self.assertNotEqual(np.asarray(provisional).tolist(), np.asarray(order).tolist())
+        moves = j.zeros((2, 2, 6, 4), j.int32).at[:, 0, :, 0].set(
+            j.asarray([TACKLE, ASSIST, SPLASH, 0, 0, SWIFT]))
+        state = SimpleNamespace(active=j.ones((2, 2), j.int32), moves=moves,
+            species=j.broadcast_to(j.asarray([1, 2, 3, 0, 0, 0]), (2, 2, 6)),
+            party_order=j.broadcast_to(j.asarray([1, 2, 0, 3, 4, 5]), (2, 2, 6)).at[1, 0].set(-1))
+        ordered = self.w.ordered_moves(state, j.zeros(2, j.int32))
+        self.assertEqual(ordered[0, :, 0].tolist(), [ASSIST, SPLASH, TACKLE, 0, 0, 0])
+        self.assertFalse(bool(ordered[1].any()))
+
+    def test_missing_order_is_not_inferred_from_the_active(self):
+        with self.assertRaises(AttributeError):
+            self.w.ordered_moves(SimpleNamespace(active=self.j.zeros((1, 2), self.j.int32)), self.j.asarray([0]))
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')

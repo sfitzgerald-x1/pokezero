@@ -348,11 +348,11 @@ WAVE12_REPLACED=WAVE2_REPLACED
 #    (DOMAIN_PINS) and engine_source_frame_witness.py (SOURCE_PINS, 114 -> 116): MAPPINGS replaced (+caller_wire.py, +callers.py).
 #  - Kept: chance_consumers.py's mappings, chance_consumers_pins.py's body, engine_source_frame_witness.py's body.
 WAVE13_CERTIFIED={
- 'chance_consumers.py':('f346aeffc4585285328ca08e8101aa1b33acafcda92a216623bd76c3cfa6a9cf',
+ 'chance_consumers.py':('2b0e0a3a0e0d18776d072ce888bdb93685a7f451877af813e710d0bc4c125991',
                         WAVE12_CERTIFIED['chance_consumers.py'][1]),
  'chance_consumers_pins.py':(WAVE12_CERTIFIED['chance_consumers_pins.py'][0],
                              '793d7e95ae88064dc4d00ac9d9ddf9823950886ec39a95d56da2effb415eb535'),
- 'phase_d_chance.py':('6f4267b3f831746aa5f633e86be74bc0f217cc63502c2ae7b30b682438403a32',
+ 'phase_d_chance.py':('92d25af7000e3ab218c74abb196a0622d5f5c2f721fe11e42db3c45a164fc2e9',
                       '793d7e95ae88064dc4d00ac9d9ddf9823950886ec39a95d56da2effb415eb535'),
  'conditional_law.py':('7c6bfe71ea7924c3330f287711e7459afdfc1df8d0c1ec8e9adc8e13c0168da3',
                        '376161a1465830217d7b6e6ec8a1f4270ce81dc1d2785370ac5d20b1fd567086'),

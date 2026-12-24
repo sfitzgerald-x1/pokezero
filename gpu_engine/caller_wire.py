@@ -5,14 +5,14 @@ vocabulary, the party-order adapter, Nature Power's self-roll, the Pressure paym
 Generated pools have flags but no move numbers. Use the pinned simulator order for full Gen 3 pools,
 checking the candidate set in callers.from_metadata. Small fixtures may supply numbers or an explicit order.
 
-Party order (M12.R9). `party_order` is the ONE place W17's authoritative permutation plugs in; see its docstring.
+Assist uses W17's authoritative party order (M12.R9).
 """
 from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
 
-from . import callers
+from . import callers, party_order
 from . import held_extra as held_rules
 from . import pressure as pp_cost
 from . import weather as climate
@@ -88,31 +88,12 @@ def metronome_chance(keys):
     return callers.metronome_chance(keys, METRONOME_BOUND)
 
 
-def complete_permutation(order):
-    """[B,6] permutation from a party order whose absent positions hold -1 (G07's absent-slot contract): each -1 takes
-    the smallest physical index the row does not name. Those members have no moves (state.moves is zero-padded), so
-    Assist drops them; without this a -1 would wrap to physical slot 5 in take_along_axis (M12.R9)."""
-    order = jnp.asarray(order, jnp.int32)
-    present = jnp.any(order[:, :, None] == jnp.arange(6)[None, None, :], axis=1)
-    missing = jnp.argsort(present, axis=1, stable=True)
-    rank = jnp.cumsum(order < 0, axis=1) - 1
-    return jnp.where(order < 0, jnp.take_along_axis(missing, jnp.clip(rank, 0, 5), axis=1), order).astype(jnp.int32)
-
-
-def party_order(state, side):
-    """([B,6] physical index at each Showdown party position, [B] the active's position).
-
-    BattleState supplies W17's authoritative permutation. Only legacy fixtures without that leaf
-    use roster order with the active exchanged into position zero."""
-    rows = jnp.arange(state.active.shape[0])
-    active = state.active[rows, side]
-    leaf = getattr(state, "party_order", None)
-    if leaf is not None:
-        order = complete_permutation(leaf[rows, side])
-        return order, jnp.argmax(order == active[:, None], axis=1).astype(jnp.int32)
-    base = jnp.arange(6, dtype=jnp.int32)[None, :]
-    order = jnp.where(base == active[:, None], 0, base)
-    return order.at[:, 0].set(active.astype(jnp.int32)), jnp.zeros_like(active, dtype=jnp.int32)
+def ordered_moves(state, side):
+    """Assist donors in current party order. Position zero is the active on every valid row."""
+    members = party_order.members(state, side)
+    moves = state.moves[jnp.arange(state.active.shape[0]), side]
+    ordered = callers.party_order_moves(moves, members.index)
+    return jnp.where(members.present[..., None], ordered, 0)
 
 
 def _nature_power_hit(state, side, roll, weather, tables):
@@ -148,9 +129,8 @@ def dispatch(tables, state, side, move, *, acts, metronome_draw, caller_pick_dra
         seats = jnp.arange(2)[None, :]
         weather = climate.effective(tables.weather, state.weather, state.ability[rows[:, None], seats, state.active],
                                     state.hp[rows[:, None], seats, state.active])
-    order, position = party_order(state, side)
     result = callers.resolve(wire.table, move, metronome_draw=metronome_draw, caller_pick_draw=caller_pick_draw,
-        ordered_party_moves=callers.party_order_moves(state.moves[rows, side], order), user_position=position,
+        ordered_party_moves=ordered_moves(state, side), user_position=jnp.zeros_like(active),
         last_attacked_move=state.last_attacked_move[rows, side, active],
         last_attacker=state.last_attacker[rows, side, active], foe_last_move=state.last_move[rows, foe],
         foe_moves=state.moves[rows, foe], hp_type=state.hidden_power_type[rows, side, active],

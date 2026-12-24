@@ -40,10 +40,10 @@ def champion_slot(evaluator, params, observation):
     return evaluator(params, encoder.actor_inputs(observation))
 
 
-def _observe(state, public, owners, legal, tables):
+def _observe(state, public, owners, legal, tables, *, known_disabled=None):
     owner_legal = legal[jnp.arange(len(owners)), owners]
     return encoder.encode(state, trackers.readout(public, owners), tables,
-                          observer_sides=owners, legal_action_mask=owner_legal)
+                          observer_sides=owners, legal_action_mask=owner_legal, known_disabled=known_disabled)
 
 
 def _choose(output, observation):
@@ -59,7 +59,8 @@ def make_batch(engine_tables, candidate_tables, model_config, opponent, *, max_r
     """Compile an evaluation-only batch with one candidate and one opponent per lane.
 
     `opponent` selects a legal engine dispatch action and reports whether its
-    requested input was usable. Its parameters are passed dynamically so the
+    requested input was usable. For request views with restrictions it receives
+    known_disabled[B,4] for its own seat. Its parameters are passed dynamically so the
     same executable can serve multiple milestone checkpoints. Pass its encoder
     tables for a separately encoded opponent. State-only opponents and policies
     sharing the candidate encoder need only the candidate fold.
@@ -79,6 +80,7 @@ def make_batch(engine_tables, candidate_tables, model_config, opponent, *, max_r
             opponent_tables, context='v2_engine_evaluation_device.make_batch opponent')
         if opponent_tables is not None else candidate_legality
     )
+    move_retry = getattr(engine_tables, 'restrictions', None) is not None
     separate_fold = opponent_tables is not None and opponent_tables.belief is not candidate_tables.belief
 
     def evaluate(raw, seats, seeds, enabled, candidate_params, opponent_params):
@@ -115,7 +117,14 @@ def make_batch(engine_tables, candidate_tables, model_config, opponent, *, max_r
             else:
                 is_candidate_seat = (jnp.arange(2)[None, :] == seats[:, None])[..., None]
                 shown = jnp.where(is_candidate_seat, own_legal, foe_legal)
-            own = _observe(state, batch.public, seats, own_legal, candidate_tables)
+
+            def disclosed(owners, legality):
+                if move_retry and legality == request_view.REQUEST:
+                    return dict(known_disabled=batch.known_disabled[rows, owners])
+                return {}
+
+            own = _observe(state, batch.public, seats, own_legal, candidate_tables,
+                           **disclosed(seats, candidate_legality))
             output = v5_model.forward(candidate_params, encoder.actor_inputs(own), model_config,
                                       compute_dtype='float32')
             own_action, own_valid = _choose(output, own)
@@ -123,7 +132,7 @@ def make_batch(engine_tables, candidate_tables, model_config, opponent, *, max_r
             foe = 1 - seats
             foe_public = batch.opponent_public if separate_fold else batch.public
             foe_dispatch, foe_valid = opponent(opponent_params, state, foe_public, foe, foe_legal,
-                                               seeds, batch.requests)
+                                               seeds, batch.requests, **disclosed(foe, opponent_legality))
             assembled = jnp.zeros_like(exec_legal[..., 0], dtype=jnp.int32)
             assembled = assembled.at[rows, seats].set(own_dispatch).at[rows, foe].set(foe_dispatch)
             actions = jnp.where(batch.held_valid, batch.held_engine_action, assembled)
@@ -171,8 +180,8 @@ def make_batch(engine_tables, candidate_tables, model_config, opponent, *, max_r
 
 
 def champion_opponent(evaluator, tables):
-    def choose(params, state, public, sides, legal, seeds, requests):
-        observation = _observe(state, public, sides, legal, tables)
+    def choose(params, state, public, sides, legal, seeds, requests, *, known_disabled=None):
+        observation = _observe(state, public, sides, legal, tables, known_disabled=known_disabled)
         action, valid = _choose(champion_slot(evaluator, params, observation), observation)
         return encoder.map_actions(observation, state, sides, action), valid
 

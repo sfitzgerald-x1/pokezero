@@ -59,7 +59,7 @@ def scores(tables, moves, owner_species, foe_species, hp, max_hp):
 
 
 def opponent(tables, struggle):
-    def choose(params, state, public, sides, legal, seeds, requests):
+    def choose(params, state, public, sides, legal, seeds, requests, *, known_disabled=None):
         rows = jnp.arange(len(sides))
         active = state.active[rows, sides]
         foe_active = state.active[rows, 1 - sides]
