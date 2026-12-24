@@ -1031,7 +1031,25 @@ NOT_COMPARED = (
     'Foresight, Lock-On, Nightmare, Curse, Uproar, Rage, Bide, Imprison, Grudge, Snatch, Magic Coat, Charge, '
     'Stockpile and two-turn charge volatiles (moves that create them are not filler; a move '
     'under proof that defines one of them is HARNESS_GAP)',
+    # Gen 3 batch W26 (M13), PROVISIONAL: COPY_LEAVES below.
+    "W26's internal copy/conversion leaves (mimic_restore, pp_ups, last_used_move / last_used_type, "
+    'conversion_type_draws) as leaves; each is compared through its observable effect (COPY_LEAVES)',
 )
+# Gen 3 batch W26 (M13), PROVISIONAL: the engine leaves Mimic, Sketch, Role Play, Skill Swap, Conversion, Conversion 2,
+# Camouflage and Psych Up add (gpu_engine/state.py), BY NAME, with how a move proof sees each. Their defining state (move
+# identities, pp, types, ability, stat stages) is already in COMPARED; none of these leaves is read off the simulator
+# directly, so a proof that needs one compared as a leaf is HARNESS_GAP until the harness reads the named simulator field.
+COPY_LEAVES = MappingProxyType({
+    'mimic_restore': "pokemon.baseMoveSlots[i].pp for a slot Mimic overwrote (sim/pokemon.ts:1541 restores it at "
+                     "clearVolatile): compared through the reverted move identity and pp after a switch-out or faint",
+    'pp_ups': "pokemon.baseMoveSlots ppUps / calculatePP (sim/battle.ts:2407-2412): no engine reader in this tree; "
+              "compared through maxpp only once a reader (Leppa's cap) exists",
+    'last_used_move': "pokemon.lastMoveUsed (data/mods/gen3/scripts.ts:145), distinct from last_move (lastMove): "
+                      "compared through Conversion 2's resulting type",
+    'last_used_type': "pokemon.lastMoveUsed.type after ModifyMove: compared through Conversion 2's resulting type",
+    'conversion_type_draws': "the saved suspended-turn copy of ChanceInputs.conversion_type: a chance operand, carried "
+                             "by the tape (chance_hooks.cjs role 'conversion_type'), compared through the resulting type",
+})
 # Simulator volatiles the comparison maps. Each is compared to an engine leaf, or (TURN_LOCAL) declared to carry no
 # state across a request boundary, with the reason.
 MAPPED_VOLATILES = frozenset({'substitute', 'confusion', 'leechseed', 'ingrain', 'destinybond', 'attract', 'flinch',

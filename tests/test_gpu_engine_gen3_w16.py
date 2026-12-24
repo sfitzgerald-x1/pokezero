@@ -178,8 +178,8 @@ class LayoutTests(unittest.TestCase):
         layers = np.asarray(empty_state(3).stockpile_layers)
         self.assertEqual((layers.shape, layers.dtype, int(layers.sum())), ((3, 2, 6), np.dtype('int32'), 0))
         self.assertEqual((len(transition.MoveTable._fields), transition.MoveTable._fields[45:]),
-                         (52, ('stockpile', 'locked_moves', 'two_turn', 'move_targets', 'restrictions', 'markers',
-                               'special_damage')))
+                         (53, ('stockpile', 'locked_moves', 'two_turn', 'move_targets', 'restrictions', 'markers',
+                               'special_damage', 'copy')))
         self.assertIsNone(transition.MoveTable._field_defaults['stockpile'])
         table = transition.tables_from_metadata(metadata())
         self.assertEqual(np.flatnonzero(np.asarray(table.stockpile.stockpile)).tolist(), [STOCKPILE])

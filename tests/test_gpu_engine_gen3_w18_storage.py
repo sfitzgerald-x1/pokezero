@@ -60,11 +60,11 @@ class StateSchemaTests(unittest.TestCase):
         self.assertEqual(self.g.PRE_CRIT_THIRD_FIELDS, self.W21_COMPLETE)
         self.assertEqual(self.g.STATE_FIELDS, self.CURRENT)
         self.assertEqual(self.W21_COMPLETE | frozenset(W18), self.g.PRE_LAST_ITEM_FIELDS)
-        self.assertEqual(self.g.STATE_SCHEMAS[:3], (self.CURRENT, self.g.PRE_LAST_ITEM_FIELDS, self.W21_COMPLETE))
-        for schema in self.g.STATE_SCHEMAS[2:]:
+        self.assertEqual(self.g.STATE_SCHEMAS[:4], (self.CURRENT, self.g.PRE_COPY_FIELDS, self.g.PRE_LAST_ITEM_FIELDS, self.W21_COMPLETE))
+        for schema in self.g.STATE_SCHEMAS[3:]:
             with self.subTest(fields=len(schema)):
                 self.assertNotIn('crit_third_draws', schema)
-                self.assertNotIn(schema | frozenset(W18), self.g.STATE_SCHEMAS[2:])
+                self.assertNotIn(schema | frozenset(W18), self.g.STATE_SCHEMAS[3:])
 
     def test_w21_w05_and_w13_roots_decode_with_a_zero_copy(self):
         for complete in (self.W21_COMPLETE, self.W05_COMPLETE, self.W13_COMPLETE):
@@ -79,7 +79,7 @@ class StateSchemaTests(unittest.TestCase):
                         self.assertEqual(np.asarray(getattr(state, name)).tolist(), p[name], name)
 
     def test_every_older_layout_decodes_with_a_zero_copy(self):
-        for fields in self.g.STATE_SCHEMAS[3:]:
+        for fields in self.g.STATE_SCHEMAS[4:]:
             with self.subTest(fields=len(fields)):
                 p, lay = self.w04.packet(fields), self.w04.layout(fields)
                 if fields == self.g.PRE_TRANSFORM_FIELDS:      # the four-column effect generation
@@ -197,7 +197,7 @@ class ConditionedFutureTests(unittest.TestCase):
         args = (physical, (), cf._NO_BLOCK, (0, 0), (0, 0))
         older = dict(saved_residual_ties=(0,) * 8, saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=(0, 0),
                      saved_lock_fatigue=(0, 0), saved_item_pick=(0, 0), saved_quick_claw=-1,
-                     saved_held_extra=((0,) * 15,) * 2, last_item=(0, 0))
+                     saved_held_extra=((0,) * 15,) * 2, last_item=(0, 0), saved_conversion_type=(0, 0))
         with self.assertRaises(TypeError):
             cf._complete_key(*args, **older)                                      # crit_third missing: no default
         with self.assertRaises(TypeError):
@@ -227,12 +227,12 @@ class RegistryTests(unittest.TestCase):
     @unittest.skipUnless(HAS_JAX, 'requires JAX')
     def test_ordinary_law_registration(self):
         from gpu_engine import ordinary_law
-        self.assertEqual(ordinary_law.JAX_ONLY_CHANCE[-2:], ('held_extra', 'crit_third'))
+        self.assertEqual(ordinary_law.JAX_ONLY_CHANCE[-3:], ('held_extra', 'crit_third', 'conversion_type'))
         self.assertEqual(ordinary_law.CRIT_THIRD_REFUSAL, 'ORDINARY_NATIVE_CRIT_THIRD_CONSUMER')
         self.assertEqual(len(ordinary_law.CRIT_THIRD_BANK), 12)
         self.assertEqual(ordinary_law.CRIT_THIRD_BANK[0], ('crit_third_draws.0.0', 'crit_third.0.1', 3))
         self.assertEqual(ordinary_law.CRIT_THIRD_BANK[-1], ('crit_third_draws.1.5', 'crit_third.1.6', 3))
-        self.assertEqual(ordinary_law.BANK[-12:], ordinary_law.CRIT_THIRD_BANK)   # after W21's bank
+        self.assertEqual(ordinary_law.BANK[-14:-2], ordinary_law.CRIT_THIRD_BANK)   # after W21's bank, before W26's
         self.assertFalse([c for _, c, _ in ordinary_law.NATIVE_BANK if c.startswith('crit_third.')])
 
     def test_suspension_fields(self):
@@ -240,7 +240,7 @@ class RegistryTests(unittest.TestCase):
         node = next(n for n in ast.parse(source).body if isinstance(n, ast.Assign)
                     and any(isinstance(t, ast.Name) and t.id == 'SUSPENSION_FIELDS' for t in n.targets))
         fields = ast.literal_eval(node.value)
-        self.assertEqual(tuple(fields[-2:]), ('held_extra_draws', 'crit_third_draws'))
+        self.assertEqual(tuple(fields[-3:]), ('held_extra_draws', 'crit_third_draws', 'conversion_type_draws'))
         self.assertIn("(2,6)if name=='crit_third_draws'", source)
 
     def test_future_state_field(self):
@@ -250,27 +250,29 @@ class RegistryTests(unittest.TestCase):
 
     def test_table_gate_generation(self):
         from gpu_engine import table_gate
-        self.assertEqual(table_gate.CURRENT_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v14')
+        w26 = ('state.conversion_type_draws', 'state.last_used_move', 'state.last_used_type', 'state.mimic_restore', 'state.pp_ups')
+        self.assertEqual(table_gate.CURRENT_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v15')
+        self.assertEqual(table_gate.V14_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v14')
         self.assertEqual(table_gate.V13_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v13')
         self.assertEqual(table_gate.V12_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v12')
         self.assertEqual(table_gate.SNAPSHOT_SCHEMAS[table_gate.V12_SNAPSHOT_SCHEMA].omitted_leaves,
-                         ('state.crit_third_draws', 'state.last_item'))
+                         tuple(sorted(('state.crit_third_draws', 'state.last_item') + w26)))
         self.assertEqual(table_gate.SNAPSHOT_SCHEMAS[table_gate.V13_SNAPSHOT_SCHEMA].omitted_leaves,
-                         ('state.last_item',))
+                         tuple(sorted(('state.last_item',) + w26)))
         self.assertIn('state.crit_third_draws', table_gate.ADDED_LEAVES)
 
     @unittest.skipUnless(HAS_JAX, 'requires JAX')
     def test_pending_tail_operands(self):
         from gpu_engine import pending_chance, phase_d_tail
-        self.assertEqual(phase_d_tail.SAVED_OPERANDS[-1], ('crit_third_draws', 'crit_third'))
-        self.assertEqual(pending_chance._Residual._fields[-1], 'crit_third')
+        self.assertEqual(phase_d_tail.SAVED_OPERANDS[-2], ('crit_third_draws', 'crit_third'))
+        self.assertEqual(pending_chance._Residual._fields[-2], 'crit_third')
 
     @unittest.skipUnless(HAS_JAX, 'requires JAX')
     def test_capsule_readers_accept_the_optional_stream(self):
         from gpu_engine import device_rollout_truth, v5_depth1_provider, v2e_diff
         self.assertIn('crit_third', device_rollout_truth.OPTIONAL_CAPSULE_FIELDS)
         self.assertIn('crit_third', v5_depth1_provider.KEY_DERIVED_CHANCE)
-        self.assertEqual(v2e_diff.CUDA_CHANCE_DEFERRED[-1], 'crit_third')     # the registered CUDA gap
+        self.assertEqual(v2e_diff.CUDA_CHANCE_DEFERRED[-2:], ('crit_third', 'conversion_type'))     # registered CUDA gaps
 
     def test_simulator_adapter_and_probe(self):
         from gpu_engine import effect_probe as ep

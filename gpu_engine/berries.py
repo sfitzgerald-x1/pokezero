@@ -159,13 +159,24 @@ def from_metadata(metadata):
                       jnp.asarray(boosts), jnp.asarray(maximum, jnp.int32))
 
 
-def slot_max_pp(table, moves, transformed=None, own_moves=None):
+def slot_max_pp(table, moves, transformed=None, own_moves=None, *, pp_ups=None):
     """Each slot's Showdown maxpp ([..., 4] int32) for the active's current `moves` ([..., 4]).
 
-    transformed ([...] bool) / own_moves ([..., 4], the saved original moves, state.transform_moves of the side): a
-    transformed slot i takes calculatePP(copied move, ppUps[i] || 0), ppUps[i] = 3 when own_moves[i] is a move that is
-    not noPPBoosts, else 0 (sim/pokemon.ts:1341, :382). The empty id gives 0."""
+    pp_ups ([..., 4], keyword; Gen 3 batch W26, P6): the immutable constructor PP Ups of each slot (BattleState.pp_ups,
+    written once at team build by copy_moves.constructor_pp_ups). When given it is the ONLY PP-Up source:
+    calculatePP(current move, pp_ups[slot]) for every slot kind (ordinary, sketched, mimicked, transformed), and
+    `transformed` / `own_moves` are ignored. WIRE-RULINGS M13.R3 / R8 and the W09 row: the inference below (from the
+    current or saved move ids) is NOT a valid substitute once Sketch or Transform can rewrite a slot; the Leppa wire
+    (W09) must pass pp_ups. No engine call site exists yet (only tests call this function).
+
+    Legacy path (pp_ups None), kept bit-for-bit for its existing callers: transformed ([...] bool) / own_moves ([..., 4],
+    the saved original moves, state.transform_moves of the side): a transformed slot i takes calculatePP(copied move,
+    ppUps[i] || 0), ppUps[i] = 3 when own_moves[i] is a move that is not noPPBoosts, else 0 (sim/pokemon.ts:1341, :382).
+    The empty id gives 0."""
     moves = jnp.asarray(moves, jnp.int32)
+    if pp_ups is not None:
+        ups = jnp.asarray(pp_ups, jnp.int32)
+        return jnp.where(table.no_pp_boosts[moves], table.base_pp[moves], table.base_pp[moves] * (5 + ups) // 5)
     plain = table.max_pp[moves]
     if transformed is None:
         return plain

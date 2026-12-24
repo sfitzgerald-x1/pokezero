@@ -824,7 +824,7 @@ class FutureIdentityTests(unittest.TestCase):
         saved = dict(saved_residual_ties=(0,) * 8, saved_multihit=((0,) * 20,) * 2,
                      saved_delayed_accuracy=(0, 0), saved_lock_fatigue=(0, 0), saved_item_pick=(0, 0),
                      saved_quick_claw=-1, saved_held_extra=((0,) * 15,) * 2,
-                     saved_crit_third=cf._NO_CRIT_THIRD, last_item=(0, 0))
+                     saved_crit_third=cf._NO_CRIT_THIRD, last_item=(0, 0), saved_conversion_type=(0, 0))
         for order in ((2, 0, 1, 3, 4, 5), (2, 1, 0, 3, 4, 5)):
             f, data, meta, native = self.root(order)
             future = f.canonical_jax_future(data, None, meta, certificate=native.certificate)
@@ -1053,13 +1053,14 @@ class StorageTests(unittest.TestCase):
     def test_t20_the_generation(self):
         from gpu_engine.state import BattleState
         self.assertEqual(BattleState._fields[108:111], ('fury_cutter_mult', 'fury_cutter_turns', 'party_order'))
-        self.assertEqual((len(self.g.STATE_FIELDS), len(self.g.PRE_LAST_ITEM_FIELDS), len(self.g.PRE_CRIT_THIRD_FIELDS),
-                          len(self.g.PRE_HELD_EXTRA_FIELDS), len(self.g.PRE_PARTY_ORDER_FIELDS)),
-                         (115, 114, 113, 111, 108))
-        self.assertEqual(self.g.STATE_SCHEMAS[:5],
-                         (self.g.STATE_FIELDS, self.g.PRE_LAST_ITEM_FIELDS, self.g.PRE_CRIT_THIRD_FIELDS,
-                          self.g.PRE_HELD_EXTRA_FIELDS, self.g.PRE_PARTY_ORDER_FIELDS))
-        for schema in self.g.STATE_SCHEMAS[4:]:
+        self.assertEqual((len(self.g.STATE_FIELDS), len(self.g.PRE_COPY_FIELDS), len(self.g.PRE_LAST_ITEM_FIELDS),
+                          len(self.g.PRE_CRIT_THIRD_FIELDS), len(self.g.PRE_HELD_EXTRA_FIELDS),
+                          len(self.g.PRE_PARTY_ORDER_FIELDS)),
+                         (120, 115, 114, 113, 111, 108))
+        self.assertEqual(self.g.STATE_SCHEMAS[:6],
+                         (self.g.STATE_FIELDS, self.g.PRE_COPY_FIELDS, self.g.PRE_LAST_ITEM_FIELDS,
+                          self.g.PRE_CRIT_THIRD_FIELDS, self.g.PRE_HELD_EXTRA_FIELDS, self.g.PRE_PARTY_ORDER_FIELDS))
+        for schema in self.g.STATE_SCHEMAS[5:]:
             self.assertFalse(set(self.g.W17_FIELDS) & schema)
             for name in self.g.W17_FIELDS:
                 self.assertNotIn(schema | {name}, self.g.STATE_SCHEMAS)

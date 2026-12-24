@@ -294,6 +294,28 @@ WAVE10_REPLACED=frozenset({
  ('engine_source_frame_witness.py','mappings'),
  ('ordinary_law.py','mappings'),
 })
+# Wave-11 integration (W26 M13: Camouflage/Conversion/Conversion 2/Mimic/Psych Up/Role Play/Sketch/Skill Swap +
+# pp_ups + lastMoveUsed + conversion_type stream + copy_moves.py source enrolment) stacked on Wave 10:
+#  - chance_consumers.py, phase_d_chance.py, conditional_law.py, ordinary_law.py: BODY replaced (conversion_type
+#    declarations, saved copy, refusals, live line citations; DOMAIN_MODULES / KERNEL_MODULES gain copy_moves, 49 -> 50).
+#  - chance_consumers_pins.py, phase_d_chance.py (DOMAIN_PINS), conditional_law.py (KERNEL_PINS), ordinary_law.py
+#    (DOMAIN_PINS) and engine_source_frame_witness.py (SOURCE_PINS, 112 -> 113): MAPPINGS replaced (+copy_moves.py).
+#  - Kept: chance_consumers.py's mappings, chance_consumers_pins.py's body, engine_source_frame_witness.py's body.
+WAVE11_CERTIFIED={
+ 'chance_consumers.py':('e4a374f7f39efdc2223abe07601149ac0f90e8024154b4a5c8e160631d07f182',
+                        WAVE10_CERTIFIED['chance_consumers.py'][1]),
+ 'chance_consumers_pins.py':(WAVE10_CERTIFIED['chance_consumers_pins.py'][0],
+                             'f2b8fbc90c00964d50c50d48b474b0f47dc43e57cfe22c38b8ab737d10b435a6'),
+ 'phase_d_chance.py':('70e9826931bf84629dafe5b54d8631796900434c100399c4f146f3d660a0d4fb',
+                      'f2b8fbc90c00964d50c50d48b474b0f47dc43e57cfe22c38b8ab737d10b435a6'),
+ 'conditional_law.py':('b13e05570bcf14bac3e4b33274c116290ddd3c66a9dfb3feaef635c0dd2fe6c0',
+                       '2d5749adbf1d40cd31e8c0f07fb5da543809887bb885d0baf82a8b430c4d07b7'),
+ 'engine_source_frame_witness.py':(WAVE10_CERTIFIED['engine_source_frame_witness.py'][0],
+                                   'ff3da241b527bdaadcfd226cf2ca0086a386408b8116237fe75482c03c8537cd'),
+ 'ordinary_law.py':('8240ae2132db24fb1534bc97ec50969e22ecda716cba840c329134d77933aaa2',
+                    'b171d5420d3e55293ece345c398649a1c82318a7ae5aeaa03bc5233e45f97a72'),
+}
+WAVE11_REPLACED=WAVE2_REPLACED
 class DoubleEdgeSourceBindingTests(unittest.TestCase):
  def test_device_port_recertification_keeps_guards_and_inventory(self):
   # Re-certify the already integrated device/driver source, without changing
@@ -320,7 +342,7 @@ class DoubleEdgeSourceBindingTests(unittest.TestCase):
   # The wave-1 integration re-certifies (WAVE1_CERTIFIED above; PRE_WAVE1_CERTIFIED keeps the values it replaces).
   # The wave-2 integration re-certifies again (WAVE2_CERTIFIED above; WAVE1_CERTIFIED keeps the values it replaces, and
   # its own classification against PRE_WAVE1_CERTIFIED is still asserted as history).
-  # The wave-4..wave-7 integrations re-certify in sequence (WAVE7_CERTIFIED above; waves 2..6 are kept as history).
+  # The wave-4..wave-11 integrations re-certify in sequence (WAVE11_CERTIFIED above; waves 2..10 are kept as history).
   # Python-version-independent content sha256 pins of (body UTF-8 source text excluding constant assigns,
   # mapping-keys JSON) for each certified file vs working tree.
   self.assertEqual(set(PRE_WAVE1_CERTIFIED),set(CERTIFIED_FILES))
@@ -335,9 +357,10 @@ class DoubleEdgeSourceBindingTests(unittest.TestCase):
   self.assertEqual(set(W21_CERTIFIED),set(CERTIFIED_FILES))
   self.assertEqual(set(WAVE9_CERTIFIED),set(CERTIFIED_FILES))
   self.assertEqual(set(WAVE10_CERTIFIED),set(CERTIFIED_FILES))
-  self.assertTrue({file for file,_ in WAVE1_REPLACED|WAVE2_REPLACED|WAVE3_REPLACED|WAVE4_REPLACED|WAVE5_REPLACED|WAVE6_REPLACED|WAVE7_REPLACED|W17_REPLACED|W21_REPLACED|WAVE9_REPLACED|WAVE10_REPLACED}<=set(CERTIFIED_FILES))
+  self.assertEqual(set(WAVE11_CERTIFIED),set(CERTIFIED_FILES))
+  self.assertTrue({file for file,_ in WAVE1_REPLACED|WAVE2_REPLACED|WAVE3_REPLACED|WAVE4_REPLACED|WAVE5_REPLACED|WAVE6_REPLACED|WAVE7_REPLACED|W17_REPLACED|W21_REPLACED|WAVE9_REPLACED|WAVE10_REPLACED|WAVE11_REPLACED}<=set(CERTIFIED_FILES))
   actual={file:certified_digests(file) for file in CERTIFIED_FILES}
-  # The two planners pin the same file inventories (SOURCE_PINS, DOMAIN_PINS), before and after waves 1-10.
+  # The two planners pin the same file inventories (SOURCE_PINS, DOMAIN_PINS), before and after waves 1-11.
   self.assertEqual(PRE_WAVE1_CERTIFIED['chance_consumers_pins.py'][1],PRE_WAVE1_CERTIFIED['phase_d_chance.py'][1])
   self.assertEqual(WAVE1_CERTIFIED['chance_consumers_pins.py'][1],WAVE1_CERTIFIED['phase_d_chance.py'][1])
   self.assertEqual(WAVE2_CERTIFIED['chance_consumers_pins.py'][1],WAVE2_CERTIFIED['phase_d_chance.py'][1])
@@ -349,13 +372,14 @@ class DoubleEdgeSourceBindingTests(unittest.TestCase):
   self.assertEqual(W17_CERTIFIED['chance_consumers_pins.py'][1],W17_CERTIFIED['phase_d_chance.py'][1])
   self.assertEqual(WAVE9_CERTIFIED['chance_consumers_pins.py'][1],WAVE9_CERTIFIED['phase_d_chance.py'][1])
   self.assertEqual(WAVE10_CERTIFIED['chance_consumers_pins.py'][1],WAVE10_CERTIFIED['phase_d_chance.py'][1])
+  self.assertEqual(WAVE11_CERTIFIED['chance_consumers_pins.py'][1],WAVE11_CERTIFIED['phase_d_chance.py'][1])
   self.assertEqual(actual['chance_consumers_pins.py'][1],actual['phase_d_chance.py'][1])
   for file in CERTIFIED_FILES:
-   for name,got,old,wave1,wave2,wave3,wave4,wave5,wave6,wave7,w17,w21,wave9,want in zip(('body','mappings'),actual[file],PRE_WAVE1_CERTIFIED[file],
+   for name,got,old,wave1,wave2,wave3,wave4,wave5,wave6,wave7,w17,w21,wave9,wave10,want in zip(('body','mappings'),actual[file],PRE_WAVE1_CERTIFIED[file],
                                                                               WAVE1_CERTIFIED[file],WAVE2_CERTIFIED[file],WAVE3_CERTIFIED[file],
                                                                               WAVE4_CERTIFIED[file],WAVE5_CERTIFIED[file],WAVE6_CERTIFIED[file],
                                                                               WAVE7_CERTIFIED[file],W17_CERTIFIED[file],W21_CERTIFIED[file],WAVE9_CERTIFIED[file],
-                                                                              WAVE10_CERTIFIED[file]):
+                                                                              WAVE10_CERTIFIED[file],WAVE11_CERTIFIED[file]):
     with self.subTest(file=file,part=name):
      # History: the wave-1 generation's classification against the pre-wave-1 one (both reviewed, both kept).
      if (file,name) in WAVE1_REPLACED:
@@ -407,15 +431,20 @@ class DoubleEdgeSourceBindingTests(unittest.TestCase):
       self.assertNotEqual(wave9,w21,(file,name))
      else:
       self.assertEqual(wave9,w21,(file,name))
-     # Current: the wave-10 generation (W24 M10 + W20 unrefusal) against wave 9, on the live bytes.
+     # History: the wave-10 generation (W24 M10 + W20 unrefusal) against wave 9, on the live bytes.
      if (file,name) in WAVE10_REPLACED:
-      self.assertNotEqual(got,wave9,f'{file} {name}: declared changed by wave 10 but still equals {wave9}')
-      if want==REFERENCE_NEEDED:
-       self.fail(f'PLACEHOLDER NOT INSTALLED (REFERENCE NEEDED): {PRINT_CERTIFIED}  (prints WAVE10_CERTIFIED[{file!r}] '
-                 f'{name}; replaces {wave9})')
-      self.assertNotEqual(want,wave9,(file,name))
+      self.assertNotEqual(wave10,wave9,(file,name))
      else:
-      self.assertEqual(want,wave9,f'{file} {name}: not a declared wave-10 replacement, so it must keep {wave9}')
+      self.assertEqual(wave10,wave9,f'{file} {name}: not a declared wave-10 replacement, so it must keep {wave9}')
+     # Current: the wave-11 generation (W26 M13) against wave 10, on the live bytes.
+     if (file,name) in WAVE11_REPLACED:
+      self.assertNotEqual(got,wave10,f'{file} {name}: declared changed by wave 11 but still equals {wave10}')
+      if want==REFERENCE_NEEDED:
+       self.fail(f'PLACEHOLDER NOT INSTALLED (REFERENCE NEEDED): {PRINT_CERTIFIED}  (prints WAVE11_CERTIFIED[{file!r}] '
+                 f'{name}; replaces {wave10})')
+      self.assertNotEqual(want,wave10,(file,name))
+     else:
+      self.assertEqual(want,wave10,f'{file} {name}: not a declared wave-11 replacement, so it must keep {wave10}')
      self.assertEqual(got,want,(file,name))
  def test_all_three_domain_guards_and_every_owned_mapping_pin(self):
   # Gen 3 enrolments, each in its sorted position: formula_moves (W03), ohko (OHKO enrolment), side_conditions (W04),
@@ -423,11 +452,11 @@ class DoubleEdgeSourceBindingTests(unittest.TestCase):
   # multihit (wave-2 integration, W05: 35 -> 38), berries and power_markers (Rage / Leppa batch: 38 -> 40),
   # future_attack (W08) and gated_moves (W12, wave 3: 40 -> 42), stockpile (W16, wave 4: 42 -> 43),
   # locked_moves (W06, wave 5: 43 -> 44), two_turn (W07, wave 6: 44 -> 45), restrictions (W10, wave 7: 45 -> 46),
-  # party_order + special_damage (W17: 46 -> 48), and item_transfer (W24, wave 10: 48 -> 49).
-  modules='absorption action_history baton berries combat critical damage_moves effects encore entry focus_punch forecast formula_moves future_attack gated_moves held_extra infatuation item_transfer items linked_traps locked_moves markers mechanics multihit ohko party_order phazing power_markers pressure pursuit random_power request_law residual_order residual_volatiles restrictions secondary self_destruct side_conditions sleep_talk solar_beam special_damage state stockpile sustain transform transition two_turn variable_moves weather'.split()
+  # party_order + special_damage (W17: 46 -> 48), item_transfer (W24, wave 10: 48 -> 49), and copy_moves (W26, wave 11: 49 -> 50).
+  modules='absorption action_history baton berries combat copy_moves critical damage_moves effects encore entry focus_punch forecast formula_moves future_attack gated_moves held_extra infatuation item_transfer items linked_traps locked_moves markers mechanics multihit ohko party_order phazing power_markers pressure pursuit random_power request_law residual_order residual_volatiles restrictions secondary self_destruct side_conditions sleep_talk solar_beam special_damage state stockpile sustain transform transition two_turn variable_moves weather'.split()
   self.assertEqual(modules,sorted(modules))
   self.assertEqual(len(modules),len(set(modules)))
-  self.assertEqual(len(modules),49)
+  self.assertEqual(len(modules),50)
   # the production module lists the gates walk name exactly these modules, in this order
   from tests._source_pins import modules as module_list
   for file,name in [('chance_consumers.py','DOMAIN_MODULES'),('phase_d_chance.py','DOMAIN_MODULES'),('conditional_law.py','KERNEL_MODULES')]:self.assertEqual(module_list(file,name),modules,(file,name))
@@ -448,7 +477,7 @@ class DoubleEdgeSourceBindingTests(unittest.TestCase):
 if __name__=='__main__':
  import sys
  if sys.argv[1:]==['--print-certified']:
-  # Prints the current values, one line per certified file: name, body sha256, mappings sha256 (wave 10: the values
-  # WAVE10_CERTIFIED needs; only its declared WAVE10_REPLACED components are new, the others must equal WAVE9_CERTIFIED).
+  # Prints the current values, one line per certified file: name, body sha256, mappings sha256 (wave 11: the values
+  # WAVE11_CERTIFIED needs; only its declared WAVE11_REPLACED components are new, the others must equal WAVE10_CERTIFIED).
   for file in CERTIFIED_FILES:print(file,*certified_digests(file))
  else:unittest.main()

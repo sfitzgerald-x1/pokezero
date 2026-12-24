@@ -24,6 +24,26 @@ FIELDS = {
 }
 
 
+# Gen 3 batch W26 (WIRE-RULINGS M13.R3, R8; P6, conditional on W09), PROVISIONAL: host mirror of
+# copy_moves.constructor_pp_ups for the packed pool. The pool's "moves" field is the team constructor's SET moves, so
+# this is constructor provenance, not an inference from a battle's current slots: 3 PP Ups for every set move, 0 for a
+# noPPBoosts move (Sketch, Struggle; copy_moves.NO_PP_BOOSTS, sim/pokemon.ts:382) and for an empty slot. The packed
+# format (FIELDS) is unchanged; transition.state_from_pool takes a pool "pp_ups" array verbatim when one is supplied.
+NO_PP_BOOSTS = frozenset({"sketch", "struggle"})
+PP_UPS = 3
+
+
+def constructor_pp_ups(moves, move_names):
+    """[..., 6, 4] int8 PP Ups from packed set moves ([..., 6, 4] ids) and the pool's move vocabulary."""
+    moves = np.asarray(moves)
+    if moves.shape[-2:] != (6, 4) or moves.dtype.kind not in "iu":
+        raise ValueError("pp_ups needs integer set moves shaped [..., 6, 4]")
+    if np.any(moves >= len(move_names)) or np.any(moves < 0):
+        raise ValueError("out-of-vocabulary move in pp_ups provenance")
+    boosted = np.asarray([i != 0 and name not in NO_PP_BOOSTS for i, name in enumerate(move_names)])
+    return np.where(boosted[moves], PP_UPS, 0).astype(np.int8)
+
+
 def pack_stream(stream, *, count, seed_start):
     header = json.loads(next(stream))
     if (header.get("kind") != "header" or header.get("schema") != "pokezero.gpu-team-stream.v1"

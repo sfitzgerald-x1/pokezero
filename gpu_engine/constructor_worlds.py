@@ -1186,6 +1186,27 @@ def fix_recharge(state,facts):
     return state if np.array_equal(new,counter)else state._replace(recharge_counter=jnp.asarray(new,state.recharge_counter.dtype))
 
 
+PP_UPS_PROVENANCE_REFUSAL='WORLD_PP_UPS_PROVENANCE_UNVERIFIED'
+
+
+def fix_pp_ups(state,set_moves,move_names):
+    """Gen 3 batch W26 (P6, conditional on W09), PROVISIONAL: the world STATE with its immutable constructor pp_ups written
+    from the world's hypothesized SET moves ([1,2,6,4], the materializer's spec moves: constructor provenance), through
+    team_pool.constructor_pp_ups (3, or 0 for Sketch / Struggle / an empty slot). Never derived from the world's current
+    move slots, which a Sketch, Mimic or Transform may have rewritten (WIRE-RULINGS M13.R3, R8: that inference is not a
+    valid substitute). set_moves None: no constructor provenance is available, and the leaf keeps empty_state's 0, which
+    is inactive while no engine reader of pp_ups exists (Leppa's cap is W09's, unwired); a caller that needs the value
+    must refuse by PP_UPS_PROVENANCE_REFUSAL instead of calling this without set moves. A state without the leaf
+    (pre-W26 layout) is returned as is."""
+    if not hasattr(state,'pp_ups') or set_moves is None:return state
+    from . import team_pool
+    moves=np.asarray(set_moves)
+    if moves.shape!=tuple(state.pp_ups.shape):
+        raise ValueError(PP_UPS_PROVENANCE_REFUSAL+': set moves '+repr(moves.shape)+' differ from pp_ups '+repr(tuple(state.pp_ups.shape)))
+    new=team_pool.constructor_pp_ups(moves,move_names)
+    return state if np.array_equal(new,_host(state.pp_ups))else state._replace(pp_ups=jnp.asarray(new,jnp.int8))
+
+
 def fill_recharge(public,facts):
     """The public carry with the mustrecharge volatile set on each side's active that must recharge (facts.recharge). B2 keeps
     that fact in its own flag beside the volatile bag (public_active.ActiveState.recharge, merged into the bag only when it

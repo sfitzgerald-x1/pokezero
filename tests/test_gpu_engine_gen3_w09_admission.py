@@ -34,7 +34,8 @@ FAMILY = {'cheriberry': 'I-cureberry', 'chestoberry': 'I-cureberry', 'pechaberry
 SOURCE = {'cheriberry': 'data/items.ts:848', 'chestoberry': 'data/items.ts:889', 'pechaberry': 'data/items.ts:4523',
           'rawstberry': 'data/items.ts:5094', 'aspearberry': 'data/items.ts:292', 'persimberry': 'data/items.ts:4544'}
 # The move copiers and callers that W09 leaves unadmitted while its Leppa refusal is active.
-COPIERS = ('metronome', 'assist', 'mirrormove', 'mimic', 'sketch')
+# Moves that still stay unported while RL:leppaberry is active (recycle was admitted by W24; mimic/sketch by W26).
+COPIERS = ('metronome', 'assist', 'mirrormove')
 EXTRA = (*refusal.EXTRA, ('species', 'mew'), *(('moves', m) for m in (*COPIERS, 'recycle', 'transform', 'trick')))
 
 
@@ -152,11 +153,15 @@ class LeppaTransformPoolRefusalTests(unittest.TestCase):
                 self.assertIn(ported.Finding(0, 0, 'move', move, 'unported'), findings)
 
     def test_recycle_is_refused_with_leppa(self):
-        """Rule 8: W24 admits Recycle (gpu_engine/ported/m10.json), while rage_leppa.json's RL:leppaberry conditional
-        still refuses Leppa beside Recycle until RL's rule is retired."""
-        self.assertIn('recycle', self.plist.moves)
-        findings = self.refused([[self.m(0, 0, moves=('recycle', 'tackle'), item='leppaberry')]])
-        self.assertIn(ported.Finding(0, 0, 'item', 'leppaberry', 'RL:leppaberry:invalid_with:move:recycle'), findings)
+        """Rule 8: W24 admits Recycle (gpu_engine/ported/m10.json) and W26 admits Mimic and Sketch
+        (gpu_engine/ported/m13.json), while rage_leppa.json's RL:leppaberry conditional still refuses Leppa beside each
+        of them until RL's rule is retired."""
+        for move in ('recycle', 'mimic', 'sketch'):
+            with self.subTest(move=move):
+                self.assertIn(move, self.plist.moves)
+                findings = self.refused([[self.m(0, 0, moves=(move, 'tackle'), item='leppaberry')]])
+                self.assertIn(ported.Finding(0, 0, 'item', 'leppaberry', f'RL:leppaberry:invalid_with:move:{move}'),
+                              findings)
 
     def test_the_real_vocabulary_names_every_operand(self):
         if not refusal.FULL_VOCABULARY_FIXTURE.exists():

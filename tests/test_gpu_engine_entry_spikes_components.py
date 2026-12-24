@@ -115,7 +115,7 @@ class EntrySpikesComponentTests(unittest.TestCase):
  def test_static_default_physics_prefix_and_original_callback(self):
   from gpu_engine_transition_certification import CURRENT_TRANSITION
   old=ast.parse(subprocess.check_output(['git','show','ad7ecc8987d849921aea7db9c10c46d363507674:gpu_engine/entry.py'],text=True))
-  # W16's declared departure edit (Stockpile layers) is undone first; that test proves the declaration exact.
+  # W16..W17 declared departure edits are undone first; ordinary.undo_entry undoes W04b + W23 + W10 + W26.
   from test_gpu_engine_ordinary_intimidate_entry import undo_w16_entry
   new=ast.parse(undo_w16_entry(Path('gpu_engine/entry.py').read_text()))
   certified=ast.parse(subprocess.check_output(['git','show',CURRENT_TRANSITION+':gpu_engine/entry.py'],text=True))

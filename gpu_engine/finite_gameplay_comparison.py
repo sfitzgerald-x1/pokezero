@@ -80,10 +80,6 @@ RESIDUAL_TIES_FIELDS = ('residual_tie_draws',)
 PRE_MULTIHIT_FIELDS = PRE_RESIDUAL_TIES_FIELDS | frozenset(RESIDUAL_TIES_FIELDS)
 # + Gen 3 batch W05's one saved suspended-turn copy of ChanceInputs.multihit (M01.R5; [B,2,20] int32, column c in
 # [0, multihit.MULTIHIT_BOUNDS[c]), zero when the turn is not suspended; state.multihit_draws; generation identifier
-# `multihit_draws`). Every layout above predates it and decodes with the whole bank zero, which is exact: no engine
-# before W05 ran a multi-hit member's hit loop (the copy's only reader), so no saved turn's later hits depended on it.
-# A layout carrying the leaf must be a complete layout from W05 on; the leaf on any older layout is not accepted and
-# refuses, and a malformed packet refuses (it is never decoded as an older generation).
 MULTIHIT_FIELDS = ('multihit_draws',)
 # The complete W05 layout (84 fields): the current layout before Gen 3 batch W08's delayed-attack leaves.
 PRE_FUTURE_ATTACK_FIELDS = PRE_MULTIHIT_FIELDS | frozenset(MULTIHIT_FIELDS)
@@ -202,13 +198,24 @@ PRE_LAST_ITEM_FIELDS = PRE_CRIT_THIRD_FIELDS | frozenset(CRIT_THIRD_FIELDS)
 # item any handler eats or uses, items.ItemTable.consumed). Otherwise it REFUSES by name
 # (HISTORICAL_LAST_ITEM_UNAVAILABLE); no zero history is invented.
 LAST_ITEM_FIELDS = ('last_item',)
-STATE_FIELDS = PRE_LAST_ITEM_FIELDS | frozenset(LAST_ITEM_FIELDS)
-STATE_SCHEMAS = (STATE_FIELDS, PRE_LAST_ITEM_FIELDS, PRE_CRIT_THIRD_FIELDS, PRE_HELD_EXTRA_FIELDS,
+# The complete Wave 10 / W24 layout (115 fields): the layout before Gen 3 batch W26's copy/conversion leaves.
+PRE_COPY_FIELDS = PRE_LAST_ITEM_FIELDS | frozenset(LAST_ITEM_FIELDS)
+# + Gen 3 batch W26 (M13), all five or none: mimic_restore [2,6,4] int8 (-1 = no Mimic overwrite), pp_ups [2,6,4] int8
+# (constructor PP Ups, 0 or 3), last_used_move [2,6] int32 / last_used_type [2,6] int8 (lastMoveUsed, Conversion 2's
+# reader) and conversion_type_draws [2] int32 (the saved suspended-turn copy of ChanceInputs.conversion_type): the current
+# layout (120 fields). Every layout above predates them and decodes with no_copy_leaves (see there); a layout carrying only
+# some of them, or any of them on an older layout, refuses.
+COPY_FIELDS = ('mimic_restore', 'pp_ups', 'last_used_move', 'last_used_type', 'conversion_type_draws')
+COPY_FIELD_SPECS = (('mimic_restore', 'int8', (2, 6, 4)), ('pp_ups', 'int8', (2, 6, 4)),
+                    ('last_used_move', 'int32', (2, 6)), ('last_used_type', 'int8', (2, 6)),
+                    ('conversion_type_draws', 'int32', (2,)))
+STATE_FIELDS = PRE_COPY_FIELDS | frozenset(COPY_FIELDS)
+STATE_SCHEMAS = (STATE_FIELDS, PRE_COPY_FIELDS, PRE_LAST_ITEM_FIELDS, PRE_CRIT_THIRD_FIELDS, PRE_HELD_EXTRA_FIELDS,
                  PRE_PARTY_ORDER_FIELDS, PRE_LOCK_ON_FIELDS, PRE_RESTRICTION_FIELDS, PRE_ITEM_PICK_FIELDS,
-                 PRE_LOCK_FIELDS, PRE_STOCKPILE_FIELDS, PRE_ACTIVE_MOVE_ACTIONS_FIELDS, PRE_FUTURE_ATTACK_FIELDS,
-                 PRE_MULTIHIT_FIELDS, PRE_RESIDUAL_TIES_FIELDS, PRE_RANDOM_POWER_FIELDS,
-                 PRE_SIDE_CONDITION_FIELDS, PRE_SUSPENSION_FIELDS,
-                 PRE_CURE_FIELDS, PRE_TRANSFORM_FIELDS)
+                 PRE_LOCK_FIELDS, PRE_STOCKPILE_FIELDS,
+                 PRE_ACTIVE_MOVE_ACTIONS_FIELDS, PRE_FUTURE_ATTACK_FIELDS, PRE_MULTIHIT_FIELDS,
+                 PRE_RESIDUAL_TIES_FIELDS, PRE_RANDOM_POWER_FIELDS, PRE_SIDE_CONDITION_FIELDS,
+                 PRE_SUSPENSION_FIELDS, PRE_CURE_FIELDS, PRE_TRANSFORM_FIELDS)
 HISTORICAL_I2_NATURE_UNAVAILABLE = 'HISTORICAL_I2_NATURE_UNAVAILABLE'
 HISTORICAL_LAST_ITEM_UNAVAILABLE = 'HISTORICAL_LAST_ITEM_UNAVAILABLE'
 MULTIHIT_SHAPE = (2, 20)   # per lane: [seat, column], the frozen W05 layout of multihit_draws
@@ -371,17 +378,17 @@ class ChanceControl:
         # Gen 3 batch W03b amendment: a capture made after W03b may also carry the appended random_power stream; a capture
         # made after W13 may also carry the appended residual_ties stream; a capture made after W05 may also carry the
         # appended multihit stream; one made after W08 the delayed_accuracy stream; one made after W06 the lock_fatigue
-        # stream; one made after W19 the item_pick stream; one made after W21 quick_claw and held_extra; and after W18
-        # the appended crit_third stream ([1,2,6], bound 3) (each optional).
+        # stream; one made after W19 the item_pick stream; one made after W21 quick_claw and held_extra; after W18
+        # the appended crit_third stream ([1,2,6], bound 3); and after W26 the appended conversion_type stream (each optional).
         optional=set(raw)-{'random_power','residual_ties','multihit','delayed_accuracy','lock_fatigue','item_pick',
-                           'quick_claw','held_extra','crit_third'}
+                           'quick_claw','held_extra','crit_third','conversion_type'}
         if optional not in (legacy,legacy|{'effect'},legacy|{'shed_skin'},legacy|{'effect','shed_skin'}):
             raise ValueError('complete original ChanceInputs required')
         # These are the original kernel's saved-array selectors on a suspended
         # action turn; not another RNG sample or reconstructed outcome.
         pending=bool(state.pending_residual[0])
         arrays={name:np.asarray(raw[name]) for name in raw}
-        # The appended W03b / W13 / W05 / W08 / W06 / W19 / W21 / W18 input streams, when present, are checked whole
+        # The appended W03b / W13 / W05 / W08 / W06 / W19 / W21 / W18 / W26 input streams, when present, are checked whole
         # (integral, in bound, per column for multihit/held_extra) even on a suspended turn that replays the saved copy
         # instead: a malformed captured stream is refused, never sliced.
         for name, shape, limit in (('random_power', (1, 2), 30300), ('residual_ties', (1, 8), 2),
@@ -391,7 +398,8 @@ class ChanceControl:
                                    ('item_pick', (1, 2), ITEM_PICK_BOUND),
                                    ('quick_claw', (1,), QUICK_CLAW_BOUND),
                                    ('held_extra', (1, *HELD_EXTRA_SHAPE), np.asarray(HELD_EXTRA_BOUNDS)),
-                                   ('crit_third', (1, *CRIT_THIRD_SHAPE), CRIT_THIRD_BOUND)):
+                                   ('crit_third', (1, *CRIT_THIRD_SHAPE), CRIT_THIRD_BOUND),
+                                   ('conversion_type', (1, 2), fidelity.CONVERSION_TYPE_BOUND)):
             if name in arrays and (arrays[name].shape != shape or arrays[name].dtype.kind not in 'iu'
                                    or np.any(arrays[name] < 0) or np.any(arrays[name] >= limit)):
                 raise ValueError('actual original finite chance operands required: '+name)
@@ -533,6 +541,19 @@ class ChanceControl:
                     or np.any(third>=CRIT_THIRD_BOUND)):
                 raise ValueError('actual original finite chance operands required')
             value['crit_third']=third.tolist()
+        if 'conversion_type' in raw:
+            # Gen 3 batch W26: the saved copy on a suspended turn (state.conversion_type_draws), else the step's input;
+            # chance_hooks.cjs answers Conversion's / Conversion 2's sample(possibleTypes) with items[v % n] from it. A
+            # packet from before W26 has no saved copy (restore_state's zero is a decode neutral), so a suspended turn whose
+            # capture carries the stream refuses unless the actual saved packet itself carries it (as for multihit above).
+            if pending and ('conversion_type_draws' not in captured['before']['state']
+                            or 'conversion_type_draws' not in layout):
+                raise ValueError('actual original finite chance operands required: conversion_type')
+            pick=state.conversion_type_draws[0] if pending else arrays['conversion_type'][0]
+            if (pick.shape!=(2,) or pick.dtype.kind not in 'iu' or np.any(pick<0)
+                    or np.any(pick>=fidelity.CONVERSION_TYPE_BOUND)):
+                raise ValueError('actual original finite chance operands required')
+            value['conversion_type']=pick.tolist()
         self.control.write_text(json.dumps(value));return value
 
     def end(self):
@@ -566,7 +587,8 @@ def _state_values(packet, layout):
                                      *((name, 'int32', PARTY_ORDER_SHAPE) for name in PARTY_ORDER_FIELDS),
                                      ('quick_claw_draw', 'int32', ()), ('held_extra_draws', 'int32', HELD_EXTRA_SHAPE),
                                      *((name, 'int32', CRIT_THIRD_SHAPE) for name in CRIT_THIRD_FIELDS),
-                                     ('last_item', 'int32', (2,))):
+                                     ('last_item', 'int32', (2,)),
+                                     *COPY_FIELD_SPECS):
         if extra in layout:
             spec = layout[extra]
             if tuple(spec['shape']) != extra_shape or np.dtype(spec['dtype']) != np.dtype(kind):
@@ -784,7 +806,7 @@ def refuse_unverified_i2_nature(values, i2_table):
 
 
 def no_last_item():
-    """W24's last_item for a recognised layout from before W24 (STATE_SCHEMAS[1:]): zero ([1,2] int32). Exact ONLY where
+    """W24's last_item for a recognised layout from before W24 (STATE_SCHEMAS[2:]): zero ([1,2] int32). Exact ONLY where
     historical_last_item establishes zero history; restore_state calls that first. Used only on restore_state's path."""
     return {'last_item': np.zeros((1, 2), np.int32)}
 
@@ -886,6 +908,19 @@ def no_crit_third(values):
     return {name: np.zeros((1, *CRIT_THIRD_SHAPE), np.int32) for name in CRIT_THIRD_FIELDS}
 
 
+def no_copy_leaves():
+    """W26's five leaves for a recognised layout from before W26 (STATE_SCHEMAS[1:]). Used only on restore_state's path.
+    mimic_restore all -1, last_used_move / last_used_type 0 and conversion_type_draws 0 are exact: no earlier engine
+    dispatched Mimic (no slot was overwritten), and the only lastMoveUsed reader (Conversion 2) and the only saved
+    conversion_type readers (a queued Conversion / Conversion 2) were not admitted, so no stored team holds one.
+    pp_ups 0 is an INACTIVE fill, not a recovered value: the leaf has no engine reader at this tree (berries.slot_max_pp
+    has no call site), so nothing reads it on a restored root. The first reader (Leppa's cap) must refuse a restored
+    historical root or rebuild the leaf from constructor provenance (constructor_worlds.fix_pp_ups); it must not trust 0."""
+    return dict(mimic_restore=np.full((1, 2, 6, 4), -1, np.int8), pp_ups=np.zeros((1, 2, 6, 4), np.int8),
+                last_used_move=np.zeros((1, 2, 6), np.int32), last_used_type=np.zeros((1, 2, 6), np.int8),
+                conversion_type_draws=np.zeros((1, 2), np.int32))
+
+
 def _no_suspension_queue(values):
     """A layout from before PR 2's switch-queue suspension leaves: neutral defaults (-1, False), not a missing
     chance operand, so closed and suspended turns both decode. It also predates the infatuation source, bound once
@@ -894,7 +929,7 @@ def _no_suspension_queue(values):
     saved residual_ties copy (zero), W05's saved multihit copy (zero), W08's delayed-attack leaves (empty), W12's
     action count (zero), W16's Stockpile layers (zero), W06's lock leaves (neutral, or refused by
     historical_lock_order), W19's nature / saved item_pick copy (zero), W10's restriction leaves (zero, or refused by
-    restored_restrictions) and W11's Lock-On pair (empty, or refused by no_lock_on). W17's and W21's leaves are restore_state's."""
+    restored_restrictions) and W11's Lock-On pair (empty, or refused by no_lock_on). W17's, W21's, W18's, W24's and W26's leaves are restore_state's."""
     return {**values, 'volatile': historical_truant_volatile(values),
             'queued_switch_target': np.full((1, 2), -1, np.int32),
             'queued_run_switch': np.zeros((1, 2), np.bool_), 'attract_source': historical_attract_source(values),
@@ -921,20 +956,24 @@ def restore_state(values, *, i2_table=None, installations=None, consumed=None):
     the complete W03b layout also gains W13's saved residual_ties copy as zero; the complete W04 layout also gains W03b's
     saved random_power copy as zero; the complete layout before W04 also gains its four side-condition counters as zero;
     missing switch-queue suspension leaves are filled as inactive (-1, False); missing saved chance operands (layouts
-    before the Shed Skin bank) decode only on a closed turn. Any other field set refuses."""
+    before the Shed Skin bank) decode only on a closed turn. Any other field set refuses. Gen 3 batch W26: the complete
+    Wave 10 layout (PRE_COPY_FIELDS) and every older one also gain no_copy_leaves()."""
     if consumed is None and i2_table is not None:
         consumed = getattr(i2_table, 'consumed', None)
-    if values.keys() in (PRE_LAST_ITEM_FIELDS, PRE_CRIT_THIRD_FIELDS, PRE_HELD_EXTRA_FIELDS):
+    if values.keys() in (PRE_COPY_FIELDS, PRE_LAST_ITEM_FIELDS, PRE_CRIT_THIRD_FIELDS, PRE_HELD_EXTRA_FIELDS):
         refuse_unverified_i2_nature(values, i2_table)
+    if values.keys() == PRE_COPY_FIELDS:
+        return BattleState(**values, **no_copy_leaves())
     if values.keys() == PRE_LAST_ITEM_FIELDS:
-        return BattleState(**values, **historical_last_item(values, consumed))
+        return BattleState(**values, **historical_last_item(values, consumed), **no_copy_leaves())
     if values.keys() == PRE_CRIT_THIRD_FIELDS:
-        return BattleState(**values, **no_crit_third(values), **historical_last_item(values, consumed))
+        return BattleState(**values, **no_crit_third(values), **historical_last_item(values, consumed), **no_copy_leaves())
     if values.keys() == PRE_HELD_EXTRA_FIELDS:
-        return BattleState(**values, **no_held_extra(), **no_crit_third(values), **historical_last_item(values, consumed))
+        return BattleState(**values, **no_held_extra(), **no_crit_third(values),
+                           **historical_last_item(values, consumed), **no_copy_leaves())
     return BattleState(**_restore_wave7_fields(values, i2_table=i2_table), **no_fury_cutter(),
                        party_order=historical_party_order(values, installations), **no_held_extra(),
-                       **no_crit_third(values), **historical_last_item(values, consumed))
+                       **no_crit_third(values), **historical_last_item(values, consumed), **no_copy_leaves())
 
 
 def _restore_wave7_fields(values, *, i2_table=None):

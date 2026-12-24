@@ -262,7 +262,7 @@ class ForecastWiringTests(unittest.TestCase):
                      and pattern in ast.unparse(n)]
             self.assertTrue(found, pattern)
             return found
-        depart = first('arrival.depart(work, side, table.entry, eligible=do_switch)')[0]
+        depart = first('arrival.depart(work, side, table.entry, eligible=do_switch, copy_table=table.copy)')[0]
         install = first('work = work._replace(active=work.active.at[rows, side].set(jnp.where(do_switch, target[rows, side], old_active))')[0]
         self.assertTrue(depart < lines[1] < install)
         set_move = first('climate.set_move(')[-1]

@@ -111,6 +111,34 @@ class HistoricalTapeCompatibilityTests(unittest.TestCase):
         self.refused('unknown tape generation.*later_stream', self.generation, [self.current()],
                      transition=transition, probe=probe)
 
+    def test_a_recording_without_conversion_type_steps_unfilled_unless_a_reader_is_held(self):
+        # Gen 3 batch W26: the recordings predate the stream. It changes neither generation, is never filled, and a held
+        # Conversion or Conversion 2 refuses the step before it runs.
+        tape = self.current()
+        del tape['conversion_type']
+        self.assertIs(self.generation([tape]), False)
+        self.assertIs(self.generation([self.tape(drop=('conversion_type',))]), True)
+        vocabulary = {'moves': ['_none', 'conversion', 'conversion2', 'splash'], 'types': ['_none'], 'abilities': ['_none']}
+        aux = [copy.deepcopy(self.probe.DEFAULT_AUX)]
+
+        def state(move, leaf='moves'):
+            import numpy as np
+            leaves = {name: np.zeros((1, 2, 6, 4) if name in ('moves', 'transform_moves') else (1, 2, 6), np.int32)
+                      for name in kwt._MOVE_LEAVES}
+            leaves[leaf][0, 1, 5] = move
+            return SimpleNamespace(**leaves)
+
+        engine = _FakeEngine(self.transition)
+        kwt.advance_recorded(engine, state(3), [[0, 0]], [tape], aux, vocabulary=vocabulary)
+        self.assertEqual(engine.calls, [[tape]])
+        for leaf in kwt._MOVE_LEAVES:
+            for move in (1, 2):
+                with self.subTest(leaf=leaf, move=move):
+                    engine = _FakeEngine(self.transition)
+                    self.refused('lacks conversion_type and a reader of it is held', kwt.advance_recorded, engine,
+                                 state(move, leaf), [[0, 0]], [tape], aux, vocabulary=vocabulary)
+                    self.assertEqual(engine.calls, [])
+
     def test_an_engine_without_the_pair_is_refused(self):
         real = self.transition.ChanceInputs
         fields = tuple(name for name in real._fields if name not in kwt.HISTORICAL_ABSENT)

@@ -21,6 +21,7 @@ import jax
 import jax.numpy as jnp
 
 from . import mechanics as m
+from . import copy_moves   # Gen 3 batch W26: Mimic revert and lastMoveUsed clear after the Transform revert (M13.R5)
 
 
 class TransformTable(NamedTuple):
@@ -147,6 +148,41 @@ def faint_revert(state):
     gives every step boundary Showdown's faint-time state, the next replacement's outgoing Speed included."""
     dead = jnp.any((state.hp <= 0) & (jnp.arange(6)[None, None, :] == state.active[:, :, None]), axis=-1)
     return _revert(state, state.transformed & dead)
+
+
+def mimic_departure(state, side, member, eligible, copy_table):
+    """Gen 3 batch W26 (WIRE-RULINGS M13.R5; P5, P7a), PROVISIONAL: the rest of clearVolatile for party member `member`
+    ([B]) of `side` where `eligible` ([B]): every temporarily mimicked slot (mimic_restore >= 0) returns to Mimic with its
+    recorded PP and the record becomes -1 (copy_moves.mimic_revert), and lastMoveUsed is cleared (copy_moves.clear_last_used).
+
+    ORDER (M13.R5): call it AFTER the Transform revert of the same mon (`revert` / `faint_revert` above), so a mimicked move
+    that Transform saved in transform_moves is back in its slot before it reverts to Mimic. pp_ups is never touched.
+    `copy_table` None (no M13 member in the pool) still clears lastMoveUsed; no slot can hold a record then."""
+    rows = jnp.arange(state.hp.shape[0])
+    side = jnp.broadcast_to(jnp.asarray(side, jnp.int32), rows.shape)
+    member = jnp.broadcast_to(jnp.asarray(member, jnp.int32), rows.shape)
+    eligible = jnp.broadcast_to(jnp.asarray(eligible, bool), rows.shape)
+    moves, pp = state.moves[rows, side, member], state.pp[rows, side, member]
+    restore = state.mimic_restore[rows, side, member]
+    if copy_table is not None:
+        reverted = copy_moves.mimic_revert(copy_table, moves, pp, restore, eligible=eligible)
+        moves, pp, restore = reverted.moves.astype(moves.dtype), reverted.pp.astype(pp.dtype), reverted.mimic_restore
+    used, used_type = copy_moves.clear_last_used(state.last_used_move[rows, side, member],
+                                                 state.last_used_type[rows, side, member], eligible=eligible)
+    return state._replace(moves=state.moves.at[rows, side, member].set(moves),
+        pp=state.pp.at[rows, side, member].set(pp),
+        mimic_restore=state.mimic_restore.at[rows, side, member].set(restore.astype(copy_moves.MIMIC_RESTORE_DTYPE)),
+        last_used_move=state.last_used_move.at[rows, side, member].set(used.astype(state.last_used_move.dtype)),
+        last_used_type=state.last_used_type.at[rows, side, member].set(used_type.astype(jnp.int8)))
+
+
+def faint_mimic_departure(state, copy_table):
+    """Gen 3 batch W26: mimic_departure for each side whose active has fainted (faintMessages -> clearVolatile(false)).
+    transition calls it once at the step's end, immediately AFTER faint_revert (the same single faint-clear point)."""
+    dead = jnp.any((state.hp <= 0) & (jnp.arange(6)[None, None, :] == state.active[:, :, None]), axis=-1)
+    for side in range(2):
+        state = mimic_departure(state, side, state.active[:, side], dead[:, side], copy_table)
+    return state
 
 
 def update_cure(state, side, eligible, entry_table):

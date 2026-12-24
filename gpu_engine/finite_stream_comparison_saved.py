@@ -224,16 +224,18 @@ def compare_saved(measured, pool, catalog, *, showdown_root, node, native_seed_s
     for name in HELD_EXTRA_FIELDS:
         if name in state_packet:
             held_extra_leaf(name, state_packet[name], batch=len(ids))
-    # Gen 3 batch W18: validate the saved crit_third copy on Wave 9 and current layouts: exactly [B,2,6],
+    # Gen 3 batch W18: a packet carrying the saved crit_third copy is validated alike: exactly [B,2,6],
     # integral cells in [0, 3) (finite_gameplay_comparison.crit_third_bank), never decoded as an older layout.
     for name in CRIT_THIRD_FIELDS:
         if name in state_packet:
             crit_third_bank(state_packet[name], batch=len(ids))
-    # Every accepted layout other than the current one, including the complete W21 layout before Gen 3 W18's saved
-    # crit_third copy (PRE_CRIT_THIRD_FIELDS), the complete W17 layout before Gen 3 W21's two I4 leaves
-    # (PRE_HELD_EXTRA_FIELDS), the complete Wave 7 layout before Gen 3 W17's leaves (PRE_PARTY_ORDER_FIELDS), the complete
-    # W10 layout before W11's Lock-On leaves (PRE_LOCK_ON_FIELDS), the complete Wave 6 layout before W10's restriction
-    # leaves (PRE_RESTRICTION_FIELDS), the complete Wave 5 layout before Gen 3 W19's nature and saved item_pick copy
+    # Every accepted layout other than the current one, including the complete Wave 10 layout before Gen 3 W26's five
+    # copy/conversion leaves (PRE_COPY_FIELDS; restore_state adds no_copy_leaves), the complete Wave 9 layout before W24's
+    # last_item (PRE_LAST_ITEM_FIELDS), the complete W21 layout before Gen 3 W18's saved crit_third copy
+    # (PRE_CRIT_THIRD_FIELDS), the complete W17 layout before Gen 3 W21's two I4 leaves (PRE_HELD_EXTRA_FIELDS), the
+    # complete Wave 7 layout before Gen 3 W17's leaves (PRE_PARTY_ORDER_FIELDS), the complete W10 layout before W11's
+    # Lock-On leaves (PRE_LOCK_ON_FIELDS), the complete Wave 6 layout before W10's restriction leaves
+    # (PRE_RESTRICTION_FIELDS), the complete Wave 5 layout before Gen 3 W19's nature and saved item_pick copy
     # (PRE_ITEM_PICK_FIELDS), the complete Wave 4 layout before W06's lock leaves (PRE_LOCK_FIELDS, filled neutral or
     # refused by historical_lock_order), the complete W12 layout before W16's Stockpile layers (PRE_STOCKPILE_FIELDS), the
     # complete W08 layout before W12's action count (PRE_ACTIVE_MOVE_ACTIONS_FIELDS), the complete W05 layout before W08's

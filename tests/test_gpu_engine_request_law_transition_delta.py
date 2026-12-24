@@ -41,7 +41,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PREVIOUS_TRANSITION_SHA256 = '565b242dfba91176d539d908d7340e8dfc6f6d29fdfc46c6c59748413aa2cb8a'  # sha256 of transition.py source text before request law
 PREVIOUS_STATE_SHA256 = 'a4e8b505c4ee5e1a0df143c392f5a9f2897bc0f71176ee413e4140c6dc0bf33c'
 # SHA-256 of the live state.py bytes after W24 appended last_item.
-CURRENT_STATE_SHA256 = 'fa634f6ff76148f8ee6ccf59bd1094a0165805c2e75a5eaf5f41f2e15212a91a'
+CURRENT_STATE_SHA256 = 'dcd0297fed94fbd6c8436278897571b7bcb2379d3c0ec15c2872be120e28d558'
 BEFORE_W21_STATE_SHA256 = '15fb5df36b69c5a7357b781b5ddb8067de1163e76312e37f8fe2fea4d14ebf9b'
 BEFORE_W17_STATE_SHA256 = '9c49e9b98f62c995516976cc74bfa60241477837ae2db746c5e3aab52eca7321'
 BEFORE_WAVE7_STATE_SHA256 = '6448d6eaa2e6ab48bc8f5779637e2da4d8378f708220f593a2829d82cd363b8f'
@@ -629,7 +629,9 @@ class DeclaredDeltaTests(unittest.TestCase):
         self.assertEqual(BattleState._fields[83:], (GEN3_W05_STATE_FIELD, *GEN3_W08_STATE_FIELDS, GEN3_W12_STATE_FIELD,
                                                     GEN3_W16_STATE_FIELD, *GEN3_W06_STATE_FIELDS, *GEN3_W19_STATE_FIELDS,
                                                     *GEN3_WAVE7_STATE_FIELDS, *GEN3_W17_STATE_FIELDS,
-                                                    *GEN3_W21_STATE_FIELDS, 'crit_third_draws', 'last_item'))
+                                                    *GEN3_W21_STATE_FIELDS, 'crit_third_draws', 'last_item',
+                                                    'mimic_restore', 'pp_ups', 'last_used_move', 'last_used_type',
+                                                    'conversion_type_draws'))
         for batch in (1, 3):
             with self.subTest(batch=batch):
                 value = np.asarray(empty_state(batch).residual_tie_draws)

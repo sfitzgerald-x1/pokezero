@@ -205,8 +205,12 @@ UNADMITTED_MOVE, UNADMITTED_MOVE_FAMILY = 'assist', 'SG-assist'
 OWNER_DECISION_SPEC_KEYS = frozenset(('decision', 'candidate_wire_batch'))
 # X23 is decided and W03b admits Psywave (gpu_engine/ported/m11a_psywave.json:3, :5): SG-psywave is TODAY, and no live
 # family is WAIT_OWNER_DECISION. The status stays a schema capability, exercised on a synthetic fixture that turns this
-# waiting, non-protectable single-move family (WAIT at W26) into an owner-decision family.
-SYNTHETIC_OWNER_DECISION = 'SG-psychup'
+# waiting, non-protectable single-move family (WAIT at W25) into an owner-decision family (SG-psychup's role until W26
+# admitted Psych Up).
+SYNTHETIC_OWNER_DECISION, SYNTHETIC_OWNER_DECISION_MOVE = 'SG-metronome', 'metronome'
+# Gen 3 batch W26 (gpu_engine/ported/m13.json) admits these eight moves; each is its own TODAY family.
+W26_MOVES = frozenset(('camouflage', 'conversion', 'conversion2', 'mimic', 'psychup', 'roleplay', 'sketch', 'skillswap'))
+W26_ADMITTED_FAMILIES = tuple('SG-' + move for move in sorted(W26_MOVES))
 PSYWAVE_DIFFERENCE = 'G3-PSYWAVE-INTEGER-SUBSTITUTE'
 PROTECTABLE_MODELLED_COUNT = 100             # 99 before the Psywave decision, plus SG-psywave
 
@@ -975,7 +979,7 @@ def with_synthetic_owner_decision(doc, fid=SYNTHETIC_OWNER_DECISION):
     order model and no member checks. A test fixture only: no live family has this status."""
     doc = copy.deepcopy(doc)
     fam(doc, fid).update(status='WAIT_OWNER_DECISION', wire_batch=None)
-    fam(doc, fid)['spec'].update(decision='synthetic owner decision (test fixture)', candidate_wire_batch='W26')
+    fam(doc, fid)['spec'].update(decision='synthetic owner decision (test fixture)', candidate_wire_batch='W25')
     del doc['spec']['order_models'][fid]
     del doc['spec']['member_checks'][fid]
     return doc
@@ -1477,6 +1481,19 @@ class FamilyTableTests(unittest.TestCase):
     def test_status_matches_ported(self):
         self.assertClean(check_status_vs_ported(self.doc, self.admitted))
 
+    def test_w26_families_are_today(self):
+        """Gen 3 batch W26: its eight single-move families are TODAY with their move admitted, and no family waits at W26
+        any more. Negative control: SG-psychup put back to WAIT at W26 is a waiting family with an admitted member."""
+        self.assertLessEqual(W26_MOVES, self.admitted['move'])
+        for fid in W26_ADMITTED_FAMILIES:
+            family = fam(self.doc, fid)
+            self.assertEqual((family['status'], family['wire_batch']), ('TODAY', None), fid)
+            self.assertEqual(list(refs(family)), [('move', fid[len('SG-'):])])
+        self.assertNotIn('W26', {f['wire_batch'] for f in self.doc['families'].values()})
+        doc = self.mutated()
+        fam(doc, 'SG-psychup').update(status='WAIT', wire_batch='W26')
+        self.assertNotEqual(check_status_vs_ported(doc, self.admitted), [])
+
     def test_w04_families_are_today(self):
         for fid in W04_ADMITTED_FAMILIES:
             family = fam(self.doc, fid)
@@ -1775,11 +1792,12 @@ class FamilyTableTests(unittest.TestCase):
         doc = with_synthetic_owner_decision(self.doc)
         table = mpv.parse_family_table(doc)
         self.assertEqual(dict(table.assignments), expected_assignments(doc))
-        self.assertEqual(table.assignments[('move', 'psychup')], SYNTHETIC_OWNER_DECISION)
+        self.assertEqual(table.assignments[('move', SYNTHETIC_OWNER_DECISION_MOVE)], SYNTHETIC_OWNER_DECISION)
         self.assertEqual(table.families[SYNTHETIC_OWNER_DECISION].status, 'WAIT_OWNER_DECISION')
         members_only = {(kind, key): fid for fid, f in doc['families'].items() for kind, key in refs(f)
                         if f['status'] != 'WAIT_OWNER_DECISION'}
-        self.assertEqual({k for (kind, k) in set(table.assignments) - set(members_only)}, DOUBLES_ONLY | {'psychup'})
+        self.assertEqual({k for (kind, k) in set(table.assignments) - set(members_only)},
+                         DOUBLES_ONLY | {SYNTHETIC_OWNER_DECISION_MOVE})
 
     def test_a_projection_is_refused_by_the_verifier(self):
         """Negative control for D1: the old projection (no spec, no owner-decision family) no longer loads."""
@@ -2007,7 +2025,8 @@ class FamilyTableTests(unittest.TestCase):
         doc['spec']['member_checks']['S17']['eruption']['mutation_leaf'] = 'row power[0]'
         self.assertFlags(check_member_checks(doc), "S17: 'eruption' member check keys")
         doc = with_synthetic_owner_decision(self.doc)                  # the owner-decision family has no checks
-        doc['spec']['member_checks'][SYNTHETIC_OWNER_DECISION] = {'psychup': {'numerical': {'class': 'move_row'}}}
+        doc['spec']['member_checks'][SYNTHETIC_OWNER_DECISION] = {
+            SYNTHETIC_OWNER_DECISION_MOVE: {'numerical': {'class': 'move_row'}}}
         self.assertFlags(check_member_checks(doc),
                          f"member_checks families differ: missing [], extra ['{SYNTHETIC_OWNER_DECISION}']")
         # Psywave's numerical check cannot be dropped or reclassified.

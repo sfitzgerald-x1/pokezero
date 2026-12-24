@@ -145,7 +145,7 @@ W13_STATE_LEAVES = ('residual_tie_draws',)          # state.py:128-132
 # Gen 3 batch W05 (wave-2 refit, frozen layout): W05's saved multihit copy is the one later leaf declared after W13's
 # (BattleState position 83, after residual_tie_draws at 82). Before W05 this was () ("no later wave's leaf is declared in
 # state.py at this head").
-# Gen 3 wave 3..7 + W17 + W21 + W18 + W24 (last_item 114).
+# Gen 3 wave 3..11 (W26 leaves 115-119).
 LATER_STATE_LEAVES = ('multihit_draws', 'future_counter', 'future_move', 'future_damage', 'future_source',
                       'delayed_accuracy_draws', 'active_move_actions', 'stockpile_layers',
                       'locked_move', 'locked_counter', 'locked_aux', 'bide_damage', 'bide_source',
@@ -153,7 +153,8 @@ LATER_STATE_LEAVES = ('multihit_draws', 'future_counter', 'future_move', 'future
                       'nature', 'item_pick_draws',
                       'taunt_counter', 'disable_counter', 'disable_move', 'lock_on_counter', 'lock_on_target',
                       'fury_cutter_mult', 'fury_cutter_turns', 'party_order',
-                      'quick_claw_draw', 'held_extra_draws', 'crit_third_draws', 'last_item')
+                      'quick_claw_draw', 'held_extra_draws', 'crit_third_draws', 'last_item',
+                      'mimic_restore', 'pp_ups', 'last_used_move', 'last_used_type', 'conversion_type_draws')
 # gpu_engine/transition.py:58-94: MoveTable through Gen 3 batch W04's side_conditions, in declaration order; W13's
 # residual_volatiles follows it (:95-96); W15's random_power is declared after it, "appended last" (:97-98).
 PRE_W13_MOVE_TABLE = (
@@ -164,12 +165,10 @@ PRE_W13_MOVE_TABLE = (
     'formula_moves', 'side_conditions')
 W13_TABLE_FIELDS = ('residual_volatiles',)          # transition.py:95-96
 # W15, declared after W13; then Gen 3 batch W05's multihit and held_extra (wave-2 refit, frozen layout: MoveTable
-# positions 39 and 40). Before W05 this was ('random_power',). Rage / Leppa batch: power_markers (41), berries (42).
-# Wave 3: W08's future_attack (43), W12's gated_moves (44). Wave 4: W16's stockpile (45). Wave 5: W06's locked_moves (46).
-# Wave 6: W07's two_turn (47), move_targets (48). Wave 7: W10's restrictions (49), W11's markers (50). W17: special_damage (51).
+# positions 39 and 40). Before W05 this was ('random_power',). Rage / Leppa batch through W26 (copy 52).
 LATER_TABLE_FIELDS = ('random_power', 'multihit', 'held_extra', 'power_markers', 'berries', 'future_attack',
                       'gated_moves', 'stockpile', 'locked_moves', 'two_turn', 'move_targets', 'restrictions', 'markers',
-                      'special_damage')
+                      'special_damage', 'copy')
 
 
 def appended_layout_problems(names, prefix, own, later=()):
@@ -264,8 +263,8 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(names.index('residual_ties'), 9)
         self.assertEqual(names.count('residual_ties'), 1)
         self.assertIsNone(fields[9].value.value)
-        self.assertEqual(names[10:], ['multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third'])
-        for i in range(10, 17):
+        self.assertEqual(names[10:], ['multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type'])
+        for i in range(10, 18):
             self.assertIsNone(fields[i].value.value)
 
     def test_the_state_leaf_is_last_and_the_table_field_appended(self):

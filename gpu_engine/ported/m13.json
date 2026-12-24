@@ -1,0 +1,27 @@
+{
+  "schema": "pokezero.ported.fragment.v1",
+  "batch": "W26",
+  "moves": [
+    {"id": "mimic", "family": "SG-mimic", "source": "data/moves.ts:11848", "test": "tests/test_gpu_engine_gen3_w26.py",
+     "note": "W26 (M13), PROVISIONAL: Gen 3 Mimic (data/mods/gen4/moves.ts:884-904) overwrites the FIRST current Mimic slot with the target's last_move (min(5, pp)), saving the slot's pp in mimic_restore; fails while transformed, into a Substitute, on a failmimic or known move, or with no last move. The written slot's Disable and used-history slot are cleared. clearVolatile (switch-out, drag, faint) reverts every record after Transform's revert. Disable interaction PENDING-REFIT: W10 disable_move."},
+    {"id": "sketch", "family": "SG-sketch", "source": "data/moves.ts:16557", "test": "tests/test_gpu_engine_gen3_w26.py",
+     "note": "W26 (M13), PROVISIONAL: Gen 3 Sketch (data/mods/gen4/moves.ts:1204-1225) permanently replaces the first Sketch slot with the target's last_move at full move.pp; the slot keeps pp_ups 0 (noPPBoosts). Same gates as Mimic with nosketch; no restore record."},
+    {"id": "roleplay", "family": "SG-roleplay", "source": "data/moves.ts:15328", "test": "tests/test_gpu_engine_gen3_w26_abilities.py",
+     "note": "W26 (M13), PROVISIONAL: Role Play copies the target's ability (sim/pokemon.ts:1931-1969); the old ability's End (Flash Fire removal, Air Lock / Cloud Nine WeatherChange) runs before the install; no Start in Gen 3 (no Intimidate, Trace or SwitchIn); Truant's clock is kept."},
+    {"id": "skillswap", "family": "SG-skillswap", "source": "data/moves.ts:16594", "test": "tests/test_gpu_engine_gen3_w26_abilities.py",
+     "note": "W26 (M13), PROVISIONAL: Skill Swap exchanges the two abilities (sim/battle.ts:1335-1369) with both Ends before both installs and no Start in Gen 3 (:1365); Wonder Guard and an equal pair fail."},
+    {"id": "conversion", "family": "SG-conversion", "source": "data/moves.ts:2798", "test": "tests/test_gpu_engine_gen3_w26.py",
+     "note": "W26 (M13), PROVISIONAL: Gen 3 Conversion (data/mods/gen3/moves.ts:120-137) samples one of the user's move-slot types it does not have (Curse excluded) from the actor's ChanceInputs.conversion_type (bound 12252240, salt 4472135); saved and replayed across a suspended turn."},
+    {"id": "conversion2", "family": "SG-conversion2", "source": "data/moves.ts:2817", "test": "tests/test_gpu_engine_gen3_w26.py",
+     "note": "W26 (M13), PROVISIONAL: Gen 3 Conversion 2 (data/mods/gen3/moves.ts:139-162) reads the target's lastMoveUsed (last_used_move / last_used_type, distinct from last_move) and samples a resisting or immune type in GEN3_TYPE_NAMES order from the same conversion_type stream; Struggle counts as Normal."},
+    {"id": "camouflage", "family": "SG-camouflage", "source": "data/moves.ts:2157", "test": "tests/test_gpu_engine_gen3_w26.py",
+     "note": "W26 (M13), PROVISIONAL: Gen 3 Camouflage (data/mods/gen4/moves.ts:170-173) makes the user pure Normal, failing if it already has Normal. Stolen by Snatch: PENDING-REFIT: W27."},
+    {"id": "psychup", "family": "SG-psychup", "source": "data/moves.ts:14216", "test": "tests/test_gpu_engine_gen3_w26_abilities.py",
+     "note": "W26 (M13), PROVISIONAL: Gen 3 Psych Up (data/mods/gen5/moves.ts:643-649) copies the target's seven stat stages only (never Focus Energy); it cannot fail. Stolen by Snatch: PENDING-REFIT: W27."}
+  ],
+  "abilities": [],
+  "items": [],
+  "noop": {"moves": [], "abilities": [], "items": []},
+  "conditional": [],
+  "retires": []
+}

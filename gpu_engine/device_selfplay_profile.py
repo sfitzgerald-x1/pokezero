@@ -54,7 +54,7 @@ def _validate(snapshot):
         initial_tie=(b,), effect=(b, 2, len(EFFECT_BOUNDS)), shed_skin=(b, 2), random_power=(b, 2),
         residual_ties=(b, RESIDUAL_TIES_COLUMNS), multihit=(b, 2, MULTIHIT_WIDTH), delayed_accuracy=(b, 2),
         lock_fatigue=(b, 2), item_pick=(b, 2), quick_claw=(b,), held_extra=(b, 2, HELD_EXTRA_WIDTH),
-        crit_third=(b, 2, CRIT_THIRD_HITS))
+        crit_third=(b, 2, CRIT_THIRD_HITS), conversion_type=(b, 2))
     if tuple(shapes) != ChanceInputs._fields:
         raise ValueError('original complete int32 chance capsule required: undeclared '
             + ','.join(sorted(set(shapes) ^ set(ChanceInputs._fields))))
@@ -62,7 +62,7 @@ def _validate(snapshot):
         value = getattr(snapshot.chance, key)
         # Only the appended streams the step derives from the keys when absent (effect, shed_skin, W03b random_power,
         # W13 residual_ties, W05 multihit, W08 delayed_accuracy, W06 lock_fatigue, W19 item_pick, W21 quick_claw and
-        # held_extra, W18 crit_third) may be None; a resumed suspended row replays its saved copies from its own state.
+        # held_extra, W18 crit_third, W26 conversion_type) may be None; a resumed suspended row replays its saved copies from its own state.
         if value is None and key in OPTIONAL_CHANCE_FIELDS: continue
         if getattr(value, 'shape', None) != shapes[key] or getattr(value, 'dtype', None) != np.int32:
             raise ValueError('original complete int32 chance capsule required: '+key)

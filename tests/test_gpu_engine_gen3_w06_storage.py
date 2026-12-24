@@ -167,7 +167,7 @@ class ConditionedBankTests(unittest.TestCase):
         args = (physical, (), cf._NO_BLOCK, (0, 0), (0, 0))
         ties, hits, delayed = (0,) * 8, ((0,) * 20,) * 2, (0, 0)
         later = dict(saved_item_pick=(0, 0), saved_quick_claw=-1, saved_held_extra=((0,) * 15,) * 2,
-                     saved_crit_third=cf._NO_CRIT_THIRD, last_item=(0, 0))
+                     saved_crit_third=cf._NO_CRIT_THIRD, last_item=(0, 0), saved_conversion_type=(0, 0))
         with self.assertRaisesRegex(TypeError, 'saved_lock_fatigue'):                           # missing
             cf._complete_key(*args, saved_residual_ties=ties, saved_multihit=hits, saved_delayed_accuracy=delayed, **later)
         with self.assertRaisesRegex(TypeError, 'saved_multihit'):                               # W05's bank missing
@@ -196,8 +196,8 @@ class ConditionedBankTests(unittest.TestCase):
                          ['physical', 'capsule', 'saved_block', 'saved_cure', 'saved_random_power'])
         self.assertEqual([a.arg for a in fn.args.kwonlyargs],
                          ['saved_residual_ties', 'saved_multihit', 'saved_delayed_accuracy', 'saved_lock_fatigue',
-                          'saved_item_pick', 'saved_quick_claw', 'saved_held_extra', 'saved_crit_third', 'last_item'])
-        self.assertEqual(fn.args.kw_defaults, [None] * 9)                            # no default for any
+                          'saved_item_pick', 'saved_quick_claw', 'saved_held_extra', 'saved_crit_third', 'last_item', 'saved_conversion_type'])
+        self.assertEqual(fn.args.kw_defaults, [None] * 10)                            # no default for any
 
 
 # ------------------------------------------------------------------------------------------------------- future_state
@@ -318,8 +318,9 @@ class StorageGenerationTests(unittest.TestCase):
     def test_generations_newest_first(self):
         f = self.fgc
         self.assertEqual(f.LOCK_FIELDS, LOCK_FIELDS)
-        self.assertEqual(f.STATE_SCHEMAS[:14], (f.STATE_FIELDS, f.PRE_LAST_ITEM_FIELDS, f.PRE_CRIT_THIRD_FIELDS,
-                                                f.PRE_HELD_EXTRA_FIELDS, f.PRE_PARTY_ORDER_FIELDS, f.PRE_LOCK_ON_FIELDS,
+        self.assertEqual(f.STATE_SCHEMAS[:15], (f.STATE_FIELDS, f.PRE_COPY_FIELDS, f.PRE_LAST_ITEM_FIELDS,
+                                                f.PRE_CRIT_THIRD_FIELDS, f.PRE_HELD_EXTRA_FIELDS,
+                                                f.PRE_PARTY_ORDER_FIELDS, f.PRE_LOCK_ON_FIELDS,
                                                 f.PRE_RESTRICTION_FIELDS, f.PRE_ITEM_PICK_FIELDS, f.PRE_LOCK_FIELDS,
                                                 f.PRE_STOCKPILE_FIELDS, f.PRE_ACTIVE_MOVE_ACTIONS_FIELDS,
                                                 f.PRE_FUTURE_ATTACK_FIELDS, f.PRE_MULTIHIT_FIELDS,
@@ -347,7 +348,7 @@ class StorageGenerationTests(unittest.TestCase):
         """Wave 4 (no lock leaf), Wave 3 W12/W08, W05, W13 and W03b: each gains the neutral lock leaves."""
         wave34 = ('stockpile_layers', 'active_move_actions', 'future_counter', 'future_move', 'future_damage',
                   'future_source', 'delayed_accuracy_draws')
-        later = W19_FIELDS + WAVE7_FIELDS + self.fgc.W17_FIELDS + self.fgc.HELD_EXTRA_FIELDS + self.fgc.CRIT_THIRD_FIELDS + self.fgc.LAST_ITEM_FIELDS
+        later = W19_FIELDS + WAVE7_FIELDS + self.fgc.W17_FIELDS + self.fgc.HELD_EXTRA_FIELDS + self.fgc.CRIT_THIRD_FIELDS + self.fgc.LAST_ITEM_FIELDS + self.fgc.COPY_FIELDS
         post_wave4 = LOCK_FIELDS + later
         generations = [(post_wave4, 'PRE_LOCK_FIELDS'),
                        (post_wave4 + ('stockpile_layers',), 'PRE_STOCKPILE_FIELDS'),
@@ -371,7 +372,7 @@ class StorageGenerationTests(unittest.TestCase):
     def test_partial_and_ambiguous_layouts_refused(self):
         # Each is refused on the current layout and on wave 5's (without later leaves). The last three are intermediate
         # layouts no complete commit wrote: locks without W05's or W13's copy.
-        later = W19_FIELDS + WAVE7_FIELDS + self.fgc.W17_FIELDS + self.fgc.HELD_EXTRA_FIELDS + self.fgc.CRIT_THIRD_FIELDS + self.fgc.LAST_ITEM_FIELDS
+        later = W19_FIELDS + WAVE7_FIELDS + self.fgc.W17_FIELDS + self.fgc.HELD_EXTRA_FIELDS + self.fgc.CRIT_THIRD_FIELDS + self.fgc.LAST_ITEM_FIELDS + self.fgc.COPY_FIELDS
         partial = (('lock_fatigue_draws',), ('bide_source',), LOCK_FIELDS[:5], ('multihit_draws',),
                    ('residual_tie_draws',), LOCK_FIELDS + ('residual_tie_draws',))
         for drop in (*partial, *(drop + later for drop in partial), LOCK_FIELDS):

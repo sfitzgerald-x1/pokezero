@@ -279,10 +279,12 @@ def _check_requests(state,phase,j):
 # Gen 3 batch W19 (wave 6): the item_pick copy (BattleState 102, per lane (2,); ChanceInputs 13) appended after it. `nature`
 # is immutable constructor metadata, not a chance operand.
 # Gen 3 batch W21 (P8, P9): the Quick Claw draw ([1]) and the held_extra copy ([1,2,15]), appended after it.
-# Gen 3 batch W18 (G8): the saved crit_third copy ([1,2,6]) joins them last, from the same sample, replayed and re-saved alike.
+# Gen 3 batch W18 (G8): the saved crit_third copy ([1,2,6]) joins them, from the same sample, replayed and re-saved alike.
+# Gen 3 batch W26 (M13): conversion_type_draws (BattleState 119, per lane (2,); ChanceInputs 17 conversion_type) is appended last.
 SAVED_OPERANDS=(('random_power_draws','random_power'),('residual_tie_draws','residual_ties'),('multihit_draws','multihit'),
     ('delayed_accuracy_draws','delayed_accuracy'),('lock_fatigue_draws','lock_fatigue'),('item_pick_draws','item_pick'),
-    ('quick_claw_draw','quick_claw'),('held_extra_draws','held_extra'),('crit_third_draws','crit_third'))
+    ('quick_claw_draw','quick_claw'),('held_extra_draws','held_extra'),('crit_third_draws','crit_third'),
+    ('conversion_type_draws','conversion_type'))
 SAVED_OPERAND_UNAVAILABLE='PUBLIC_REPLACEMENT_SAVED_OPERAND_UNAVAILABLE'
 
 

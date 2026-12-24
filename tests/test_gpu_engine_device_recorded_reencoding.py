@@ -51,7 +51,7 @@ def chance(*,k_historical=False):
             else(1,2,6)if key=='crit_third'else(1,2),np.int32).tolist()
         for key in ChanceInputs._fields}
     if k_historical:
-        for key in('multihit','delayed_accuracy','lock_fatigue','item_pick','quick_claw','held_extra','crit_third'):del value[key]
+        for key in('multihit','delayed_accuracy','lock_fatigue','item_pick','quick_claw','held_extra','crit_third','conversion_type'):del value[key]
     return value
 
 
@@ -261,7 +261,7 @@ class DeviceRecordedReencodingTests(unittest.TestCase):
         self.assertEqual(decoded_chance.delayed_accuracy.shape,(1,2))
         self.assertEqual(decoded_chance.delayed_accuracy.dtype,np.int32)
         eleven=chance()
-        for k in('delayed_accuracy','lock_fatigue','item_pick','quick_claw','held_extra'):del eleven[k]
+        for k in('delayed_accuracy','lock_fatigue','item_pick','quick_claw','held_extra','crit_third','conversion_type'):del eleven[k]
         eleven=r.decode_chance(eleven)
         self.assertIsNone(eleven.delayed_accuracy);self.assertIsNone(eleven.lock_fatigue);self.assertEqual(eleven.multihit.shape,(1,2,20))
         for value in ([[100,0]],[[-1,0]],[[0.0,0]],[[True,0]],[[0]],[0,0]):
@@ -289,6 +289,14 @@ class DeviceRecordedReencodingTests(unittest.TestCase):
             with self.subTest(key=key,value=value):
                 bad=chance();bad[key]=value
                 with self.assertRaisesRegex(ValueError,'saved chance shape/range differs: '+key):r.decode_chance(bad)
+        # Gen 3 batch W26: conversion_type decodes as [1,2] int32 in [0, lcm(1..17)), is optional, and refuses at its bound.
+        self.assertEqual(decoded_chance.conversion_type.shape,(1,2));self.assertEqual(decoded_chance.conversion_type.dtype,np.int32)
+        self.assertIsNone(r.decode_chance(chance(k_historical=True)).conversion_type)
+        good=chance();good['conversion_type']=[[12252239,0]]
+        self.assertEqual(r.decode_chance(good).conversion_type.tolist(),[[12252239,0]])
+        for value in ([[12252240,0]],[[-1,0]],[[0]],[[0.0,0.0]]):
+            bad=chance();bad['conversion_type']=value
+            with self.assertRaisesRegex(ValueError,'saved chance shape/range differs: conversion_type'):r.decode_chance(bad)
         with self.assertRaises(ValueError):r.decode_actions([[True,False]])
         runtime=Runtime();replay=r.Replay(runtime);replay.constructor(dict(raw=packet(original),initialized=packet(original)))
         record=dict(before=packet(original),actions=[[0,1]],chance=chance(),engine_error={'literal':'original'})

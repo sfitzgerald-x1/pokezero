@@ -148,6 +148,19 @@ RECYCLE_CONSUMABLE_ITEMS = frozenset((
     "cheriberry", "chestoberry", "pechaberry", "rawstberry", "aspearberry", "persimberry", "leppaberry", "oranberry",
     "sitrusberry", "figyberry", "wikiberry", "magoberry", "aguavberry", "iapapaberry", "lansatberry", "starfberry",
     "berryjuice"))
+# Gen 3 batch W26 (WIRE-RULINGS M13.R8; P5, P6, P7a, P7b). Five appended leaves, each with an explicit policy:
+# - mimic_restore: a live temporary Mimic record (>= 0) has no native representation and refuses (MIMIC_RESTORE_UNREPRESENTED);
+#   all -1 is the neutral value.
+# - pp_ups: immutable constructor metadata with no native reader (Leppa's cap is W09's); an inactive address.
+# - last_used_move / last_used_type: lastMoveUsed history, read only by Conversion 2; with Conversion 2 in the inventory a
+#   nonzero record refuses (LAST_USED_HISTORY_UNREPRESENTED), otherwise an inactive address.
+# - conversion_type_draws: the saved conversion_type copy, the same policy as MULTIHIT_FIELD.
+# A historical state without the five leaves maps (they are legacy-optional like MULTIHIT_FIELD).
+MIMIC_RESTORE_FIELD = "mimic_restore"
+PP_UPS_FIELD = "pp_ups"
+LAST_USED_FIELDS = ("last_used_move", "last_used_type")
+CONVERSION_TYPE_FIELD = "conversion_type_draws"
+W26_FIELDS = (MIMIC_RESTORE_FIELD, PP_UPS_FIELD, *LAST_USED_FIELDS, CONVERSION_TYPE_FIELD)
 
 # Every field must have an explicit policy, including external chance addresses.
 FIELD_POLICY = {
@@ -245,6 +258,11 @@ FIELD_POLICY = {
     HELD_EXTRA_FIELD: "future-reused while suspended; otherwise inactive consumed held_extra draws (King's Rock, Focus Band, W21)",
     CRIT_THIRD_FIELD: "future-reused while suspended; otherwise inactive consumed crit_third draws (ratio-4 crit, W18)",
     LAST_ITEM_FIELD: "persistent per-position lastItem (W24); no native reader without Recycle, bound in the complete future key; refused beside a Recycle inventory unless 0 with no consumable item held",
+    MIMIC_RESTORE_FIELD: "temporary Mimic restore record per slot (-1 none); a live record refuses (W26, P5)",
+    PP_UPS_FIELD: "immutable constructor PP Ups per slot; no native reader (Leppa unwired); inactive address (W26, P6)",
+    "last_used_move": "lastMoveUsed history (W26, P7a); refuses when nonzero with Conversion 2 in the inventory, else inactive",
+    "last_used_type": "lastMoveUsed type after ModifyMove (W26, P7a); refuses when nonzero with Conversion 2 in the inventory, else inactive",
+    CONVERSION_TYPE_FIELD: "future-reused while suspended; otherwise inactive consumed conversion_type draw (Conversion / Conversion 2, W26)",
 }
 NATIVE_PATHS = {
     "species": ("side[].pokemon[].id",), "level": ("side[].pokemon[].level",),
@@ -338,6 +356,11 @@ NATIVE_PATHS = {
     HELD_EXTRA_FIELD: ("EXTERNAL_CHANCE: held_extra (King's Rock, Focus Band) draws, saved while suspended",),
     CRIT_THIRD_FIELD: ("EXTERNAL_CHANCE: crit_third (ratio-4 crit, actor row, hit-1 column) draws, saved while suspended",),
     LAST_ITEM_FIELD: ("UNRESOLVED: native has no lastItem (Recycle's only input; beside a Recycle inventory refused unless 0 with no consumable item held)",),
+    MIMIC_RESTORE_FIELD: ("UNRESOLVED: no native temporary Mimic restore record (refused unless all -1)",),
+    PP_UPS_FIELD: ("CONSTRUCTOR_METADATA: no native reader (Leppa maxpp is W09's)",),
+    "last_used_move": ("UNRESOLVED: native lastMoveUsed not certified (refused when nonzero and Conversion 2 is reachable)",),
+    "last_used_type": ("UNRESOLVED: native lastMoveUsed type not certified (refused when nonzero and Conversion 2 is reachable)",),
+    CONVERSION_TYPE_FIELD: ("EXTERNAL_CHANCE: conversion_type (Conversion / Conversion 2) draw, saved while suspended",),
 }
 SIDE_NAMES = ("side_one", "side_two")
 BOOST_NAMES = ("attack", "defense", "special_attack", "special_defense", "speed", "accuracy", "evasion")
@@ -381,6 +404,9 @@ SHAPES.update(types=(2, 6, 2), base_types=(2, 6, 2), stats=(2, 6, 6), moves=(2, 
 SHAPES.update({name: (2, 6, 5) for name in LOCK_SLOT_FIELDS})        # Gen 3 batch W06
 SHAPES.update({name: (2, 6) for name in LOCK_MON_FIELDS})
 SHAPES[LOCK_FATIGUE_FIELD] = (2,)
+# Gen 3 batch W26 (P5-P7b).
+SHAPES.update(mimic_restore=(2, 6, 4), pp_ups=(2, 6, 4), last_used_move=(2, 6), last_used_type=(2, 6),
+    conversion_type_draws=(2,))
 TRANSFORM_FIELDS = ("transformed", "transform_species", "transform_stats", "transform_moves", "transform_pp",
     "transform_hidden_power")
 
@@ -631,7 +657,7 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
         *TRANSFORM_FIELDS, *SIDE_CONDITION_FIELDS, RANDOM_POWER_FIELD, RESIDUAL_TIES_FIELD, MULTIHIT_FIELD,
         *FUTURE_SLOT_FIELDS, DELAYED_ACCURACY_FIELD, ACTIVE_MOVE_ACTIONS_FIELD, STOCKPILE_FIELD, *LOCK_FIELDS,
         ITEM_PICK_FIELD, NATURE_FIELD, *RESTRICTION_FIELDS, *LOCK_ON_FIELDS, *FURY_CUTTER_FIELDS,
-        QUICK_CLAW_FIELD, HELD_EXTRA_FIELD, CRIT_THIRD_FIELD, LAST_ITEM_FIELD}  # legacy fields remain explicitly unknown
+        QUICK_CLAW_FIELD, HELD_EXTRA_FIELD, CRIT_THIRD_FIELD, LAST_ITEM_FIELD, *W26_FIELDS}  # legacy fields remain explicitly unknown
     if set(data) - set(FIELD_POLICY) or expected - set(data):
         add("schema", "UNCLASSIFIED_JAX_FIELD", repr(sorted(set(data) ^ expected)))
         return None, gaps, (), False, False
@@ -657,6 +683,11 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
                 _vocab(metadata, "items", item) == "quickclaw" for side in data["item"] for item in side):
             add(QUICK_CLAW_FIELD, "QUICK_CLAW_ROLL_UNREPRESENTED",
                 "An active Quick Claw roll still orders this replacement and has no native field")
+    # Gen 3 batch W26: the same rule for the saved conversion_type copy (transition.py zeroes it unless the turn suspends).
+    if (not gaps and CONVERSION_TYPE_FIELD in data and not data["pending_residual"]
+            and any(data[CONVERSION_TYPE_FIELD])):
+        add(CONVERSION_TYPE_FIELD, "CONVERSION_TYPE_DRAWS_UNREPRESENTED",
+            "A nonzero saved conversion_type copy outside a suspended turn has no native field")
     if gaps:
         return None, gaps, (), False, False
     from .party_order import PartyOrderError, require_host
@@ -823,6 +854,12 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
             or (data["queued_actor"] >= 0 and data["baton_pass"][data["queued_actor"]])
             or (data["queued_actor"] == -1 and data["queued_actions"] != (0, 0))):
         add("queued_actor", "UNSUPPORTED_SUSPENSION_QUEUE", "Queued actor must be the waiter, or an explicitly empty queue")
+    # Gen 3 batch W26 (P5, P7a): a live Mimic record has no native form; a lastMoveUsed record matters only to Conversion 2
+    # (copy_moves.conversion2 reads the target's), which then refuses rather than dropping the history.
+    if MIMIC_RESTORE_FIELD in data and any(v != -1 for party in data[MIMIC_RESTORE_FIELD] for slots in party for v in slots):
+        add(MIMIC_RESTORE_FIELD, "MIMIC_RESTORE_UNREPRESENTED", "A live temporary Mimic restore record has no native representation")
+    if "conversion2" in inventory and any(not _all(data.get(name, ((0,),) * 2)) for name in LAST_USED_FIELDS):
+        add("last_used_move", "LAST_USED_HISTORY_UNREPRESENTED", "Conversion 2 reads lastMoveUsed; the native history is not certified")
     if inventory & DYNAMIC_INVENTORY:
         add("moves", "DYNAMIC_HISTORY_CONTEXT_UNRESOLVED", "Dynamic move acquisition/callers defeat the fixed-inventory inactive-history proof; do not erase lastMove/damage conditioning")
     if LAST_ITEM_FIELD in data and any(type(value) is not int or value < 0 for value in data[LAST_ITEM_FIELD]):
@@ -1106,7 +1143,7 @@ def _native_input_from_data(data, metadata, *, module=None,
     for name in ("effect_draws", "shed_skin_draws", "queued_switch_target", "queued_run_switch", *SIDE_CONDITION_FIELDS,
                  RANDOM_POWER_FIELD, RESIDUAL_TIES_FIELD, MULTIHIT_FIELD, *FUTURE_SLOT_FIELDS, DELAYED_ACCURACY_FIELD,
                  STOCKPILE_FIELD, LOCK_FATIGUE_FIELD, ITEM_PICK_FIELD, *RESTRICTION_FIELDS, *LOCK_ON_FIELDS,
-                 CRIT_THIRD_FIELD, LAST_ITEM_FIELD):
+                 CRIT_THIRD_FIELD, LAST_ITEM_FIELD, *W26_FIELDS):
         if name in data:inactive += ((name, data[name]),)
     certificate = Certificate(tuple((k, FIELD_POLICY[k]) for k in sorted(data)),
         tuple((k, NATIVE_PATHS[k]) for k in sorted(data)), raw, static, _metadata_sha(metadata), last, damage, inactive)

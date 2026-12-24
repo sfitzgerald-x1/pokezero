@@ -60,6 +60,8 @@ const LOCK_FATIGUE_BOUND=4,LOCK_FATIGUE_MIN=2;
 // {t-2+4k : k=0..14}, least member t-2.
 const ITEM_PICK_BOUND=60,ITEM_PICK_CONFUSION_SPAN=4;
 const FLAVOUR_BERRIES=['figyberry','wikiberry','magoberry','aguavberry','iapapaberry'];
+// Gen 3 batch W26 (M13): optional conversion_type [2] in [0, lcm(1..17)) (ChanceInputs.conversion_type).
+const CONVERSION_TYPE_BOUND=12252240;
 const hasPhazing=c=>[TAPE_V3,TAPE_V4,TAPE_V5,TAPE_V6].includes(c.schema);
 const hasEntryTies=c=>c.schema===TAPE_V4||c.schema===TAPE_V6;
 const hasInfatuation=c=>c.schema===TAPE_V5||c.schema===TAPE_V6;
@@ -83,7 +85,8 @@ function validTape(c){
     &&(c.held_extra===undefined||(Array.isArray(c.held_extra)&&c.held_extra.length===2&&c.held_extra.every(r=>row(r,HELD_EXTRA_BOUNDS))))
     &&(c.protect_stall_order===undefined||c.protect_stall_order===0||c.protect_stall_order===1)
     &&(c.crit_third===undefined||Array.isArray(c.crit_third)&&c.crit_third.length===2
-      &&c.crit_third.every(x=>row(x,CRIT_THIRD_ROW)));
+      &&c.crit_third.every(x=>row(x,CRIT_THIRD_ROW)))
+    &&(c.conversion_type===undefined||row(c.conversion_type,[CONVERSION_TYPE_BOUND,CONVERSION_TYPE_BOUND]));
 }
 // Gen 3 batch W18 (F-CRIT): optional crit_third [2][6] in {0,1,2} on any tape schema, the engine's appended
 // ChanceInputs.crit_third. The Gen 3 getDamage critical roll at ratio 4 is randomChance(1, 3) (critMult [0,16,8,4,3,2]):
@@ -589,6 +592,17 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
       &&items.join()===TRI_ATTACK_STATUSES.join()&&caller().includes('onHit')){
       if(!Array.isArray(c.random_power))return unknown('RANDOM_POWER_STREAM_ABSENT',{side:s});
       return items[take(c,'random_power',s,c.random_power[s])%TRI_ATTACK_STATUSES.length];
+    }
+    // Gen 3 batch W26 (M13): Conversion's onHit type = this.sample(possibleTypes) (data/mods/gen3/moves.ts:133, one entry
+    // per qualifying move slot in slot order, duplicates kept) and Conversion 2's randomType = this.sample(possibleTypes)
+    // (:157, candidates in this.dex.types.names() order). The ACTING side's optional conversion_type [2] draw in
+    // [0, 12252240) (the engine's ChanceInputs.conversion_type; the saved copy on a resumed turn, fidelity.chance_tape);
+    // the engine reads v % n (copy_moves.pick). One read per side per nonce (key conversion_type:s). A tape without the
+    // field leaves the pick unresolved (CONVERSION_TYPE_STREAM_ABSENT).
+    if((this.activeMove?.id==='conversion'||this.activeMove?.id==='conversion2')&&items.length>=1
+      &&caller().includes('onHit')){
+      if(!Array.isArray(c.conversion_type))return unknown('CONVERSION_TYPE_STREAM_ABSENT',{side:s});
+      return items[take(c,'conversion_type',s,c.conversion_type[s])%items.length];
     }
     // Tier D: Effect Spore's status pick, from the same phazing[s] draw its randomChance(1,10) just passed (raw < 6).
     if(this.effect?.id==='effectspore'&&items.length===3&&items.join()==='slp,par,psn'){

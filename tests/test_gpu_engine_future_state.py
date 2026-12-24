@@ -34,6 +34,7 @@ def fixture():
     data['bide_source'] = nested(f.SHAPES['bide_source'], -1)       # W06: neutral bide_source is -1 (0 is party index 0)
     data['lock_on_target'] = nested(f.SHAPES['lock_on_target'], -1)   # Gen 3 batch W11: no lock is counter 0, target -1
     data['party_order'] = [list(range(6)), list(range(6))]   # Gen 3 batch W17: both leads, nothing installed since
+    data['mimic_restore'] = nested(f.SHAPES['mimic_restore'], -1)   # Gen 3 batch W26: -1 is no temporary Mimic record
     metadata = {"vocabulary": {
         "species": ["_none", "ditto"], "types": ["_none", "normal", "fire", "ice"],
         "abilities": ["_none", "truant"], "items": ["_none", "choiceband"],

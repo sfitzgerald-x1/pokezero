@@ -61,18 +61,20 @@ MULTIHIT_NAMES = tuple(f'multihit.{seat}.{column}' for seat, column in CELLS)
 # Fixed row positions: NATIVE_BANK is 30 rows (2 x 12 residual_draws + 3 fields x 2), EFFECT_BANK 22 (10 effect, 2
 # shed_skin, 2 random_power, 8 residual_ties), so the forty multihit rows are BANK[52:92]; W08's two delayed_accuracy rows
 # follow (BANK[92:94]), W06's two lock_fatigue rows (BANK[94:96]), W19's two item_pick rows (BANK[96:98]), W21's 31
-# rows (one quick_claw, thirty held_extra) follow (BANK[98:129]), and W18's 12 crit_third rows follow last (BANK[129:141]).
-# CAPSULE is 13 native + 11 JAX-only = 24.
+# rows (one quick_claw, thirty held_extra) follow (BANK[98:129]), W18's 12 crit_third rows (BANK[129:141]), and W26's
+# 2 conversion_type rows follow last (BANK[141:143]).
+# CAPSULE is 13 native + 12 JAX-only = 25.
 FIRST_MULTIHIT_ROW = 52
 LAST_MULTIHIT_ROW = 92
-BANK_ROWS = 141
-CAPSULE_LENGTH = 24
+BANK_ROWS = 143
+CAPSULE_LENGTH = 25
 DELAYED_ACCURACY_ROWS = (('delayed_accuracy_draws.0', 'delayed_accuracy.0', 100),
                          ('delayed_accuracy_draws.1', 'delayed_accuracy.1', 100))
 LOCK_FATIGUE_ROWS = (('lock_fatigue_draws.0', 'lock_fatigue.0', 4), ('lock_fatigue_draws.1', 'lock_fatigue.1', 4))
 ITEM_PICK_ROWS = (('item_pick_draws.0', 'item_pick.0', 60), ('item_pick_draws.1', 'item_pick.1', 60))
 W18_ROWS = tuple((f'crit_third_draws.{side}.{hit - 1}', f'crit_third.{side}.{hit}', 3)
                  for side in range(2) for hit in range(1, 7))
+CONVERSION_TYPE_ROWS = tuple((f'conversion_type_draws.{seat}', f'conversion_type.{seat}', 12252240) for seat in range(2))
 # A nonzero bank whose two seats differ in every column: seat 0 holds bound - 2, seat 1 bound - 3 (dormant cells too).
 CHOSEN = (tuple(bound - 2 for bound in MULTIHIT_BOUNDS), tuple(bound - 3 for bound in MULTIHIT_BOUNDS))
 ZERO = ((0,) * 20, (0,) * 20)
@@ -224,23 +226,28 @@ class BankIdentityTests(unittest.TestCase):
         self.assertEqual(law.LOCK_FATIGUE_BANK, LOCK_FATIGUE_ROWS)
         self.assertEqual(law.ITEM_PICK_BANK, ITEM_PICK_ROWS)
         self.assertEqual(law.CRIT_THIRD_BANK, W18_ROWS)
+        self.assertEqual(law.CONVERSION_TYPE_BANK, CONVERSION_TYPE_ROWS)
         self.assertEqual(law.BANK, law.NATIVE_BANK + law.EFFECT_BANK + law.MULTIHIT_BANK + law.DELAYED_ACCURACY_BANK
                          + law.LOCK_FATIGUE_BANK + law.ITEM_PICK_BANK + law.QUICK_CLAW_BANK + law.HELD_EXTRA_BANK
-                         + law.CRIT_THIRD_BANK)
+                         + law.CRIT_THIRD_BANK + law.CONVERSION_TYPE_BANK)
         self.assertEqual(len(law.BANK), BANK_ROWS)
         self.assertEqual(law.BANK[FIRST_MULTIHIT_ROW:LAST_MULTIHIT_ROW], expected)
         self.assertEqual(law.BANK[LAST_MULTIHIT_ROW:LAST_MULTIHIT_ROW + 2], DELAYED_ACCURACY_ROWS)
         self.assertEqual(law.BANK[LAST_MULTIHIT_ROW + 2:LAST_MULTIHIT_ROW + 4], LOCK_FATIGUE_ROWS)
         self.assertEqual(law.BANK[LAST_MULTIHIT_ROW + 4:LAST_MULTIHIT_ROW + 6], ITEM_PICK_ROWS)
-        self.assertEqual(law.BANK[-12:], W18_ROWS)
+        self.assertEqual(law.BANK[-14:-2], W18_ROWS)
+        self.assertEqual(law.BANK[-2:], CONVERSION_TYPE_ROWS)
         self.assertEqual(law.SPACE.bounds[FIRST_MULTIHIT_ROW:LAST_MULTIHIT_ROW],
                          tuple((name, bound) for name, _, bound in expected))
         self.assertEqual(law.SPACE.bounds[LAST_MULTIHIT_ROW + 4:LAST_MULTIHIT_ROW + 6],
                          tuple((name, bound) for name, _, bound in ITEM_PICK_ROWS))
-        self.assertEqual(law.SPACE.bounds[-12:], tuple((name, bound) for name, _, bound in W18_ROWS))
+        self.assertEqual(law.SPACE.bounds[-14:-2], tuple((name, bound) for name, _, bound in W18_ROWS))
+        self.assertEqual(law.SPACE.bounds[-2:], tuple((name, bound) for name, _, bound in CONVERSION_TYPE_ROWS))
         self.assertEqual(len(law.SPACE.bounds), BANK_ROWS)
         # Each row copies the registered coordinate of the same seat and column, whose finite-law bound is the row's.
         self.assertEqual(tuple(finite_law.COORDINATES[55:95]), tuple((coordinate, bound) for _, coordinate, bound in expected))
+        self.assertEqual(tuple(finite_law.COORDINATES[-2:]),
+                         tuple((coordinate, bound) for _, coordinate, bound in CONVERSION_TYPE_ROWS))
         self.assertEqual(tuple(coordinate for _, coordinate, _ in law.MULTIHIT_BANK), finite_law.MULTIHIT_COORDINATES)
         bounds = dict(finite_law.COORDINATES)
         for name, coordinate, bound in law.MULTIHIT_BANK:
@@ -258,7 +265,7 @@ class BankIdentityTests(unittest.TestCase):
         self.assertFalse(any('multihit' in name or 'multihit' in coordinate for name, coordinate, _ in law.NATIVE_BANK))
         self.assertFalse(any('multihit' in name or 'multihit' in coordinate for name, coordinate, _ in law.EFFECT_BANK))
         self.assertEqual(law.NATIVE_STEP_CHANCE, RUST_STEP_CHANCE)
-        self.assertEqual(law.JAX_ONLY_CHANCE[-7:], ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third'))
+        self.assertEqual(law.JAX_ONLY_CHANCE[-8:], ('multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick', 'quick_claw', 'held_extra', 'crit_third', 'conversion_type'))
 
     def test_capsule_identity_carries_every_cell_by_seat_and_column_including_dormant(self):
         from gpu_engine import conditioned_future, ordinary_law as law
@@ -266,7 +273,7 @@ class BankIdentityTests(unittest.TestCase):
         self.assertEqual(len(law.CAPSULE), CAPSULE_LENGTH)
         self.assertEqual(law.CAPSULE[:13], conditioned_future.CAPSULE_FIELDS)
         self.assertEqual(law.CAPSULE[17:], ('multihit_draws', 'delayed_accuracy_draws', 'lock_fatigue_draws', 'item_pick_draws',
-                                            'quick_claw_draw', 'held_extra_draws', 'crit_third_draws'))
+                                            'quick_claw_draw', 'held_extra_draws', 'crit_third_draws', 'conversion_type_draws'))
         self.assertIn('multihit_draws', law.BANK_FIELDS)
         self.assertNotIn('multihit_draws', conditioned_future.CAPSULE_FIELDS)
         # One cell at a time set to 1 (every bound is at least 4): exactly the row of that seat and column reads it.

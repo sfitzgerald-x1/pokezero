@@ -106,9 +106,9 @@ W3_MODULES = ('future_attack', 'gated_moves')
 RAGE_LEPPA_MODULES = ('berries', 'power_markers')      # enrolled on origin/main before this wave
 W3_DOMAIN_MODULES = tuple(sorted((*wave2.K_DOMAIN_MODULES, *wave2.W05_MODULES, *RAGE_LEPPA_MODULES, *W3_MODULES)))
 W3_DOMAIN_COUNT, W3_WITNESS_COUNT = 42, 105
-POST_W3_MODULES = ('stockpile', 'locked_moves', 'two_turn', 'restrictions', 'party_order', 'special_damage', 'item_transfer')   # enrolled after wave 3 (waves 4..7 + W17 + W24)
+POST_W3_MODULES = ('stockpile', 'locked_moves', 'two_turn', 'restrictions', 'party_order', 'special_damage', 'item_transfer', 'copy_moves')   # enrolled after wave 3 (waves 4..11)
 ENROLLED_DOMAIN_MODULES = tuple(sorted((*W3_DOMAIN_MODULES, *POST_W3_MODULES)))
-ENROLLED_DOMAIN_COUNT, ENROLLED_WITNESS_COUNT = 49, 112
+ENROLLED_DOMAIN_COUNT, ENROLLED_WITNESS_COUNT = 50, 113
 W3_LAYOUT = manifest.forward(W3_BASE, W3_ORDER, W3_DELTAS)[-1]
 
 
@@ -155,16 +155,16 @@ TEXT_MUTATIONS = (
     ('W12 table row dropped', manifest.TRANSITION, '    gated_moves: gated.GatedMoveTable | None = None\n', ''),
     ('W08 table row dropped', manifest.TRANSITION, '    future_attack: delayed.FutureTable | None = None\n', ''),
     ('finite-law bound', manifest.FINITE_LAW, 'DELAYED_ACCURACY_BOUND = 100', 'DELAYED_ACCURACY_BOUND = 99'),
-    ('suspension field dropped', manifest.BATON, ",'delayed_accuracy_draws','lock_fatigue_draws','item_pick_draws','quick_claw_draw','held_extra_draws','crit_third_draws')\n", ",'lock_fatigue_draws','item_pick_draws','quick_claw_draw','held_extra_draws','crit_third_draws')\n"),
-    ('storage generations merged', manifest.STORAGE, 'PRE_STOCKPILE_FIELDS, PRE_ACTIVE_MOVE_ACTIONS_FIELDS,', 'PRE_STOCKPILE_FIELDS,'),
-    ('W05 generation dropped', manifest.STORAGE, 'PRE_ACTIVE_MOVE_ACTIONS_FIELDS, PRE_FUTURE_ATTACK_FIELDS,\n                 PRE_MULTIHIT_FIELDS,',
+    ('suspension field dropped', manifest.BATON, ",'delayed_accuracy_draws','lock_fatigue_draws','item_pick_draws','quick_claw_draw','held_extra_draws','crit_third_draws','conversion_type_draws')\n", ",'lock_fatigue_draws','item_pick_draws','quick_claw_draw','held_extra_draws','crit_third_draws','conversion_type_draws')\n"),
+    ('storage generations merged', manifest.STORAGE, 'PRE_STOCKPILE_FIELDS,\n                 PRE_ACTIVE_MOVE_ACTIONS_FIELDS,', 'PRE_STOCKPILE_FIELDS,'),
+    ('W05 generation dropped', manifest.STORAGE, 'PRE_ACTIVE_MOVE_ACTIONS_FIELDS, PRE_FUTURE_ATTACK_FIELDS, PRE_MULTIHIT_FIELDS,',
      'PRE_ACTIVE_MOVE_ACTIONS_FIELDS, PRE_MULTIHIT_FIELDS,'),
-    ('key keyword defaulted', manifest.CONDITIONED, '\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick, saved_quick_claw, saved_held_extra,\n                  saved_crit_third, last_item):',
-     '\n                  saved_delayed_accuracy=(0, 0), saved_lock_fatigue, saved_item_pick, saved_quick_claw, saved_held_extra,\n                  saved_crit_third, last_item):'),
+    ('key keyword defaulted', manifest.CONDITIONED, '\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick, saved_quick_claw, saved_held_extra,\n                  saved_crit_third, last_item, saved_conversion_type):',
+     '\n                  saved_delayed_accuracy=(0, 0), saved_lock_fatigue, saved_item_pick, saved_quick_claw, saved_held_extra,\n                  saved_crit_third, last_item, saved_conversion_type):'),
     ('bank not keyed', manifest.CONDITIONED,
      ',\n' + ' ' * 60 + 'SAVED_DELAYED_ACCURACY: saved_delayed_accuracy,\n' + ' ' * 60 + 'SAVED_LOCK_FATIGUE: saved_lock_fatigue,\n' + ' ' * 60 + 'SAVED_ITEM_PICK: saved_item_pick,',
      ',\n' + ' ' * 60 + 'SAVED_LOCK_FATIGUE: saved_lock_fatigue,\n' + ' ' * 60 + 'SAVED_ITEM_PICK: saved_item_pick,'),
-    ('JAX-only stream dropped', manifest.ORDINARY, "'multihit','delayed_accuracy','lock_fatigue',\n    'item_pick','quick_claw','held_extra','crit_third')", "'multihit','lock_fatigue',\n    'item_pick','quick_claw','held_extra','crit_third')"),
+    ('JAX-only stream dropped', manifest.ORDINARY, "'multihit','delayed_accuracy','lock_fatigue',\n    'item_pick','quick_claw','held_extra','crit_third','conversion_type')", "'multihit','lock_fatigue',\n    'item_pick','quick_claw','held_extra','crit_third','conversion_type')"),
     ('planner bound', PLANNER, '(f"delayed_accuracy.{s}", 100)', '(f"delayed_accuracy.{s}", 99)'),
     ('mirror planner bound', PLANNER_D, '(f"delayed_accuracy.{s}", 100)', '(f"delayed_accuracy.{s}", 99)'),
 )
@@ -234,16 +234,16 @@ class LayoutTests(unittest.TestCase):
 class StorageGenerationTests(unittest.TestCase):
     def test_the_three_newest_generations_and_every_partial(self):
         accepted = manifest.accepted_storage_sets(manifest.read_tree(manifest.STORAGE))
-        # Waves 4-10 append nine generations (W16, W06, W19, W10, W11, W17, W21, W18, W24) after W12.
-        self.assertEqual(accepted[-12:-9], [W05_FIELDS, W08_FIELDS, W12_FIELDS])
-        self.assertEqual([len(s) for s in accepted[-12:-9]], [84, 89, 90])
-        self.assertEqual(len(accepted), 19)
+        # Waves 4-11 append ten generations (W16, W06, W19, W10, W11, W17, W21, W18, W24, W26) after W12.
+        self.assertEqual(accepted[-13:-10], [W05_FIELDS, W08_FIELDS, W12_FIELDS])
+        self.assertEqual([len(s) for s in accepted[-13:-10]], [84, 89, 90])
+        self.assertEqual(len(accepted), 20)
         for size in range(1, 7):
             for leaves in itertools.combinations((*W08_LEAVES, *W12_LEAVES), size):
                 fields = W05_FIELDS | set(leaves)
                 with self.subTest(leaves=leaves):
                     self.assertEqual(fields in accepted, fields in (W08_FIELDS, W12_FIELDS))
-        for older in accepted[:-12]:         # no wave-3 leaf on a layout from before W05
+        for older in accepted[:-13]:         # no wave-3 leaf on a layout from before W05
             for leaves in (W08_LEAVES, W12_LEAVES, (*W08_LEAVES, *W12_LEAVES)):
                 self.assertNotIn(older | set(leaves), accepted)
 
@@ -266,7 +266,8 @@ class StorageDecodeTests(unittest.TestCase):
                'fury_cutter_mult': [[[0] * 6] * 2], 'fury_cutter_turns': [[[0] * 6] * 2],
                'party_order': [[list(range(6)), list(range(6))]],
                'quick_claw_draw': [-1], 'held_extra_draws': [[[0] * 15] * 2], 'crit_third_draws': [[[0] * 6] * 2],
-               'last_item': [[0, 0]]}
+               'last_item': [[0, 0]], 'mimic_restore': [[[[-1] * 4] * 6] * 2], 'pp_ups': [[[[0] * 4] * 6] * 2],
+               'last_used_move': [[[0] * 6] * 2], 'last_used_type': [[[0] * 6] * 2], 'conversion_type_draws': [[0, 0]]}
 
     def arrays(self):
         import numpy as np

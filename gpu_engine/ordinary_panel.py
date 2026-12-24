@@ -11,7 +11,7 @@ import json
 import math
 
 from . import carry_law as algebra, future_state as mapping, ordinary_law as ordinary
-from .finite_law import COORDINATES,CardinalityRefusal
+from .finite_law import COORDINATES,CardinalityRefusal,ResidueDomain
 
 SCHEMA = 'pokezero.complete-ordinary-carry-panel.v1'
 EVIDENCE = 'pokezero.complete-ordinary-cell-emissions.v1'
@@ -79,8 +79,12 @@ def _axes(plan):
 
 
 def cell_binding(cell):
+    # Gen 3 batch W26: a finite_law.ResidueDomain (conversion_type) binds by its exact definition; a listed domain's bytes
+    # are unchanged.
+    domains=[(name,dict(bound=members.bound,modulus=members.modulus,residues=members.residues)
+        if type(members) is ResidueDomain else members) for name,members in cell.domains]
     return hashlib.sha256(_canonical([cell.partition_identity,cell.case.values,
-        str(cell.case.mass),cell.domains]).encode()).hexdigest()
+        str(cell.case.mass),domains]).encode()).hexdigest()
 
 
 def encode_output(output):
@@ -182,11 +186,21 @@ def _batched(raw, *, i2_table=None, installations=None):
     # (INVALID_PARTY_ORDER). A root from before W17 records no order: it decodes only with both sides' complete
     # installation histories (`installations`), else it refuses PARTY_ORDER_HISTORY_UNAVAILABLE; its Fury Cutter leaves are
     # zero (no earlier engine admitted the move).
-    from .finite_gameplay_comparison import (CRIT_THIRD_FIELDS, CRIT_THIRD_SHAPE, FURY_CUTTER_FIELDS, HELD_EXTRA_FIELDS,
-                                             LAST_ITEM_FIELDS, LOCK_ON_FIELDS, W17_FIELDS, crit_third_bank,
-                                             held_extra_leaf, historical_last_item, historical_party_order, no_crit_third,
-                                             no_fury_cutter, no_held_extra, party_order_rows)
-    # Gen 3 batch W24: the persistent per-position last_item (LAST_ITEM_FIELDS, [2] per root) exists only in the current
+    from .finite_gameplay_comparison import (COPY_FIELDS, CRIT_THIRD_FIELDS, CRIT_THIRD_SHAPE, FURY_CUTTER_FIELDS,
+                                             HELD_EXTRA_FIELDS, LAST_ITEM_FIELDS, LOCK_ON_FIELDS, W17_FIELDS,
+                                             crit_third_bank, held_extra_leaf, historical_last_item,
+                                             historical_party_order, no_copy_leaves, no_crit_third, no_fury_cutter,
+                                             no_held_extra, party_order_rows)
+    # Gen 3 batch W26 (M13): the five copy/conversion leaves (COPY_FIELDS) come all together or not at all, and only on a
+    # root carrying W24's last_item (otherwise: an older layout with leaves it never had, refused). A root without them
+    # gains no_copy_leaves().
+    copy_present = {name: raw[name] for name in COPY_FIELDS if name in raw}
+    if copy_present and len(copy_present) != len(COPY_FIELDS):
+        raise ValueError('partial copy/conversion layout: refused')
+    raw = {name: value for name, value in raw.items() if name not in copy_present}
+    if copy_present and not all(name in raw for name in LAST_ITEM_FIELDS):
+        raise ValueError('copy/conversion leaves on a layout from before W24: refused')
+    # Gen 3 batch W24: the persistent per-position last_item (LAST_ITEM_FIELDS, [2] per root) exists only from W24 on:
     # layout: a root carrying it must also carry W18's crit_third_draws (otherwise it is an older layout with a leaf it
     # never had: refused). A root without it is the complete W18 layout or older and gains it as zero ONLY where
     # provenance establishes zero eat / use history (historical_last_item: fresh initialisation, or i2_table.consumed
@@ -419,13 +433,16 @@ def _batched(raw, *, i2_table=None, installations=None):
         name: value[0].tolist() for name, value in historical_last_item(
             {name: np.asarray([raw[name]]) for name in ('turn', 'entry_pending', 'done')},
             getattr(i2_table, 'consumed', None)).items()})
-    raw = {**raw, **fury, 'party_order': order[0].tolist(), **held_vals, **crit_vals, **last_item_vals}
+    copy_vals = (copy_present if copy_present
+                 else {name: value[0].tolist() for name, value in no_copy_leaves().items()})
+    raw = {**raw, **fury, 'party_order': order[0].tolist(), **held_vals, **crit_vals, **last_item_vals, **copy_vals}
     return BattleState(**{name: np.asarray([raw[name]], dtype=np.uint32 if name in ('keys', 'volatile')
         else np.int32 if name in ('queued_switch_target', 'attract_source', *SIDE_CONDITION_FIELDS, *RANDOM_POWER_FIELDS,
                                   *RESIDUAL_TIES_FIELDS, *MULTIHIT_FIELDS, *FUTURE_ATTACK_FIELDS,
                                   *ACTIVE_MOVE_ACTIONS_FIELDS, *STOCKPILE_FIELDS, *lock_leaves, *ITEM_PICK_FIELDS,
                                   *RESTRICTION_FIELDS, *LOCK_ON_FIELDS, *W17_FIELDS, *HELD_EXTRA_FIELDS,
-                                  *CRIT_THIRD_FIELDS, *LAST_ITEM_FIELDS)
+                                  *CRIT_THIRD_FIELDS, *LAST_ITEM_FIELDS, 'last_used_move', 'conversion_type_draws')
+        else np.int8 if name in ('mimic_restore', 'pp_ups', 'last_used_type')
         else np.bool_ if name == 'queued_run_switch'
         else None)
         for name in BattleState._fields})

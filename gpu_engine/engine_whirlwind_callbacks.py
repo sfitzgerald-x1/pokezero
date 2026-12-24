@@ -141,6 +141,7 @@ def _start_valid(tape,p):
  good &= (a>=0)&(a<t.whirlwind_abilities.shape[1])&(out>=0)&(out<t.whirlwind_abilities.shape[1])&t.whirlwind_abilities[0,j.clip(a,0,t.whirlwind_abilities.shape[1]-1)]&t.whirlwind_abilities[1,j.clip(out,0,t.whirlwind_abilities.shape[1]-1)]
  good &= j.all((items>=0)&(items<len(t.whirlwind_items))&t.whirlwind_items[j.clip(items,0,len(t.whirlwind_items)-1)],axis=(1,2))&j.all(s.ability==s.base_ability,axis=(1,2))&j.all(s.types==s.base_types,axis=(1,2,3))
  good &= (s.hp[r,side,actor]>0)&(s.hp[r,foe,old]>0)&j.all(s.status==0,axis=(1,2))&j.all(s.status_counter==0,axis=(1,2))&j.all(s.volatile==0,axis=(1,2))&j.all(s.confusion_counter==0,axis=(1,2))&j.all(s.trap_source==-1,axis=(1,2))&~j.any(s.trapped,axis=1)&~j.any(s.spikes!=0,axis=1)&~j.any(s.sleep_skipped!=0,axis=(1,2))&~j.any(s.rest_origin,axis=(1,2))&~j.any(s.truant_loaf,axis=(1,2))
+ if hasattr(s,'mimic_restore'):good &= j.all(s.mimic_restore==-1,axis=(1,2,3))
  current=_order(tape,foe,p.start)
  if current is None:return good&False,j.zeros(b,j.int32)
  good &= order._valid(current)&(current.owner_side==foe)&(current.stream_id==p.stream)&j.all(current.engine_binding==tape.engine_binding,axis=1)&(current.generation==p.generation[r,foe])&(current.request_to_physical[:,0]==old)&(current.team_size==6)
@@ -192,6 +193,9 @@ def _departed(p,incoming):
   s=s._replace(lock_on_counter=s.lock_on_counter.at[r,side,old].set(0),lock_on_target=s.lock_on_target.at[r,side,old].set(-1))
  # Gen 3 batch W17: entry.depart clears Fury Cutter; the installation swaps party positions (the same rule as phazing.drag).
  for n in('fury_cutter_mult','fury_cutter_turns'):
+  if hasattr(s,n):x=getattr(s,n);s=s._replace(**{n:x.at[r,side,old].set(0)})
+ # Gen 3 batch W26: entry.depart (phazing.drag passes copy_table=None) clears the departing member's lastMoveUsed.
+ for n in('last_used_move','last_used_type'):
   if hasattr(s,n):x=getattr(s,n);s=s._replace(**{n:x.at[r,side,old].set(0)})
  s=party.install_side(s,side,incoming,eligible=j.ones(b,bool))
  return s._replace(active=s.active.at[r,side].set(incoming),active_turns=s.active_turns.at[r,side].set(0),trapped=s.trapped.at[r,side].set(False),baton_pass=s.baton_pass.at[r,side].set(False),last_action_kind=s.last_action_kind.at[r,side].set(1),last_action_index=s.last_action_index.at[r,side].set(incoming))

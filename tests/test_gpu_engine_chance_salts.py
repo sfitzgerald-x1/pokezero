@@ -23,12 +23,28 @@ class ChanceSaltTests(unittest.TestCase):
                 salts[target.id]=value;origins[target.id]=origin
 
         root=Path(__file__).resolve().parents[1]/'gpu_engine'
+
+        def salt_value(node,origin):
+            # A salt is a literal, or the plain re-export NAME_SALT = module.NAME_SALT of a sibling module's literal of the
+            # SAME name (transition.CONVERSION_TYPE_SALT). Any other expression still fails in literal_eval.
+            value=node.value
+            names=[t.id for t in getattr(node,'targets',()) if isinstance(t,ast.Name)]
+            if not(isinstance(value,ast.Attribute) and isinstance(value.value,ast.Name) and names==[value.attr]):
+                return ast.literal_eval(value)
+            source=root/f'{value.value.id}.py'
+            self.assertTrue(source.is_file(),origin)
+            found=[n.value for n in ast.parse(source.read_text(),filename=str(source)).body if isinstance(n,ast.Assign)
+                   and any(isinstance(t,ast.Name) and t.id==value.attr for t in n.targets)]
+            self.assertEqual(len(found),1,origin)
+            return ast.literal_eval(found[0])
+
         for path in sorted(root.rglob('*.py')):
             for node in ast.walk(ast.parse(path.read_text(),filename=str(path))):
                 targets=node.targets if isinstance(node,ast.Assign) else [node.target] if isinstance(node,ast.AnnAssign) else []
                 if not any(isinstance(n,ast.Name) and n.id.endswith('_SALT') for t in targets for n in ast.walk(t)):continue
-                value=ast.literal_eval(node.value)
-                for target in targets:bind(target,value,f'{path.relative_to(root)}:{node.lineno}')
+                origin=f'{path.relative_to(root)}:{node.lineno}'
+                value=salt_value(node,origin)
+                for target in targets:bind(target,value,origin)
         self.assertIn('SHED_SKIN_SALT',salts)
         by_value={}
         for name,value in salts.items():

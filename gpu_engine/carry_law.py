@@ -17,7 +17,7 @@ import itertools
 import json
 import math
 
-from .finite_law import COORDINATES, Case, CardinalityRefusal, Plan
+from .finite_law import COORDINATES, Case, CardinalityRefusal, Plan, ResidueDomain
 
 
 def _partition_identity(plan):
@@ -45,7 +45,9 @@ class ExecutionCell:
             raise ValueError('COMPLETE_COORDINATE_DOMAINS_REQUIRED')
         mass=Fraction(1)
         for (name,members),(_,value),cells in zip(self.domains,self.case.values,plan.cells(),strict=True):
-            if type(value) is not int or not isinstance(members,tuple) or any(type(v) is not int for v in members):
+            # A ResidueDomain (W26) checks its own integers and range when built, and is immutable.
+            if type(value) is not int or type(members) is not ResidueDomain and (
+                    not isinstance(members,tuple) or any(type(v) is not int for v in members)):
                 raise ValueError('EXACT_IMMUTABLE_CELL_VALUES_REQUIRED')
             matching=[cell for cell in cells if cell.members==members and cell.representative==value]
             if len(matching)!=1:
@@ -139,7 +141,8 @@ def output_term(plan, cell, physical, carry, space, *, branch_mass=Fraction(1)):
             if expression.coordinate not in domains:
                 raise ValueError('UNBOUND_COPY_COORDINATE: '+name)
             members=domains[expression.coordinate]
-            if any(type(v) is not int or not 0<=v<bound for v in members):
+            if (members.bound!=bound if type(members) is ResidueDomain
+                    else any(type(v) is not int or not 0<=v<bound for v in members)):
                 raise ValueError('INVALID_POSITIVE_COPY_DOMAIN: '+name)
             pattern.append((1,expression.coordinate,members))
         else:raise ValueError('UNSUPPORTED_CARRY_EXPRESSION: '+name)
@@ -173,9 +176,12 @@ class OutputLaw:
                         raise ValueError('INVALID_CONSTANT_OUTPUT')
                 elif expression[0]==1 and len(expression)==3:
                     _,identity,members=expression
-                    if (type(identity) is not int or identity<0 or not isinstance(members,tuple)
-                            or not members or tuple(sorted(set(members)))!=members
-                            or any(type(v) is not int or not 0<=v<bound for v in members)
+                    listed=type(members) is not ResidueDomain
+                    if (type(identity) is not int or identity<0
+                            or (listed and (not isinstance(members,tuple)
+                                or not members or tuple(sorted(set(members)))!=members
+                                or any(type(v) is not int or not 0<=v<bound for v in members)))
+                            or (not listed and members.bound!=bound)
                             or (identity in identities and identities[identity]!=members)):
                         raise ValueError('INVALID_COPY_DOMAIN_OR_ALIAS')
                     identities[identity]=members
@@ -198,6 +204,37 @@ class Comparison:
     native_mass: Fraction
     visited_nodes: int
     witness: tuple | None
+
+
+def _pattern_order(row):
+    """The total order signature() sorts by: listed tuples compare as before; a ResidueDomain sorts after them."""
+    return tuple(term if term[0]==0 or type(term[2]) is not ResidueDomain
+        else (1,term[1],(math.inf,),(term[2].bound,term[2].modulus,term[2].residues)) for term in row[0])
+
+
+def _first_values(rows):
+    """[(value, multiplicity)] covering the first output's support, ascending. Every listed or constant value stands for
+    itself. Values reached only through ResidueDomains are grouped by residue class: they meet the same domains, so they
+    leave the same remaining constraints. That fails if a later output aliases the variable (each value would then fix a
+    different constant), so an aliased ResidueDomain refuses."""
+    listed=set();residues=[]
+    for pattern,_,_ in rows:
+        term=pattern[0]
+        if term[0]==0:listed.add(term[1])
+        elif type(term[2]) is ResidueDomain:
+            if any(other[0]==1 and other[1]==term[1] for other in pattern[1:]):
+                raise ValueError('ALIASED_RESIDUE_DOMAIN_UNSUPPORTED')
+            residues.append(term[2])
+        else:listed.update(term[2])
+    out=[(value,1) for value in listed]
+    if residues:
+        if len({domain.bound for domain in residues})!=1:raise ValueError('RESIDUE_DOMAIN_BOUNDS_DIFFER')
+        bound=residues[0].bound;period=math.lcm(*(domain.modulus for domain in residues))
+        for residue in range(period):
+            if not any(residue in domain for domain in residues):continue
+            count=bound//period-sum(1 for value in listed if value<bound and value%period==residue)
+            if count:out.append((next(v for v in range(residue,bound,period) if v not in listed),count))
+    return sorted(out)
 
 
 def compare(reference, native, *, mass_tolerance, max_nodes):
@@ -223,7 +260,7 @@ def compare(reference, native, *, mass_tolerance, max_nodes):
             values[side]+=term.mass/term.support_cardinality
 
     def signature(rows):
-        return tuple((pattern,*values) for pattern,values in sorted(rows.items()) if any(values))
+        return tuple((pattern,*values) for pattern,values in sorted(rows.items(),key=_pattern_order) if any(values))
 
     visited=0
     @lru_cache(maxsize=None)
@@ -237,11 +274,8 @@ def compare(reference, native, *, mass_tolerance, max_nodes):
             j=sum((j for _,j,_ in rows),start=Fraction())
             n=sum((n for _,_,n in rows),start=Fraction());delta=abs(j-n)
             return int(j>0 and n==0),int(n>0 and j==0),delta,delta,() if delta else None
-        values=set()
-        for pattern,_,_ in rows:
-            term=pattern[0];values.update((term[1],) if term[0]==0 else term[2])
         children={}
-        for value in sorted(values):
+        for value,multiplicity in _first_values(rows):
             child={}
             for pattern,j,n in rows:
                 first=pattern[0]
@@ -254,12 +288,12 @@ def compare(reference, native, *, mass_tolerance, max_nodes):
                                for term in pattern[1:])
                 rest=_canonical_pattern(rest)
                 weights=child.setdefault(rest,[Fraction(),Fraction()]);weights[0]+=j;weights[1]+=n
-            key=signature(child);children.setdefault(key,[]).append(value)
+            key=signature(child);children.setdefault(key,[value,0])[1]+=multiplicity
         only_j=only_n=0;maximum=l1=Fraction();witness=None
-        for child,values in children.items():
-            j,n,delta,error,example=measure(child);count=len(values)
+        for child,(first_value,count) in children.items():
+            j,n,delta,error,example=measure(child)
             only_j+=count*j;only_n+=count*n;maximum=max(maximum,delta);l1+=count*error
-            if witness is None and example is not None:witness=(values[0],*example)
+            if witness is None and example is not None:witness=(first_value,*example)
         return only_j,only_n,maximum,l1,witness
 
     only_j=only_n=0;maximum=l1=Fraction();witness=None
