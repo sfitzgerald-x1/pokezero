@@ -9,6 +9,7 @@ import jax.numpy as jnp
 
 from . import mechanics as m
 from . import berries
+from . import item_transfer
 
 
 class ItemTable(NamedTuple):
@@ -44,6 +45,15 @@ class ItemTable(NamedTuple):
     # Gen 3 batch W22 (I6, appended): Metal Powder, data/items.ts:3996-4012 (no Gen 3-8 override changes its handler).
     metal_powder: jax.Array    # [I], onModifyDefPriority 2, onModifyDef chainModify(2)
     ditto_species: jax.Array   # [S], Ditto (the handler tests pokemon.species.name === 'Ditto' && !pokemon.transformed)
+    # Gen 3 batch W24 (appended; WIRE-RULINGS M10; docs/gen3/g09_item_state.md sections 4-5): the M10 rows and the Mail
+    # column, taken from item_transfer.from_metadata, so items.ItemTable carries every field item_transfer's take /
+    # trick_swap / recycle read (with the existing `trick` and `sticky_hold` above): one table, no second allocation.
+    thief: jax.Array           # [M] bool, Thief (data/moves.ts:19309-19337; data/mods/gen5/moves.ts:926-930)
+    covet: jax.Array           # [M] bool, Covet (data/moves.ts:3102-3131; Gen 3 flags data/mods/gen3/moves.ts:184-187)
+    recycle: jax.Array         # [M] bool, Recycle (data/moves.ts:14826-14846; data/mods/gen4/moves.ts:1122-1125)
+    mail_allows: jax.Array     # [M] bool, the moves Mail's onTakeItem lets through: Knock Off, Thief, Covet
+    mail: jax.Array            # [I] bool, Mail (data/items.ts:3763-3773; legal by data/mods/gen5/items.ts:263-266)
+    consumed: jax.Array        # [I] bool, item_transfer.CONSUMED_ITEMS: an item some handler eats or uses (provenance only)
 
 
 # data/mods/gen3/items.ts (f76228a1) moves the type items from BasePower to the attack stat; the Gen 3 category follows
@@ -99,7 +109,14 @@ def from_metadata(metadata):
         flag("items",{"whiteherb"}),_type_boost(vocab),
         _boost_q12(vocab),flag("items",{"deepseatooth"}),flag("items",{"deepseascale"}),
         flag("species",{"clamperl"}),*berries.i2_columns(vocab),
-        flag("items",{"metalpowder"}),flag("species",{"ditto"}))
+        flag("items",{"metalpowder"}),flag("species",{"ditto"}),*_m10_columns(metadata))
+
+
+def _m10_columns(metadata):
+    """Gen 3 batch W24: (thief, covet, recycle, mail_allows, mail, consumed), the M10 module's own builder's rows."""
+    rows = item_transfer.from_metadata(metadata)
+    return (rows.thief, rows.covet, rows.recycle, rows.mail_allows, rows.mail,
+            jnp.asarray([name in item_transfer.CONSUMED_ITEMS for name in metadata["vocabulary"]["items"]]))
 
 
 def _type_boost(vocab):

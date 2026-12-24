@@ -152,10 +152,11 @@ class LeppaTransformPoolRefusalTests(unittest.TestCase):
                 self.assertIn(ported.Finding(0, 0, 'move', move, 'unported'), findings)
 
     def test_recycle_is_refused_with_leppa(self):
-        """Rule 8: Recycle restores lastItem (W24 owns last_item and Recycle's proof); W09 admits no Recycle."""
-        self.assertNotIn('recycle', self.plist.moves)
+        """Rule 8: W24 admits Recycle (gpu_engine/ported/m10.json), while rage_leppa.json's RL:leppaberry conditional
+        still refuses Leppa beside Recycle until RL's rule is retired."""
+        self.assertIn('recycle', self.plist.moves)
         findings = self.refused([[self.m(0, 0, moves=('recycle', 'tackle'), item='leppaberry')]])
-        self.assertIn(ported.Finding(0, 0, 'move', 'recycle', 'unported'), findings)
+        self.assertIn(ported.Finding(0, 0, 'item', 'leppaberry', 'RL:leppaberry:invalid_with:move:recycle'), findings)
 
     def test_the_real_vocabulary_names_every_operand(self):
         if not refusal.FULL_VOCABULARY_FIXTURE.exists():

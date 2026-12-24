@@ -30,8 +30,8 @@ NATURE_MINUS = [0, 3, 0, 1, 5, 1, 3, 0, 2, 0, 2, 3, 3, 4, 2, 2, 1, 4, 4, 5, 0, 4
 
 
 def record(items, natures=None):
-    """A host root record: items[s][p], natures[s][p] (default hardy)."""
-    return {'item': items, 'nature': natures or [[NAT_HARDY] * 6, [NAT_HARDY] * 6]}
+    """A host root record: items[s][p], natures[s][p] (default hardy), and W24's persistent last_item."""
+    return {'item': items, 'nature': natures or [[NAT_HARDY] * 6, [NAT_HARDY] * 6], 'last_item': [0, 0]}
 
 
 def table(trick_moves=()):
@@ -90,8 +90,9 @@ class PlannerSeatTests(unittest.TestCase):
         from gpu_engine import finite_law
         self.assertEqual([c for c in finite_law.COORDINATES if c[0].startswith('item_pick.')],
                          [('item_pick.0', 60), ('item_pick.1', 60)])
-        # Appended after W06's two lock_fatigue coordinates, last: every earlier coordinate keeps its index.
-        self.assertEqual([name for name, _ in finite_law.COORDINATES[-3:]], ['lock_fatigue.1', 'item_pick.0', 'item_pick.1'])
+        # W19 occupies indices 99 and 100 even after later waves append coordinates.
+        self.assertEqual([name for name, _ in finite_law.COORDINATES[98:101]],
+                         ['lock_fatigue.1', 'item_pick.0', 'item_pick.1'])
         self.assertEqual(finite_law.ITEM_PICK_COORDINATES, ('item_pick.0', 'item_pick.1'))
         self.assertEqual(finite_law.ITEM_PICK_CONFUSION_MODULUS, 4)
         self.assertEqual(60 % finite_law.ITEM_PICK_CONFUSION_MODULUS, 0)
@@ -126,8 +127,8 @@ class RefusalTests(unittest.TestCase):
         self.assertEqual(c.SAVED_ITEM_PICK_NATIVE, 'SAVED_ITEM_PICK_NATIVE_UNSUPPORTED')
         items = type('Items', (), {'i2_flavour': FLAVOUR})()
         t = type('T', (), {'items': items})()
-        self.assertTrue(c._saved_item_pick_reachable(t, {'item': [[0, 0, 0, 0, 0, FIGY], [0] * 6]}))
-        self.assertFalse(c._saved_item_pick_reachable(t, {'item': [[ORAN] * 6, [0] * 6]}))
+        self.assertTrue(c._saved_item_pick_reachable(t, {'item': [[0, 0, 0, 0, 0, FIGY], [0] * 6], 'last_item': [0, 0]}))
+        self.assertFalse(c._saved_item_pick_reachable(t, {'item': [[ORAN] * 6, [0] * 6], 'last_item': [0, 0]}))
         self.assertFalse(c._saved_item_pick_reachable(type('T', (), {'items': None})(), {'item': [[FIGY] * 6] * 2}))
         source = (ROOT / 'gpu_engine' / 'conditional_law.py').read_text(encoding='utf-8')
         self.assertIn('SAVED_ITEM_PICK_NATIVE', source[source.index('def plan_for_suspension'):])

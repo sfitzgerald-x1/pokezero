@@ -26,7 +26,12 @@ class FromB2WorldTests(unittest.TestCase):
         for owner in(0,1):
             root=live.from_b2(f.adapter(owner),f.request(owner),f.source,f.metadata,address=DecisionAddress(1,0,owner))
             made=live.sample_worlds(root,f.source,f.tables,count=16,seed=9);self.assertTrue(made.fully_constructed)
-            done=[cw.complete_world(w,self.tables,owner)for w in made.worlds]   # no CarryLayoutError on the real carry
+            # CHANGED EXPECTATION (Gen 3 W24, provisional; review fix 7): without lines a started root's last_item is not
+            # proven, so the fills-only completion refuses it by name; the fills run with the fold's own lines (below, the
+            # same facts change nothing: the completion is the same object).
+            with self.assertRaisesRegex(cw.LastItemUnavailable,'LAST_ITEM_LINES_REQUIRED'):cw.complete_world(made.worlds[0],self.tables,owner)
+            fold=cw.line_facts((f'|switch|p{owner+1}a: Alpha|Alpha, L80|291/291',f'|switch|p{2-owner}a: Beta|Beta, L80|100/100','|turn|1'),owner)
+            done=[cw.complete_world(w,self.tables,owner,facts=fold)for w in made.worlds]   # no CarryLayoutError on the real carry
             for w,d in zip(made.worlds,done):
                 with self.subTest(owner=owner,world=w.index):
                     t,c=w.public,d.public
@@ -43,7 +48,7 @@ class FromB2WorldTests(unittest.TestCase):
                     self.assertIsNone(t.negative_items);self.assertIs(type(c.negative_items),ni.State)
                     changed=('shown_types','negative_items','self_items_removed_credit','opp_items_removed_credit')
                     self.assertTrue(all(x is y for(_,x),(_,y)in zip(leaves(t,changed),leaves(c,changed))))
-                    self.assertIs(d.state,w.state);self.assertIs(cw.complete_world(d,self.tables,owner),d)   # a second pass is a no-op
+                    self.assertIs(d.state,w.state);self.assertIs(cw.complete_world(d,self.tables,owner,facts=fold),d)   # a second pass is a no-op
             # with the fold's own lines: the peer's lead is its request position 0 and the only switch-in, so the order stands; no Spikes
             lines=(f'|switch|p{owner+1}a: Alpha|Alpha, L80|291/291',f'|switch|p{2-owner}a: Beta|Beta, L80|100/100','|turn|1')
             facts=cw.line_facts(lines,owner);self.assertEqual(facts,cw.LineFacts(('beta',),()))

@@ -827,6 +827,18 @@ def move(c,state,side,move,use,*,pp_use=False,original=True,count_turn=True,prep
     return _refresh(c,side,p,declared&~j.asarray(preparation))
 
 
+def w24_unprojected(c,use):
+    """Gen 3 batch W24 (WIRE-RULINGS M10; PROVISIONAL): the named refusal for M10 public lines this carry cannot project.
+
+    Marks BAD_PUBLIC_VALUE on the lanes in `use` [B] (the observation refuses them), never a silent drop: Recycle's
+    -item|X|<item>|[from] move: Recycle (or its -fail), and Thief's / Covet's -enditem|Y|<item>|[silent]|[from] move: X|[of]
+    Z with -item|Z|<item>|[from] move: X (data/moves.ts:19318-19333, :3111-3127). No hook writes the restored or stolen
+    item into the public ledger (item_original / item_mutated, the Choice flags) yet; a later public port retires these
+    uses. The lastItem itself has no public leaf here."""
+    t=c.trackers;use=_mask(use,len(t.error))
+    return c._replace(trackers=t._replace(error=t.error|j.where(use,tr.BAD_PUBLIC_VALUE,0)))
+
+
 def item_changes(c,before,after,use):
     for side in range(2):
         old=_get(before,'item',side);consumed=use&(old>0)&(_get(after,'item',side)==0)

@@ -17,8 +17,8 @@ from .fidelity_panel import WholeSlotUnknown, table_snapshot
 from .finite_law import Axis, Case, COORDINATES, Observation, Plan
 
 
-# Gen 3 wave 7 (W10) + W17: restrictions, party_order, special_damage enrolled in sorted places (equal to the planners' module lists).
-KERNEL_MODULES = tuple("absorption action_history baton berries combat critical damage_moves effects encore entry focus_punch forecast formula_moves future_attack gated_moves held_extra infatuation items linked_traps locked_moves markers mechanics multihit ohko party_order phazing power_markers pressure pursuit random_power request_law residual_order residual_volatiles restrictions secondary self_destruct side_conditions sleep_talk solar_beam special_damage state stockpile sustain transform transition two_turn variable_moves weather".split())
+# Gen 3 wave 7 (W10) + W17 + W24: restrictions, party_order, special_damage, item_transfer enrolled in sorted places (equal to the planners' module lists).
+KERNEL_MODULES = tuple("absorption action_history baton berries combat critical damage_moves effects encore entry focus_punch forecast formula_moves future_attack gated_moves held_extra infatuation item_transfer items linked_traps locked_moves markers mechanics multihit ohko party_order phazing power_markers pressure pursuit random_power request_law residual_order residual_volatiles restrictions secondary self_destruct side_conditions sleep_talk solar_beam special_damage state stockpile sustain transform transition two_turn variable_moves weather".split())
 # One whole-file sha256 per kernel module, in KERNEL_MODULES order (it replaced a single KERNEL_SHA256 over them).
 KERNEL_PINS = {
     'absorption.py': '2d684602eb9aa69bc470b215c188533b0e1c4d8495dd5b71ca2508dc38f20623',
@@ -36,9 +36,10 @@ KERNEL_PINS = {
     'formula_moves.py': '6c2ba8c96e753ad6670cccaa0b3d38ff7d8ca2ec18433a417cf09b73aa778cd3',
     'future_attack.py': '5ccebec4282e0ecaec0b9430ad68e80332dc2feb6650784a2d36ae9b6727b6e6',
     'gated_moves.py': 'c9bf50387857a5b39901243ce85de0dbe0423462b36565e17dc9e6a8301d5c4b',
-    'held_extra.py': '4a33360daf90f40a6f36436686c05e061a257535f5c2a500f9fac359ac3a45b7',
-    'infatuation.py': 'bef1bdf2adc7e2bdc3f1280871d31d25d8d6092e140ab708db11b1492437d5cd',
-    'items.py': '252fd9ba6c8078ce63c86b819c3dc887f27653f10642cf9c7fc2610ab4f16802',
+    'held_extra.py': '1028cca00293f22cc6f5cb318fa39329c6bd33a58925505728a810b58ee9dc82',
+    'infatuation.py': '98d3617552048c93004c2cefc635cabd466bd6b424a003f29f07597fdbe1c3a2',
+    'item_transfer.py': 'a790ad746f7cf2b172c17f305d47e7858908f2d945d84b6d9f87900a090982c9',
+    'items.py': 'c58a0221080c0eef2cdf634dd31af86c780b2f260580549ec047a9fa4e1313d1',
     'linked_traps.py': '743c01ee69509162e7829ae555b85f069f1c20ec9bd19cec0779d066894bade4',
     'locked_moves.py': '2a89dc8fb4949d19fc8de7dfb00c5a9c14783da6731d405061b25f4fd5d79285',
     'markers.py': '9d41fbeb6fd78b2291773370fbe466cf77acd3634741e2478ad71216d62e5b3d',
@@ -55,26 +56,26 @@ KERNEL_PINS = {
     'residual_order.py': '9626de85cfcba4ed55043a4907d71d1d74cd8cb509b6f645a41f8cb3987f27ca',
     'residual_volatiles.py': '84b6e38592e08a7ffa9fd6f07433ec8d735555f1be2a26cc3f37ad4274dea46b',
     'restrictions.py': 'ede16d14575cc4054b1bcca3d2300602e78e384af849ee2dded3853854872e32',
-    'secondary.py': 'f1a5a39b3d3721b2f4bc35075feaa4c6b44ba8d7fa508ceaa97c278cfbf818ba',
+    'secondary.py': '6f5901c850a547dbadcf6e1f301a28afd18c937b9045c778a187c1cd2a1a420e',
     'self_destruct.py': 'b3c9df0ea093eca7c0960b4c4ffd4277e289a0ded6f32f914466c0752fa9b739',
     'side_conditions.py': '607a10bdb10c1d92e7354d4df9239b7dbfc103adb741e0a18f248742a65aebfc',
     'sleep_talk.py': '968a78ddde87158b13f68dfcacc2158f07336d82c1be472d2283421e8583c154',
     'solar_beam.py': '5463e103392e24df7cc560003740b7e425aba766a0d1bba90ff4428606849155',
     'special_damage.py': 'dea5cbd72a435d9b115f20957f87731438ae6b4393bad35a1c84282dabf57bd0',
-    'state.py': 'f7ed4ac1eac491d953868ab033eef044284cd7f65b0f605053af8cc7d86953e6',
+    'state.py': 'fa634f6ff76148f8ee6ccf59bd1094a0165805c2e75a5eaf5f41f2e15212a91a',
     'stockpile.py': '19a1a0c6b28df3591b19272ca9e82b907a93028d586d8fb5aff8efa7c20e713c',
     'sustain.py': '0b575a55f091312679058e0ab990116b1f2348f163654ae777e293c1e7b51b24',
     'transform.py': '5ff5f4613ec84b6ca7a72efec3ffd6b64dcf28d1f1672c633428a8e5dc45e20b',
-    'transition.py': 'd013a90f6c9bf20ac2f4c53e4115be936d655746d833f82ec0ca9b24fe32b454',
+    'transition.py': 'c0cdf4ae2b1e7508d4ac0c6228be31538426462773111f42e8d0f8369da13274',
     'two_turn.py': 'ff85923a1efa74c18c1d3b7befd0171378d751e88eb34e0a773def30f24d7819',
     'variable_moves.py': '0d3655aac5b547782457be46ebfee0b8b66ece3a360d05d4ec34cebbf801ea6d',
     'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',
 }
 MAPPING_PINS = {
-    'conditioned_future.py': 'bf12b5af5e1ac256044919aa3a2e1e4366c798349e8b06c868bdadff26e4abf0',
+    'conditioned_future.py': '58f82514a8c4475fbd3a34470b84387dc9c9e72ad79124f5498e1740c85972a4',
     'fidelity_panel.py': 'ec399ca76feadbc9cf67188c5d1b21dde614abaffb1001c20385a818fbb0944c',
     'finite_law.py': '2f19018d37ecdf3598d1eea69b6f1b63284d251275681dc63ee092d91cac3705',
-    'future_state.py': '9aa7104be971ad3de862b9e6a819027982198f4fb5806c9b0b000dcd8df7edaa',
+    'future_state.py': '6a471795fb89ad23cc64ed5b2360dd2dc8055299845ee9231cb89d22c8e57b51',
 }
 
 
@@ -443,13 +444,23 @@ SAVED_ITEM_PICK_NATIVE = "SAVED_ITEM_PICK_NATIVE_UNSUPPORTED"
 
 
 def _saved_item_pick_reachable(table, data):
-    """Gen 3 batch W19: whether any party member of either side holds a flavour berry (items.i2_flavour > 0)."""
+    """Gen 3 batch W19 + W20 (I3): whether any party member of either side holds a flavour berry (items.i2_flavour > 0)
+    or a Starf Berry (held_extra.starf). Gen 3 batch W24 (reviewer ruling, nature gate): or an active position's
+    last_item names one (Recycle can restore it; over-refusing: whether Recycle is reachable is not checked)."""
     items = getattr(table, "items", None)
     flavour = getattr(items, "i2_flavour", None)
-    if flavour is None:
+    held_extra_t = getattr(table, "held_extra", None)
+    starf = getattr(held_extra_t, "starf", None)
+    if flavour is None and starf is None:
         return False
-    flavour = [int(v) for v in (flavour.tolist() if hasattr(flavour, "tolist") else flavour)]
-    return any(0 <= item < len(flavour) and flavour[item] > 0 for party in data["item"] for item in party)
+    flavour_list = [int(v) for v in (flavour.tolist() if hasattr(flavour, "tolist") else flavour)] if flavour is not None else []
+    starf_list = [bool(v) for v in (starf.tolist() if hasattr(starf, "tolist") else starf)] if starf is not None else []
+    if not any(flavour_list) and not any(starf_list):
+        return False
+    # W24 (review fix 5): the leaf is indexed directly; a root without it fails loudly instead of reading as empty.
+    held = [item for party in data["item"] for item in party] + list(data["last_item"])
+    return any((0 <= item < len(flavour_list) and flavour_list[item] > 0)
+               or (0 <= item < len(starf_list) and starf_list[item]) for item in held)
 
 
 # Gen 3 batch W10 (M08, X20) and W11 (M09a): replay or refuse by name. The resumed residual's Taunt pair reads saved

@@ -33,6 +33,7 @@ from collections import namedtuple
 from dataclasses import dataclass, field
 import hashlib
 from types import MappingProxyType
+import weakref
 from typing import NamedTuple
 
 import jax
@@ -665,11 +666,22 @@ class Snapshot:
     """Engine states and public tracker carries of chosen recorded steps (the whole batch of games at each step), as
     host arrays: a stored fixture an encoder-only gate reads without running the engine step. The belief fold's state
     is part of the tracker carry, so it is the recording bundle's; an encoder-only gate covers the tables the encoder
-    reads, not the ones the fold reads."""
+    reads, not the ones the fold reads.
+
+    ``historical_fills`` (Gen 3 batch W24) names the registered leaves a historical load filled (sorted; empty for a
+    current-layout load or a recorded snapshot). save_snapshot refuses a snapshot whose fills include state.last_item
+    (refuse_last_item_fill), so a fill is never restamped as the current layout. The filled last_item arrays are also
+    registered by object identity (_FILLED_LAST_ITEM), so a Snapshot rebuilt from a filled load's parts (or by
+    dataclasses.replace) carries the mark again here. A COPY of the leaf array is a new object and is not marked."""
     steps: np.ndarray
     requested: np.ndarray
     states: list
     publics: list
+    historical_fills: tuple = ()
+
+    def __post_init__(self):
+        if 'state.last_item' not in tuple(self.historical_fills) and _carries_filled_last_item(self.states):
+            self.historical_fills = tuple(sorted(set(self.historical_fills) | {'state.last_item'}))
 
 
 def snapshot(recording, bundle, steps, *, progress=None):
@@ -690,6 +702,7 @@ def save_snapshot(path, snap, **identity):
     dtypes and positive consistent batch dimensions before stamping ``snapshot_schema`` with
     ``CURRENT_SNAPSHOT_SCHEMA`` (refuses a caller-supplied non-current or malformed ``snapshot_schema``)."""
     import json
+    refuse_last_item_fill(snap, what='save_snapshot')
     registry = validate_added_leaves(ADDED_LEAVES)
     schemas = validate_snapshot_schemas(SNAPSHOT_SCHEMAS, registry)
     current_schema = validate_snapshot_schema(schemas[CURRENT_SNAPSHOT_SCHEMA])
@@ -784,9 +797,20 @@ V10_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v10'
 # layout that omits exactly Gen 3 batch W21's two leaves (quick_claw_draw, held_extra_draws); v12 is current.
 V11_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v11'
 # The complete W21 generation (quick_claw_draw, held_extra_draws present), preserved as a historical
-# layout that omits exactly Gen 3 batch W18's saved crit_third copy (state.crit_third_draws); v13 is current.
+# layout that omits Gen 3 batch W18's saved crit_third copy and Gen 3 batch W24's persistent last_item.
 V12_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v12'
-CURRENT_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v13'
+# The complete Wave 9 / W18 generation (crit_third_draws present), preserved as a historical layout that omits
+# exactly Gen 3 batch W24's persistent per-position last_item (state.last_item); v14 is current.
+V13_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v13'
+CURRENT_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v14'
+# A historical snapshot carries no last_item (W24's persistent lastItem). Its 0 is admitted only where provenance
+# establishes zero eat / use history (reviewer ruling C1, addendum item 4; the test of
+# finite_gameplay_comparison.zero_last_item_history): every row of every stored step is a fresh initialisation (turn 0,
+# before its initial entry or a never-started template), or the caller's engine item table names no eaten or used item
+# (items.ItemTable.consumed all False). Otherwise load_snapshot refuses by this name. The items held now are no evidence
+# (an eaten berry leaves 0, the same as an empty hand). Even a proven fill is marked on the loaded Snapshot
+# (historical_fills) and never saved as, or used as a replay root of, the current layout (refuse_last_item_fill).
+HISTORICAL_LAST_ITEM_REFUSAL = 'TABLE_GATE_HISTORICAL_SNAPSHOT_LAST_ITEM_UNAVAILABLE'
 # A historical snapshot from before v8 carries no nature. Its neutral fill (0, '_none') is NOT a nature: a historical
 # state in which any Pokemon holds an I2 berry (gpu_engine.berries.I2_IDS) would need its real nature, so it is refused
 # by this name rather than given an invented neutral nature (lead's addendum, conservative reading).
@@ -849,6 +873,8 @@ _PRESCRIBED_ADDED_LEAVES = (
     ('state.held_extra_draws', (2, 15), 'int32', 0),
     # Gen 3 batch W18 (G8): the saved crit_third copy, appended.
     ('state.crit_third_draws', (2, 6), 'int32', 0),
+    # Gen 3 batch W24 (M10): persistent per-position last_item, appended.
+    ('state.last_item', (2,), 'int32', 0),
 )
 # Gen 3 batch W06's ten leaf paths, sorted (each older generation's omission set is extended by exactly these).
 _W06_LOCK_LEAVES = (
@@ -860,71 +886,76 @@ _PRESCRIBED_SNAPSHOT_SCHEMAS = (
         'state.charge_stamp', 'state.crit_third_draws', 'state.delayed_accuracy_draws', 'state.disable_counter',
         'state.disable_move', 'state.fury_cutter_mult', 'state.fury_cutter_turns', 'state.future_counter',
         'state.future_damage', 'state.future_move', 'state.future_source', 'state.held_extra_draws',
-        'state.item_pick_draws', 'state.light_screen_counter', 'state.lock_clock', 'state.lock_fatigue_draws',
-        'state.lock_on_counter', 'state.lock_on_target', 'state.locked_aux', 'state.locked_counter',
-        'state.locked_move', 'state.locked_stamp', 'state.mist_counter', 'state.multihit_draws', 'state.nature',
-        'state.party_order', 'state.queued_run_switch', 'state.queued_switch_target', 'state.quick_claw_draw',
-        'state.random_power_draws', 'state.recharge_stamp', 'state.reflect_counter', 'state.residual_tie_draws',
-        'state.safeguard_counter', 'state.stockpile_layers', 'state.taunt_counter')),
+        'state.item_pick_draws', 'state.last_item', 'state.light_screen_counter', 'state.lock_clock',
+        'state.lock_fatigue_draws', 'state.lock_on_counter', 'state.lock_on_target', 'state.locked_aux',
+        'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.mist_counter',
+        'state.multihit_draws', 'state.nature', 'state.party_order', 'state.queued_run_switch',
+        'state.queued_switch_target', 'state.quick_claw_draw', 'state.random_power_draws', 'state.recharge_stamp',
+        'state.reflect_counter', 'state.residual_tie_draws', 'state.safeguard_counter', 'state.stockpile_layers',
+        'state.taunt_counter')),
     (V2_SNAPSHOT_SCHEMA, (
         'state.active_move_actions', 'state.bide_damage', 'state.bide_source', 'state.charge_stamp',
         'state.crit_third_draws', 'state.delayed_accuracy_draws', 'state.disable_counter', 'state.disable_move',
         'state.fury_cutter_mult', 'state.fury_cutter_turns', 'state.future_counter', 'state.future_damage',
         'state.future_move', 'state.future_source', 'state.held_extra_draws', 'state.item_pick_draws',
-        'state.light_screen_counter', 'state.lock_clock', 'state.lock_fatigue_draws', 'state.lock_on_counter',
-        'state.lock_on_target', 'state.locked_aux', 'state.locked_counter', 'state.locked_move', 'state.locked_stamp',
-        'state.mist_counter', 'state.multihit_draws', 'state.nature', 'state.party_order', 'state.quick_claw_draw',
-        'state.random_power_draws', 'state.recharge_stamp', 'state.reflect_counter', 'state.residual_tie_draws',
-        'state.safeguard_counter', 'state.stockpile_layers', 'state.taunt_counter')),
+        'state.last_item', 'state.light_screen_counter', 'state.lock_clock', 'state.lock_fatigue_draws',
+        'state.lock_on_counter', 'state.lock_on_target', 'state.locked_aux', 'state.locked_counter',
+        'state.locked_move', 'state.locked_stamp', 'state.mist_counter', 'state.multihit_draws', 'state.nature',
+        'state.party_order', 'state.quick_claw_draw', 'state.random_power_draws', 'state.recharge_stamp',
+        'state.reflect_counter', 'state.residual_tie_draws', 'state.safeguard_counter', 'state.stockpile_layers',
+        'state.taunt_counter')),
     (V3_SNAPSHOT_SCHEMA, (
         'state.active_move_actions', 'state.bide_damage', 'state.bide_source', 'state.charge_stamp',
         'state.crit_third_draws', 'state.delayed_accuracy_draws', 'state.disable_counter', 'state.disable_move',
         'state.fury_cutter_mult', 'state.fury_cutter_turns', 'state.future_counter', 'state.future_damage',
         'state.future_move', 'state.future_source', 'state.held_extra_draws', 'state.item_pick_draws',
-        'state.lock_clock', 'state.lock_fatigue_draws', 'state.lock_on_counter', 'state.lock_on_target',
-        'state.locked_aux', 'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.multihit_draws',
-        'state.nature', 'state.party_order', 'state.quick_claw_draw', 'state.recharge_stamp',
-        'state.stockpile_layers', 'state.taunt_counter')),
+        'state.last_item', 'state.lock_clock', 'state.lock_fatigue_draws', 'state.lock_on_counter',
+        'state.lock_on_target', 'state.locked_aux', 'state.locked_counter', 'state.locked_move',
+        'state.locked_stamp', 'state.multihit_draws', 'state.nature', 'state.party_order', 'state.quick_claw_draw',
+        'state.recharge_stamp', 'state.stockpile_layers', 'state.taunt_counter')),
     (V4_SNAPSHOT_SCHEMA, (
         'state.active_move_actions', 'state.bide_damage', 'state.bide_source', 'state.charge_stamp',
         'state.crit_third_draws', 'state.delayed_accuracy_draws', 'state.disable_counter', 'state.disable_move',
         'state.fury_cutter_mult', 'state.fury_cutter_turns', 'state.future_counter', 'state.future_damage',
         'state.future_move', 'state.future_source', 'state.held_extra_draws', 'state.item_pick_draws',
-        'state.lock_clock', 'state.lock_fatigue_draws', 'state.lock_on_counter', 'state.lock_on_target',
-        'state.locked_aux', 'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.nature',
-        'state.party_order', 'state.quick_claw_draw', 'state.recharge_stamp', 'state.stockpile_layers',
-        'state.taunt_counter')),
+        'state.last_item', 'state.lock_clock', 'state.lock_fatigue_draws', 'state.lock_on_counter',
+        'state.lock_on_target', 'state.locked_aux', 'state.locked_counter', 'state.locked_move',
+        'state.locked_stamp', 'state.nature', 'state.party_order', 'state.quick_claw_draw', 'state.recharge_stamp',
+        'state.stockpile_layers', 'state.taunt_counter')),
     (V5_SNAPSHOT_SCHEMA, (
         'state.bide_damage', 'state.bide_source', 'state.charge_stamp', 'state.crit_third_draws',
         'state.disable_counter', 'state.disable_move', 'state.fury_cutter_mult', 'state.fury_cutter_turns',
-        'state.held_extra_draws', 'state.item_pick_draws', 'state.lock_clock', 'state.lock_fatigue_draws',
-        'state.lock_on_counter', 'state.lock_on_target', 'state.locked_aux', 'state.locked_counter',
-        'state.locked_move', 'state.locked_stamp', 'state.nature', 'state.party_order', 'state.quick_claw_draw',
-        'state.recharge_stamp', 'state.stockpile_layers', 'state.taunt_counter')),
+        'state.held_extra_draws', 'state.item_pick_draws', 'state.last_item', 'state.lock_clock',
+        'state.lock_fatigue_draws', 'state.lock_on_counter', 'state.lock_on_target', 'state.locked_aux',
+        'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.nature', 'state.party_order',
+        'state.quick_claw_draw', 'state.recharge_stamp', 'state.stockpile_layers', 'state.taunt_counter')),
     (V6_SNAPSHOT_SCHEMA, (
         'state.bide_damage', 'state.bide_source', 'state.charge_stamp', 'state.crit_third_draws',
         'state.disable_counter', 'state.disable_move', 'state.fury_cutter_mult', 'state.fury_cutter_turns',
-        'state.held_extra_draws', 'state.item_pick_draws', 'state.lock_clock', 'state.lock_fatigue_draws',
-        'state.lock_on_counter', 'state.lock_on_target', 'state.locked_aux', 'state.locked_counter',
-        'state.locked_move', 'state.locked_stamp', 'state.nature', 'state.party_order', 'state.quick_claw_draw',
-        'state.recharge_stamp', 'state.taunt_counter')),
+        'state.held_extra_draws', 'state.item_pick_draws', 'state.last_item', 'state.lock_clock',
+        'state.lock_fatigue_draws', 'state.lock_on_counter', 'state.lock_on_target', 'state.locked_aux',
+        'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.nature', 'state.party_order',
+        'state.quick_claw_draw', 'state.recharge_stamp', 'state.taunt_counter')),
     (V7_SNAPSHOT_SCHEMA, (
         'state.crit_third_draws', 'state.disable_counter', 'state.disable_move', 'state.fury_cutter_mult',
-        'state.fury_cutter_turns', 'state.held_extra_draws', 'state.item_pick_draws', 'state.lock_on_counter',
-        'state.lock_on_target', 'state.nature', 'state.party_order', 'state.quick_claw_draw', 'state.taunt_counter')),
+        'state.fury_cutter_turns', 'state.held_extra_draws', 'state.item_pick_draws', 'state.last_item',
+        'state.lock_on_counter', 'state.lock_on_target', 'state.nature', 'state.party_order',
+        'state.quick_claw_draw', 'state.taunt_counter')),
     (V8_SNAPSHOT_SCHEMA, (
         'state.crit_third_draws', 'state.disable_counter', 'state.disable_move', 'state.fury_cutter_mult',
-        'state.fury_cutter_turns', 'state.held_extra_draws', 'state.lock_on_counter', 'state.lock_on_target',
-        'state.party_order', 'state.quick_claw_draw', 'state.taunt_counter')),
+        'state.fury_cutter_turns', 'state.held_extra_draws', 'state.last_item', 'state.lock_on_counter',
+        'state.lock_on_target', 'state.party_order', 'state.quick_claw_draw', 'state.taunt_counter')),
     (V9_SNAPSHOT_SCHEMA, (
         'state.crit_third_draws', 'state.fury_cutter_mult', 'state.fury_cutter_turns', 'state.held_extra_draws',
-        'state.lock_on_counter', 'state.lock_on_target', 'state.party_order', 'state.quick_claw_draw')),
+        'state.last_item', 'state.lock_on_counter', 'state.lock_on_target', 'state.party_order',
+        'state.quick_claw_draw')),
     (V10_SNAPSHOT_SCHEMA, (
         'state.crit_third_draws', 'state.fury_cutter_mult', 'state.fury_cutter_turns', 'state.held_extra_draws',
-        'state.party_order', 'state.quick_claw_draw')),
+        'state.last_item', 'state.party_order', 'state.quick_claw_draw')),
     (V11_SNAPSHOT_SCHEMA, (
-        'state.crit_third_draws', 'state.held_extra_draws', 'state.quick_claw_draw')),
-    (V12_SNAPSHOT_SCHEMA, ('state.crit_third_draws',)),
+        'state.crit_third_draws', 'state.held_extra_draws', 'state.last_item', 'state.quick_claw_draw')),
+    (V12_SNAPSHOT_SCHEMA, ('state.crit_third_draws', 'state.last_item')),
+    (V13_SNAPSHOT_SCHEMA, ('state.last_item',)),
     (CURRENT_SNAPSHOT_SCHEMA, ()),
 )
 _PRESCRIBED_TRUSTED_HISTORICAL_FIXTURES = (
@@ -1580,6 +1611,10 @@ ADDED_LEAVES = validate_added_leaves(MappingProxyType({
     # suspended. A historical root fills it neutral only through the storage readers' own refusal rules
     # (finite_gameplay_comparison.no_crit_third: a FOCUS_ENERGY bit without the copy refuses).
     'state.crit_third_draws': make_added_leaf('state.crit_third_draws', (2, 6), 'int32', 0),
+    # Gen 3 batch W24 (M10): persistent per-position lastItem (per lane [2]; 0 = none). Filled for older layouts ONLY
+    # where zero eat / use history is established (refuse_historical_last_item), and marked on the loaded Snapshot so it
+    # is never restamped as current or used as a replay root (refuse_last_item_fill).
+    'state.last_item': make_added_leaf('state.last_item', (2,), 'int32', 0),
 }))
 
 SNAPSHOT_SCHEMAS = validate_snapshot_schemas(MappingProxyType({
@@ -1588,71 +1623,76 @@ SNAPSHOT_SCHEMAS = validate_snapshot_schemas(MappingProxyType({
         'state.charge_stamp', 'state.crit_third_draws', 'state.delayed_accuracy_draws', 'state.disable_counter',
         'state.disable_move', 'state.fury_cutter_mult', 'state.fury_cutter_turns', 'state.future_counter',
         'state.future_damage', 'state.future_move', 'state.future_source', 'state.held_extra_draws',
-        'state.item_pick_draws', 'state.light_screen_counter', 'state.lock_clock', 'state.lock_fatigue_draws',
-        'state.lock_on_counter', 'state.lock_on_target', 'state.locked_aux', 'state.locked_counter',
-        'state.locked_move', 'state.locked_stamp', 'state.mist_counter', 'state.multihit_draws', 'state.nature',
-        'state.party_order', 'state.queued_run_switch', 'state.queued_switch_target', 'state.quick_claw_draw',
-        'state.random_power_draws', 'state.recharge_stamp', 'state.reflect_counter', 'state.residual_tie_draws',
-        'state.safeguard_counter', 'state.stockpile_layers', 'state.taunt_counter')),
+        'state.item_pick_draws', 'state.last_item', 'state.light_screen_counter', 'state.lock_clock',
+        'state.lock_fatigue_draws', 'state.lock_on_counter', 'state.lock_on_target', 'state.locked_aux',
+        'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.mist_counter',
+        'state.multihit_draws', 'state.nature', 'state.party_order', 'state.queued_run_switch',
+        'state.queued_switch_target', 'state.quick_claw_draw', 'state.random_power_draws', 'state.recharge_stamp',
+        'state.reflect_counter', 'state.residual_tie_draws', 'state.safeguard_counter', 'state.stockpile_layers',
+        'state.taunt_counter')),
     V2_SNAPSHOT_SCHEMA: make_snapshot_schema(V2_SNAPSHOT_SCHEMA, (
         'state.active_move_actions', 'state.bide_damage', 'state.bide_source', 'state.charge_stamp',
         'state.crit_third_draws', 'state.delayed_accuracy_draws', 'state.disable_counter', 'state.disable_move',
         'state.fury_cutter_mult', 'state.fury_cutter_turns', 'state.future_counter', 'state.future_damage',
         'state.future_move', 'state.future_source', 'state.held_extra_draws', 'state.item_pick_draws',
-        'state.light_screen_counter', 'state.lock_clock', 'state.lock_fatigue_draws', 'state.lock_on_counter',
-        'state.lock_on_target', 'state.locked_aux', 'state.locked_counter', 'state.locked_move', 'state.locked_stamp',
-        'state.mist_counter', 'state.multihit_draws', 'state.nature', 'state.party_order', 'state.quick_claw_draw',
-        'state.random_power_draws', 'state.recharge_stamp', 'state.reflect_counter', 'state.residual_tie_draws',
-        'state.safeguard_counter', 'state.stockpile_layers', 'state.taunt_counter')),
+        'state.last_item', 'state.light_screen_counter', 'state.lock_clock', 'state.lock_fatigue_draws',
+        'state.lock_on_counter', 'state.lock_on_target', 'state.locked_aux', 'state.locked_counter',
+        'state.locked_move', 'state.locked_stamp', 'state.mist_counter', 'state.multihit_draws', 'state.nature',
+        'state.party_order', 'state.quick_claw_draw', 'state.random_power_draws', 'state.recharge_stamp',
+        'state.reflect_counter', 'state.residual_tie_draws', 'state.safeguard_counter', 'state.stockpile_layers',
+        'state.taunt_counter')),
     V3_SNAPSHOT_SCHEMA: make_snapshot_schema(V3_SNAPSHOT_SCHEMA, (
         'state.active_move_actions', 'state.bide_damage', 'state.bide_source', 'state.charge_stamp',
         'state.crit_third_draws', 'state.delayed_accuracy_draws', 'state.disable_counter', 'state.disable_move',
         'state.fury_cutter_mult', 'state.fury_cutter_turns', 'state.future_counter', 'state.future_damage',
         'state.future_move', 'state.future_source', 'state.held_extra_draws', 'state.item_pick_draws',
-        'state.lock_clock', 'state.lock_fatigue_draws', 'state.lock_on_counter', 'state.lock_on_target',
-        'state.locked_aux', 'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.multihit_draws',
-        'state.nature', 'state.party_order', 'state.quick_claw_draw', 'state.recharge_stamp',
-        'state.stockpile_layers', 'state.taunt_counter')),
+        'state.last_item', 'state.lock_clock', 'state.lock_fatigue_draws', 'state.lock_on_counter',
+        'state.lock_on_target', 'state.locked_aux', 'state.locked_counter', 'state.locked_move',
+        'state.locked_stamp', 'state.multihit_draws', 'state.nature', 'state.party_order', 'state.quick_claw_draw',
+        'state.recharge_stamp', 'state.stockpile_layers', 'state.taunt_counter')),
     V4_SNAPSHOT_SCHEMA: make_snapshot_schema(V4_SNAPSHOT_SCHEMA, (
         'state.active_move_actions', 'state.bide_damage', 'state.bide_source', 'state.charge_stamp',
         'state.crit_third_draws', 'state.delayed_accuracy_draws', 'state.disable_counter', 'state.disable_move',
         'state.fury_cutter_mult', 'state.fury_cutter_turns', 'state.future_counter', 'state.future_damage',
         'state.future_move', 'state.future_source', 'state.held_extra_draws', 'state.item_pick_draws',
-        'state.lock_clock', 'state.lock_fatigue_draws', 'state.lock_on_counter', 'state.lock_on_target',
-        'state.locked_aux', 'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.nature',
-        'state.party_order', 'state.quick_claw_draw', 'state.recharge_stamp', 'state.stockpile_layers',
-        'state.taunt_counter')),
+        'state.last_item', 'state.lock_clock', 'state.lock_fatigue_draws', 'state.lock_on_counter',
+        'state.lock_on_target', 'state.locked_aux', 'state.locked_counter', 'state.locked_move',
+        'state.locked_stamp', 'state.nature', 'state.party_order', 'state.quick_claw_draw', 'state.recharge_stamp',
+        'state.stockpile_layers', 'state.taunt_counter')),
     V5_SNAPSHOT_SCHEMA: make_snapshot_schema(V5_SNAPSHOT_SCHEMA, (
         'state.bide_damage', 'state.bide_source', 'state.charge_stamp', 'state.crit_third_draws',
         'state.disable_counter', 'state.disable_move', 'state.fury_cutter_mult', 'state.fury_cutter_turns',
-        'state.held_extra_draws', 'state.item_pick_draws', 'state.lock_clock', 'state.lock_fatigue_draws',
-        'state.lock_on_counter', 'state.lock_on_target', 'state.locked_aux', 'state.locked_counter',
-        'state.locked_move', 'state.locked_stamp', 'state.nature', 'state.party_order', 'state.quick_claw_draw',
-        'state.recharge_stamp', 'state.stockpile_layers', 'state.taunt_counter')),
+        'state.held_extra_draws', 'state.item_pick_draws', 'state.last_item', 'state.lock_clock',
+        'state.lock_fatigue_draws', 'state.lock_on_counter', 'state.lock_on_target', 'state.locked_aux',
+        'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.nature', 'state.party_order',
+        'state.quick_claw_draw', 'state.recharge_stamp', 'state.stockpile_layers', 'state.taunt_counter')),
     V6_SNAPSHOT_SCHEMA: make_snapshot_schema(V6_SNAPSHOT_SCHEMA, (
         'state.bide_damage', 'state.bide_source', 'state.charge_stamp', 'state.crit_third_draws',
         'state.disable_counter', 'state.disable_move', 'state.fury_cutter_mult', 'state.fury_cutter_turns',
-        'state.held_extra_draws', 'state.item_pick_draws', 'state.lock_clock', 'state.lock_fatigue_draws',
-        'state.lock_on_counter', 'state.lock_on_target', 'state.locked_aux', 'state.locked_counter',
-        'state.locked_move', 'state.locked_stamp', 'state.nature', 'state.party_order', 'state.quick_claw_draw',
-        'state.recharge_stamp', 'state.taunt_counter')),
+        'state.held_extra_draws', 'state.item_pick_draws', 'state.last_item', 'state.lock_clock',
+        'state.lock_fatigue_draws', 'state.lock_on_counter', 'state.lock_on_target', 'state.locked_aux',
+        'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.nature', 'state.party_order',
+        'state.quick_claw_draw', 'state.recharge_stamp', 'state.taunt_counter')),
     V7_SNAPSHOT_SCHEMA: make_snapshot_schema(V7_SNAPSHOT_SCHEMA, (
         'state.crit_third_draws', 'state.disable_counter', 'state.disable_move', 'state.fury_cutter_mult',
-        'state.fury_cutter_turns', 'state.held_extra_draws', 'state.item_pick_draws', 'state.lock_on_counter',
-        'state.lock_on_target', 'state.nature', 'state.party_order', 'state.quick_claw_draw', 'state.taunt_counter')),
+        'state.fury_cutter_turns', 'state.held_extra_draws', 'state.item_pick_draws', 'state.last_item',
+        'state.lock_on_counter', 'state.lock_on_target', 'state.nature', 'state.party_order',
+        'state.quick_claw_draw', 'state.taunt_counter')),
     V8_SNAPSHOT_SCHEMA: make_snapshot_schema(V8_SNAPSHOT_SCHEMA, (
         'state.crit_third_draws', 'state.disable_counter', 'state.disable_move', 'state.fury_cutter_mult',
-        'state.fury_cutter_turns', 'state.held_extra_draws', 'state.lock_on_counter', 'state.lock_on_target',
-        'state.party_order', 'state.quick_claw_draw', 'state.taunt_counter')),
+        'state.fury_cutter_turns', 'state.held_extra_draws', 'state.last_item', 'state.lock_on_counter',
+        'state.lock_on_target', 'state.party_order', 'state.quick_claw_draw', 'state.taunt_counter')),
     V9_SNAPSHOT_SCHEMA: make_snapshot_schema(V9_SNAPSHOT_SCHEMA, (
         'state.crit_third_draws', 'state.fury_cutter_mult', 'state.fury_cutter_turns', 'state.held_extra_draws',
-        'state.lock_on_counter', 'state.lock_on_target', 'state.party_order', 'state.quick_claw_draw')),
+        'state.last_item', 'state.lock_on_counter', 'state.lock_on_target', 'state.party_order',
+        'state.quick_claw_draw')),
     V10_SNAPSHOT_SCHEMA: make_snapshot_schema(V10_SNAPSHOT_SCHEMA, (
         'state.crit_third_draws', 'state.fury_cutter_mult', 'state.fury_cutter_turns', 'state.held_extra_draws',
-        'state.party_order', 'state.quick_claw_draw')),
+        'state.last_item', 'state.party_order', 'state.quick_claw_draw')),
     V11_SNAPSHOT_SCHEMA: make_snapshot_schema(V11_SNAPSHOT_SCHEMA, (
-        'state.crit_third_draws', 'state.held_extra_draws', 'state.quick_claw_draw')),
-    V12_SNAPSHOT_SCHEMA: make_snapshot_schema(V12_SNAPSHOT_SCHEMA, ('state.crit_third_draws',)),
+        'state.crit_third_draws', 'state.held_extra_draws', 'state.last_item', 'state.quick_claw_draw')),
+    V12_SNAPSHOT_SCHEMA: make_snapshot_schema(V12_SNAPSHOT_SCHEMA, ('state.crit_third_draws', 'state.last_item')),
+    V13_SNAPSHOT_SCHEMA: make_snapshot_schema(V13_SNAPSHOT_SCHEMA, ('state.last_item',)),
     CURRENT_SNAPSHOT_SCHEMA: make_snapshot_schema(CURRENT_SNAPSHOT_SCHEMA, ()),
 }), ADDED_LEAVES)
 
@@ -1764,10 +1804,112 @@ def refuse_missing_i2_nature(states, item_table, *, what='snapshot'):
         inside = (items >= 0) & (items < i2.shape[0])
         holders = np.where(inside, i2[np.clip(items, 0, i2.shape[0] - 1)], False)
         battles = holders.reshape(items.shape[0], -1).any(axis=-1)
+        # Gen 3 batch W24 (reviewer ruling, nature gate): an I2 berry present only in a position's last_item can become
+        # live again through Recycle, so it needs the same verified nature as a held one. The leaf is read directly: a
+        # state without it cannot rule out a recyclable I2 berry and is refused by name (every loaded snapshot carries
+        # it; load_snapshot fills a historical one only with zero-history provenance).
+        if 'last_item' not in getattr(state, '_fields', ()):
+            raise Refused(f'{HISTORICAL_I2_NATURE_REFUSAL}: {what} state {index} carries no last_item leaf, so a '
+                          'recyclable I2 berry cannot be ruled out')
+        last = np.asarray(state.last_item)
+        recyclable = np.where((last >= 0) & (last < i2.shape[0]), i2[np.clip(last, 0, i2.shape[0] - 1)], False)
+        battles = battles | recyclable.reshape(items.shape[0], -1).any(axis=-1)
         if battles.any() and np.any((nature[battles] <= 0) | (nature[battles] >= size)):
             raise Refused(f'{HISTORICAL_I2_NATURE_REFUSAL}: {what} state {index} holds an I2 berry but a member carries '
                           'no known nature (historical layout, unrecorded or out-of-vocabulary nature); no neutral '
                           'nature is invented')
+
+
+def metadata_digest(metadata):
+    """sha256 of the canonical JSON of a world's metadata: what a recorded snapshot's identity stores as
+    ``metadata_sha256`` (table_gate_world.World.identity)."""
+    import json
+    return hashlib.sha256(json.dumps(metadata, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
+def refuse_historical_last_item(states, identity=None, world_metadata=None, *, what='historical snapshot'):
+    """Gen 3 batch W24 (reviewer ruling C1, addendum item 4). Refuse, by HISTORICAL_LAST_ITEM_REFUSAL, a historical
+    layout's missing state.last_item unless provenance establishes zero eat / use history (the test of
+    finite_gameplay_comparison.zero_last_item_history):
+    - ``world_metadata`` is the world the snapshot itself records (its canonical digest equals the snapshot identity's
+      ``metadata_sha256``) and its item vocabulary names no item some handler eats or uses
+      (item_transfer.CONSUMED_ITEMS, items.ItemTable.consumed's rule), so no lastItem can ever have been written; or
+    - every row of every state is a fresh initialisation: turn 0 and either before its initial entry (all
+      entry_pending) or a never-started template (done at turn 0).
+    A vocabulary the snapshot does not record (no digest, or another digest) is refused by name: a caller's table or
+    vocabulary is evidence only when bound to the snapshot's own identity. A bound vocabulary with an eaten or used item
+    proves nothing, and the fresh-row test decides. The items held now are never evidence. A state without turn /
+    entry_pending / done establishes nothing."""
+    if world_metadata is not None:
+        recorded = identity.get('metadata_sha256') if isinstance(identity, dict) else None
+        try:
+            bound = type(recorded) is str and metadata_digest(world_metadata) == recorded
+            names = list(world_metadata['vocabulary']['items']) if bound else None
+        except (KeyError, TypeError, ValueError) as error:
+            raise Refused(f'{HISTORICAL_LAST_ITEM_REFUSAL}: {what}: the given world metadata has no canonical digest '
+                          f'or item vocabulary ({error})') from error
+        if not bound:
+            raise Refused(f'{HISTORICAL_LAST_ITEM_REFUSAL}: {what}: the given world metadata is not the world this '
+                          f'snapshot records (identity metadata_sha256 {recorded!r}); a vocabulary not bound to the '
+                          'snapshot proves nothing')
+        from . import item_transfer
+        # Compare normalised ids: a recorded vocabulary may hold display names ("Lum Berry"), which the world
+        # normalises the same way (table_gate_world._id), and a raw comparison would miss them.
+        ids = {''.join(c for c in str(name).lower() if c.isalnum()) for name in names}
+        if not any(name in item_transfer.CONSUMED_ITEMS for name in ids):
+            return
+    for index, state in enumerate(states):
+        fields = getattr(state, '_fields', ())
+        if not all(name in fields for name in ('turn', 'entry_pending', 'done')):
+            raise Refused(f'{HISTORICAL_LAST_ITEM_REFUSAL}: {what} state {index} carries no turn / entry_pending / '
+                          'done, so zero eat / use history cannot be established')
+        turn = np.asarray(state.turn).reshape(-1)
+        entry = np.asarray(state.entry_pending).reshape(turn.shape[0], -1)
+        done = np.asarray(state.done).reshape(-1)
+        if not np.all((turn == 0) & (np.all(entry, axis=-1) | done)):
+            raise Refused(f'{HISTORICAL_LAST_ITEM_REFUSAL}: {what} state {index} stored no last_item and its '
+                          'provenance does not establish zero eat / use history (a started battle, and no world '
+                          'metadata bound to the snapshot proving no item is ever eaten or used); no lastItem is '
+                          'invented')
+
+
+# Gen 3 batch W24 (review round 2): every state.last_item array a historical load filled, by object identity (id ->
+# weak reference; the entry leaves with the array). Snapshot.__post_init__ and refuse_last_item_fill read it, so the fill
+# mark survives a Snapshot rebuilt from a filled load's parts. A copy of the array is not marked.
+_FILLED_LAST_ITEM = {}
+
+
+def _mark_filled_last_item(states):
+    for state in states:
+        array = state.last_item
+        key = id(array)
+        _FILLED_LAST_ITEM[key] = weakref.ref(array, lambda _ref, key=key: _FILLED_LAST_ITEM.pop(key, None))
+
+
+def _carries_filled_last_item(states):
+    try:
+        states = tuple(states)
+    except TypeError:
+        return False
+    for state in states:
+        if 'last_item' not in getattr(state, '_fields', ()):
+            continue   # a state without the leaf carries no filled one
+        array = state.last_item
+        ref = _FILLED_LAST_ITEM.get(id(array))
+        if ref is not None and ref() is array:
+            return True
+    return False
+
+
+def refuse_last_item_fill(snap, *, what='snapshot'):
+    """Gen 3 batch W24 (reviewer ruling C1). Refuse, by HISTORICAL_LAST_ITEM_REFUSAL, a snapshot whose state.last_item
+    a historical load filled (Snapshot.historical_fills, or a state whose last_item is a registered filled array, so a
+    mark dropped from a rebuilt or edited Snapshot still refuses): it is never restamped as the current layout
+    (save_snapshot) and never a replay root. Any consumer that steps a loaded snapshot's states must call this first; no
+    path in this module steps a loaded snapshot (snapshot() replays a recording)."""
+    if 'state.last_item' in tuple(snap.historical_fills) or _carries_filled_last_item(snap.states):
+        raise Refused(f'{HISTORICAL_LAST_ITEM_REFUSAL}: {what}: this snapshot was loaded from a historical layout '
+                      'whose last_item was filled; it is neither saved as the current layout nor used as a replay root')
 
 
 _RESTRICTION_LEAVES = ('state.taunt_counter', 'state.disable_counter', 'state.disable_move')
@@ -1789,8 +1931,22 @@ def _refuse_unrepresentable_restrictions(state, omitted, step):
         raise Refused(f'stored snapshot step {step}: historical torment/imprison/grudge bit (20-22) predates W10')
 
 
-def load_snapshot(path, state_template, public_template, *, expected_schema=None, item_table=None):
-    """(Snapshot, identity) of a saved npz. The templates (e.g. jax.eval_shape of the initialisation) give the tree
+def load_snapshot(path, state_template, public_template, *, expected_schema=None, item_table=None, world_metadata=None):
+    """(Snapshot, identity) of a saved npz (_load_snapshot) with ``historical_fills`` naming the registered leaves the
+    load filled. Gen 3 batch W24: a historical layout's missing state.last_item is admitted only with zero-history
+    provenance (refuse_historical_last_item: fresh rows, or ``world_metadata`` whose digest is the snapshot identity's
+    ``metadata_sha256`` and whose item vocabulary names no eaten or used item), else refused by
+    HISTORICAL_LAST_ITEM_REFUSAL. ``item_table`` feeds only W19's nature gate (refuse_missing_i2_nature)."""
+    fills = []
+    snap, identity = _load_snapshot(path, state_template, public_template, expected_schema=expected_schema,
+                                    item_table=item_table, world_metadata=world_metadata, fills=fills)
+    if fills:
+        snap = Snapshot(snap.steps, snap.requested, snap.states, snap.publics, tuple(sorted(fills)))
+    return snap, identity
+
+
+def _load_snapshot(path, state_template, public_template, *, expected_schema, item_table, world_metadata, fills):
+    """(Snapshot, identity) of a saved npz; ``fills`` (a list) receives the registered leaves this load filled. The templates (e.g. jax.eval_shape of the initialisation) give the tree
     structure and must carry ALL registered ``ADDED_LEAVES`` paths (including historical omitted leaves to be filled)
     with shapes, dtypes and positive consistent batch dimensions matching their declarations. By default
     (``expected_schema=None``) ``CURRENT_SNAPSHOT_SCHEMA`` is required unless the file's byte-complete stored digest
@@ -1929,6 +2085,20 @@ def load_snapshot(path, state_template, public_template, *, expected_schema=None
     # not a known id, is refused where an I2 berry would need it.
     generation = 'current' if schema_rec.name == CURRENT_SNAPSHOT_SCHEMA else 'historical'
     refuse_missing_i2_nature(states, item_table, what=f'{generation} {schema_rec.name!r} snapshot')
+    if 'state.last_item' in omitted:
+        # W24: a historical layout's last_item is filled only with zero eat / use history established (ruling C1),
+        # EXCEPT the digest-bound canonical encode-only corpus pinned in TRUSTED_HISTORICAL_FIXTURES: its consumers
+        # only call encode_snapshot (observe never reads state.last_item), and _mark_filled_last_item + historical_fills
+        # STILL refuse save_snapshot and any replay root (refuse_last_item_fill). Any unpinned or 1-byte-modified
+        # historical file still goes through refuse_historical_last_item and fails closed.
+        trusted_canonical_encode_only = (
+            file_sha in fixtures
+            and validate_trusted_historical_fixture(fixtures[file_sha]).schema_name == schema_rec.name
+        )
+        if not trusted_canonical_encode_only:
+            refuse_historical_last_item(states, identity, world_metadata, what=f'historical {schema_rec.name!r} snapshot')
+        _mark_filled_last_item(states)
+    fills.extend(omitted)
     return Snapshot(steps, requested, states, publics), identity
 
 

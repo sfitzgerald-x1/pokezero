@@ -53,7 +53,8 @@ TEST = 'tests/test_gpu_engine_gen3_w09.py'
 # The integrated layouts, written out as literals. W09 adds no ChanceInputs field and no BattleState field: after the A2
 # (3acb1b27cc) names come W05's multihit stream and saved copy (wave 2), then W16's Stockpile layers (wave 4, after W09).
 CHANCE_INPUTS = ('draws', 'phazing', 'secondary', 'sleep_talk', 'entry_ties', 'initial_tie', 'effect', 'shed_skin',
-                 'random_power', 'residual_ties', 'multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick')
+                 'random_power', 'residual_ties', 'multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick',
+                 'quick_claw', 'held_extra', 'crit_third')
 BATTLE_STATE = (
     'species', 'level', 'hidden_power_type', 'hidden_power_power', 'happiness', 'gender', 'types', 'base_types', 'stats',
     'hp', 'max_hp', 'status', 'status_counter', 'sleep_skipped', 'rest_origin', 'moves', 'pp', 'disabled', 'choice_move',
@@ -69,7 +70,10 @@ BATTLE_STATE = (
     'random_power_draws', 'residual_tie_draws', 'multihit_draws', 'future_counter', 'future_move', 'future_damage',
     'future_source', 'delayed_accuracy_draws', 'active_move_actions', 'stockpile_layers',
     'locked_move', 'locked_counter', 'locked_aux', 'bide_damage', 'bide_source', 'locked_stamp', 'lock_clock',
-    'charge_stamp', 'recharge_stamp', 'lock_fatigue_draws', 'nature', 'item_pick_draws')
+    'charge_stamp', 'recharge_stamp', 'lock_fatigue_draws', 'nature', 'item_pick_draws',
+    'taunt_counter', 'disable_counter', 'disable_move', 'lock_on_counter', 'lock_on_target',
+    'fury_cutter_mult', 'fury_cutter_turns', 'party_order', 'quick_claw_draw', 'held_extra_draws', 'crit_third_draws',
+    'last_item')
 # gpu_engine/transition.py MoveTable from W03 through W05's held_extra; W09 appends berries directly after it.
 MOVE_TABLE_BEFORE_W09 = ('formula_moves', 'side_conditions', 'residual_volatiles', 'random_power', 'multihit', 'held_extra')
 
@@ -212,7 +216,7 @@ class SourceTests(unittest.TestCase):
         names = {n.id for n in ast.walk(self.tree) if isinstance(n, ast.Name)} | {
             n.attr for n in ast.walk(self.tree) if isinstance(n, ast.Attribute)} | {
             k.arg for n in ast.walk(self.tree) if isinstance(n, ast.Call) for k in n.keywords}
-        self.assertNotIn('last_item', names)   # W24 writes pokemon.lastItem, not W09 (code; comments may name it)
+        self.assertIn('last_item', names)      # W24 landed (writes pokemon.lastItem)
         self.assertNotIn('pp_ups', names)      # W26 allocates it, not W09
         self.assertFalse({n for n in names if n and 'berr' in n.lower() and n.endswith('_chance')})
 

@@ -161,6 +161,17 @@ W18_DELTA = {
 }
 
 
+W24_DELTA = {
+    'battle_state': ('last_item',),
+    'storage_generations': ('last_item',),
+    'complete_key_kwonly': ('last_item',),
+}
+
+
+def before_wave10(layout):
+    return manifest.revert_delta(layout, 'W24', W24_DELTA)
+
+
 def before_wave9(layout):
     return manifest.revert_delta(layout, 'W18', W18_DELTA)
 
@@ -305,7 +316,7 @@ def w2_tree_problems(read, expected=None, *, after_w21=True):
     read = _reads(read)
     try:
         layout = extract2(read)
-        layout = prefix_layout2(before_w21(before_wave9(layout)) if after_w21 else layout)
+        layout = prefix_layout2(before_w21(before_wave9(before_wave10(layout))) if after_w21 else layout)
     except _READ_ERRORS as error:
         return [f'unreadable structure or changed W05 prefix: {error!r}']
     problems = []
@@ -343,14 +354,14 @@ TEXT_MUTATIONS = (
     ('Baton suspension tail swapped', manifest.BATON,
      "'residual_tie_draws','multihit_draws','delayed_accuracy_draws','lock_fatigue_draws','item_pick_draws','quick_claw_draw','held_extra_draws','crit_third_draws')",
      "'multihit_draws','residual_tie_draws','delayed_accuracy_draws','lock_fatigue_draws','item_pick_draws','quick_claw_draw','held_extra_draws','crit_third_draws')"),
-    ('storage generation merged', manifest.STORAGE, 'PRE_FUTURE_ATTACK_FIELDS, PRE_MULTIHIT_FIELDS,\n',
-     'PRE_FUTURE_ATTACK_FIELDS,\n'),
+    ('storage generation merged', manifest.STORAGE, 'PRE_FUTURE_ATTACK_FIELDS,\n                 PRE_MULTIHIT_FIELDS,',
+     'PRE_FUTURE_ATTACK_FIELDS,'),
     ('_complete_key keywords swapped', manifest.CONDITIONED,
-     '*, saved_residual_ties, saved_multihit,\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick, saved_quick_claw, saved_held_extra,\n                  saved_crit_third)',
-     '*, saved_multihit, saved_residual_ties,\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick, saved_quick_claw, saved_held_extra,\n                  saved_crit_third)'),
+     '*, saved_residual_ties, saved_multihit,\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick, saved_quick_claw, saved_held_extra,\n                  saved_crit_third, last_item)',
+     '*, saved_multihit, saved_residual_ties,\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick, saved_quick_claw, saved_held_extra,\n                  saved_crit_third, last_item)'),
     ('_complete_key keyword defaulted', manifest.CONDITIONED,
-     '*, saved_residual_ties, saved_multihit,\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick, saved_quick_claw, saved_held_extra,\n                  saved_crit_third)',
-     '*, saved_residual_ties, saved_multihit=None,\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick, saved_quick_claw, saved_held_extra,\n                  saved_crit_third)'),
+     '*, saved_residual_ties, saved_multihit,\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick, saved_quick_claw, saved_held_extra,\n                  saved_crit_third, last_item)',
+     '*, saved_residual_ties, saved_multihit=None,\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick, saved_quick_claw, saved_held_extra,\n                  saved_crit_third, last_item)'),
     ('saved mapping keys a bank twice', manifest.CONDITIONED, 'SAVED_MULTIHIT: saved_multihit,\n',
      'SAVED_RESIDUAL_TIES: saved_multihit,\n'),
     ('JAX-only multihit dropped', manifest.ORDINARY,
@@ -575,10 +586,10 @@ K_DOMAIN_MODULES = tuple(
     'infatuation items linked_traps mechanics ohko phazing pressure pursuit random_power request_law residual_order '
     'residual_volatiles secondary self_destruct side_conditions sleep_talk solar_beam state sustain transform transition '
     'variable_moves weather'.split())
-# Every module enrolled after wave 2: Rage / Leppa (2), wave 3 (W08, W12), wave 4 (W16 stockpile), wave 5 (W06 locked_moves), wave 6 (W07 two_turn), wave 7 (W10 restrictions), W17 (party_order, special_damage).
-POST_W2_MODULES = ('berries', 'power_markers', 'future_attack', 'gated_moves', 'stockpile', 'locked_moves', 'two_turn', 'restrictions', 'party_order', 'special_damage')
-K_DOMAIN_COUNT, ENROLLED_DOMAIN_COUNT = 35, 48      # ruling Q10: 35 -> 38; then POST_W2_MODULES: 40, 42, 43, 44, 45, 46, 48 (W17)
-K_WITNESS_COUNT, ENROLLED_WITNESS_COUNT = 98, 111   # ruling Q10: 98 -> 101; then POST_W2_MODULES: 103, 105, 106, 107, 108, 109, 111
+# Every module enrolled after wave 2: Rage / Leppa (2), wave 3 (W08, W12), wave 4 (W16 stockpile), wave 5 (W06 locked_moves), wave 6 (W07 two_turn), wave 7 (W10 restrictions), W17 (party_order, special_damage), wave 10 (W24 item_transfer).
+POST_W2_MODULES = ('berries', 'power_markers', 'future_attack', 'gated_moves', 'stockpile', 'locked_moves', 'two_turn', 'restrictions', 'party_order', 'special_damage', 'item_transfer')
+K_DOMAIN_COUNT, ENROLLED_DOMAIN_COUNT = 35, 49      # ruling Q10: 35 -> 38; then POST_W2_MODULES: 40, 42, 43, 44, 45, 46, 48 (W17), 49 (W24)
+K_WITNESS_COUNT, ENROLLED_WITNESS_COUNT = 98, 112   # ruling Q10: 98 -> 101; then POST_W2_MODULES: 103, 105, 106, 107, 108, 109, 111, 112 (W24)
 MODULE_LISTS = (('chance_consumers.py', 'DOMAIN_MODULES'), ('phase_d_chance.py', 'DOMAIN_MODULES'),
                 ('conditional_law.py', 'KERNEL_MODULES'))
 DOMAIN_TABLES = tuple(pins.DOMAIN_TABLES)          # the four per-module pin tables and the list each binds
@@ -793,8 +804,11 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(manifest.chain_problems(W2_BASE, current, (*manifest.ORDER, 'W05'),
                                                  {**manifest.DELTAS, **W2_DELTAS}), [])
 
-    def test_live_tree_is_w17_plus_exactly_w21_and_w18(self):
-        current = extract2(manifest.read_tree)
+    def test_live_tree_is_w17_plus_exactly_w21_w18_and_w24(self):
+        wave10 = extract2(manifest.read_tree)
+        current = before_wave10(wave10)
+        self.assertEqual(manifest.apply_delta(current, 'W24', W24_DELTA), wave10)
+        self.assertEqual(len(wave10['battle_state']), 115)
         live = before_wave9(current)
         self.assertEqual(manifest.apply_delta(live, 'W18', W18_DELTA), current)
         self.assertEqual(tuple(len(current[k]) for k in ('battle_state', 'chance_inputs', 'move_table')), (114, 17, 52))
@@ -894,7 +908,7 @@ class StorageGenerationTests(unittest.TestCase):
     def test_planted_storage_mutations_are_rejected(self):
         text = manifest.read_tree(manifest.STORAGE)
         k_fields, w05_fields = K_LAYOUT['battle_state'], W05_LAYOUT['battle_state']
-        for old, new in (('PRE_FUTURE_ATTACK_FIELDS, PRE_MULTIHIT_FIELDS,\n', 'PRE_FUTURE_ATTACK_FIELDS,\n'),
+        for old, new in (('PRE_FUTURE_ATTACK_FIELDS,\n                 PRE_MULTIHIT_FIELDS,', 'PRE_FUTURE_ATTACK_FIELDS,'),
                          ("MULTIHIT_FIELDS = ('multihit_draws',)", "MULTIHIT_FIELDS = ('multihit_draws', 'extra_leaf')"),
                          ('PRE_MULTIHIT_FIELDS = PRE_RESIDUAL_TIES_FIELDS | frozenset(RESIDUAL_TIES_FIELDS)',
                           'PRE_MULTIHIT_FIELDS = PRE_RESIDUAL_TIES_FIELDS')):

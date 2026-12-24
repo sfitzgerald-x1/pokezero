@@ -262,7 +262,7 @@ class SourceDeltaTests(unittest.TestCase):
         state = next(n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.name == 'BattleState')
         fields = [s.target.id for s in state.body if isinstance(s, ast.AnnAssign)]
         self.assertEqual((len(fields), fields[111:113], fields[113:]),
-                         (114, ['quick_claw_draw', 'held_extra_draws'], ['crit_third_draws']))
+                         (115, ['quick_claw_draw', 'held_extra_draws'], ['crit_third_draws', 'last_item']))
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')

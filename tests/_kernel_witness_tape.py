@@ -47,6 +47,9 @@ HISTORICAL_ABSENT = ('random_power', 'residual_ties', 'crit_third')
 PRE_CRIT_THIRD_ABSENT = ('crit_third',)
 CURRENT, PRE_CRIT_THIRD, HISTORICAL = 'current', 'pre_crit_third', 'historical'
 GENERATIONS = {CURRENT: (), PRE_CRIT_THIRD: PRE_CRIT_THIRD_ABSENT, HISTORICAL: HISTORICAL_ABSENT}
+# Gen 3 wave 10 (W19 + W20): item_pick is absent from every committed recording; filled with the neutral pair only when
+# no Pokemon holds and no active position's last_item names a flavour berry or Starf Berry.
+ITEM_PICK = 'item_pick'
 
 # BattleState leaves that hold move ids (gpu_engine/state.py:48-57, :107) and ability ids (:60-61). Every move a side
 # can execute in a step, its Sleep Talk callables and an Encore lock included, is one of its party's move slots, so the
@@ -75,6 +78,31 @@ def _check_value(where, value, shape, bound):
         _refuse(f'{where} is outside its bounds: {value!r}')
 
 
+def lacks_item_pick(tapes):
+    """True when every tape of the step predates item_pick, False when every tape carries it; a mixed step refuses."""
+    carried = {isinstance(tape, dict) and ITEM_PICK in tape for tape in tapes}
+    if len(carried) != 1:
+        _refuse('the recorded tapes of one step disagree on the item_pick stream')
+    return not carried.pop()
+
+
+def item_pick_findings(host, state):
+    """Named findings, [] when no lane's battle holds a flavour berry (ItemTable.i2_flavour) or Starf Berry
+    (HeldExtraTable.starf) on any party member or in either active position's last_item."""
+    from gpu_engine import chance_consumers as cc
+    findings = []
+    for leaf in ('item', 'last_item'):
+        if not hasattr(state, leaf):
+            continue
+        held = np.asarray(getattr(state, leaf))
+        for lane in range(held.shape[0]):
+            berries = sorted(i for i in {int(x) for x in held[lane].ravel()}
+                             if cc._opt(host, 'items', 'i2_flavour', i, 0) or cc._opt(host, 'held_extra', 'starf', i, False))
+            if berries:
+                findings.append(f'lane {lane}: item_pick is reachable: {leaf} holds flavour/Starf berry ids {berries}')
+    return findings
+
+
 def tape_generation(tapes, auxes, transition, probe):
     """The GENERATIONS name of this step's recorded tapes. Anything else refuses by name (module docstring, item 1)."""
     current = tape_streams(transition, probe)
@@ -85,6 +113,8 @@ def tape_generation(tapes, auxes, transition, probe):
                     'generation does not apply to this engine')
     if not isinstance(tapes, list) or not isinstance(auxes, list) or not tapes or len(tapes) != len(auxes):
         _refuse('recorded tapes and auxiliary inputs must be two non-empty lists of equal length')
+    if ITEM_PICK in current and lacks_item_pick(tapes):
+        current = tuple(name for name in current if name != ITEM_PICK)
     seen = set()
     for lane, (tape, aux) in enumerate(zip(tapes, auxes)):
         if not isinstance(tape, dict) or not isinstance(aux, dict):
@@ -231,7 +261,10 @@ def _neutral(probe, absent=HISTORICAL_ABSENT):
 
 
 def _filled(tapes, values):
-    return [dict(copy.deepcopy(tape), **copy.deepcopy(values)) for tape in tapes]
+    """The tapes with `values` supplied, and the neutral item_pick pair where a tape predates it."""
+    from gpu_engine import effect_probe as probe
+    neutral = {ITEM_PICK: probe.DEFAULT_TAPE[ITEM_PICK]}
+    return [{**copy.deepcopy(neutral), **copy.deepcopy(tape), **copy.deepcopy(values)} for tape in tapes]
 
 
 def perturbations(probe, absent=HISTORICAL_ABSENT):
@@ -284,6 +317,13 @@ def advance_recorded(engine, state, actions, tapes, auxes, *, vocabulary):
     from gpu_engine import effect_probe as probe
     generation = tape_generation(tapes, auxes, engine.transition, probe)
     absent = GENERATIONS[generation]
+    if lacks_item_pick(tapes):
+        findings = item_pick_findings(host_table(engine), state)
+        if findings:
+            _refuse('the recorded tape predates item_pick and its non-reachability is not established: '
+                    + '; '.join(findings) + '; re-record the witness with the stream')
+        if not absent:
+            return engine.advance(state, actions, _filled(tapes, {}), auxes)
     if not absent:
         return engine.advance(state, actions, tapes, auxes)
     remedy = f'; re-record the witness with {list(absent)}'

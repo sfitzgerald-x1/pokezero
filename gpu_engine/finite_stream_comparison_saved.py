@@ -147,11 +147,36 @@ def _saved_i2_table(pool):
         return _NO_I2_TABLE
 
 
+def _saved_consumed(pool):
+    """Gen 3 batch W24: the last_item provenance for a legacy packet's decode, from the saved measurement's own
+    constructor pool vocabulary: [I] bool, True for each item vocabulary name some handler eats or uses
+    (item_transfer.CONSUMED_ITEMS, the items.ItemTable.consumed column). None when no pool is supplied or its metadata
+    names no item vocabulary: restore_state then has no inactive-history provenance and zero-fills last_item only for a
+    genuinely fresh initialisation (finite_gameplay_comparison.zero_last_item_history), refusing every other legacy row."""
+    if pool is None:
+        return None
+    from . import item_transfer
+    try:
+        if callable(getattr(pool, 'metadata', None)):
+            metadata = pool.metadata()
+        elif 'metadata_utf8' in pool:
+            metadata = json.loads(bytes(np.asarray(pool['metadata_utf8'], np.uint8)).decode())
+        else:
+            return None
+        vocab = metadata.get('vocabulary') if isinstance(metadata, dict) else None
+        if not isinstance(vocab, dict) or 'items' not in vocab:
+            return None
+        return np.asarray([name in item_transfer.CONSUMED_ITEMS for name in vocab['items']], np.bool_)
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return None
+
+
 def compare_saved(measured, pool, catalog, *, showdown_root, node, native_seed_start, env_config=None,
                   original_ivs=None):
     from .finite_gameplay_comparison import (ACTIVE_MOVE_ACTIONS_FIELDS, CRIT_THIRD_FIELDS, FRESH_CONSTRUCTION,
                                              FUTURE_ATTACK_FIELDS, FUTURE_SLOT_FIELDS, HELD_EXTRA_FIELDS,
-                                             HISTORICAL_I2_NATURE_UNAVAILABLE, MULTIHIT_FIELDS, PARTY_ORDER_FIELDS,
+                                             HISTORICAL_I2_NATURE_UNAVAILABLE, HISTORICAL_LAST_ITEM_UNAVAILABLE,
+                                             MULTIHIT_FIELDS, PARTY_ORDER_FIELDS,
                                              STATE_FIELDS, STATE_SCHEMAS, check_future_slots, crit_third_bank,
                                              held_extra_leaf, missing_saved_cure, multihit_bank, party_order_rows,
                                              refuse_unverified_i2_nature, restore_state, wave3_leaf)
@@ -199,7 +224,7 @@ def compare_saved(measured, pool, catalog, *, showdown_root, node, native_seed_s
     for name in HELD_EXTRA_FIELDS:
         if name in state_packet:
             held_extra_leaf(name, state_packet[name], batch=len(ids))
-    # Gen 3 batch W18: a packet carrying the saved crit_third copy is the current layout, validated alike: exactly [B,2,6],
+    # Gen 3 batch W18: validate the saved crit_third copy on Wave 9 and current layouts: exactly [B,2,6],
     # integral cells in [0, 3) (finite_gameplay_comparison.crit_third_bank), never decoded as an older layout.
     for name in CRIT_THIRD_FIELDS:
         if name in state_packet:
@@ -234,6 +259,10 @@ def compare_saved(measured, pool, catalog, *, showdown_root, node, native_seed_s
     # on any member stays UNKNOWN under the same name.
     missing_nature = 'nature' not in state_packet
     i2_table = _saved_i2_table(pool)
+    # Gen 3 batch W24 (reviewer ruling "refuse unless provenance establishes zero history"): a legacy packet stored no
+    # last_item. restore_state zero-fills it only for a fresh initialisation or a vocabulary that names no eaten or used
+    # item (this measurement's own pool); every other legacy root stays UNKNOWN by name.
+    consumed = _saved_consumed(pool) if legacy else None
     rows = []
     for index, root_id in enumerate(ids):
         values = {name:value[index:index+1] for name,value in arrays.items()}
@@ -252,13 +281,15 @@ def compare_saved(measured, pool, catalog, *, showdown_root, node, native_seed_s
                 refuse_unverified_i2_nature(values, i2_table)
             # Stored natures were checked just above, so only a root without them needs the table again.
             state = (restore_state(values, i2_table=i2_table if missing_nature else None,
-                                   installations=FRESH_CONSTRUCTION) if legacy
+                                   installations=FRESH_CONSTRUCTION, consumed=consumed) if legacy
                      else BattleState(**values))
         except ValueError as error:
-            if not str(error).startswith(HISTORICAL_I2_NATURE_UNAVAILABLE):
+            named = next((name for name in (HISTORICAL_I2_NATURE_UNAVAILABLE, HISTORICAL_LAST_ITEM_UNAVAILABLE)
+                          if str(error).startswith(name)), None)
+            if named is None:
                 raise
             rows.append(dict(root_id=root_id,state_status='UNKNOWN',owners=[],
-                error=dict(type=HISTORICAL_I2_NATURE_UNAVAILABLE, message=str(error))))
+                error=dict(type=named, message=str(error))))
             continue
         actual = captured_observations(measured, index, len(ids))
         # B=1 slicing preserves the actual packet and allows each refused owner

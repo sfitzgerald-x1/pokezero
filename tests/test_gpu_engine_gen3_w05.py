@@ -301,12 +301,12 @@ class LayoutTests(unittest.TestCase):
     """The appended state leaf (no JAX)."""
     def test_multihit_draws_ends_the_w05_battle_state_prefix(self):
         """Frozen layout (wave-2 integration on K): multihit_draws is position 83, the last of W05's 84 fields, right after
-        residual_tie_draws (82, K's W13 leaf), which follows random_power_draws (81). Waves 3..7 + W17 + W21 + W18 append 30
-        leaves after it (114 total)."""
+        residual_tie_draws (82, K's W13 leaf), which follows random_power_draws (81). Waves 3..10 append 31
+        leaves after it (115 total)."""
         tree = ast.parse((ROOT / 'gpu_engine' / 'state.py').read_text(encoding='utf-8'))
         state = next(n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.name == 'BattleState')
         fields = [s.target.id for s in state.body if isinstance(s, ast.AnnAssign)]
-        self.assertEqual(len(fields), 114)
+        self.assertEqual(len(fields), 115)
         self.assertEqual(fields.index('multihit_draws'), 83)
         self.assertEqual(fields[81:84], ['random_power_draws', 'residual_tie_draws', 'multihit_draws'])
         self.assertEqual(fields[84:], ['future_counter', 'future_move', 'future_damage', 'future_source',
@@ -317,7 +317,7 @@ class LayoutTests(unittest.TestCase):
                                        'taunt_counter', 'disable_counter', 'disable_move',
                                        'lock_on_counter', 'lock_on_target',
                                        'fury_cutter_mult', 'fury_cutter_turns', 'party_order',
-                                       'quick_claw_draw', 'held_extra_draws', 'crit_third_draws'])
+                                       'quick_claw_draw', 'held_extra_draws', 'crit_third_draws', 'last_item'])
         self.assertEqual(fields.count('multihit_draws'), 1)
 
 

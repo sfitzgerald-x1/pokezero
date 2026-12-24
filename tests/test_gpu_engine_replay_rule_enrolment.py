@@ -66,10 +66,8 @@ UNWIRED_SUCCESSOR_ROWS = {
         'M08 Grudge uses the successor source-HP gate. No production caller; Grudge refused until W10. '
         'Remove upon kernel enrollment.',
         ('grudge',)),
-    ('knocked_off_item', 'gpu_engine/item_transfer.py'): (
-        'M10 item transfer uses successor receipt semantics. No production caller; Thief/Covet refused until W24. '
-        'Existing Trick uses the separate kernel implementation. Remove upon kernel enrollment.',
-        ('thief', 'covet')),
+    # Gen 3 wave 10 (W24) wired item_transfer.py into the kernel and admitted Thief and Covet: its entry and its row went,
+    # and ('knocked_off_item', 'gpu_engine/item_transfer.py') computes P-kernel.
 }
 
 # The engine's own request copies, left to part 2.
@@ -922,32 +920,46 @@ class UnwiredSuccessorTests(unittest.TestCase):
     """Negative controls for the temporary 'unwired successor implementation' checks, on synthetic tables (no search)."""
 
     GRUDGE = ('grudge_source', 'gpu_engine/restrictions.py')
+    # A second, synthetic pair keeps the per-pair controls two-sided: W24's wiring of item_transfer.py left one ruled pair.
     ITEMS = ('knocked_off_item', 'gpu_engine/item_transfer.py')
+    ITEMS_REASON = 'a synthetic second standalone successor module'
+
+    def allowlist(self):
+        return {**UNWIRED_SUCCESSOR_ROWS, self.ITEMS: (self.ITEMS_REASON, ('thief', 'covet'))}
 
     def clean_hand(self):
-        return {pair: (UNWIRED, reason) for pair, (reason, _) in UNWIRED_SUCCESSOR_ROWS.items()}
+        return {pair: (UNWIRED, reason) for pair, (reason, _) in self.allowlist().items()}
 
     def check(self, hand=None, kernel=(), texts=None, admitted=()):
         return unwired_successor_problems(self.clean_hand() if hand is None else hand, set(kernel),
-                                          {} if texts is None else texts, frozenset(admitted))
+                                          {} if texts is None else texts, frozenset(admitted), self.allowlist())
 
-    def test_the_allowlist_is_the_two_ruled_pairs_and_their_rows_are_accepted(self):
-        self.assertEqual(sorted(UNWIRED_SUCCESSOR_ROWS), sorted([self.GRUDGE, self.ITEMS]))
+    def test_the_allowlist_is_the_one_ruled_pair_and_its_row_is_accepted(self):
+        self.assertEqual(sorted(UNWIRED_SUCCESSOR_ROWS), [self.GRUDGE])
         self.assertEqual(UNWIRED_SUCCESSOR_ROWS[self.GRUDGE][1], ('grudge',))
-        self.assertEqual(UNWIRED_SUCCESSOR_ROWS[self.ITEMS][1], ('thief', 'covet'))
-        self.assertEqual(self.check(kernel={'gpu_engine/transition.py'}, admitted={'trick', 'knockoff', 'spite'}), {})
-        for row in self.clean_hand().values():
+        ruled = {self.GRUDGE: (UNWIRED, UNWIRED_SUCCESSOR_ROWS[self.GRUDGE][0])}
+        self.assertEqual(unwired_successor_problems(ruled, {'gpu_engine/transition.py'}, {},
+                                                    frozenset({'trick', 'knockoff', 'spite', 'thief', 'covet'})), {})
+        for row in ruled.values():
             self.assertEqual(hand_problems(row), [])
+        self.assertEqual(self.check(kernel={'gpu_engine/transition.py'}, admitted={'trick', 'knockoff', 'spite'}), {})
+
+    def test_the_wired_item_transfer_row_is_no_longer_accepted(self):
+        hand = {self.GRUDGE: (UNWIRED, UNWIRED_SUCCESSOR_ROWS[self.GRUDGE][0]), self.ITEMS: (UNWIRED, self.ITEMS_REASON)}
+        problems = unwired_successor_problems(hand, set(), {}, frozenset())
+        self.assertEqual(sorted(problems), [self.ITEMS])
+        self.assertIn('not an allowlisted', problems[self.ITEMS])
+        self.assertTrue(hand_problems(hand[self.ITEMS]))
 
     def test_a_third_pair_or_another_reason_is_refused(self):
         third = ('knocked_off_item', 'gpu_engine/restrictions.py')
         hand = self.clean_hand()
-        hand[third] = (UNWIRED, UNWIRED_SUCCESSOR_ROWS[self.ITEMS][0])
+        hand[third] = (UNWIRED, self.ITEMS_REASON)
         problems = self.check(hand=hand)
         self.assertEqual(sorted(problems), [third])
         self.assertIn('not an allowlisted', problems[third])
         swapped = self.clean_hand()
-        swapped[self.GRUDGE] = (UNWIRED, UNWIRED_SUCCESSOR_ROWS[self.ITEMS][0])
+        swapped[self.GRUDGE] = (UNWIRED, self.ITEMS_REASON)
         self.assertEqual(sorted(self.check(hand=swapped)), [self.GRUDGE])
         self.assertTrue(hand_problems((UNWIRED, 'a standalone successor module with no caller yet')))
         self.assertTrue(hand_problems((UNWIRED, UNWIRED_SUCCESSOR_ROWS[self.GRUDGE][0], 'tests.test_x.T.test_y')))

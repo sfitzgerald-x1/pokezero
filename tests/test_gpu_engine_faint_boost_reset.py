@@ -72,7 +72,7 @@ class FaintBoostResetTests(unittest.TestCase):
         locks=(*state.LOCK_SLOT_LEAVES,*state.LOCK_MON_LEAVES)
         for name in actual.state._fields:
             if name not in ('boosts','effect_draws','shed_skin_draws','queued_switch_target','queued_run_switch','attract_source','random_power_draws','residual_tie_draws','multihit_draws',
-                            'delayed_accuracy_draws','active_move_actions','stockpile_layers','lock_fatigue_draws','item_pick_draws',*locks,'party_order','quick_claw_draw','held_extra_draws','crit_third_draws'):
+                            'delayed_accuracy_draws','active_move_actions','stockpile_layers','lock_fatigue_draws','item_pick_draws',*locks,'party_order','quick_claw_draw','held_extra_draws','crit_third_draws','last_item'):
                 np.testing.assert_array_equal(getattr(actual.state,name),getattr(old.state,name),err_msg=name)
         np.testing.assert_array_equal(actual.state.shed_skin_draws,
             j.where(actual.state.pending_residual[:,None],chance.shed_skin,0))
@@ -112,6 +112,7 @@ class FaintBoostResetTests(unittest.TestCase):
             j.where(moved,chance.quick_claw,before.quick_claw_draw),err_msg='quick_claw_draw')
         np.testing.assert_array_equal(actual.state.crit_third_draws,
             j.where(actual.state.pending_residual[:,None,None],chance.crit_third,0),err_msg='crit_third_draws')
+        np.testing.assert_array_equal(actual.state.last_item,before.last_item,err_msg='last_item')
         np.testing.assert_array_equal(actual.state.queued_switch_target,j.full((len(actions),2),-1,j.int32))
         np.testing.assert_array_equal(actual.state.queued_run_switch,j.zeros((len(actions),2),j.bool_))
         np.testing.assert_array_equal(actual.state.attract_source,j.full((len(actions),2,6),-1,j.int32))

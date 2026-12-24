@@ -139,6 +139,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from . import mechanics as m
+from .state import FOCUS_ENERGY
 
 
 BRIGHT_POWDER = "brightpowder"
@@ -581,9 +582,8 @@ def shell_bell(table, user_item, total_damage, hp, max_hp, *, eligible=True, bid
 # Gen 3 batch W20 (I3): the two pinch berries that raise no fixed stat. Their rows are HeldExtraTable.lansat / .starf.
 LANSAT = "lansatberry"
 STARF = "starfberry"
-# Volatile bit 9, Focus Energy. Owner: W18 (F-CRIT), which defines its crit reader, Baton Pass copy and faint clear; when
-# gpu_engine.state declares it, import it from there and delete this copy.
-FOCUS_ENERGY = 512
+# Volatile bit 9, Focus Energy: imported from gpu_engine.state (W18 F-CRIT owns its crit reader, Baton Pass copy and
+# faint clear).
 # The stages Starf samples among, in the simulator's boost-key order atk, def, spa, spd, spe (data/items.ts:6029-6042).
 STARF_STATS = 5
 STARF_STAGES = 2

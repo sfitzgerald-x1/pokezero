@@ -75,10 +75,10 @@ BASE = wave5.W06_LAYOUT
 LAYOUTS = dict(zip(STEPS, manifest.forward(BASE, ORDER, DELTAS)))
 WAVE6_LAYOUT = LAYOUTS['wave6']
 ALL_WAVE6_MODULES = ('two_turn',)
-POST_W6_MODULES = ('restrictions', 'party_order', 'special_damage')
+POST_W6_MODULES = ('restrictions', 'party_order', 'special_damage', 'item_transfer')
 DOMAIN_COUNTS = {'W06': 44, 'wave6': 45}
 WITNESS_COUNTS = {'W06': 107, 'wave6': 108}
-ENROLLED_DOMAIN_COUNT, ENROLLED_WITNESS_COUNT = 48, 111
+ENROLLED_DOMAIN_COUNT, ENROLLED_WITNESS_COUNT = 49, 112
 
 # Every named refusal wave 6 adds, and the words that make a code one of the wave's.
 WAVE6_REFUSALS = frozenset({
@@ -145,8 +145,8 @@ MUTATIONS = (
     ('Baton suspension leaf dropped', manifest.BATON, "'lock_fatigue_draws','item_pick_draws','quick_claw_draw','held_extra_draws','crit_third_draws')\n", "'lock_fatigue_draws','quick_claw_draw','held_extra_draws','crit_third_draws')\n"),
     ('storage generation merged into W06', manifest.STORAGE,
      'PRE_RESTRICTION_FIELDS, PRE_ITEM_PICK_FIELDS,', 'PRE_RESTRICTION_FIELDS,'),
-    ('_complete_key keyword defaulted', manifest.CONDITIONED, 'saved_lock_fatigue, saved_item_pick, saved_quick_claw, saved_held_extra,\n                  saved_crit_third):',
-     'saved_lock_fatigue, saved_item_pick=None, saved_quick_claw, saved_held_extra,\n                  saved_crit_third):'),
+    ('_complete_key keyword defaulted', manifest.CONDITIONED, 'saved_lock_fatigue, saved_item_pick, saved_quick_claw, saved_held_extra,\n                  saved_crit_third, last_item):',
+     'saved_lock_fatigue, saved_item_pick=None, saved_quick_claw, saved_held_extra,\n                  saved_crit_third, last_item):'),
     ('saved mapping keys a bank twice', manifest.CONDITIONED, 'SAVED_ITEM_PICK: saved_item_pick,\n',
      'SAVED_MULTIHIT: saved_item_pick,\n'),
     ('JAX-only item_pick dropped', manifest.ORDINARY, "'delayed_accuracy','lock_fatigue',\n    'item_pick','quick_claw','held_extra','crit_third')",

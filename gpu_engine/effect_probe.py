@@ -332,6 +332,14 @@ def compare_lane(view, snapshot, vocab, *, mask, destiny_bond=None, transform=Fa
                 check(p + 'status_counter', mon['status_time'], int(view['status_counter'][side, slot]))
             check(p + 'item', mon['item'], _name(vocab, 'items', view['item'][side, slot]))
             check(p + 'item_knocked', mon['item_knocked'], bool(view['item_knocked'][side, slot]) if 'item_knocked' in view else False)
+            # Gen 3 batch W24 (WIRE-RULINGS M10.R1): lastItem belongs to the active POSITION (the engine's last_item[side]); a
+            # Gen 3 switch-in moves it to the incoming active and clears the old one (sim/battle-actions.ts:147-150), so a
+            # mon outside the active slot holds none. A snapshot without the key (an older probe) and an engine without
+            # the leaf read as none.
+            if 'last_item' in mon:
+                held_last = (_name(vocab, 'items', view['last_item'][side]) if 'last_item' in view else '') \
+                    if slot == active else ''
+                check(p + 'last_item', mon['last_item'], held_last)
             check(p + 'pp', mon['pp'], [int(x) for x in view['pp'][side, slot, :len(mon['pp'])]])
         if sd['active'] != active or sd['active'] is None:continue
         # Active-only fields: Showdown clears volatiles and stages on switch-out.

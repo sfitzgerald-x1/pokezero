@@ -36,7 +36,8 @@ FIXTURE_DIR = ROOT / 'tests' / 'fixtures' / 'kernel_witness'
 TAPE_KEYS = ('draws', 'effect', 'phazing', 'secondary', 'shed_skin', 'sleep_talk')
 # The current tape generation: the two newest appended ChanceInputs streams as well (freeze ruling B.1). The five
 # witnesses whose double-faint step suspends its turn, and their observation controls, are recorded with it; every
-# other input-bearing fixture keeps TAPE_KEYS, so --check stays byte-exact for all twenty files.
+# other input-bearing fixture keeps TAPE_KEYS, so --check stays byte-exact for all twenty files. Wave 10's item_pick is not
+# saved: _kernel_witness_tape.py supplies it where no flavour berry is in the battle.
 CURRENT_TAPE_KEYS = TAPE_KEYS + ('random_power', 'residual_ties')
 CURRENT_GENERATION = frozenset({
     'simultaneous_weather.json', 'simultaneous_weather_control.json',
@@ -48,7 +49,7 @@ CURRENT_GENERATION = frozenset({
 
 
 def tape_keys_for(filename: str) -> tuple[str, ...]:
-    """The tape streams saved (and re-sent on a resumed turn) for one fixture file."""
+    """The tape streams saved for one fixture file."""
     return CURRENT_TAPE_KEYS if filename in CURRENT_GENERATION else TAPE_KEYS
 
 
@@ -362,7 +363,8 @@ def _record_one(
         resuming = bool(prev_snap.get('residual_pending'))
         if resuming and recorded_steps:
             prev = recorded_steps[-1]
-            body = {k: prev['tape'][k] for k in tape_keys}
+            # Every stream the step sent is re-sent (Gen 3 wave 10's item_pick, which no fixture saves, included).
+            body = {k: prev['tape'][k] for k in body}
             aux = dict(prev['aux'], entry_ties=aux['entry_ties'])
         tape = dict(
             schema=probe.TAPE_SCHEMA,

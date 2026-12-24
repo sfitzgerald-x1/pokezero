@@ -3,6 +3,7 @@ explicit committed field lists, and pre-PR-2 (PRE_SUSPENSION_FIELDS) decoding on
 import ast
 import copy
 from pathlib import Path
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -24,6 +25,19 @@ OLDER_THAN_K = ('PRE_RESIDUAL_TIES_FIELDS', 'PRE_RANDOM_POWER_FIELDS', 'PRE_SIDE
 # Gen 3 wave 3: W08's five leaves, then W12's one, in BattleState order.
 W08_LEAVES = ('future_counter', 'future_move', 'future_damage', 'future_source', 'delayed_accuracy_draws')
 W12_LEAVES = ('active_move_actions',)
+# Gen 3 batch W24: HistoricalTruantTests' live fixtures (turn 0, entries resolved, not done) supply the inactive-history
+# provenance of their engine item vocabulary (['_none'], items.ItemTable.consumed all False).
+_NO_CONSUMED = np.zeros(1, bool)
+_NO_ITEMS = SimpleNamespace(consumed=_NO_CONSUMED, i2_heal=np.zeros(1, np.int32), i2_flavour=np.zeros(1, np.int32))
+_NO_CONSUMED_POOL = SimpleNamespace(metadata=lambda: {'vocabulary': {'items': ['_none']}})
+
+
+def _decode(pkt, lay, **kwargs):
+    return g.decode_state(pkt, lay, consumed=_NO_CONSUMED, **kwargs)
+
+
+def _batched(raw, **kwargs):
+    return ordinary_panel._batched(raw, i2_table=_NO_ITEMS, **kwargs)
 
 
 def packet(fields, **overrides):
@@ -60,7 +74,7 @@ class StateSchemaTests(unittest.TestCase):
         # appends multihit_draws (84, PRE_FUTURE_ATTACK_FIELDS). Wave 3: W08 (89), W12 (90). Wave 4: W16 (91).
         # Wave 5: W06 (101). Wave 6: W19 (103). Wave 7: W10 (106), W11 (108). W17 (111, PRE_HELD_EXTRA_FIELDS).
         # Wave 8: W21 appends quick_claw_draw and held_extra_draws (113, PRE_CRIT_THIRD_FIELDS).
-        # Wave 9: W18 appends crit_third_draws (114, current).
+        # Wave 9: W18 appends crit_third_draws (114), then W24 adds last_item (115, current).
         self.assertEqual(g.PRE_RANDOM_POWER_FIELDS,
                          g.PRE_SIDE_CONDITION_FIELDS
                          | {'reflect_counter', 'light_screen_counter', 'safeguard_counter', 'mist_counter'})
@@ -83,11 +97,14 @@ class StateSchemaTests(unittest.TestCase):
                          g.PRE_PARTY_ORDER_FIELDS | {'fury_cutter_mult', 'fury_cutter_turns', 'party_order'})
         self.assertEqual(g.PRE_CRIT_THIRD_FIELDS, g.PRE_HELD_EXTRA_FIELDS | {'quick_claw_draw', 'held_extra_draws'})
         self.assertEqual(g.PRE_CRIT_THIRD_FIELDS - {'quick_claw_draw', 'held_extra_draws'}, g.PRE_HELD_EXTRA_FIELDS)
-        self.assertEqual(g.STATE_FIELDS, g.PRE_CRIT_THIRD_FIELDS | {'crit_third_draws'})
-        self.assertEqual(g.STATE_FIELDS - {'crit_third_draws'}, g.PRE_CRIT_THIRD_FIELDS)
+        self.assertEqual(g.PRE_LAST_ITEM_FIELDS, g.PRE_CRIT_THIRD_FIELDS | {'crit_third_draws'})
+        self.assertEqual(g.PRE_LAST_ITEM_FIELDS - {'crit_third_draws'}, g.PRE_CRIT_THIRD_FIELDS)
+        self.assertEqual(g.STATE_FIELDS, g.PRE_LAST_ITEM_FIELDS | {'last_item'})
+        self.assertEqual(g.STATE_FIELDS - {'last_item'}, g.PRE_LAST_ITEM_FIELDS)
         self.assertEqual(g.MULTIHIT_FIELDS, ('multihit_draws',))
         self.assertEqual(g.HELD_EXTRA_FIELDS, ('quick_claw_draw', 'held_extra_draws'))
         self.assertEqual(g.CRIT_THIRD_FIELDS, ('crit_third_draws',))
+        self.assertEqual(g.LAST_ITEM_FIELDS, ('last_item',))
         self.assertEqual((g.FUTURE_ATTACK_FIELDS, g.ACTIVE_MOVE_ACTIONS_FIELDS), (W08_LEAVES, W12_LEAVES))
         self.assertEqual(g.STOCKPILE_FIELDS, ('stockpile_layers',))
         self.assertEqual(len(g.PRE_RANDOM_POWER_FIELDS), 81)
@@ -103,17 +120,19 @@ class StateSchemaTests(unittest.TestCase):
         self.assertEqual(len(g.PRE_PARTY_ORDER_FIELDS), 108)
         self.assertEqual(len(g.PRE_HELD_EXTRA_FIELDS), 111)
         self.assertEqual(len(g.PRE_CRIT_THIRD_FIELDS), 113)
-        self.assertEqual(len(g.STATE_FIELDS), 114)
-        self.assertEqual(len(set(g.STATE_SCHEMAS)), 18)
-        # Newest first, every accepted generation exactly once; K's complete W13 layout and Wave 2..8 layouts are
+        self.assertEqual(len(g.PRE_LAST_ITEM_FIELDS), 114)
+        self.assertEqual(len(g.STATE_FIELDS), 115)
+        self.assertEqual(len(set(g.STATE_SCHEMAS)), 19)
+        # Newest first, every accepted generation exactly once; K's complete W13 layout and Wave 2..9 layouts are
         # kept as historical generations.
-        self.assertEqual(g.STATE_SCHEMAS, (g.STATE_FIELDS, g.PRE_CRIT_THIRD_FIELDS, g.PRE_HELD_EXTRA_FIELDS,
-                                           g.PRE_PARTY_ORDER_FIELDS, g.PRE_LOCK_ON_FIELDS, g.PRE_RESTRICTION_FIELDS,
-                                           g.PRE_ITEM_PICK_FIELDS, g.PRE_LOCK_FIELDS, g.PRE_STOCKPILE_FIELDS,
-                                           g.PRE_ACTIVE_MOVE_ACTIONS_FIELDS, g.PRE_FUTURE_ATTACK_FIELDS,
-                                           g.PRE_MULTIHIT_FIELDS, g.PRE_RESIDUAL_TIES_FIELDS,
-                                           g.PRE_RANDOM_POWER_FIELDS, g.PRE_SIDE_CONDITION_FIELDS,
-                                           g.PRE_SUSPENSION_FIELDS, g.PRE_CURE_FIELDS, g.PRE_TRANSFORM_FIELDS))
+        self.assertEqual(g.STATE_SCHEMAS, (g.STATE_FIELDS, g.PRE_LAST_ITEM_FIELDS, g.PRE_CRIT_THIRD_FIELDS,
+                                           g.PRE_HELD_EXTRA_FIELDS, g.PRE_PARTY_ORDER_FIELDS, g.PRE_LOCK_ON_FIELDS,
+                                           g.PRE_RESTRICTION_FIELDS, g.PRE_ITEM_PICK_FIELDS, g.PRE_LOCK_FIELDS,
+                                           g.PRE_STOCKPILE_FIELDS, g.PRE_ACTIVE_MOVE_ACTIONS_FIELDS,
+                                           g.PRE_FUTURE_ATTACK_FIELDS, g.PRE_MULTIHIT_FIELDS,
+                                           g.PRE_RESIDUAL_TIES_FIELDS, g.PRE_RANDOM_POWER_FIELDS,
+                                           g.PRE_SIDE_CONDITION_FIELDS, g.PRE_SUSPENSION_FIELDS, g.PRE_CURE_FIELDS,
+                                           g.PRE_TRANSFORM_FIELDS))
         # W19: one of its leaves alone, or both on an older layout than W06's, is not an accepted schema.
         for leaf in g.ITEM_PICK_FIELDS:
             self.assertNotIn(g.PRE_ITEM_PICK_FIELDS | {leaf}, g.STATE_SCHEMAS)
@@ -169,29 +188,32 @@ class StateSchemaTests(unittest.TestCase):
                 self.assertNotIn(g.PRE_ITEM_PICK_FIELDS - {name}, g.STATE_SCHEMAS)
                 self.assertNotIn(g.PRE_LOCK_FIELDS | {name}, g.STATE_SCHEMAS)
         # All ten on the complete Wave 4 layout ARE the complete Wave 5 layout; on anything older they are a partial one.
-        self.assertEqual(g.STATE_SCHEMAS[7], g.PRE_LOCK_FIELDS)
+        self.assertEqual(g.STATE_SCHEMAS[g.STATE_SCHEMAS.index(g.PRE_ITEM_PICK_FIELDS) + 1], g.PRE_LOCK_FIELDS)
         self.assertEqual(g.PRE_LOCK_FIELDS | set(g.LOCK_FIELDS), g.PRE_ITEM_PICK_FIELDS)
         self.assertIn(g.PRE_ITEM_PICK_FIELDS, g.STATE_SCHEMAS)
-        for older in g.STATE_SCHEMAS[8:]:
+        for older in g.STATE_SCHEMAS[g.STATE_SCHEMAS.index(g.PRE_LOCK_FIELDS) + 1:]:
             with self.subTest(locks_on_older=len(older)):
                 self.assertNotIn(older | set(g.LOCK_FIELDS), g.STATE_SCHEMAS)
         self.assertNotIn(g.STATE_FIELDS - {'multihit_draws'}, g.STATE_SCHEMAS)
         self.assertNotIn(g.STATE_FIELDS - set(W12_LEAVES), g.STATE_SCHEMAS)
-        # Wave 7 + W17 + W21 + W18: each generation's leaves come together and only on its immediate predecessor.
+        # Wave 7 + W17 + W21 + W18 + W24: each generation's leaves come together and only on its immediate predecessor.
         for leaf in ('taunt_counter', 'disable_counter', 'disable_move', 'lock_on_counter', 'lock_on_target',
-                     *g.W17_FIELDS, 'quick_claw_draw', 'held_extra_draws'):
+                     *g.W17_FIELDS, 'quick_claw_draw', 'held_extra_draws', 'crit_third_draws'):
             with self.subTest(partial=leaf):
                 self.assertNotIn(g.STATE_FIELDS - {leaf}, g.STATE_SCHEMAS)
         self.assertNotIn(g.PRE_RESTRICTION_FIELDS | {'lock_on_counter', 'lock_on_target'}, g.STATE_SCHEMAS)
         self.assertNotIn(g.PRE_ITEM_PICK_FIELDS | {'taunt_counter', 'disable_counter', 'disable_move'}, g.STATE_SCHEMAS)
-        for older in g.STATE_SCHEMAS[4:]:
+        for older in g.STATE_SCHEMAS[5:]:
             self.assertNotIn(older | set(g.W17_FIELDS), g.STATE_SCHEMAS)
-        for older in g.STATE_SCHEMAS[3:]:
+        for older in g.STATE_SCHEMAS[4:]:
             with self.subTest(w21_on_older=len(older)):
                 self.assertNotIn(older | {'quick_claw_draw', 'held_extra_draws'}, g.STATE_SCHEMAS)
-        for older in g.STATE_SCHEMAS[2:]:
+        for older in g.STATE_SCHEMAS[3:]:
             with self.subTest(w18_on_older=len(older)):
                 self.assertNotIn(older | {'crit_third_draws'}, g.STATE_SCHEMAS)
+        for older in g.STATE_SCHEMAS[2:]:
+            with self.subTest(w24_on_older=len(older)):
+                self.assertNotIn(older | {'last_item'}, g.STATE_SCHEMAS)
 
     def test_pre_suspension_closed_and_suspended_packets_decode_with_neutral_queue_fields(self):
         fields = g.PRE_SUSPENSION_FIELDS
@@ -239,10 +261,10 @@ class StateSchemaTests(unittest.TestCase):
         bad_layout.update(layout(g.SIDE_CONDITION_FIELDS))
         # Gen 3 batches W03b and W13: the complete current layout also carries the two saved chance copies.
         bad_layout.update(layout(('random_power_draws',))); bad_layout.update(layout(('residual_tie_draws',)))
-        # Gen 3 batch W05: multihit; wave 3..7 + W17 + W21 + W18.
+        # Gen 3 batch W05: multihit; wave 3..7 + W17 + W21 + W18 + W24.
         bad_layout.update(layout(('multihit_draws', *W08_LEAVES, *W12_LEAVES, 'stockpile_layers', *g.LOCK_FIELDS,
                                   *g.ITEM_PICK_FIELDS, *g.RESTRICTION_FIELDS, *g.LOCK_ON_FIELDS, *g.W17_FIELDS,
-                                  'quick_claw_draw', 'held_extra_draws', 'crit_third_draws')))
+                                  'quick_claw_draw', 'held_extra_draws', 'crit_third_draws', 'last_item')))
         self.assertEqual(set(bad_layout), g.STATE_FIELDS)
         bad_layout['attract_source']['shape'] = [2]
         with self.assertRaisesRegex(ValueError, 'attract_source'):
@@ -300,7 +322,7 @@ class StateSchemaTests(unittest.TestCase):
         bad_layout.update(layout(('random_power_draws',))); bad_layout.update(layout(('residual_tie_draws',)))  # W03b, W13
         bad_layout.update(layout(('multihit_draws', *W08_LEAVES, *W12_LEAVES, 'stockpile_layers', *g.LOCK_FIELDS,
                                   *g.ITEM_PICK_FIELDS, *g.RESTRICTION_FIELDS, *g.LOCK_ON_FIELDS, *g.W17_FIELDS,
-                                  'quick_claw_draw', 'held_extra_draws', 'crit_third_draws')))   # W05..W18
+                                  'quick_claw_draw', 'held_extra_draws', 'crit_third_draws', 'last_item')))   # W05..W24
         self.assertEqual(set(bad_layout), g.STATE_FIELDS)
         bad_layout['queued_run_switch']['dtype'] = 'int32'
         with self.assertRaisesRegex(ValueError, 'queued_run_switch'):
@@ -658,8 +680,8 @@ class HistoricalTruantTests(unittest.TestCase):
         base = self._live_slaking(move_id=2, ability=1, base_ability=1, truant_loaf=True, volatile=0)
         for fields in (g.PRE_SUSPENSION_FIELDS, g.PRE_CURE_FIELDS, g.PRE_TRANSFORM_FIELDS):
             with self.subTest(route='decode_state', schema=len(fields)):
-                restored = g.decode_state(self._packet_from(base, fields), self._layout_for(fields),
-                                          installations=g.FRESH_CONSTRUCTION)
+                restored = _decode(self._packet_from(base, fields), self._layout_for(fields),
+                                   installations=g.FRESH_CONSTRUCTION)
                 self.assertEqual(int(restored.volatile[0, 0, 0]), TRUANT)
                 self.assertTrue(bool(restored.truant_loaf[0, 0, 0]))
                 after_loaf = transition.step(to_device(restored), j.array([[0, 0]]), table).state
@@ -673,14 +695,14 @@ class HistoricalTruantTests(unittest.TestCase):
 
         # 2. ordinary_panel._batched: same loafing native Slaking root without attract_source binds TRUANT and loafs.
         raw = {name: np.asarray(getattr(base, name))[0].tolist() for name in g.PRE_SUSPENSION_FIELDS}
-        batched = ordinary_panel._batched(raw, installations=g.FRESH_CONSTRUCTION)
+        batched = _batched(raw, installations=g.FRESH_CONSTRUCTION)
         self.assertEqual(int(batched.volatile[0, 0, 0]), TRUANT)
         after_panel = transition.step(to_device(batched), j.array([[0, 0]]), table).state
         self.assertEqual((int(after_panel.hp[0, 0, 0]), int(after_panel.pp[0, 0, 0, 0])), (100, 8))
 
         # 3. Pursuit: restored historical loafing Slaking must NOT intercept a switching foe.
         pursuit_base = self._live_slaking(move_id=4, ability=1, base_ability=1, truant_loaf=True, volatile=0)
-        restored_p = g.decode_state(
+        restored_p = _decode(
             self._packet_from(pursuit_base, g.PRE_SUSPENSION_FIELDS), self._layout_for(g.PRE_SUSPENSION_FIELDS),
             installations=g.FRESH_CONSTRUCTION)
         self.assertEqual(int(restored_p.volatile[0, 0, 0]), TRUANT)
@@ -700,7 +722,7 @@ class HistoricalTruantTests(unittest.TestCase):
         # 5. Other volatile bits (LEECH_SEED | ATTRACT) are preserved alongside the newly bound TRUANT bit.
         seeded = self._live_slaking(move_id=2, ability=1, base_ability=1, truant_loaf=True,
                                     volatile=LEECH_SEED | ATTRACT)
-        restored_seeded = g.decode_state(
+        restored_seeded = _decode(
             self._packet_from(seeded, g.PRE_SUSPENSION_FIELDS), self._layout_for(g.PRE_SUSPENSION_FIELDS),
             installations=g.FRESH_CONSTRUCTION)
         self.assertEqual(int(restored_seeded.volatile[0, 0, 0]), LEECH_SEED | ATTRACT | TRUANT)
@@ -714,7 +736,7 @@ class HistoricalTruantTests(unittest.TestCase):
             base_ability=bench_and_dead.base_ability.at[0, 0, 1].set(1).at[0, 1, 0].set(1),
             hp=bench_and_dead.hp.at[0, 1, 0].set(0),
         )
-        restored_bd = g.decode_state(
+        restored_bd = _decode(
             self._packet_from(bench_and_dead, g.PRE_SUSPENSION_FIELDS), self._layout_for(g.PRE_SUSPENSION_FIELDS),
             installations=g.FRESH_CONSTRUCTION)
         self.assertEqual(int(restored_bd.volatile[0, 0, 1]) & TRUANT, 0)
@@ -744,7 +766,8 @@ class HistoricalTruantTests(unittest.TestCase):
             return dict(rows=[dict(root_id=kwargs['root_ids'][0], state_status='UNKNOWN', owners=[])])
 
         with patch.object(saved.comparison, 'collect_constructors', side_effect=collect):
-            saved.compare_saved(measured, None, None, showdown_root='/not-read', node='not-run', native_seed_start=700)
+            saved.compare_saved(measured, _NO_CONSUMED_POOL, None, showdown_root='/not-read', node='not-run',
+                                native_seed_start=700)
         self.assertEqual(seen_vol, [TRUANT])
 
     def test_historical_ambiguous_truant_trace_and_copies_refuse_by_name(self):
@@ -806,7 +829,7 @@ class HistoricalTruantTests(unittest.TestCase):
         for fields in (g.PRE_SUSPENSION_FIELDS, g.PRE_CURE_FIELDS, g.PRE_TRANSFORM_FIELDS):
             with self.subTest(route='decode_state', schema=len(fields)):
                 p = self._packet_from(base, fields)
-                restored = g.decode_state(p, self._layout_for(fields), installations=g.FRESH_CONSTRUCTION)
+                restored = _decode(p, self._layout_for(fields), installations=g.FRESH_CONSTRUCTION)
                 for name in fields:
                     expected = np.asarray(getattr(base, name))
                     actual = np.asarray(getattr(restored, name))
@@ -816,7 +839,7 @@ class HistoricalTruantTests(unittest.TestCase):
                     self.assertEqual(actual.dtype, expected.dtype, name)
                     self.assertEqual(actual.tobytes(), expected.tobytes(), name)
         raw = {name: np.asarray(getattr(base, name))[0].tolist() for name in g.PRE_SUSPENSION_FIELDS}
-        batched = ordinary_panel._batched(raw, installations=g.FRESH_CONSTRUCTION)
+        batched = _batched(raw, installations=g.FRESH_CONSTRUCTION)
         self.assertEqual(batched.volatile.dtype, np.dtype('uint32'))
         self.assertEqual(batched.volatile.tobytes(), np.asarray(base.volatile, dtype=np.uint32).tobytes())
         for name in g.PRE_SUSPENSION_FIELDS:

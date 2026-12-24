@@ -70,7 +70,7 @@ class HelperTests(unittest.TestCase):
         return int(num), int(den)
 
     def test_two_columns_are_appended_and_hold_only_their_rows(self):
-        self.assertEqual(self.items.ItemTable._fields[-2:], ('metal_powder', 'ditto_species'))
+        self.assertEqual(self.items.ItemTable._fields[-8:-6], ('metal_powder', 'ditto_species'))
         self.assertEqual(np.flatnonzero(np.asarray(self.t.metal_powder)).tolist(), [POWDER])
         self.assertEqual(np.flatnonzero(np.asarray(self.t.ditto_species)).tolist(), [DITTO])
         # A vocabulary without either name has all-False columns of its own lengths.

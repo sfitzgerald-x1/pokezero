@@ -55,16 +55,16 @@ class StateSchemaTests(unittest.TestCase):
     def test_the_leaf_is_appended_after_w21(self):
         k = self.fields.index('held_extra_draws')
         self.assertEqual(self.fields[k - 1], 'quick_claw_draw')
-        self.assertEqual(self.fields[k + 1:], W18)
+        self.assertEqual(self.fields[k + 1:k + 2], W18)
         self.assertEqual(self.g.CRIT_THIRD_FIELDS, W18)
         self.assertEqual(self.g.PRE_CRIT_THIRD_FIELDS, self.W21_COMPLETE)
         self.assertEqual(self.g.STATE_FIELDS, self.CURRENT)
-        self.assertEqual(self.W21_COMPLETE | frozenset(W18), self.CURRENT)
-        self.assertEqual(self.g.STATE_SCHEMAS[:2], (self.CURRENT, self.W21_COMPLETE))
-        for schema in self.g.STATE_SCHEMAS[1:]:
+        self.assertEqual(self.W21_COMPLETE | frozenset(W18), self.g.PRE_LAST_ITEM_FIELDS)
+        self.assertEqual(self.g.STATE_SCHEMAS[:3], (self.CURRENT, self.g.PRE_LAST_ITEM_FIELDS, self.W21_COMPLETE))
+        for schema in self.g.STATE_SCHEMAS[2:]:
             with self.subTest(fields=len(schema)):
                 self.assertNotIn('crit_third_draws', schema)
-                self.assertNotIn(schema | frozenset(W18), self.g.STATE_SCHEMAS[1:])
+                self.assertNotIn(schema | frozenset(W18), self.g.STATE_SCHEMAS[2:])
 
     def test_w21_w05_and_w13_roots_decode_with_a_zero_copy(self):
         for complete in (self.W21_COMPLETE, self.W05_COMPLETE, self.W13_COMPLETE):
@@ -79,7 +79,7 @@ class StateSchemaTests(unittest.TestCase):
                         self.assertEqual(np.asarray(getattr(state, name)).tolist(), p[name], name)
 
     def test_every_older_layout_decodes_with_a_zero_copy(self):
-        for fields in self.g.STATE_SCHEMAS[2:]:
+        for fields in self.g.STATE_SCHEMAS[3:]:
             with self.subTest(fields=len(fields)):
                 p, lay = self.w04.packet(fields), self.w04.layout(fields)
                 if fields == self.g.PRE_TRANSFORM_FIELDS:      # the four-column effect generation
@@ -100,7 +100,7 @@ class StateSchemaTests(unittest.TestCase):
 
     def test_historical_party_order_layouts_validate_permutation(self):
         from gpu_engine.party_order import PartyOrderError
-        for fields in (self.g.PRE_CRIT_THIRD_FIELDS, self.g.PRE_HELD_EXTRA_FIELDS):
+        for fields in (self.g.PRE_LAST_ITEM_FIELDS, self.g.PRE_CRIT_THIRD_FIELDS, self.g.PRE_HELD_EXTRA_FIELDS):
             lay = self.w04.layout(fields)
             for label, bad_order in (
                 ('duplicate', [[[0, 0, 2, 3, 4, 5], [0, 1, 2, 3, 4, 5]]]),
@@ -197,7 +197,7 @@ class ConditionedFutureTests(unittest.TestCase):
         args = (physical, (), cf._NO_BLOCK, (0, 0), (0, 0))
         older = dict(saved_residual_ties=(0,) * 8, saved_multihit=NO_MULTIHIT, saved_delayed_accuracy=(0, 0),
                      saved_lock_fatigue=(0, 0), saved_item_pick=(0, 0), saved_quick_claw=-1,
-                     saved_held_extra=((0,) * 15,) * 2)
+                     saved_held_extra=((0,) * 15,) * 2, last_item=(0, 0))
         with self.assertRaises(TypeError):
             cf._complete_key(*args, **older)                                      # crit_third missing: no default
         with self.assertRaises(TypeError):
@@ -250,10 +250,13 @@ class RegistryTests(unittest.TestCase):
 
     def test_table_gate_generation(self):
         from gpu_engine import table_gate
-        self.assertEqual(table_gate.CURRENT_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v13')
+        self.assertEqual(table_gate.CURRENT_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v14')
+        self.assertEqual(table_gate.V13_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v13')
         self.assertEqual(table_gate.V12_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v12')
         self.assertEqual(table_gate.SNAPSHOT_SCHEMAS[table_gate.V12_SNAPSHOT_SCHEMA].omitted_leaves,
-                         ('state.crit_third_draws',))
+                         ('state.crit_third_draws', 'state.last_item'))
+        self.assertEqual(table_gate.SNAPSHOT_SCHEMAS[table_gate.V13_SNAPSHOT_SCHEMA].omitted_leaves,
+                         ('state.last_item',))
         self.assertIn('state.crit_third_draws', table_gate.ADDED_LEAVES)
 
     @unittest.skipUnless(HAS_JAX, 'requires JAX')
