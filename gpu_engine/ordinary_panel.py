@@ -198,7 +198,7 @@ def _batched(raw, *, i2_table=None):
     # complete W03b layout or older, and gains all eight columns as zero (no earlier engine admitted Ingrain, Nightmare or
     # Ghost Curse, the copy's only readers, and NIGHTMARE / CURSED did not exist before W13).
     # Gen 3 batch W05: W05's saved multihit copy (finite_gameplay_comparison.MULTIHIT_FIELDS, [2,20] per root) exists only
-    # in the current layout: a root carrying it must also carry W13's residual_ties copy (otherwise it is an older layout
+    # from the W05 layout on: a root carrying it must also carry W13's residual_ties copy (otherwise it is an older layout
     # with a leaf it never had: refused), and the copy is validated on its own (finite_gameplay_comparison.multihit_bank:
     # exactly [2,20], integral cells, each column within multihit.MULTIHIT_BOUNDS), so a malformed current root refuses and
     # is never decoded as an older one. A root without it is the complete W13 layout or older, and gains the neutral zero
@@ -214,16 +214,52 @@ def _batched(raw, *, i2_table=None):
     # (refusing live charge_move AND recharge_counter on one mon). Gen 3 batch W19 (wave 6): the immutable constructor
     # `nature` and the saved item_pick copy (finite_gameplay_comparison.ITEM_PICK_FIELDS) come together or not at all, and
     # exist only on a root carrying W06's lock leaves; a root without them gains both as zero, refusing by name
-    # (HISTORICAL_I2_NATURE_UNAVAILABLE) if any member holds an I2 berry. Every present leaf is validated on its own.
+    # (HISTORICAL_I2_NATURE_UNAVAILABLE) if any member holds an I2 berry.
+    # Gen 3 batch W10 (wave 7): the three restriction leaves (finite_gameplay_comparison.RESTRICTION_FIELDS, [2,6] int32
+    # per root) come all together or not at all, and only on a root carrying W19's leaves (otherwise an older layout with
+    # leaves it never had: refused). A root without them is W19's complete layout or older and gains them as zero, which is
+    # exact only when no restriction was live: a root carrying any disabled slot (P11: the recorded id cannot be rebuilt
+    # from slots) or any of bits 20-22 refuses by name.
+    # Gen 3 batch W11 (M09a): the two Lock-On leaves (finite_gameplay_comparison.LOCK_ON_FIELDS, [2,6] each) come both or
+    # neither, and exist only in the current layout: a root carrying them must also carry W10's three leaves (otherwise an
+    # older layout with leaves it never had: refused). A root without them is the complete W10 layout or older and gains the
+    # empty pair (counter 0, target -1; no earlier engine admitted Lock-On or Mind Reader), unless its volatile carries the
+    # LOCK_ON bit, which would need a real value and refuses (finite_gameplay_comparison.LOCK_ON_HISTORICAL_REFUSAL).
+    # The gates run newest generation first and each reads the leaves the root itself carries: a filled default is only
+    # added after its own generation's gate, so it never satisfies a newer generation's predecessor check.
     from .finite_gameplay_comparison import (ACTIVE_MOVE_ACTIONS_FIELDS, FUTURE_ATTACK_FIELDS, ITEM_PICK_BOUND,
-                                             ITEM_PICK_FIELDS, MULTIHIT_FIELDS, MULTIHIT_SHAPE,
-                                             PRE_SIDE_CONDITION_FIELDS, PRE_SUSPENSION_FIELDS, RANDOM_POWER_FIELDS,
-                                             RESIDUAL_TIES_FIELDS, SIDE_CONDITION_FIELDS, STOCKPILE_FIELDS,
-                                             STOCKPILE_MAX_LAYERS, SUSPENSION_QUEUE_FIELDS, check_future_slots,
-                                             integral_cells, multihit_bank, no_active_move_actions, no_future_attack,
-                                             refuse_historical_i2, refuse_unverified_i2_nature, wave3_leaf)
+                                             ITEM_PICK_FIELDS, LOCK_ON_BIT, LOCK_ON_FIELDS, LOCK_ON_HISTORICAL_REFUSAL,
+                                             MULTIHIT_FIELDS, MULTIHIT_SHAPE, PRE_SIDE_CONDITION_FIELDS,
+                                             PRE_SUSPENSION_FIELDS, RANDOM_POWER_FIELDS, RESIDUAL_TIES_FIELDS,
+                                             RESTRICTION_BITS, RESTRICTION_FIELDS, SIDE_CONDITION_FIELDS,
+                                             STOCKPILE_FIELDS, STOCKPILE_MAX_LAYERS, SUSPENSION_QUEUE_FIELDS,
+                                             check_future_slots, integral_cells, multihit_bank, no_active_move_actions,
+                                             no_future_attack, refuse_historical_i2, refuse_unverified_i2_nature,
+                                             wave3_leaf)
     from .state import LOCK_MON_LEAVES, LOCK_SLOT_LEAVES
     lock_leaves = (*LOCK_SLOT_LEAVES, *LOCK_MON_LEAVES, 'lock_fatigue_draws')
+    locks = [name for name in LOCK_ON_FIELDS if name in raw]
+    if locks and len(locks) != len(LOCK_ON_FIELDS):
+        raise ValueError('partial Lock-On layout: refused')
+    restricted = [name for name in RESTRICTION_FIELDS if name in raw]
+    if restricted and len(restricted) != len(RESTRICTION_FIELDS):
+        raise ValueError('partial restriction layout: refused')
+    if locks:
+        if not restricted:
+            raise ValueError('Lock-On leaves on a layout from before W10: refused')
+    else:
+        if 'volatile' in raw and np.any(np.asarray(raw['volatile'], dtype=np.int64) & LOCK_ON_BIT):
+            raise ValueError(LOCK_ON_HISTORICAL_REFUSAL)
+        raw = {**raw, 'lock_on_counter': [[0] * 6, [0] * 6], 'lock_on_target': [[-1] * 6, [-1] * 6]}
+    if restricted:
+        if not all(name in raw for name in ITEM_PICK_FIELDS):
+            raise ValueError('restriction leaves on a layout from before W19: refused')
+    else:
+        if 'disabled' in raw and np.any(np.asarray(raw['disabled'], dtype=bool)):
+            raise ValueError('historical disabled slot without a recorded disable_move (P11): refused')
+        if 'volatile' in raw and np.any(np.asarray(raw['volatile'], dtype=np.int64) & RESTRICTION_BITS):
+            raise ValueError('historical torment/imprison/grudge bit (20-22) predates W10: refused')
+        raw = {**raw, **{name: [[0] * 6, [0] * 6] for name in RESTRICTION_FIELDS}}
     w19 = [name for name in ITEM_PICK_FIELDS if name in raw]
     if w19:
         if len(w19) != len(ITEM_PICK_FIELDS):
@@ -312,7 +348,8 @@ def _batched(raw, *, i2_table=None):
         if missing:
             raise KeyError(missing[0])   # a required leaf, as indexing it below always raised
         if set(raw) - set((*RANDOM_POWER_FIELDS, *RESIDUAL_TIES_FIELDS, *MULTIHIT_FIELDS, *FUTURE_ATTACK_FIELDS,
-                           *ACTIVE_MOVE_ACTIONS_FIELDS, *STOCKPILE_FIELDS, *lock_leaves, *ITEM_PICK_FIELDS)) not in (
+                           *ACTIVE_MOVE_ACTIONS_FIELDS, *STOCKPILE_FIELDS, *lock_leaves, *ITEM_PICK_FIELDS,
+                           *RESTRICTION_FIELDS, *LOCK_ON_FIELDS)) not in (
                 PRE_SIDE_CONDITION_FIELDS, PRE_SUSPENSION_FIELDS, PRE_SUSPENSION_FIELDS | frozenset(SUSPENSION_QUEUE_FIELDS)):
             raise ValueError('saved root is not a recognised historical layout: refused')
         raw = {**raw, **{name: [0, 0] for name in SIDE_CONDITION_FIELDS}}
@@ -328,7 +365,8 @@ def _batched(raw, *, i2_table=None):
     return BattleState(**{name: np.asarray([raw[name]], dtype=np.uint32 if name in ('keys', 'volatile')
         else np.int32 if name in ('queued_switch_target', 'attract_source', *SIDE_CONDITION_FIELDS, *RANDOM_POWER_FIELDS,
                                   *RESIDUAL_TIES_FIELDS, *MULTIHIT_FIELDS, *FUTURE_ATTACK_FIELDS,
-                                  *ACTIVE_MOVE_ACTIONS_FIELDS, *STOCKPILE_FIELDS, *lock_leaves, *ITEM_PICK_FIELDS)
+                                  *ACTIVE_MOVE_ACTIONS_FIELDS, *STOCKPILE_FIELDS, *lock_leaves, *ITEM_PICK_FIELDS,
+                                  *RESTRICTION_FIELDS, *LOCK_ON_FIELDS)
         else np.bool_ if name == 'queued_run_switch'
         else None)
         for name in BattleState._fields})

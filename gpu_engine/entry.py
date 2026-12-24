@@ -127,6 +127,17 @@ def depart(state,side,table,*,eligible):
     if hasattr(state,'attract_source'):
         state=state._replace(attract_source=state.attract_source.at[rows,side,active].set(
             jnp.where(eligible,-1,state.attract_source[rows,side,active])))
+    # Gen 3 batch W10 (WIRE-RULINGS M08.R4, X8): switchOut's clearVolatile ends taunt and disable (their leaves zero; the
+    # torment / imprison / grudge bits went with `volatile` above). A departing holder of a live Disable loses its derived
+    # disabled slots too (state.py P11); slots that no Disable produced are left as they are. States without the leaves
+    # (fixtures that predate W10) skip it.
+    if hasattr(state,'disable_move'):
+        live_disable=eligible & (state.disable_move[rows,side,active]>0)
+        state=state._replace(disabled=state.disabled.at[rows,side,active].set(jnp.where(live_disable[:,None],False,
+            state.disabled[rows,side,active])))
+        for name in ('taunt_counter','disable_counter','disable_move'):
+            value=getattr(state,name)
+            state=state._replace(**{name:value.at[rows,side,active].set(jnp.where(eligible,0,value[rows,side,active]))})
     # Fidelity M1: switchOut's clearVolatile also ends mustrecharge (a drag included; a recharging
     # mon cannot switch or Baton Pass itself). States without the leaf (fixtures) skip it.
     if hasattr(state,'recharge_counter'):
@@ -162,6 +173,14 @@ def depart(state,side,table,*,eligible):
             gate=eligible[:,None] if old.ndim==2 else eligible
             state=state._replace(**{name:value.at[rows,side,active].set(jnp.where(gate,
                 BIDE_SOURCE_NONE if name=='bide_source' else 0,old))})
+    # Gen 3 batch W11 (WIRE-RULINGS M09a.R3, X8): clearVolatile ends the departing holder's lockon with the rest of its
+    # mask (zeroed above), so its two leaves reset too (markers.depart_clear: counter 0, target -1). A Baton recipient
+    # received its copy BEFORE this call (baton.copy_to_recipient), so the copy survives. A lock whose TARGET departs is
+    # not ended: the holder keeps it, and it covers only that same party identity if it returns (data/moves.ts:10421-10426
+    # compare Pokemon objects). Every BattleState carries both leaves (state.py): no fallback.
+    from . import markers
+    counter,target=markers.depart_clear(state.lock_on_counter,state.lock_on_target,side,active,eligible=eligible)
+    state=state._replace(lock_on_counter=counter,lock_on_target=target)
     # Remove both ends of linked move traps. A direct Baton remaps/copies its
     # links to the recipient BEFORE departure, so those transferred links stay.
     own=state.trap_source[rows,side,active]

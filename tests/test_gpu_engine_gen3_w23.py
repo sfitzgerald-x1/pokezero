@@ -160,11 +160,11 @@ class FragmentTests(unittest.TestCase):
 class ConstantTests(unittest.TestCase):
     def test_no_new_residual_event_tie_or_kind(self):
         """W23 adds nothing to residual_order.py: the 10/3 pair is events 0-1, one tie pair (0), draws[:,1,0]. The last
-        kind, uproar (events 20-21), is W06's (wave 5)."""
+        two kinds, uproar (events 20-21) and taunt (events 22-23), are W06's (wave 5) and W10's (wave 7)."""
         from gpu_engine import residual_order as ro
         self.assertEqual(ro.KINDS, ('ability', 'heal', 'seed', 'status', 'wrap', 'encore', 'yawn', 'ingrain', 'nightmare',
-                                    'curse', 'uproar'))
-        self.assertEqual(ro.EVENTS, 22)
+                                    'curse', 'uproar', 'taunt'))
+        self.assertEqual(ro.EVENTS, 24)
         self.assertEqual((ro.EVENT_KIND[:2], ro.EVENT_SIDES[:2], ro.EVENT_SUBORDER[:2], ro.TIE_PAIR[:2]),
                          (('ability', 'ability'), (0, 1), (3, 3), (0, 0)))
         self.assertEqual(ro.EVENT_KIND.count('ability'), 2)

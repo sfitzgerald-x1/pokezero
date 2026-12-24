@@ -207,10 +207,12 @@ def compare_saved(measured, pool, catalog, *, showdown_root, node, native_seed_s
     if legacy and (arrays['pending_residual'].shape != (len(ids),)
             or arrays['pending_residual'].dtype != np.bool_):
         raise ValueError('literal legacy pending-residual flags required')
-    # Gen 3 batch W19: a legacy packet stored no `nature`. restore_state is given the engine's I2 columns from this
-    # measurement's own pool, and a root holding an I2 berry (or any legacy root when the supplied pool cannot establish
-    # eligibility) stays UNKNOWN by name. A current packet stored its natures: where the pool gives the I2 columns, a root
-    # holding an I2 berry with an unknown nature on any member stays UNKNOWN under the same name.
+    # Gen 3 batch W19: a legacy packet from before Wave 6 stored no `nature`. restore_state is given the engine's I2
+    # columns from this measurement's own pool, and a root holding an I2 berry (or any pre-W19 root when the supplied
+    # pool cannot establish eligibility) stays UNKNOWN by name. A packet that stored its natures (the complete W19 and W10
+    # layouts and the current one): where the pool gives the I2 columns, a root holding an I2 berry with an unknown nature
+    # on any member stays UNKNOWN under the same name.
+    missing_nature = 'nature' not in state_packet
     i2_table = _saved_i2_table(pool)
     rows = []
     for index, root_id in enumerate(ids):
@@ -220,15 +222,17 @@ def compare_saved(measured, pool, catalog, *, showdown_root, node, native_seed_s
                 error=dict(type='MISSING_SAVED_SHED_SKIN_BLOCK',
                     message='Legacy suspended state has no saved cure roll.')))
             continue
-        if legacy and i2_table is _NO_I2_TABLE:
+        if missing_nature and i2_table is _NO_I2_TABLE:
             rows.append(dict(root_id=root_id,state_status='UNKNOWN',owners=[],
                 error=dict(type=HISTORICAL_I2_NATURE_UNAVAILABLE,
                     message='Legacy state stored no nature and the pool metadata cannot establish I2 eligibility.')))
             continue
         try:
-            if not legacy and i2_table is not _NO_I2_TABLE:
+            if not missing_nature and i2_table is not _NO_I2_TABLE:
                 refuse_unverified_i2_nature(values, i2_table)
-            state = restore_state(values, i2_table=i2_table) if legacy else BattleState(**values)
+            # Stored natures were checked just above, so only a root without them needs the table again.
+            state = (restore_state(values, i2_table=i2_table if missing_nature else None) if legacy
+                     else BattleState(**values))
         except ValueError as error:
             if not str(error).startswith(HISTORICAL_I2_NATURE_UNAVAILABLE):
                 raise

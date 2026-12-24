@@ -97,7 +97,10 @@ OHKO_MOVES = frozenset({'fissure', 'horndrill', 'guillotine', 'sheercold'})
 # Revenge after our hit this turn are refused by their own rules.
 CONDITIONAL_POWER_MOVES = frozenset({'weatherball', 'magnitude', 'lowkick', 'smellingsalts', 'spitup', 'present', 'beatup',
     'triplekick', 'rollout', 'iceball', 'furycutter', 'futuresight', 'doomdesire', 'frustration', 'stomp', 'rage',
-    'falseswipe'})   # Gen 3 W03: a False Swipe cap (data/moves.ts:5156) prints no line; its loss is not a roll
+    'falseswipe',    # Gen 3 W03: a False Swipe cap (data/moves.ts:5156) prints no line; its loss is not a roll
+    # Gen 3 W11 (WIRE-RULINGS M09a.R2, G11 ruling): Minimize's x2 into a minimized target (data/moves.ts:11940-11944)
+    # applies to every Gen 3 flags.minimize move; with Stomp above, all four are refused unconditionally.
+    'astonish', 'extrasensory', 'needlearm'})
 MULTI_HIT_MOVES = frozenset({'doublekick', 'bonemerang', 'twineedle', 'doubleslap', 'cometpunch', 'furyattack', 'furyswipes',
     'pinmissile', 'spikecannon', 'barrage', 'bulletseed', 'iciclespear', 'rockblast', 'armthrust', 'triplekick', 'beatup',
     'bonerush'})   # Gen 3 W05: Bone Rush (data/moves.ts:1677-1692, multihit [2,5]), as the device reader's list

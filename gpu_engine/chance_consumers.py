@@ -31,7 +31,7 @@ CONSUMERS = {
         (4, "transition/pursuit: critical<1 or<2, or <4 for a Farfetch'd holding Stick (critical.ratio 3); formula_moves: not read by Endeavor or Super Fang (damageCallback), read by Eruption, Water Spout and False Swipe"),
         (5, "transition/pursuit: damage85+draw; confusion damage reuses draw; formula_moves: not read by Endeavor or Super Fang (damageCallback), read by Eruption, Water Spout and False Swipe"),
         (6, "mechanics.accuracy_hit: pinned binary64/Q12 integer-roll predicates; ohko.accuracy: OHKO draw<30+user level-target level, not read on a level failure; formula_moves.endeavor_try: not read when Endeavor fails its Try (user HP >= target HP), declared conservatively"),
-        (7, "transition primary sleep; encore.apply duration; secondary.apply_chance_effects Signal Beam confusion 2+draw; transition Wrap duration 3+draw; transition effects.confuse primary confusion 2+draw; Gen 3 W06 locked_moves.after_hit lockedmove trueDuration 2+(draw&1) and Uproar duration 2+draw on a landed Thrash/Outrage/Petal Dance/Uproar"),
+        (7, "transition primary sleep; encore.apply duration; secondary.apply_chance_effects Signal Beam confusion 2+draw; transition Wrap duration 3+draw; transition effects.confuse primary confusion 2+draw; Gen 3 W06 locked_moves.after_hit lockedmove trueDuration 2+(draw&1) and Uproar duration 2+draw on a landed Thrash/Outrage/Petal Dance/Uproar; restrictions.disable_start Disable duration 2+draw (rolled by durationCallback before onStart's lastMove/PP check, so a rolled-but-failed Disable still reads it; a miss, Substitute or existing Disable fails before the draw); restrictions.spite PP loss 2+draw (rolled before the lastMove check)"),
         (8, "effects.stall_success: draw<8//denominator"))},
     "draws.0.0": ("transition first move ordering",),
     "draws.1.0": ("transition residual SpeedBoost ordering",),
@@ -45,8 +45,8 @@ CONSUMERS = {
         ("phazing", "phazing.choose_bench modulo bench count OR secondary.apply_contact Static/Poison Point/Flame Body/Cute Charm<20, Effect Spore<6 then its status draw//2 (<2, <4); dispatched Gen3 moves are disjoint; a W05 per-hit contact row (Double Kick and the contact multi-hit members) reads it for hit 1 only, its hits 2-5 read the seat's multihit columns 12-15"),
         ("secondary", "secondary.apply and secondary.apply_chance_effects: shared draw<chance*SereneGrace (Tri Attack's chance 20 through random_power.secondary_chance); Gen 3 W12: Fake Out's 100 and Snore's 30 flinch rows (gated_moves.with_flinch_rows, gated_moves.flinch_chance), the executing side's column"),
         ("sleep_talk", "sleep_talk.choose: draw modulo callable count before PP test"))},
-    "entry_ties.0": ("transition resumed switch installation ordering OR non-resuming second voluntary runSwitch callback ordering (transition.py:1570-1574, chance_hooks.cjs:562-563)",),
-    "entry_ties.1": ("transition resumed runSwitch callback ordering (non-resuming drag_entry_tie in chance_hooks.cjs:553-554 is simulator-only; transition.py/phazing.py never reads it)",),
+    "entry_ties.0": ("transition resumed switch installation ordering OR non-resuming second voluntary runSwitch callback ordering (transition.py:1642-1646, chance_hooks.cjs:570-571)",),
+    "entry_ties.1": ("transition resumed runSwitch callback ordering (non-resuming drag_entry_tie in chance_hooks.cjs:561-562 is simulator-only; transition.py/phazing.py never reads it)",),
     "initial_tie": ("transition.initialize unresolved initial entry ordering",),
     **{f"shed_skin.{s}": ("transition residual Shed Skin: independent roll<33 of 100",) for s in range(2)},
     # Fidelity R (design 2.1): the appended effect stream's consumers, finite_law.COORDINATES' effect.{s}.{c} axes (§6).
@@ -69,6 +69,8 @@ CONSUMERS = {
     "residual_ties.0": ("transition residual Ingrain pair ordering, order 10 subOrder 1 (both actives ROOTED at equal Speed; state-inert: each heal touches only its holder)",),
     "residual_ties.1": ("transition residual Nightmare pair ordering, order 10 subOrder 7 (both actives NIGHTMARE at equal Speed; decides which side faints first)",),
     "residual_ties.2": ("transition residual Curse pair ordering, order 10 subOrder 8 (both actives CURSED at equal Speed; decides which side faints first)",),
+    # Gen 3 batch W10 (M08): Taunt's end, order 10 subOrder 15 (residual_order 'taunt'; transition.RESIDUAL_TIE_COLUMN).
+    "residual_ties.4": ("transition residual Taunt pair ordering, order 10 subOrder 15 (both actives taunted at equal Speed; state-inert: each end touches only its holder's own counter)",),
     # Gen 3 wave 2 (W05 on K; VERDICT-W05-DESIGN Q2): the registered multihit columns, read on the EXECUTING side's row
     # (multihit_draws[rows, side]) by transition.py's W05 hit loop through multihit.py's selectors; simulator side
     # data/mods/gen3/scripts.ts:412-476. Columns 7 and 8 (Beat Up's sixth hit) have no reader and no entry here.
@@ -77,7 +79,7 @@ CONSUMERS = {
        for s in range(2) for h in (3, 4, 5)},
     **{f"multihit.{s}.{2 * h - 4}": (f"transition W05 hit {h}: damage 85+draw (multihit.hit_rolls); read only when hit {h} runs (later-hit stopping over-declared)",)
        for s in range(2) for h in (3, 4, 5)},
-    **{f"multihit.{s}.{c}": (f"transition Triple Kick hit {h}: re-rolled accuracy draw<count (multihit.later_hit_accuracy through held_extra.accuracy_hit: stages, Foresight, Hustle, Compound Eyes, Sand Veil, the target's Bright Powder or Lax Incense); not read after an earlier stop (over-declared)",)
+    **{f"multihit.{s}.{c}": (f"transition Triple Kick hit {h}: re-rolled accuracy draw<count (multihit.later_hit_accuracy through held_extra.accuracy_hit: stages, Foresight, Hustle, Compound Eyes, Sand Veil, the target's Bright Powder or Lax Incense); not read after an earlier stop, nor for a covered Lock-On pair (over-declared on both)",)
        for s in range(2) for h, c in ((2, 9), (3, 10))},
     **{f"multihit.{s}.11": ("transition Twineedle hit 2: secondary.apply draw<chance*SereneGrace (multihit.secondary_event; drawn on a Substitute hit, not on a direct hit into Shield Dust: over-declared on both)",) for s in range(2)},
     **{f"multihit.{s}.{c}": (f"transition W05 hit {h} DamagingHit: secondary.apply_contact Static/Poison Point/Flame Body/Cute Charm<20, Effect Spore<6 then its status draw//2 (<2, <4) (multihit.contact_event: positive damage, no Substitute hit; over-declared)",)
@@ -97,7 +99,8 @@ CONSUMERS = {
 
 # Changing any source that supplies the consumer/domain proof requires review: SOURCE_PINS and DOMAIN_PINS (one
 # whole-file sha256 per domain module, in DOMAIN_MODULES order) live in chance_consumers_pins.py.
-DOMAIN_MODULES = tuple("absorption action_history baton berries combat critical damage_moves effects encore entry focus_punch forecast formula_moves future_attack gated_moves held_extra infatuation items linked_traps locked_moves markers mechanics multihit ohko phazing power_markers pressure pursuit random_power request_law residual_order residual_volatiles secondary self_destruct side_conditions sleep_talk solar_beam state stockpile sustain transform transition two_turn variable_moves weather".split())
+# Gen 3 wave 7 (W10): restrictions (transition.py imports it) is enrolled in its sorted place, after residual_volatiles.
+DOMAIN_MODULES = tuple("absorption action_history baton berries combat critical damage_moves effects encore entry focus_punch forecast formula_moves future_attack gated_moves held_extra infatuation items linked_traps locked_moves markers mechanics multihit ohko phazing power_markers pressure pursuit random_power request_law residual_order residual_volatiles restrictions secondary self_destruct side_conditions sleep_talk solar_beam state stockpile sustain transform transition two_turn variable_moves weather".split())
 
 
 def _domain_certificate(root):
@@ -220,9 +223,10 @@ def _random_power_reachable(table, selected):
 # when BOTH actives hold that kind at equal end Speed: a lone holder's partner event is a no-op whatever the bit. So a
 # column is REACHABLE (and branches) only when each seat may hold the kind at this step's residual; Speed is not
 # checked (both Speed orders are covered by over-declaring). Column 3 is W06's Uproar pair (UPROAR_RESIDUAL_TIES_COLUMN
-# below). Columns 4-5 and 7 have no reader in transition.py (4 Taunt, 5 Disable, 7 spare: later waves) and are inactive
-# with that reason. Column 6 orders W08's delayed order-11 pair; a root that can reach it is refused whole first
-# (DELAYED_IMPACT_UNPLANNED), so it is inactive on every plan.
+# below). Column 4 is W10's Taunt pair (_taunt_holders below). Columns 5 and 7 have no reader in transition.py (5
+# Disable, whose Gen 3 residual has no order; 7 spare) and are inactive with that reason. Column 6 orders W08's delayed
+# order-11 pair; a root that can reach it is refused whole first (DELAYED_IMPACT_UNPLANNED), so it is inactive on every
+# plan.
 RESIDUAL_TIES_KINDS = (("ingrain", 0), ("nightmare", 1), ("curse", 2))   # (kind, frozen column)
 RESIDUAL_TIES_BITS = {"ingrain": RESIDUAL_VOLATILE_BITS & (1 << 3), "nightmare": RESIDUAL_VOLATILE_BITS & (1 << 18),
                       "curse": RESIDUAL_VOLATILE_BITS & (1 << 19)}   # ROOTED, NIGHTMARE, CURSED (residual_volatiles)
@@ -254,6 +258,20 @@ LOCKEDMOVE_LOCK_SLOT = 0    # locked_moves.SLOT_LOCKEDMOVE
 # LATENT_DURATION_CONVENTION) and the version-1 native ordinary step cannot receive (no lock_fatigue operand): a reachable
 # seat refuses the whole root by this name, never a silent native draw.
 LOCK_FATIGUE_REFUSAL = "LOCK_FATIGUE_NATIVE_UNSUPPORTED"
+# Gen 3 batch W10 (M08): restrictions.py kinds DISABLE (3) and SPITE (5) read draws[s][7]; TAUNT (1) owns residual_ties
+# column 4 (frozen). Restated without importing JAX.
+RESTRICTION_DRAW_KINDS = frozenset((3, 5))
+RESTRICTION_TAUNT_KIND = 1
+RESIDUAL_TIES_TAUNT_COLUMN = 4
+
+
+def _taunt_holders(table, data, selected, participants):
+    """Gen 3 batch W10: (seat 0, seat 1), whether that seat's active may be taunted when this step's order-10 residual
+    runs. Over-declared: an existing taunt_counter on ANY party member of the seat (Baton Pass copies it), or a Taunt in
+    the opposing seat's closed selected set (Sleep Talk callables and an Encore lock included)."""
+    return tuple(any(_counter(data, "taunt_counter", s, p) > 0 for p in range(6))
+                 or any(_opt(table, "restrictions", "kind", move, 0) == RESTRICTION_TAUNT_KIND for move in selected[1-s])
+                 for s in range(2))
 
 
 def _residual_tie_holders(metadata, data, selected, participants, abilities):
@@ -370,6 +388,31 @@ def _stockpile_damage(table, move):
 def _tri_attack(table, move):
     """Gen 3 batch W15: Tri Attack's secondary (random_power.secondary_chance 20; its status from secondary_status)."""
     return bool(_opt(table, "random_power", "tri_attack", move, False))
+
+
+# Gen 3 batch W11 (M09a, X20). markers.FORESIGHT (bit 12), restated without importing JAX. Declarations:
+# - Lock-On / Mind Reader: a covered (holder, locked target) pair makes the holder's accuracy draw draws[s][6] UNREAD
+#   (markers.sure_hit_pair -> always_hit; an OHKO still level-fails first, ohko.accuracy), and Triple Kick's re-rolls in
+#   multihit.{s}.9 / 10 with it (W05's hit loop takes the same pair). The ordinary thresholds stay declared:
+#   over-declaring an unread draw only splits a cell. A seat acts once per step, so its own Lock-On success creates no
+#   same-turn cut for itself; the lock is read on its NEXT step (from the root leaves).
+# - Foresight / Odor Sleuth: a holder's positive evasion reads as 0 in the opposing accuracy (markers.evasion_stage).
+#   Set on the foe by this seat's own (single) action, it creates no same-turn cut either; a FORESIGHT bit already on
+#   a reachable foe participant at the root adds min(e, 0) for every reachable evasion stage e (_marker_evasions).
+#   Its Ghost-immunity removal changes no draw: the damage draws are declared whatever the immunity (over-declared).
+# - Minimize: its evasion +1 lands before a slower foe's accuracy (joined to the self-boost delta in plan_for_state).
+#   Its x2 into a minimized target (X9 pair, PENDING W07) reads no draw.
+MARKER_FORESIGHT_BIT = 1 << 12
+
+
+def _marker_evasions(table, data, side, participants, evasions):
+    """Gen 3 batch W11: the opposing evasion stages this seat's accuracy may read, sorted. Without the markers table
+    (or no reachable foresight holder) exactly the planner's stage set."""
+    values = set(evasions)
+    if table.get("markers") is not None and any(
+            int(data["volatile"][1-side][p]) & MARKER_FORESIGHT_BIT for p in participants[1-side]):
+        values |= {min(value, 0) for value in tuple(values)}
+    return tuple(sorted(values))
 
 
 def _multihit_count(table, move):
@@ -746,6 +789,10 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
                 if haze or len(participants[s]) > 1:
                     stages[s][position].add(0)
                 delta = {_at(t, "effects", "self_boosts", move, [0]*7)[field] for move in selected[s]}
+                # Gen 3 batch W11 (M09a, X20): Minimize's own evasion +1 (markers.set_minimize, MarkerTable.self_boosts)
+                # lands before a slower foe's accuracy reads this seat's evasion: it joins the self-boost delta, so both
+                # orders with Haze and the foe's drops below are closed. A host table without markers has none.
+                delta |= {_at(t, "markers", "self_boosts", move, [0]*7)[field] for move in selected[s]}
                 start = tuple(stages[s][position])
                 # Include both orderings of Haze then self boost and vice versa.
                 stages[s][position].update(max(-6, min(6, value+change))
@@ -818,6 +865,7 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
             reachable_hustle = any(_at(t, "combat", "hustle", ability) for ability in abilities[s])
             compound=(t.get('combat') or {}).get('compound_eyes')
             sand=(t.get('weather') or {}).get('sand_veil')
+            evasions = _marker_evasions(t, data, s, participants, stages[1-s][1])
             for move in selected[s]:
                 if (not t['always_hit'][move]
                         and (type(t['accuracy'][move]) is not int or not 0 <= t['accuracy'][move] <= 100)):
@@ -845,7 +893,7 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
                     if always:
                         continue
                     for a in stages[s][0]:
-                        for e in stages[1-s][1]:
+                        for e in evasions:
                             types = {None}
                             if reachable_hustle:
                                 types = {t["type"][move]}
@@ -875,10 +923,16 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
             # primary confusion's duration random(2,6) = 2+draws[s][7] (transition.py effects.confuse; data/conditions.ts:174).
             # Gen 3 batch W06: a landed Thrash / Outrage / Petal Dance (lockedmove kind 1) or Uproar (kind 3) reads the same
             # column (locks.after_hit: trueDuration 2+(v&1), Uproar 2+v).
+            # Gen 3 batch W10 (M08.R3/R4, X20): Disable (2+draws[s][7], durationCallback before onStart's lastMove check) and
+            # Spite (2+draws[s][7], rolled before the lastMove check) read the USER's column. Declared whenever either is in
+            # the closed selected set: a pre-draw failure (miss, Substitute, already disabled) reads nothing and a
+            # rolled-but-failed one reads the draw; over-declaring the former only splits a cell. Taunt and Torment read no
+            # chance coordinate (Taunt's BeforeMove block only removes reads of the blocked move, so the closure over-declares).
             if any(_at(t, "effects", "status", move) == 5 or _at(t, "encore", "move", move)
                     or _at(t, "secondary", "confusion", move) or _at(t, "effects", "wrap", move)
                     or _opt(t, "effects", "confuse", move, False)
-                    or _at(t, "locked_moves", "kind", move) in (1, 3) for move in selected[s]):
+                    or _at(t, "locked_moves", "kind", move) in (1, 3)
+                    or _opt(t, "restrictions", "kind", move, 0) in RESTRICTION_DRAW_KINDS for move in selected[s]):
                 use(prefix+"7", Observation("identity"))
             if any(_at(t, "effects", "protect", move) or _at(t, "effects", "endure", move) for move in selected[s]):
                 # Input mapper admits only denominators0/2/4/8. Haze does not
@@ -943,7 +997,7 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
             elif not replacement and t.get("entry") is not None:
                 use("entry_ties.0", Observation("identity"))
         if any_voluntary_switch and t.get("entry") is not None:
-            inactive("draws.1.10", "Non-resuming first voluntary runSwitch reads draws.1.10 (selector transition.py:1449, ordinary run-switch use transition.py:1570-1574; chance_hooks.cjs:555-561) for one entrant only (ord_entering has one True side); onAnySwitchIn White Herb touches only its own holder and commutes, so the coin cannot change the outcome")
+            inactive("draws.1.10", "Non-resuming first voluntary runSwitch reads draws.1.10 (selector transition.py:1521, ordinary run-switch use transition.py:1642-1646; chance_hooks.cjs:563-569) for one entrant only (ord_entering has one True side); onAnySwitchIn White Herb touches only its own holder and commutes, so the coin cannot change the outcome")
         seed = [any(data["volatile"][s][p] & 4 for p in participants[s]) or
                 any(_at(t, "sustain", "seed", move) for move in selected[1-s]) for s in range(2)]
         if not replacement and all(seed):
@@ -1122,6 +1176,17 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
                    "not both seats can hold it at this residual (existing uproar slots, own closed selected sets)"))
         else:
             use(uproar_name, Observation("identity"))
+        # Gen 3 batch W10 (M08): the order-10 subOrder-15 Taunt pair reads residual_ties.4 only when both seats may be
+        # taunted at this residual (an existing taunt_counter on any party member, a Baton Pass recipient inherits it; or
+        # a Taunt in the OPPOSING seat's closed selected set). Each end touches only its holder's own counter, so the
+        # column is state-inert: declared and branching, like Ingrain, never refused.
+        taunted = _taunt_holders(t, data, selected, participants)
+        if replacement or not all(taunted):
+            inactive("residual_ties.4", "The Taunt pair reads residual_ties.4 only when both actives are taunted at equal "
+                "Speed; " + ("a replacement request runs no order-10 residual" if replacement else
+                "not both seats can be taunted at this residual (existing counters, foe closed selected sets)"))
+        else:
+            use("residual_ties.4", Observation("identity"))
         # Gen 3 batch W06 (M03.R8 P4, X17): lock_fatigue.{s}, read only where the fatigue confusion Start runs
         # (_lock_fatigue_seats). A reachable seat refuses the whole root by name (LOCK_FATIGUE_REFUSAL).
         fatigue_seats = _lock_fatigue_seats(t, data, abilities)
@@ -1134,10 +1199,11 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
                 "confusion Start (a lock started this step lasts past it; Own Tempo blocks the Start)"
                 + ("; a replacement request runs no residual" if replacement else ""))
         for column in range(len(RESIDUAL_TIES_KINDS), RESIDUAL_TIES_COLUMNS):
-            if column == UPROAR_RESIDUAL_TIES_COLUMN:
-                continue   # Gen 3 batch W06: declared above
-            inactive(f"residual_ties.{column}", "Frozen reserved residual_ties column (4 Taunt, 5 Disable, "
-                "6 the delayed order-11 pair, 7 spare): transition.py's tie concatenation reads only columns 0-3, and a root "
+            if column in (UPROAR_RESIDUAL_TIES_COLUMN, RESIDUAL_TIES_TAUNT_COLUMN):
+                continue   # Gen 3 batch W06 (Uproar col 3) and W10 (Taunt col 4): declared above
+            inactive(f"residual_ties.{column}", "Frozen reserved residual_ties column (5 Disable, "
+                "6 the delayed order-11 pair, 7 spare): transition.py's tie concatenation reads only columns 0-4 "
+                "(Disable's end has no residual order in Gen 3: it ticks in the unnumbered tail, per holder), and a root "
                 "that can reach the order-11 pair was refused (DELAYED_IMPACT_UNPLANNED)")
         for name, _ in DELAYED_ACCURACY_COORDINATES:
             inactive(name, "Only a Future Sight / Doom Desire impact reads the delayed_accuracy stream; a root that can reach "
@@ -1161,9 +1227,9 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
             if not random_power_seats[s]:
                 inactive(f"random_power.{s}", "No Psywave, Magnitude, Present or Tri Attack in this seat's closed selected set (Sleep Talk callables and Encore lock included); these four are the stream's only readers in transition.py")
         if not observations["entry_ties.0"]:
-            inactive("entry_ties.0", "Full input mapper refuses pending_residual; non-resuming second voluntary runSwitch tie (transition.py:1570-1574, chance_hooks.cjs:562-563) is read only on a double voluntary switch with an entry table")
+            inactive("entry_ties.0", "Full input mapper refuses pending_residual; non-resuming second voluntary runSwitch tie (transition.py:1642-1646, chance_hooks.cjs:570-571) is read only on a double voluntary switch with an entry table")
         if any(_at(t, "phazing", "move", move) for choices in selected for move in choices):
-            inactive("entry_ties.1", "Full input mapper refuses pending_residual; on a non-resuming drag, chance_hooks.cjs:553-554 couples entry_ties.1 on the simulator side only — transition.py/phazing.py never reads it, at most one entrant enters (clearVolatile zeroes its boosts), and White Herb commutes")
+            inactive("entry_ties.1", "Full input mapper refuses pending_residual; on a non-resuming drag, chance_hooks.cjs:561-562 couples entry_ties.1 on the simulator side only — transition.py/phazing.py never reads it, at most one entrant enters (clearVolatile zeroes its boosts), and White Herb commutes")
         else:
             inactive("entry_ties.1", "Full input mapper refuses pending_residual; resuming is false and no phazing move is in the reachable closure, so entry_ties.1 is not read")
 

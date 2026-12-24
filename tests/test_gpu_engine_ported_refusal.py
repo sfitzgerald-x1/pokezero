@@ -689,6 +689,12 @@ FRAGMENT_DELTAS = {
     'm03.json': ('W06', _ids('move', 'thrash outrage petaldance rollout iceball defensecurl uproar bide'), ()),
     # Gen 3 batch W08 (M07): the two delayed attacks, no retirement.
     'm07.json': ('W08', _ids('move', 'doomdesire futuresight'), ()),
+    # Gen 3 batch W10 (M08): Taunt, Torment, Disable, Imprison, Spite, Grudge; no retirement.
+    'm08.json': ('W10', _ids('move', 'disable grudge imprison spite taunt torment'), ()),
+    # Gen 3 batch W11 (M09a): Lock-On, Mind Reader, Foresight, Odor Sleuth and Minimize (conditional: refused beside the four
+    # x2 moves until W07 refit); the four W02 OHKO conditionals are retired (their ids stay admitted by m02.json).
+    'm09a.json': ('W11', _ids('move', 'lockon mindreader foresight odorsleuth minimize'),
+                  ('W02:fissure', 'W02:guillotine', 'W02:horndrill', 'W02:sheercold')),
     # Gen 3 batch W14 (M09c): Charge, Mud Sport and Water Sport (Rage is admitted by rage_leppa.json), no retirement.
     'm09c.json': ('W14', _ids('move', 'charge mudsport watersport'), ()),
     # Gen 3 batch W16 (M09d): Stockpile, Spit Up and Swallow, no retirement.

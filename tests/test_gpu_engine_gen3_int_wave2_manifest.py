@@ -182,9 +182,8 @@ def extract2(read, structures=W2_STRUCTURES, *, tolerant=False):
 POST_W2_MOVE_TABLE = ('power_markers', 'berries')
 
 
-# After W05 (the Rage / Leppa batch, then Gen 3 wave 3: W08, W12) the live-tree checks of this file verify the UNCHANGED
-# PREFIX through W05, as the wave-1 manifest's prefix_layout does through K. What follows it is
-# tests/test_gpu_engine_gen3_int_wave3_manifest.py's. Neither function enters a digest body.
+# After W05 (the Rage / Leppa batch, then Gen 3 waves 3-7) the live-tree checks of this file verify the UNCHANGED
+# PREFIX through W05, as the wave-1 manifest's prefix_layout does through K. Neither function enters a digest body.
 def prefix_layout2(layout):
     """The part of a later layout that W05 declared: each appendable structure must BEGIN with exactly W05_LAYOUT's and is
     cut to that length; an invariant must be equal whole. An edit inside the prefix raises LayoutError."""
@@ -432,6 +431,9 @@ def storage_problems(text, k_fields, w05_fields):
         accepted = manifest.accepted_storage_sets(text)[:through + 1]
     except _READ_ERRORS as error:
         return [f'unreadable STATE_SCHEMAS: {error!r}']
+    # Wave 7: the generations through W05 (K's and W05's own); later ones are test_gpu_engine_gen3_int_wave7.py's.
+    through = len(K_LAYOUT['storage_generations']) + 1
+    generations, accepted = generations[:through], accepted[:through + 1]
     if generations[-1:] != ('multihit_draws',):
         problems.append(f'the newest generation is {generations[-1:]!r}, not the identifier multihit_draws')
     if tuple(generations[:-1]) != tuple(K_LAYOUT['storage_generations']):
@@ -531,10 +533,10 @@ K_DOMAIN_MODULES = tuple(
     'infatuation items linked_traps mechanics ohko phazing pressure pursuit random_power request_law residual_order '
     'residual_volatiles secondary self_destruct side_conditions sleep_talk solar_beam state sustain transform transition '
     'variable_moves weather'.split())
-# Every module enrolled after wave 2: Rage / Leppa (2), wave 3 (W08, W12), wave 4 (W16 stockpile), wave 5 (W06 locked_moves), wave 6 (W07 two_turn).
-POST_W2_MODULES = ('berries', 'power_markers', 'future_attack', 'gated_moves', 'stockpile', 'locked_moves', 'two_turn')
-K_DOMAIN_COUNT, ENROLLED_DOMAIN_COUNT = 35, 45      # ruling Q10: 35 -> 38; then POST_W2_MODULES: 40, 42, 43, 44, 45 (wave 6)
-K_WITNESS_COUNT, ENROLLED_WITNESS_COUNT = 98, 108   # ruling Q10: 98 -> 101; then POST_W2_MODULES: 103, 105, 106, 107, 108
+# Every module enrolled after wave 2: Rage / Leppa (2), wave 3 (W08, W12), wave 4 (W16 stockpile), wave 5 (W06 locked_moves), wave 6 (W07 two_turn), wave 7 (W10 restrictions).
+POST_W2_MODULES = ('berries', 'power_markers', 'future_attack', 'gated_moves', 'stockpile', 'locked_moves', 'two_turn', 'restrictions')
+K_DOMAIN_COUNT, ENROLLED_DOMAIN_COUNT = 35, 46      # ruling Q10: 35 -> 38; then POST_W2_MODULES: 40, 42, 43, 44, 45, 46 (wave 7)
+K_WITNESS_COUNT, ENROLLED_WITNESS_COUNT = 98, 109   # ruling Q10: 98 -> 101; then POST_W2_MODULES: 103, 105, 106, 107, 108, 109
 MODULE_LISTS = (('chance_consumers.py', 'DOMAIN_MODULES'), ('phase_d_chance.py', 'DOMAIN_MODULES'),
                 ('conditional_law.py', 'KERNEL_MODULES'))
 DOMAIN_TABLES = tuple(pins.DOMAIN_TABLES)          # the four per-module pin tables and the list each binds
@@ -624,6 +626,20 @@ def enrolment_problems(state):
         if state['pin_counts'].get(site) != len(state['tables'][site]):
             problems.append(f'{site}: PIN_COUNTS {state["pin_counts"].get(site)} is not its {len(state["tables"][site])} pins')
     return problems
+
+
+WAVE7_MODULES = ('restrictions',)   # enrolled after W05 (W10); its own enrolment is test_gpu_engine_gen3_int_wave7.py's
+
+
+def without_later_modules(state, later=WAVE7_MODULES):
+    """The enrolment through W05: each later module leaves every list and table that holds it once, with its count."""
+    drop = {m + '.py' for m in later}
+    held = {site: len([k for k in keys if k in drop]) for site, keys in state['tables'].items()}
+    return {'lists': {site: tuple(n for n in names if n not in later) for site, names in state['lists'].items()},
+            'tables': {site: tuple(k for k in keys if k not in drop) for site, keys in state['tables'].items()},
+            'imports': state['imports'],
+            'pin_counts': {site: None if count is None else count - held[site]
+                           for site, count in state['pin_counts'].items()}}
 
 
 def live_enrolment():
@@ -863,7 +879,7 @@ class StorageDecodeTests(unittest.TestCase):
                 self.assertIn(fields, g.STATE_SCHEMAS)
                 state = g.decode_state(*self.packet(arrays, fields))
                 for name in BattleState._fields:
-                    # K's generation: the neutral zero bank. Wave-3 leaves: empty_state's values, which `arrays` holds.
+                    # K's generation: the neutral zero bank. Wave-3..7 leaves: empty_state's values, which `arrays` holds.
                     zero = name == 'multihit_draws' and name not in fields
                     want = np.zeros_like(arrays[name]) if zero else arrays[name]
                     np.testing.assert_array_equal(np.asarray(getattr(state, name)), want)

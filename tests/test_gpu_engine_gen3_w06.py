@@ -75,12 +75,12 @@ class ResidualOrderTests(unittest.TestCase):
     """The Uproar kind in gpu_engine/residual_order.py (no JAX; a static enumeration of the step's own keys)."""
     def test_uproar_is_appended_with_its_own_tie_pair(self):
         from gpu_engine import residual_order as ro
-        self.assertEqual(ro.KINDS[-1], 'uproar')
-        self.assertEqual(ro.EVENTS, 22)
-        self.assertEqual(ro.EVENT_KIND[20:], ('uproar', 'uproar'))
-        self.assertEqual(ro.EVENT_SIDES[20:], (0, 1))
-        self.assertEqual(ro.EVENT_SUBORDER[20:], (11, 11))
-        self.assertEqual(ro.TIE_PAIR[20:], (10, 10))
+        self.assertEqual(ro.KINDS[-2:], ('uproar', 'taunt'))
+        self.assertEqual(ro.EVENTS, 24)
+        self.assertEqual(ro.EVENT_KIND[20:22], ('uproar', 'uproar'))
+        self.assertEqual(ro.EVENT_SIDES[20:22], (0, 1))
+        self.assertEqual(ro.EVENT_SUBORDER[20:22], (11, 11))
+        self.assertEqual(ro.TIE_PAIR[20:22], (10, 10))
         # Every older event keeps its index, subOrder and tie pair.
         self.assertEqual(ro.EVENT_SUBORDER[:20], (3, 3, 4, 4, 5, 5, 6, 6, 9, 9, 14, 14, 19, 19, 1, 1, 7, 7, 8, 8))
         self.assertEqual(ro.TIE_PAIR[:20], tuple(k for k in range(10) for _ in (0, 1)))
@@ -89,23 +89,24 @@ class ResidualOrderTests(unittest.TestCase):
     def test_positions_after_the_append(self):
         from gpu_engine import residual_order as ro
         self.assertEqual(dict(ro.POSITIONS), {
-            'ingrain': frozenset({0, 1, 11}), 'ability': frozenset({1, 2, 3, 12}), 'heal': frozenset({2, 4, 5, 13}),
-            'seed': frozenset({3, 6, 7, 14}), 'status': frozenset({4, 8, 9, 15}), 'nightmare': frozenset({5, 10, 11, 16}),
-            'curse': frozenset({6, 12, 13, 17}), 'wrap': frozenset({7, 14, 15, 18}), 'uproar': frozenset({8, 16, 17, 19}),
-            'encore': frozenset({9, 18, 19, 20}), 'yawn': frozenset({10, 20, 21})})
-        self.assertEqual(sum(len(v) for v in ro.POSITIONS.values()), 42)
+            'ingrain': frozenset({0, 1, 12}), 'ability': frozenset({1, 2, 3, 13}), 'heal': frozenset({2, 4, 5, 14}),
+            'seed': frozenset({3, 6, 7, 15}), 'status': frozenset({4, 8, 9, 16}), 'nightmare': frozenset({5, 10, 11, 17}),
+            'curse': frozenset({6, 12, 13, 18}), 'wrap': frozenset({7, 14, 15, 19}), 'uproar': frozenset({8, 16, 17, 20}),
+            'encore': frozenset({9, 18, 19, 21}), 'taunt': frozenset({10, 20, 21, 22}), 'yawn': frozenset({11, 22, 23})})
+        self.assertEqual(sum(len(v) for v in ro.POSITIONS.values()), 46)
         self.assertEqual(list(ro.speed_gaps()), [-1, 0, 1])
 
     def test_the_uproar_pair_reads_residual_ties_column_3(self):
         tree = source_tree('transition.py')
         consts = {t.id: n.value for n in tree.body if isinstance(n, ast.Assign) for t in n.targets if isinstance(t, ast.Name)}
         self.assertEqual(ast.literal_eval(consts['UPROAR_RESIDUAL_TIE_COLUMN']), 3)
-        # The W13 column table is unchanged (its manifest pin).
-        self.assertEqual(ast.literal_eval(consts['RESIDUAL_TIE_COLUMN']), {'ingrain': 0, 'nightmare': 1, 'curse': 2})
+        # The W13 column table literal is unchanged (first assignment; W10 rebinds it below with taunt: 4).
+        w13_col = next(n.value for n in tree.body if isinstance(n, ast.Assign)
+                       and any(isinstance(t, ast.Name) and t.id == 'RESIDUAL_TIE_COLUMN' for t in n.targets))
+        self.assertEqual(ast.literal_eval(w13_col), {'ingrain': 0, 'nightmare': 1, 'curse': 2})
         tie = next(n for n in ast.walk(tree) if isinstance(n, ast.Assign) and any(
             isinstance(t, ast.Name) and t.id == 'tie' for t in n.targets) and 'residual_tie_draws' in ast.unparse(n))
-        self.assertTrue(ast.unparse(tie).endswith('residual_tie_draws[:, UPROAR_RESIDUAL_TIE_COLUMN, None] ^ sides), axis=1)'),
-                        ast.unparse(tie))
+        self.assertIn('residual_tie_draws[:, UPROAR_RESIDUAL_TIE_COLUMN, None] ^ sides', ast.unparse(tie))
 
 
 class AllocationSourceTests(unittest.TestCase):

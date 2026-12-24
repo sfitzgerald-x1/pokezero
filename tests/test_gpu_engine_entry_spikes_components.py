@@ -119,8 +119,11 @@ class EntrySpikesComponentTests(unittest.TestCase):
   from test_gpu_engine_ordinary_intimidate_entry import undo_w16_entry
   new=ast.parse(undo_w16_entry(Path('gpu_engine/entry.py').read_text()))
   certified=ast.parse(subprocess.check_output(['git','show',CURRENT_TRANSITION+':gpu_engine/entry.py'],text=True))
+  # The certified functions are the current ones with the declared entry deltas undone (W04b, W10, W11: each found exactly
+  # once; W10 and W11 edit depart).
+  restored=ast.parse(ordinary.undo_entry(Path('gpu_engine/entry.py').read_text()))
   for name in('enter','depart','speed_modifier','switch_in_status'):
-   a=next(n for n in certified.body if isinstance(n,ast.FunctionDef)and n.name==name);b=next(n for n in new.body if isinstance(n,ast.FunctionDef)and n.name==name)
+   a=next(n for n in certified.body if isinstance(n,ast.FunctionDef)and n.name==name);b=next(n for n in restored.body if isinstance(n,ast.FunctionDef)and n.name==name)
    self.assertEqual(dump_default_program(a),dump_default_program(b))
   a=next(n for n in old.body if isinstance(n,ast.FunctionDef)and n.name=='from_metadata');b=next(n for n in new.body if isinstance(n,ast.FunctionDef)and n.name=='from_metadata')
   # The three Spikes lookups and the residual Shed Skin flag are appended to the original metadata prefix.

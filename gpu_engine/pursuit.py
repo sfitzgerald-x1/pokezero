@@ -112,6 +112,9 @@ def intercept(state, side, slot, move, chance, table, *, eligible, contact_roll,
         cost = pp_cost.cost(table.pressure,move,own_types,get(state.ability,foe,target),hp)
     pp = state.pp[rows,side,own,slot]
     state = state._replace(pp=state.pp.at[rows,side,own,slot].set(jnp.where(used,jnp.maximum(0,pp-cost),pp)))
+    # The interception's own explicit moveUsed (data/mods/gen3/moves.ts:515; X21): lastMove becomes Pursuit with no
+    # ordinary runMove or AfterMove (the state.py last_move contract, Gen 3 batch W10). Written before the caller's faint
+    # processing, so a Grudge on the fainting target reads Pursuit as the source's then-current lastMove (M08.R2).
     last=state.last_move[rows,side,own]
     state=state._replace(last_move=state.last_move.at[rows,side,own].set(jnp.where(used,move,last)))
     state=history.record_move(state,side,slot,eligible=used)

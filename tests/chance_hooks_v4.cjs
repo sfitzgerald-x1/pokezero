@@ -150,6 +150,44 @@ for(const mode of ['normal','missing-item','missing-move']){
   p.volatiles.choicelock={id:'choicelock',target:p,move:'splash'};p.volatiles.encore={id:'encore',target:p,move:'tackle'};
   controlled(T(),()=>b.runEvent('DisableMove',p));assert(events.some(e=>e.kind==='INERT_DISABLE_MOVE_TIE'));
 }
+// Gen 3 batch W10: Taunt, Torment and Disable join the same own-holder DisableMove rule, in any handler order.
+{
+  const restrict=()=>{
+    const b=battle([mon()],[mon('Blissey')]),p=b.p1.active[0];
+    p.lastMove=b.dex.moves.get('tackle');
+    p.volatiles.taunt={id:'taunt',target:p,duration:2};p.volatiles.torment={id:'torment',target:p};
+    p.volatiles.disable={id:'disable',target:p,move:'tackle',duration:3};
+    return [b,p];
+  };
+  const run=reverse=>{
+    const [b,p]=restrict(),ids=['taunt','torment','disable'];
+    const hs=b.findEventHandlers(p,'DisableMove').filter(h=>ids.includes(h.effect.id));
+    assert.equal(hs.length,3);if(reverse)hs.reverse();
+    controlled(T(),()=>{for(const h of hs)b.singleEvent('DisableMove',h.effect,h.state,p);});
+    return view(b);
+  };
+  assert.deepEqual(run(false),run(true));checks++;
+  const [b,p]=restrict();
+  controlled(T(),()=>b.runEvent('DisableMove',p));
+  assert(events.some(e=>e.kind==='INERT_DISABLE_MOVE_TIE'));assert.deepEqual(view(b),run(false));checks++;
+}
+// Disable's unnumbered residual ties with the silent local expiries and with the other side's Disable; a forged
+// handler of the same name stays unresolved.
+for(const mode of ['own-stall','both-sides','forged']){
+  const b=battle([mon()],[mon()]);
+  for(const s of b.sides){const p=s.active[0];p.speed=100;
+    if(s.n===0||mode!=='own-stall')p.volatiles.disable={id:'disable',target:p,move:'splash',duration:1};
+    if(s.n===0&&mode==='own-stall')p.volatiles.stall={id:'stall',target:p,duration:2,counter:2};
+  }
+  if(mode==='forged'){const original=b.findPokemonEventHandlers;
+    b.findPokemonEventHandlers=function(...args){return original.apply(this,args).map(h=>
+      h.effect?.id==='disable'?{...h,callback(){}}:h);};}
+  const go=()=>controlled(T(),()=>b.fieldEvent('Residual'));
+  if(mode==='forged')assert.throws(go,/SPIKE_UNRESOLVED:TIE_ORDER/);
+  else{go();assert(events.some(e=>e.kind==='INERT_RESIDUAL_TIE'&&e.effects.includes('disable')));
+    assert(b.sides.every(s=>!s.active[0].volatiles.disable));}
+  checks++;
+}
 // Every residual family reads its own bit, with both bit values. Real handlers
 // are driven by fieldEvent, so event/callback guards are exercised too.
 for(const [id,role,r,c] of [['leftovers','heal_tie',0,9],['psn','status_tie',1,9],['speedboost','ability_tie',1,0],

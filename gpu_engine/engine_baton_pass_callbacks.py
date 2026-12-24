@@ -272,6 +272,17 @@ def _quiet(s,side,physical,data,*,outgoing_toxic=False,outgoing_paralysis=False,
     sub=s.substitute_hp[r,seat,mon]
     good &= ((sub>=0)&(sub<=s.max_hp[r,seat,mon])&(s.max_hp[r,seat,mon]<=1_000_000)) if outgoing_substitute else sub==0
     for n in ('confusion_counter','volatile','protect_counter','choice_move','encore_move','encore_counter','charge_move','charge_counter'):good &= getattr(s,n)[r,seat,mon]==0
+    # Gen 3 batch W10 (X8, M08 row): baton.copy_to_recipient now copies taunt_counter and GRUDGE (bit 22, already refused
+    # through `volatile` above) and drops disable_counter / disable_move. This receipt predicts neither, so a live one on
+    # either mon is not quiet: the transaction stays UNKNOWN rather than mis-predicting the copy. States without the leaves
+    # (fixtures that predate W10) skip the check.
+    for n in ('taunt_counter','disable_counter','disable_move'):
+        if hasattr(s,n):good &= getattr(s,n)[r,seat,mon]==0
+    # Gen 3 batch W11 (M09a.R3, X8): it also carries lockon (bit 13, inside `volatile` above) and its two leaves. This
+    # receipt owns no lockon transfer, so both leaves must be neutral on each checked mon (counter 0, target -1); a live or
+    # inconsistent lock leaves the transaction UNKNOWN (fail closed), never accepted. The same guard for older fixtures.
+    if hasattr(s,'lock_on_counter'):
+        good &= (s.lock_on_counter[r,seat,mon]==0)&(s.lock_on_target[r,seat,mon]==-1)
     return good
 
 def missing_transaction(tape,side,requested):

@@ -17,19 +17,20 @@ from .fidelity_panel import WholeSlotUnknown, table_snapshot
 from .finite_law import Axis, Case, COORDINATES, Observation, Plan
 
 
-KERNEL_MODULES = tuple("absorption action_history baton berries combat critical damage_moves effects encore entry focus_punch forecast formula_moves future_attack gated_moves held_extra infatuation items linked_traps locked_moves markers mechanics multihit ohko phazing power_markers pressure pursuit random_power request_law residual_order residual_volatiles secondary self_destruct side_conditions sleep_talk solar_beam state stockpile sustain transform transition two_turn variable_moves weather".split())
+# Gen 3 wave 7 (W10): restrictions enrolled after residual_volatiles (equal to the planners' module lists).
+KERNEL_MODULES = tuple("absorption action_history baton berries combat critical damage_moves effects encore entry focus_punch forecast formula_moves future_attack gated_moves held_extra infatuation items linked_traps locked_moves markers mechanics multihit ohko phazing power_markers pressure pursuit random_power request_law residual_order residual_volatiles restrictions secondary self_destruct side_conditions sleep_talk solar_beam state stockpile sustain transform transition two_turn variable_moves weather".split())
 # One whole-file sha256 per kernel module, in KERNEL_MODULES order (it replaced a single KERNEL_SHA256 over them).
 KERNEL_PINS = {
     'absorption.py': '2d684602eb9aa69bc470b215c188533b0e1c4d8495dd5b71ca2508dc38f20623',
     'action_history.py': 'a47bdb2712f7eadaed12d91ede70be2ebe9f1c1ae3f70fe56495437997212407',
-    'baton.py': '5810f8d4aa81cc4b7e7a4147ba5771735cc8114d3077c08638b7f89effe46e43',
+    'baton.py': '9d57515683c277e179dd3ef21e2c09e8858a3a50924829ddb800e3525cad5101',
     'berries.py': '4bcb80953693f6dc8f580dae5adde67cd5ef861f4c7505bc228c2cf94b663f64',
     'combat.py': 'f687af3b5699e160542eaf7b32bb6fc61d67ff877e77891db150da1e224365b0',
     'critical.py': '7f8be9394e5a5473df5e6e9e9dcd242947ac0970cf5f46d50e27b27658e58f72',
     'damage_moves.py': '1c86c187a8fc5b5c2749e5b1e01c1676415889c6d1cb9c7f50c644b54e299101',
     'effects.py': 'e1f6e4ec1498e45d1561c4ff1fbe7853007a74ad83de6f17068daaf2ddba3d44',
     'encore.py': '3d5364dc1536a7a87ada62b9607ec184a61e6f97675df767fdd714f46af71af5',
-    'entry.py': 'acc186b1a0c159bf8016d0c04612b27e679b2d203eb7afdb71b3a9d21ff50a09',
+    'entry.py': 'b0bde8d1d8cc05d78357fb3c5025ac34d7e9441510c85039c0fb886eeb2ba52b',
     'focus_punch.py': '881bd17a84dc22576aa618256ada2b0f67bee29224dbb50508925b55e119585f',
     'forecast.py': '3c08324c4012ab60b8aa33f1a3d217c820783c4b85e0e0f5b0bdc2feade97bcf',
     'formula_moves.py': '6c2ba8c96e753ad6670cccaa0b3d38ff7d8ca2ec18433a417cf09b73aa778cd3',
@@ -47,21 +48,22 @@ KERNEL_PINS = {
     'phazing.py': '6a8d88029e6a17d0780f4eb5b2cac6393f482904f800485c7aec06a3b039c561',
     'power_markers.py': 'f77d1e9916f3d5f2a6a6396f4f7327e5c1130e351550fd282018610ac25e32c8',
     'pressure.py': '73eefb16678fedf1885a4e11cbc8954d15706592742caa6b0b673fb4d63d698c',
-    'pursuit.py': '34bad2e78caea95bb3b3681f35595a22ebb268ed0cc2bda6d9a79cafce06c394',
+    'pursuit.py': '87391c1ca60823f6725438d7bfea0962036614e8cdd5cc0d8ca5b973e3b0c468',
     'random_power.py': '19de7a7ae880a2e0a937a415aa166d96fb672d2f26af4d78e4ad292c4db46a6f',
-    'request_law.py': '9174bc93843dbd0b928d11b676f5039c17951192602b06a5343bd36d1d02ba67',
-    'residual_order.py': '08737177ad1c7189650ffbf362a6e12bbcd0417e13791388492ed48893dd53c0',
+    'request_law.py': '8acf28d930a70919282730766efed27305bc3e227c403ef3952c590960cb8a20',
+    'residual_order.py': '9626de85cfcba4ed55043a4907d71d1d74cd8cb509b6f645a41f8cb3987f27ca',
     'residual_volatiles.py': '84b6e38592e08a7ffa9fd6f07433ec8d735555f1be2a26cc3f37ad4274dea46b',
+    'restrictions.py': 'ede16d14575cc4054b1bcca3d2300602e78e384af849ee2dded3853854872e32',
     'secondary.py': 'f1a5a39b3d3721b2f4bc35075feaa4c6b44ba8d7fa508ceaa97c278cfbf818ba',
     'self_destruct.py': 'b3c9df0ea093eca7c0960b4c4ffd4277e289a0ded6f32f914466c0752fa9b739',
     'side_conditions.py': '607a10bdb10c1d92e7354d4df9239b7dbfc103adb741e0a18f248742a65aebfc',
     'sleep_talk.py': '968a78ddde87158b13f68dfcacc2158f07336d82c1be472d2283421e8583c154',
     'solar_beam.py': '5463e103392e24df7cc560003740b7e425aba766a0d1bba90ff4428606849155',
-    'state.py': '6448d6eaa2e6ab48bc8f5779637e2da4d8378f708220f593a2829d82cd363b8f',
+    'state.py': '9c49e9b98f62c995516976cc74bfa60241477837ae2db746c5e3aab52eca7321',
     'stockpile.py': '19a1a0c6b28df3591b19272ca9e82b907a93028d586d8fb5aff8efa7c20e713c',
     'sustain.py': '0b575a55f091312679058e0ab990116b1f2348f163654ae777e293c1e7b51b24',
     'transform.py': '5ff5f4613ec84b6ca7a72efec3ffd6b64dcf28d1f1672c633428a8e5dc45e20b',
-    'transition.py': 'd2a6c6bb4413dd63bacc118ad638ac71d2ec4f5759f9924d3fef00fc55f13627',
+    'transition.py': 'c397e7ad13798f9d82855b93265a120fb39d7b23fe674d6e2c5598e80caf9dd1',
     'two_turn.py': 'ff85923a1efa74c18c1d3b7befd0171378d751e88eb34e0a773def30f24d7819',
     'variable_moves.py': '0d3655aac5b547782457be46ebfee0b8b66ece3a360d05d4ec34cebbf801ea6d',
     'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',
@@ -70,7 +72,7 @@ MAPPING_PINS = {
     'conditioned_future.py': 'b06cc5b3365c86eba766c154d21b710d6762294cb34dcafceb7bd5130ef03fe8',
     'fidelity_panel.py': '728c1d14c3cc5e95de63d6d3770d143263d58c0d5d7dec8a444b64c5b829099f',
     'finite_law.py': 'bf7dc6813e6975a0b6dcb0b9a02c401d0062448723570efdad3661a8c16e6b61',
-    'future_state.py': '77f0bf8beca86c9b59d5d3a5f12c5660e32df7a13ad3c8479c4580425f14167c',
+    'future_state.py': '61006402f3ca067991022cafb0992d3d0b997d63e429706cae1fa69b6373420d',
 }
 
 
@@ -432,6 +434,39 @@ def _saved_item_pick_reachable(table, data):
     return any(0 <= item < len(flavour) and flavour[item] > 0 for party in data["item"] for item in party)
 
 
+# Gen 3 batch W10 (M08, X20) and W11 (M09a): replay or refuse by name. The resumed residual's Taunt pair reads saved
+# residual_ties column 4, which REPLAYS from state.residual_tie_draws like columns 0-2 (bound into every suspended key by
+# SAVED_RESIDUAL_TIES) and is state-inert, so it needs no refusal. A queued actor that may EXECUTE an M08 or M09a member in
+# the resumed step is refused by name: Disable / Spite read the saved draws[s][7], and every member writes state the
+# version-1 native resume wire and future_state's mapping cannot carry: a taunt / disable leaf or bits 20-22
+# (future_state.RESTRICTION_UNREPRESENTED), or bit 10, 12 or 13 with the lock_on leaves. Conservative like
+# _queued_random_power_reachable: the active's own moves are checked, not the move actually queued.
+SAVED_RESTRICTION_QUEUED_MOVE = "SAVED_RESTRICTION_QUEUED_MOVE"
+SAVED_RESTRICTION_MOVES = frozenset(("taunt", "torment", "disable", "imprison", "spite", "grudge"))
+SAVED_MARKER_QUEUED_MOVE = "SAVED_MARKER_QUEUED_MOVE"
+SAVED_MARKER_MOVES = frozenset(("lockon", "mindreader", "foresight", "odorsleuth", "minimize"))
+
+
+def _queued_named_moves(metadata, data, members):
+    """Gen 3 wave 7: the `members` the live queued actor's active knows, sorted (empty when none, or no queued actor)."""
+    actor = data["queued_actor"]
+    if actor not in (0, 1):
+        return ()
+    names = metadata["vocabulary"]["moves"]
+    active = data["active"][actor]
+    return tuple(sorted({names[move] for move in data["moves"][actor][active] if 0 <= move < len(names)} & members))
+
+
+def _queued_restriction_reachable(metadata, data):
+    """Gen 3 batch W10: the M08 members the live queued actor's active knows."""
+    return _queued_named_moves(metadata, data, SAVED_RESTRICTION_MOVES)
+
+
+def _queued_marker_reachable(metadata, data):
+    """Gen 3 batch W11: the M09a members the live queued actor's active knows."""
+    return _queued_named_moves(metadata, data, SAVED_MARKER_MOVES)
+
+
 def plan_for_suspension(state, index, actions, table, metadata, *, certificate,
                         cap, native_module=None, search_module=None):
     """Bind legality and all four fresh entry-tie cases before JAX executes.
@@ -507,6 +542,20 @@ def plan_for_suspension(state, index, actions, table, metadata, *, certificate,
             return refuse(SAVED_ITEM_PICK_NATIVE, "A party member holds a flavour berry: the resumed residual 10/4 may "
                 "start its confusion with the saved item_pick_draws copy (W19), which the version-1 native resume wire "
                 "(CAPSULE_FIELDS) cannot carry")
+        # Gen 3 wave 7: a queued M08 (W10) or M09a (W11) user is refused by name, after the refusals above (Taunt's
+        # saved column 4 replays and needs no refusal).
+        restriction_moves = _queued_restriction_reachable(metadata, data)
+        if restriction_moves:
+            return refuse(SAVED_RESTRICTION_QUEUED_MOVE, "The queued actor's active knows " + ", ".join(restriction_moves)
+                + " (M08): executing it in the resumed step writes restriction state (taunt / disable leaves or bits 20-22)"
+                " and Disable / Spite read the saved draws[s][7]; the version-1 native resume wire (CAPSULE_FIELDS) and "
+                "future_state's mapping cannot carry that state, so the native successor cannot be conditioned on it")
+        marker_moves = _queued_marker_reachable(metadata, data)
+        if marker_moves:
+            return refuse(SAVED_MARKER_QUEUED_MOVE, "The queued actor's active knows " + ", ".join(marker_moves)
+                + " (M09a): executing it in the resumed step writes marker state (bits 10, 12 or 13, or the lock_on leaves);"
+                " the version-1 native resume wire (CAPSULE_FIELDS) and future_state's mapping cannot carry that state, so "
+                "the native successor cannot be conditioned on it")
         from .transition import action_mask
         # The actual supplied table participates in legality. No native-value
         # equality test is used to hide deterministic table divergences.

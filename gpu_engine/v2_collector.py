@@ -194,7 +194,7 @@ def roster_from_blocks(blocks, *, archives=None, groups=None):
         if type(seed) is not int or not 0 <= seed < 2**32:raise ValueError('original uint32 block sampling seed required')
         if (np.asarray(carry.status).any() or np.asarray(carry.frames).any()
                 or np.asarray(carry.switch_rejected).any() or np.asarray(carry.held_valid).any()
-                or (np.asarray(carry.held_engine_action) != -1).any()):
+                or (np.asarray(carry.held_engine_action) != -1).any() or np.asarray(carry.known_disabled).any()):
             raise ValueError('fresh unplayed block carry required')
         for digest in bank.actor_archives:
             if digest not in seen:seen.append(digest)
@@ -556,6 +556,8 @@ def _make_tick(engine_tables, observation_tables, model_config, labels, bindings
     use_request_view = (
         request_view.switch_legality_of(observation_tables, context='v2_collector._make_tick') == request_view.REQUEST
     )
+    # Gen 3 W10: only the restriction table can refuse a shown move (a foe's hidden Imprison).
+    move_retry = use_request_view and getattr(engine_tables, 'restrictions', None) is not None
 
     def advance(lanes, params, format_rows=None):
         # Mirrors v5_device_rollout.make_collector.advance (actor-bank path):
@@ -570,9 +572,10 @@ def _make_tick(engine_tables, observation_tables, model_config, labels, bindings
         active_requested = raw_requested & ~c.held_valid
         physical = rollout._physical(c.public)
         exec_masks = transition.action_mask(state, engine_tables)
-        masks = request_view.shown_mask(state, engine_tables, c.switch_rejected) if use_request_view else exec_masks
+        masks = request_view.shown_mask(state, engine_tables, c.switch_rejected, c.known_disabled) if use_request_view else exec_masks
+        disclosed = lambda s: dict(known_disabled=c.known_disabled[:, s]) if move_retry else {}
         observations = [encoder.encode(state, trackers.readout(c.public, j.full(b, s, j.int32)), observation_tables,
-            observer_sides=j.full(b, s, j.int32), legal_action_mask=masks[:, s]) for s in range(2)]
+            observer_sides=j.full(b, s, j.int32), legal_action_mask=masks[:, s], **disclosed(s)) for s in range(2)]
         if format_rows is not None:   # before both uses below: the actor's inputs and the recorded rows
             lane_rows = format_rows[j.maximum(lanes.game, 0)]
             observations = [condition_observation(o, lane_rows) for o in observations]
@@ -682,12 +685,17 @@ def _make_tick(engine_tables, observation_tables, model_config, labels, bindings
         input_refused = live & j.any(active_requested & ~input_valid, axis=1)
         forced = state_module.forced_seats(state)
         if use_request_view:
-            candidate = active_requested & ~forced & ~c.switch_rejected & (dispatch >= 4) & shown_ok & ~exec_ok
+            # A shown choice the simulator refuses is re-requested, any number of times in one turn (each refusal discloses
+            # one more fact). The other seat's committed choice stays held; any other invalid action still ends REFUSED.
+            refusable = active_requested & ~forced & shown_ok & ~exec_ok
+            switch_candidate = refusable & ~c.switch_rejected & (dispatch >= 4)
+            move_candidate, new_disabled = request_view.imprison_rejection(state, engine_tables, refusable, dispatch)
+            candidate = switch_candidate | move_candidate
             other_fail = j.any(raw_requested & ~exec_ok & ~candidate, axis=1)
-            pending = j.any(c.switch_rejected | c.held_valid, axis=1)
-            row_rejected = live & j.any(candidate, axis=1) & ~input_refused & ~request_refused & ~other_fail & ~pending
+            row_rejected = live & j.any(candidate, axis=1) & ~input_refused & ~request_refused & ~other_fail
         else:
-            candidate = j.zeros((b, 2), bool)
+            candidate = switch_candidate = j.zeros((b, 2), bool)
+            new_disabled = j.zeros((b, 2, 4), bool)
             row_rejected = j.zeros(b, bool)
         step_state = state._replace(done=state.done | input_refused | row_rejected)
         out = transition.step_with_public(step_state, dispatch, engine_tables, c.public, belief_tables=observation_tables.belief)
@@ -700,18 +708,24 @@ def _make_tick(engine_tables, observation_tables, model_config, labels, bindings
         ended = completed | capped | refused
         status = j.where(refused, REFUSED, j.where(completed, COMPLETE, j.where(capped, CAPPED, c.status)))
         keep = row_rejected & ~ended
-        next_rejected = keep[:, None] & candidate
+        # Disclosed facts accumulate over one turn's retries and clear when the step advances.
+        next_rejected = keep[:, None] & (c.switch_rejected | switch_candidate)
+        next_disabled = keep[:, None, None] & (c.known_disabled | new_disabled)
         next_held_valid = keep[:, None] & raw_requested & ~candidate
         next_held_action = j.where(next_held_valid, dispatch, -1)
         carry = c._replace(state=after, public=next_public, frames=frame, status=status,
             winner=j.where(completed, after.winner, c.winner), terminal_frame=j.where(ended, frame, c.terminal_frame),
             terminal_hp=j.where(completed[:, None, None], after.hp, c.terminal_hp),
             terminal_max_hp=j.where(completed[:, None, None], after.max_hp, c.terminal_max_hp),
-            switch_rejected=next_rejected, held_valid=next_held_valid, held_engine_action=next_held_action)
+            switch_rejected=next_rejected, held_valid=next_held_valid, held_engine_action=next_held_action,
+            known_disabled=next_disabled)
         slot = j.clip(dispatch, 0, 3);move = state.moves[r, sides, state.active, slot]
+        from .request_law import dispatches_struggle
         from .state import usable_moves, bench_indices, get_locked_move
         locked = get_locked_move(state)
-        move = j.where(locked.held, locked.move, j.where(j.any(usable_moves(state), axis=-1), move, engine_tables.struggle))
+        # The step's own rule: no usable slot, or (Gen 3 W10) none left by Taunt, Torment or a foe's Imprison. A held lock wins.
+        struggles = ~locked.held & dispatches_struggle(state, getattr(engine_tables, 'restrictions', None), usable=usable_moves(state))
+        move = j.where(locked.held, locked.move, j.where(struggles, engine_tables.struggle, move))
         move_label = labels.move[j.clip(move, 0, len(labels.move)-1)]
         targets = j.take_along_axis(bench_indices(state.active), j.clip(dispatch-4, 0, 4)[..., None], axis=-1)[..., 0]
         species_label = labels.species[j.clip(state.species[r, sides, targets], 0, len(labels.species)-1)]
@@ -732,14 +746,15 @@ def _make_tick(engine_tables, observation_tables, model_config, labels, bindings
             opponent_targets, opponent_mask, hidden, hs, hm, j.asarray(lane_actor, j.int32), lanes.learner, None, request_refused, choice_rejected)
         if telemetry:
             # Voluntary decision: execution-based on advancing ticks, using the executed dispatch and the
-            # held seat's original decision value when a held switch starts a voluntary-switch run.
+            # held seat's original decision value when a held switch starts a voluntary-switch run (saved once, on the
+            # tick the seat is first held: a repeated refusal of the other seat must not overwrite it).
             acting = raw_requested & ~refused[:, None] & advanced[:, None]
             voluntary = acting & j.any(legal[..., :4], axis=-1) & (j.sum(legal, axis=-1) >= 2)
             extra['voluntary'] = voluntary
             extra['switched'] = voluntary & (dispatch >= 4)
-            extra['struggled'] = acting & (dispatch < 4) & (charge == 0) & ~j.any(usable_moves(state), axis=-1)
+            extra['struggled'] = acting & (dispatch < 4) & struggles
             extra['value'] = values
-            extra['hold_save'] = next_held_valid
+            extra['hold_save'] = next_held_valid & ~c.held_valid
             extra['use_pending'] = c.held_valid
             extra['clear_pending'] = ~keep[:, None]
         return carry, record, ended, extra
@@ -810,7 +825,8 @@ def _make_tick(engine_tables, observation_tables, model_config, labels, bindings
                 state=carry.state._replace(done=carry.state.done | (game < 0)),
                 switch_rejected=j.where(retired, False, carry.switch_rejected),
                 held_valid=j.where(retired, False, carry.held_valid),
-                held_engine_action=j.where(retired, -1, carry.held_engine_action)))
+                held_engine_action=j.where(retired, -1, carry.held_engine_action),
+                known_disabled=j.where(retired[..., None], False, carry.known_disabled)))
         return lanes, book, rows, (record if emit_frames else None)
 
     def refill(lanes, book, roster, available):
@@ -828,7 +844,7 @@ def _make_tick(engine_tables, observation_tables, model_config, labels, bindings
         z = j.zeros(L, j.int32)
         fresh = rollout.Carry(fresh_state, take(roster.public), roster.streams[index], z, z, j.full(L, -1, j.int32), z,
             j.zeros_like(fresh_state.hp), j.zeros_like(fresh_state.max_hp), take(roster.truth),
-            j.zeros((L, 2), bool), j.zeros((L, 2), bool), j.full((L, 2), -1, j.int32))
+            j.zeros((L, 2), bool), j.zeros((L, 2), bool), j.full((L, 2), -1, j.int32), j.zeros((L, 2, 4), bool))
         carry = _select(fill, fresh, lanes.carry)
         game = j.where(fill, index, j.where(available, -1, lanes.game))
         retired = (game < 0)[:, None]
@@ -836,7 +852,8 @@ def _make_tick(engine_tables, observation_tables, model_config, labels, bindings
             state=carry.state._replace(done=carry.state.done | (game < 0)),
             switch_rejected=j.where(retired, False, carry.switch_rejected),
             held_valid=j.where(retired, False, carry.held_valid),
-            held_engine_action=j.where(retired, -1, carry.held_engine_action))
+            held_engine_action=j.where(retired, -1, carry.held_engine_action),
+            known_disabled=j.where(retired[..., None], False, carry.known_disabled))
         loops = None if lanes.loops is None else LoopLanes(*(j.where((fill | (game < 0))[:, None], j.zeros_like(x), x) for x in lanes.loops))
         lanes = Lanes(carry, game, j.where(fill, roster.seeds[index], lanes.seed),
             j.where(fill[:, None], roster.learner[index], lanes.learner),
@@ -985,7 +1002,7 @@ class RefillCollector:
                 state = take(roster.state);z = j.zeros(L, j.int32)
                 carry = rollout.Carry(state._replace(done=j.ones(L, bool)), take(roster.public), j.zeros(L, j.int32), z,
                     j.full(L, EMPTY, j.int32), j.full(L, -1, j.int32), z, j.zeros_like(state.hp), j.zeros_like(state.max_hp), take(roster.truth),
-                    j.zeros((L, 2), bool), j.zeros((L, 2), bool), j.full((L, 2), -1, j.int32))
+                    j.zeros((L, 2), bool), j.zeros((L, 2), bool), j.full((L, 2), -1, j.int32), j.zeros((L, 2, 4), bool))
                 lanes = Lanes(carry, j.full(L, -1, j.int32), j.zeros(L, j.uint32), j.zeros((L, 2), bool),
                     j.zeros((L, 2), j.int32), j.zeros((L, 2), bool), _empty_loop_lanes(L) if self.telemetry else None)
                 zn = j.zeros(N, j.int32);zero = j.zeros((), j.int32)
@@ -1015,7 +1032,8 @@ class RefillCollector:
                     state=moved.carry.state._replace(done=moved.carry.state.done | empty),
                     switch_rejected=j.where(empty2, False, moved.carry.switch_rejected),
                     held_valid=j.where(empty2, False, moved.carry.held_valid),
-                    held_engine_action=j.where(empty2, -1, moved.carry.held_engine_action))
+                    held_engine_action=j.where(empty2, -1, moved.carry.held_engine_action),
+                    known_disabled=j.where(empty2[..., None], False, moved.carry.known_disabled))
                 loops = None if moved.loops is None else LoopLanes(*(j.where(empty2, j.zeros_like(x), x) for x in moved.loops))
                 return moved._replace(carry=carry, game=j.where(empty, -1, moved.game), loops=loops)
             return jax.jit(compact)

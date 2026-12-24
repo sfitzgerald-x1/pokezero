@@ -159,6 +159,14 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
       &&h.state===p.volatiles[id]&&Number.isInteger(h.state?.duration)&&h.state.duration>0
       &&!h.state.linkedPokemon;
   };
+  // Gen 3 batch W10 (WIRE-RULINGS X12): Disable's countdown has no residual order in Gen 3, so it ties with the other
+  // unnumbered expiries. Its onEnd only prints its own holder's -end line; no battle state depends on the order.
+  const localDisableExpiry=(b,h)=>{
+    const p=h.effectHolder;
+    return h.effect?.id==='disable'&&active(b,p)&&!p.fainted&&!h.callback&&h.end===p.removeVolatile
+      &&h.effect===gen3Dex?.conditions.get('disable')&&h.state===p.volatiles.disable
+      &&Number.isInteger(h.state?.duration)&&h.state.duration>0&&!h.state.linkedPokemon;
+  };
   const localWish=(b,h)=>{
     const p=h.effectHolder;
     return active(b,p)&&!p.fainted&&h.order===7&&h.effect===gen3Dex?.conditions.get('wish')
@@ -433,7 +441,7 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
       return 2+(spore.hit>1?multihitTake(this,c,'effect_spore_sleep_duration_hit'+spore.hit,s,MULTIHIT_SLEEP_BASE+spore.hit,spore.hit,undefined,{},null):sleepColumn(c,'effect_spore_sleep_duration',s,hitTag(this,c,s,1,{},null)));
     }
     if(this.effect?.id==='slp'&&m===2&&n===6)return 2+duration(c,'sleep_duration',s);
-    if(this.effect?.id==='confusion'&&m===2&&n===6)return 2+duration(c,'confusion_duration',s);
+    if(this.effect?.id==='confusion'&&m===2&&n===6)return 2+duration(c,'confusion_duration',s);if(m===2&&n===6){/* W10 (M08.R3/R4): Disable's durationCallback, Spite's onHit; user's draws[s][7] */const id=this.activeMove?.id;if(id==='disable'&&from.includes('durationCallback'))return 2+duration(c,'disable_duration',s);if(id==='spite'&&from.includes('onHit'))return 2+duration(c,'spite_pp',s);}
     if(m===3&&n===7&&trapCallbackPath&&from.includes('durationCallback ('+trapCallbackPath+':'))
       return 3+duration(c,'partial_trap_duration',s);
     return unknown('RANDOM',{from,m,n,effect:this.effect?.id});
@@ -614,9 +622,12 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
         const first=take(c,'switch_tie',0,c.resuming?c.entry_ties[0]:c.draws[0][11]);
         group.sort((a,b)=>a.pokemon.side.n===first?-1:1);items.splice(start,2,...group);return;
       }
-      if(singles(battle)&&runEventId==='DisableMove'&&group.length===2
-        &&new Set(group.map(h=>h.effect?.id)).size===2
-        &&group.every(h=>['choicelock','encore'].includes(h.effect?.id)&&h.effectHolder===group[0].effectHolder
+      // Gen 3 batch W10: Taunt, Torment and Disable join the two older request restrictions. Each reviewed callback only
+      // disables slots of its own holder, so a tie of any distinct subset leaves the same enabled set.
+      // Imprison's onFoeDisableMove is not in this rule: a tie with it still stops at TIE_ORDER.
+      if(singles(battle)&&runEventId==='DisableMove'&&group.length>=2
+        &&new Set(group.map(h=>h.effect?.id)).size===group.length
+        &&group.every(h=>['choicelock','encore','taunt','torment','disable'].includes(h.effect?.id)&&h.effectHolder===group[0].effectHolder
           &&active(battle,h.effectHolder)&&originalCallback(h,'DisableMove'))){
         audit({kind:'INERT_DISABLE_MOVE_TIE',nonce:c.nonce});return;
       }
@@ -656,12 +667,14 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
         // residual_tie:k); `side` in the audit row carries the column, as the effect pairs carry their row. A tape without
         // the field leaves the pair unresolved (RESIDUAL_TIES_STREAM_ABSENT). Gen 3 batch W06: column 3 is Uproar's
         // pair (order 10, subOrder 11, data/mods/gen4/moves.ts:1487-1488; the engine's UPROAR_RESIDUAL_TIE_COLUMN,
-        // residual_order events 20-21). Columns 4-7 have no coupling here: no admitted Gen 3 move reaches their consumers
-        // (4 Taunt, 5 Disable unwired; 6 the delayed order-11 pair is W08's, wave 3; 7 spare), so a tie among those
-        // handlers still stops at TIE_ORDER below.
-        const tieColumn={ingrain:[0,1],nightmare:[1,7],curse:[2,8],uproar:[3,11]}[group[0].effect?.id];
+        // residual_order events 20-21). Gen 3 batch W10 (X12) adds the order-10 subOrder-15 Taunt pair on column 4
+        // (data/mods/gen4/moves.ts:1413-1414). Taunt has no onResidual callback: its handler is the duration countdown
+        // alone, so it is matched by its missing callback, not originalCallback. Columns 5-7 have no coupling here:
+        // 5 Disable (its Gen 3 residual has no order; its ties are the inert local expiries below), 6 the delayed
+        // order-11 pair (W08's, which still stops at TIE_ORDER) and 7 spare.
+        const tieColumn={ingrain:[0,1],nightmare:[1,7],curse:[2,8],uproar:[3,11],taunt:[4,15]}[group[0].effect?.id];
         if(tieColumn&&group.every(h=>h.effect?.id===group[0].effect.id&&h.order===10&&h.subOrder===tieColumn[1]
-          &&originalCallback(h,'Residual'))){
+          &&(h.effect.id==='taunt'?!h.callback:originalCallback(h,'Residual')))){
           if(!Array.isArray(c.residual_ties))return unknown('RESIDUAL_TIES_STREAM_ABSENT',{effect:group[0].effect.id});
           const first=take(c,group[0].effect.id+'_tie',tieColumn[0],c.residual_ties[tieColumn[0]],'residual_tie:'+tieColumn[0]);
           group.sort((a,b)=>a.effectHolder.side.n===first?-1:1);items.splice(start,2,...group);return;
@@ -682,7 +695,8 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
       }
       // Callback-free local expiries commute across holders as well as within
       // one holder (Protect/stall, Focus Punch, Counter and Mirror Coat).
-      if(singles(battle)&&fieldEventId==='Residual'&&group.every(h=>silentVolatileExpiry(battle,h))){
+      if(singles(battle)&&fieldEventId==='Residual'
+        &&group.every(h=>silentVolatileExpiry(battle,h)||localDisableExpiry(battle,h))){
         audit({kind:'INERT_RESIDUAL_TIE',nonce:c.nonce,effects:group.map(x=>x.effect.id)});return;
       }
       if(group.length===2&&group.every(x=>x.effect?.id==='yawn'&&(x.effectHolder?.side?.n===0||x.effectHolder?.side?.n===1))

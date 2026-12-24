@@ -42,7 +42,8 @@ LOCK_SLOT_FIELDS = ('locked_move', 'locked_counter', 'locked_aux', 'locked_stamp
 LOCK_MON_FIELDS = ('bide_damage', 'bide_source', 'lock_clock', 'charge_stamp', 'recharge_stamp')
 LOCK_FIELDS = ('locked_move', 'locked_counter', 'locked_aux', 'bide_damage', 'bide_source', 'locked_stamp', 'lock_clock',
                'charge_stamp', 'recharge_stamp', 'lock_fatigue_draws')
-W19_FIELDS = ('nature', 'item_pick_draws')      # wave 6's generation, right after W06's: a layout before W06 lacks it too
+W19_FIELDS = ('nature', 'item_pick_draws')      # wave 6's generation, right after W06's
+WAVE7_FIELDS = ('taunt_counter', 'disable_counter', 'disable_move', 'lock_on_counter', 'lock_on_target')
 SALT, BOUND = 4358898, 4
 FASTER_FOE = {'stats': [((1, 0, 5), 400)]}
 
@@ -310,11 +311,11 @@ class StorageGenerationTests(unittest.TestCase):
     def test_generations_newest_first(self):
         f = self.fgc
         self.assertEqual(f.LOCK_FIELDS, LOCK_FIELDS)
-        self.assertEqual(f.STATE_SCHEMAS[:8], (f.STATE_FIELDS, f.PRE_ITEM_PICK_FIELDS, f.PRE_LOCK_FIELDS,
-                                               f.PRE_STOCKPILE_FIELDS, f.PRE_ACTIVE_MOVE_ACTIONS_FIELDS,
-                                               f.PRE_FUTURE_ATTACK_FIELDS, f.PRE_MULTIHIT_FIELDS,
-                                               f.PRE_RESIDUAL_TIES_FIELDS))
-        self.assertEqual(f.STATE_FIELDS - f.PRE_ITEM_PICK_FIELDS, frozenset(W19_FIELDS))
+        self.assertEqual(f.STATE_SCHEMAS[:10], (f.STATE_FIELDS, f.PRE_LOCK_ON_FIELDS, f.PRE_RESTRICTION_FIELDS,
+                                                f.PRE_ITEM_PICK_FIELDS, f.PRE_LOCK_FIELDS, f.PRE_STOCKPILE_FIELDS,
+                                                f.PRE_ACTIVE_MOVE_ACTIONS_FIELDS, f.PRE_FUTURE_ATTACK_FIELDS,
+                                                f.PRE_MULTIHIT_FIELDS, f.PRE_RESIDUAL_TIES_FIELDS))
+        self.assertEqual(f.PRE_RESTRICTION_FIELDS - f.PRE_ITEM_PICK_FIELDS, frozenset(W19_FIELDS))
         self.assertEqual(f.PRE_ITEM_PICK_FIELDS - f.PRE_LOCK_FIELDS, frozenset(LOCK_FIELDS))
         self.assertEqual(f.PRE_LOCK_FIELDS - f.PRE_STOCKPILE_FIELDS, frozenset({'stockpile_layers'}))
         self.assertEqual(f.PRE_FUTURE_ATTACK_FIELDS - f.PRE_MULTIHIT_FIELDS, frozenset({'multihit_draws'}))
@@ -337,12 +338,12 @@ class StorageGenerationTests(unittest.TestCase):
         """Wave 4 (no lock leaf), Wave 3 W12/W08, W05, W13 and W03b: each gains the neutral lock leaves."""
         wave34 = ('stockpile_layers', 'active_move_actions', 'future_counter', 'future_move', 'future_damage',
                   'future_source', 'delayed_accuracy_draws')
-        wave56 = LOCK_FIELDS + W19_FIELDS
-        generations = [(wave56, 'PRE_LOCK_FIELDS'),
-                       (wave56 + ('stockpile_layers',), 'PRE_STOCKPILE_FIELDS'),
-                       (wave56 + wave34, 'PRE_FUTURE_ATTACK_FIELDS'),
-                       (wave56 + wave34 + ('multihit_draws',), 'PRE_MULTIHIT_FIELDS'),
-                       (wave56 + wave34 + ('multihit_draws', 'residual_tie_draws'), 'PRE_RESIDUAL_TIES_FIELDS')]
+        wave567 = LOCK_FIELDS + W19_FIELDS + WAVE7_FIELDS
+        generations = [(wave567, 'PRE_LOCK_FIELDS'),
+                       (wave567 + ('stockpile_layers',), 'PRE_STOCKPILE_FIELDS'),
+                       (wave567 + wave34, 'PRE_FUTURE_ATTACK_FIELDS'),
+                       (wave567 + wave34 + ('multihit_draws',), 'PRE_MULTIHIT_FIELDS'),
+                       (wave567 + wave34 + ('multihit_draws', 'residual_tie_draws'), 'PRE_RESIDUAL_TIES_FIELDS')]
         for drop, schema in generations:
             with self.subTest(schema=schema):
                 values, layout = self.packet(self.empty(1, seed=606), drop=drop)
@@ -351,23 +352,23 @@ class StorageGenerationTests(unittest.TestCase):
                 self.assertTrue((np.asarray(out.bide_source) == -1).all())
                 self.assertEqual(np.asarray(out.bide_source).shape, (1, 2, 6))
                 for name in drop:
-                    if name not in ('bide_source', 'future_source'):
+                    if name not in ('bide_source', 'future_source', 'lock_on_target'):
                         self.assertFalse(np.asarray(getattr(out, name)).any(), name)
                     self.assertEqual(np.asarray(getattr(out, name)).dtype, np.int32, name)
 
     def test_partial_and_ambiguous_layouts_refused(self):
-        # Each is refused on the current layout and on wave 5's (without W19's two leaves). The last three are intermediate
+        # Each is refused on the current layout and on wave 5's (without W19/wave-7 leaves). The last three are intermediate
         # layouts no complete commit wrote: locks without W05's or W13's copy.
         partial = (('lock_fatigue_draws',), ('bide_source',), LOCK_FIELDS[:5], ('multihit_draws',),
                    ('residual_tie_draws',), LOCK_FIELDS + ('residual_tie_draws',))
-        for drop in (*partial, *(drop + W19_FIELDS for drop in partial), LOCK_FIELDS):
+        for drop in (*partial, *(drop + W19_FIELDS + WAVE7_FIELDS for drop in partial), LOCK_FIELDS):
             with self.subTest(drop=drop), self.assertRaises(ValueError):
                 self.fgc.decode_state(*self.packet(self.empty(1, seed=606), drop=drop))
         state = self.empty(1, seed=606)
         state = state._replace(charge_move=state.charge_move.at[0, 0, 0].set(5),
                                recharge_counter=state.recharge_counter.at[0, 0, 0].set(1))
         with self.assertRaisesRegex(ValueError, 'ambiguous historical lock order'):
-            self.fgc.decode_state(*self.packet(state, drop=LOCK_FIELDS + W19_FIELDS))
+            self.fgc.decode_state(*self.packet(state, drop=LOCK_FIELDS + W19_FIELDS + WAVE7_FIELDS))
         # A malformed layout entry for a lock leaf refuses even when the packet matches it.
         values, layout = self.packet(self.empty(1, seed=606))
         layout['lock_fatigue_draws'] = {'shape': [3], 'dtype': 'int32'}
@@ -467,7 +468,7 @@ class PlannerPredicateTests(unittest.TestCase):
                          text.index('if replacement or not all(_uproar_holders(metadata, data, selected)):'),
                          text.index('fatigue_seats = _lock_fatigue_seats(t, data, abilities)'),
                          text.index('return refuse(LOCK_FATIGUE_REFUSAL,'),
-                         text.index('if column == UPROAR_RESIDUAL_TIES_COLUMN:')]
+                         text.index('if column in (UPROAR_RESIDUAL_TIES_COLUMN, RESIDUAL_TIES_TAUNT_COLUMN):')]
                 self.assertEqual(order, sorted(order))
                 self.assertEqual(text.count('return refuse(LOCK_FATIGUE_REFUSAL,'), 1)
 

@@ -95,6 +95,22 @@ LOCK_REASON = ("Gen 3 M03 locks (lockedmove, Rollout, Ice Ball, Uproar, Bide and
 # either leaf maps.
 ITEM_PICK_FIELD = "item_pick_draws"
 NATURE_FIELD = "nature"
+# Gen 3 batch W10 (WIRE-RULINGS M08; P11): the three restriction leaves ([B,2,6] int32 each, state.py), all three or none.
+# The native wrapper exposes a "taunt" duration (DURATIONS) but no certified correspondence for Taunt's sampled-free
+# duration-2 clock, and nothing for Disable's sampled duration or its recorded id, so any nonzero value refuses (never
+# guessed). Bits 20-22 (TORMENT, IMPRISON, GRUDGE) have no VOLATILES entry: a live one is refused by the existing
+# UNMAPPED_VOLATILE_BITS gap. A historical state without the leaves maps.
+RESTRICTION_FIELDS = ("taunt_counter", "disable_counter", "disable_move")
+RESTRICTION_REASON = ("Gen 3 restriction volatiles (Taunt duration, Disable duration and recorded move id) have no "
+    "certified native correspondence. Refuse any nonzero value.")
+RESTRICTION_MAX = {"taunt_counter": 2, "disable_counter": 6}   # Taunt 2 (gen3 :627); Disable 2+3 (+1 not moving) = 6
+# Gen 3 batch W11 (WIRE-RULINGS M09a, X8): Lock-On / Mind Reader's two per-mon leaves ([B,2,6] int32 each, state.py):
+# the remaining duration 0..2 and the locked target's party index (-1 none). A live lock has no certified native
+# correspondence; its LOCK_ON volatile bit (bit 13) has no VOLATILES entry, so it already refuses as an unmapped bit. The
+# leaves themselves refuse whenever they are not the empty pair (0, -1). A historical state carries neither leaf (it
+# predates them) and maps; a state carrying only one of the two refuses (PARTIAL_LOCK_ON_LAYOUT).
+LOCK_ON_FIELDS = ("lock_on_counter", "lock_on_target")
+LOCK_ON_MAX = 2   # markers.LOCK_ON_DURATION
 
 # Every field must have an explicit policy, including external chance addresses.
 FIELD_POLICY = {
@@ -183,6 +199,9 @@ FIELD_POLICY = {
     LOCK_FATIGUE_FIELD: "future-reused while suspended; otherwise inactive consumed lock_fatigue draw (lockedmove fatigue confusion 2+v, W06)",
     ITEM_PICK_FIELD: "future-reused while suspended; otherwise inactive consumed item_pick draws (flavour-berry confusion duration, W19)",
     NATURE_FIELD: "immutable constructor nature id (W19); nonzero maps to the native nature by name, 0 keeps the retained nature",
+    **{name: RESTRICTION_REASON for name in RESTRICTION_FIELDS},
+    "lock_on_counter": "Lock-On / Mind Reader remaining duration 0..2 (W11); a live lock refuses (LOCK_ON bit already unmapped)",
+    "lock_on_target": "Lock-On / Mind Reader locked target party index (-1 none, W11); refuses with its counter",
 }
 NATIVE_PATHS = {
     "species": ("side[].pokemon[].id",), "level": ("side[].pokemon[].level",),
@@ -265,6 +284,11 @@ NATIVE_PATHS = {
     LOCK_FATIGUE_FIELD: ("EXTERNAL_CHANCE: lock_fatigue (lockedmove fatigue confusion) draw, saved while suspended",),
     ITEM_PICK_FIELD: ("EXTERNAL_CHANCE: item_pick (residual 10/4 flavour-berry confusion duration) draws, saved while suspended",),
     NATURE_FIELD: ("side[].pokemon[].nature",),
+    "taunt_counter": ("UNRESOLVED: side[].volatile_status_durations.taunt correspondence not validated (refused unless 0)",),
+    "disable_counter": ("UNRESOLVED: native Disable duration not represented (refused unless 0)",),
+    "disable_move": ("UNRESOLVED: native Disable recorded move id not represented (refused unless 0)",),
+    "lock_on_counter": ("UNRESOLVED: side[].volatile_statuses.LOCKON duration (refused while nonzero)",),
+    "lock_on_target": ("UNRESOLVED: LOCKON source/target pair (refused unless -1)",),
 }
 SIDE_NAMES = ("side_one", "side_two")
 BOOST_NAMES = ("attack", "defense", "special_attack", "special_defense", "speed", "accuracy", "evasion")
@@ -291,7 +315,7 @@ SHAPES = {name: (2, 6) for name in ("species", "level", "hidden_power_type", "hi
     "encore_move", "encore_counter", "charge_move", "charge_counter", "item", "ability", "base_ability", "volatile",
     "confusion_counter", "protect_counter", "substitute_hp", "trap_source", "truant_loaf", "item_knocked",
     "recharge_counter", "perish_counter", "yawn_counter", "partial_trap_counter", "partial_trap_source", "attract_source",
-    STOCKPILE_FIELD)}
+    STOCKPILE_FIELD, *RESTRICTION_FIELDS, *LOCK_ON_FIELDS)}
 SHAPES.update({name: (2,) for name in ("active", "entry_pending", "active_turns", "trapped", "forced_switch",
     "last_action_kind", "last_action_index",
     "baton_pass", "queued_actions", "queued_stall", "phazing_draws", "secondary_draws", "sleep_talk_draws",
@@ -554,7 +578,7 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
         "queued_switch_target", "queued_run_switch", "attract_source",
         *TRANSFORM_FIELDS, *SIDE_CONDITION_FIELDS, RANDOM_POWER_FIELD, RESIDUAL_TIES_FIELD, MULTIHIT_FIELD,
         *FUTURE_SLOT_FIELDS, DELAYED_ACCURACY_FIELD, ACTIVE_MOVE_ACTIONS_FIELD, STOCKPILE_FIELD, *LOCK_FIELDS,
-        ITEM_PICK_FIELD, NATURE_FIELD}  # legacy fields remain explicitly unknown
+        ITEM_PICK_FIELD, NATURE_FIELD, *RESTRICTION_FIELDS, *LOCK_ON_FIELDS}  # legacy fields remain explicitly unknown
     if set(data) - set(FIELD_POLICY) or expected - set(data):
         add("schema", "UNCLASSIFIED_JAX_FIELD", repr(sorted(set(data) ^ expected)))
         return None, gaps, (), False, False
@@ -651,6 +675,46 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
                         f"Expected an int 0..{STOCKPILE_MAX}, received {value!r}")
                 elif value:
                     add(f"{SIDE_NAMES[side]}.pokemon[{p}].{STOCKPILE_FIELD}", "STOCKPILE_UNREPRESENTED", STOCKPILE_REASON)
+    # Gen 3 batch W10 (M08; P11): a historical state carries none of the three restriction leaves and a current one all
+    # three; any other layout refuses. Each present value must be an int in its domain; a nonzero one refuses.
+    restriction_leaves = [name for name in RESTRICTION_FIELDS if name in data]
+    if restriction_leaves and len(restriction_leaves) != len(RESTRICTION_FIELDS):
+        add("restrictions", "PARTIAL_RESTRICTION_LAYOUT",
+            f"Carries {restriction_leaves} of {list(RESTRICTION_FIELDS)}; a state carries all three leaves or (historical) none")
+    for name in restriction_leaves:
+        for side in range(2):
+            for p in range(6):
+                value = data[name][side][p]
+                top = RESTRICTION_MAX.get(name)
+                if type(value) is not int or value < 0 or (top is not None and value > top):
+                    add(f"{SIDE_NAMES[side]}.pokemon[{p}].{name}", "INVALID_RESTRICTION_LEAF",
+                        f"Expected an int 0..{top if top is not None else 'move id'}, received {value!r}")
+                elif value:
+                    add(f"{SIDE_NAMES[side]}.pokemon[{p}].{name}", "RESTRICTION_UNREPRESENTED", RESTRICTION_REASON)
+    if restriction_leaves and all(name in data for name in RESTRICTION_FIELDS):
+        # P11: the disabled slots are derived from disable_move; a live slot with no recorded id cannot be a W10 state.
+        for side in range(2):
+            for p in range(6):
+                if any(data["disabled"][side][p]) and not data["disable_move"][side][p]:
+                    add(f"{SIDE_NAMES[side]}.pokemon[{p}].disabled", "UNDERIVED_DISABLED_SLOT",
+                        "A disabled slot without a recorded disable_move is not derivable (P11)")
+    # Gen 3 batch W11 (M09a): both Lock-On leaves or (historical) neither; each present pair must be in range and, to
+    # map, empty (0, -1). A live one refuses (no certified native LOCKON pair; its volatile bit is unmapped as well).
+    lock_on_leaves = [name for name in LOCK_ON_FIELDS if name in data]
+    if lock_on_leaves and len(lock_on_leaves) != len(LOCK_ON_FIELDS):
+        add("lock_on", "PARTIAL_LOCK_ON_LAYOUT",
+            f"Carries {lock_on_leaves} of {list(LOCK_ON_FIELDS)}; a state carries both Lock-On leaves or (historical) neither")
+    elif lock_on_leaves:
+        for side in range(2):
+            for p in range(6):
+                counter, target = data["lock_on_counter"][side][p], data["lock_on_target"][side][p]
+                if (type(counter) is not int or type(target) is not int or not 0 <= counter <= LOCK_ON_MAX
+                        or not -1 <= target < 6 or (counter == 0) != (target == -1)):
+                    add(f"side[{side}].lock_on", "INVALID_LOCK_ON_LEAVES",
+                        f"Expected counter 0..{LOCK_ON_MAX} with target 0..5, or (0, -1); received ({counter!r}, {target!r})")
+                elif counter:
+                    add(f"side[{side}].lock_on", "LOCK_ON_UNREPRESENTED",
+                        "A live Lock-On / Mind Reader pair has no certified native correspondence")
     if "attract_source" in data:
         for side in range(2):
             for p in range(6):
@@ -957,7 +1021,7 @@ def _native_input_from_data(data, metadata, *, module=None,
     # choice word, and this compares state leaf names, not rule values.)
     for name in ("effect_draws", "shed_skin_draws", "queued_switch_target", "queued_run_switch", *SIDE_CONDITION_FIELDS,
                  RANDOM_POWER_FIELD, RESIDUAL_TIES_FIELD, MULTIHIT_FIELD, *FUTURE_SLOT_FIELDS, DELAYED_ACCURACY_FIELD,
-                 STOCKPILE_FIELD, LOCK_FATIGUE_FIELD, ITEM_PICK_FIELD):
+                 STOCKPILE_FIELD, LOCK_FATIGUE_FIELD, ITEM_PICK_FIELD, *RESTRICTION_FIELDS, *LOCK_ON_FIELDS):
         if name in data:inactive += ((name, data[name]),)
     certificate = Certificate(tuple((k, FIELD_POLICY[k]) for k in sorted(data)),
         tuple((k, NATIVE_PATHS[k]) for k in sorted(data)), raw, static, _metadata_sha(metadata), last, damage, inactive)

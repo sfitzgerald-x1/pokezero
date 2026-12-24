@@ -176,11 +176,12 @@ class CompositionTests(unittest.TestCase):
         # Gen 3: the OHKO enrolment added ohko.py (94); the W03 formula enrolment (section 0.3) adds formula_moves.py (95);
         # the W04 side-condition enrolment adds side_conditions.py (96); the W03b random-power enrolment adds random_power.py;
         # the wave-1 integration (W13) enrols residual_volatiles.py; wave 2 (W05) enrols held_extra.py, markers.py and multihit.py;
-        # RL / wave 4 enrols berries.py, power_markers.py and stockpile.py; wave 3 enrols future_attack.py (W08) and gated_moves.py (W12); wave 5 (W06) enrols locked_moves.py; wave 6 (W07) enrols two_turn.py.
+        # RL / wave 4 enrols berries.py, power_markers.py and stockpile.py; wave 3 enrols future_attack.py (W08) and gated_moves.py (W12); wave 5 (W06) enrols locked_moves.py; wave 6 (W07) enrols two_turn.py; wave 7 (W10) enrols restrictions.py (W11's markers.py came with W05).
         self.assertEqual(set(witness.SOURCE_PINS)-set(inherited),{'infatuation.py','transform.py','forecast.py','request_law.py',
             'ohko.py','formula_moves.py','side_conditions.py','random_power.py','residual_volatiles.py',
             'held_extra.py','markers.py','multihit.py',
-            'berries.py','power_markers.py','future_attack.py','gated_moves.py','stockpile.py','locked_moves.py','two_turn.py'})
+            'berries.py','power_markers.py','future_attack.py','gated_moves.py','stockpile.py','locked_moves.py','two_turn.py',
+            'restrictions.py'})
         self.assertEqual(set(inherited)-set(witness.SOURCE_PINS),set())
         from test_gpu_engine_direct_hit_span_diagnostics import _apply_inherited
         for file,expected,historical_count in [('engine_full_v4_event_device.py',62,34),('engine_lifecycle_event_device.py',53,41),('engine_kernel_frame_risk.py',107,28)]:

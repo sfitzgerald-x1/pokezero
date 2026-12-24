@@ -131,16 +131,22 @@ class FragmentTests(unittest.TestCase):
             self.assertEqual(c['invalid_with'], {'items': ['focusband', 'kingsrock'],
                                                  'moves': ['assist', 'metronome', 'mirrormove']}, c['id'])
 
-    def test_the_list_admits_the_seven_and_keeps_w02s_rules(self):
+    def test_the_list_admits_the_seven_and_w11_retires_w02s_rules(self):
         from gpu_engine import ported
         plist = ported.load()
         self.assertIn('W07', plist.batches)
         self.assertLessEqual(set(MEMBERS), plist.moves)
-        # W02's OHKO rules naming fly / dig / dive / bounce beside Lock-On / Mind Reader are not retired (W11's half).
-        rules = {(r.batch, r.id): r for r in plist.rules}
+        # W02's OHKO rules name fly / dig / dive / bounce beside Lock-On / Mind Reader. W07 alone keeps them; W11 (which
+        # wires the Lock-On half of X6: InvulnerabilityTests below) retires all four.
+        folder = ROOT / 'gpu_engine' / 'ported'
+        before_w11 = ported.build([(p.name, ported.loads_fragment(p.read_text(encoding='utf-8')))
+                                   for p in sorted(folder.glob('*.json')) if p.name != 'm09a.json'])
+        rules = {(r.batch, r.id): r for r in before_w11.rules}
         for ohko in ('fissure', 'guillotine', 'horndrill', 'sheercold'):
             named = dict(rules[('W02', ohko)].invalid_with)['move']
-            self.assertLessEqual({'lockon', 'mindreader', 'fly', 'dig', 'dive', 'bounce'}, named, ohko)
+            self.assertLessEqual({'lockon', 'mindreader', 'fly', 'dig', 'dive', 'bounce'}, set(named), ohko)
+            self.assertIn(('W02', ohko), set(plist.retired))
+            self.assertNotIn(('W02', ohko), {(r.batch, r.id) for r in plist.rules})
 
 
 class StepSourceTests(unittest.TestCase):
@@ -164,7 +170,8 @@ class StepSourceTests(unittest.TestCase):
         names = [f.target.id for f in fields]
         at = names.index('random_power')
         self.assertEqual(names[at + 1:], ['multihit', 'held_extra', 'power_markers', 'berries', 'future_attack',
-                                          'gated_moves', 'stockpile', 'locked_moves', 'two_turn', 'move_targets'])
+                                          'gated_moves', 'stockpile', 'locked_moves', 'two_turn', 'move_targets',
+                                          'restrictions', 'markers'])   # then W10's and W11's (wave 7)
         for f in fields[at + 1:]:
             self.assertIsInstance(f.value, ast.Constant);self.assertIsNone(f.value.value)
 
@@ -433,6 +440,22 @@ class InvulnerabilityTests(Harness, unittest.TestCase):
         s = self.play(self.build(lanes), self.chances(len(lanes)))
         self.assertEqual(self.at(s, 'hp', 0).tolist(), [want for *_, want in rows])
 
+    def test_lock_on_reaches_a_semi_invulnerable_target(self):
+        """X6, the Lock-On half (WIRE-RULINGS X6 Proof): side 1 holds LOCK_ON on side 0's party 0. A lower-level Fissure
+        KOs a Fly / Dig target (the OHKO block, its level check included, is skipped there: gen3/scripts.ts:369) and
+        Tackle hits it. Controls: no lock and a lock on another party member miss; the same locked lower-level user
+        against an uncharged target still fails the level check."""
+        low = {'level': [((1, 0), 50)]}
+        lock = lambda target: {'volatile': [((1, 0), 8192)], 'lock_on_counter': [((1, 0), 2)],
+                               'lock_on_target': [((1, 0), target)]}
+        tackled = 320 - self.hit(35, True, stab=True)
+        rows = [(FLY, FISSURE, merge(low, lock(0)), 0), (DIG, FISSURE, merge(low, lock(0)), 0),
+                (FLY, FISSURE, low, 320), (FLY, FISSURE, merge(low, lock(2)), 320),
+                (SPLASH, FISSURE, merge(low, lock(0)), 320),
+                (FLY, TACKLE, lock(0), tackled), (DIG, TACKLE, lock(0), tackled), (FLY, TACKLE, lock(2), 320)]
+        s = self.play(self.build([(own, merge(FOE(foe), edits)) for own, foe, edits, _ in rows]), self.chances(len(rows)))
+        self.assertEqual(self.at(s, 'hp', 0).tolist(), [want for *_, want in rows])
+
     def test_the_raw_semi_invulnerable_operand_of_the_ohko_block(self):
         """two_turn.semi_invulnerable is the RAW flag (Fly, Bounce, Dig, Dive; not Skull Bash / Razor Wind / Sky Attack /
         Solar Beam), and ohko.accuracy on such a lane returns the Accuracy-event result (sure_hit) with no level gate."""
@@ -504,13 +527,12 @@ class LifecycleTests(Harness, unittest.TestCase):
 # Tests owed by later batches, which are not in this tree. A record, not skipped tests: the component runner
 # (scripts/run_gpu_component_shard.py) counts every skip as a failure. The named batch adds each test when it lands.
 # W06's two entries (the charge in the oldest-answerer lock choice; Baton Pass of a live charge with its stamp) are paid:
-# tests/test_gpu_engine_gen3_w06_lifecycle.py and tests/test_gpu_engine_gen3_w07_public.py.
+# tests/test_gpu_engine_gen3_w06_lifecycle.py and tests/test_gpu_engine_gen3_w07_public.py. W11's X6 entry is paid:
+# InvulnerabilityTests.test_lock_on_reaches_a_semi_invulnerable_target.
 PENDING_REFIT = {
-    'lower-level OHKO under Lock-On against Fly and Dig':
-        'W11: X6 Lock-On half: a lower-level OHKO under Lock-On / Mind Reader hits a Fly / Dig target (sure_hit= on '
-        'two_turn.invulnerable_miss and ohko.accuracy, markers.sure_hit_pair)',
     'Minimize factor multiplies into the pair':
-        'W11: Minimize\'s final factor multiplies into _w07_final_num / _w07_final_den (one pair, no second scaling)',
+        'W11 landed without it: Minimize\'s final factor must multiply into _w07_final_num / _w07_final_den (one pair, no '
+        'second scaling). Until then admission refuses the pool (m09a.json, MINIMIZE_FINAL_PAIR_PENDING_W07)',
 }
 
 

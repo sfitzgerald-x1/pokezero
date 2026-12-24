@@ -6,7 +6,7 @@ replacement pool could then reach transition.state_from_pool beside that admitte
 - v5_device_backend.RuntimeBackend checked a receipt only for a ConstructorPool, only its pool_sha256 (a field a
   replacement can copy) and never re-hashed the arrays; any other object passed;
 - device_rollout_truth.reconstruct checked the Prepared and never the pool.
-Each replacement below carries the unported move Lock-On. Each consumption point must refuse it before construction:
+Each replacement below carries the unported move Assist. Each consumption point must refuse it before construction:
 RuntimeBackend.__init__, RuntimeBackend.check_plan (which RuntimeBackend.collect runs before _construct, the only
 state_from_pool call) and device_rollout_truth.reconstruct.
 
@@ -44,9 +44,9 @@ SOURCE_HASH = 'a1' * 32
 POOL_SHA256 = 'a' * 64
 GOOD = dict(species='pikachu', types=('electric',), item='lightball', ability='static',
             moves=('quickattack', 'surf', 'thunderbolt', 'thunderwave'))
-# Lock-On: named by W02's conditional (so a vocabulary id) and admitted by no fragment. (Fly served here until W07
-# admitted it in ported/m04.json.)
-BAD = dict(GOOD, moves=('lockon', 'surf', 'thunderbolt', 'thunderwave'))
+# Assist: named by W07's conditionals (so a vocabulary id) and admitted by no fragment. (Fly served here until W07
+# admitted it in ported/m04.json, then Lock-On until W11 admitted it in ported/m09a.json.)
+BAD = dict(GOOD, moves=('assist', 'surf', 'thunderbolt', 'thunderwave'))
 
 
 class _Eng(NamedTuple):
@@ -103,7 +103,7 @@ def _constructor_pool(metadata, member, *, receipt_of=None):
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX (v5_device_backend imports it)')
 class _AdmittedPoolCase(unittest.TestCase):
-    """An admitted Prepared over a real ConstructorPool, and three replacement pools carrying Lock-On (no tests here)."""
+    """An admitted Prepared over a real ConstructorPool, and three replacement pools carrying Assist (no tests here)."""
     def setUp(self):
         from gpu_engine import device_rollout_truth, mechanics_guard, ported, source_provenance, v5_device_backend
         from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
@@ -151,7 +151,7 @@ class ReplacementPoolTests(_AdmittedPoolCase):
         bad = self.replacements['own receipt, same pool_sha256'][0]
         with self.assertRaises(self.mg.UnportedMechanics) as caught:
             self.mg.require_ported_pool(bad, self.metadata, context='control')
-        self.assertEqual(caught.exception.findings, (self.ported.Finding(0, 0, 'move', 'lockon', 'unported'),))
+        self.assertEqual(caught.exception.findings, (self.ported.Finding(0, 0, 'move', 'assist', 'unported'),))
         # The pre-amendment RuntimeBackend check (_pool with rehash=False, pool_sha256 only) accepted both
         # ConstructorPool replacements.
         for label in ('own receipt, same pool_sha256', 'admitted receipt over other arrays'):
@@ -372,7 +372,7 @@ class OperationalPathTests(_AdmittedPoolCase):
             with self.assertRaisesRegex(self.mg.UnportedMechanics,
                                         r'^engine_request_source\.construct_from_pool: 1 unported') as caught:
                 construct(bad)
-            self.assertEqual(caught.exception.findings, (self.ported.Finding(0, 0, 'move', 'lockon', 'unported'),))
+            self.assertEqual(caught.exception.findings, (self.ported.Finding(0, 0, 'move', 'assist', 'unported'),))
             # A replacement cannot choose the diagnostic branch: metadata other than the compiled source's refuses.
             with self.assertRaisesRegex(ValueError, '^actual constructor metadata differs from source producer$'):
                 construct(_constructor_pool(self.metadata, BAD))
@@ -526,7 +526,7 @@ class Lineage2SelectionTests(unittest.TestCase):
         self.assertEqual(self.mg.require_ported_pool(self.arrays(metadata, shared), metadata, context='unit'), digest)
         with self.assertRaises(self.mg.UnportedMechanics) as caught:
             self.mg.require_ported_pool(self.arrays(metadata, BAD), metadata, context='unit')
-        self.assertEqual(caught.exception.findings, (self.ported.Finding(0, 0, 'move', 'lockon', 'unported'),))
+        self.assertEqual(caught.exception.findings, (self.ported.Finding(0, 0, 'move', 'assist', 'unported'),))
 
     def test_the_same_items_in_another_order_are_refused(self):
         tail = self.frozen[2:]

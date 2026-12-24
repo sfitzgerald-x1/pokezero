@@ -1,0 +1,25 @@
+{
+  "schema": "pokezero.ported.fragment.v1",
+  "batch": "W11",
+  "moves": [
+    {"id": "lockon", "family": "S22", "source": "data/moves.ts:10401", "test": "tests/test_gpu_engine_gen3_w11.py",
+     "note": "W11 wires M09a's Lock-On (accuracy 100, data/mods/gen3/moves.ts:387-390): LOCK_ON (bit 13) on the user with lock_on_counter 2 and lock_on_target the target's party index (markers.set_lock_on); fails while the user already holds it, against Protect and against a Substitute; sure-hit only for the (holder, locked target) pair (markers.sure_hit_pair; WIRE-RULINGS M09a.1), Triple Kick's re-rolled later hits included (W05's hit loop, WIRE-RULINGS X11); Baton Pass copies the bit and both leaves with the original target identity (X8); cleared on holder departure, faint and expiry. The same pair reaches a semi-invulnerable target, a lower-level OHKO included (X6, W07's lanes), and a W08 delayed impact through its stored source (X11)."},
+    {"id": "mindreader", "family": "S22", "source": "data/moves.ts:11905", "test": "tests/test_gpu_engine_gen3_w11.py",
+     "note": "W11: Mind Reader (accuracy 100, data/mods/gen3/moves.ts:399-402) adds Lock-On's own 'lockon' condition through the same LOCK_ON_MOVES row and set_lock_on; no branch on the move id."},
+    {"id": "foresight", "family": "S23", "source": "data/moves.ts:6098", "test": "tests/test_gpu_engine_gen3_w11.py",
+     "note": "W11 wires M09a's Foresight: FORESIGHT (bit 12) on the target (bypasses Substitute, fails against Protect); a positive evasion stage reads as 0 in the accuracy check (markers.evasion_stage, ModifyBoost) and Normal / Fighting lose Ghost's immunity in the resolved effectiveness (markers.effectiveness), on every hit of W05's multi-hit loop too. Not Baton-passed; cleared on departure and faint."},
+    {"id": "odorsleuth", "family": "S23", "source": "data/moves.ts:13000", "test": "tests/test_gpu_engine_gen3_w11.py",
+     "note": "W11: Odor Sleuth (accuracy 100, data/mods/gen3/moves.ts:462-465) adds Foresight's condition through the same FORESIGHT_MOVES row."},
+    {"id": "minimize", "family": "SG-minimize", "source": "data/mods/gen4/moves.ts:908", "test": "tests/test_gpu_engine_gen3_w11.py",
+     "note": "W11 wires M09a's Minimize: evasion +1 (capped at +6) and the minimize volatile (bit 10) on the user (markers.set_minimize). No Gen 3 sure-hit (gen5/moves.ts:563-569). Its x2 for the minimize-flagged moves into a minimized target belongs in W07's X9 final pair, is not wired into it yet, and is refused by the conditional below until it is."}
+  ],
+  "abilities": [],
+  "items": [],
+  "noop": {"moves": [], "abilities": [], "items": []},
+  "conditional": [
+    {"id": "minimize", "kind": "move", "source": "data/moves.ts:11940",
+     "invalid_with": {"moves": ["astonish", "extrasensory", "needlearm", "stomp"]},
+     "reason": "MINIMIZE_FINAL_PAIR_PENDING_W07: Astonish, Extrasensory, Needle Arm and Stomp deal x2 to a minimized target at the final damage stage (data/moves.ts:11940-11944; data/mods/gen3/scripts.ts:127), which must use W07's X9 final pair (WIRE-RULINGS M09a.2). The factor (transition.minimize_final_pair, markers.final_factor) is computed but not yet multiplied into that pair, so a pool holding Minimize with any of the four refuses. The refit that wires it retires this."}
+  ],
+  "retires": ["W02:fissure", "W02:guillotine", "W02:horndrill", "W02:sheercold"]
+}

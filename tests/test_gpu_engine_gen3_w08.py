@@ -245,7 +245,7 @@ class StateLayoutTests(unittest.TestCase):
         tree = ast.parse((ROOT / 'gpu_engine' / 'transition.py').read_text(encoding='utf-8'))
         chance = next(n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.name == 'ChanceInputs')
         fields = [s for s in chance.body if isinstance(s, ast.AnnAssign)]
-        self.assertEqual([f.target.id for f in fields][10:], ['multihit', 'delayed_accuracy', 'lock_fatigue'])
+        self.assertEqual([f.target.id for f in fields][10:], ['multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick'])
         self.assertIsNone(fields[11].value.value)
         self.assertIsNone(fields[12].value.value)
         consts = {t.id: ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign)
@@ -297,7 +297,10 @@ class SourceTests(unittest.TestCase):
     def test_the_pass_reads_the_current_hp(self):
         self.assertIn('target_hp=_active(work.hp, work, side)', self.text)
         self.assertIn('delayed.residual(_w08_table, delayed_accuracy_draws[rows, side]', self.text)
-        self.assertIn('invulnerable=jnp.zeros_like(_w08_live)', self.text)
+        # W07 supplies the occupant's semi-invulnerability; W11 the stored source's Lock-On (its bypass and sure hit).
+        self.assertIn('invulnerable=_w08_invulnerable', self.text)
+        self.assertIn('_w08_invulnerable = _w08_invulnerable & ~_w11_delayed_sure', self.text)
+        self.assertIn('sure_hit=_w11_delayed_sure', self.text)
         self.assertIn('held_table=table.held_extra', self.text)
         self.assertNotIn('endur', self.text.lower())
         self.assertNotIn('focus_band', self.text)
