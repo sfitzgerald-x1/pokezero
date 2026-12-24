@@ -406,7 +406,7 @@ class PackedSmokeTests(unittest.TestCase):
         spec = dict(declaration=launch['declaration'], runtime=launch['runtime'], plan_arm='B0',
                     archive=dict(path='/unit/actor.npz', sha256='a' * 64), checkpoint_sha256='b' * 64,
                     conditioning_id=FORMATS[JUNE], ancestors=[])
-        target = rulesets.get('gen3rb-2026-06')
+        target = rulesets.get('gen3rb-2025-06')
         committed = mixture_runtime.training_identity(runs['trunk'][0])
         metadata = dict(training_identity=committed, trained_from=[])
         with mock.patch.object(mixture_actor, 'load', return_value=('weights', None, metadata)) as load:
@@ -616,7 +616,7 @@ class SegmentedPlanTests(unittest.TestCase):
     # ------------------------------------------------------------------------------------------- the evaluation
 
     def test_a_policy_is_shown_only_an_id_its_run_trained(self):
-        june, january = rulesets.get('gen3rb-2026-06'), rulesets.get('gen3rb-2027-01')
+        june, january = rulesets.get('gen3rb-2025-06'), rulesets.get('gen3rb-2027-01')
         trunk, child = self.trunk.set_source_mixture, self.child.set_source_mixture
         row = lambda mixture, target, name: evaluation.conditioning_row(mixture, self.shared, target, name)
         self.assertEqual(row(trunk, june, FORMATS[JUNE]), self.shared.format_row(FORMATS[JUNE]))
@@ -651,7 +651,7 @@ class SegmentedPlanTests(unittest.TestCase):
     @unittest.skipIf(jax is None, 'JAX required')
     def test_the_trunk_and_its_fork_load_against_their_own_declarations(self):
         from gpu_engine import mixture_actor
-        june, january = rulesets.get('gen3rb-2026-06'), rulesets.get('gen3rb-2027-01')
+        june, january = rulesets.get('gen3rb-2025-06'), rulesets.get('gen3rb-2027-01')
         def archive(path, *, plan, **kwargs):
             return 'weights', None, dict(trained_from=[], training_identity=mixture_runtime.training_identity(plan))
 
@@ -682,7 +682,7 @@ class SegmentedPlanTests(unittest.TestCase):
                               trained_from=None if trained_from is None else list(trained_from)), **changes))
 
     def test_a_bank_the_run_trained_on_is_refused(self):
-        june, january = rulesets.get('gen3rb-2026-06'), rulesets.get('gen3rb-2027-01')
+        june, january = rulesets.get('gen3rb-2025-06'), rulesets.get('gen3rb-2027-01')
         side = self.side('trunk')
         self.assertEqual(evaluation.bank_unchecked_reasons([side], june, (500 * MILLION, 500 * MILLION + 9)), [])
         self.assertEqual(evaluation.bank_unchecked_reasons([side], january, (0, 9)), [])   # never drew January
@@ -696,7 +696,7 @@ class SegmentedPlanTests(unittest.TestCase):
 
     def test_a_specialized_child_is_held_out_only_from_a_checked_parent(self):
         """The child's own declaration names January alone; its weights have also seen the trunk's June teams."""
-        june, january = rulesets.get('gen3rb-2026-06'), rulesets.get('gen3rb-2027-01')
+        june, january = rulesets.get('gen3rb-2025-06'), rulesets.get('gen3rb-2027-01')
         seen, fresh = (100, 109), (500 * MILLION, 500 * MILLION + 9)
         stated = self.lineage('trunk')
         missing = self.side('specialize', trained_from=stated)

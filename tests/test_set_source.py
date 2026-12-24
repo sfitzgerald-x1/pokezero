@@ -48,6 +48,19 @@ DECEMBER_RECORD = {
 
 
 class DeclarationTests(unittest.TestCase):
+    def test_only_the_shared_april_categories_are_exempt_from_declaration(self):
+        march = set_source.lineage('sets-1d8968ac')
+        self.assertEqual(march.source_hash, '1e3baa80793bc383')
+        self.assertIsNone(set_source.name_of_category_vocabulary(march.category_vocabulary_sha256))
+        self.assertIsNone(set_source.name_of_category_binding(march.category_vocabulary_binding))
+        for name, record in set_source.LINEAGES.items():
+            with self.subTest(pin=name):
+                self.assertEqual(set_source.name_of_source_hash(record.source_hash), name)
+                if name != march.pin:
+                    # Months can share a vocabulary, so any matching pin triggers refusal.
+                    self.assertIsNotNone(set_source.name_of_category_vocabulary(record.category_vocabulary_sha256))
+                    self.assertIsNotNone(set_source.name_of_category_binding(record.category_vocabulary_binding))
+
     def test_absent_means_the_default_and_writes_nothing(self):
         document = {'a': 1}
         self.assertIs(set_source.write_declaration(document, None), document)
