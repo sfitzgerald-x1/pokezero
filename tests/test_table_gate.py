@@ -16,7 +16,7 @@ Without a Showdown checkout (ComparatorTests, CommandLineTests, RuleTests, Origi
   the same states and actor parameters;
 - the leaf manifest records every leaf's rank, dtype and whole shape, and nothing else; version 2 keeps version 1's 305
   leaves and adds the four Gen 3 held-item leaves by name, rank, dtype and shape, version 3 keeps version 2's 309 and
-  adds the two Metal Powder leaves, and a dump missing one of them, carrying an extra leaf, or holding one of another
+  adds the five W19 and W22 leaves, and a dump missing one of them, carrying an extra leaf, or holding one of another
   dtype or shape refuses;
 - the report check (RuleTests) admits a report as the gate produces it and refuses every inconsistency, whatever its
   types: an unknown or missing field (a decision field among them), a malformed id, a shape of another rank or other
@@ -53,7 +53,7 @@ With the pinned Showdown checkout (TableGateTests):
   gate's rows byte for byte, floats included (in-process), and a digest of the encoder rows' integer, boolean and
   categorical fields equals the pinned one (reference architecture x86_64), as does one of bundle A's tables' integer
   and boolean leaves (the current identity, after Gen 3 wave 9; the wave-2 identity stays a literal, rebuilt from today's
-  tables by removing the two W22 leaves);
+  tables by removing the five version 3 leaves);
 - the tables identity at the Gen 3 wave-1 closure stays a literal: the wave-2 tables, with the one move_class row wave 2
   changed set back to its literal wave-1 value and the posterior binding recomputed, hash to it; removing a changed
   leaf, leaving out either restoration step, or changing one element of a changed or an untouched leaf is caught;
@@ -96,7 +96,7 @@ PINNED_OBSERVATION_DISCRETE_SHA256 = '91e503f89f115532d3c707b693087674580efb9382
 # and never overwritten; test_tables_predecessor_reconstruction_is_the_wave_1_identity rebuilds it from today's tables.
 PINNED_TABLES_DISCRETE_SHA256 = '3f3ce8853866279a47c6f92afd6ad44381b174fb428424b70d7999988c46572d'
 # HISTORICAL: the same digest after Gen 3 wave 2 (W05), as measured on x86_64 CPU. Wave 2 adds no leaf to these tables; it
-# changes two rows of leaves that existed at the wave-1 closure (below). Today's tables without the W22 leaves hash to it.
+# changes two rows of leaves that existed at the wave-1 closure (below). Today's tables without the version 3 leaves hash to it.
 WAVE2_TABLES_DISCRETE_SHA256 = 'd49158ac9b2ffe165a71cf3ac94c607e626724c85d842c863d6459dfd62c307e'
 # CURRENT, after Gen 3 wave 9 (W18, W22), as measured on x86_64 at the integrated head; test_fixture_is_the_pinned_games
 # prints it as 'fixture:tables_discrete'. Re-measure it whenever an integer or boolean observation-table leaf changes.
@@ -132,10 +132,13 @@ UNCHANGED_BOUND_LEAF = '.belief.law_strike.posterior.power'
 # What the fixture's states contain (table_gate_world.coverage), as docs/table_gate.md states it.
 # The committed leaf manifest's version and its leaves per family (gpu_engine/table_gate_manifest.json).
 MANIFEST_VERSION = 3
-MANIFEST_COUNTS = {'binding': 1, 'calculator': 129, 'observation': 181}
-# Version 3's mapping from version 2: every version-2 leaf kept, and the Gen 3 W22 held-item table's two leaves added.
+MANIFEST_COUNTS = {'binding': 1, 'calculator': 129, 'observation': 184}
+# Version 3's mapping from version 2: every version-2 leaf kept, and five W19 and W22 leaves added.
 MANIFEST_V2_COUNTS = {'binding': 1, 'calculator': 129, 'observation': 179}
 MANIFEST_V3_ADDED = {
+    '.belief.law_strike.posterior.items.i2_heal': dict(rank=1, dtype='int32', shape=[130]),
+    '.belief.law_strike.posterior.items.i2_flavour': dict(rank=1, dtype='int32', shape=[130]),
+    '.belief.law_strike.posterior.items.nature_minus': dict(rank=1, dtype='int32', shape=[26]),
     '.belief.law_strike.posterior.items.metal_powder': dict(rank=1, dtype='bool', shape=[130]),
     '.belief.law_strike.posterior.items.ditto_species': dict(rank=1, dtype='bool', shape=[421]),
 }
@@ -627,7 +630,7 @@ class RuleTests(unittest.TestCase):
             tt._manifest(bad, 'a manifest entry with another field')
 
     def test_version_2_maps_version_1_entry_for_entry(self):
-        """Version 2's mapping from version 1 (version 3's two leaves set aside): the four Gen 3 held-item leaves are added
+        """Version 2's mapping from version 1 (version 3's five leaves set aside): the four Gen 3 held-item leaves are added
         under .belief.law_strike.posterior.items, each by name at its exact rank, dtype and shape; every other leaf is a
         version-1 leaf (175 observation, 129 calculator, 1 binding: 305); none of the four is on the 221-row source species
         axis (the [421] mask is indexed by engine species), which keeps its 80 leaves; the rank-0 leaves stay 27; and the
@@ -659,7 +662,7 @@ class RuleTests(unittest.TestCase):
             self.assertEqual(observation[path]['shape'], shape, path)
 
     def test_version_3_maps_version_2_entry_for_entry(self):
-        """Version 3's mapping from version 2: the two Gen 3 W22 leaves (Metal Powder, Ditto) are added by name at their
+        """Version 3's mapping from version 2: the five W19 and W22 leaves are added by name at their
         exact rank, dtype and shape, off the source species axis, and named in the mapping text; every other leaf is one
         of version 2's 309. The fields come from ItemTable itself, appended after version 2's."""
         from gpu_engine import table_gate_tables as tt
@@ -672,15 +675,15 @@ class RuleTests(unittest.TestCase):
             self.assertNotIn(f'observation:{path}', manifest['species_axis']['leaves'])
             self.assertIn(path, manifest['mapping'])
         self.assertEqual({p[len(prefix):] for p in observation if p.startswith(prefix)}, set(ItemTable._fields))
-        self.assertEqual([prefix + f for f in ItemTable._fields[-2:]], list(MANIFEST_V3_ADDED))
-        self.assertEqual(tuple(MANIFEST_V3_ADDED), W22_ADDED_TABLE_LEAVES)
+        self.assertEqual([prefix + f for f in ItemTable._fields[-5:]], list(MANIFEST_V3_ADDED))
+        self.assertEqual(tuple(MANIFEST_V3_ADDED)[-2:], W22_ADDED_TABLE_LEAVES)
         self.assertEqual({f: len(g) - (len(MANIFEST_V3_ADDED) if f == 'observation' else 0)
                           for f, g in manifest['leaves'].items()}, MANIFEST_V2_COUNTS)
 
     def test_a_dump_without_or_beyond_version_2_refuses(self):
         """Negative controls under version 3, on tables made from the manifest: a dump missing one of version 2's four added
         leaves, a dump carrying an extra leaf, an added leaf of another dtype and an added leaf of another shape each
-        refuse, on either side; a dump without those four and one without version 3's two (version 2's leaf set) refuse
+        refuse, on either side; a dump without those four and one without version 3's five (version 2's leaf set) refuse
         too."""
         from gpu_engine import table_gate_tables as tt
         manifest = tt.load_manifest()
@@ -1851,12 +1854,12 @@ def _posterior_binding(paths, arrays, source_hash):
 
 
 def _wave_2_tables(paths, arrays):
-    """Wave 2's observation tables as (paths, arrays), from today's: the leaves W22 added removed. Refuses if one is
+    """Wave 2's observation tables as (paths, arrays), from today's: all five version 3 leaves removed. Refuses if one is
     missing."""
-    missing = [p for p in W22_ADDED_TABLE_LEAVES if p not in paths]
+    missing = [p for p in MANIFEST_V3_ADDED if p not in paths]
     if missing:
-        raise ReconstructionRefused(f'W22 leaves missing from the current tables: {missing}')
-    kept = [(p, a) for p, a in zip(paths, arrays) if p not in W22_ADDED_TABLE_LEAVES]
+        raise ReconstructionRefused(f'Version 3 leaves missing from the current tables: {missing}')
+    kept = [(p, a) for p, a in zip(paths, arrays) if p not in MANIFEST_V3_ADDED]
     return [p for p, _ in kept], [a for _, a in kept]
 
 
@@ -1973,9 +1976,8 @@ class TableGateTests(CorpusWorld, unittest.TestCase):
 
     # ------------------------------------------------------------------------------------------- the tables identity
 
-    def test_the_w22_leaves_are_the_only_change_since_wave_2(self):
-        """Gen 3 wave 9: today's tables are the wave-2 tables plus exactly the two W22 leaves, Metal Powder's item row and
-        Ditto's species row; without them they hash to the wave-2 identity, and with either kept they do not."""
+    def test_the_version_3_leaves_are_the_only_change_since_wave_2(self):
+        """Removing all five W19 and W22 leaves restores the wave-2 digest. Keeping any one changes it."""
         paths, arrays, _ = _table_leaves(self.bundle_a.observation)
         self.assertEqual(len(paths), MANIFEST_COUNTS['observation'])
         # The gate's digest is a path-free stream on this tree: the bare leaf list hashes as the tree does.
@@ -1988,15 +1990,15 @@ class TableGateTests(CorpusWorld, unittest.TestCase):
         self.assertEqual(len(kept_paths), MANIFEST_V2_COUNTS['observation'])
         self.assertEqual(self.gate._digest(kept), WAVE2_TABLES_DISCRETE_SHA256)
         self.assertNotEqual(self.gate._digest(arrays), WAVE2_TABLES_DISCRETE_SHA256)
-        for path in W22_ADDED_TABLE_LEAVES:
+        for path in MANIFEST_V3_ADDED:
             with self.subTest(kept=path):
-                partly = [a for p, a in zip(paths, arrays) if p == path or p not in W22_ADDED_TABLE_LEAVES]
+                partly = [a for p, a in zip(paths, arrays) if p == path or p not in MANIFEST_V3_ADDED]
                 self.assertNotEqual(self.gate._digest(partly), WAVE2_TABLES_DISCRETE_SHA256)
         with self.assertRaises(ReconstructionRefused):
             _wave_2_tables(kept_paths, kept)
 
     def tables_inputs(self):
-        """The wave-2 observation tables (bundle A's without the W22 leaves) as (paths, arrays) in the gate's order, the
+        """The wave-2 observation tables (bundle A's without the version 3 leaves) as (paths, arrays) in the gate's order, the
         world's move vocabulary and the posterior's source hash (the catalog's source tables, which the law-3 strike
         tables are bound to)."""
         paths, arrays, _ = _table_leaves(self.bundle_a.observation)
@@ -2010,7 +2012,7 @@ class TableGateTests(CorpusWorld, unittest.TestCase):
         return self.gate._digest(restored)
 
     def test_tables_predecessor_reconstruction_is_the_wave_1_identity(self):
-        """Gen 3 wave 2, exact predecessor reconstruction. The wave-2 observation tables (today's without the W22 leaves)
+        """Gen 3 wave 2, exact predecessor reconstruction. The wave-2 observation tables (today's without the version 3 leaves)
         carry no leaf wave 2 added (179 leaves) and hash to the wave-2 identity. Rebuilt as the wave-1 closure's, they hash to the
         historical identity, by the gate's own digest in the gate's own order: the wave-2 leaves removed (none), Bone
         Rush's move_class row set back to its literal wave-1 value, and the posterior binding recomputed over the

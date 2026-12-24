@@ -194,18 +194,18 @@ W18_LEAVES = (('state.crit_third_draws', (2, 6)),)
 W18_PATHS = tuple(path for path, _ in W18_LEAVES)
 W18_FIELDS = tuple(path.split('.', 1)[1] for path in W18_PATHS)
 # Omission sets of the historical generations on this head (each also omits every leaf added after it).
-V1_OMITTED = tuple(sorted(PR_LEAVES + WAVE1_PATHS + WAVE2_PATHS + WAVE3_PATHS + WAVE4_PATHS + W06_PATHS + W19_PATHS + WAVE7_PATHS + W17_PATHS + W21_PATHS + W18_PATHS + W18_PATHS))
-V2_OMITTED = tuple(sorted(WAVE1_PATHS + WAVE2_PATHS + WAVE3_PATHS + WAVE4_PATHS + W06_PATHS + W19_PATHS + WAVE7_PATHS + W17_PATHS + W21_PATHS + W18_PATHS + W18_PATHS))
-V3_OMITTED = tuple(sorted(WAVE2_PATHS + WAVE3_PATHS + WAVE4_PATHS + W06_PATHS + W19_PATHS + WAVE7_PATHS + W17_PATHS + W21_PATHS + W18_PATHS + W18_PATHS))
-V4_OMITTED = tuple(sorted(WAVE3_PATHS + WAVE4_PATHS + W06_PATHS + W19_PATHS + WAVE7_PATHS + W17_PATHS + W21_PATHS + W18_PATHS + W18_PATHS))
-V5_OMITTED = tuple(sorted(WAVE4_PATHS + W06_PATHS + W19_PATHS + WAVE7_PATHS + W17_PATHS + W21_PATHS + W18_PATHS + W18_PATHS))
-V6_OMITTED = tuple(sorted(W06_PATHS + W19_PATHS + WAVE7_PATHS + W17_PATHS + W21_PATHS + W18_PATHS + W18_PATHS))
-V7_OMITTED = tuple(sorted(W19_PATHS + WAVE7_PATHS + W17_PATHS + W21_PATHS + W18_PATHS + W18_PATHS))
-V8_OMITTED = tuple(sorted(WAVE7_PATHS + W17_PATHS + W21_PATHS + W18_PATHS + W18_PATHS))
-V9_OMITTED = tuple(sorted(W11_PATHS + W17_PATHS + W21_PATHS + W18_PATHS + W18_PATHS))
-V10_OMITTED = tuple(sorted(W17_PATHS + W21_PATHS + W18_PATHS))
-V11_OMITTED = tuple(sorted(W21_PATHS + W18_PATHS))
 V12_OMITTED = tuple(sorted(W18_PATHS))
+V11_OMITTED = tuple(sorted(W21_PATHS + V12_OMITTED))
+V10_OMITTED = tuple(sorted(W17_PATHS + V11_OMITTED))
+V9_OMITTED = tuple(sorted(W11_PATHS + V10_OMITTED))
+V8_OMITTED = tuple(sorted(W10_PATHS + V9_OMITTED))
+V7_OMITTED = tuple(sorted(W19_PATHS + V8_OMITTED))
+V6_OMITTED = tuple(sorted(W06_PATHS + V7_OMITTED))
+V5_OMITTED = tuple(sorted(WAVE4_PATHS + V6_OMITTED))
+V4_OMITTED = tuple(sorted(WAVE3_PATHS + V5_OMITTED))
+V3_OMITTED = tuple(sorted(WAVE2_PATHS + V4_OMITTED))
+V2_OMITTED = tuple(sorted(WAVE1_PATHS + V3_OMITTED))
+V1_OMITTED = tuple(sorted(PR_LEAVES + V2_OMITTED))
 # Historical literals: the v1..v7 omission sets as the wave-6 head declared them (before wave 7's leaves).
 WAVE6_HEAD_V1_OMITTED = tuple(sorted(PR_LEAVES + WAVE1_PATHS + WAVE2_PATHS + WAVE3_PATHS + WAVE4_PATHS + W06_PATHS + W19_PATHS))
 WAVE6_HEAD_V2_OMITTED = tuple(sorted(WAVE1_PATHS + WAVE2_PATHS + WAVE3_PATHS + WAVE4_PATHS + W06_PATHS + W19_PATHS))
@@ -793,7 +793,7 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
              dict(both, **src, **w1, **w2, **w3, **w4, **w5, **w6, **w7, **w17, **w21), {}, 'historical downgrade refused'),
             ('v12_with_w18', {'schema': G.SCHEMA, 'snapshot_schema': V12},
              dict(both, **src, **w1, **w2, **w3, **w4, **w5, **w6, **w7, **w17, **w21, **w18), {'expected_schema': V12},
-             'omitted leaves'),
+             'partial or mismatched layout'),
             # The current generation v13.
             ('v13_only_qst', {'schema': G.SCHEMA, 'snapshot_schema': V13},
              dict(one_qst, **src, **w1, **w2, **w3, **w4, **w5, **w6, **w7, **w17, **w21, **w18), {}, 'missing required leaf 0/state.queued_run_switch'),

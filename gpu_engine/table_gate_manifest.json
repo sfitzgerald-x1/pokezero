@@ -3,7 +3,7 @@
  "counts": {
   "binding": 1,
   "calculator": 129,
-  "observation": 181
+  "observation": 184
  },
  "leaves": {
   "binding": {
@@ -1558,6 +1558,20 @@
      421
     ]
    },
+   ".belief.law_strike.posterior.items.i2_flavour": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     130
+    ]
+   },
+   ".belief.law_strike.posterior.items.i2_heal": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     130
+    ]
+   },
    ".belief.law_strike.posterior.items.knock_off": {
     "dtype": "bool",
     "rank": 1,
@@ -1591,6 +1605,13 @@
     "rank": 1,
     "shape": [
      130
+    ]
+   },
+   ".belief.law_strike.posterior.items.nature_minus": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     26
     ]
    },
    ".belief.law_strike.posterior.items.pinch_stat": {
@@ -2260,7 +2281,7 @@
    }
   }
  },
- "mapping": "version 2 to version 3: every leaf of version 2 is kept unchanged, same path, rank, dtype and shape (179 observation, 129 calculator, 1 binding: 309; the 80 leaves on the 221-row source species axis and the 27 rank-0 leaves unchanged); two observation leaves are added by the Gen 3 batch W22 held-item table (gpu_engine/items.py ItemTable fields metal_powder and ditto_species, from_metadata): .belief.law_strike.posterior.items.metal_powder bool rank 1 [130] (per item), .belief.law_strike.posterior.items.ditto_species bool rank 1 [421] (per engine species, not on the source species axis); version 3 counts: 181 observation, 129 calculator, 1 binding: 311. Before it, version 1 to version 2: every leaf of version 1 is kept unchanged, same path, rank, dtype and shape (175 observation, 129 calculator, 1 binding: 305; the 80 leaves on the 221-row source species axis and the 27 rank-0 leaves unchanged); four observation leaves are added by the Gen 3 batch R4 held-item table (commit f161ec7dc; gpu_engine/items.py:33-37 ItemTable fields, :79-106 from_metadata and _boost_q12): .belief.law_strike.posterior.items.boost_q12 int32 rank 1 [130] (per item, the Q12 factor of a type item), .belief.law_strike.posterior.items.deep_sea_scale bool rank 1 [130] (per item), .belief.law_strike.posterior.items.deep_sea_tooth bool rank 1 [130] (per item), .belief.law_strike.posterior.items.sea_species bool rank 1 [421] (per engine species, not on the source species axis); version 2 counts: 179 observation, 129 calculator, 1 binding: 309",
+ "mapping": "Version 3 retains all 309 version 2 leaves with unchanged paths, ranks, dtypes and shapes. ItemTable in gpu_engine/items.py adds five rank-1 observation leaves. W19 adds .belief.law_strike.posterior.items.i2_heal int32 [130] (HP per item), .belief.law_strike.posterior.items.i2_flavour int32 [130] (minus-stat code per item) and .belief.law_strike.posterior.items.nature_minus int32 [26] (minus-stat code per nature ID including _none). W22 adds .belief.law_strike.posterior.items.metal_powder bool [130] (per item) and .belief.law_strike.posterior.items.ditto_species bool [421] (per engine species). The 80 source species axis leaves and 27 rank-0 leaves are unchanged. Version 3 has 184 observation, 129 calculator and 1 binding leaf, 314 in total. Before it, version 1 to version 2: every leaf of version 1 is kept unchanged, same path, rank, dtype and shape (175 observation, 129 calculator, 1 binding: 305; the 80 leaves on the 221-row source species axis and the 27 rank-0 leaves unchanged); four observation leaves are added by the Gen 3 batch R4 held-item table (commit f161ec7dc; gpu_engine/items.py:33-37 ItemTable fields, :79-106 from_metadata and _boost_q12): .belief.law_strike.posterior.items.boost_q12 int32 rank 1 [130] (per item, the Q12 factor of a type item), .belief.law_strike.posterior.items.deep_sea_scale bool rank 1 [130] (per item), .belief.law_strike.posterior.items.deep_sea_tooth bool rank 1 [130] (per item), .belief.law_strike.posterior.items.sea_species bool rank 1 [421] (per engine species, not on the source species axis); version 2 counts: 179 observation, 129 calculator, 1 binding: 309",
  "previous": null,
  "schema": "pokezero.table-gate.leaves",
  "species_axis": {

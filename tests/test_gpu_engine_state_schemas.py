@@ -117,7 +117,8 @@ class StateSchemaTests(unittest.TestCase):
         # W19: one of its leaves alone, or both on an older layout than W06's, is not an accepted schema.
         for leaf in g.ITEM_PICK_FIELDS:
             self.assertNotIn(g.PRE_ITEM_PICK_FIELDS | {leaf}, g.STATE_SCHEMAS)
-        for older in g.STATE_SCHEMAS[6:]:
+        first_older = g.STATE_SCHEMAS.index(g.PRE_ITEM_PICK_FIELDS) + 1
+        for older in g.STATE_SCHEMAS[first_older:]:
             self.assertNotIn(older | set(g.ITEM_PICK_FIELDS), g.STATE_SCHEMAS)
         self.assertNotIn(g.STATE_FIELDS - {'multihit_draws'}, g.STATE_SCHEMAS)
         self.assertIn(g.PRE_MULTIHIT_FIELDS, g.STATE_SCHEMAS)

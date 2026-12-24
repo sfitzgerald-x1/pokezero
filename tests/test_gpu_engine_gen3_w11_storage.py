@@ -124,14 +124,14 @@ class OrdinaryPanelTests(unittest.TestCase):
         state = self.batched(raw)
         self.assertEqual(np.asarray(state.lock_on_counter)[0].tolist(), raw['lock_on_counter'])
         self.assertEqual(np.asarray(state.lock_on_target)[0].tolist(), raw['lock_on_target'])
-        later = g.W17_FIELDS + g.HELD_EXTRA_FIELDS
+        later = g.W17_FIELDS + g.HELD_EXTRA_FIELDS + g.CRIT_THIRD_FIELDS
         older = self.batched(self.raw(drop=LOCK_ON_FIELDS + later), installations=g.FRESH_CONSTRUCTION)
         self.assertEqual(np.asarray(older.lock_on_counter)[0].tolist(), [[0] * 6] * 2)
         self.assertEqual(np.asarray(older.lock_on_target)[0].tolist(), [[-1] * 6] * 2)
 
     def test_refusals(self):
         from gpu_engine import finite_gameplay_comparison as g
-        later = g.W17_FIELDS + g.HELD_EXTRA_FIELDS
+        later = g.W17_FIELDS + g.HELD_EXTRA_FIELDS + g.CRIT_THIRD_FIELDS
         with self.assertRaisesRegex(ValueError, 'partial Lock-On layout'):
             self.batched(self.raw(drop=('lock_on_target',) + later))
         with self.assertRaisesRegex(ValueError, 'Lock-On leaves on a layout from before W10'):

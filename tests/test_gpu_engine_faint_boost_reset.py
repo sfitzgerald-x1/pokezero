@@ -1,6 +1,7 @@
 """Measured dead-slot stage correction, tiny original default components only."""
 from _showdown_root import engine_showdown_root_str
 import ast
+from functools import partial
 import hashlib
 from pathlib import Path
 import subprocess
@@ -29,6 +30,10 @@ class FaintBoostResetTests(unittest.TestCase):
         cls.old=types.ModuleType('gpu_engine._original_faint_boost_fixture')
         cls.old.__package__='gpu_engine';sys.modules[cls.old.__name__]=cls.old
         exec(compile(cls.old_source,'<original546-transition>','exec'),vars(cls.old))
+        # Only the historical transition omits W22's required transformed flag.
+        held = cls.old.held
+        cls.old.held = types.SimpleNamespace(**vars(held))
+        cls.old.held.defense_modifier = partial(held.defense_modifier, transformed=False)
         # This transition predates the Toxic SwitchIn callback and still calls
         # the sleep-only helper. Restore it only in the historical fixture.
         old_entry = subprocess.check_output(['git', 'show', BASE + ':gpu_engine/entry.py'], text=True)
