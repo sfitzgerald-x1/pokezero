@@ -353,7 +353,8 @@ class StorageGenerationTests(unittest.TestCase):
         """Wave 4 (no lock leaf), Wave 3 W12/W08, W05, W13 and W03b: each gains the neutral lock leaves."""
         wave34 = ('stockpile_layers', 'active_move_actions', 'future_counter', 'future_move', 'future_damage',
                   'future_source', 'delayed_accuracy_draws')
-        later = W19_FIELDS + WAVE7_FIELDS + self.fgc.W17_FIELDS + self.fgc.HELD_EXTRA_FIELDS + self.fgc.CRIT_THIRD_FIELDS + self.fgc.LAST_ITEM_FIELDS + self.fgc.COPY_FIELDS + self.fgc.BOUNCE_ACCURACY_FIELDS
+        later = (W19_FIELDS + WAVE7_FIELDS + self.fgc.W17_FIELDS + self.fgc.HELD_EXTRA_FIELDS + self.fgc.CRIT_THIRD_FIELDS
+                 + self.fgc.LAST_ITEM_FIELDS + self.fgc.COPY_FIELDS + self.fgc.BOUNCE_ACCURACY_FIELDS + self.fgc.CALLER_FIELDS)
         post_wave4 = LOCK_FIELDS + later
         generations = [(post_wave4, 'PRE_LOCK_FIELDS'),
                        (post_wave4 + ('stockpile_layers',), 'PRE_STOCKPILE_FIELDS'),
@@ -370,8 +371,8 @@ class StorageGenerationTests(unittest.TestCase):
                 for name in drop:
                     if name == 'quick_claw_draw':
                         self.assertEqual(np.asarray(out.quick_claw_draw).tolist(), [-1])
-                    elif name == 'mimic_restore':
-                        self.assertTrue((np.asarray(out.mimic_restore) == -1).all())
+                    elif name in ('mimic_restore', 'last_attacker', 'prev_attacker'):
+                        self.assertTrue((np.asarray(getattr(out, name)) == -1).all(), name)
                     elif name not in ('bide_source', 'future_source', 'lock_on_target', 'party_order'):
                         self.assertFalse(np.asarray(getattr(out, name)).any(), name)
                     dtype = np.int8 if name in ('mimic_restore', 'pp_ups', 'last_used_type') else np.int32
@@ -380,7 +381,8 @@ class StorageGenerationTests(unittest.TestCase):
     def test_partial_and_ambiguous_layouts_refused(self):
         # Each is refused on the current layout and on wave 5's (without later leaves). The last three are intermediate
         # layouts no complete commit wrote: locks without W05's or W13's copy.
-        later = W19_FIELDS + WAVE7_FIELDS + self.fgc.W17_FIELDS + self.fgc.HELD_EXTRA_FIELDS + self.fgc.CRIT_THIRD_FIELDS + self.fgc.LAST_ITEM_FIELDS + self.fgc.COPY_FIELDS + self.fgc.BOUNCE_ACCURACY_FIELDS
+        later = (W19_FIELDS + WAVE7_FIELDS + self.fgc.W17_FIELDS + self.fgc.HELD_EXTRA_FIELDS + self.fgc.CRIT_THIRD_FIELDS
+                 + self.fgc.LAST_ITEM_FIELDS + self.fgc.COPY_FIELDS + self.fgc.BOUNCE_ACCURACY_FIELDS + self.fgc.CALLER_FIELDS)
         partial = (('lock_fatigue_draws',), ('bide_source',), LOCK_FIELDS[:5], ('multihit_draws',),
                    ('residual_tie_draws',), LOCK_FIELDS + ('residual_tie_draws',))
         for drop in (*partial, *(drop + later for drop in partial), LOCK_FIELDS):

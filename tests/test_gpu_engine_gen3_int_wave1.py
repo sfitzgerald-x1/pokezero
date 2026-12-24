@@ -752,7 +752,7 @@ class LayoutDecodeTests(unittest.TestCase):
             if set(dropped) & set(held) and not set(dropped) & set(w24):
                 dropped = (*dropped, *w18, *w24)
             if set(dropped) & set(w24):
-                dropped = (*dropped, *w26, *w27)
+                dropped = (*dropped, *w26, *w27, *w25)
             with self.subTest(dropped=dropped), self.assertRaisesRegex(ValueError, message):
                 ordinary_panel._batched({k: v for k, v in raw.items() if k not in dropped})
         # Wave 5's complete root keeps its lock leaves and gains the two W19 leaves as zero.
@@ -858,7 +858,7 @@ class W10GenerationLayoutTests(unittest.TestCase):
         raw = {k: v[0].tolist() for k, v in _arrays().items()}
         w19 = {k: v for k, v in raw.items()
                if k not in (*self.W10, 'lock_on_counter', 'lock_on_target', *g.W17_FIELDS, *g.HELD_EXTRA_FIELDS, *g.CRIT_THIRD_FIELDS,
-                            *g.LAST_ITEM_FIELDS, *g.COPY_FIELDS, *g.BOUNCE_ACCURACY_FIELDS)}
+                            *g.LAST_ITEM_FIELDS, *g.COPY_FIELDS, *g.BOUNCE_ACCURACY_FIELDS, *g.CALLER_FIELDS)}
         out = ordinary_panel._batched(w19, installations=g.FRESH_CONSTRUCTION).taunt_counter
         self.assertEqual((np.asarray(out).tolist(), np.asarray(out).dtype), ([[[0] * 6] * 2], np.int32))
         with self.assertRaisesRegex(ValueError, 'partial restriction layout'):

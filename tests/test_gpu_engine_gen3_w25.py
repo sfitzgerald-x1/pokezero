@@ -594,7 +594,9 @@ class AssistTests(W25Harness, unittest.TestCase):
                  (ASSIST, merge(party(0, self.USER, [SWIFT]), {'hp': [((0, 1), 0)]})),
                  (ASSIST, merge(party(0, self.USER, [SWIFT]), {'pp': [((0, 1, 0), 0)]})),
                  (ASSIST, party(0, self.USER, [NATUREPOWER])),
-                 (ASSIST, merge(party(0, [SWIFT], self.USER), {'active': [((0,), 1)], 'hp': [((0, k), 0) for k in (2, 3, 4, 5)]}))]
+                 (ASSIST, merge(party(0, [SWIFT], self.USER),
+                                {'active': [((0,), 1)], 'party_order': [((0,), [1, 0, 2, 3, 4, 5])],
+                                 'hp': [((0, k), 0) for k in (2, 3, 4, 5)]}))]
         s = self.run_lanes(lanes, pick=seat(0, [7, 7, 2, 0, 5, 5, 9, 11]))
         self.assertEqual(self.lost(s, 8), [SWIFT_DAMAGE, 0, SWIFT_DAMAGE, 0] + [SWIFT_DAMAGE] * 4)
         self.assertEqual(self.leaf(s, 'last_move', 7), [ASSIST] * 7)
@@ -604,7 +606,8 @@ class AssistTests(W25Harness, unittest.TestCase):
     def test_party_order_after_a_switch_and_donor_hidden_power(self):
         """Physical 2 is out after replacing physical 0: Showdown walks [2, 1, 0, 3], so draws 0-2 give Swift, Splash, Tackle.
         A teammate's Hidden Power Bug is the USER's Hidden Power Fire (R6). The other stream changes nothing (R7)."""
-        roster = merge(party(0, [SPLASH], [SWIFT], self.USER, [TACKLE]), {'active': [((0,), 2)]})
+        roster = merge(party(0, [SPLASH], [SWIFT], self.USER, [TACKLE]),
+                       {'active': [((0,), 2)], 'party_order': [((0,), [2, 1, 0, 3, 4, 5])]})
         fire = merge(party(0, self.USER, [HPBUG]), own('hidden_power_type', FIRE), own('hidden_power_power', 70))
         lanes = [(ASSIST, roster)] * 3 + [(ASSIST, fire)]
         picks = seat(0, [0, 1, 2, 0])
