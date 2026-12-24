@@ -320,12 +320,11 @@ class TableGateTests(unittest.TestCase):
             with self.subTest(label), self.assertRaisesRegex(G.Refused, G.HISTORICAL_LAST_ITEM_REFUSAL):
                 G.refuse_historical_last_item(bare, identity, metadata)
 
-    def test_the_canonical_v1_fixture_refuses_by_name(self):
-        """INTEGRATION-OWNED (review fix 1): the trusted v1 table-gate fixture stored no last_item and its later steps
-        are battles in progress, and its loaders pass no world metadata, so its load refuses by name (with its recorded
-        world's metadata it would be admitted only if that vocabulary named no eaten or used item). It is not refreshed
-        here; how it is made usable again (a sha256-keyed provenance supplement, or a v6 re-record) is an open question
-        for the reviewer."""
+    def test_the_canonical_v1_fixture_is_digest_bound_encode_only(self):
+        """The single SHA-256-pinned canonical v1 corpus in TRUSTED_HISTORICAL_FIXTURES (c754f58c...) loads for
+        encode_snapshot consumers only (observe never reads state.last_item), while still carrying the filled-last_item
+        marker so save_snapshot and refuse_last_item_fill refuse it; direct refuse_historical_last_item and any
+        1-byte-modified copy still fail closed by name."""
         G = self.G
         with np.load(ROOT / 'tests' / 'fixtures' / 'table_gate' / 'states.npz', allow_pickle=False) as data:
             stored = {k: data[k] for k in data.files}
@@ -337,6 +336,49 @@ class TableGateTests(unittest.TestCase):
                   for k in range(len(stored['steps']))]
         with self.assertRaisesRegex(G.Refused, G.HISTORICAL_LAST_ITEM_REFUSAL):
             G.refuse_historical_last_item(states, None)
+
+    @unittest.skipUnless(HAS_JAX, 'requires JAX')
+    def test_canonical_v1_fixture_loads_marked_and_modified_copy_refuses(self):
+        import tempfile, jax
+        from gpu_engine import table_gate_fixture as F
+        from gpu_engine.table_gate_world import FIXTURE
+        from gpu_engine.state import empty_state
+        G = self.G
+        with np.load(FIXTURE, allow_pickle=False) as data:
+            raw = {k: data[k] for k in data.files}
+        def _build_tree(prefix, mapping):
+            tree = {}
+            for k, arr in sorted(mapping.items()):
+                if not k.startswith(prefix):
+                    continue
+                parts = k[len(prefix):].split('.')
+                cur = tree
+                for p in parts[:-1]:
+                    cur = cur.setdefault(p, {})
+                cur[parts[-1]] = jax.ShapeDtypeStruct(arr.shape, arr.dtype)
+            def _to_nt(name, d):
+                fields = sorted(d)
+                NT = namedtuple(name, fields)
+                return NT(*(_to_nt(f'{name}_{f}', d[f]) if isinstance(d[f], dict) else d[f] for f in fields))
+            return _to_nt('PublicTpl', tree)
+        state_tpl = empty_state(32)
+        public_tpl = _build_tree('0/public.', raw)
+        snap, identity = G.load_snapshot(FIXTURE, state_tpl, public_tpl)
+        self.assertEqual(G.snapshot_digest(snap), F.STORED_STATE_SNAPSHOT_SHA256)
+        self.assertIn('state.last_item', snap.historical_fills)
+        with self.assertRaisesRegex(G.Refused, G.HISTORICAL_LAST_ITEM_REFUSAL):
+            G.refuse_last_item_fill(snap)
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / 'restamp.npz'
+            with self.assertRaisesRegex(G.Refused, G.HISTORICAL_LAST_ITEM_REFUSAL):
+                G.save_snapshot(out, snap, schema=G.SCHEMA, games=32)
+            # Perturb 1 byte of the canonical fixture: file_sha no longer matches TRUSTED_HISTORICAL_FIXTURES -> refuses!
+            mutated = {k: v.copy() for k, v in raw.items()}
+            mutated['1/state.turn'][0] = mutated['1/state.turn'][0] + 1
+            bad = Path(td) / 'mutated.npz'
+            np.savez(bad, **mutated)
+            with self.assertRaisesRegex(G.Refused, G.HISTORICAL_LAST_ITEM_REFUSAL):
+                G.load_snapshot(bad, state_tpl, public_tpl, expected_schema=G.LEGACY_SNAPSHOT_SCHEMA)
 
     def test_registry_and_schemas(self):
         G = self.G

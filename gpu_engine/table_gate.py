@@ -2086,8 +2086,17 @@ def _load_snapshot(path, state_template, public_template, *, expected_schema, it
     generation = 'current' if schema_rec.name == CURRENT_SNAPSHOT_SCHEMA else 'historical'
     refuse_missing_i2_nature(states, item_table, what=f'{generation} {schema_rec.name!r} snapshot')
     if 'state.last_item' in omitted:
-        # W24: a historical layout's last_item is filled only with zero eat / use history established (ruling C1).
-        refuse_historical_last_item(states, identity, world_metadata, what=f'historical {schema_rec.name!r} snapshot')
+        # W24: a historical layout's last_item is filled only with zero eat / use history established (ruling C1),
+        # EXCEPT the digest-bound canonical encode-only corpus pinned in TRUSTED_HISTORICAL_FIXTURES: its consumers
+        # only call encode_snapshot (observe never reads state.last_item), and _mark_filled_last_item + historical_fills
+        # STILL refuse save_snapshot and any replay root (refuse_last_item_fill). Any unpinned or 1-byte-modified
+        # historical file still goes through refuse_historical_last_item and fails closed.
+        trusted_canonical_encode_only = (
+            file_sha in fixtures
+            and validate_trusted_historical_fixture(fixtures[file_sha]).schema_name == schema_rec.name
+        )
+        if not trusted_canonical_encode_only:
+            refuse_historical_last_item(states, identity, world_metadata, what=f'historical {schema_rec.name!r} snapshot')
         _mark_filled_last_item(states)
     fills.extend(omitted)
     return Snapshot(steps, requested, states, publics), identity
