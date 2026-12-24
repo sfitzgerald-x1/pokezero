@@ -206,6 +206,10 @@ def map_spec(spec, *, metadata, seed, turn, active_turns, happiness, dex=None, h
         or (transform_last_moves is not None and any(bool(m) for m in transform_last_moves)))
     if noninitial_lock:
         forms=[form for s in sides for mon in s.pokemon for form in (mon,mon.pre_transform) if form is not None]
+        # Neither BattleSpec side carries the hit history or a possible Baton Pass chain.
+        if (any(normalize_id(m.id)=='furycutter' for form in forms for m in form.moves)
+                or (transform_last_moves is not None and any(normalize_id(m or '')=='furycutter' for m in transform_last_moves))):
+            reasons.append('fury-cutter-chain-unavailable')
         if any(normalize_id(m.id) in LOCKED_MOVES for form in forms for m in form.moves):
             reasons.append('locked-move-state-unavailable')
         if any(normalize_id(m.id) in TWO_TURN_MOVES for form in forms for m in form.moves):

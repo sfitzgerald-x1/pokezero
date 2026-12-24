@@ -83,6 +83,7 @@ Simulator (Pokemon Showdown at the pinned commit; Gen 3 view):
   failure (data/mods/gen4/abilities.ts:586-599), not part of runImmunity, so a kick blocked only by Wonder Guard
   (for example a Foresight'd Shedinja) does crash.
 """
+import hashlib
 import json
 from pathlib import Path
 from typing import Mapping, NamedTuple
@@ -104,11 +105,13 @@ MAX_BEAT_UP_HITS = 6               # a side has at most six Pokemon
 CRASH_MOVES = ("highjumpkick", "jumpkick")
 # The generated species rows (W17; docs/gen3/g11_low_kick_weight.md section 2).
 SPECIES_FILE = Path(__file__).with_name("gen3_special_damage_species.json")
+# Bind the generated Dex.mod('gen3') rows through this module's source pins (G11 §2).
+SPECIES_SHA256 = "83918002f88701794bc2ca2ea8f14096f7fd0a49b1056554d620cf2092aa1ebe"
 SPECIES_SCHEMA = "pokezero.gen3-special-damage-species.v1"
 SIMULATOR_COMMIT = "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7"
 # Vocabulary species that are not National Dex species (number 0, base Def 0): the generator writes no row for them
 # (generate_gen3_special_damage.cjs NON_DEX_SPECIES, the same ids). No team has one, so their table row is all 0, like '_none'.
-NON_DEX_SPECIES = ("missingno",)
+NON_DEX_SPECIES = ("missingno", "")
 
 
 class SpecialDamageTable(NamedTuple):
@@ -136,17 +139,19 @@ def from_metadata(metadata, species_data: Mapping[str, tuple]):
     species_data, or has a value that is not a positive int (g11 section 2: no default weight).
     """
     moves = metadata["vocabulary"]["moves"]
-    species = metadata["vocabulary"]["species"]
+    species = metadata["vocabulary"].get("species", metadata.get("species_names", ()))
+    if not species:
+        raise ValueError("special_damage: missing species vocabulary")
     missing = _missing_species(species, species_data)
     if missing:
         raise ValueError("special_damage: species data missing for vocabulary species: " + ", ".join(missing))
     rows = []
     for name in species:
-        if name == "_none" or name not in species_data:   # absent here: NON_DEX_SPECIES only, the rest refused above
+        if name == "_none" or name in NON_DEX_SPECIES:
             rows.append((0, 0, 0))
             continue
-        row = tuple(species_data[name])
-        if len(row) != 3 or any(type(v) is not int or v <= 0 for v in row):
+        row = species_data[name]
+        if not isinstance(row, (list, tuple)) or len(row) != 3 or any(type(v) is not int or v <= 0 for v in row):
             raise ValueError(f"special_damage: species data for {name} must be three positive ints, got {row!r}")
         rows.append(row)
     weight, atk, dfn = zip(*rows)
@@ -165,7 +170,10 @@ def load_species_data(path=SPECIES_FILE):
     schema, simulator revision or shape raises: a partly wrong file is never read as missing."""
     if not path.exists():
         return None
-    doc = json.loads(path.read_text(encoding="utf-8"))
+    raw = path.read_bytes()
+    if path == SPECIES_FILE and hashlib.sha256(raw).hexdigest() != SPECIES_SHA256:
+        raise ValueError("special_damage: generated species SHA-256 mismatch")
+    doc = json.loads(raw)
     if (type(doc) is not dict or set(doc) != {"schema", "generator", "simulator_commit", "columns", "species"}
             or doc["schema"] != SPECIES_SCHEMA or doc["simulator_commit"] != SIMULATOR_COMMIT
             or doc["columns"] != ["weighthg", "base_atk", "base_def"] or type(doc["species"]) is not dict
@@ -174,18 +182,31 @@ def load_species_data(path=SPECIES_FILE):
     return doc["species"]
 
 
+def _species_rows(metadata, species):
+    """An explicit override, even incomplete or None, never borrows missing values from the Dex."""
+    for key in ("special_damage_species", "species_data", "species_table"):
+        if key in metadata:
+            return metadata[key]
+    columns = ("species_weighthg", "species_base_atk", "species_base_def")
+    if not any(key in metadata for key in columns):
+        return load_species_data()
+    values = [metadata.get(key) for key in columns]
+    if all(isinstance(col, Mapping) for col in values):
+        return {name: tuple(col[name] for col in values) for name in species if all(name in col for col in values)}
+    if all(isinstance(col, (list, tuple)) and len(col) == len(species) for col in values):
+        return dict(zip(species, zip(*values)))
+    return None
+
+
 def wire_from_metadata(metadata):
-    """The step's table (Gen 3 batch W17). Species rows come from metadata['special_damage_species'] when the caller
-    supplies them (an authored pool), else from the generated file. If they are absent or lack a vocabulary species,
-    the move flags are kept and `species_ready` is False: Fury Cutter and the two kicks need no species data, and the
-    step refuses Low Kick and Beat Up."""
-    data = metadata.get("special_damage_species")
-    if data is None:
-        data = load_species_data()
-    species = metadata["vocabulary"].get("species", ("_none",))
-    if data is not None and not _missing_species(species, data):
+    """Retain move flags but refuse Low Kick and Beat Up if any required species row is unavailable."""
+    species = metadata["vocabulary"].get("species", metadata.get("species_names", ()))
+    data = _species_rows(metadata, species)
+    if data is not None and not isinstance(data, Mapping):
+        raise ValueError("special_damage: expected species rows keyed by species id")
+    if species and data is not None and not _missing_species(species, data):
         return from_metadata(metadata, data)
-    moves, zero = metadata["vocabulary"]["moves"], jnp.zeros(len(species), jnp.int32)
+    moves, zero = metadata["vocabulary"]["moves"], jnp.zeros(len(species) or 1, jnp.int32)
     flag = lambda names: jnp.asarray([name in names for name in moves])
     return SpecialDamageTable(flag(("lowkick",)), flag(("furycutter",)), flag(("beatup",)), flag(CRASH_MOVES),
                               zero, zero, zero, jnp.asarray(False))

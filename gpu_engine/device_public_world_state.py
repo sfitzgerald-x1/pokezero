@@ -296,6 +296,9 @@ def _materialize(root, start, tables, recipe, host_keys=None, transform_mapper=N
             raise ValueError('complete original sampled source party required')
         owner, foe = root.address.owner, 1-root.address.owner
         own, view = root.own, root.view
+        fury = tables.namespaces['moves'].get('furycutter', 0)
+        if fury and any(fury in view[key] for key in ('last_moves', 'revealed_moves') if view.get(key) is not None):
+            raise ValueError('public Fury Cutter chain not materialized')
         if any(bool(own[name]) for name in ('forced_switch', 'baton_pass', 'entry_pending')):
             raise ValueError('suspended/replacement/entry boundary not materialized')
         if host_keys is None:
@@ -304,7 +307,13 @@ def _materialize(root, start, tables, recipe, host_keys=None, transform_mapper=N
         else:
             arrays = _empty_arrays()
             arrays['keys'] = key.reshape(arrays['keys'].shape)
+        fury_fields = ('fury_cutter_mult', 'fury_cutter_turns')
+        trusted_fury = all(own.get(name) is not None for name in fury_fields)
+        if not trusted_fury and any(np.any(own[name]) for name in fury_fields if own.get(name) is not None):
+            raise ValueError('public Fury Cutter chain not materialized')
         for name in plans.OWN_MON_FIELDS + plans.OWN_SIDE_FIELDS:
+            if name in fury_fields and not trusted_fury:
+                continue  # Older roots must pass the public history check below.
             value = np.asarray(own[name])
             if value.shape != arrays[name][0, owner].shape or value.dtype != arrays[name].dtype:
                 raise ValueError('exact owner current cell shape/dtype: '+name)
@@ -483,6 +492,13 @@ def _materialize(root, start, tables, recipe, host_keys=None, transform_mapper=N
         weather, turn = int(view['weather'][0]), int(view['turn'][0])
         if not 0 <= weather <= 4 or turn < 1:
             raise ValueError('public weather/turn namespace malformed')
+        if fury:
+            # A last move alone proves neither a hit nor the chain length. Baton Pass can
+            # carry the chain from a benched member, and Transform can replace its slots.
+            noninitial = turn > 1 or arrays['active_turns'][0].any() or (arrays['last_move'][0] > 0).any()
+            for side in ((foe,) if trusted_fury else (owner, foe)):
+                if noninitial and any(fury in arrays[name][0, side] for name in ('moves', 'transform_moves', 'last_move')):
+                    raise ValueError('public Fury Cutter chain not materialized')
         stockpile_ids = {tables.namespaces['moves'].get(name, 0) for name in ('stockpile', 'spitup', 'swallow')} - {0}
         if stockpile_ids and (turn > 1 or int(arrays['active_turns'][0, owner]) > 0 or int(arrays['active_turns'][0, foe]) > 0):
             for side in (owner, foe):

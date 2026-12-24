@@ -575,6 +575,49 @@ class RefusalTests(W17Harness, unittest.TestCase):
                 self.play(self.build([(move, edits)]), self.chance(1), actions=[action])
         self.play(self.build([(SLEEPTALK, w05.merge(poisoned, asleep))]), self.chance(1))
 
+    def test_torment_forces_struggle_without_reading_beat_up_data(self):
+        from gpu_engine.restrictions import TORMENT
+        table = self.t.tables_from_metadata(transition_metadata(species_data=None))
+        self.assertFalse(bool(table.special_damage.species_ready))
+        edits = w05.merge(order_edit(0, POISONED), {
+            'pp': [((0, 0, slot), 0) for slot in (1, 2, 3)],
+            'last_move': [((0, 0), BEATUP)], 'volatile': [((0, 0), TORMENT)]})
+        state = self.build([(BEATUP, edits)])
+        out = self.play(state, self.chance(1), table=table)
+        self.assertEqual(int(out.last_move[0, 0, 0]), MOVES.index('struggle'))
+        self.assertEqual(int(out.pp[0, 0, 0, 0]), 10)
+        self.assertLess(int(out.hp[0, 1, 0]), 320)
+
+    def test_production_pool_species_and_both_readers(self):
+        meta = json.loads((HERE / 'fixtures/kernel_witness/part1_pool_metadata.json').read_text())
+        table = self.t.tables_from_metadata(meta)
+        rules = table.special_damage
+        self.assertTrue(bool(rules.species_ready))
+        names = meta['vocabulary']['species']
+        rows = self.sd.load_species_data()
+        self.assertEqual(len(rows), 419)
+        self.assertEqual(set(names) - {'_none', 'missingno'}, set(rows))
+        for name, expected in sd.SPECIES_DATA.items():
+            self.assertEqual(tuple(rows[name]), expected)
+        np.testing.assert_array_equal(np.stack([rules.weight_hg, rules.base_atk, rules.base_def], axis=1),
+                                      [rows.get(name, [0, 0, 0]) for name in names])
+        moves = meta['vocabulary']['moves']
+        state = self.build([(moves.index(name), {}) for name in ('lowkick', 'beatup')])
+        state = state._replace(moves=state.moves.at[:, 1].set(moves.index('splash')))
+        out = self.play(state, self.chance(2), table=table)
+        self.assertTrue((self.at(out, 'hp', 1) < 320).all())
+        np.testing.assert_array_equal(out.last_move[:, 0, 0], state.moves[:, 0, 0, 0])
+
+    def test_explicit_species_overrides_never_fall_back_to_the_dex(self):
+        meta = dict(vocabulary=dict(moves=MOVES), species_names=['', 'pikachu'])
+        for override in (dict(species_data={'pikachu': (123, 45, 67)}),
+                         dict(species_weighthg=[0, 123], species_base_atk=[0, 45], species_base_def=[0, 67])):
+            rules = self.sd.wire_from_metadata(dict(meta, **override))
+            self.assertTrue(bool(rules.species_ready))
+            self.assertEqual([int(col[1]) for col in (rules.weight_hg, rules.base_atk, rules.base_def)], [123, 45, 67])
+        for override in (dict(species_table=None), dict(species_data={}), dict(species_weighthg=[0, 123])):
+            self.assertFalse(bool(self.sd.wire_from_metadata(dict(meta, **override)).species_ready))
+
     def test_missing_species_rows_refuse_low_kick_and_beat_up_only(self):
         from gpu_engine import transition
         meta = transition_metadata(species_data=None)      # 'authored' is in no simulator file
@@ -842,6 +885,67 @@ class FutureIdentityTests(unittest.TestCase):
         orders = po.host_native_successor([(0, 2, 1, 3, 4, 5), IDENTITY], [0, 0], [[1] * 6] * 2, [0, 0],
                                           (E(switch=1, drag=True), E()))
         self.assertEqual(orders, ((0, 2, 1, 3, 4, 5), tuple(IDENTITY)))
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class FuryCutterWorldTests(unittest.TestCase):
+    def test_device_owner_counters_and_unavailable_chains(self):
+        from dataclasses import replace
+        from gpu_engine import device_public_world_state as mapping, device_public_worlds as plans
+        from test_gpu_engine_device_public_teacher import facts, fixtures
+
+        for owner in (0, 1):
+            for foe_knows in (False, True):
+                # Keep the synthetic source's fourth slot for Fury Cutter. Avoid the unrelated I2 nature gate.
+                source, meta = fixtures.source_fixture()
+                meta['vocabulary']['moves'][4] = 'furycutter'
+                moves = tuple(meta['vocabulary']['moves'][1:5 if foe_knows else 4])
+                source = replace(source, universes={
+                    key: replace(u, variants=tuple(replace(v, moves=moves, item='leftovers') for v in u.variants))
+                    for key, u in source.universes.items()})
+                with mock.patch.object(fixtures, 'source_fixture', return_value=(source, meta)):
+                    context, _, starts, tables, recipe = facts(owner)
+                state = context.state
+                state = state._replace(fury_cutter_mult=state.fury_cutter_mult.at[0, owner, 0].set(2),
+                                       fury_cutter_turns=state.fury_cutter_turns.at[0, owner, 0].set(1),
+                                       active_turns=state.active_turns.at[0, owner].set(1))
+                root = plans.detach_root(context._replace(state=state), tables.source, row=0, owner=owner,
+                                         enable_device_worlds=True)
+                world = mapping.materialize(root, starts.starts[0], tables, recipe)
+                if not foe_knows:
+                    self.assertEqual(world.refusals, ())
+                    self.assertEqual(int(world.state.fury_cutter_mult[0, owner, 0]), 2)
+                    self.assertEqual(int(world.state.fury_cutter_turns[0, owner, 0]), 1)
+                    own = dict(root.own)
+                    del own['fury_cutter_turns'], own['fury_cutter_mult']
+                    world = mapping.materialize(replace(root, own=own), starts.starts[0], tables, recipe)
+                self.assertIsNone(world.state)
+                self.assertEqual(world.refusals, ('public Fury Cutter chain not materialized',))
+
+    def test_v5_chain_on_either_side_and_exact_zero_controls(self):
+        from gpu_engine.v5_hypothetical_state import map_spec
+        from pokezero.engine_world import BattleSpec, MoveSpec, PokemonSpec, SideSpec
+
+        def side(name):
+            mon = PokemonSpec(id='machamp', level=100, types=('normal',), hp=320, maxhp=320, attack=200,
+                              defense=200, special_attack=200, special_defense=200, speed=200,
+                              moves=(MoveSpec(id=name, pp=10, disabled=False),), status='none',
+                              ability='none', item='none', gender='M', base_types=('normal',))
+            return SideSpec(pokemon=(mon,))
+
+        for carrier in (0, 1, None):
+            spec = BattleSpec(*(side('furycutter' if seat == carrier else 'splash') for seat in (0, 1)))
+            for turn in (1, 2):
+                result = map_spec(spec, metadata=transition_metadata(), seed=1, turn=turn,
+                                  active_turns=(turn-1, turn-1), happiness=((255,), (255,)),
+                                  party_order=(IDENTITY, IDENTITY))
+                if turn > 1 and carrier is not None:
+                    self.assertIsNone(result.state)
+                    self.assertEqual(result.refusals, ('fury-cutter-chain-unavailable',))
+                else:
+                    self.assertEqual(result.refusals, ())
+                    self.assertFalse(np.asarray(result.state.fury_cutter_mult).any())
+                    self.assertFalse(np.asarray(result.state.fury_cutter_turns).any())
 
 
 class ProvenanceTests(unittest.TestCase):

@@ -40,7 +40,7 @@ OWN_MON_FIELDS = (
     'choice_move', 'last_move', 'encore_move', 'encore_counter', 'charge_move',
     'charge_counter', 'item', 'ability', 'base_ability', 'boosts', 'volatile',
     'confusion_counter', 'protect_counter', 'substitute_hp', 'trap_source',
-    'truant_loaf',
+    'truant_loaf', 'fury_cutter_mult', 'fury_cutter_turns',
 )
 OWN_SIDE_FIELDS = (
     'active', 'last_action_kind', 'last_action_index', 'entry_pending',

@@ -1081,7 +1081,7 @@ def _reachable_moves(state,table,flag,actions,requested,replacement):
     slot=jnp.clip(jnp.where(resumed,state.queued_actions,actions),0,3)
     lock_choice=get_locked_move(state)
     chosen=jnp.where(lock_choice.held & (lock_choice.move>0),lock_choice.move,own[rows,sides,slot])
-    acting&=jnp.any(usable_moves(state),axis=-1) & ~(lock_choice.held & (lock_choice.move==0))
+    acting&=~request_law.dispatches_struggle(state,table.restrictions,usable=usable_moves(state)) & ~(lock_choice.held & (lock_choice.move==0))
 
     def executes(candidate,wanted):
         found=wanted[candidate]
