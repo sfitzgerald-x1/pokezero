@@ -40,6 +40,11 @@ from typing import Any, Mapping, NamedTuple
 KEY = 'set_source'
 SHA_KEY = 'set_source_sha256'
 DEFAULT = 'pinned'
+# March shares the April champion's tokens and model binding. Neither identifies a
+# declared source on its own. Keep these defaults independent of the monthly registry.
+_DEFAULT_CATEGORY_VOCABULARY_SHA256 = '66627e048ac8a07053599b32398211579ec3216f51a390f74442ebb4c64650e8'
+_DEFAULT_CATEGORY_BINDING = '6a4fcb1266edfdcd76372e428989af0f3092ef79dc944d62116fbe3e09198a99'
+
 # The category vocabulary recipe of every lineage: the champion's (base rows, the v4 feature pack, 16 spare rows).
 # A tuple of pairs, so nothing can change it in place; dict(VOCABULARY_RECIPE) is the recipe.
 VOCABULARY_RECIPE = (('oov_buckets', 16), ('include_feature_pack_v4', True))
@@ -422,6 +427,8 @@ def name_of_category_vocabulary(category_vocabulary_sha256: Any) -> str | None:
     lineage's). The digest must be exactly a str."""
     if type(category_vocabulary_sha256) is not str:
         raise _refuse(f'set source: a category vocabulary digest is a str, not {type(category_vocabulary_sha256).__name__}')
+    if category_vocabulary_sha256 == _DEFAULT_CATEGORY_VOCABULARY_SHA256:
+        return None
     for name in _registry():
         if lineage(name).category_vocabulary_sha256 == category_vocabulary_sha256:
             return name
@@ -435,6 +442,8 @@ def name_of_category_binding(category_vocabulary_binding: Any) -> str | None:
     if type(category_vocabulary_binding) is not str:
         raise _refuse(f'set source: a category vocabulary binding is a str, not '
                       f'{type(category_vocabulary_binding).__name__}')
+    if category_vocabulary_binding == _DEFAULT_CATEGORY_BINDING:
+        return None
     for name in _registry():
         if lineage(name).category_vocabulary_binding == category_vocabulary_binding:
             return name

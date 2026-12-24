@@ -40,8 +40,9 @@ PIN_ROOT_ENV = {
     'sets-c211813a': 'POKEZERO_SEARCH_TABLES_ROOT_C211813A',
     'sets-51d66c40': 'POKEZERO_SEARCH_TABLES_ROOT_51D66C40',
 }
+DECEMBER_REVISION = '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
 REVISION_ROOT_ENV = {'f76228a1354b5d0f307ca2d16101294ad3a2308b': 'POKEZERO_SHOWDOWN_ROOT',
-                     '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7': 'POKEZERO_SEARCH_TABLES_ROOT_24C80EEF'}
+                     DECEMBER_REVISION: 'POKEZERO_SEARCH_TABLES_ROOT_24C80EEF'}
 # The Intimidate holders of the registered sets.json files (one ability each).
 INTIMIDATE_HOLDERS = frozenset({'arbok', 'arcanine', 'tauros', 'gyarados', 'granbull', 'stantler', 'hitmontop',
                                 'mightyena', 'masquerain', 'mawile', 'salamence'})
@@ -147,8 +148,10 @@ class IntimidateDeferredTriggerReachabilityTest(unittest.TestCase):
         from pokezero.search_tables import SEARCH_TABLE_PINS
         for name, pin in SEARCH_TABLE_PINS.items():
             source = self._pin_source(name)
+            # Monthly snapshots select sets only. All declared formats use December mechanics.
+            revision = pin.showdown_commit if pin.name == 'pinned' else DECEMBER_REVISION
             engine = PublicBattleBeliefEngine(format_id=source.metadata.format_id, set_source=source,
-                                              simulator_revision=pin.showdown_commit)
+                                              simulator_revision=revision)
             for key, universe in source.universes.items():
                 for moves in ((), ('notarealmove',)):   # an ordinary state, then the off-script whole-pool fallback
                     summary = source.summarize(format_id=source.metadata.format_id, species=universe.species, revealed_moves=moves)

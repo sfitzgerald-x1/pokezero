@@ -10,6 +10,7 @@ Oracles independent of the modules under test:
 """
 import ast
 import copy
+from dataclasses import replace
 import gc
 import pickle
 import hashlib
@@ -270,11 +271,24 @@ class LookupTests(RefusalAssertions):
         april = rulesets.of(None, None)
         self.assertEqual(ActorContract.for_set_source(april.set_source, april.mechanics_revision).identity(),
                          ActorContract.champion().identity())
-        with _registered(DEC_REV):
-            december = rulesets.get(DEC)
-            contract = ActorContract.for_set_source(december.set_source, december.mechanics_revision)
-            self.assertEqual((contract.set_source, contract.mechanics_revision, contract.showdown_revision),
-                             (DEC_SETS, DEC_REV, DEC_REV))
+        champion = ActorContract.champion()
+        self.assertIsNone(champion.set_source)
+        for name in (DEC, *(row[0] for row in MONTHLY)):
+            with self.subTest(format=name):
+                rules = rulesets.get(name)
+                record = set_source.lineage(rules.set_source)
+                contract = ActorContract.for_set_source(rules.set_source, rules.mechanics_revision)
+                self.assertEqual((contract.set_source, contract.mechanics_revision, contract.showdown_revision),
+                                 (record.pin, DEC_REV, DEC_REV))
+                self.assertEqual(contract.belief_set_source_hash, record.source_hash)
+                self.assertEqual(contract.category_vocab_sha256, record.category_vocabulary_sha256)
+                if name == 'gen3rb-2026-03':
+                    self.assertEqual(contract.category_vocab_sha256, champion.category_vocab_sha256)
+                else:
+                    with self.assertRaisesRegex(ValueError, 'needs that set source declared'):
+                        replace(champion, category_vocab_sha256=contract.category_vocab_sha256)
+                with self.assertRaisesRegex(ValueError, 'needs that set source declared'):
+                    replace(champion, belief_set_source_hash=contract.belief_set_source_hash)
 
 
 class HostileInputTests(RefusalAssertions):
