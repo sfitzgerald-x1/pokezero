@@ -356,7 +356,7 @@ class SnatchBoundaryTests(unittest.TestCase):
         self.assertEqual(rules['swallow'], {'moves': ['metronome']})
         self.assertNotIn('moves', rules['spitup'])       # Spit Up has no snatch flag
 
-    def test_snatch_admitted_and_metronome_still_refused(self):
+    def test_snatch_and_metronome_admitted(self):
         from gpu_engine import ported
         plist = ported.load()
         names = {key: ['_none', *sorted(set(ids) | {'normal', 'a'} if key in ('types', 'species') else ids)]
@@ -373,15 +373,9 @@ class SnatchBoundaryTests(unittest.TestCase):
         for move in ('stockpile', 'swallow'):
             self.assertEqual(refusals(member(0, move, 'snatch')), ())
             self.assertEqual(refusals(member(0, move), member(1, 'snatch')), ())
-        thief = 'metronome'
-        self.assertNotIn(thief, plist.moves)
-        for move in ('stockpile', 'swallow'):
-            with self.subTest(move=move, thief=thief):
-                rule = ported.Finding(0, 0, 'move', move, f'W16:{move}:invalid_with:move:{thief}')
-                self.assertEqual(set(refusals(member(0, move, thief))),
-                                 {rule, ported.Finding(0, 0, 'move', thief, 'unported')})
-                self.assertEqual(set(refusals(member(0, move), member(1, thief))),
-                                 {rule, ported.Finding(1, 0, 'move', thief, 'unported')})
+            self.assertEqual(refusals(member(0, move, 'metronome')), ())
+            self.assertEqual(refusals(member(0, move), member(1, 'metronome')), ())
+
 
 
 class FragmentTests(unittest.TestCase):

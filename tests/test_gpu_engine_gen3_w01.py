@@ -498,16 +498,17 @@ class TransitionTests(unittest.TestCase):
         passed roll (data/mods/gen3/scripts.ts:329-340,398-404) and never reaches setStatus, so Limber says nothing.
         0 Limber Ghost: nothing revealed. 1 Limber Normal: -immune [from] ability: Limber, revealed (control). 2/4 the roll
         misses (99 >= 75) on the Ghost / the Normal holder: nothing. 3/5 the target Protects: nothing. 6 Limber
-        Normal/Ghost: nothing. 7 Splash."""
+        Normal/Ghost: nothing. 7 Foresight removes Ghost immunity and reveals Limber."""
+        from gpu_engine.markers import FORESIGHT
         limber = {'ability': [((1, 0), LIMBER)]}
         ghost = self.merge(limber, {'types': [((1, 0, 0), GHOST)]})
         protect = {'moves': [((1, 0, 0), PROTECT)]}
         lanes = [(GLAREM, ghost), (GLAREM, limber), (GLAREM, ghost), (GLAREM, self.merge(ghost, protect)), (GLAREM, limber),
                  (GLAREM, self.merge(limber, protect)), (GLAREM, self.merge(limber, {'types': [((1, 0, 1), GHOST)]})),
-                 (SPLASH, limber)]
+                 (GLAREM, self.merge(ghost, {"volatile": [((1, 0), FORESIGHT)]}))]
         miss = {(0, 6): 99}
         out = self.device(lanes, draws=[{}, {}, miss, {}, miss])
-        self.assertEqual(np.asarray(out.trackers.shown_ability)[:, 1, 0].tolist(), [0, LIMBER, 0, 0, 0, 0, 0, 0])
+        self.assertEqual(np.asarray(out.trackers.shown_ability)[:, 1, 0].tolist(), [0, LIMBER, 0, 0, 0, 0, 0, LIMBER])
         self.assertEqual(self.at(out.step.state, 'status', 1).tolist(), [NONE] * N)
 
 

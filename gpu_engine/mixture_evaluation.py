@@ -281,8 +281,9 @@ def policy_opponent(model_config: Any, tables: Any, format_row: int | None):
     """A mixture policy in the opponent's seat: the candidate's own rule, raw greedy over legal actions."""
     from . import engine_device_observation as encoder, v2_engine_evaluation_device as device, v5_model
 
-    def choose(params, state, public, sides, legal, seeds, requests):
-        observation = shown_as(device._observe(state, public, sides, legal, tables), format_row)
+    def choose(params, state, public, sides, legal, seeds, requests, *, known_disabled=None):
+        observation = device._observe(state, public, sides, legal, tables, known_disabled=known_disabled)
+        observation = shown_as(observation, format_row)
         output = v5_model.forward(params, encoder.actor_inputs(observation), model_config, compute_dtype='float32')
         action, valid = device._choose(output, observation)
         return encoder.map_actions(observation, state, sides, action), valid

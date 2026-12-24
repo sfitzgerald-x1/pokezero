@@ -111,6 +111,28 @@ class ImprisonPrivacyTests(StepHarness, unittest.TestCase):
             rejected, disclosed = request_view.imprison_rejection(state, table, eligible, action)
             self.assertFalse(np.asarray(rejected).any() or np.asarray(disclosed).any())
 
+    def test_evaluation_retries_accumulate_without_disclosing_the_next_slot(self):
+        from types import SimpleNamespace
+        import jax.numpy as j
+        from gpu_engine import mixture_evaluation_device as mixture, v2_engine_evaluation_device as v2, request_view
+        state = self.build([(IMPRISON_MOVE, merge(bits(0, IMPRISON), slot(0, 1, TACKLE), slot(0, 2, GROWL),
+                                                slot(0, 3, 0), slot(1, 0, TACKLE), slot(1, 1, GROWL)))])
+        yes = j.ones((1, 2), bool)
+        deciding = j.asarray([[False, True]])  # seat zero already committed
+        for module in (v2, mixture):
+            batch = SimpleNamespace(switch_rejected=deciding, known_disabled=j.zeros((1, 2, 4), bool))
+            for index in range(3):
+                shown = request_view.shown_mask(state, self.table, batch.switch_rejected, batch.known_disabled)
+                self.assertEqual(shown[0, 1, :4].tolist(), [i >= index for i in range(4)])
+                ok = j.asarray([[True, index == 2]])
+                retry, switches, disabled, rejected = module._retry_choices(
+                    batch, state, self.table, j.asarray([[0, index]]), yes, deciding, ~yes, yes, ok, yes[:, 0])
+                self.assertEqual(rejected.tolist(), [index < 2])
+                self.assertEqual(retry.tolist(), [[False, index < 2]])
+                self.assertEqual(switches.tolist(), deciding.tolist())
+                self.assertEqual(disabled[0, 1].tolist(), [i <= index and i < 2 for i in range(4)])
+                batch.known_disabled = disabled
+
     def test_shown_mask_removes_known_slots_and_never_empties_a_request(self):
         """Lane 0 slot 0 known: only it leaves the request. Lane 1 every slot known (the simulator never gets there):
         slot 0, Struggle, stays. Lanes 2 / 3 nothing known: the plain request."""

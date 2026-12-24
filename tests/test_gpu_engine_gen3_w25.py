@@ -6,7 +6,7 @@ Engine changes under test (gpu_engine/callers.py is batch M12-mod's, frozen, tes
 - gpu_engine/transition.py: MoveTable.callers (41); ChanceInputs.caller_pick / metronome (11, 12), saved in
   caller_pick_draws / metronome_draws while a turn is suspended; the dispatch block after Sleep Talk's choice;
 - gpu_engine/state.py: the four record leaves and the two saved copies (84-89);
-- gpu_engine/ported/m12.json: admits Nature Power only.
+- gpu_engine/ported/m12.json: admits all four callers.
 
 Rules are WIRE-RULINGS.md M12 (R1-R9). Classes ending in SimulatorTests replay the same scenarios on a built Showdown
 (POKEZERO_ENGINE_SHOWDOWN_ROOT, node); the expected values on both sides are the literals written here.
@@ -242,34 +242,36 @@ class FragmentDeltaTests(unittest.TestCase):
 
     def test_literal_fragment(self):
         doc = json.loads(json.dumps(self.doc))
-        self.assertTrue(doc['moves'][0].pop('note'))
-        self.assertEqual(doc, {
-            'schema': 'pokezero.ported.fragment.v1', 'batch': 'W25',
-            'moves': [{'id': 'naturepower', 'family': 'single', 'source': 'data/mods/gen3/moves.ts:447',
-                       'test': 'tests/test_gpu_engine_gen3_w25.py'}],
-            'abilities': [], 'items': [], 'noop': {'moves': [], 'abilities': [], 'items': []}, 'conditional': [], 'retires': []})
+        self.assertEqual([row['id'] for row in doc['moves']], ['naturepower', 'assist', 'metronome', 'mirrormove'])
+        self.assertEqual(doc['batch'], 'W25')
+        self.assertEqual([row['source'] for row in doc['moves']],
+                         ['data/mods/gen3/moves.ts:447', 'data/mods/gen3/moves.ts:23',
+                          'data/mods/gen4/moves.ts:859', 'data/mods/gen3/moves.ts:428'])
+        for row in doc['moves']:
+            self.assertEqual(row['family'], 'single')
+            self.assertTrue((ROOT / row['test']).is_file())
+        self.assertEqual(doc['retires'], [])
+        self.assertEqual(doc['conditional'], [])
 
-    def test_the_delta_is_one_admitted_move(self):
-        self.assertEqual(self.after.moves - self.before.moves, {'naturepower'})
+    def test_the_delta_is_four_admitted_moves(self):
+        self.assertEqual(self.after.moves - self.before.moves, set(CALLERS))
         self.assertFalse(self.before.moves - self.after.moves)
         for field in ('abilities', 'items', 'noop_moves', 'noop_abilities', 'noop_items', 'rules', 'retired'):
             self.assertEqual(getattr(self.after, field), getattr(self.before, field), field)
         self.assertEqual(set(self.after.batches) - set(self.before.batches), {'W25'})
         self.assertIn('swift', self.before.moves)                      # the only callee an admitted caller reaches
 
-    def test_the_other_three_stay_refused(self):
-        """M12.R1 and R9 let the batch refuse admission; the wire alone never admits."""
+    def test_all_callers_admitted(self):
         vocabulary = dict(moves=['_none', *CALLERS], abilities=['_none'], items=['_none'], species=['_none', 'a'], types=TYPES)
         found = self.p.unported([self.p.Member(0, 0, 1, (1, 0), (1, 2, 3, 4), 0, 0)], vocabulary, ported=self.after)
-        self.assertEqual({(f.id, f.rule) for f in found if f.kind == 'move'},
-                         {(name, 'unported') for name in CALLERS[:3]})
+        self.assertEqual(found, ())
 
     def test_proof_families(self):
         doc = json.loads((ROOT / 'gpu_engine/proof_families.json').read_text(encoding='utf-8'))
         rows = {k: (v['status'], v['wire_batch']) for section in doc.values() if isinstance(section, dict)
                 for k, v in section.items() if isinstance(v, dict) and 'wire_batch' in v and k[3:] in CALLERS}
-        self.assertEqual(rows, {'SG-naturepower': ('TODAY', None), 'SG-metronome': ('WAIT', 'W25'),
-                                'SG-assist': ('WAIT', 'W25'), 'SG-mirrormove': ('WAIT', 'W25')})
+        self.assertEqual(rows, {'SG-naturepower': ('TODAY', None), 'SG-metronome': ('TODAY', None),
+                                'SG-assist': ('TODAY', None), 'SG-mirrormove': ('TODAY', None)})
 
 
 # ------------------------------------------------------------------------------------------------ the wire module
@@ -305,7 +307,13 @@ class WireTableTests(unittest.TestCase):
         order = list(self.c.GEN3_METRONOME_ORDER)
         self.assertEqual([name for name in order if name in ORDER], ORDER)
         md = json.loads((HERE / 'fixtures/kernel_witness/part1_pool_metadata.json').read_text())
+        generated = self.w.from_metadata(md)
+        self.assertEqual([md["vocabulary"]["moves"][int(i)] for i in generated.table.metronome_moves], order)
         self.w.from_metadata(dict(md, metronome_order=order))
+        partial = json.loads(json.dumps(md))
+        partial["moves"][partial["vocabulary"]["moves"].index("pound")]["num"] = 1
+        with self.assertRaisesRegex(ValueError, "METRONOME_ORDER"):
+            self.w.from_metadata(partial)
         order[0], order[1] = order[1], order[0]
         with self.assertRaisesRegex(ValueError, 'METRONOME_ORDER: rank 0 expected pound, got karatechop'):
             self.w.from_metadata(dict(md, metronome_order=order))
@@ -327,7 +335,7 @@ class WireTableTests(unittest.TestCase):
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
 class PartyOrderTests(unittest.TestCase):
-    """M12.R9: a -1 never reaches take_along_axis; and the one place W17's leaf plugs in."""
+    """M12.R9: only present donors in W17 party order are eligible."""
     @classmethod
     def setUpClass(cls):
         import jax.numpy as j
@@ -335,33 +343,19 @@ class PartyOrderTests(unittest.TestCase):
         cls.j, cls.w, cls.c = j, caller_wire, callers
 
     def test_short_party_after_a_switch(self):
-        """Three members, physical 1 switched in for 0: Showdown's order is [1, 0, 2]. Physical 5 holds a planted Swift that
-        no real absent slot has, so a -1 that wrapped to the last member would show."""
-        orders = self.j.asarray([[1, 0, 2, -1, -1, -1], [2, -1, 0, -1, 1, -1], [5, 4, 3, 2, 1, 0], [-1] * 6], self.j.int32)
-        got = np.asarray(self.w.complete_permutation(orders))
-        self.assertEqual(got.tolist(), [[1, 0, 2, 3, 4, 5], [2, 3, 0, 4, 1, 5], [5, 4, 3, 2, 1, 0], [0, 1, 2, 3, 4, 5]])
-        moves = np.zeros((1, 6, 4), np.int32)
-        moves[0, 0, 0], moves[0, 1, 0], moves[0, 2, 0], moves[0, 5, 0] = TACKLE, ASSIST, SPLASH, SWIFT
-        raw = np.asarray(self.c.party_order_moves(moves, orders[:1]))
-        self.assertIn(SWIFT, raw[0, 3])                              # the hazard: raw -1 reads physical slot 5
-        done = np.asarray(self.c.party_order_moves(moves, got[:1]))
-        self.assertEqual(done[0, :, 0].tolist(), [ASSIST, TACKLE, SPLASH, 0, 0, SWIFT])      # position 5 is slot 5 itself
-
-    def test_provisional_order_and_the_w17_leaf(self):
         j = self.j
-        side = j.asarray([0, 1, 0], j.int32)
-        state = SimpleNamespace(active=j.asarray([[2, 0], [0, 3], [0, 0]], j.int32))
-        order, position = self.w.party_order(state, side)
-        self.assertEqual(np.asarray(order).tolist(), [[2, 1, 0, 3, 4, 5], [3, 1, 2, 0, 4, 5], [0, 1, 2, 3, 4, 5]])
-        self.assertEqual(np.asarray(position).tolist(), [0, 0, 0])
-        # W17's leaf wins as soon as the state has it. 0 -> 2 -> 1 gives [1, 2, 0], which the provisional order cannot know.
-        leaf = np.full((3, 2, 6), -1, np.int32);leaf[:, :, :3] = [1, 2, 0]
-        state = SimpleNamespace(active=j.asarray([[1, 1]] * 3, j.int32), party_order=j.asarray(leaf))
-        order, position = self.w.party_order(state, side)
-        self.assertEqual(np.asarray(order).tolist(), [[1, 2, 0, 3, 4, 5]] * 3)
-        self.assertEqual(np.asarray(position).tolist(), [0, 0, 0])
-        provisional, _ = self.w.party_order(SimpleNamespace(active=state.active), side)
-        self.assertNotEqual(np.asarray(provisional).tolist(), np.asarray(order).tolist())
+        moves = j.zeros((2, 2, 6, 4), j.int32).at[:, 0, :, 0].set(
+            j.asarray([TACKLE, ASSIST, SPLASH, 0, 0, SWIFT]))
+        state = SimpleNamespace(active=j.ones((2, 2), j.int32), moves=moves,
+            species=j.broadcast_to(j.asarray([1, 2, 3, 0, 0, 0]), (2, 2, 6)),
+            party_order=j.broadcast_to(j.asarray([1, 2, 0, 3, 4, 5]), (2, 2, 6)).at[1, 0].set(-1))
+        ordered = self.w.ordered_moves(state, j.zeros(2, j.int32))
+        self.assertEqual(ordered[0, :, 0].tolist(), [ASSIST, SPLASH, TACKLE, 0, 0, 0])
+        self.assertFalse(bool(ordered[1].any()))
+
+    def test_missing_order_is_not_inferred_from_the_active(self):
+        with self.assertRaises(AttributeError):
+            self.w.ordered_moves(SimpleNamespace(active=self.j.zeros((1, 2), self.j.int32)), self.j.asarray([0]))
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')

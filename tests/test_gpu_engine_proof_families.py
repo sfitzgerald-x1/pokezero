@@ -58,13 +58,8 @@ What is enforced:
   the table's family members plus the two doubles-only exception members, and reads each family's branches as the
   table lists them.
 
-Gen 3 batch W05 (wave-2 refit on K): the waiting-family fixtures that used D03a (WAIT at W05 before W05 landed) now use
-SG-assist, a family that is still WAIT (at W25) with the same shape for these checks: one status / wire_batch pair
-that check_wire_batches and the verifier read, no owner-decision metadata, and no admitted member. Each such test also
-keeps D03a's history: the same mutation on D03a, TODAY now, is flagged as a TODAY family naming a wire batch. The
-unadmitted-member fixture on D04a uses Assist (SG-assist, WAIT at W25; Beat Up until W17 admitted it) instead of
-Double Kick, which W05 admits; the
-Double Kick case is kept against the pre-W05 admission set.
+All live families are TODAY. Waiting-family tests use synthetic status changes, and the
+unadmitted-member test adds a synthetic move. Historical controls retain the pre-W05 admission set.
 
 Run: python -B -m unittest tests.test_gpu_engine_proof_families
 """
@@ -192,15 +187,12 @@ W11_ADMITTED_FAMILIES = ('S22', 'S23', 'SG-minimize')
 W21_ITEM_LEAVES = {'brightpowder': 'evasion_item', 'laxincense': 'evasion_item', 'machobrace': 'macho_brace',
                    'quickclaw': 'quick_claw', 'focusband': 'focus_band', 'kingsrock': 'kings_rock',
                    'shellbell': 'shell_bell'}
-# The waiting-family fixture of the wire-batch tests (D03a's role until W05, SG-magiccoat's until W27): still WAIT, at
-# W25, no admitted member, no owner-decision metadata.
+# Restore the historical WAIT status only in the negative controls.
 WAITING_FIXTURE, WAITING_FIXTURE_BATCH = 'SG-assist', 'W25'
 # Gen 3 batch W17 (gpu_engine/ported/m11d.json) admits the five special-damage moves; their four families are TODAY.
 W17_MOVES = frozenset(('lowkick', 'furycutter', 'highjumpkick', 'jumpkick', 'beatup'))
 W17_ADMITTED_FAMILIES = ('S20', 'SG-lowkick', 'SG-furycutter', 'SG-beatup')
-# The unadmitted-member fixture of the status test (Double Kick's role until W05, Beat Up's until W17): Assist, WAIT at
-# W25.
-UNADMITTED_MOVE, UNADMITTED_MOVE_FAMILY = 'assist', 'SG-assist'
+UNADMITTED_MOVE = 'syntheticunported'
 # The spec keys only a WAIT_OWNER_DECISION family may carry (mechanic_proof_verify._FAMILY_SPEC_OWNER_DECISION).
 OWNER_DECISION_SPEC_KEYS = frozenset(('decision', 'candidate_wire_batch'))
 # X23 is decided and W03b admits Psywave (gpu_engine/ported/m11a_psywave.json:3, :5): SG-psywave is TODAY, and no live
@@ -258,7 +250,8 @@ def admitted_now():
     """What the ported list admits on this tree, by kind (the 54 no-op items are #noeffect's names, not keys)."""
     plist = ported.PORTED
     return {'move': set(plist.moves), 'ability': set(plist.abilities),
-            'item': set(plist.items) - set(ported.GEN3_NOEFFECT_ITEMS)}
+            'item': (set(plist.items) - set(ported.GEN3_NOEFFECT_ITEMS)) |
+                    ({NOEFFECT} if set(ported.GEN3_NOEFFECT_ITEMS) <= plist.noop_items else set())}
 
 
 def refs(fam, field='members'):
@@ -1367,12 +1360,12 @@ class FamilyTableTests(unittest.TestCase):
     def test_wire_batches_negative(self):
         # Gen 3 batch W05: the waiting-family fixture is WAITING_FIXTURE (D03a's role until W05 admitted D03a).
         self.assertEqual((fam(self.doc, WAITING_FIXTURE)['status'], fam(self.doc, WAITING_FIXTURE)['wire_batch']),
-                         ('WAIT', WAITING_FIXTURE_BATCH))
+                         ('TODAY', None))
         doc = self.mutated()
-        fam(doc, WAITING_FIXTURE)['wire_batch'] = 'W05-M01-wire'  # the verifier's format is W + two digits
+        fam(doc, WAITING_FIXTURE).update(status='WAIT', wire_batch='W05-M01-wire')  # the verifier's format is W + two digits
         self.assertFlags(check_wire_batches(doc), f"{WAITING_FIXTURE}: waiting family names wire batch 'W05-M01-wire'")
         doc = self.mutated()
-        fam(doc, WAITING_FIXTURE)['wire_batch'] = 'W03'  # landed
+        fam(doc, WAITING_FIXTURE).update(status='WAIT', wire_batch='W03')  # landed
         self.assertFlags(check_wire_batches(doc), f"{WAITING_FIXTURE}: waiting family names wire batch 'W03'")
         # Historical evidence: D03a, the fixture while it waited for W05, is TODAY now; the same mutation on it is a TODAY
         # family naming a wire batch.
@@ -1417,7 +1410,7 @@ class FamilyTableTests(unittest.TestCase):
         # Positive: declared lettered sub-batches may be named by a waiting family and by a re-proof.
         doc = self.mutated()
         doc['spec']['wire_batches'].update({'W03b': 'W03b-M02-wire', 'W04b': 'W04b-M05-wire'})
-        fam(doc, WAITING_FIXTURE)['wire_batch'] = 'W03b'      # Gen 3 batch W05: D03a's role before W05 admitted it
+        fam(doc, WAITING_FIXTURE).update(status='WAIT', wire_batch='W03b')      # Gen 3 batch W05: D03a's role before W05 admitted it
         fam(doc, 'SG-curse')['spec']['conditional_reproofs'].append({'wire_batch': 'W04b', 'obligation': 'x'})
         self.assertClean(check_wire_batches(doc))
         self.assertClean(check_reproofs(doc))
@@ -1433,7 +1426,7 @@ class FamilyTableTests(unittest.TestCase):
         # Negative: a family or re-proof naming a malformed or undeclared lettered id is refused.
         for bad in ('W3', 'W003', 'W03B', 'W03bb', 'W04b'):
             doc = self.mutated()
-            fam(doc, WAITING_FIXTURE)['wire_batch'] = bad
+            fam(doc, WAITING_FIXTURE).update(status='WAIT', wire_batch=bad)
             self.assertFlags(check_wire_batches(doc), f"{WAITING_FIXTURE}: waiting family names wire batch {bad!r}")
             doc = self.mutated()
             fam(doc, 'SG-curse')['spec']['conditional_reproofs'][0]['wire_batch'] = bad
@@ -1455,7 +1448,8 @@ class FamilyTableTests(unittest.TestCase):
                          [SYNTHETIC_OWNER_DECISION])
         for check in (check_shape, check_wire_batches, check_order_models, check_member_checks, check_core_parses):
             self.assertClean(check(doc))
-        self.assertClean(check_status_vs_ported(doc, self.admitted))
+        before = dict(self.admitted, move=self.admitted['move'] - {SYNTHETIC_OWNER_DECISION_MOVE})
+        self.assertClean(check_status_vs_ported(doc, before))
         # Negative: the obsolete owner-decision entry restored as a whole is refused, Psywave being admitted.
         doc = self.mutated()
         fam(doc, 'SG-psywave').update(status='WAIT_OWNER_DECISION', wire_batch=None)
@@ -1621,9 +1615,7 @@ class FamilyTableTests(unittest.TestCase):
         self.assertFlags(check_member_checks(doc), "I-shellbell: 'shellbell' awaits 'W21', but the family is TODAY")
 
     def test_status_matches_ported_negative(self):
-        # The unadmitted-member fixture is Assist (Double Kick's role until W05, Beat Up's until W17).
         self.assertNotIn(UNADMITTED_MOVE, self.admitted['move'])
-        self.assertEqual(fam(self.doc, UNADMITTED_MOVE_FAMILY)['status'], 'WAIT')
         doc = self.mutated()
         add_member(doc, 'D04a', 'move', UNADMITTED_MOVE)
         self.assertFlags(check_status_vs_ported(doc, self.admitted),
@@ -1639,7 +1631,8 @@ class FamilyTableTests(unittest.TestCase):
         self.assertIn('doublekick', self.admitted['move'])
         doc = self.mutated()
         # A waiting family (S25's role until W14 admitted Mud Sport and Water Sport).
-        self.assertEqual(fam(self.doc, WAITING_FIXTURE)['status'], 'WAIT')
+        fam(doc, WAITING_FIXTURE).update(status='WAIT', wire_batch=WAITING_FIXTURE_BATCH)
+        fam(doc, WAITING_FIXTURE)['members'] = []
         add_member(doc, WAITING_FIXTURE, 'move', 'brickbreak')  # admitted: B00 lists it; M05 retired only its conditional
         self.assertFlags(check_status_vs_ported(doc, self.admitted),
                          f"{WAITING_FIXTURE}: waiting family has admitted members ['brickbreak']")
@@ -1814,7 +1807,7 @@ class FamilyTableTests(unittest.TestCase):
         fam(doc, 'D05')['branches'] = ['M', 'O']
         self.assertFlags(check_core_parses(doc), 'the verifier refuses the core table')
         doc = self.mutated()
-        fam(doc, WAITING_FIXTURE)['wire_batch'] = None        # Gen 3 batch W05: D03a's role before W05 admitted it
+        fam(doc, WAITING_FIXTURE).update(status='WAIT', wire_batch=None)        # Gen 3 batch W05: D03a's role before W05 admitted it
         self.assertFlags(check_core_parses(doc), 'a WAIT family names its wire batch')
         self.assertEqual(fam(self.doc, 'D03a')['wire_batch'], None)   # history: D03a, TODAY now, names none
         doc = self.mutated()
@@ -1975,7 +1968,7 @@ class FamilyTableTests(unittest.TestCase):
                           for fid, per in checks.items() for e in per.values())
         # Gen 3 batch W23: Rain Dish was the only ability classified await_wire; it is now table (.entry.rain_dish).
         self.assertEqual(set(classes), {('move', 'move_row'), ('ability', 'table'), ('ability', 'non_table'),
-                                        ('item', 'table'), ('item', 'await_wire')})
+                                        ('item', 'table'), ('item', 'non_table')})
         self.assertEqual(checks['A-raindish'], {'raindish': {'numerical': {'class': 'table', 'leaves': ['.entry.rain_dish']}}})
 
     def test_member_checks_negative(self):

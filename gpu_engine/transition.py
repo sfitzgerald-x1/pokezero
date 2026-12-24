@@ -286,18 +286,8 @@ def _w07_tables(metadata, secondary):
     return two_turn_rules.from_metadata(metadata), targets, secondary
 
 
-# Gen 3 batch W11 (WIRE-RULINGS X9, M09a.R2; verdict section 6 obligation 2): the NAMED refusal standing in for W07's
-# final-stage pair. Until W07's one `final_num` / `final_den` keyword on mechanics.gen3_damage is wired for Minimize, a
-# hit by a flags.minimize move (Astonish, Extrasensory, Needle Arm, Stomp) on a minimized target cannot take its x2:
-# this batch adds no second final-stage scaling. The x2 itself is computed by ONE helper, markers.final_factor (frozen
-# module), whose (num, den) W07's keyword takes at refit (step: `_w11_final`). Admission refuses the combination by this
-# name (gpu_engine/ported/m09a.json, conditional `minimize`), and the lifecycle writer marks a reached lane UNKNOWN.
-MINIMIZE_FINAL_PAIR_PENDING_W07 = 'MINIMIZE_FINAL_PAIR_PENDING_W07'
-
-
 def minimize_final_pair(table, move, target_volatile):
-    """([B] num, [B] den): the final ModifyDamage factor a minimized target adds (markers.final_factor; 2/1 or 1/1), and
-    [B] bool lanes where it is not 1/1 (the MINIMIZE_FINAL_PAIR_PENDING_W07 lanes). Pure: applies nothing to damage."""
+    """X9 factor and the lanes whose lifecycle observer needs a modified damage model."""
     num, den = marker_rules.final_factor(table, move, target_volatile)
     return num, den, num != den
 
@@ -411,10 +401,10 @@ def state_from_pool(pool, team_indices, *, seed=0, table=None) -> BattleState:
     hp = values["stats"][..., 0]
     state = state._replace(**values, base_types=values["types"], base_ability=values["ability"], hp=hp, max_hp=hp, done=jnp.zeros_like(state.done),
         entry_pending=jnp.ones_like(state.entry_pending))
-    # Gen 3 batch W26 (P6, conditional on W09): the immutable constructor PP Ups, written ONCE here from the team's set moves
+    # W26 (P6): derive immutable constructor PP Ups from the team's original set moves
     # (copy_moves.constructor_pp_ups), never inferred from current PP. A pool row that carries its own `pp_ups` provenance
-    # is taken verbatim (int8, {0, 3} checked on the host). Without either source the leaf keeps empty_state's 0: its only
-    # reader (copy_moves.slot_max_pp, Leppa's cap, unwired) must then refuse rather than read it as provenance.
+    # is taken verbatim (int8, {0, 3} checked on the host). Raw evaluation constructors have no move table yet.
+    # Seed the default for occupied set slots and apply the noPPBoosts exclusions at first initialization.
     if "pp_ups" in pool:
         ups = np.asarray(pool["pp_ups"])[indices]
         if ups.shape != tuple(values["moves"].shape) or not np.all(np.isin(ups, (0, copy_moves.PP_UPS))):
@@ -422,6 +412,10 @@ def state_from_pool(pool, team_indices, *, seed=0, table=None) -> BattleState:
         state = state._replace(pp_ups=jnp.asarray(ups, jnp.int8))
     elif table is not None and table.copy is not None:
         state = state._replace(pp_ups=copy_moves.constructor_pp_ups(table.copy, values["moves"]))
+    elif table is not None and table.berries is not None:
+        state = state._replace(pp_ups=copy_moves.constructor_pp_ups(table.berries, values["moves"]))
+    elif table is None:
+        state = state._replace(pp_ups=jnp.where(values["moves"]>0,copy_moves.PP_UPS,0).astype(jnp.int8))
     return initialize(state,table) if table is not None else state
 
 
@@ -692,11 +686,10 @@ def _w09_update(state,table,eligible,_status_trace=None,*,_device_public=None):
 
     Writes per eaten holder: item 0; status NONE and status_counter 0 on a cure (setStatus('') starts a fresh
     statusState); confusion_counter 0 on Persim; a sleep cure resets sleep_skipped and rest_origin as _lum_update does;
-    Leppa's pp slot = min(pp + 10, maxpp), maxpp = berries.slot_max_pp(table.berries, moves, transformed, transform_moves).
+    Leppa's pp slot = min(pp + 10, maxpp), maxpp = calculatePP(current move, constructor pp_ups[slot]).
     Nightmare ends through _nightmare_sync (a sleep cure ends it).
 
-    W24 retrofit point: `_w09_eaten` below is the eaten mask where W24 writes pokemon.lastItem (last_item); W09 writes
-    no last_item. Traced (lifecycle) lanes that eat are refused: no owning receipt covers an I1 consumption. Device
+    W24 records consumption in last_item for Recycle. The lifecycle writer lacks an I1 receipt. Device
     public: item_changes (-enditem [eat], -curestatus, -end confusion), the Nightmare -end via _nightmare_sync; Leppa's
     -activate|X|item: Leppa Berry|<move>|[consumed] has no device writer and is refused by name
     (device_public.w09_unprojected), never dropped."""
@@ -726,7 +719,7 @@ def _w09_update(state,table,eligible,_status_trace=None,*,_device_public=None):
         slots=_active(state.moves,state,side)
         _w24_leppa_before=_active(state.item,state,side)
         leppa=berries.consume_leppa(table.berries,_w24_leppa_before,slots,_active(state.pp,state,side),
-            berries.slot_max_pp(table.berries,slots,state.transformed[:,side],state.transform_moves[:,side]),
+            berries.slot_max_pp(table.berries,slots,pp_ups=_active(state.pp_ups,state,side)),
             _active(state.hp,state,side),eligible=eligible)
         state=state._replace(item=_set_active(state.item,state,side,leppa.item),
             pp=_set_active(state.pp,state,side,leppa.pp))
@@ -1010,6 +1003,14 @@ def initialize(state,table,*,eligible=True,tie_coin=None,_weather_trace=None,_de
     fold-in stream resolves initial speed ties, so explicit initialization and
     step's compatibility initialization produce identical ordinary trajectories.
     """
+    # Raw evaluation pools receive the vocabulary here. Clear Sketch / Struggle before the first Update.
+    # Only constructor slots qualify. Never reconstruct PP Ups from later copied moves or current PP.
+    pp_table=getattr(table,"copy",None)
+    if pp_table is None:pp_table=getattr(table,"berries",None)
+    if pp_table is not None:
+        fresh=(state.turn==0) & jnp.all(state.entry_pending,axis=1) & ~state.done & jnp.asarray(eligible)
+        excluded=fresh[:,None,None,None] & pp_table.no_pp_boosts[state.moves]
+        state=state._replace(pp_ups=jnp.where(excluded,0,state.pp_ups))
     if table.entry is None:
         if _weather_trace is not None:return state,_weather_trace
         return state
@@ -1301,8 +1302,7 @@ def _reachable_moves(state,table,flag,actions,requested,replacement):
     A seat acts with its requested move slot, or, on a resumed suspended turn, with its saved one (queued_actor,
     queued_actions). From there: a charge or M03 lock (get_locked_move), an Encore already in force or landed first by
     the foe this turn (its last move), and every slot a Sleep Talk may call, whatever the pick would be. A Struggle or a
-    recharge turn runs no such move. W25's callers must extend this function (Assist's candidates lie outside the user's
-    own moves)."""
+    recharge turn runs no such move. Include W25's potential callees before drawing a rank."""
     rows=jnp.arange(state.hp.shape[0])[:,None];sides=jnp.arange(2)[None,:];active=state.active
     resumed=state.pending_residual[:,None] & (state.queued_actor[:,None]==sides)
     acting=resumed | (~replacement[:,None] & requested & (actions<4))
@@ -1314,6 +1314,17 @@ def _reachable_moves(state,table,flag,actions,requested,replacement):
 
     def executes(candidate,wanted):
         found=wanted[candidate]
+        if table.callers is not None:
+            # W17's guarded moves and Encore are direct candidates. Mirror Move can also
+            # copy a hit received earlier this turn, so consider the opposing roster.
+            callers=table.callers.table
+            kind=callers.kind[candidate]
+            bench=jnp.arange(6)[None,None,:,None]!=active[:,:,None,None]
+            assist=jnp.any(bench & callers.assist_callable[state.moves] & wanted[state.moves],axis=(2,3))
+            mirror=jnp.any(~callers.no_mirror[state.moves] & wanted[state.moves],axis=(2,3))[:,::-1]
+            found|=(kind==caller_rules.KIND_ASSIST) & assist
+            found|=(kind==caller_rules.KIND_MIRROR_MOVE) & mirror
+            found|=(kind==caller_rules.KIND_METRONOME) & jnp.any(wanted & (callers.metronome_rank>=0))
         if table.sleep_talk is not None:
             called=jnp.any(table.sleep_talk.callable[own] & wanted[own],axis=-1)
             found|=table.sleep_talk.move[candidate] & called
@@ -1330,15 +1341,18 @@ def _reachable_moves(state,table,flag,actions,requested,replacement):
 
 
 def _w17_refused(state,table,actions,requested,replacement):
-    """[B] bool: the step must not run (Gen 3 batch W17; gate G1 ruling 3C). A reachable Beat Up whose side has no valid
-    party order, or a reachable Low Kick / Beat Up without simulator species data. The caller adds it to
-    `invalid_actions`, so the whole row is returned unchanged."""
+    """Refuse invalid order for Assist or Beat Up, and missing species data for Low Kick or Beat Up."""
     rules=table.special_damage
-    if rules is None:return jnp.zeros(state.hp.shape[0],jnp.bool_)
-    order_reader=_reachable_moves(state,table,rules.beat_up,actions,requested,replacement)
-    species_reader=_reachable_moves(state,table,rules.low_kick|rules.beat_up,actions,requested,replacement)
-    return jnp.any((order_reader & ~party_order.state_valid(state))
-        | (species_reader & ~jnp.asarray(rules.species_ready,bool)),axis=1)
+    if rules is None and table.callers is None:return jnp.zeros_like(state.done)
+    readers=jnp.zeros_like(table.type,dtype=bool) if rules is None else rules.beat_up
+    if table.callers is not None:
+        readers=readers | (table.callers.table.kind==caller_rules.KIND_ASSIST)
+    order_reader=_reachable_moves(state,table,readers,actions,requested,replacement)
+    refused=order_reader & ~party_order.state_valid(state)
+    if rules is not None:
+        species_reader=_reachable_moves(state,table,rules.low_kick|rules.beat_up,actions,requested,replacement)
+        refused|=species_reader & ~jnp.asarray(rules.species_ready,bool)
+    return jnp.any(refused,axis=1)
 
 
 def step(state: BattleState, actions: jax.Array, table: MoveTable) -> StepResult:
@@ -2397,7 +2411,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 jnp.where(acts,caller_move,_active(work.last_used_move,work,side))),
             last_used_type=_set_active(work.last_used_type,work,side,
                 jnp.where(acts,table.type[caller_move].astype(jnp.int8),_active(work.last_used_type,work,side))))
-        work=history.record_move(work,side,chosen_slot,eligible=acts,struggle=struggle[rows,side])
+        # A lock can transport an unknown move through slot zero. Encore needs a real slot for the outer move.
+        history_slot=jnp.where(work.moves[rows,side,active,chosen_slot]==caller_move,chosen_slot,-1)
+        work=history.record_move(work,side,history_slot,eligible=acts,struggle=struggle[rows,side])
         placeholders += acts.astype(jnp.int32)
         caller_acts=acts
         if table.effects is not None:
@@ -2453,7 +2469,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # SELECTED caller's and stays so (X13: caller_move); everything below runs the executed `move`, with its own
             # ModifyMove, Snatch PrepareHit, Try, accuracy, Protect, immunity and targeting. A caller that cannot hand off
             # stops the action here.
-            _w25_locked=charge_locked | _w06_exempt
+            # Encore can replace the queued lock with a caller. Only the lock itself skips dispatch (M03.R3).
+            _w25_locked=_w06_choice.held[rows,side] & (_w06_choice.move[rows,side]==caller_move)
             _w25=caller_wire.dispatch(table,work,side,move,acts=acts & ~_w25_locked,
                 metronome_draw=metronome_draws[rows,side],caller_pick_draw=caller_pick_draws[rows,side],
                 accuracy_roll=chance[:,6])
@@ -2836,6 +2853,12 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # The lifecycle observers read the static power and no final factor: fail closed on a changed hit.
             if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,
                 acts & ((power!=_w07_power) | (_w07_final_num!=_w07_final_den)))
+        if table.markers is not None:
+            # X9 combines both ModifyDamage factors before the one final rounding and damage roll.
+            _minimize_num,_minimize_den,_w11_modified=minimize_final_pair(table.markers,move,_active(work.volatile,work,foe))
+            _w07_final_num=_w07_final_num*_minimize_num
+            _w07_final_den=_w07_final_den*_minimize_den
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & _w11_modified)
         # Gen 3 batch W05: the base power before the BasePower chain, which each later hit of a multi-hit move re-enters
         # (multihit.hit_power, then combat.base_power with the user's HP at that hit).
         _w05_power0=power
@@ -3231,18 +3254,6 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                     sand_veil=_w06_bide_veil)
             hit&=~_w06_bide_use
             if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w06_bide_use)
-        if table.markers is not None:
-            # Gen 3 batch W11 (M09a.R2, X9): Minimize's x2 for a flags.minimize move into a minimized target is ONE factor of
-            # the final ModifyDamage stage (data/moves.ts:11940-11944; data/mods/gen3/scripts.ts:126-130), computed here by
-            # the one helper (minimize_final_pair -> markers.final_factor). JOIN POINT for W07: `_w11_final` is the
-            # (num, den) W07's single final_num / final_den keyword on mechanics.gen3_damage takes at refit (multiplied
-            # with W07's own Fly / Dig / Dive factor). Until then it is NOT applied (no second final-stage scaling) and a
-            # reached lane is refused by name, MINIMIZE_FINAL_PAIR_PENDING_W07: admission refuses the pool
-            # (ported/m09a.json) and the lifecycle writer marks the lane UNKNOWN (fail closed).
-            _w11_final_num,_w11_final_den,_w11_final_pending=minimize_final_pair(table.markers,move,
-                _active(work.volatile,work,foe))
-            _w11_final=(_w11_final_num,_w11_final_den)
-            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & _w11_final_pending)
         if _direct_hit_context is not None and _direct_hit_registered:
             _direct_accuracy_hit=hit
         if _thunder_wave_context is not None:
@@ -3333,6 +3344,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             den=jnp.where(_w27_bounced,_w27_gate[2],den)
             immune=jnp.where(_w27_bounced,_w27_gate[3],immune)
             _wonder=jnp.where(_w27_bounced,_w27_gate[4],_wonder)
+            _w11_negated=jnp.where(_w27_bounced,_w27_gate[5],_w11_negated)
             # Every reflectable move is a Status move (W27_INTERCEPT_DOMAIN): no damage on either orientation.
             damage=jnp.where(_w27_bounced,0,damage)
             # Any OTHER random effect of the copy reads the ORIGINAL actor's own columns (`chance` = draws[actor]): its
@@ -3506,19 +3518,20 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 source=work.active[rows,side],landed=acts & hit & ~hits_sub & (dealt>0)))
             if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,
                 acts & locks.present(active_lock(work,foe))[:,locks.SLOT_BIDE])
+        # Share Glare's Foresight-resolved immunity across attackedBy, status and public ability disclosure.
+        _status_type_immune=(jnp.zeros_like(acts) if table.effects is None or table.effects.immune_type is None else
+            jnp.any(foe_types==table.effects.immune_type[move][:,None],axis=1) & ~_w11_negated)
         if table.callers is not None:
             # Gen 3 batch W25 (P14, M12.R5): gotAttacked, written with the EXECUTED move and the physical source once `hit`
             # is final (accuracy, Protect, every TryHit). One record per move: a multi-hit move past hit 1 records once.
             # A drag or faint below empties the target's record again (entry.depart, caller_wire.faint_clear).
-            _w25_status_immune=(jnp.zeros_like(acts) if table.effects is None or table.effects.immune_type is None else
-                jnp.any(foe_types==table.effects.immune_type[move][:,None],axis=1))
             # Roar bypasses effects.sound. Its TryHit immunity precedes the drag and its bench check.
             _w25_landed=acts & hit & (hp>0)
             if table.phazing is not None:
                 _w25_landed &= ~(table.phazing.move[move] &
                     dragging.soundproof_blocks(table.phazing,move,_active(work.ability,work,foe)))
             work=caller_wire.record_hit(table.callers,work,side,move,landed=_w25_landed,natural_immune=immune,
-                status_immune=_w25_status_immune,own_types=own_types,pressure=table.pressure,bide_release=_w06_release)
+                status_immune=_status_type_immune,own_types=own_types,pressure=table.pressure,bide_release=_w06_release)
         if _device_public is not None:
             device_public.damage(_device_public,work,side,jnp.where(hits_sub,0,dealt),jnp.where(hits_sub,0,dealt),acts)
             if _sp_hit_by is not None:
@@ -4665,7 +4678,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             else:
                 # Gen 3 batch W01: the per-move type immunity of an ignoreImmunity-false status move (effects.STATUS_TYPE_IMMUNITY:
                 # Thunder Wave on Ground, as before, and Glare on Ghost); -1 matches no type.
-                status_immune |= jnp.any(target_types == effects.immune_type[move][:,None],axis=1)
+                status_immune |= _status_type_immune
             # Sleep Clause Mod (data/rulesets.ts:1386-1401): onSetStatus refuses a foe's
             # sleep while another living member of the target's side sleeps from a foe's
             # move; Rest's sleep does not count. Checked after accuracy, Protect, the
@@ -4754,8 +4767,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                     # ignoreImmunity false, data/mods/gen3/scripts.ts:329-340; -immune|TARGET at :398-404; data/mods/gen3/moves.ts:
                     # 335-338) before moveHit reaches setStatus, so Limber's SetStatus handler never runs: no ability line. Thunder
                     # Wave's Ground immunity (the same immune_type column) keeps its existing reveal here, unchanged.
-                    _glare_type_immune=(jnp.zeros_like(acts) if effects.immune_type is None else
-                        jnp.any(target_types==effects.immune_type[move][:,None],axis=1) & ~effects.thunderwave[move])
+                    _glare_type_immune=_status_type_immune & ~effects.thunderwave[move]
                     device_public.reveal_ability(_device_public,work,foe,
                         acts & hit & (status!=m.NONE) & (_active(work.hp,work,foe)>0)
                         & (_active(work.status,work,foe)==m.NONE)
@@ -4896,7 +4908,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # Gen 3 batch W04: Reflect, Light Screen, Mist and Safeguard (accuracy true, target allySide: no accuracy roll,
             # Protect or Substitute) start their condition on the effective user's side for 5 turns (-sidestart); a
             # second use while it is up fails (sim/side.ts:424-425, no onSideRestart: -fail). No caller_move==move gate
-            # (WIRE-RULINGS M05.R3); callers of these moves are refused at pool level (ported/m05.json).
+            # (WIRE-RULINGS M05.R3): the executing user owns the side condition, including called moves.
             _w04_set=side_rules.set_condition(table.side_conditions,side_rules.from_state(work),move,side,eligible=acts)
             work=side_rules.to_state(work,_w04_set.counters)
             if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_w04_set.started | _w04_set.failed)

@@ -202,7 +202,8 @@ class SourceTests(unittest.TestCase):
         battle = next(n for n in ast.walk(self.state) if isinstance(n, ast.ClassDef) and n.name == 'BattleState')
         names = tuple(s.target.id for s in battle.body if isinstance(s, ast.AnnAssign))
         self.assertEqual(names.count('last_item'), 1)
-        self.assertEqual(names[-2:], ('crit_third_draws', 'last_item'))
+        at = names.index('crit_third_draws')
+        self.assertEqual(names[at:at + 2], ('crit_third_draws', 'last_item'))
 
     def test_every_site_writes_through_its_own_mask(self):
         """_w24_record's callers: the I2 hook (3), Lum (5), White Herb (6), the status berry (1), Leppa (2), the pinch

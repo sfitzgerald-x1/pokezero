@@ -380,8 +380,8 @@ def _child_admitted_distinct_law0_and_law3_folds():
             jnp.array([-5.0, 5.0, -5.0, -5.0, -5.0, -5.0, -5.0, -5.0, -5.0], jnp.float32), (b, 9))
         return NS(policy_logits=logits, value=jnp.zeros(b, jnp.float32), valid=jnp.ones(b, bool))
 
-    def real_law3_anchor(params, state, public, sides, legal, seeds, requests):
-        obs = device._observe(state, public, sides, legal, obs_law3)
+    def real_law3_anchor(params, state, public, sides, legal, seeds, requests, *, known_disabled=None):
+        obs = device._observe(state, public, sides, legal, obs_law3, known_disabled=known_disabled)
         out = _real_actor_legal_sensitive_forward(params, device.encoder.actor_inputs(obs), None)
         act, valid = device._choose(out, obs)
         return device.encoder.map_actions(obs, state, sides, act), valid
@@ -451,8 +451,8 @@ def _child_admitted_distinct_law0_and_law3_folds():
     # unpatched observation table sets (lean_law0 & lean_law3); compiled opponent consumes its OWN lean_law3
     # observation via _observe -> actor_inputs -> _real_actor_legal_sensitive_forward -> _choose -> map_actions,
     # gating validity on obs.error == 0 so the compiled outcome depends directly on a valid law-3 observation.
-    def compiled_law3_anchor(params, state, public, sides, legal, seeds, requests):
-        obs = device._observe(state, public, sides, legal, lean_law3)
+    def compiled_law3_anchor(params, state, public, sides, legal, seeds, requests, *, known_disabled=None):
+        obs = device._observe(state, public, sides, legal, lean_law3, known_disabled=known_disabled)
         out = _real_actor_legal_sensitive_forward(params, device.encoder.actor_inputs(obs), None)
         act, valid = device._choose(out, obs)
         return device.encoder.map_actions(obs, state, sides, act), valid & (obs.error == 0)
@@ -523,7 +523,7 @@ def _child_scenario_22_real_production_encoder():
     np.testing.assert_array_equal(np.asarray(actor_in_retry['numeric_features'][:, 0, 17, legal_col]), [0.0, 1.0])
     t = _phase_log(case, 'compiled_observe_map', t)
 
-    def splash_opp(params, state, public, sides, legal, seeds, requests):
+    def splash_opp(params, state, public, sides, legal, seeds, requests, *, known_disabled=None):
         return jnp.full(len(sides), 1, jnp.int32), jnp.ones(len(sides), bool)
 
     # 2. Full-constructor eager make_batch end-to-end execution

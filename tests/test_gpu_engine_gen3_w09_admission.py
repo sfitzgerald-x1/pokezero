@@ -1,15 +1,7 @@
-"""Gen 3 batch W09 (WIRE-RULINGS I1; PROVISIONAL): the ported fragment gpu_engine/ported/i1.json and its admission.
+"""Historical Wave 13 controls for Leppa Berry before closure.json retires W09 and RL.
 
-The Captain's P6 decision option (ii): W09 admits the five status berries and Persim unconditionally and Leppa Berry
-under one pool-level conditional, refused with Transform (finding W09:leppaberry:invalid_with:move:transform). W09 does
-not allocate the immutable pp_ups leaf (WIRE-RULINGS M13.R8) a Transform-copied slot's true maxpp needs
-(sim/pokemon.ts:1330-1346); the rule is pool level because Trick can hand the berry to a Transform user. W26 allocates
-pp_ups and retires W09:leppaberry. Recycle stays unported (its proof is owed by W24).
-
-The admission entry points (gpu_engine/mechanics_guard.py require_ported_pool / require_ported_team) and
-ported.unported are exercised on authored pools; no JAX.
-
-Nothing in this file has been run by its author.
+Exercise both mechanics_guard and ported.unported on the pre-closure fragment set.
+The live roster and the copied-slot and Recycle interactions are tested in test_gpu_engine_gen3_closure.
 """
 import json
 import sys
@@ -62,7 +54,7 @@ class FragmentTests(unittest.TestCase):
             self.assertIn(words, rule['reason'])
 
     def test_the_loaded_list_gains_exactly_the_seven(self):
-        plist = ported.load()
+        plist = ported.build(refusal._fragments())
         without = refusal._list_without('i1.json')
         self.assertIn('W09', plist.batches)
         # leppaberry is already admitted by rage_leppa.json; i1.json adds the six status/confusion berries and W09:leppaberry.
@@ -79,10 +71,13 @@ class LeppaTransformPoolRefusalTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.plist = ported.load()
+        cls.plist = ported.build(refusal._fragments())
         cls.pool = refusal.Pool(cls.plist)
         cls.pool.vocabulary = refusal.vocabulary_for(cls.plist, *EXTRA)
         cls.metadata = {'vocabulary': cls.pool.vocabulary}
+
+    def setUp(self):
+        self.enterContext(mock.patch.object(ported, 'load', return_value=self.plist))
 
     def m(self, team, slot, **kw):
         return self.pool.member(team, slot, **kw)

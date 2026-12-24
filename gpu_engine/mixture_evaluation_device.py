@@ -14,7 +14,7 @@ from . import request_view, state as state_module, transition, v5_model
 from . import v2_engine_evaluation_device as device
 from .v2_collector import condition_observation
 from .v2_engine_evaluation import disposition
-from .v2_engine_evaluation_device import Batch, _choose
+from .v2_engine_evaluation_device import Batch, _choose, _retry_choices
 from .v5_device_rollout import CAPPED, COMPLETE, REFUSED, RUNNING
 
 
@@ -37,6 +37,7 @@ def make_conditioned_batch(engine_tables, candidate_tables, model_config, oppone
             opponent_tables, context='mixture_evaluation_device.make_conditioned_batch opponent')
         if opponent_tables is not None else candidate_legality
     )
+    move_retry = getattr(engine_tables, 'restrictions', None) is not None
     separate_fold = opponent_tables is not None and opponent_tables.belief is not candidate_tables.belief
 
     def evaluate(raw, seats, seeds, enabled, candidate_params, opponent_params):
@@ -52,7 +53,7 @@ def make_conditioned_batch(engine_tables, candidate_tables, model_config, oppone
         start = Batch(
             state, public, opponent_public, jnp.zeros_like(seats),
             jnp.where(enabled, RUNNING, REFUSED),
-            zeros_bool, zeros_bool, no_held_action,
+            zeros_bool, zeros_bool, no_held_action, jnp.zeros((len(seats), 2, 4), bool),
         )
 
         def tick(batch):
@@ -63,7 +64,7 @@ def make_conditioned_batch(engine_tables, candidate_tables, model_config, oppone
             active_requested = raw_requested & ~batch.held_valid
             exec_legal = transition.action_mask(state, engine_tables)
             if candidate_legality == request_view.REQUEST or opponent_legality == request_view.REQUEST:
-                request_shown = request_view.shown_mask(state, engine_tables, batch.switch_rejected)
+                request_shown = request_view.shown_mask(state, engine_tables, batch.switch_rejected, batch.known_disabled)
             else:
                 request_shown = exec_legal
             own_legal = request_shown if candidate_legality == request_view.REQUEST else exec_legal
@@ -73,7 +74,14 @@ def make_conditioned_batch(engine_tables, candidate_tables, model_config, oppone
             else:
                 is_candidate_seat = (jnp.arange(2)[None, :] == seats[:, None])[..., None]
                 shown = jnp.where(is_candidate_seat, own_legal, foe_legal)
-            own = condition_observation(device._observe(state, batch.public, seats, own_legal, candidate_tables),
+
+            def disclosed(owners, legality):
+                if move_retry and legality == request_view.REQUEST:
+                    return dict(known_disabled=batch.known_disabled[rows, owners])
+                return {}
+
+            own = condition_observation(device._observe(state, batch.public, seats, own_legal, candidate_tables,
+                                                        **disclosed(seats, candidate_legality)),
                                         jnp.full(len(seats), format_row, jnp.int32))   # the one difference
             output = v5_model.forward(candidate_params, encoder.actor_inputs(own), model_config,
                                       compute_dtype='float32')
@@ -82,7 +90,7 @@ def make_conditioned_batch(engine_tables, candidate_tables, model_config, oppone
             foe = 1 - seats
             foe_public = batch.opponent_public if separate_fold else batch.public
             foe_dispatch, foe_valid = opponent(opponent_params, state, foe_public, foe, foe_legal,
-                                               seeds, batch.requests)
+                                               seeds, batch.requests, **disclosed(foe, opponent_legality))
             assembled = jnp.zeros_like(exec_legal[..., 0], dtype=jnp.int32)
             assembled = assembled.at[rows, seats].set(own_dispatch).at[rows, foe].set(foe_dispatch)
             actions = jnp.where(batch.held_valid, batch.held_engine_action, assembled)
@@ -93,12 +101,9 @@ def make_conditioned_batch(engine_tables, candidate_tables, model_config, oppone
             exec_ok = in_range & jnp.take_along_axis(exec_legal, clipped, axis=-1)[..., 0]
             shown_ok = in_range & jnp.take_along_axis(shown, clipped, axis=-1)[..., 0]
             forced = state_module.forced_seats(state)
-            candidate = (active_requested & ~forced & ~batch.switch_rejected
-                         & (actions >= 4) & shown_ok & ~exec_ok)
-            other_fail = jnp.any(raw_requested & ~exec_ok & ~candidate, axis=1)
-            pending = jnp.any(batch.switch_rejected | batch.held_valid, axis=1)
-            row_rejected = (live & jnp.any(candidate, axis=1)
-                            & ~invalid & ~request_refused & ~other_fail & ~pending)
+            candidate, switches, disabled, row_rejected = _retry_choices(
+                batch, state, engine_tables, actions, raw_requested, active_requested, forced,
+                shown_ok, exec_ok, live & ~invalid & ~request_refused)
             before = state._replace(done=state.done | invalid | row_rejected)
             chance = transition.sample_chance_inputs(before)
             stepped = transition.step_with_public(before, actions, engine_tables, batch.public,
@@ -114,16 +119,17 @@ def make_conditioned_batch(engine_tables, candidate_tables, model_config, oppone
                 next_opponent = sampling.select_rows(row_rejected, foe_public, next_opponent)
             requests = batch.requests + live.astype(jnp.int32)
             refused, complete, capped = disposition(live=live,
-                refused=invalid | stepped.step.invalid_actions, done=after.done,
+                refused=invalid | (~row_rejected & stepped.step.invalid_actions), done=after.done,
                 requests=requests, cap=max_requests)
             status = jnp.where(refused, REFUSED, jnp.where(complete, COMPLETE,
                                jnp.where(capped, CAPPED, batch.status)))
             keep = row_rejected & (status == RUNNING)
-            next_switch_rejected = keep[:, None] & candidate
+            next_switch_rejected = keep[:, None] & switches
+            next_disabled = keep[:, None, None] & disabled
             next_held_valid = keep[:, None] & raw_requested & ~candidate
             next_held_action = jnp.where(next_held_valid, actions, jnp.int32(-1))
             return Batch(after, next_public, next_opponent, requests, status,
-                         next_switch_rejected, next_held_valid, next_held_action)
+                         next_switch_rejected, next_held_valid, next_held_action, next_disabled)
 
         end = jax.lax.while_loop(lambda batch: jnp.any(batch.status == RUNNING), tick, start)
         return end.status, end.state.winner, end.requests

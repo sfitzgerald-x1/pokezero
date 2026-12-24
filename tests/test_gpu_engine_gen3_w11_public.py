@@ -8,7 +8,7 @@ Two legs, as for W13 (tests/test_gpu_engine_gen3_w13_public.py):
   the same carry as no lock;
 - the lifecycle / FULL writer: every W11 consequence without an owning lifecycle receipt is marked UNKNOWN at its site
   (status_callbacks.unknown), checked as source text: the set sites, the pair's sure hit / Foresight's evasion and
-  negated immunity at the accuracy step, and the pending Minimize factor (MINIMIZE_FINAL_PAIR_PENDING_W07).
+  negated immunity at the accuracy step, and the Minimize damage factor.
 
 States and the kernel table are tests/test_gpu_engine_gen3_w11.py's.
 """
@@ -113,8 +113,8 @@ class LifecycleUnknownSourceTests(unittest.TestCase):
                 '_public_trace=status_callbacks.unknown(_public_trace,acts & (_w11.lock_on[move] | _w11.foresight[move]',
                 # the pair's sure hit, Foresight's accuracy-only evasion and its negated immunity
                 '_public_trace=status_callbacks.unknown(_public_trace,acts & (_w11_sure | (_w11_evasion!=defense_boosts[:, 6])',
-                # the pending Minimize factor (named refusal)
-                'if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & _w11_final_pending)'):
+                # the modified damage lacks a lifecycle receipt
+                'if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & _w11_modified)'):
             with self.subTest(snippet=snippet[:60]):
                 self.assertEqual(self.source.count(snippet), 1)
 

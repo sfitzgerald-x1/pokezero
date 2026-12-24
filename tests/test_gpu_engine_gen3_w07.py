@@ -140,7 +140,7 @@ class FragmentTests(unittest.TestCase):
         # wires the Lock-On half of X6: InvulnerabilityTests below) retires all four.
         folder = ROOT / 'gpu_engine' / 'ported'
         before_w11 = ported.build([(p.name, ported.loads_fragment(p.read_text(encoding='utf-8')))
-                                   for p in sorted(folder.glob('*.json')) if p.name != 'm09a.json'])
+                                   for p in sorted(folder.glob('*.json')) if p.name not in ('m09a.json', 'closure.json')])
         rules = {(r.batch, r.id): r for r in before_w11.rules}
         for ohko in ('fissure', 'guillotine', 'horndrill', 'sheercold'):
             named = dict(rules[('W02', ohko)].invalid_with)['move']
@@ -171,7 +171,8 @@ class StepSourceTests(unittest.TestCase):
         at = names.index('random_power')
         self.assertEqual(names[at + 1:], ['multihit', 'held_extra', 'power_markers', 'berries', 'future_attack',
                                           'gated_moves', 'stockpile', 'locked_moves', 'two_turn', 'move_targets',
-                                          'restrictions', 'markers', 'special_damage'])
+                                          'restrictions', 'markers', 'special_damage', 'copy', 'reflect_steal',
+                                          'callers'])
         for f in fields[at + 1:]:
             self.assertIsInstance(f.value, ast.Constant);self.assertIsNone(f.value.value)
 
@@ -528,18 +529,6 @@ class LifecycleTests(Harness, unittest.TestCase):
         s = self.play(self.build([(own, edits) for own, edits, _ in rows]), self.chances(len(rows)))
         self.assertEqual(self.at(s, 'hp', 0).tolist(), [want for *_, want in rows])
         self.assertEqual(self.at(s, 'hp', 1).tolist(), [300] * len(rows))   # the Splash user is not immune
-
-
-# Tests owed by later batches, which are not in this tree. A record, not skipped tests: the component runner
-# (scripts/run_gpu_component_shard.py) counts every skip as a failure. The named batch adds each test when it lands.
-# W06's two entries (the charge in the oldest-answerer lock choice; Baton Pass of a live charge with its stamp) are paid:
-# tests/test_gpu_engine_gen3_w06_lifecycle.py and tests/test_gpu_engine_gen3_w07_public.py. W11's X6 entry is paid:
-# InvulnerabilityTests.test_lock_on_reaches_a_semi_invulnerable_target.
-PENDING_REFIT = {
-    'Minimize factor multiplies into the pair':
-        'W11 landed without it: Minimize\'s final factor must multiply into _w07_final_num / _w07_final_den (one pair, no '
-        'second scaling). Until then admission refuses the pool (m09a.json, MINIMIZE_FINAL_PAIR_PENDING_W07)',
-}
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')

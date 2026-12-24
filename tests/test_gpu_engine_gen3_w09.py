@@ -54,7 +54,7 @@ TEST = 'tests/test_gpu_engine_gen3_w09.py'
 # (3acb1b27cc) names come W05's multihit stream and saved copy (wave 2), then W16's Stockpile layers (wave 4, after W09).
 CHANCE_INPUTS = ('draws', 'phazing', 'secondary', 'sleep_talk', 'entry_ties', 'initial_tie', 'effect', 'shed_skin',
                  'random_power', 'residual_ties', 'multihit', 'delayed_accuracy', 'lock_fatigue', 'item_pick',
-                 'quick_claw', 'held_extra', 'crit_third')
+                 'quick_claw', 'held_extra', 'crit_third', 'conversion_type', 'bounce_accuracy', 'caller_pick', 'metronome')
 BATTLE_STATE = (
     'species', 'level', 'hidden_power_type', 'hidden_power_power', 'happiness', 'gender', 'types', 'base_types', 'stats',
     'hp', 'max_hp', 'status', 'status_counter', 'sleep_skipped', 'rest_origin', 'moves', 'pp', 'disabled', 'choice_move',
@@ -73,7 +73,9 @@ BATTLE_STATE = (
     'charge_stamp', 'recharge_stamp', 'lock_fatigue_draws', 'nature', 'item_pick_draws',
     'taunt_counter', 'disable_counter', 'disable_move', 'lock_on_counter', 'lock_on_target',
     'fury_cutter_mult', 'fury_cutter_turns', 'party_order', 'quick_claw_draw', 'held_extra_draws', 'crit_third_draws',
-    'last_item')
+    'last_item', 'mimic_restore', 'pp_ups', 'last_used_move', 'last_used_type', 'conversion_type_draws',
+    'bounce_accuracy_draws', 'last_attacked_move', 'last_attacker', 'prev_attacked_move', 'prev_attacker',
+    'caller_pick_draws', 'metronome_draws')
 # gpu_engine/transition.py MoveTable from W03 through W05's held_extra; W09 appends berries directly after it.
 MOVE_TABLE_BEFORE_W09 = ('formula_moves', 'side_conditions', 'residual_volatiles', 'random_power', 'multihit', 'held_extra')
 
@@ -130,21 +132,11 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(len(hits), 1, (needle, hits))
         return hits[0]
 
-    def test_slot_max_pp_takes_four_positional_transform_aware_arguments(self):
-        """PR #2152 extended Leppa's slot_max_pp to take (table.berries, moves, transformed, transform_moves) positionally."""
-        found = [n for n in ast.walk(self.tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+    def test_slot_max_pp_uses_constructor_ups(self):
+        calls = [n for n in ast.walk(self.tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
                  and n.func.attr == 'slot_max_pp']
-        self.assertTrue(found)
-        for node in found:
-            self.assertEqual(ast.unparse(node.func.value), 'berries')
-            self.assertEqual(len(node.args), 4, ast.unparse(node))
-            self.assertEqual(node.keywords, [], ast.unparse(node))
-            self.assertEqual(ast.unparse(node.args[0]), 'table.berries')
-            self.assertIn('.transformed', ast.unparse(node.args[2]))
-            self.assertIn('.transform_moves', ast.unparse(node.args[3]))
-        keywords = {k.arg for n in ast.walk(self.tree) if isinstance(n, ast.Call) for k in n.keywords}
-        self.assertNotIn('transformed', keywords)
-        self.assertNotIn('own_moves', keywords)
+        self.assertEqual([ast.unparse(n) for n in calls],
+                         ['berries.slot_max_pp(table.berries, slots, pp_ups=_active(state.pp_ups, state, side))'])
 
     def test_move_table_appends_berries_after_held_extra(self):
         """Wave-4 integration on origin/main: RL appended power_markers (41) and berries (42) after W05's held_extra (40)."""
@@ -217,7 +209,7 @@ class SourceTests(unittest.TestCase):
             n.attr for n in ast.walk(self.tree) if isinstance(n, ast.Attribute)} | {
             k.arg for n in ast.walk(self.tree) if isinstance(n, ast.Call) for k in n.keywords}
         self.assertIn('last_item', names)      # W24 landed (writes pokemon.lastItem)
-        self.assertNotIn('pp_ups', names)      # W26 allocates it, not W09
+        self.assertIn('pp_ups', names)      # W26 allocates it, not W09
         self.assertFalse({n for n in names if n and 'berr' in n.lower() and n.endswith('_chance')})
 
 
@@ -347,7 +339,7 @@ class LeppaStepTests(W09Harness, unittest.TestCase):
 
     def test_a_five_pp_move_restores_to_eight(self):
         lanes = [(TACKLE, merge(own(item=LEPPA), own_slots('moves', (TACKLE, ERUPTION, SPLASH, SPLASH)),
-                                own_slots('pp', (5, 0, 7, 7))))]
+                                own_slots('pp_ups', (3, 3, 3, 3)), own_slots('pp', (5, 0, 7, 7))))]
         s = self.play(self.build(lanes), self.chance(1))
         self.assertEqual(self.pp(s)[0].tolist(), [4, 8, 7, 7])
 

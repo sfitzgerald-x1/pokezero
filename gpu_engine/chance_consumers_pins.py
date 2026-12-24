@@ -20,7 +20,7 @@ SOURCE_PINS = {
     'secondary.py': '6f5901c850a547dbadcf6e1f301a28afd18c937b9045c778a187c1cd2a1a420e',
     'sleep_talk.py': '968a78ddde87158b13f68dfcacc2158f07336d82c1be472d2283421e8583c154',
     'state.py': '1049eb6fc6edb10490c1bdd5f307cb8025c06305e0755fee4aea0f00cd0c1dee',
-    'transition.py': 'e3daea0666e81d2ec7c1958e227b8cc3dfe55e9b5414fca694ad67fef8a67a2b',
+    'transition.py': '003d4cb3d6496280c9720780aa3778034d44217f54189b841fc9c40108e84976',
     'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',
 }
 DOMAIN_PINS = {
@@ -28,7 +28,7 @@ DOMAIN_PINS = {
     'action_history.py': 'a47bdb2712f7eadaed12d91ede70be2ebe9f1c1ae3f70fe56495437997212407',
     'baton.py': 'e30d896cfda2ff3e6668579d8c35356a22a61050ea0beff6933e19e52b16cb11',
     'berries.py': 'cd6b5d5e4b45ec054051c9d18a5aa45176df9939181c6776149e0c8702410dc4',
-    'caller_wire.py': 'ba6be372c93e6037050e801394c49f8972cdaaf3cf47220853eafddf91b935a0',
+    'caller_wire.py': '3c5915b9d19ce3413b9fcae37112a2bd2204805a1689ada335c6d3251d7ccf4f',
     'callers.py': '0162ef83755b57c4565649a287d3d227ce876ce3c7f68b6c82b73ef296360334',
     'combat.py': 'f687af3b5699e160542eaf7b32bb6fc61d67ff877e77891db150da1e224365b0',
     'copy_moves.py': '5cef75c072f4abe2287d2ca8b36ef1e1a96d9cc41a0824a4d641860641f04c6d',
@@ -73,7 +73,7 @@ DOMAIN_PINS = {
     'stockpile.py': '19a1a0c6b28df3591b19272ca9e82b907a93028d586d8fb5aff8efa7c20e713c',
     'sustain.py': '0b575a55f091312679058e0ab990116b1f2348f163654ae777e293c1e7b51b24',
     'transform.py': 'e0f6319372ddcb533d5d5cdc3724461d171b940dd54d3fc16dec855eba90f3f3',
-    'transition.py': 'e3daea0666e81d2ec7c1958e227b8cc3dfe55e9b5414fca694ad67fef8a67a2b',
+    'transition.py': '003d4cb3d6496280c9720780aa3778034d44217f54189b841fc9c40108e84976',
     'two_turn.py': 'ff85923a1efa74c18c1d3b7befd0171378d751e88eb34e0a773def30f24d7819',
     'variable_moves.py': '0d3655aac5b547782457be46ebfee0b8b66ece3a360d05d4ec34cebbf801ea6d',
     'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',

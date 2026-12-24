@@ -116,7 +116,7 @@ def _admit_tables(engine_table, *, distinct_opponent: bool = False, tag: int = 1
     return eng, cand, opp
 
 
-def _encode_with_legal(state, view, tables, *, observer_sides, legal_action_mask):
+def _encode_with_legal(state, view, tables, *, observer_sides, legal_action_mask, known_disabled=None):
     """Lightweight deterministic observation encoder for fast synthetic wrapper-control tests."""
     import jax.numpy as jnp
     from gpu_engine import engine_device_observation as encoder

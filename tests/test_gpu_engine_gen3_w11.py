@@ -2,8 +2,7 @@
 
 Integrated on wave 6 (W05, W07, W08 and the rest) and W10. Cross-batch items are real tests elsewhere: the pair on Triple
 Kick's later hits (W05) and on a delayed impact (W08, X11) in tests/test_gpu_engine_gen3_int_wave7.py; the pair against Fly
-and Dig, the lower-level OHKO included (W07, X6), in tests/test_gpu_engine_gen3_w07.py. Still owed: PENDING_REFIT below
-(Minimize's x2 through W07's X9 pair; W21's item-aware accuracy). Nothing here was run by its author.
+and Dig, the lower-level OHKO included (W07, X6), in tests/test_gpu_engine_gen3_w07.py.
 
 Engine changes under test (the module gpu_engine/markers.py is batch M09a-mod's, frozen, tested in
 tests/test_gpu_engine_gen3_markers.py):
@@ -13,7 +12,7 @@ tests/test_gpu_engine_gen3_markers.py):
   resolved effectiveness (markers.effectiveness) feeding the step's immunity; the pair's sure hit (markers.sure_hit_pair)
   OR-ed into always_hit and passed to ohko.accuracy(sure_hit=...); Foresight's accuracy-only evasion
   (markers.evasion_stage); the Minimize factor computed by the one helper (transition.minimize_final_pair ->
-  markers.final_factor) and NOT applied yet (named refusal MINIMIZE_FINAL_PAIR_PENDING_W07); the three set
+  markers.final_factor) applied through the shared X9 final pair; the three set
   sites; the lockon residual tick; the faint union (bits 10, 12, 13 and both leaves);
 - gpu_engine/entry.py (depart_clear), gpu_engine/baton.py (BATON_VOLATILE_COPY gains LOCK_ON; baton_copy of the leaves);
 - gpu_engine/ported/m09a.json: the five members, the Minimize conditional, the four W02 OHKO rules retired;
@@ -63,9 +62,6 @@ MINIMIZE_BIT, FORESIGHT_BIT, LOCK_ON_BIT = 1024, 4096, 8192
 # Proof items still owed. A record, not skipped tests: scripts/run_gpu_component_shard.py counts every skip as a failure
 # (the tests/test_gpu_engine_gen3_w07.py PENDING_REFIT convention).
 PENDING_REFIT = {
-    'all four doubled attacks deal x2 into a minimized target':
-        'X9: multiply transition.minimize_final_pair into _w07_final_num / _w07_final_den, then retire m09a.json\'s '
-        'minimize conditional. Computed but not applied today; admission refuses the pool (MINIMIZE_FINAL_PAIR_PENDING_W07)',
     'item-aware accuracy beside the markers':
         'W21: Bright Powder / Lax Incense beside the sure hit and Foresight on the ordinary accuracy roll',
 }
@@ -102,9 +98,7 @@ class FragmentTests(unittest.TestCase):
         plist = ported.load()
         self.assertLessEqual(set(MEMBERS), plist.moves)
         self.assertLessEqual({tuple(r.split(':')) for r in OHKO_RULES}, set(plist.retired))
-        # Glare's Foresight conditional (W01) is NOT retired: Glare's own Ghost immunity (effects.immune_type) does not
-        # read the foresight-resolved effectiveness.
-        self.assertNotIn(('W01', 'glare'), set(plist.retired))
+        self.assertTrue({('W01', 'glare'), ('W11', 'minimize')} <= set(plist.retired))
         vocabulary = dict(moves=['_none', *MEMBERS, *DOUBLED, 'bodyslam', 'fissure', 'glare', 'fly'],
                           abilities=['_none'], items=['_none'], species=['_none', 'a'], types=TYPES)
         mv = vocabulary['moves'].index
@@ -112,23 +106,23 @@ class FragmentTests(unittest.TestCase):
         def member(team, slot, moves):
             ids = tuple(mv(x) for x in moves) + (0,) * (4 - len(moves))
             return ported.Member(team, slot, 1, (1, 0), ids, 0, 0)
-        # Minimize beside each doubled move anywhere in the pool refuses by name; Body Slam is the negative control.
+        # Minimize beside each doubled move anywhere in the pool is admitted; Body Slam is the negative control.
         for move in DOUBLED:
             with self.subTest(move=move):
                 found = ported.unported([member(0, 0, ('minimize',)), member(1, 0, (move,))], vocabulary, ported=plist)
-                self.assertIn(ported.Finding(0, 0, 'move', 'minimize', f'W11:minimize:invalid_with:move:{move}'), found)
+                self.assertEqual(found, ())
         self.assertEqual(ported.unported([member(0, 0, ('minimize',)), member(1, 0, ('bodyslam',))], vocabulary,
                                          ported=plist), ())
         # The OHKO rows beside Lock-On / Mind Reader and beside Fly (W07) are admitted now: X6 is wired.
         self.assertEqual(ported.unported([member(0, 0, ('fissure',)), member(1, 0, ('lockon', 'mindreader', 'fly'))],
                                          vocabulary, ported=plist), ())
-        # Glare beside Foresight still refuses (W01 rule kept).
+        # Glare beside Foresight is admitted.
         found = ported.unported([member(0, 0, ('glare',)), member(1, 0, ('foresight',))], vocabulary, ported=plist)
-        self.assertIn(ported.Finding(0, 0, 'move', 'glare', 'W01:glare:invalid_with:move:foresight'), found)
+        self.assertEqual(found, ())
 
 
 class SourceTests(unittest.TestCase):
-    """The appended leaves, table field, named refusal and one-mechanism rules (AST / text; no JAX)."""
+    """The appended leaves, table field, final damage factor and one-mechanism rules (AST / text; no JAX)."""
 
     @classmethod
     def setUpClass(cls):
@@ -147,18 +141,14 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(names[at + 1:at + 3], ['lock_on_counter', 'lock_on_target'])
         self.assertEqual(names.count('lock_on_counter'), 1)
 
-    def test_markers_table_field_and_named_refusal(self):
+    def test_markers_share_the_final_pair(self):
         self.assertIn('markers', self.fields(self.transition, 'MoveTable'))
-        self.assertIn("MINIMIZE_FINAL_PAIR_PENDING_W07 = 'MINIMIZE_FINAL_PAIR_PENDING_W07'", self.transition_text)
-        # One helper computes the factor, and it is applied nowhere yet (PENDING_REFIT): the refit multiplies it into W07's
-        # one final_num / final_den pair.
+        self.assertNotIn('MINIMIZE_FINAL_PAIR_PENDING_W07', self.transition_text)
         self.assertEqual(self.transition_text.count('marker_rules.final_factor('), 1)
-        uses = [line for line in self.transition_text.splitlines() if '_w11_final' in line and 'gen3_damage' in line]
-        self.assertEqual(uses, [])
 
     def test_one_sure_hit_mechanism_by_pair(self):
-        # Two sources, one function: the acting active's hit, and the stored source of a W08 delayed impact (X11).
-        self.assertEqual(self.transition_text.count('marker_rules.sure_hit_pair('), 2)
+        # Three sources, one function: Magic Coat reflected hit (W27), acting active's hit, and W08 delayed impact (X11).
+        self.assertEqual(self.transition_text.count('marker_rules.sure_hit_pair('), 3)
         self.assertNotIn('marker_rules.sure_hit(', self.transition_text)
         self.assertIn('sure_hit=_w11_sure', self.transition_text)
         self.assertEqual(self.transition_text.count('sure_hit=_w11_delayed_sure'), 1)
@@ -559,10 +549,7 @@ class MinimizeTests(StepHarness, unittest.TestCase):
         s = self.play(self.build(lanes), self.chance(3, accuracy=90))
         self.assertEqual(self.at(s, 'hp', 1).tolist(), [320, 320, 320])
 
-    def test_the_named_helper_and_that_nothing_is_applied_yet(self):
-        """transition.minimize_final_pair: 2/1 and pending for each doubled move into a minimized target, 1/1 into an
-        ordinary one and for Body Slam. Until the X9 refit (PENDING_REFIT) the factor is NOT applied: each doubled move
-        deals the same damage to a minimized and an ordinary target (no second final-stage scaling)."""
+    def test_minimize_doubles_only_flagged_moves_at_max_roll(self):
         import jax.numpy as j
         moves = j.asarray([W11_MOVES.index(m) for m in (*DOUBLED, 'bodyslam')] * 2, j.int32)
         volatile = j.asarray([MINIMIZE_BIT] * 5 + [0] * 5, j.uint32)
@@ -570,12 +557,11 @@ class MinimizeTests(StepHarness, unittest.TestCase):
         self.assertEqual(np.asarray(num).tolist(), [2, 2, 2, 2, 1] + [1] * 5)
         self.assertEqual(np.asarray(den).tolist(), [1] * 10)
         self.assertEqual(np.asarray(pending).tolist(), [True] * 4 + [False] * 6)
-        self.assertEqual(self.t.MINIMIZE_FINAL_PAIR_PENDING_W07, 'MINIMIZE_FINAL_PAIR_PENDING_W07')
         move_ids = [ASTONISH, STOMP, EXTRASENSORY, NEEDLEARM, BODYSLAM]
         lanes = ([(m, BITS(1, MINIMIZE_BIT)) for m in move_ids] + [(m, {}) for m in move_ids])
         s = self.play(self.build(lanes), self.chance(len(lanes)))
         hp = self.at(s, 'hp', 1).tolist()
-        self.assertEqual(hp[:5], hp[5:])
+        self.assertEqual([320 - h for h in hp[:5]], [(320 - h) * k for h, k in zip(hp[5:], (2, 2, 2, 2, 1))])
         self.assertTrue(all(h < 320 for h in hp))
 
 
