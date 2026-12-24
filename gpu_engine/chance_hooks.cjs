@@ -549,6 +549,17 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
       if(!spore||spore.nonce!==c.nonce||spore.side!==s||spore.raw>=6||spore.hit!==multihitIndex(this))return unknown('EFFECT_SPORE_CONTEXT',{s});
       return 2+(spore.hit>1?multihitTake(this,c,'effect_spore_sleep_duration_hit'+spore.hit,s,MULTIHIT_SLEEP_BASE+spore.hit,spore.hit,undefined,{},null):sleepColumn(c,'effect_spore_sleep_duration',s,hitTag(this,c,s,1,{},null)));
     }
+    // Magic Coat runs useMove as the holder. Its primary Start event carries the bounced
+    // move and targets the original actor, so no bounce state survives a miss or exception.
+    if(m===2&&n===6&&this.event?.id==='Start'&&this.event.effect?.hasBounced){
+      const {effect:move,target}=this.event;
+      const sleep=this.effect?.id==='slp'&&move.status==='slp';
+      const confusion=this.effect?.id==='confusion'&&move.volatileStatus==='confusion';
+      if(sleep||confusion){
+        if(!singles(this)||!active(this,target)||target.side.n!==1-s)return unknown('BOUNCE_DURATION_CONTEXT',{s});
+        return 2+duration(c,sleep?'sleep_duration':'confusion_duration',target.side.n);
+      }
+    }
     if(this.effect?.id==='slp'&&m===2&&n===6)return 2+duration(c,'sleep_duration',s);
     if(this.effect?.id==='confusion'&&m===2&&n===6)return 2+duration(c,'confusion_duration',s);if(m===2&&n===6){/* W10 (M08.R3/R4): Disable's durationCallback, Spite's onHit; user's draws[s][7] */const id=this.activeMove?.id;if(id==='disable'&&from.includes('durationCallback'))return 2+duration(c,'disable_duration',s);if(id==='spite'&&from.includes('onHit'))return 2+duration(c,'spite_pp',s);}
     if(m===3&&n===7&&trapCallbackPath&&from.includes('durationCallback ('+trapCallbackPath+':'))

@@ -16,17 +16,17 @@
   "noop": {"moves": [], "abilities": [], "items": []},
   "conditional": [
     {"id": "reflect", "kind": "move", "source": "data/moves.ts:14855",
-     "invalid_with": {"moves": ["magiccoat", "metronome", "sleeptalk", "snatch"]},
-     "reason": "W04 refuses the later-batch callers and stealers of a side move (flags snatch, metronome, data/moves.ts:14855): Sleep Talk and Metronome calling it (callers, W25 M12) and Snatch stealing it (W27 M15) are not wired with the side-condition write. Magic Coat (W27 M15) is named as the task's conservative common restriction: Reflect is not reflectable."},
+     "invalid_with": {"moves": ["metronome", "sleeptalk"]},
+     "reason": "Metronome and Sleep Talk still require caller coverage for the side-condition write. W27 covers Snatch on the effective user's side. This setter is not reflectable."},
     {"id": "lightscreen", "kind": "move", "source": "data/moves.ts:10330",
-     "invalid_with": {"moves": ["magiccoat", "metronome", "sleeptalk", "snatch"]},
-     "reason": "W04b REPLACEMENT RULE (the caller restriction that still stands): Light Screen carries flags snatch, metronome (data/moves.ts:10330); Sleep Talk and Metronome calling it (callers, W25 M12) and Snatch stealing it (W27 M15) are not wired with the side-condition write, and Magic Coat (W27 M15) stays the conservative common restriction (Light Screen is not reflectable). W25 retires the caller operands after effective-user / callee tests; W27 retires Snatch and Magic Coat. W04b dropped the former Pursuit operand: gpu_engine/pursuit.py passes side_conditions.screen_flag(counters, foe, physical=False) to the interception damage."},
+     "invalid_with": {"moves": ["metronome", "sleeptalk"]},
+     "reason": "Metronome and Sleep Talk still require caller coverage for the side-condition write. W27 covers Snatch on the effective user's side. This setter is not reflectable. W04b dropped the former Pursuit operand: gpu_engine/pursuit.py passes side_conditions.screen_flag(counters, foe, physical=False) to the interception damage."},
     {"id": "mist", "kind": "move", "source": "data/moves.ts:12089",
-     "invalid_with": {"moves": ["magiccoat", "metronome", "sleeptalk", "snatch"]},
-     "reason": "W04b REPLACEMENT RULE (the caller restriction that still stands): Mist carries flags snatch, metronome (data/moves.ts:12089); Sleep Talk and Metronome calling it (callers, W25 M12) and Snatch stealing it (W27 M15) are not wired with the side-condition write, and Magic Coat (W27 M15) stays the conservative common restriction (Mist is not reflectable). W25 retires the caller operands after effective-user / callee tests; W27 retires Snatch and Magic Coat. W04b dropped the former secondary-drop and Intimidate operands: gpu_engine/secondary.py routes the SpD, Speed and target_drops paths and gpu_engine/entry.py routes Intimidate through side_conditions.mist_gate (data/moves.ts:12093-12107)."},
+     "invalid_with": {"moves": ["metronome", "sleeptalk"]},
+     "reason": "Metronome and Sleep Talk still require caller coverage for the side-condition write. W27 covers Snatch on the effective user's side. This setter is not reflectable. W04b dropped the former secondary-drop and Intimidate operands: gpu_engine/secondary.py routes the SpD, Speed and target_drops paths and gpu_engine/entry.py routes Intimidate through side_conditions.mist_gate (data/moves.ts:12093-12107)."},
     {"id": "safeguard", "kind": "move", "source": "data/moves.ts:15587",
-     "invalid_with": {"moves": ["magiccoat", "metronome", "sleeptalk", "snatch"]},
-     "reason": "W04b REPLACEMENT RULE (the caller restriction that still stands): Safeguard carries flags snatch, metronome (data/moves.ts:15587); Sleep Talk and Metronome calling it (callers, W25 M12) and Snatch stealing it (W27 M15) are not wired with the side-condition write, and Magic Coat (W27 M15) stays the conservative common restriction (Safeguard is not reflectable). W25 retires the caller operands after effective-user / callee tests; W27 retires Snatch and Magic Coat. W04b dropped the former secondary-status, secondary-confusion, contact-ability and Synchronize operands: gpu_engine/secondary.py gates apply, apply_chance_effects, apply_contact and after_status_event through side_conditions.status_gate / volatile_gate (data/moves.ts:15598-15617)."}
+     "invalid_with": {"moves": ["metronome", "sleeptalk"]},
+     "reason": "Metronome and Sleep Talk still require caller coverage for the side-condition write. W27 covers Snatch on the effective user's side. This setter is not reflectable. W04b dropped the former secondary-status, secondary-confusion, contact-ability and Synchronize operands: gpu_engine/secondary.py gates apply, apply_chance_effects, apply_contact and after_status_event through side_conditions.status_gate / volatile_gate (data/moves.ts:15598-15617)."}
   ],
   "retires": ["B00:brickbreak"]
 }

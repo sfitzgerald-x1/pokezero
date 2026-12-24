@@ -20,6 +20,8 @@ priority 2), snatch :17108 (priority 4, volatileStatus snatch, condition onAnyPr
 data/mods/gen4/moves.ts magiccoat :814-823 (useMove of a hasBounced copy at the original user).
 """
 import json
+import os
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -37,6 +39,8 @@ from test_gpu_engine_gen3_w13 import (  # noqa: E402
 
 POISON, ELECTRIC, GROUND = (TYPES.index(t) for t in ('poison', 'electric', 'ground'))
 BATCH_MOVES = ('snatch', 'magiccoat')
+SIDE_SETTERS = {'reflect': 'reflect_counter', 'lightscreen': 'light_screen_counter',
+                'mist': 'mist_counter', 'safeguard': 'safeguard_counter'}
 MOVES = [*w13.TRANSITION_MOVES, 'snatch', 'magiccoat', 'swordsdance', 'toxic', 'thunderwave']
 SNATCH, MAGICCOAT, SWORDSDANCE, TOXIC, THUNDERWAVE = (MOVES.index(m) for m in MOVES[-5:])
 SPLASH, TACKLE = w13.SPLASH, w13.TACKLE
@@ -84,13 +88,65 @@ class FragmentTests(unittest.TestCase):
         for caller in ('metronome', 'mirrormove', 'assist', 'sleeptalk'):
             self.assertNotIn(caller, {e['id'] for e in doc['moves']})
 
-    def test_w04_conditionals_naming_the_members_are_left_in_place(self):
-        """W27 retires none of W04's m05 conditionals (their invalid_with lists name magiccoat and snatch with the callers);
-        retiring a whole rule would also drop its caller operands (W25's)."""
+    def test_w04_keeps_only_the_caller_operands(self):
         m05 = json.loads((ROOT / 'gpu_engine' / 'ported' / 'm05.json').read_text(encoding='utf-8'))
-        named = [c['id'] for c in m05['conditional'] if {'magiccoat', 'snatch'} <= set(c['invalid_with'].get('moves', ()))]
-        self.assertTrue(named)
-        self.assertEqual(fragment_doc()['retires'], [])
+        self.assertEqual({c['id']: c['invalid_with'] for c in m05['conditional']},
+                         {move: {'moves': ['metronome', 'sleeptalk']} for move in SIDE_SETTERS})
+
+    def test_side_setter_pools_admit_both_interceptors(self):
+        from gpu_engine import ported
+        from test_gpu_engine_ported_refusal import Pool
+        plist = ported.load()
+        pool = Pool(plist)
+        for setter in SIDE_SETTERS:
+            for interceptor in BATCH_MOVES:
+                with self.subTest(setter=setter, interceptor=interceptor):
+                    members = [pool.member(0, 0, moves=(setter,)), pool.member(1, 0, moves=(interceptor,))]
+                    self.assertEqual(ported.unported(members, pool.vocabulary, ported=plist, require_complete=True), ())
+
+
+class ShowdownDurationTests(unittest.TestCase):
+    def test_reflected_primary_durations_use_the_original_actor(self):
+        from _showdown_root import engine_showdown_root
+        script = r"""
+const path = require('node:path');
+const {Battle} = require(path.join(process.argv[1], 'dist/sim/battle.js'));
+const {PRNG} = require(path.join(process.argv[1], 'dist/sim/prng.js'));
+const hooks = require('./gpu_engine/chance_hooks.cjs');
+let tape = null, events = [];
+hooks.install(Battle, PRNG, () => tape, e => events.push(e), () => null,
+              path.join(process.argv[1], 'dist/sim/pokemon.js'));
+const results = [];
+for (const move of ['sleeppowder', 'confuseray']) for (const actor of [0, 1]) {
+  const b = new Battle({formatid: 'gen3customgame', seed: [1, 2, 3, 4]});
+  for (const seat of [0, 1]) {
+    const name = 'p' + (seat + 1);
+    b.setPlayer(name, {name, team: [{species: seat ? 'Snorlax' : 'Hariyama', ability: 'Thick Fat',
+                                    gender: 'M', moves: [seat === actor ? move : 'magiccoat']}]});
+  }
+  events = [];
+  const draws = [Array(12).fill(0), Array(12).fill(0)];
+  draws[1][7] = 3;
+  tape = {schema: hooks.TAPE_V1, nonce: move + actor, draws, secondary: [99, 99],
+          sleep_talk: [0, 0], bounce_accuracy: [0, 0]};
+  try { b.makeChoices('move 1', 'move 1'); } finally { tape = null; }
+  const times = b.sides.map(({active: [p]}) => move === 'sleeppowder' ?
+    (p.status === 'slp' ? p.statusState.time : 0) : (p.volatiles.confusion?.time ?? 0));
+  const reads = events.filter(e => e.kind === 'COUPLED' && e.role.endsWith('_duration'))
+                      .map(e => [e.role, e.side, e.raw]);
+  results.push({move, actor, times, reads});
+}
+console.log(JSON.stringify(results));
+"""
+        results = json.loads(subprocess.check_output(
+            [os.environ.get('NODE') or 'node', '-e', script, str(engine_showdown_root())], cwd=ROOT))
+        self.assertEqual(len(results), 4)
+        for case in results:
+            actor = case['actor']
+            with self.subTest(move=case['move'], actor=actor):
+                role = 'sleep_duration' if case['move'] == 'sleeppowder' else 'confusion_duration'
+                self.assertEqual(case['reads'], [[role, actor, (0, 3)[actor]]])
+                self.assertEqual(case['times'], ([2, 0], [0, 5])[actor])
 
 
 class SourceOrderTests(unittest.TestCase):
@@ -474,7 +530,8 @@ class StolenMoveTests(W27Harness, unittest.TestCase):
     def setUpClass(cls):
         super().setUpClass()
         extra = {'stockpile': NORMAL, 'swallow': NORMAL, 'camouflage': NORMAL,
-                 'psychup': NORMAL, 'focusenergy': NORMAL, 'charge': ELECTRIC}
+                 'psychup': NORMAL, 'focusenergy': NORMAL, 'charge': ELECTRIC,
+                 'reflect': PSYCHIC, 'lightscreen': PSYCHIC, 'mist': TYPES.index('ice'), 'safeguard': NORMAL}
         cls.meta['vocabulary']['moves'] = [*MOVES, *extra]
         cls.indices = {name: len(MOVES) + i for i, name in enumerate(extra)}
         for name, typ in extra.items():
@@ -487,6 +544,17 @@ class StolenMoveTests(W27Harness, unittest.TestCase):
 
     def stolen(self, name, **edits):
         return self.play(self.build([(self.indices[name], merge(FOE(SNATCH), edits))]), self.chance(1))
+
+    def test_stolen_side_conditions_only_start_on_the_snatcher(self):
+        lanes = []
+        for move in SIDE_SETTERS:
+            setter = self.indices[move]
+            lanes.extend([(setter, FOE(SNATCH)), (SNATCH, FOE(setter)), (setter, FOE(MAGICCOAT))])
+        state = self.play(self.build(lanes), self.chance(len(lanes)))
+        for i, (move, field) in enumerate(SIDE_SETTERS.items()):
+            with self.subTest(move=move):
+                # Five turns at installation, four after the first residual. Magic Coat leaves the setter in place.
+                self.assertEqual(np.asarray(getattr(state, field))[3*i:3*i+3].tolist(), [[0, 4], [4, 0], [4, 0]])
 
     def test_snatch_vs_capped_stockpile(self):
         s = self.stolen('stockpile', stockpile_layers=[((0, 0), 3)])

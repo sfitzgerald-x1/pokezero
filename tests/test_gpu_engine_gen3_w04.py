@@ -9,8 +9,7 @@ tests/test_gpu_engine_gen3_side_conditions.py):
   ignore it inside gen3_damage), Brick Break's removal after accuracy / Protect / immunity and before damage, Safeguard on
   the primary status, the primary confusion and Yawn, Mist on the primary target drops (capped, after the ability), and
   the side residual (orders 1-4, before Wish);
-- gpu_engine/ported/m05.json: the four setters admitted, B00's Brick Break conditional retired, later-batch and
-  out-of-step interactions refused at pool level.
+- gpu_engine/ported/m05.json: the four setters admitted, B00's Brick Break conditional retired, callers refused.
 
 Simulator (Showdown 24c80eef, Gen 3 view):
 - Reflect data/moves.ts:14847-14887 (accuracy true :14849, pp 20 :14853, flags snatch/metronome :14855, duration 5
@@ -75,9 +74,9 @@ class FragmentTests(unittest.TestCase):
         self.assertEqual((d['abilities'], d['items']), ([], []))
         self.assertEqual(d['retires'], ['B00:brickbreak'])
         self.assertEqual(sorted(c['id'] for c in d['conditional']), sorted(SETTERS))
-        callers = {'magiccoat', 'metronome', 'sleeptalk', 'snatch'}
+        callers = {'metronome', 'sleeptalk'}
         for c in d['conditional']:
-            self.assertLessEqual(callers, set(c['invalid_with']['moves']), c['id'])
+            self.assertEqual(callers, set(c['invalid_with']['moves']), c['id'])
         # Brick Break is no subject of this fragment: its B00 entry keeps admitting it once the rule is retired.
         self.assertNotIn('brickbreak', {e['id'] for e in d['moves']} | {c['id'] for c in d['conditional']})
 
