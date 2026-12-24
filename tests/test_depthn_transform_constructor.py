@@ -15,6 +15,9 @@ from gpu_engine.v5_hypothetical_state import map_spec
 from gpu_engine.state import empty_state
 
 
+LEADS=(tuple(range(6)),)*2   # both sides' current party order before any switch
+
+
 def fixture(name='ditto',owner=0):
     base_moves=(MoveSpec('transform',15),) if name=='ditto' else (
         MoveSpec('softboiled',16),MoveSpec('transform',15),MoveSpec('psychic',16),MoveSpec('hiddenpowerice70',24))
@@ -40,7 +43,7 @@ class TransformMappingTests(unittest.TestCase):
         sides=dict(p1=SideSpec((base,)),p2=SideSpec((donor,)))
         copied=_apply_transform(sides,{'p1':'snorlax'})
         mapped=map_spec(BattleSpec(copied['p1'],copied['p2']),metadata=metadata,seed=7,
-            turn=3,active_turns=(1,1),happiness=((255,),(255,)))
+            turn=3,active_turns=(1,1),happiness=((255,),(255,)),party_order=LEADS)
         self.assertFalse(mapped.refusals)
         self.assertEqual(mapped.state.pp[0,0,0].tolist(),[5,5,5,0])
 
@@ -54,7 +57,8 @@ class TransformMappingTests(unittest.TestCase):
             copy=replace(copy,moves=copied,item='choiceband',pre_transform=replace(base,moves=(MoveSpec('transform',16),)))
             donor=replace(donor,moves=copied)
             spec=BattleSpec(SideSpec((donor,copy),active_index=1,volatile_statuses=('transformed','typechange'),last_used_move='move:0'),SideSpec((donor,)))
-            mapped=map_spec(spec,metadata=metadata,seed=1,turn=2,active_turns=(1,1),happiness=((255,255),(255,)))
+            mapped=map_spec(spec,metadata=metadata,seed=1,turn=2,active_turns=(1,1),happiness=((255,255),(255,)),
+                party_order=((1,0,2,3,4,5),LEADS[1]))
             self.assertFalse(mapped.refusals)
             before=request(source,'ditto');after=deepcopy(before)
             after['side']['pokemon'][0]['moves']=[first,'protect','hiddenpowerwater']
@@ -80,7 +84,7 @@ class TransformMappingTests(unittest.TestCase):
         for name in ('ditto','mew'):
             for owner in (0,1):
                 spec,metadata,base=fixture(name,owner)
-                kw=dict(metadata=metadata,seed=7,turn=3,active_turns=(1,1),happiness=((255,),(255,)))
+                kw=dict(metadata=metadata,seed=7,turn=3,active_turns=(1,1),happiness=((255,),(255,)),party_order=LEADS)
                 mapped=map_spec(spec,**kw);self.assertEqual(mapped.refusals,())
                 state=mapped.state
                 self.assertEqual(int(state.species[0,owner,0]),metadata['vocabulary']['species'].index(name))

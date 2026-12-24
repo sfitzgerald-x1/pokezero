@@ -130,13 +130,14 @@ class IngrainConstructionTests(unittest.TestCase):
         for owner in (0,1):
             with self.subTest(owner=owner):
                 own,foe=f'p{owner+1}',f'p{2-owner}'
-                active=[0,0];active[owner]=1
+                active=[0,0]   # a request lists the active first (Showdown's current side.pokemon order)
                 payload=dict(turn=2,selfPlayer=own,selfRequestKind='move',pendingBatonPassSides=[],wishSetTurns={},
                     selfActiveRequestState=dict(trapped=False),sides={f'p{s+1}':dict(pokemon=[dict(species=name,condition='341/341' if s==owner else '100/100',active=i==active[s]) for i,name in enumerate(party)],volatiles=[]) for s,party in enumerate(names)})
                 baseline=battle_spec_from_payload(payload,start,dex=dex,approximate_sleep_turns=False,
                     approximate_substitute_health=False,approximate_partial_trap_turns=False,approximate_hidden_duration_volatiles=False,
                     simulator_revision=ENGINE_MECHANICS_REVISION,replay_rules=rr.described_rules(ENGINE_MECHANICS_REVISION))
-                mapped=map_spec(baseline.spec,metadata=meta,dex=dex,seed=17,turn=2,active_turns=(1,1),happiness=((255,)*6,)*2,held_volatiles=True)
+                mapped=map_spec(baseline.spec,metadata=meta,dex=dex,seed=17,turn=2,active_turns=(1,1),happiness=((255,)*6,)*2,held_volatiles=True,
+                    party_order=(tuple(range(6)),)*2)
                 self.assertIsNotNone(mapped.state,mapped.refusals)
                 physical=mapped.state
                 own_fields={name:np.array(getattr(physical,name)[0,owner]) for name in OWN_MON_FIELDS+OWN_SIDE_FIELDS}

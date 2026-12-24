@@ -518,10 +518,12 @@ class WhirlwindDepartureMirrorTests(StepHarness, unittest.TestCase):
     CLEARED = dict({name: 0 for name in (
         'boosts', 'volatile', 'confusion_counter', 'protect_counter', 'substitute_hp', 'choice_move', 'last_move',
         'encore_move', 'encore_counter', 'perish_counter', 'yawn_counter', 'partial_trap_counter', 'stockpile_layers',
-        'locked_move', 'locked_counter', 'locked_aux', 'locked_stamp', 'lock_clock', 'bide_damage') + EXTERNAL},
-        attract_source=-1, partial_trap_source=-1, bide_source=-1)
+        'locked_move', 'locked_counter', 'locked_aux', 'locked_stamp', 'lock_clock', 'bide_damage',
+        'taunt_counter', 'disable_counter', 'disable_move', 'lock_on_counter',
+        'fury_cutter_mult', 'fury_cutter_turns') + EXTERNAL},
+        attract_source=-1, partial_trap_source=-1, bide_source=-1, lock_on_target=-1)
     # What phazing.drag itself writes after entry.depart returns.
-    INSTALLED = ('active', 'active_turns', 'trapped', 'baton_pass', 'last_action_kind', 'last_action_index')
+    INSTALLED = ('active', 'active_turns', 'trapped', 'baton_pass', 'last_action_kind', 'last_action_index', 'party_order')
 
     def populated(self, drag_side):
         """Live values on the departing active (4), its bench ally (3) and the opposing active (2) in every such leaf."""

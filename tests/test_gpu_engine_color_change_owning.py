@@ -127,15 +127,15 @@ const lines=[],p={hp,isActive:active,hasType:()=>same,setType(t){this.type=t;ret
   from gpu_engine import v5_hypothetical_state as mapping
   spec,metadata=TypedMappingTests().fixture();mon=spec.side_one.pokemon[0]
   missing=replace(mon,types=('ice',),base_types=None);side=replace(spec.side_one,pokemon=(missing,));changed=replace(spec,side_one=side)
-  result=mapping.map_spec(changed,metadata=metadata,seed=1,turn=1,active_turns=(0,0),happiness=((7,),(255,)),dex=load_showdown_dex_cached(engine_showdown_root()))
+  result=mapping.map_spec(changed,metadata=metadata,seed=1,turn=1,active_turns=(0,0),happiness=((7,),(255,)),party_order=(tuple(range(6)),)*2,dex=load_showdown_dex_cached(engine_showdown_root()))
   self.assertIsNone(result.state);self.assertIn('changed-types-base-unavailable',result.refusals)
-  original=mapping.map_spec(spec,metadata=metadata,seed=1,turn=1,active_turns=(0,0),happiness=((7,),(255,)))
+  original=mapping.map_spec(spec,metadata=metadata,seed=1,turn=1,active_turns=(0,0),happiness=((7,),(255,)),party_order=(tuple(range(6)),)*2)
   self.assertFalse(original.refusals);self.assertEqual(original.state.base_types[0,0,0].tolist(),[1,0])
   normal=replace(mon,base_types=None);normal_spec=replace(spec,side_one=replace(spec.side_one,pokemon=(normal,)))
-  mapped=mapping.map_spec(normal_spec,metadata=metadata,seed=1,turn=1,active_turns=(0,0),happiness=((7,),(255,)),dex=load_showdown_dex_cached(engine_showdown_root()))
+  mapped=mapping.map_spec(normal_spec,metadata=metadata,seed=1,turn=1,active_turns=(0,0),happiness=((7,),(255,)),party_order=(tuple(range(6)),)*2,dex=load_showdown_dex_cached(engine_showdown_root()))
   self.assertFalse(mapped.refusals);self.assertEqual(mapped.state.base_types[0,0,0].tolist(),[1,0])
   forged=replace(missing,base_types=('ice',));forged_spec=replace(spec,side_one=replace(spec.side_one,pokemon=(forged,)))
-  rejected=mapping.map_spec(forged_spec,metadata=metadata,seed=1,turn=1,active_turns=(0,0),happiness=((7,),(255,)),dex=load_showdown_dex_cached(engine_showdown_root()))
+  rejected=mapping.map_spec(forged_spec,metadata=metadata,seed=1,turn=1,active_turns=(0,0),happiness=((7,),(255,)),party_order=(tuple(range(6)),)*2,dex=load_showdown_dex_cached(engine_showdown_root()))
   self.assertIsNone(rejected.state);self.assertIn('base-types-differ-original-species',rejected.refusals)
 
  def component(self):

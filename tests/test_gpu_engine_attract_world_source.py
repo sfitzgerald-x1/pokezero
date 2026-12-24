@@ -185,7 +185,9 @@ class TypedMapperTests(unittest.TestCase):
         from test_gpu_engine_v5_public_world import TypedMappingTests
         spec, metadata = TypedMappingTests().fixture()
         mon = spec.side_one.pokemon[0]
-        args = dict(metadata=metadata, seed=7, turn=2, active_turns=(1, 1))
+        # Our member 1 replaced the lead once; the foe's lead never left (its fainted cursor below is still member 0).
+        args = dict(metadata=metadata, seed=7, turn=2, active_turns=(1, 1),
+                    party_order=((1, 0, 2, 3, 4, 5), (0, 1, 2, 3, 4, 5)))
         plain = replace(spec, side_one=replace(spec.side_one, pokemon=(mon, mon), active_index=1))
         held = replace(plain, side_one=replace(plain.side_one, volatile_statuses=('attract',)))
         for host in (False, True):
@@ -203,7 +205,8 @@ class TypedMapperTests(unittest.TestCase):
                                          forced_seats=(False, True)),
                          fresh_substitutes={}, substitute_origins={}, wish_set_turns={}, turn=2)
             projected, cursors = tail.mapping_spec(original, facts['replacement'])
-            pending = mapping.map_spec(projected, held_volatiles=True, arrays=arrays, happiness=((255, 255), (255, 255)), **args)
+            pending = mapping.map_spec(projected, held_volatiles=True, arrays=arrays, happiness=((255, 255), (255, 255)),
+                                       cursors=cursors, **args)
             self.assertFalse(pending.refusals)
             restored = tail.restore(pending.state, original, cursors, facts, metadata=metadata, checks=[])
             self.assertEqual(int(restored.volatile[0, 0, 1]) & ATTRACT, ATTRACT)
@@ -211,7 +214,8 @@ class TypedMapperTests(unittest.TestCase):
                 attract.bind_state(restored)
             plain_original = replace(plain, side_two=replace(plain.side_two, pokemon=(replace(mon, hp=0), mon)))
             projected, cursors = tail.mapping_spec(plain_original, facts['replacement'])
-            pending = mapping.map_spec(projected, held_volatiles=True, arrays=arrays, happiness=((255, 255), (255, 255)), **args)
+            pending = mapping.map_spec(projected, held_volatiles=True, arrays=arrays, happiness=((255, 255), (255, 255)),
+                                       cursors=cursors, **args)
             restored = tail.restore(pending.state, plain_original, cursors, facts, metadata=metadata, checks=[])
             self.assertEqual(np.asarray(attract.bind_state(restored).attract_source).tolist(), [[[-1]*6]*2])
 

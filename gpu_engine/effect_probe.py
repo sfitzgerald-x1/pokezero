@@ -86,7 +86,7 @@ DEFAULT_AUX = dict(entry_ties=[0, 0], initial_tie=0)
 # tape v6. It is not in DEFAULT_TAPE: a scenario's tapes carry it only when the scenario requires it ('multihit' in
 # require_fields) or names one of its fields (tape, tape_steps or an axis), so every other scenario sends the tape it sent
 # before (carries_multihit). chance_hooks.cjs reads it for Gen 3's multi-hit loop (column 0 the [2,5] count index, 1-6
-# critical / damage of hits 3-5, 7-8 dormant, 9-10 Triple Kick's later accuracy, 11 Twineedle's second secondary, 12-15
+# critical / damage of hits 3-5, 7-8 critical / damage of Beat Up's sixth hit only (Gen 3 batch W17), 9-10 Triple Kick's later accuracy, 11 Twineedle's second secondary, 12-15
 # the contact roll of hits 2-5, 16-19 an Effect Spore sleep of hits 2-5) and refuses a reader of it on a tape without it
 # (MULTIHIT_STREAM_ABSENT). Neutral row: two hits (index 0), no critical hit (15), the minimum damage roll (0), later
 # accuracy hits (0), no second poison (99), no contact proc (59), the shortest Effect Spore sleep (0).
@@ -95,6 +95,7 @@ MULTIHIT_ROW = [0] + [15, 0] * 4 + [0, 0, 99] + [59] * 4 + [0] * 4
 OPTIONAL_TAPE = dict(multihit=[list(MULTIHIT_ROW), list(MULTIHIT_ROW)])
 MULTIHIT_HIT_SAMPLE = (2, 2, 2, 3, 3, 3, 4, 5)    # data/mods/gen3/scripts.ts:420 (multihit.HIT_SAMPLE)
 MULTIHIT_MAX_HITS = 5                             # multihit.MAX_HITS
+MULTIHIT_BEAT_UP_HITS = 6                         # Gen 3 batch W17: Beat Up's sixth hit has a critical and a damage roll only
 RANDOM_POWER_BOUND = 30300
 BOUNDS = dict(draws=DRAW_BOUNDS, effect=EFFECT_BOUNDS, secondary=100, sleep_talk=60, phazing=60, entry_ties=2, initial_tie=2,shed_skin=100,
               random_power=RANDOM_POWER_BOUND, residual_ties=2, multihit=MULTIHIT_BOUNDS,
@@ -449,7 +450,8 @@ def multihit_attribution(audit, lines=None):
             order.append(key)
         use, hit, kind = uses[key], e['hit'], _hit_role_kind(e.get('role'))
         where = f"{key[2]} seat {key[1]} hit {hit} {e.get('role')}"
-        if type(hit) is not int or not 1 <= hit <= MULTIHIT_MAX_HITS or kind is None:
+        sixth = hit == MULTIHIT_BEAT_UP_HITS and key[2] == 'beatup' and kind in ('critical', 'damage')
+        if type(hit) is not int or not (1 <= hit <= MULTIHIT_MAX_HITS or sixth) or kind is None:
             problems.append(f'MULTIHIT_ROW_UNKNOWN: {where}');continue
         if hit < use['last']:problems.append(f"MULTIHIT_HIT_ORDER: {where} after hit {use['last']}")
         use['last'] = max(use['last'], hit)

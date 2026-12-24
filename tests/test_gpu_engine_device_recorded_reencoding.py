@@ -163,21 +163,26 @@ class DeviceRecordedReencodingTests(unittest.TestCase):
             self.assertTrue(result['original_report_recomputed_exact'])
             self.assertEqual(result['new_games'],0)
             self.assertEqual(result['counts']['agreement'],6)
-            self.assertEqual(result['counts']['compared'],4)
-            self.assertEqual(result['counts']['comparison_refused'],2)
+            # Gen 3 batch W17: these packets predate party_order. The constructor and the first decision have a proved
+            # empty installation history; the closed root's first AFTER has none, so it refuses by name too instead of
+            # assuming an order (before W17 it replayed to the end: compared 4, refused 2, one failed root).
+            self.assertEqual(result['counts']['compared'],2)
+            self.assertEqual(result['counts']['comparison_refused'],4)
             stopped=result['reencoding_cells'][0]['reencoding_stopped']
             self.assertIn('legacy suspended state lacks saved Shed Skin draws',stopped['reason'])
-            self.assertIsNone(result['reencoding_cells'][1]['reencoding_stopped'])
-            self.assertEqual(result['replay_integrity_failed_roots'],1)
+            stopped=result['reencoding_cells'][1]['reencoding_stopped']
+            self.assertIn('PARTY_ORDER_HISTORY_UNAVAILABLE',stopped['reason'])
+            self.assertEqual(result['replay_integrity_failed_roots'],2)
             self.assertFalse(result['full_B4_pass'])
             oldrows=[x for x,_ in r._records(root/'decisions.jsonl')]
             newrows=[x for x,_ in r._records(Path(folder)/'new'/'decisions.jsonl')]
             self.assertEqual(len(newrows),8)
             self.assertEqual([x['original_metadata'] for x in newrows],oldrows)
-            advances = [call for call in runtime.calls if call[0] == 'advance']
-            self.assertEqual([call[1] for call in advances], [101, 100])
-            for call in advances:
-                np.testing.assert_array_equal(call[2].effect, [[[0, 0, 0, 1], [15, 0, 3, 0]]])
+            self.assertEqual([call for call in runtime.calls if call[0] == 'advance'], [])
+            # The historical four-column effect stream still decodes at its saved width.
+            saved_effect = chance(k_historical=True); saved_effect.pop('shed_skin')
+            saved_effect['effect'] = [[[0, 0, 0, 1], [15, 0, 3, 0]]]
+            np.testing.assert_array_equal(r.decode_chance(saved_effect).effect, [[[0, 0, 0, 1], [15, 0, 3, 0]]])
             invalid = chance()
             invalid['effect'] = [[[0, 0, 0, 2], [0, 0, 0, 0]]]
             with self.assertRaisesRegex(ValueError, 'saved chance shape/range differs: effect'):
@@ -251,7 +256,7 @@ class DeviceRecordedReencodingTests(unittest.TestCase):
         self.assertFalse(any(x[0]=='advance'for x in runtime.calls))
 
     def test_actual_base_schema_promotes_only_closed_turns_without_inventing_saved_draws(self):
-        from gpu_engine.finite_gameplay_comparison import decode_state
+        from gpu_engine.finite_gameplay_comparison import FRESH_CONSTRUCTION, decode_state
         fixture=json.loads((Path(__file__).parent/'fixtures/state_schemas/pre_shed_skin_6caf071b.json').read_text())
         source=subprocess.check_output(['git','show',fixture['source_commit']+':gpu_engine/state.py'],cwd=c.ROOT)
         self.assertEqual(hashlib.sha256(source).hexdigest(),fixture['source_sha256'])
@@ -260,7 +265,9 @@ class DeviceRecordedReencodingTests(unittest.TestCase):
         self.assertEqual(set(fixture['packet']),fields)
         self.assertNotIn('shed_skin_draws',fields)
         for layout in (fixture['layout'],r._state_layout()):
-            decoded=decode_state(fixture['packet'],layout)
+            with self.assertRaisesRegex(ValueError,'PARTY_ORDER_HISTORY_UNAVAILABLE'):
+                decode_state(fixture['packet'],layout)
+            decoded=decode_state(fixture['packet'],layout,installations=FRESH_CONSTRUCTION)
             for name in fields:
                 actual = getattr(decoded, name)
                 if name == 'effect_draws':

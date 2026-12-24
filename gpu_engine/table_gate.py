@@ -760,24 +760,27 @@ V2_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v2'
 # the Gen 3 wave-2 state leaf and W06's ten lock leaves added after it.
 V3_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v3'
 # The Gen 3 wave-2 generation (W05's multihit leaf present), preserved as a historical layout that omits the Gen 3
-# wave-3, wave-4, wave-5, wave-6 and wave-7 state leaves added after it.
+# wave-3, wave-4, wave-5, wave-6, wave-7 and W17 state leaves added after it.
 V4_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v4'
 # The Gen 3 wave-3 generation (W08's five leaves and W12's action count present), preserved as a historical layout
-# that omits the Gen 3 wave-4, wave-5, wave-6 and wave-7 state leaves added after it.
+# that omits the Gen 3 wave-4, wave-5, wave-6, wave-7 and W17 state leaves added after it.
 V5_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v5'
 # The Gen 3 wave-4 generation (W16's Stockpile layers present), preserved as a historical layout that omits Gen 3
-# wave-5 (W06's ten M03 lock leaves), wave-6 (W19's nature and item_pick_draws) and wave-7 (W10 + W11).
+# wave-5 (W06's ten M03 lock leaves), wave-6 (W19's nature and item_pick_draws), wave-7 (W10 + W11) and W17.
 V6_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v6'
 # The Gen 3 wave-5 generation (W06's ten M03 lock leaves present), preserved as a historical layout that omits the Gen 3
-# wave-6 (batch W19: nature, item_pick_draws) and wave-7 (W10 + W11) state leaves added after it.
+# wave-6 (batch W19: nature, item_pick_draws), wave-7 (W10 + W11) and W17 state leaves added after it.
 V7_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v7'
 # The Gen 3 wave-6 generation (W19's nature and item_pick_draws present), preserved as a historical layout that omits
-# Gen 3 batch W10's three restriction leaves and Gen 3 batch W11's two Lock-On leaves.
+# Gen 3 batch W10's three restriction leaves, Gen 3 batch W11's two Lock-On leaves and W17's three leaves.
 V8_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v8'
-# The complete W10 generation (restriction leaves present), preserved as a historical layout that omits exactly W11's
-# two Lock-On leaves; v10 is the current complete layout.
+# The complete W10 generation (restriction leaves present), preserved as a historical layout that omits W11's two
+# Lock-On leaves and W17's three leaves.
 V9_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v9'
-CURRENT_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v10'
+# The complete wave-7 generation (W11's Lock-On leaves present), preserved as a historical layout that omits exactly
+# Gen 3 batch W17's three leaves (fury_cutter_mult, fury_cutter_turns, party_order); v11 is the current complete layout.
+V10_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v10'
+CURRENT_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v11'
 # A historical snapshot from before v8 carries no nature. Its neutral fill (0, '_none') is NOT a nature: a historical
 # state in which any Pokemon holds an I2 berry (gpu_engine.berries.I2_IDS) would need its real nature, so it is refused
 # by this name rather than given an invented neutral nature (lead's addendum, conservative reading).
@@ -831,6 +834,10 @@ _PRESCRIBED_ADDED_LEAVES = (
     # Gen 3 batch W11 (M09a): Lock-On / Mind Reader's leaves; see ADDED_LEAVES below.
     ('state.lock_on_counter', (2, 6), 'int32', 0),
     ('state.lock_on_target', (2, 6), 'int32', -1),
+    # Gen 3 batch W17 (Fury Cutter, the party order): see ADDED_LEAVES below.
+    ('state.fury_cutter_mult', (2, 6), 'int32', 0),
+    ('state.fury_cutter_turns', (2, 6), 'int32', 0),
+    ('state.party_order', (2, 6), 'int32', -1),
 )
 # Gen 3 batch W06's ten leaf paths, sorted (each older generation's omission set is extended by exactly these).
 _W06_LOCK_LEAVES = (
@@ -840,51 +847,59 @@ _PRESCRIBED_SNAPSHOT_SCHEMAS = (
     (LEGACY_SNAPSHOT_SCHEMA, (
         'state.active_move_actions', 'state.attract_source', 'state.bide_damage', 'state.bide_source',
         'state.charge_stamp', 'state.delayed_accuracy_draws', 'state.disable_counter', 'state.disable_move',
-        'state.future_counter', 'state.future_damage', 'state.future_move', 'state.future_source',
-        'state.item_pick_draws', 'state.light_screen_counter', 'state.lock_clock', 'state.lock_fatigue_draws',
-        'state.lock_on_counter', 'state.lock_on_target', 'state.locked_aux', 'state.locked_counter',
-        'state.locked_move', 'state.locked_stamp', 'state.mist_counter', 'state.multihit_draws', 'state.nature',
-        'state.queued_run_switch', 'state.queued_switch_target', 'state.random_power_draws', 'state.recharge_stamp',
-        'state.reflect_counter', 'state.residual_tie_draws', 'state.safeguard_counter', 'state.stockpile_layers',
-        'state.taunt_counter')),
+        'state.fury_cutter_mult', 'state.fury_cutter_turns', 'state.future_counter', 'state.future_damage',
+        'state.future_move', 'state.future_source', 'state.item_pick_draws', 'state.light_screen_counter',
+        'state.lock_clock', 'state.lock_fatigue_draws', 'state.lock_on_counter', 'state.lock_on_target',
+        'state.locked_aux', 'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.mist_counter',
+        'state.multihit_draws', 'state.nature', 'state.party_order', 'state.queued_run_switch',
+        'state.queued_switch_target', 'state.random_power_draws', 'state.recharge_stamp', 'state.reflect_counter',
+        'state.residual_tie_draws', 'state.safeguard_counter', 'state.stockpile_layers', 'state.taunt_counter')),
     (V2_SNAPSHOT_SCHEMA, (
         'state.active_move_actions', 'state.bide_damage', 'state.bide_source', 'state.charge_stamp',
-        'state.delayed_accuracy_draws', 'state.disable_counter', 'state.disable_move', 'state.future_counter',
-        'state.future_damage', 'state.future_move', 'state.future_source', 'state.item_pick_draws',
-        'state.light_screen_counter', 'state.lock_clock', 'state.lock_fatigue_draws', 'state.lock_on_counter',
-        'state.lock_on_target', 'state.locked_aux', 'state.locked_counter', 'state.locked_move', 'state.locked_stamp',
-        'state.mist_counter', 'state.multihit_draws', 'state.nature', 'state.random_power_draws',
-        'state.recharge_stamp', 'state.reflect_counter', 'state.residual_tie_draws', 'state.safeguard_counter',
-        'state.stockpile_layers', 'state.taunt_counter')),
+        'state.delayed_accuracy_draws', 'state.disable_counter', 'state.disable_move', 'state.fury_cutter_mult',
+        'state.fury_cutter_turns', 'state.future_counter', 'state.future_damage', 'state.future_move',
+        'state.future_source', 'state.item_pick_draws', 'state.light_screen_counter', 'state.lock_clock',
+        'state.lock_fatigue_draws', 'state.lock_on_counter', 'state.lock_on_target', 'state.locked_aux',
+        'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.mist_counter', 'state.multihit_draws',
+        'state.nature', 'state.party_order', 'state.random_power_draws', 'state.recharge_stamp', 'state.reflect_counter',
+        'state.residual_tie_draws', 'state.safeguard_counter', 'state.stockpile_layers', 'state.taunt_counter')),
     (V3_SNAPSHOT_SCHEMA, (
         'state.active_move_actions', 'state.bide_damage', 'state.bide_source', 'state.charge_stamp',
-        'state.delayed_accuracy_draws', 'state.disable_counter', 'state.disable_move', 'state.future_counter',
-        'state.future_damage', 'state.future_move', 'state.future_source', 'state.item_pick_draws',
-        'state.lock_clock', 'state.lock_fatigue_draws', 'state.lock_on_counter', 'state.lock_on_target',
-        'state.locked_aux', 'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.multihit_draws',
-        'state.nature', 'state.recharge_stamp', 'state.stockpile_layers', 'state.taunt_counter')),
+        'state.delayed_accuracy_draws', 'state.disable_counter', 'state.disable_move', 'state.fury_cutter_mult',
+        'state.fury_cutter_turns', 'state.future_counter', 'state.future_damage', 'state.future_move',
+        'state.future_source', 'state.item_pick_draws', 'state.lock_clock', 'state.lock_fatigue_draws',
+        'state.lock_on_counter', 'state.lock_on_target', 'state.locked_aux', 'state.locked_counter',
+        'state.locked_move', 'state.locked_stamp', 'state.multihit_draws', 'state.nature', 'state.party_order',
+        'state.recharge_stamp', 'state.stockpile_layers', 'state.taunt_counter')),
     (V4_SNAPSHOT_SCHEMA, (
         'state.active_move_actions', 'state.bide_damage', 'state.bide_source', 'state.charge_stamp',
-        'state.delayed_accuracy_draws', 'state.disable_counter', 'state.disable_move', 'state.future_counter',
-        'state.future_damage', 'state.future_move', 'state.future_source', 'state.item_pick_draws',
-        'state.lock_clock', 'state.lock_fatigue_draws', 'state.lock_on_counter', 'state.lock_on_target',
-        'state.locked_aux', 'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.nature',
-        'state.recharge_stamp', 'state.stockpile_layers', 'state.taunt_counter')),
+        'state.delayed_accuracy_draws', 'state.disable_counter', 'state.disable_move', 'state.fury_cutter_mult',
+        'state.fury_cutter_turns', 'state.future_counter', 'state.future_damage', 'state.future_move',
+        'state.future_source', 'state.item_pick_draws', 'state.lock_clock', 'state.lock_fatigue_draws',
+        'state.lock_on_counter', 'state.lock_on_target', 'state.locked_aux', 'state.locked_counter',
+        'state.locked_move', 'state.locked_stamp', 'state.nature', 'state.party_order', 'state.recharge_stamp',
+        'state.stockpile_layers', 'state.taunt_counter')),
     (V5_SNAPSHOT_SCHEMA, (
         'state.bide_damage', 'state.bide_source', 'state.charge_stamp', 'state.disable_counter', 'state.disable_move',
-        'state.item_pick_draws', 'state.lock_clock', 'state.lock_fatigue_draws', 'state.lock_on_counter',
-        'state.lock_on_target', 'state.locked_aux', 'state.locked_counter', 'state.locked_move', 'state.locked_stamp',
-        'state.nature', 'state.recharge_stamp', 'state.stockpile_layers', 'state.taunt_counter')),
+        'state.fury_cutter_mult', 'state.fury_cutter_turns', 'state.item_pick_draws', 'state.lock_clock',
+        'state.lock_fatigue_draws', 'state.lock_on_counter', 'state.lock_on_target', 'state.locked_aux',
+        'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.nature', 'state.party_order',
+        'state.recharge_stamp', 'state.stockpile_layers', 'state.taunt_counter')),
     (V6_SNAPSHOT_SCHEMA, tuple(sorted(_W06_LOCK_LEAVES + (
-        'state.disable_counter', 'state.disable_move', 'state.item_pick_draws', 'state.lock_on_counter',
-        'state.lock_on_target', 'state.nature', 'state.taunt_counter')))),
+        'state.disable_counter', 'state.disable_move', 'state.fury_cutter_mult', 'state.fury_cutter_turns',
+        'state.item_pick_draws', 'state.lock_on_counter', 'state.lock_on_target', 'state.nature', 'state.party_order',
+        'state.taunt_counter')))),
     (V7_SNAPSHOT_SCHEMA, (
-        'state.disable_counter', 'state.disable_move', 'state.item_pick_draws', 'state.lock_on_counter',
-        'state.lock_on_target', 'state.nature', 'state.taunt_counter')),
-    (V8_SNAPSHOT_SCHEMA, (
-        'state.disable_counter', 'state.disable_move', 'state.lock_on_counter', 'state.lock_on_target',
+        'state.disable_counter', 'state.disable_move', 'state.fury_cutter_mult', 'state.fury_cutter_turns',
+        'state.item_pick_draws', 'state.lock_on_counter', 'state.lock_on_target', 'state.nature', 'state.party_order',
         'state.taunt_counter')),
-    (V9_SNAPSHOT_SCHEMA, ('state.lock_on_counter', 'state.lock_on_target')),
+    (V8_SNAPSHOT_SCHEMA, (
+        'state.disable_counter', 'state.disable_move', 'state.fury_cutter_mult', 'state.fury_cutter_turns',
+        'state.lock_on_counter', 'state.lock_on_target', 'state.party_order', 'state.taunt_counter')),
+    (V9_SNAPSHOT_SCHEMA, (
+        'state.fury_cutter_mult', 'state.fury_cutter_turns', 'state.lock_on_counter', 'state.lock_on_target',
+        'state.party_order')),
+    (V10_SNAPSHOT_SCHEMA, ('state.fury_cutter_mult', 'state.fury_cutter_turns', 'state.party_order')),
     (CURRENT_SNAPSHOT_SCHEMA, ()),
 )
 _PRESCRIBED_TRUSTED_HISTORICAL_FIXTURES = (
@@ -1523,60 +1538,78 @@ ADDED_LEAVES = validate_added_leaves(MappingProxyType({
     # A historical layout fills the empty pair, and load_snapshot refuses one whose volatile carries the LOCK_ON bit.
     'state.lock_on_counter': make_added_leaf('state.lock_on_counter', (2, 6), 'int32', 0),
     'state.lock_on_target': make_added_leaf('state.lock_on_target', (2, 6), 'int32', -1),
+    # Gen 3 batch W17. Fury Cutter's multiplier and turn count: 0 without the volatile, and no earlier engine admitted the
+    # move. The party order (gate G1): a snapshot from before it does not record its installations, so the fill is the
+    # explicit UNAVAILABLE row, all -1 (party_order.POISON), never the identity order: party_order.valid refuses it, and
+    # so does every mechanics reader. The encoder, a snapshot's only consumer, does not read the leaf. A recorded order,
+    # including the identity, is therefore never neutral: snapshot_digest hashes it.
+    'state.fury_cutter_mult': make_added_leaf('state.fury_cutter_mult', (2, 6), 'int32', 0),
+    'state.fury_cutter_turns': make_added_leaf('state.fury_cutter_turns', (2, 6), 'int32', 0),
+    'state.party_order': make_added_leaf('state.party_order', (2, 6), 'int32', -1),
 }))
 
 SNAPSHOT_SCHEMAS = validate_snapshot_schemas(MappingProxyType({
     LEGACY_SNAPSHOT_SCHEMA: make_snapshot_schema(LEGACY_SNAPSHOT_SCHEMA, (
         'state.active_move_actions', 'state.attract_source', 'state.bide_damage', 'state.bide_source',
         'state.charge_stamp', 'state.delayed_accuracy_draws', 'state.disable_counter', 'state.disable_move',
-        'state.future_counter', 'state.future_damage', 'state.future_move', 'state.future_source',
-        'state.item_pick_draws', 'state.light_screen_counter', 'state.lock_clock', 'state.lock_fatigue_draws',
-        'state.lock_on_counter', 'state.lock_on_target', 'state.locked_aux', 'state.locked_counter',
-        'state.locked_move', 'state.locked_stamp', 'state.mist_counter', 'state.multihit_draws', 'state.nature',
-        'state.queued_run_switch', 'state.queued_switch_target', 'state.random_power_draws', 'state.recharge_stamp',
-        'state.reflect_counter', 'state.residual_tie_draws', 'state.safeguard_counter', 'state.stockpile_layers',
-        'state.taunt_counter')),
+        'state.fury_cutter_mult', 'state.fury_cutter_turns', 'state.future_counter', 'state.future_damage',
+        'state.future_move', 'state.future_source', 'state.item_pick_draws', 'state.light_screen_counter',
+        'state.lock_clock', 'state.lock_fatigue_draws', 'state.lock_on_counter', 'state.lock_on_target',
+        'state.locked_aux', 'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.mist_counter',
+        'state.multihit_draws', 'state.nature', 'state.party_order', 'state.queued_run_switch',
+        'state.queued_switch_target', 'state.random_power_draws', 'state.recharge_stamp', 'state.reflect_counter',
+        'state.residual_tie_draws', 'state.safeguard_counter', 'state.stockpile_layers', 'state.taunt_counter')),
     V2_SNAPSHOT_SCHEMA: make_snapshot_schema(V2_SNAPSHOT_SCHEMA, (
         'state.active_move_actions', 'state.bide_damage', 'state.bide_source', 'state.charge_stamp',
-        'state.delayed_accuracy_draws', 'state.disable_counter', 'state.disable_move', 'state.future_counter',
-        'state.future_damage', 'state.future_move', 'state.future_source', 'state.item_pick_draws',
-        'state.light_screen_counter', 'state.lock_clock', 'state.lock_fatigue_draws', 'state.lock_on_counter',
-        'state.lock_on_target', 'state.locked_aux', 'state.locked_counter', 'state.locked_move', 'state.locked_stamp',
-        'state.mist_counter', 'state.multihit_draws', 'state.nature', 'state.random_power_draws',
-        'state.recharge_stamp', 'state.reflect_counter', 'state.residual_tie_draws', 'state.safeguard_counter',
-        'state.stockpile_layers', 'state.taunt_counter')),
+        'state.delayed_accuracy_draws', 'state.disable_counter', 'state.disable_move', 'state.fury_cutter_mult',
+        'state.fury_cutter_turns', 'state.future_counter', 'state.future_damage', 'state.future_move',
+        'state.future_source', 'state.item_pick_draws', 'state.light_screen_counter', 'state.lock_clock',
+        'state.lock_fatigue_draws', 'state.lock_on_counter', 'state.lock_on_target', 'state.locked_aux',
+        'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.mist_counter', 'state.multihit_draws',
+        'state.nature', 'state.party_order', 'state.random_power_draws', 'state.recharge_stamp', 'state.reflect_counter',
+        'state.residual_tie_draws', 'state.safeguard_counter', 'state.stockpile_layers', 'state.taunt_counter')),
     V3_SNAPSHOT_SCHEMA: make_snapshot_schema(V3_SNAPSHOT_SCHEMA, (
         'state.active_move_actions', 'state.bide_damage', 'state.bide_source', 'state.charge_stamp',
-        'state.delayed_accuracy_draws', 'state.disable_counter', 'state.disable_move', 'state.future_counter',
-        'state.future_damage', 'state.future_move', 'state.future_source', 'state.item_pick_draws',
-        'state.lock_clock', 'state.lock_fatigue_draws', 'state.lock_on_counter', 'state.lock_on_target',
-        'state.locked_aux', 'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.multihit_draws',
-        'state.nature', 'state.recharge_stamp', 'state.stockpile_layers', 'state.taunt_counter')),
+        'state.delayed_accuracy_draws', 'state.disable_counter', 'state.disable_move', 'state.fury_cutter_mult',
+        'state.fury_cutter_turns', 'state.future_counter', 'state.future_damage', 'state.future_move',
+        'state.future_source', 'state.item_pick_draws', 'state.lock_clock', 'state.lock_fatigue_draws',
+        'state.lock_on_counter', 'state.lock_on_target', 'state.locked_aux', 'state.locked_counter',
+        'state.locked_move', 'state.locked_stamp', 'state.multihit_draws', 'state.nature', 'state.party_order',
+        'state.recharge_stamp', 'state.stockpile_layers', 'state.taunt_counter')),
     V4_SNAPSHOT_SCHEMA: make_snapshot_schema(V4_SNAPSHOT_SCHEMA, (
         'state.active_move_actions', 'state.bide_damage', 'state.bide_source', 'state.charge_stamp',
-        'state.delayed_accuracy_draws', 'state.disable_counter', 'state.disable_move', 'state.future_counter',
-        'state.future_damage', 'state.future_move', 'state.future_source', 'state.item_pick_draws',
-        'state.lock_clock', 'state.lock_fatigue_draws', 'state.lock_on_counter', 'state.lock_on_target',
-        'state.locked_aux', 'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.nature',
-        'state.recharge_stamp', 'state.stockpile_layers', 'state.taunt_counter')),
+        'state.delayed_accuracy_draws', 'state.disable_counter', 'state.disable_move', 'state.fury_cutter_mult',
+        'state.fury_cutter_turns', 'state.future_counter', 'state.future_damage', 'state.future_move',
+        'state.future_source', 'state.item_pick_draws', 'state.lock_clock', 'state.lock_fatigue_draws',
+        'state.lock_on_counter', 'state.lock_on_target', 'state.locked_aux', 'state.locked_counter',
+        'state.locked_move', 'state.locked_stamp', 'state.nature', 'state.party_order', 'state.recharge_stamp',
+        'state.stockpile_layers', 'state.taunt_counter')),
     V5_SNAPSHOT_SCHEMA: make_snapshot_schema(V5_SNAPSHOT_SCHEMA, (
         'state.bide_damage', 'state.bide_source', 'state.charge_stamp', 'state.disable_counter', 'state.disable_move',
-        'state.item_pick_draws', 'state.lock_clock', 'state.lock_fatigue_draws', 'state.lock_on_counter',
-        'state.lock_on_target', 'state.locked_aux', 'state.locked_counter', 'state.locked_move', 'state.locked_stamp',
-        'state.nature', 'state.recharge_stamp', 'state.stockpile_layers', 'state.taunt_counter')),
+        'state.fury_cutter_mult', 'state.fury_cutter_turns', 'state.item_pick_draws', 'state.lock_clock',
+        'state.lock_fatigue_draws', 'state.lock_on_counter', 'state.lock_on_target', 'state.locked_aux',
+        'state.locked_counter', 'state.locked_move', 'state.locked_stamp', 'state.nature', 'state.party_order',
+        'state.recharge_stamp', 'state.stockpile_layers', 'state.taunt_counter')),
     # Gen 3 wave 5 (W06): the complete wave-4 layout is kept as a historical generation.
     V6_SNAPSHOT_SCHEMA: make_snapshot_schema(V6_SNAPSHOT_SCHEMA, tuple(sorted(_W06_LOCK_LEAVES + (
-        'state.disable_counter', 'state.disable_move', 'state.item_pick_draws', 'state.lock_on_counter',
-        'state.lock_on_target', 'state.nature', 'state.taunt_counter')))),
+        'state.disable_counter', 'state.disable_move', 'state.fury_cutter_mult', 'state.fury_cutter_turns',
+        'state.item_pick_draws', 'state.lock_on_counter', 'state.lock_on_target', 'state.nature', 'state.party_order',
+        'state.taunt_counter')))),
     # Gen 3 wave 6 (W19): the complete wave-5 layout is kept as a historical generation.
     V7_SNAPSHOT_SCHEMA: make_snapshot_schema(V7_SNAPSHOT_SCHEMA, (
-        'state.disable_counter', 'state.disable_move', 'state.item_pick_draws', 'state.lock_on_counter',
-        'state.lock_on_target', 'state.nature', 'state.taunt_counter')),
+        'state.disable_counter', 'state.disable_move', 'state.fury_cutter_mult', 'state.fury_cutter_turns',
+        'state.item_pick_draws', 'state.lock_on_counter', 'state.lock_on_target', 'state.nature', 'state.party_order',
+        'state.taunt_counter')),
     # Gen 3 wave 7 (W10 + W11): the complete wave-6 layout (v8) and complete W10 layout (v9) are kept as historical.
     V8_SNAPSHOT_SCHEMA: make_snapshot_schema(V8_SNAPSHOT_SCHEMA, (
-        'state.disable_counter', 'state.disable_move', 'state.lock_on_counter', 'state.lock_on_target',
-        'state.taunt_counter')),
-    V9_SNAPSHOT_SCHEMA: make_snapshot_schema(V9_SNAPSHOT_SCHEMA, ('state.lock_on_counter', 'state.lock_on_target')),
+        'state.disable_counter', 'state.disable_move', 'state.fury_cutter_mult', 'state.fury_cutter_turns',
+        'state.lock_on_counter', 'state.lock_on_target', 'state.party_order', 'state.taunt_counter')),
+    V9_SNAPSHOT_SCHEMA: make_snapshot_schema(V9_SNAPSHOT_SCHEMA, (
+        'state.fury_cutter_mult', 'state.fury_cutter_turns', 'state.lock_on_counter', 'state.lock_on_target',
+        'state.party_order')),
+    # Gen 3 batch W17: the complete wave-7 layout (v10) is kept as a historical generation.
+    V10_SNAPSHOT_SCHEMA: make_snapshot_schema(V10_SNAPSHOT_SCHEMA, (
+        'state.fury_cutter_mult', 'state.fury_cutter_turns', 'state.party_order')),
     CURRENT_SNAPSHOT_SCHEMA: make_snapshot_schema(CURRENT_SNAPSHOT_SCHEMA, ()),
 }), ADDED_LEAVES)
 

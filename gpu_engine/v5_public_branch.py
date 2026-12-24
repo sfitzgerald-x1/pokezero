@@ -20,7 +20,7 @@ from . import engine_full_v4_event_device as full, engine_lifecycle_event_device
 from . import engine_execution_completeness as execution, engine_kernel_frame_risk as risks
 from . import engine_source_frame_witness as witness, engine_public_events as events
 from . import public_wire, public_inputs, v4_encoder, v5_observation, private_requests
-from . import v5_owning_history as capture
+from . import v5_owning_history as capture, party_order
 from .v5_public_world import HypotheticalRoot,fold_public
 
 
@@ -59,6 +59,8 @@ def core(branch, runtime):
                     generation[0,side]+=1
     if any(permutations[side][0]!=int(state.active[0,side]) for side in (0,1)):
         raise ValueError('current-hypothetical-active-history')
+    if np.asarray(state.party_order)[0].tolist()!=permutations:   # the state's order and this replay are one history
+        raise party_order.PartyOrderError(party_order.INVALID,'the state order differs from its public history')
     active=np.asarray(state.active);slots=mapping[np.arange(1)[:,None],np.arange(2)[None,:],active]
     if np.any(slots<0):raise ValueError('unobserved-active-hypothesis')
     binding=j.broadcast_to(runtime['request']['rules'].device.engine_binding,(1,8))

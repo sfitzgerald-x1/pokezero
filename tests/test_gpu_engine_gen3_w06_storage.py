@@ -157,7 +157,8 @@ class ConditionedBankTests(unittest.TestCase):
 
     def test_complete_key_requires_the_keyword(self):
         from gpu_engine import conditioned_future as cf, future_state as mapping
-        physical = mapping.CanonicalFuture(key=(), certificate=None)
+        order = tuple((f'party_order[{side}][{place}]', place) for side in range(2) for place in range(6))
+        physical = mapping.CanonicalFuture(key=order, certificate=None)
         args = (physical, (), cf._NO_BLOCK, (0, 0), (0, 0))
         ties, hits, delayed = (0,) * 8, ((0,) * 20,) * 2, (0, 0)
         pick = dict(saved_item_pick=(0, 0))                                                     # W19's bank, always given here
@@ -311,10 +312,11 @@ class StorageGenerationTests(unittest.TestCase):
     def test_generations_newest_first(self):
         f = self.fgc
         self.assertEqual(f.LOCK_FIELDS, LOCK_FIELDS)
-        self.assertEqual(f.STATE_SCHEMAS[:10], (f.STATE_FIELDS, f.PRE_LOCK_ON_FIELDS, f.PRE_RESTRICTION_FIELDS,
-                                                f.PRE_ITEM_PICK_FIELDS, f.PRE_LOCK_FIELDS, f.PRE_STOCKPILE_FIELDS,
-                                                f.PRE_ACTIVE_MOVE_ACTIONS_FIELDS, f.PRE_FUTURE_ATTACK_FIELDS,
-                                                f.PRE_MULTIHIT_FIELDS, f.PRE_RESIDUAL_TIES_FIELDS))
+        self.assertEqual(f.STATE_SCHEMAS[:11], (f.STATE_FIELDS, f.PRE_PARTY_ORDER_FIELDS, f.PRE_LOCK_ON_FIELDS,
+                                                f.PRE_RESTRICTION_FIELDS, f.PRE_ITEM_PICK_FIELDS, f.PRE_LOCK_FIELDS,
+                                                f.PRE_STOCKPILE_FIELDS, f.PRE_ACTIVE_MOVE_ACTIONS_FIELDS,
+                                                f.PRE_FUTURE_ATTACK_FIELDS, f.PRE_MULTIHIT_FIELDS,
+                                                f.PRE_RESIDUAL_TIES_FIELDS))
         self.assertEqual(f.PRE_RESTRICTION_FIELDS - f.PRE_ITEM_PICK_FIELDS, frozenset(W19_FIELDS))
         self.assertEqual(f.PRE_ITEM_PICK_FIELDS - f.PRE_LOCK_FIELDS, frozenset(LOCK_FIELDS))
         self.assertEqual(f.PRE_LOCK_FIELDS - f.PRE_STOCKPILE_FIELDS, frozenset({'stockpile_layers'}))
@@ -338,7 +340,8 @@ class StorageGenerationTests(unittest.TestCase):
         """Wave 4 (no lock leaf), Wave 3 W12/W08, W05, W13 and W03b: each gains the neutral lock leaves."""
         wave34 = ('stockpile_layers', 'active_move_actions', 'future_counter', 'future_move', 'future_damage',
                   'future_source', 'delayed_accuracy_draws')
-        wave567 = LOCK_FIELDS + W19_FIELDS + WAVE7_FIELDS
+        w17 = ('fury_cutter_mult', 'fury_cutter_turns', 'party_order')
+        wave567 = LOCK_FIELDS + W19_FIELDS + WAVE7_FIELDS + w17
         generations = [(wave567, 'PRE_LOCK_FIELDS'),
                        (wave567 + ('stockpile_layers',), 'PRE_STOCKPILE_FIELDS'),
                        (wave567 + wave34, 'PRE_FUTURE_ATTACK_FIELDS'),
@@ -348,27 +351,29 @@ class StorageGenerationTests(unittest.TestCase):
             with self.subTest(schema=schema):
                 values, layout = self.packet(self.empty(1, seed=606), drop=drop)
                 self.assertEqual(set(values), set(getattr(self.fgc, schema)))
-                out = self.fgc.decode_state(values, layout)
+                out = self.fgc.decode_state(values, layout, installations=self.fgc.FRESH_CONSTRUCTION)
                 self.assertTrue((np.asarray(out.bide_source) == -1).all())
                 self.assertEqual(np.asarray(out.bide_source).shape, (1, 2, 6))
                 for name in drop:
-                    if name not in ('bide_source', 'future_source', 'lock_on_target'):
+                    if name not in ('bide_source', 'future_source', 'lock_on_target', 'party_order'):
                         self.assertFalse(np.asarray(getattr(out, name)).any(), name)
                     self.assertEqual(np.asarray(getattr(out, name)).dtype, np.int32, name)
 
     def test_partial_and_ambiguous_layouts_refused(self):
-        # Each is refused on the current layout and on wave 5's (without W19/wave-7 leaves). The last three are intermediate
+        # Each is refused on the current layout and on wave 5's (without W19/wave-7/W17 leaves). The last three are intermediate
         # layouts no complete commit wrote: locks without W05's or W13's copy.
+        w17 = ('fury_cutter_mult', 'fury_cutter_turns', 'party_order')
         partial = (('lock_fatigue_draws',), ('bide_source',), LOCK_FIELDS[:5], ('multihit_draws',),
                    ('residual_tie_draws',), LOCK_FIELDS + ('residual_tie_draws',))
-        for drop in (*partial, *(drop + W19_FIELDS + WAVE7_FIELDS for drop in partial), LOCK_FIELDS):
+        for drop in (*partial, *(drop + W19_FIELDS + WAVE7_FIELDS + w17 for drop in partial), LOCK_FIELDS):
             with self.subTest(drop=drop), self.assertRaises(ValueError):
                 self.fgc.decode_state(*self.packet(self.empty(1, seed=606), drop=drop))
         state = self.empty(1, seed=606)
         state = state._replace(charge_move=state.charge_move.at[0, 0, 0].set(5),
                                recharge_counter=state.recharge_counter.at[0, 0, 0].set(1))
         with self.assertRaisesRegex(ValueError, 'ambiguous historical lock order'):
-            self.fgc.decode_state(*self.packet(state, drop=LOCK_FIELDS + W19_FIELDS + WAVE7_FIELDS))
+            self.fgc.decode_state(*self.packet(state, drop=LOCK_FIELDS + W19_FIELDS + WAVE7_FIELDS + w17),
+                                  installations=self.fgc.FRESH_CONSTRUCTION)
         # A malformed layout entry for a lock leaf refuses even when the packet matches it.
         values, layout = self.packet(self.empty(1, seed=606))
         layout['lock_fatigue_draws'] = {'shape': [3], 'dtype': 'int32'}

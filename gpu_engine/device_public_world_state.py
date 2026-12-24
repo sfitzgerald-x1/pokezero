@@ -17,7 +17,7 @@ from pokezero.determinization import _normalize_species_id, _gen3_randbat_fixtur
 from pokezero.engine_world import hidden_power_engine_id
 from pokezero.gen3_damage import gen3_hp_stat, gen3_stat
 from pokezero.v5_gumbel import Recipe
-from . import attract_world_source, device_public_worlds as plans
+from . import attract_world_source, party_order, device_public_worlds as plans
 from .public_active import NAMES as VOLATILES
 from .state import empty_state, BattleState, LEECH_SEED, ROOTED, ATTRACT
 
@@ -296,6 +296,9 @@ def _materialize(root, start, tables, recipe, host_keys=None, transform_mapper=N
             raise ValueError('complete original sampled source party required')
         owner, foe = root.address.owner, 1-root.address.owner
         own, view = root.own, root.view
+        fury = tables.namespaces['moves'].get('furycutter', 0)
+        if fury and any(fury in view[key] for key in ('last_moves', 'revealed_moves') if view.get(key) is not None):
+            raise ValueError('public Fury Cutter chain not materialized')
         if any(bool(own[name]) for name in ('forced_switch', 'baton_pass', 'entry_pending')):
             raise ValueError('suspended/replacement/entry boundary not materialized')
         if host_keys is None:
@@ -304,7 +307,13 @@ def _materialize(root, start, tables, recipe, host_keys=None, transform_mapper=N
         else:
             arrays = _empty_arrays()
             arrays['keys'] = key.reshape(arrays['keys'].shape)
+        fury_fields = ('fury_cutter_mult', 'fury_cutter_turns')
+        trusted_fury = all(own.get(name) is not None for name in fury_fields)
+        if not trusted_fury and any(np.any(own[name]) for name in fury_fields if own.get(name) is not None):
+            raise ValueError('public Fury Cutter chain not materialized')
         for name in plans.OWN_MON_FIELDS + plans.OWN_SIDE_FIELDS:
+            if name in fury_fields and not trusted_fury:
+                continue  # Older roots must pass the public history check below.
             value = np.asarray(own[name])
             if value.shape != arrays[name][0, owner].shape or value.dtype != arrays[name].dtype:
                 raise ValueError('exact owner current cell shape/dtype: '+name)
@@ -483,6 +492,13 @@ def _materialize(root, start, tables, recipe, host_keys=None, transform_mapper=N
         weather, turn = int(view['weather'][0]), int(view['turn'][0])
         if not 0 <= weather <= 4 or turn < 1:
             raise ValueError('public weather/turn namespace malformed')
+        if fury:
+            # A last move alone proves neither a hit nor the chain length. Baton Pass can
+            # carry the chain from a benched member, and Transform can replace its slots.
+            noninitial = turn > 1 or arrays['active_turns'][0].any() or (arrays['last_move'][0] > 0).any()
+            for side in ((foe,) if trusted_fury else (owner, foe)):
+                if noninitial and any(fury in arrays[name][0, side] for name in ('moves', 'transform_moves', 'last_move')):
+                    raise ValueError('public Fury Cutter chain not materialized')
         stockpile_ids = {tables.namespaces['moves'].get(name, 0) for name in ('stockpile', 'spitup', 'swallow')} - {0}
         if stockpile_ids and (turn > 1 or int(arrays['active_turns'][0, owner]) > 0 or int(arrays['active_turns'][0, foe]) > 0):
             for side in (owner, foe):
@@ -516,6 +532,14 @@ def _materialize(root, start, tables, recipe, host_keys=None, transform_mapper=N
         arrays['turn'][0] = turn-1
         arrays['entry_pending'][0] = False
         arrays['done'][0], arrays['winner'][0] = False, -1
+        # The opposing order is public evidence: its encounter slots are this world's physical members (0..n-1), and the
+        # members never shown were never installed, so they keep their own positions.
+        if root.foe_order is None:
+            raise party_order.PartyOrderError(party_order.UNAVAILABLE)
+        if any(slot != physical for slot, physical in assignment.items()):
+            raise party_order.PartyOrderError(party_order.INVALID, 'encounter slots are not physical members')
+        arrays['party_order'][0, foe] = root.foe_order
+        party_order.require_host(arrays['party_order'][0], arrays['active'][0], arrays['species'][0])
         # Recomputed from this world's coordinates, never the donor's (both
         # actives are alive here: replacement boundaries refused above).
         attract_world_source.bind_arrays(arrays)

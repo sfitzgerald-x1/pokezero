@@ -772,7 +772,9 @@ class SavedCopyBindingTests(unittest.TestCase):
     def test_the_copy_joins_the_suspended_key(self):
         from types import SimpleNamespace
         from gpu_engine import conditioned_future as c
-        physical = SimpleNamespace(key=(('hp', 1),), certificate=None, raw_jax=(), raw_native=None)
+        # Gen 3 batch W17 (gate G1): a complete key needs both sides' twelve party_order cells in the physical key.
+        order = tuple((f'party_order[{side}][{place}]', place) for side in range(2) for place in range(6))
+        physical = SimpleNamespace(key=(('hp', 1), *order), certificate=None, raw_jax=(), raw_native=None)
         block, cure = c._NO_BLOCK, (0, 0)
         # The positive reconstructions supply the original bound saved residual bank (W13's required keyword-only
         # saved_residual_ties; here a closed root's eight zero columns) and, since Gen 3 batch W05 (wave-2 refit, design

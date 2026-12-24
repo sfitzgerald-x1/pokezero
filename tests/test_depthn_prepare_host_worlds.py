@@ -12,6 +12,7 @@ from gpu_engine.state import empty_state
 import test_gpu_engine_v5_public_world as mapping_tests
 
 SEEDS = (0, 1, 17, 2**31 - 1, 2**31, 2**32 - 1)
+LEADS = (tuple(range(6)),) * 2   # both sides' current party order before any switch
 
 
 def assert_same(test, device, host, label=''):
@@ -59,7 +60,7 @@ class HostPut(unittest.TestCase):
 class HostMapping(unittest.TestCase):
     def test_map_spec_host_build_equals_the_device_build(self):
         spec, metadata = mapping_tests.TypedMappingTests().fixture()
-        args = dict(metadata=metadata, turn=7, active_turns=(2, 4), happiness=((7,), (255,)))
+        args = dict(metadata=metadata, turn=7, active_turns=(2, 4), happiness=((7,), (255,)), party_order=LEADS)
         for seed in SEEDS:
             device = mapping.map_spec(spec, seed=seed, **args);host = mapping.map_spec(spec, seed=seed, arrays=protocol._host_arrays(seed, None), **args)
             self.assertEqual(device.refusals, host.refusals);self.assertFalse(host.refusals)
@@ -71,7 +72,7 @@ class HostMapping(unittest.TestCase):
         refusal still comes first, and otherwise both builds raise empty_state's seed error."""
         from dataclasses import replace
         spec, metadata = mapping_tests.TypedMappingTests().fixture()
-        args = dict(metadata=metadata, seed=-1, turn=7, active_turns=(2, 4), happiness=((7,), (255,)))
+        args = dict(metadata=metadata, seed=-1, turn=7, active_turns=(2, 4), happiness=((7,), (255,)), party_order=LEADS)
         build = lambda: protocol._host_arrays(-1, None)
         refused = replace(spec, trick_room=True)
         self.assertEqual(mapping.map_spec(refused, **args).refusals, ('global-field-unrepresentable',))
@@ -86,7 +87,7 @@ class HostMapping(unittest.TestCase):
         from unittest.mock import patch
         self.enterContext(patch.object(tail, '_check_requests', lambda state, phase, j: None))
         spec, metadata = mapping_tests.TypedMappingTests().fixture()
-        args = dict(metadata=metadata, turn=7, active_turns=(2, 4), happiness=((7,), (255,)))
+        args = dict(metadata=metadata, turn=7, active_turns=(2, 4), happiness=((7,), (255,)), party_order=LEADS)
         facts = dict(replacement=dict(pending_residual=True, queued_actor=-1, turn=6, ages=(1, 2), queued_run_switch=(False, False), forced_seats=(True, False)), fresh_substitutes=dict(p2='snorlax'),
                      substitute_origins={}, wish_set_turns=dict(p1=6), turn=7)
         for seed in SEEDS[:3]:
@@ -105,7 +106,7 @@ class HostRestoreReplacement(unittest.TestCase):
         self.enterContext(patch.object(tail, '_check_requests', lambda state, phase, j: None))
         from dataclasses import replace
         spec, metadata = mapping_tests.TypedMappingTests().fixture()
-        args = dict(metadata=metadata, turn=7, active_turns=(2, 4), happiness=((7,), (255,)))
+        args = dict(metadata=metadata, turn=7, active_turns=(2, 4), happiness=((7,), (255,)), party_order=LEADS)
         facts = dict(replacement=dict(pending_residual=False, queued_actor=-1, turn=6, ages=(1, 2), queued_run_switch=(False, False), forced_seats=(True, False)), fresh_substitutes={},
                      substitute_origins={}, wish_set_turns={}, turn=7)
         for last, item in (('move:1', 'choiceband'), ('move:struggle', None), ('switch:0', None)):
@@ -273,7 +274,7 @@ class DeviceTransfer(unittest.TestCase):
     def test_device_leaves_keep_dtype_and_bytes(self):
         import jax
         spec, metadata = mapping_tests.TypedMappingTests().fixture()
-        host = mapping.map_spec(spec, metadata=metadata, seed=9, turn=7, active_turns=(2, 4), happiness=((7,), (255,)),
+        host = mapping.map_spec(spec, metadata=metadata, seed=9, turn=7, active_turns=(2, 4), happiness=((7,), (255,)), party_order=LEADS,
                                 arrays=protocol._host_arrays(9, None)).state
         moved = protocol._device(host)
         for name in host._fields:

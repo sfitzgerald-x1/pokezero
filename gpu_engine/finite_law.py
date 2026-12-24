@@ -37,8 +37,8 @@ RESIDUAL_TIES_BOUND = 2
 # Gen 3 batch W05 (multi-hit), registered at the wave-2 refit on K (VERDICT-W05-DESIGN Q2; V05): multihit.MULTIHIT_BOUNDS
 # (ChanceInputs.multihit [B,2,20] int32, salt 2645751, ChanceInputs position 10), restated without importing JAX. The
 # column assignment per seat is FROZEN (multihit.py:123-173): 0 the hit count (bound 8 over HIT_SAMPLE, masses 3/8, 3/8,
-# 1/8, 1/8 for 2-5 hits); 1-6 the independent critical/damage rolls of hits 3-5; 7-8 dormant (Beat Up, bound 16 like
-# 1-6); 9-10 later Triple Kick accuracy; 11 Twineedle's second secondary; 12-15 the contact rolls of hits 2-5; 16-19 the
+# 1/8, 1/8 for 2-5 hits); 1-6 the independent critical/damage rolls of hits 3-5; 7-8 Beat Up's sixth hit alone (W17, like
+# 1-6; dormant for every other move); 9-10 later Triple Kick accuracy; 11 Twineedle's second secondary; 12-15 the contact rolls of hits 2-5; 16-19 the
 # Effect Spore sleep durations of hits 2-5. All forty are saved and replayed; a planner branches only on a REACHABLE
 # column and declares every other one inactive with a domain reason (a dormant column included).
 MULTIHIT_BOUNDS = (8,) + (16,) * 8 + (100,) * 3 + (60,) * 4 + (4,) * 4

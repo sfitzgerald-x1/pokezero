@@ -14,6 +14,7 @@ from . import weather
 from . import mechanics as m
 from . import transform as shift
 from . import side_conditions as side_rules
+from . import special_damage
 from .state import TRUANT, LOCK_SLOT_LEAVES, LOCK_MON_LEAVES
 from .locked_moves import BIDE_SOURCE_NONE
 
@@ -181,6 +182,13 @@ def depart(state,side,table,*,eligible):
     from . import markers
     counter,target=markers.depart_clear(state.lock_on_counter,state.lock_on_target,side,active,eligible=eligible)
     state=state._replace(lock_on_counter=counter,lock_on_target=target)
+    # Gen 3 batch W17 (M11d): clearVolatile also ends furycutter (a Baton target got its copy first). party_order does not
+    # change here: only an installation moves a member.
+    if hasattr(state,'fury_cutter_mult'):
+        cleared=special_damage.fury_cutter_clear(state.fury_cutter_mult[rows,side,active],
+            state.fury_cutter_turns[rows,side,active],eligible=eligible)
+        state=state._replace(fury_cutter_mult=state.fury_cutter_mult.at[rows,side,active].set(cleared.multiplier),
+            fury_cutter_turns=state.fury_cutter_turns.at[rows,side,active].set(cleared.turns))
     # Remove both ends of linked move traps. A direct Baton remaps/copies its
     # links to the recipient BEFORE departure, so those transferred links stay.
     own=state.trap_source[rows,side,active]

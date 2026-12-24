@@ -19,6 +19,7 @@ import numpy as np
 
 from . import engine_gameplay_trace as trace
 from . import finite_stream_comparison as original, owning_python_reference, fidelity, public_wire, v4_encoder
+from . import party_order
 from .finite_law import DELAYED_ACCURACY_BOUND
 from .future_attack import DURATION as FUTURE_DURATION
 from .future_state import SHAPES, TRANSFORM_FIELDS
@@ -151,16 +152,30 @@ RESTRICTION_BITS = (1 << 20) | (1 << 21) | (1 << 22)   # TORMENT, IMPRISON, GRUD
 # values, so it decodes them as they are (a live Disable, Taunt or bits 20-22 are legal there).
 PRE_LOCK_ON_FIELDS = PRE_RESTRICTION_FIELDS | frozenset(RESTRICTION_FIELDS)
 # + Gen 3 batch W11's two [B,2,6] int32 Lock-On / Mind Reader leaves (M09a, X8; state.lock_on_counter 0..2 and
-# state.lock_on_target, -1 none), both or none: the current layout (108 fields). Every layout above predates them and
-# decodes with the empty pair (0, -1), which is exact: no engine before W11 admitted Lock-On or Mind Reader, so none held a
-# lock. A historical volatile carrying the LOCK_ON bit (8192) would need a real counter and target and refuses by name. The
-# Lock-On leaves without W10's (or on any older layout) are not an accepted schema and refuse.
+# state.lock_on_target, -1 none), both or none: the complete Wave 7 / W11 layout (108 fields). Every layout above predates
+# them and decodes with the empty pair (0, -1), which is exact: no engine before W11 admitted Lock-On or Mind Reader, so
+# none held a lock. A historical volatile carrying the LOCK_ON bit (8192) would need a real counter and target and refuses
+# by name. The Lock-On leaves without W10's (or on any older layout) are not an accepted schema and refuse.
 LOCK_ON_FIELDS = ('lock_on_counter', 'lock_on_target')
 LOCK_ON_BIT = 1 << 13   # markers.LOCK_ON
-STATE_FIELDS = PRE_LOCK_ON_FIELDS | frozenset(LOCK_ON_FIELDS)
-STATE_SCHEMAS = (STATE_FIELDS, PRE_LOCK_ON_FIELDS, PRE_RESTRICTION_FIELDS, PRE_ITEM_PICK_FIELDS,
-                 PRE_LOCK_FIELDS, PRE_STOCKPILE_FIELDS,
-                 PRE_ACTIVE_MOVE_ACTIONS_FIELDS, PRE_FUTURE_ATTACK_FIELDS, PRE_MULTIHIT_FIELDS,
+# The complete Wave 7 / W11 layout (108 fields): the layout before Gen 3 batch W17's three leaves.
+PRE_PARTY_ORDER_FIELDS = PRE_LOCK_ON_FIELDS | frozenset(LOCK_ON_FIELDS)
+# + Gen 3 batch W17's three leaves, all or none: Fury Cutter's multiplier and turn count ([B,2,6] int32, M11d.R4) and the
+# current party order (gate G1; [B,2,6] int32, gpu_engine/party_order.py): the current layout (111 fields; generation
+# identifier `party_order`). Fury Cutter's leaves are zero in every older layout, which is exact: no earlier engine admitted
+# the move, their only writer. The party order has NO neutral value. An older layout does not record it, and nothing in
+# the packet proves it: active 0, the turn, HP, status or a uniform roster do not (lead A, then B, C and A again is
+# [0,2,1,3,4,5] with active 0). It decodes only from a COMPLETE installation history the caller supplies (host_replay;
+# two empty histories only where the caller has proved a fresh constructor), else PARTY_ORDER_HISTORY_UNAVAILABLE.
+FURY_CUTTER_FIELDS = ('fury_cutter_mult', 'fury_cutter_turns')
+PARTY_ORDER_FIELDS = ('party_order',)
+W17_FIELDS = FURY_CUTTER_FIELDS + PARTY_ORDER_FIELDS
+FURY_CUTTER_SHAPE = PARTY_ORDER_SHAPE = (2, party_order.PARTY_SIZE)
+FRESH_CONSTRUCTION = ((), ())   # both sides' installation histories at a proven initial constructor boundary
+STATE_FIELDS = PRE_PARTY_ORDER_FIELDS | frozenset(W17_FIELDS)
+STATE_SCHEMAS = (STATE_FIELDS, PRE_PARTY_ORDER_FIELDS, PRE_LOCK_ON_FIELDS, PRE_RESTRICTION_FIELDS,
+                 PRE_ITEM_PICK_FIELDS, PRE_LOCK_FIELDS, PRE_STOCKPILE_FIELDS, PRE_ACTIVE_MOVE_ACTIONS_FIELDS,
+                 PRE_FUTURE_ATTACK_FIELDS, PRE_MULTIHIT_FIELDS,
                  PRE_RESIDUAL_TIES_FIELDS, PRE_RANDOM_POWER_FIELDS,
                  PRE_SIDE_CONDITION_FIELDS, PRE_SUSPENSION_FIELDS,
                  PRE_CURE_FIELDS, PRE_TRANSFORM_FIELDS)
@@ -231,6 +246,29 @@ def check_future_slots(values):
         raise ValueError('contradictory saved delayed-attack slot')
 
 
+def party_order_rows(orders, active, species, batch=1):
+    """Gen 3 batch W17's saved party order, validated on its own (never against a supplied layout): exactly (batch, 2, 6)
+    integral cells, each side a valid current order for its active and roster (party_order.host_valid). A poisoned,
+    malformed or active-mismatched row refuses INVALID_PARTY_ORDER: it is never repaired and never decodes as an older
+    layout. The one exception is an unpopulated scaffold (no member on either side), which is not a battle and holds
+    exactly the identity order with active 0. Returns int32."""
+    if not integral_cells(orders):
+        raise party_order.PartyOrderError(party_order.INVALID, 'the stored order is not integral')
+    try:
+        rows = np.asarray(orders)
+    except ValueError:
+        raise party_order.PartyOrderError(party_order.INVALID, 'the stored order is ragged') from None
+    if rows.shape != (batch, *PARTY_ORDER_SHAPE) or rows.dtype.kind not in 'iu':
+        raise party_order.PartyOrderError(party_order.INVALID, f'stored order shape {rows.shape}')
+    active, species = np.asarray(active), np.asarray(species)
+    for b in range(batch):
+        if (not species[b].any() and not active[b].any()
+                and (rows[b] == np.arange(party_order.PARTY_SIZE)).all()):
+            continue
+        party_order.require_host(rows[b].tolist(), active[b].tolist(), species[b].tolist())
+    return rows.astype(np.int32)
+
+
 class ChanceControl:
     """Existing reviewed fidelity bridge/hooks, no new mechanics interception."""
     def __init__(self, folder, config):
@@ -255,8 +293,8 @@ class ChanceControl:
         self.initializing.unlink(missing_ok=True)
         return self.take_audit()
 
-    def begin(self, captured, layout):
-        state=decode_state(captured['before']['state'],layout);raw=captured['chance']
+    def begin(self, captured, layout, *, installations=None):
+        state=decode_state(captured['before']['state'],layout,installations=installations);raw=captured['chance']
         legacy={'draws','phazing','secondary','sleep_talk','entry_ties','initial_tie'}
         # Gen 3 batch W03b amendment: a capture made after W03b may also carry the appended random_power stream; a capture
         # made after W13 may also carry the appended residual_ties stream; a capture made after W05 may also carry the
@@ -418,7 +456,9 @@ def _state_values(packet, layout):
                                      *((name, 'int32', LOCK_SHAPES[name]) for name in LOCK_FIELDS),
                                      ('nature', 'int32', (2, 6)), ('item_pick_draws', 'int32', (2,)),
                                      *((name, 'int32', (2, 6)) for name in RESTRICTION_FIELDS),
-                                     *((name, 'int32', (2, 6)) for name in LOCK_ON_FIELDS)):
+                                     *((name, 'int32', (2, 6)) for name in LOCK_ON_FIELDS),
+                                     *((name, 'int32', FURY_CUTTER_SHAPE) for name in FURY_CUTTER_FIELDS),
+                                     *((name, 'int32', PARTY_ORDER_SHAPE) for name in PARTY_ORDER_FIELDS)):
         if extra in layout:
             spec = layout[extra]
             if tuple(spec['shape']) != extra_shape or np.dtype(spec['dtype']) != np.dtype(kind):
@@ -454,6 +494,9 @@ def _state_values(packet, layout):
     for name in STOCKPILE_FIELDS:
         if name in values and (np.any(values[name] < 0) or np.any(values[name] > STOCKPILE_MAX_LAYERS)):
             raise ValueError('state value outside its domain: '+name)
+    if fields == STATE_FIELDS:
+        # W17: the current packet's order is validated against that packet's own active and roster.
+        party_order_rows(packet['party_order'], values['active'], values['species'])
     return values, fields != STATE_FIELDS
 
 
@@ -638,7 +681,7 @@ LOCK_ON_HISTORICAL_REFUSAL = 'historical LOCK_ON volatile needs a real Lock-On c
 
 
 def no_lock_on(values):
-    """W11's Lock-On leaves for a recognised layout from before W11 (STATE_SCHEMAS[1:], the complete W10 layout included):
+    """W11's Lock-On leaves for a recognised layout from before W11 (the complete W10 layout or older):
     the empty pair, counter 0 and target -1 ([1,2,6] int32 each), the values the step keeps on every mon without a lock.
     Exact for those layouts: no earlier engine admitted Lock-On or Mind Reader. A historical volatile with the LOCK_ON bit
     set refuses (LOCK_ON_HISTORICAL_REFUSAL): its counter and target cannot be zero-filled. Used only on restore_state's
@@ -646,6 +689,29 @@ def no_lock_on(values):
     if (np.asarray(values['volatile']).astype(np.int64) & LOCK_ON_BIT).any():
         raise ValueError(LOCK_ON_HISTORICAL_REFUSAL)
     return {'lock_on_counter': np.zeros((1, 2, 6), np.int32), 'lock_on_target': np.full((1, 2, 6), -1, np.int32)}
+
+
+def no_fury_cutter():
+    """W17's Fury Cutter multiplier and turn count for a recognised layout from before W17 (STATE_SCHEMAS[1:]): zero
+    ([1,2,6] int32 each). Exact for those layouts: no earlier engine admitted Fury Cutter, the leaves' only writer. Used
+    only on restore_state's path."""
+    return {name: np.zeros((1, *FURY_CUTTER_SHAPE), np.int32) for name in FURY_CUTTER_FIELDS}
+
+
+def historical_party_order(values, installations):
+    """[1,2,6] int32 party order of a recognised layout from before W17, from BOTH sides' complete installation histories
+    (the members installed after the lead, in execution order). FRESH_CONSTRUCTION is for a caller that has proved the
+    packet is an initial constructor. Without histories the packet refuses PARTY_ORDER_HISTORY_UNAVAILABLE; a history that
+    does not end at the packet's own active refuses INVALID_PARTY_ORDER. An unpopulated scaffold (party_order_rows) also
+    needs the caller's explicit empty histories, and holds the identity order."""
+    if installations is None or len(installations) != 2:
+        raise party_order.PartyOrderError(party_order.HISTORY_UNAVAILABLE,
+                                          'this layout predates party_order and no complete installation history was given')
+    species, active = np.asarray(values['species'])[0].tolist(), np.asarray(values['active'])[0].tolist()
+    if not np.any(species) and not any(active) and not any(len(history) for history in installations):
+        return np.broadcast_to(np.arange(party_order.PARTY_SIZE, dtype=np.int32), (1, *PARTY_ORDER_SHAPE)).copy()
+    orders = [party_order.host_replay(installations[side], species[side]) for side in range(2)]
+    return np.asarray([party_order.require_host(orders, active, species)], np.int32)
 
 
 def _no_suspension_queue(values):
@@ -656,7 +722,7 @@ def _no_suspension_queue(values):
     saved residual_ties copy (zero), W05's saved multihit copy (zero), W08's delayed-attack leaves (empty), W12's
     action count (zero), W16's Stockpile layers (zero), W06's lock leaves (neutral, or refused by
     historical_lock_order), W19's nature / saved item_pick copy (zero), W10's restriction leaves (zero, or refused by
-    restored_restrictions) and W11's Lock-On pair (empty, or refused by no_lock_on)."""
+    restored_restrictions) and W11's Lock-On pair (empty, or refused by no_lock_on). W17's leaves are restore_state's."""
     return {**values, 'volatile': historical_truant_volatile(values),
             'queued_switch_target': np.full((1, 2), -1, np.int32),
             'queued_run_switch': np.zeros((1, 2), np.bool_), 'attract_source': historical_attract_source(values),
@@ -665,55 +731,64 @@ def _no_suspension_queue(values):
             **restored_restrictions(values), **no_lock_on(values)}
 
 
-def restore_state(values, *, i2_table=None):
-    """Decode a validated older layout. Every older layout gains W11's empty Lock-On pair (no_lock_on, refusing a
-    historical LOCK_ON bit). The complete W10 layout gains only that pair: its restriction leaves and nature are real
-    values. The complete Wave 6 layout and every older one also gain W10's three restriction leaves as zero, or refuse
-    where a real value would be needed (restored_restrictions); the complete Wave 5 layout and every older one also gain
-    W19's nature and saved item_pick copy as zero (with `i2_table`, a root predating W19 holding an I2 berry refuses by
-    HISTORICAL_I2_NATURE_UNAVAILABLE); the complete Wave 4 layout also gains W06's ten lock leaves as neutral (refused by
-    name where two answerers' order is unknown), and so does every layout below; the complete W12 layout also gains W16's
-    Stockpile layers as zero; the complete W08 layout also gains W12's action count as zero; the complete W05 layout also
-    gains W08's five leaves as empty; the complete W13 layout also gains W05's saved multihit copy as zero; the complete
-    W03b layout also gains W13's saved residual_ties copy as zero; the complete W04 layout also gains W03b's saved
-    random_power copy as zero; the complete layout before W04 also gains its four side-condition counters as zero; missing
-    switch-queue suspension leaves are filled as inactive (-1, False); missing saved chance operands (layouts before the
-    Shed Skin bank) decode only on a closed turn. Any other field set refuses."""
+def restore_state(values, *, i2_table=None, installations=None):
+    """Decode a validated older layout. The complete Wave 7 layout gains W17's Fury Cutter leaves as zero and its party
+    order from the supplied complete installation histories (historical_party_order; no histories refuses, never an assumed
+    identity), and so does every layout below. Every layout before W11 also gains W11's empty Lock-On pair (no_lock_on,
+    refusing a historical LOCK_ON bit); the complete Wave 6 layout and every older one also gain W10's three restriction
+    leaves as zero, or refuse where a real value would be needed (restored_restrictions); the complete Wave 5 layout and
+    every older one also gain W19's nature and saved item_pick copy as zero (with `i2_table`, a root predating W19
+    holding an I2 berry refuses by HISTORICAL_I2_NATURE_UNAVAILABLE); the complete Wave 4 layout also gains W06's ten lock
+    leaves as neutral (refused by name where two answerers' order is unknown), and so does every layout below; the
+    complete W12 layout also gains W16's Stockpile layers as zero; the complete W08 layout also gains W12's action count
+    as zero; the complete W05 layout also gains W08's five leaves as empty; the complete W13 layout also gains W05's saved
+    multihit copy as zero; the complete W03b layout also gains W13's saved residual_ties copy as zero; the complete W04
+    layout also gains W03b's saved random_power copy as zero; the complete layout before W04 also gains its four
+    side-condition counters as zero; missing switch-queue suspension leaves are filled as inactive (-1, False); missing
+    saved chance operands (layouts before the Shed Skin bank) decode only on a closed turn. Any other field set refuses."""
+    return BattleState(**_restore_wave7_fields(values, i2_table=i2_table), **no_fury_cutter(),
+                       party_order=historical_party_order(values, installations))
+
+
+def _restore_wave7_fields(values, *, i2_table=None):
+    """The 108 leaves of the complete Wave 7 layout from a validated layout of that generation or older."""
     if 'nature' in values:
-        refuse_unverified_i2_nature(values, i2_table)   # the complete W10 and W19 layouts store real natures
+        refuse_unverified_i2_nature(values, i2_table)
+    if values.keys() == PRE_PARTY_ORDER_FIELDS:
+        return dict(values)
     if values.keys() == PRE_LOCK_ON_FIELDS:
-        return BattleState(**values, **no_lock_on(values))
+        return dict(**values, **no_lock_on(values))
     if values.keys() == PRE_RESTRICTION_FIELDS:
-        return BattleState(**values, **restored_restrictions(values), **no_lock_on(values))
+        return dict(**values, **restored_restrictions(values), **no_lock_on(values))
     refuse_historical_i2(values, i2_table)
     wave7 = {**restored_restrictions(values), **no_lock_on(values)}
     if values.keys() == PRE_ITEM_PICK_FIELDS:
-        return BattleState(**values, **no_item_pick(), **wave7)
+        return dict(**values, **no_item_pick(), **wave7)
     if values.keys() == PRE_LOCK_FIELDS:
-        return BattleState(**values, **no_locks(values), **no_item_pick(), **wave7)
+        return dict(**values, **no_locks(values), **no_item_pick(), **wave7)
     if values.keys() == PRE_STOCKPILE_FIELDS:
-        return BattleState(**values, **no_stockpile(), **no_locks(values), **no_item_pick(), **wave7)
+        return dict(**values, **no_stockpile(), **no_locks(values), **no_item_pick(), **wave7)
     if values.keys() == PRE_ACTIVE_MOVE_ACTIONS_FIELDS:
-        return BattleState(**values, **no_active_move_actions(), **no_stockpile(), **no_locks(values), **no_item_pick(),
-                           **wave7)
+        return dict(**values, **no_active_move_actions(), **no_stockpile(), **no_locks(values), **no_item_pick(),
+                    **wave7)
     wave34567 = {**no_future_attack(), **no_active_move_actions(), **no_stockpile(), **no_locks(values),
                  **no_item_pick(), **wave7}
     if values.keys() == PRE_FUTURE_ATTACK_FIELDS:
-        return BattleState(**values, **wave34567)
+        return dict(**values, **wave34567)
     if values.keys() == PRE_MULTIHIT_FIELDS:
-        return BattleState(**values, **no_multihit(), **wave34567)
+        return dict(**values, **no_multihit(), **wave34567)
     if values.keys() == PRE_RESIDUAL_TIES_FIELDS:
-        return BattleState(**values, **no_residual_ties(), **no_multihit(), **wave34567)
+        return dict(**values, **no_residual_ties(), **no_multihit(), **wave34567)
     if values.keys() == PRE_RANDOM_POWER_FIELDS:
-        return BattleState(**values, **no_random_power(), **no_residual_ties(), **no_multihit(), **wave34567)
+        return dict(**values, **no_random_power(), **no_residual_ties(), **no_multihit(), **wave34567)
     if values.keys() == PRE_SIDE_CONDITION_FIELDS:
-        return BattleState(**values, **no_side_conditions(), **no_random_power(), **no_residual_ties(), **no_multihit(),
-                           **wave34567)
+        return dict(**values, **no_side_conditions(), **no_random_power(), **no_residual_ties(), **no_multihit(),
+                    **wave34567)
     if missing_saved_cure(values.keys()):
         return _restore_closed_state(values)
     if values.keys() != PRE_SUSPENSION_FIELDS:
         raise ValueError('literal complete actual state packet required')
-    return BattleState(**_no_suspension_queue(values))
+    return _no_suspension_queue(values)
 
 
 def _restore_closed_state(values):
@@ -733,13 +808,15 @@ def _restore_closed_state(values):
         for field in TRANSFORM_FIELDS:
             dtype = np.bool_ if field == 'transformed' else np.int32
             values[field] = np.zeros((1, *SHAPES[field]), dtype)
-    return BattleState(**_no_suspension_queue(values), shed_skin_draws=np.zeros((1, 2), np.int32))
+    return dict(**_no_suspension_queue(values), shed_skin_draws=np.zeros((1, 2), np.int32))
 
 
-def decode_state(packet, layout, *, i2_table=None):
+def decode_state(packet, layout, *, i2_table=None, installations=None):
+    """One saved boundary as a BattleState. `installations` is read only by a layout from before W17 (restore_state); a
+    current packet carries its own order, already validated."""
     values, old = _state_values(packet, layout)
     if old:
-        return restore_state(values, i2_table=i2_table)
+        return restore_state(values, i2_table=i2_table, installations=installations)
     refuse_unverified_i2_nature(values, i2_table)
     return BattleState(**values)
 
@@ -913,8 +990,8 @@ def owner_refusal(lines, error):
         columns=dict(status='UNKNOWN', reason='OWNER_REFERENCE_REFUSAL'))
 
 
-def state_differences(boundary, snapshot, env, original_parties, vocabulary, layout):
-    state = decode_state(boundary['state'], layout)
+def state_differences(boundary, snapshot, env, original_parties, vocabulary, layout, *, installations=None):
+    state = decode_state(boundary['state'], layout, installations=installations)
     # The original represented-state comparison's full initial contract is
     # reused at EVERY boundary: all12 HP/maxHP/status/faints/stats/boosts/
     # ability/item/move/PP + active identities + weather. Not PRNG equality.
@@ -1140,7 +1217,9 @@ def compare_trace(measured, path, pool, catalog, *, expected_trace_sha256, nativ
                     records = source.open('r')
                     with records:
                         first = json.loads(next(records))['payload']; initial = first['boundary']
-                        state = decode_state(initial['state'], header['state_layout'])
+                        # INITIAL is the trace's constructor record (_spool admits exactly one, before any decision), so a
+                        # layout from before W17 has a proved empty installation history here and nowhere later.
+                        state = decode_state(initial['state'], header['state_layout'], installations=FRESH_CONSTRUCTION)
                         parties = original.pool_sets(pool, cell['team_indices'], state.gender[0], state.happiness[0], original_ivs=original_ivs)
                         packed = original.pack_sets(parties, showdown_root=showdown_root, node=node)
                         original_parties = [[fidelity.toid(mon['species']) for mon in party] for party in parties]
@@ -1155,7 +1234,7 @@ def compare_trace(measured, path, pool, catalog, *, expected_trace_sha256, nativ
                         output.write(json.dumps(dict(kind='INITIAL',stream_id=stream,native_seed=root['native_seed'],
                             native_compared_state=evidence,native_owner_lines=[list(lines) for lines in env.owner_transcripts]),sort_keys=True)+'\n')
                         output.flush()
-                        differences = state_differences(initial, snapshot, env, original_parties, pool.metadata()['vocabulary'], header['state_layout'])
+                        differences = state_differences(initial, snapshot, env, original_parties, pool.metadata()['vocabulary'], header['state_layout'], installations=FRESH_CONSTRUCTION)
                         continuous = not differences and not initial_unknown
                         root.update(initial_state_status='UNKNOWN' if initial_unknown else 'AGREE' if continuous else 'DIVERGE', initial_state_differences=differences)
                         references = [None, None]
@@ -1172,11 +1251,13 @@ def compare_trace(measured, path, pool, catalog, *, expected_trace_sha256, nativ
                                 state_status='UNKNOWN', owners=[{},{}], engine_raw=captured['after']['raw'])
                             try:
                                 if stopped: raise ValueError('PRIOR_NATIVE_REFUSAL:'+stopped)
-                                pre = state_differences(captured['before'], snapshot, env, original_parties, pool.metadata()['vocabulary'], header['state_layout'])
+                                # Request 0's before-state is that constructor record (_spool joins their digests).
+                                fresh = FRESH_CONSTRUCTION if captured['request'] == 0 else None
+                                pre = state_differences(captured['before'], snapshot, env, original_parties, pool.metadata()['vocabulary'], header['state_layout'], installations=fresh)
                                 row['native_before_state_sha256'] = original._sha(evidence)
                                 actions = native_actions(env, snapshot, captured['selected'], original_parties)
                                 row['actual_native_actions'] = actions
-                                row['chance_control']=coupling.begin(captured,header['state_layout'])
+                                row['chance_control']=coupling.begin(captured,header['state_layout'],installations=fresh)
                                 try:
                                     env.step(actions)  # ORIGINAL actual Native advancement, exactly once
                                 finally:

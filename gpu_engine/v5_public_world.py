@@ -250,7 +250,11 @@ def materialize(root, start, *, prepared, history, own_static, seed, retained=No
             if len(matches)!=1:raise ValueError('own-happiness-source-party-join')
             own_moods.append(own_static.happiness[matches[0]])
         moods[history.owner]=tuple(own_moods)
-        mapped=map_spec(world.spec,metadata=metadata,dex=catalog.dex,seed=seed,
+        # The same complete public installation history v5_public_branch.core replays, over this world's sampled parties.
+        from . import party_order as party_orders
+        orders=tuple(party_orders.host_history_order(names,world.party_species[f'p{side+1}'])
+            for side,names in enumerate(party_orders.host_public_history(decoded.lines)))
+        mapped=map_spec(world.spec,metadata=metadata,dex=catalog.dex,seed=seed,party_order=orders,
             transform_last_moves=tuple(payload['sides'][seat].get('lastUsedMove','') for seat in ('p1','p2')),
             turn=payload['turn'],active_turns=_chronology(history),
             active_move_actions=active_move_actions_from_lines(decoded.lines),

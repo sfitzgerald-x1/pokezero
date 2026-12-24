@@ -171,7 +171,7 @@ class StepSourceTests(unittest.TestCase):
         at = names.index('random_power')
         self.assertEqual(names[at + 1:], ['multihit', 'held_extra', 'power_markers', 'berries', 'future_attack',
                                           'gated_moves', 'stockpile', 'locked_moves', 'two_turn', 'move_targets',
-                                          'restrictions', 'markers'])   # then W10's and W11's (wave 7)
+                                          'restrictions', 'markers', 'special_damage'])
         for f in fields[at + 1:]:
             self.assertIsInstance(f.value, ast.Constant);self.assertIsNone(f.value.value)
 
@@ -186,14 +186,16 @@ class StepSourceTests(unittest.TestCase):
         calls = [n for n in ast.walk(self.transition) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
                  and n.func.attr == 'gen3_damage']
         hits = [c for c in calls if any(k.arg == 'power' and isinstance(k.value, ast.Name)
-                                        and k.value.id in ('power', '_w05_power') for k in c.keywords)]
+                                        and k.value.id in ('power', '_w05_power') for k in c.keywords)
+                and not any(k.arg == 'effectiveness_num' and isinstance(k.value, ast.Name)
+                            and k.value.id == '_kick_num' for k in c.keywords)]
         self.assertEqual(len(hits), 4)   # damage, damage2, damage2_cc and W05's per-hit _w05_damage (hits 3 to 5)
         for call in hits:
             kw = {k.arg: k.value for k in call.keywords}
             self.assertEqual((kw['final_num'].id, kw['final_den'].id), ('_w07_final_num', '_w07_final_den'))
-        # The confusion self-hit (power 40) is not a move hit: no final factor.
+        # The confusion self-hit (power 40) and W17's kick crash (_crash_full) are not move hits: no final factor.
         others = [c for c in calls if c not in hits]
-        self.assertEqual(len(others), 1)
+        self.assertEqual(len(others), 2)
         for call in others:
             self.assertNotIn('final_num', {k.arg for k in call.keywords})
 
@@ -208,7 +210,11 @@ class StepSourceTests(unittest.TestCase):
         self.assertEqual({d for d in defs if 'lock' in d.lower()},
                          {'_lock_put', '_lock_stamp_starts', '_lock_stamp_ends', '_lock_kick_crash', 'lock_fatigue_chance'},
                          'no second lock-choice function')
-        self.assertEqual(self.source.count('get_locked_move(state)'), 1)
+        # W17 checks Beat Up / Low Kick reachability before draws. W06 resolves the queued move before priority.
+        callers = [fn.name for fn in self.transition.body if isinstance(fn, ast.FunctionDef)
+                   for call in ast.walk(fn) if isinstance(call, ast.Call) and isinstance(call.func, ast.Name)
+                   and call.func.id == 'get_locked_move' and ast.unparse(call) == 'get_locked_move(state)']
+        self.assertCountEqual(callers, ['_reachable_moves', 'step_with_chance'])
 
     def test_departure_clears_the_shared_charge_leaves(self):
         """entry.depart already zeroes charge_move and charge_counter on every departure (entry.py:117-121); W07 reuses

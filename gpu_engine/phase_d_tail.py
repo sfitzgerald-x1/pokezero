@@ -3,6 +3,7 @@ from dataclasses import replace
 
 import numpy as np
 from pokezero.dex import normalize_id
+from . import party_order as party_orders
 
 
 def replay_rules_of(simulator_revision):
@@ -288,6 +289,12 @@ def restore(state,original_spec,cursors,tail,*,metadata,checks):
     phase=tail['replacement']
     if phase is not None:
         for seat,(side,cursor) in enumerate(zip((original_spec.side_one,original_spec.side_two),cursors)):
+            # The cursor names the actual active; it is not evidence of the bench order. The mapped state must already
+            # carry that order for this cursor (map_spec party_order, cursors), or the world is refused by name.
+            order=getattr(state,'party_order',None)
+            if order is None:raise party_orders.PartyOrderError(party_orders.UNAVAILABLE)
+            if not party_orders.host_valid(np.asarray(order)[0,seat],cursor,np.asarray(state.species)[0,seat]):
+                raise party_orders.PartyOrderError(party_orders.INVALID,f'side {seat}, active {cursor}')
             state=state._replace(active=_put(state.active,(0,seat),cursor))
             if side.pokemon[cursor].hp<=0 and side.last_used_move:
                 last=side.last_used_move

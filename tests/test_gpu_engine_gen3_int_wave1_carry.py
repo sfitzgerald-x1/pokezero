@@ -419,7 +419,7 @@ class StorageLayoutTests(unittest.TestCase):
                     packet, layout = _packet(fields)
                     if not own_layout:
                         layout = _packet(g.STATE_FIELDS)[1]
-                    state = g.decode_state(packet, layout)
+                    state = g.decode_state(packet, layout, installations=g.FRESH_CONSTRUCTION)
                     self.assertEqual(np.asarray(state.residual_tie_draws).tolist(), [[0] * 8])
                     if fields != g.PRE_RESIDUAL_TIES_FIELDS:
                         self.assertEqual(np.asarray(state.random_power_draws).tolist(), [[0, 0]])
@@ -438,7 +438,7 @@ class StorageLayoutTests(unittest.TestCase):
                                          pending_residual=np.asarray([True]))
                 if not own_layout:
                     layout = _packet(g.STATE_FIELDS)[1]
-                state = g.decode_state(packet, layout)
+                state = g.decode_state(packet, layout, installations=g.FRESH_CONSTRUCTION)
                 np.testing.assert_array_equal(np.asarray(state.residual_tie_draws), ties)
                 np.testing.assert_array_equal(np.asarray(state.random_power_draws), power)
                 self.assertEqual(np.asarray(state.multihit_draws).tolist(), [W05_ZERO])
@@ -579,11 +579,12 @@ class StorageLayoutTests(unittest.TestCase):
             for label, layout in (('historical_layout', own_layout), ('current_layout', current_layout)):
                 with self.subTest(pending=True, packet='k_83_field', layout=label):
                     # The decode itself still admits the packet (historical 83-field states are not rejected wholesale).
-                    self.assertEqual(np.asarray(g.decode_state(packet, layout).multihit_draws).tolist(), [W05_ZERO])
+                    decoded = g.decode_state(packet, layout, installations=g.FRESH_CONSTRUCTION)
+                    self.assertEqual(np.asarray(decoded.multihit_draws).tolist(), [W05_ZERO])
                     control.control.unlink(missing_ok=True)
                     with self.assertRaisesRegex(ValueError, '^actual original finite chance operands required: multihit$'):
                         control.begin(dict(before=dict(state=packet), chance=self.chance(multihit=[W05_BANK]),
-                                           stream_id=1, request=2), layout)
+                                           stream_id=1, request=2), layout, installations=g.FRESH_CONSTRUCTION)
                     self.assertFalse(control.control.exists())     # nothing was written for the refused turn
 
     def test_chance_control_replays_or_refuses_the_saved_lock_fatigue_copy(self):
@@ -608,15 +609,19 @@ class StorageLayoutTests(unittest.TestCase):
                 self.assertNotIn('lock_fatigue_draws', packet)
                 for label, layout in (('historical_layout', own_layout), ('current_layout', current_layout)):
                     with self.subTest(pending=pending, packet='w05_84_field', layout=label):
-                        self.assertEqual(np.asarray(g.decode_state(packet, layout).lock_fatigue_draws).tolist(), [[0, 0]])
+                        self.assertEqual(
+                            np.asarray(g.decode_state(packet, layout,
+                                                      installations=g.FRESH_CONSTRUCTION).lock_fatigue_draws).tolist(),
+                            [[0, 0]])
                         control.control.unlink(missing_ok=True)
                         if pending:
                             with self.assertRaisesRegex(ValueError,
                                                         '^actual original finite chance operands required: lock_fatigue$'):
-                                control.begin(captured(packet), layout)
+                                control.begin(captured(packet), layout, installations=g.FRESH_CONSTRUCTION)
                             self.assertFalse(control.control.exists())
                         else:
-                            self.assertEqual(control.begin(captured(packet), layout)['lock_fatigue'], [1, 3])
+                            self.assertEqual(control.begin(captured(packet), layout,
+                                                           installations=g.FRESH_CONSTRUCTION)['lock_fatigue'], [1, 3])
 
     def test_chance_control_historical_packet_positive_controls(self):
         """W05 positive controls beside the refusal above: the same K 83-field packet still works, against its own
@@ -636,13 +641,14 @@ class StorageLayoutTests(unittest.TestCase):
                     if not pending:
                         with self.subTest(pending=pending, packet='k_83_field', layout=label, capture='w05'):
                             # Closed historical decoding: the step's own input, not a saved copy.
-                            value = control.begin(captured(self.chance(multihit=[W05_BANK])), layout)
+                            value = control.begin(captured(self.chance(multihit=[W05_BANK])), layout,
+                                                  installations=g.FRESH_CONSTRUCTION)
                             self.assertEqual(value['multihit'], W05_BANK)
                             self.assertEqual(json.loads(control.control.read_text())['multihit'], W05_BANK)
                     with self.subTest(pending=pending, packet='k_83_field', layout=label, capture='bank_less'):
                         # Bank-less historical capture (K's ten-field ChanceInputs): no multihit key on the tape.
                         value = control.begin(captured(self.chance(random_power=[[5, 6]], residual_ties=[[1] * 8])),
-                                              layout)
+                                              layout, installations=g.FRESH_CONSTRUCTION)
                         self.assertNotIn('multihit', value)
                         self.assertEqual(value['random_power'], power[0].tolist() if pending else [5, 6])
                         self.assertEqual(value['residual_ties'], ties[0].tolist() if pending else [1] * 8)
@@ -681,15 +687,18 @@ class StorageLayoutTests(unittest.TestCase):
                     captured = lambda chance: dict(before=dict(state=packet), chance=chance, stream_id=1, request=2)
                     with self.subTest(pending=pending, packet='w05', layout=label):
                         control.control.unlink(missing_ok=True)
-                        self.assertNotIn('delayed_accuracy', control.begin(captured(self.chance()), layout))
+                        self.assertNotIn('delayed_accuracy',
+                                         control.begin(captured(self.chance()), layout, installations=g.FRESH_CONSTRUCTION))
                         control.control.unlink()
                         if pending:
                             with self.assertRaisesRegex(
                                     ValueError, '^actual original finite chance operands required: delayed_accuracy$'):
-                                control.begin(captured(self.chance(delayed_accuracy=[[99, 3]])), layout)
+                                control.begin(captured(self.chance(delayed_accuracy=[[99, 3]])), layout,
+                                              installations=g.FRESH_CONSTRUCTION)
                             self.assertFalse(control.control.exists())
                         else:
-                            value = control.begin(captured(self.chance(delayed_accuracy=[[99, 3]])), layout)
+                            value = control.begin(captured(self.chance(delayed_accuracy=[[99, 3]])), layout,
+                                                  installations=g.FRESH_CONSTRUCTION)
                             self.assertEqual(value['delayed_accuracy'], [99, 3])
 
     # The same rule for the two older optional streams: a suspended turn replays a saved random_power / residual_ties copy
@@ -713,13 +722,13 @@ class StorageLayoutTests(unittest.TestCase):
                                 # several streams: random_power's block is reached first, so it refuses first
                                 dict(random_power=[[5, 6]], residual_ties=[[1] * 8], multihit=[W05_BANK])):
                     with self.subTest(pending=True, packet='w04', layout=label, streams=sorted(streams)):
-                        decoded = g.decode_state(packet, layout)
+                        decoded = g.decode_state(packet, layout, installations=g.FRESH_CONSTRUCTION)
                         self.assertEqual(np.asarray(decoded.random_power_draws).tolist(), [[0, 0]])
                         control.control.unlink(missing_ok=True)
                         with self.assertRaisesRegex(ValueError,
                                                     '^actual original finite chance operands required: random_power$'):
                             control.begin(dict(before=dict(state=packet), chance=self.chance(**streams),
-                                               stream_id=1, request=2), layout)
+                                               stream_id=1, request=2), layout, installations=g.FRESH_CONSTRUCTION)
                         self.assertFalse(control.control.exists())     # nothing was written for the refused turn
 
     def test_chance_control_random_power_positive_controls(self):
@@ -737,13 +746,14 @@ class StorageLayoutTests(unittest.TestCase):
                     if not pending:
                         with self.subTest(pending=pending, packet='w04', layout=label, capture='random_power'):
                             # Closed historical decoding: the step's own input, not a saved copy.
-                            value = control.begin(captured(self.chance(random_power=[[5, 6]])), layout)
+                            value = control.begin(captured(self.chance(random_power=[[5, 6]])), layout,
+                                                  installations=g.FRESH_CONSTRUCTION)
                             self.assertEqual(value['random_power'], [5, 6])
                             self.assertEqual(json.loads(control.control.read_text())['random_power'], [5, 6])
                     with self.subTest(pending=pending, packet='w04', layout=label, capture='without_random_power'):
-                        decoded = g.decode_state(packet, layout)
+                        decoded = g.decode_state(packet, layout, installations=g.FRESH_CONSTRUCTION)
                         self.assertEqual(np.asarray(decoded.random_power_draws).tolist(), [[0, 0]])
-                        value = control.begin(captured(self.chance()), layout)
+                        value = control.begin(captured(self.chance()), layout, installations=g.FRESH_CONSTRUCTION)
                         self.assertNotIn('random_power', value)
                         self.assertEqual(json.loads(control.control.read_text()), value)
             for fields in (g.PRE_RESIDUAL_TIES_FIELDS, g.PRE_MULTIHIT_FIELDS, g.PRE_LOCK_FIELDS, g.STATE_FIELDS):
@@ -755,7 +765,7 @@ class StorageLayoutTests(unittest.TestCase):
                         with self.subTest(pending=True, fields=len(fields), saved=saved, layout=label):
                             chance = self.chance(random_power=[[5, 6]])
                             value = control.begin(dict(before=dict(state=packet), chance=chance, stream_id=1, request=2),
-                                                  layout)
+                                                  layout, installations=g.FRESH_CONSTRUCTION)
                             self.assertEqual(value['random_power'], saved[0])
                             self.assertEqual(json.loads(control.control.read_text())['random_power'], saved[0])
 
@@ -777,13 +787,13 @@ class StorageLayoutTests(unittest.TestCase):
                                 dict(random_power=[[5, 6]], residual_ties=[[1] * 8]),
                                 dict(random_power=[[5, 6]], residual_ties=[[1] * 8], multihit=[W05_BANK])):
                     with self.subTest(pending=True, packet='w03b', layout=label, streams=sorted(streams)):
-                        decoded = g.decode_state(packet, layout)
+                        decoded = g.decode_state(packet, layout, installations=g.FRESH_CONSTRUCTION)
                         self.assertEqual(np.asarray(decoded.residual_tie_draws).tolist(), [[0] * 8])
                         control.control.unlink(missing_ok=True)
                         with self.assertRaisesRegex(ValueError,
                                                     '^actual original finite chance operands required: residual_ties$'):
                             control.begin(dict(before=dict(state=packet), chance=self.chance(**streams),
-                                               stream_id=1, request=2), layout)
+                                               stream_id=1, request=2), layout, installations=g.FRESH_CONSTRUCTION)
                         self.assertFalse(control.control.exists())     # nothing was written for the refused turn
 
     def test_chance_control_residual_ties_positive_controls(self):
@@ -804,13 +814,15 @@ class StorageLayoutTests(unittest.TestCase):
                     if not pending:
                         with self.subTest(pending=pending, packet='w03b', layout=label, capture='residual_ties'):
                             # Closed historical decoding: the step's own input, not a saved copy.
-                            value = control.begin(captured(self.chance(residual_ties=[[1] * 8])), layout)
+                            value = control.begin(captured(self.chance(residual_ties=[[1] * 8])), layout,
+                                                  installations=g.FRESH_CONSTRUCTION)
                             self.assertEqual(value['residual_ties'], [1] * 8)
                             self.assertEqual(json.loads(control.control.read_text())['residual_ties'], [1] * 8)
                     with self.subTest(pending=pending, packet='w03b', layout=label, capture='without_residual_ties'):
-                        decoded = g.decode_state(packet, layout)
+                        decoded = g.decode_state(packet, layout, installations=g.FRESH_CONSTRUCTION)
                         self.assertEqual(np.asarray(decoded.residual_tie_draws).tolist(), [[0] * 8])
-                        value = control.begin(captured(self.chance(random_power=[[5, 6]])), layout)
+                        value = control.begin(captured(self.chance(random_power=[[5, 6]])), layout,
+                                              installations=g.FRESH_CONSTRUCTION)
                         self.assertNotIn('residual_ties', value)
                         self.assertEqual(value['random_power'], power[0].tolist() if pending else [5, 6])
                         self.assertEqual(json.loads(control.control.read_text()), value)
@@ -823,7 +835,7 @@ class StorageLayoutTests(unittest.TestCase):
                         with self.subTest(pending=True, fields=len(fields), saved=saved, layout=label):
                             chance = self.chance(residual_ties=[[1] * 8])
                             value = control.begin(dict(before=dict(state=packet), chance=chance, stream_id=1, request=2),
-                                                  layout)
+                                                  layout, installations=g.FRESH_CONSTRUCTION)
                             self.assertEqual(value['residual_ties'], saved[0])
                             self.assertEqual(json.loads(control.control.read_text())['residual_ties'], saved[0])
 

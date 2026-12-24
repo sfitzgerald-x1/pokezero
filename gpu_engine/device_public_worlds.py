@@ -40,7 +40,7 @@ OWN_MON_FIELDS = (
     'choice_move', 'last_move', 'encore_move', 'encore_counter', 'charge_move',
     'charge_counter', 'item', 'ability', 'base_ability', 'boosts', 'volatile',
     'confusion_counter', 'protect_counter', 'substitute_hp', 'trap_source',
-    'truant_loaf',
+    'truant_loaf', 'fury_cutter_mult', 'fury_cutter_turns',
 )
 OWN_SIDE_FIELDS = (
     'active', 'last_action_kind', 'last_action_index', 'entry_pending',
@@ -50,6 +50,9 @@ OWN_SIDE_FIELDS = (
     # copy's hidden donor facts are rebuilt per world (device_public_world_state), never carried from the actual root.
     'transformed', 'transform_species', 'transform_stats', 'transform_moves', 'transform_pp',
     'transform_hidden_power',
+    # Our own side's current party order (gpu_engine/party_order.py). The opposing side's private order is never read:
+    # Root.foe_order is its public replay.
+    'party_order',
 )
 
 
@@ -173,6 +176,17 @@ class Root:
     source_binding_sha256: str
     reply_private_history_available: bool = False
     owning_wire: tuple[str, str] | None = None  # Battle ID and literal prefix digest from a joint-enabled B2 capture.
+    # The opposing side's current party order in public encounter numbering (0 the lead, then first-appearance order),
+    # replayed from its public installations. None: this root has no complete installation history, and its worlds are
+    # refused (PARTY_ORDER_UNAVAILABLE). The identity _redact_peer_private seeds is a shape filler, never this evidence.
+    foe_order: tuple[int, ...] | None = None
+
+
+def _foe_order(tracked, public_order, foe):
+    """Root.foe_order from a carry whose hooks replay every installation (engine_device_trackers.public_order_install)."""
+    if not tracked:
+        return None
+    return tuple(int(v) for v in np.asarray(public_order)[0, foe])
 
 
 def _redact_law(fold, owner):
@@ -268,8 +282,9 @@ def detach_root(context, source, *, row, owner, enable_device_worlds=False):
         not np.any(np.asarray(view.error)) and
         np.all(np.asarray(view.hp_fraction)[np.asarray(view.present)] == 1) and
         not np.any(np.asarray(view.status)[np.asarray(view.present)]))
+    tracked = getattr(cloned, 'public_order', None)
     return Root(address, _freeze(own), snapshot, _redact_peer_private(cloned, owner),
-        source.binding_sha256, bool(history_available))
+        source.binding_sha256, bool(history_available), foe_order=_foe_order(tracked is not None, tracked, 1-owner))
 
 
 _DETACH = []
@@ -363,6 +378,7 @@ def detach_roots(context, source, *, rows, owners, enable_device_worlds=False):
         if isinstance(leaf, np.ndarray):leaf.flags.writeable = False   # per-root views share these buffers
     redacted, view, own, hp_percent, streams, frames = host
     redacted, view = _ordered((redacted, view), order)
+    tracked = getattr(context.public, 'public_order', None) is not None
     result = []   # rows past `count` are bucket padding and are never read
     for i, (row, owner) in enumerate(zip(rows, owners)):
         view_i = _row(view, i)
@@ -372,8 +388,10 @@ def detach_roots(context, source, *, rows, owners, enable_device_worlds=False):
             not np.any(np.asarray(view_i.error)) and
             np.all(np.asarray(view_i.hp_fraction)[np.asarray(view_i.present)] == 1) and
             not np.any(np.asarray(view_i.status)[np.asarray(view_i.present)]))
+        redacted_i = _row(redacted, i)
         result.append(Root(address, _freeze({name: own[name][i] for name in OWN_MON_FIELDS + OWN_SIDE_FIELDS}), snapshot,
-            _row(redacted, i), source.binding_sha256, bool(history_available)))
+            redacted_i, source.binding_sha256, bool(history_available),
+            foe_order=_foe_order(tracked, redacted_i.public_order, 1-owner)))
     return tuple(result)
 
 

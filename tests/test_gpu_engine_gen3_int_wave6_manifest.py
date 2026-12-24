@@ -75,10 +75,10 @@ BASE = wave5.W06_LAYOUT
 LAYOUTS = dict(zip(STEPS, manifest.forward(BASE, ORDER, DELTAS)))
 WAVE6_LAYOUT = LAYOUTS['wave6']
 ALL_WAVE6_MODULES = ('two_turn',)
-POST_W6_MODULES = ('restrictions',)
+POST_W6_MODULES = ('restrictions', 'party_order', 'special_damage')
 DOMAIN_COUNTS = {'W06': 44, 'wave6': 45}
 WITNESS_COUNTS = {'W06': 107, 'wave6': 108}
-ENROLLED_DOMAIN_COUNT, ENROLLED_WITNESS_COUNT = 46, 109
+ENROLLED_DOMAIN_COUNT, ENROLLED_WITNESS_COUNT = 48, 111
 
 # Every named refusal wave 6 adds, and the words that make a code one of the wave's.
 WAVE6_REFUSALS = frozenset({
@@ -144,7 +144,7 @@ MUTATIONS = (
     ('the finite-law bound changed', manifest.FINITE_LAW, 'ITEM_PICK_BOUND = 60\n', 'ITEM_PICK_BOUND = 61\n'),
     ('Baton suspension leaf dropped', manifest.BATON, "'lock_fatigue_draws','item_pick_draws')\n", "'lock_fatigue_draws')\n"),
     ('storage generation merged into W06', manifest.STORAGE,
-     'PRE_RESTRICTION_FIELDS, PRE_ITEM_PICK_FIELDS,', 'PRE_RESTRICTION_FIELDS,'),
+     'PRE_RESTRICTION_FIELDS,\n                 PRE_ITEM_PICK_FIELDS,', 'PRE_RESTRICTION_FIELDS,'),
     ('_complete_key keyword defaulted', manifest.CONDITIONED, 'saved_lock_fatigue, saved_item_pick):',
      'saved_lock_fatigue, saved_item_pick=None):'),
     ('saved mapping keys a bank twice', manifest.CONDITIONED, 'SAVED_ITEM_PICK: saved_item_pick}}',

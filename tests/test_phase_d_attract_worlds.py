@@ -21,7 +21,8 @@ class TypedAttractTests(unittest.TestCase):
         side = replace(spec.side_one, pokemon=(mon, mon), active_index=1,
                        volatile_statuses=('attract',))
         spec = replace(spec, side_one=side)
-        args = dict(metadata=metadata, seed=7, turn=2, active_turns=(1, 1), happiness=((255, 255), (255,)))
+        args = dict(metadata=metadata, seed=7, turn=2, active_turns=(1, 1), happiness=((255, 255), (255,)),
+                    party_order=((1, 0, 2, 3, 4, 5), (0, 1, 2, 3, 4, 5)))   # our member 1 replaced the lead once
         self.assertIn('volatile:0', mapping.map_spec(spec, **args).refusals)
         for host in (False, True):
             mapped = mapping.map_spec(spec, held_volatiles=True,
@@ -34,7 +35,7 @@ class TypedAttractTests(unittest.TestCase):
             projected, cursors = tail.mapping_spec(original, facts['replacement'])
             pending = mapping.map_spec(projected, held_volatiles=True,
                 arrays=(lambda: protocol._host_arrays(7, None)) if host else None,
-                **{**args, 'happiness': ((255, 255), (255, 255))})
+                cursors=cursors, **{**args, 'happiness': ((255, 255), (255, 255))})
             self.assertFalse(pending.refusals)
             restored = tail.restore(pending.state, original, cursors, facts, metadata=metadata, checks=[])
             self.assertEqual(int(restored.hp[0, 1, 0]), 0)

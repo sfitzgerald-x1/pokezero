@@ -28,10 +28,10 @@ from tests.test_gpu_engine_runswitch_speed_transition_delta import undo as undo_
 from tests.test_gpu_engine_runswitch_speed_transition_delta import (
     AFTER_W15_TRANSITION_SHA256, BEFORE_RAGE_LEPPA_TRANSITION_SHA256, BEFORE_W05_TRANSITION_SHA256,
     BEFORE_W20_TRANSITION_SHA256, BEFORE_WAVE3_CHAIN, BEFORE_WAVE3_TRANSITION_SHA256, BEFORE_WAVE4_TRANSITION_SHA256,
-    BEFORE_WAVE5_TRANSITION_SHA256, BEFORE_WAVE6_TRANSITION_SHA256, BEFORE_WAVE7_TRANSITION_SHA256, GEN3_INT1_ANCHOR_MUTANTS,
+    BEFORE_W17_TRANSITION_SHA256, BEFORE_WAVE5_TRANSITION_SHA256, BEFORE_WAVE6_TRANSITION_SHA256, BEFORE_WAVE7_TRANSITION_SHA256, GEN3_INT1_ANCHOR_MUTANTS,
     GEN3_INT1_RESIDUAL_ANCHOR_TRANSITION_DELTA, GEN3_K_TRANSITION_DELTA, GEN3_RAGE_LEPPA_TRANSITION_DELTA,
     GEN3_TRANSITION_DELTA, GEN3_W05_TRANSITION_DELTA, GEN3_W20_TRANSITION_DELTA, GEN3_W3_TRANSITION_DELTA,
-    GEN3_WAVE4_TRANSITION_DELTA, GEN3_WAVE5_TRANSITION_DELTA, GEN3_WAVE6_TRANSITION_DELTA, GEN3_WAVE7_TRANSITION_DELTA,
+    GEN3_W17_TRANSITION_DELTA, GEN3_WAVE4_TRANSITION_DELTA, GEN3_WAVE5_TRANSITION_DELTA, GEN3_WAVE6_TRANSITION_DELTA, GEN3_WAVE7_TRANSITION_DELTA,
     PART3_TRANSITION_DELTA, SPEED_DELTA)
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -46,7 +46,8 @@ PREVIOUS_STATE_SHA256 = 'a4e8b505c4ee5e1a0df143c392f5a9f2897bc0f71176ee413e4140c
 # BEFORE_W05_STATE_SHA256: GEN3_W05_STATE_DELTA's reversal must still reach it.
 # Wave 3 (W08 + W12): that literal is kept, unchanged, as AFTER_W05_STATE_SHA256, which the wave-3 reversal must reach.
 # CURRENT_STATE_SHA256 is UNMEASURED (None): the wave-3 pin step must fill it; test_current_state_identity FAILS until then.
-CURRENT_STATE_SHA256: str | None = '9c49e9b98f62c995516976cc74bfa60241477837ae2db746c5e3aab52eca7321'
+CURRENT_STATE_SHA256: str | None = '15fb5df36b69c5a7357b781b5ddb8067de1163e76312e37f8fe2fea4d14ebf9b'
+BEFORE_W17_STATE_SHA256 = '9c49e9b98f62c995516976cc74bfa60241477837ae2db746c5e3aab52eca7321'
 BEFORE_WAVE7_STATE_SHA256 = '6448d6eaa2e6ab48bc8f5779637e2da4d8378f708220f593a2829d82cd363b8f'
 BEFORE_WAVE6_STATE_SHA256 = '6d534fdcdefa2507d2f8ca8b324f43ce172c2c997b10e5541a284649114fa9d3'
 BEFORE_WAVE5_STATE_SHA256 = '9c9a4a331ac6b92cf17e92cbd1a8350b21975d613c899977ae48bdca4b1b7a36'
@@ -288,7 +289,7 @@ GEN3_WAVE6_STATE_DELTA = (
 GEN3_W06_STATE_FIELDS = ('locked_move', 'locked_counter', 'locked_aux', 'bide_damage', 'bide_source', 'locked_stamp',
                          'lock_clock', 'charge_stamp', 'recharge_stamp', 'lock_fatigue_draws')
 GEN3_W19_STATE_FIELDS = ('nature', 'item_pick_draws')
-# Gen 3 wave 7 (W10 restrictions + W11 Lock-On): undone FIRST; reaches BEFORE_WAVE7_STATE_SHA256.
+# Gen 3 wave 7 (W10 restrictions + W11 Lock-On): undone after W17; reaches BEFORE_WAVE7_STATE_SHA256.
 GEN3_WAVE7_STATE_DELTA = (
     ("    pp: jax.Array                  # [B,2,6,4]\n    # Gen 3 batch W10 (WIRE-RULINGS M08.R3, open design question P11): DERIVED from disable_move / disable_counter by\n    # canonical move identity (restrictions.disable_mask) wherever a Disable is or was live; the step re-derives it, so a\n    # Transform or a slot change can never leave a stale slot interpretation. Nothing else may write it for Disable.\n    disabled: jax.Array            # [B,2,6,4]\n    choice_move: jax.Array         # [B,2,6], locked move ID; zero means unlocked\n    # last_move CONTRACT (Gen 3 batch W10; reviewer's write-ahead verdict section 3, binding): Showdown's pokemon.lastMove\n    # identity, a move id with 0 = no record (Struggle is its own nonzero id). Written ONLY where Showdown's moveUsed runs:\n    # the ordinary runMove after the lock / Encore OverrideAction and the BeforeMove and PP gates (the OUTER move: the\n    # Encore-forced or Choice-locked move, a caller such as Sleep Talk even when its inner selection then fails, never the\n    # inner called move, the submitted slot or a transport placeholder), and the switch-time Pursuit interception's own\n    # explicit moveUsed (pursuit.intercept). A move prevented before moveUsed (BeforeMove, MoveAborted, no PP) keeps the\n    # previous identity; a later miss, immunity, Protect or failure never undoes a record. It is an identity, independent\n    # of slot contents: a slot overwrite or Transform neither rewrites nor reinterprets it, and every comparison\n    # (Disable, Torment, Spite, Grudge, Encore) goes through restrictions.RestrictionTable.canon, which folds every\n    # Hidden Power alias to one id. Departure, faint and a Baton recipient CLEAR it; it is never transferred. Never derive\n    # it (or disable_move) from last_action_index, which is side-owned dispatch-slot history.\n    last_move: jax.Array           # [B,2,6], pokemon.lastMove identity (contract above); not action-slot history\n    last_action_kind: jax.Array    # [B,2], NONE/SWITCH/MOVE/STRUGGLE; side-owned\n",
      '    pp: jax.Array                  # [B,2,6,4]\n    disabled: jax.Array            # [B,2,6,4]\n    choice_move: jax.Array         # [B,2,6], locked move ID; zero means unlocked\n    last_move: jax.Array           # [B,2,6], diagnostic caller identity; not action-slot history\n    last_action_kind: jax.Array    # [B,2], NONE/SWITCH/MOVE/STRUGGLE; side-owned\n'),
@@ -298,6 +299,14 @@ GEN3_WAVE7_STATE_DELTA = (
      '        lock_fatigue_draws=side(),\n        nature=mon(),item_pick_draws=side())\n\n'),
 )
 GEN3_WAVE7_STATE_FIELDS = ('taunt_counter', 'disable_counter', 'disable_move', 'lock_on_counter', 'lock_on_target')
+# Gen 3 batch W17 (fury_cutter_mult, fury_cutter_turns, party_order): undone FIRST; reaches BEFORE_W17_STATE_SHA256.
+GEN3_W17_STATE_DELTA = (
+    ("    lock_on_target: jax.Array          # [B,2,6] int32, effectState.source as an OPPOSING party index 0..5; -1 none\n    # Gen 3 batch W17 (WIRE-RULINGS M11d; g07_volatile_bits.md 1.2-1.3). Fury Cutter's volatile: multiplier 0 (absent) or\n    # 1..16, and its duration (2 at each start/restart, -1 per residual). Baton Pass copies both; departure and faint clear.\n    fury_cutter_mult: jax.Array        # [B,2,6] int32, furycutter effectState.multiplier; 0 absent\n    fury_cutter_turns: jax.Array       # [B,2,6] int32, furycutter effectState.duration; 0 absent\n    # Gate G1, option (a): the one authoritative current party order (gpu_engine/party_order.py is its only writer and\n    # accessor). party_order[b,s,k] is the physical roster index at side.pokemon[k]; position 0 is the active. A complete\n    # permutation, absent members kept in place. A whole row of -1 is poisoned: never valid and never repaired.\n    party_order: jax.Array             # [B,2,6] int32, completed permutation; identity in a fresh state\n\n",
+     '    lock_on_target: jax.Array          # [B,2,6] int32, effectState.source as an OPPOSING party index 0..5; -1 none\n\n'),
+    ('        taunt_counter=mon(),disable_counter=mon(),disable_move=mon(),\n        lock_on_counter=mon(),lock_on_target=jnp.full((b,2,6),-1,jnp.int32),\n        fury_cutter_mult=mon(),fury_cutter_turns=mon(),\n        # An empty state is a scaffold before members are populated: no installation has happened, so identity is exact.\n        party_order=jnp.broadcast_to(jnp.arange(6,dtype=jnp.int32),(b,2,6)))\n\n',
+     '        taunt_counter=mon(),disable_counter=mon(),disable_move=mon(),\n        lock_on_counter=mon(),lock_on_target=jnp.full((b,2,6),-1,jnp.int32))\n\n'),
+)
+GEN3_W17_STATE_FIELDS = ('fury_cutter_mult', 'fury_cutter_turns', 'party_order')
 GEN3_W08_STATE_FIELDS = ('future_counter', 'future_move', 'future_damage', 'future_source', 'delayed_accuracy_draws')
 GEN3_W12_STATE_FIELD = 'active_move_actions'
 # Plausible wrong wave-3 layouts (good text in the live state.py, bad replacement).
@@ -348,7 +357,7 @@ STATE_DELTA = (
 # Plausible wrong migrations of the declared statements.
 MUTANTS = {
     'suspension dropped': ('(_requests.suspended,', '(jnp.zeros_like(state.forced_switch),'),
-    'no refusal': (' | _requests.refused)', ')'),
+    'no refusal': (' | _requests.refused', ''),
     'requested from raw forced': ('_requests.replacement, _requests.requested)', '_requests.replacement, ~_requests.replacement[:, None] | _requests.raw_forced)'),
 }
 
@@ -379,8 +388,11 @@ def _sha256(text):
 
 
 def _wave4_state():
-    """The wave-4 (W16) state.py: the live wave-7 source with Wave 7, W19 then W06 undone, each identity asserted."""
-    wave6 = undo((ROOT / 'gpu_engine/state.py').read_text(), GEN3_WAVE7_STATE_DELTA)
+    """The wave-4 (W16) state.py: the live W17 source with W17, Wave 7, W19 then W06 undone, each identity asserted."""
+    wave7 = undo((ROOT / 'gpu_engine/state.py').read_text(), GEN3_W17_STATE_DELTA)
+    if _sha256(wave7) != BEFORE_W17_STATE_SHA256:
+        raise AssertionError('the W17 state.py reversal does not reach the wave-7 source')
+    wave6 = undo(wave7, GEN3_WAVE7_STATE_DELTA)
     if _sha256(wave6) != BEFORE_WAVE7_STATE_SHA256:
         raise AssertionError('the wave-7 state.py reversal does not reach the wave-6 source')
     wave5 = undo(wave6, GEN3_WAVE6_STATE_DELTA)
@@ -620,7 +632,7 @@ class DeclaredDeltaTests(unittest.TestCase):
         self.assertEqual(BattleState._fields[81:83], (GEN3_W03B_STATE_FIELD, GEN3_W13_STATE_FIELD))
         self.assertEqual(BattleState._fields[83:], (GEN3_W05_STATE_FIELD, *GEN3_W08_STATE_FIELDS, GEN3_W12_STATE_FIELD,
                                                     GEN3_W16_STATE_FIELD, *GEN3_W06_STATE_FIELDS, *GEN3_W19_STATE_FIELDS,
-                                                    *GEN3_WAVE7_STATE_FIELDS))
+                                                    *GEN3_WAVE7_STATE_FIELDS, *GEN3_W17_STATE_FIELDS))
         for batch in (1, 3):
             with self.subTest(batch=batch):
                 value = np.asarray(empty_state(batch).residual_tie_draws)
@@ -635,7 +647,7 @@ class DeclaredDeltaTests(unittest.TestCase):
             self.skipTest('requires JAX')
         import numpy as np
         from gpu_engine.state import BattleState, empty_state
-        self.assertEqual(len(BattleState._fields), 108)
+        self.assertEqual(len(BattleState._fields), 111)
         self.assertEqual(BattleState._fields.index(GEN3_W05_STATE_FIELD), 83)
         for batch in (1, 3):
             with self.subTest(batch=batch):
@@ -744,10 +756,13 @@ class DeclaredDeltaTests(unittest.TestCase):
         w20 = GEN3_W20_TRANSITION_DELTA
         rage_leppa = GEN3_RAGE_LEPPA_TRANSITION_DELTA
         self.assertEqual(GEN3_TRANSITION_DELTA,
-                         GEN3_WAVE7_TRANSITION_DELTA + GEN3_WAVE6_TRANSITION_DELTA + GEN3_WAVE5_TRANSITION_DELTA
-                         + GEN3_WAVE4_TRANSITION_DELTA + GEN3_W3_TRANSITION_DELTA + w20 + rage_leppa + w05
-                         + GEN3_K_TRANSITION_DELTA)
-        wave6 = undo_stored_speeds(live, GEN3_WAVE7_TRANSITION_DELTA)
+                         GEN3_W17_TRANSITION_DELTA + GEN3_WAVE7_TRANSITION_DELTA + GEN3_WAVE6_TRANSITION_DELTA
+                         + GEN3_WAVE5_TRANSITION_DELTA + GEN3_WAVE4_TRANSITION_DELTA + GEN3_W3_TRANSITION_DELTA
+                         + w20 + rage_leppa + w05 + GEN3_K_TRANSITION_DELTA)
+        wave7 = undo_stored_speeds(live, GEN3_W17_TRANSITION_DELTA)
+        self.assertEqual(_sha256(wave7), BEFORE_W17_TRANSITION_SHA256)
+        wave6 = undo_stored_speeds(wave7, GEN3_WAVE7_TRANSITION_DELTA)
+        self.assertEqual(_sha256(wave6), BEFORE_WAVE7_TRANSITION_SHA256)
         wave5 = undo_stored_speeds(wave6, GEN3_WAVE6_TRANSITION_DELTA)
         self.assertEqual(_sha256(wave5), BEFORE_WAVE6_TRANSITION_SHA256)
         wave4 = undo_stored_speeds(wave5, GEN3_WAVE5_TRANSITION_DELTA)

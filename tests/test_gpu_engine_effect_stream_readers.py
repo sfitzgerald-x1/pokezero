@@ -42,7 +42,7 @@ GATES = frozenset({'_second', '_yawn_counter', '_yawn_holder', '_yawn_sleep', '_
 W05_CONTACT_EVENT_DIGEST = 'a4188ac7890a08d8'             # _ce = multihit_rules.contact_event(..., _w05_effect, _w05_rows)
 W05_HIT_ROLLS_DIGEST = '1d93243a68dfa070'                 # _w05_crit_roll, _w05_damage_roll = multihit_rules.hit_rolls(...)
 W05_DISPATCH_DEFAULT_DIGEST = '5cd28c685e2456b5'              # _w05_move = jnp.zeros_like(acts)
-W05_DISPATCH_GATE_DIGEST = 'a1dbdb59313ae18e'             # _w05_move = (table.multihit.hits[move] != 0) | ...contact_per_hit[move]
+W05_DISPATCH_GATE_DIGEST = 'fbba6a97989e36d4'             # W17 adds Beat Up to the W05 loop, including hit 2's effect rolls.
 # (constant name, its value, enclosing function, expression around the use or 'gate <name>', a text that picks the
 # one enclosing statement among keys sharing the first two fields)
 W05_E1_SITES = (
@@ -508,6 +508,7 @@ class EffectStreamReaderTests(unittest.TestCase):
             'contact sleep operand': contact,
             # (c) the dispatch predicate's multihit test changed from `!= 0` to `> 2`.
             'W05 dispatch predicate': base.replace(dispatch, '_w05_move=(table.multihit.hits[move]>2) | table.multihit.contact_per_hit[move]'),
+            'Beat Up dispatch': base.replace(dispatch + ' | _beat_up', dispatch),
         }
         for label, text in mutations.items():
             with self.subTest(label):

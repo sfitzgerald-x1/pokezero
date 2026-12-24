@@ -16,7 +16,7 @@ class LiveTypesTests(unittest.TestCase):
         dex = load_showdown_dex_cached(showdown_root())
         for base in (None, ('normal',)):
             changed = replace(spec, side_one=replace(spec.side_one,pokemon=(replace(spec.side_one.pokemon[0],types=('ice',),base_types=base),)))
-            args = dict(metadata=metadata,dex=dex,seed=1,turn=1,active_turns=(0,0),happiness=((7,),(255,)))
+            args = dict(metadata=metadata,dex=dex,seed=1,turn=1,active_turns=(0,0),happiness=((7,),(255,)),party_order=(tuple(range(6)),)*2)
             refused = mapping.map_spec(changed,**args)
             self.assertIsNone(refused.state)
             self.assertIn('changed-types-base-unavailable' if base is None else 'transformed-types:0:0',refused.refusals)

@@ -11,7 +11,7 @@ import jax
 import jax.numpy as j
 import numpy as np
 from . import engine_public_events as public,engine_lifecycle_callbacks as life
-from . import engine_request_order as order
+from . import engine_request_order as order,party_order as party
 
 WHIRLWIND=58
 SOURCE_HASHES={'dragIn':'5256480a30901af22def4e509b02f153bf3836a61daca4839dd20604f50625ff','forceSwitch':'33b5539b7fcbede772fa1837b2c4fa5eaaddbcd099d65d050b2325b8d04241ca','switchIn':'59cecb77dc26126a279d3ce75d11450644c14776bd74066e06d44ec2b0429ed4','clearVolatile':'0f9fc7a0c0cc3b8621047d701114b54cbdee8d13ebc21bac95eae34d4bfe0c0f'}
@@ -190,6 +190,10 @@ def _departed(p,incoming):
  # Gen 3 batch W11: entry.depart clears the departing holder's lockon pair (counter -> 0, target -> -1).
  if hasattr(s,'lock_on_counter'):
   s=s._replace(lock_on_counter=s.lock_on_counter.at[r,side,old].set(0),lock_on_target=s.lock_on_target.at[r,side,old].set(-1))
+ # Gen 3 batch W17: entry.depart clears Fury Cutter; the installation swaps party positions (the same rule as phazing.drag).
+ for n in('fury_cutter_mult','fury_cutter_turns'):
+  if hasattr(s,n):x=getattr(s,n);s=s._replace(**{n:x.at[r,side,old].set(0)})
+ s=party.install_side(s,side,incoming,eligible=j.ones(b,bool))
  return s._replace(active=s.active.at[r,side].set(incoming),active_turns=s.active_turns.at[r,side].set(0),trapped=s.trapped.at[r,side].set(False),baton_pass=s.baton_pass.at[r,side].set(False),last_action_kind=s.last_action_kind.at[r,side].set(1),last_action_index=s.last_action_index.at[r,side].set(incoming))
 
 def install(tape,p,state,changed):

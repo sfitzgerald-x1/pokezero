@@ -17,20 +17,20 @@ from .fidelity_panel import WholeSlotUnknown, table_snapshot
 from .finite_law import Axis, Case, COORDINATES, Observation, Plan
 
 
-# Gen 3 wave 7 (W10): restrictions enrolled after residual_volatiles (equal to the planners' module lists).
-KERNEL_MODULES = tuple("absorption action_history baton berries combat critical damage_moves effects encore entry focus_punch forecast formula_moves future_attack gated_moves held_extra infatuation items linked_traps locked_moves markers mechanics multihit ohko phazing power_markers pressure pursuit random_power request_law residual_order residual_volatiles restrictions secondary self_destruct side_conditions sleep_talk solar_beam state stockpile sustain transform transition two_turn variable_moves weather".split())
+# Gen 3 wave 7 (W10) + W17: restrictions, party_order, special_damage enrolled in sorted places (equal to the planners' module lists).
+KERNEL_MODULES = tuple("absorption action_history baton berries combat critical damage_moves effects encore entry focus_punch forecast formula_moves future_attack gated_moves held_extra infatuation items linked_traps locked_moves markers mechanics multihit ohko party_order phazing power_markers pressure pursuit random_power request_law residual_order residual_volatiles restrictions secondary self_destruct side_conditions sleep_talk solar_beam special_damage state stockpile sustain transform transition two_turn variable_moves weather".split())
 # One whole-file sha256 per kernel module, in KERNEL_MODULES order (it replaced a single KERNEL_SHA256 over them).
 KERNEL_PINS = {
     'absorption.py': '2d684602eb9aa69bc470b215c188533b0e1c4d8495dd5b71ca2508dc38f20623',
     'action_history.py': 'a47bdb2712f7eadaed12d91ede70be2ebe9f1c1ae3f70fe56495437997212407',
-    'baton.py': '9d57515683c277e179dd3ef21e2c09e8858a3a50924829ddb800e3525cad5101',
+    'baton.py': '2c52acac01b9b11f86bbb4033f5292425ea69b9a5c040831259ee1d187033b9b',
     'berries.py': '4bcb80953693f6dc8f580dae5adde67cd5ef861f4c7505bc228c2cf94b663f64',
     'combat.py': 'f687af3b5699e160542eaf7b32bb6fc61d67ff877e77891db150da1e224365b0',
     'critical.py': '7f8be9394e5a5473df5e6e9e9dcd242947ac0970cf5f46d50e27b27658e58f72',
     'damage_moves.py': '1c86c187a8fc5b5c2749e5b1e01c1676415889c6d1cb9c7f50c644b54e299101',
     'effects.py': 'e1f6e4ec1498e45d1561c4ff1fbe7853007a74ad83de6f17068daaf2ddba3d44',
     'encore.py': '3d5364dc1536a7a87ada62b9607ec184a61e6f97675df767fdd714f46af71af5',
-    'entry.py': 'b0bde8d1d8cc05d78357fb3c5025ac34d7e9441510c85039c0fb886eeb2ba52b',
+    'entry.py': 'e945fee4561c19d8ffa91d09e3462f33122851b6074001779136d162f52d4864',
     'focus_punch.py': '881bd17a84dc22576aa618256ada2b0f67bee29224dbb50508925b55e119585f',
     'forecast.py': '3c08324c4012ab60b8aa33f1a3d217c820783c4b85e0e0f5b0bdc2feade97bcf',
     'formula_moves.py': '6c2ba8c96e753ad6670cccaa0b3d38ff7d8ca2ec18433a417cf09b73aa778cd3',
@@ -43,9 +43,10 @@ KERNEL_PINS = {
     'locked_moves.py': '2a89dc8fb4949d19fc8de7dfb00c5a9c14783da6731d405061b25f4fd5d79285',
     'markers.py': '9d41fbeb6fd78b2291773370fbe466cf77acd3634741e2478ad71216d62e5b3d',
     'mechanics.py': '0487c16b182c02853c7ad220cd8414bd98d95a6b693820bbf824629fefe1c7e7',
-    'multihit.py': '9667eb093cc72830532c94a82ef60ccc8ed37f8afb728c202d93df9b07b15578',
+    'multihit.py': 'c40d2afe349be0490c5472da63e5b5d293c1b3bf78100d34a552c5871b2b490c',
     'ohko.py': '32b3231a10d2103be0a5c357cec0299933091bf01d03eb0404d8ce7beb6d36aa',
-    'phazing.py': '6a8d88029e6a17d0780f4eb5b2cac6393f482904f800485c7aec06a3b039c561',
+    'party_order.py': '7d927e1451f33a76685e737a9c78126af97cbb80b49c214c1daea03c3d9b8e28',
+    'phazing.py': '0a457caedfca6c60272d251da18f619558f4e6a141eb31306020d4d7beaae792',
     'power_markers.py': 'f77d1e9916f3d5f2a6a6396f4f7327e5c1130e351550fd282018610ac25e32c8',
     'pressure.py': '73eefb16678fedf1885a4e11cbc8954d15706592742caa6b0b673fb4d63d698c',
     'pursuit.py': '87391c1ca60823f6725438d7bfea0962036614e8cdd5cc0d8ca5b973e3b0c468',
@@ -59,20 +60,21 @@ KERNEL_PINS = {
     'side_conditions.py': '607a10bdb10c1d92e7354d4df9239b7dbfc103adb741e0a18f248742a65aebfc',
     'sleep_talk.py': '968a78ddde87158b13f68dfcacc2158f07336d82c1be472d2283421e8583c154',
     'solar_beam.py': '5463e103392e24df7cc560003740b7e425aba766a0d1bba90ff4428606849155',
-    'state.py': '9c49e9b98f62c995516976cc74bfa60241477837ae2db746c5e3aab52eca7321',
+    'special_damage.py': 'dea5cbd72a435d9b115f20957f87731438ae6b4393bad35a1c84282dabf57bd0',
+    'state.py': '15fb5df36b69c5a7357b781b5ddb8067de1163e76312e37f8fe2fea4d14ebf9b',
     'stockpile.py': '19a1a0c6b28df3591b19272ca9e82b907a93028d586d8fb5aff8efa7c20e713c',
     'sustain.py': '0b575a55f091312679058e0ab990116b1f2348f163654ae777e293c1e7b51b24',
     'transform.py': '5ff5f4613ec84b6ca7a72efec3ffd6b64dcf28d1f1672c633428a8e5dc45e20b',
-    'transition.py': 'c397e7ad13798f9d82855b93265a120fb39d7b23fe674d6e2c5598e80caf9dd1',
+    'transition.py': 'b41d2344ea39a5b97ab49d458f5481efe3c684a44a0bf308f36e131ef287709c',
     'two_turn.py': 'ff85923a1efa74c18c1d3b7befd0171378d751e88eb34e0a773def30f24d7819',
     'variable_moves.py': '0d3655aac5b547782457be46ebfee0b8b66ece3a360d05d4ec34cebbf801ea6d',
     'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',
 }
 MAPPING_PINS = {
-    'conditioned_future.py': 'b06cc5b3365c86eba766c154d21b710d6762294cb34dcafceb7bd5130ef03fe8',
-    'fidelity_panel.py': '728c1d14c3cc5e95de63d6d3770d143263d58c0d5d7dec8a444b64c5b829099f',
-    'finite_law.py': 'bf7dc6813e6975a0b6dcb0b9a02c401d0062448723570efdad3661a8c16e6b61',
-    'future_state.py': '61006402f3ca067991022cafb0992d3d0b997d63e429706cae1fa69b6373420d',
+    'conditioned_future.py': 'bea3b6f6776d9770101a9f9bb334bf1be6d6ce4d0dbb08ecb9cc6df1e635c91e',
+    'fidelity_panel.py': 'ec399ca76feadbc9cf67188c5d1b21dde614abaffb1001c20385a818fbb0944c',
+    'finite_law.py': '23995db7620e6ca89fb859de6f4671826db8c81e459756589c2839fc2f708d76',
+    'future_state.py': 'c730f7a27a11ea4dbff854dada91dd8ca88a5d1caa5c08d8af628e5e32a58914',
 }
 
 
@@ -334,8 +336,8 @@ def _saved_residual_ties_native_order(metadata, data):
 
 def _multihit_flags(table):
     """Gen 3 batch W05: per move, whether the step's W05 hit loop runs it (transition.py `_w05_move`: multihit.hits != 0,
-    or multihit.contact_per_hit, i.e. the members and Double Kick), as a host tuple of bools; () for a table (or host
-    dictionary) without the multihit group."""
+    or multihit.contact_per_hit, i.e. the members and Double Kick; Gen 3 batch W17: or special_damage.beat_up), as a host
+    tuple of bools; () for a table (or host dictionary) without the multihit group."""
     group = table.get("multihit") if isinstance(table, dict) else getattr(table, "multihit", None)
     if group is None:
         return ()
@@ -345,7 +347,11 @@ def _multihit_flags(table):
         return ()
     hits = hits.tolist() if hasattr(hits, "tolist") else list(hits)
     contact = [False] * len(hits) if contact is None else (contact.tolist() if hasattr(contact, "tolist") else list(contact))
-    return tuple(bool(h != 0 or c) for h, c in zip(hits, contact))
+    special = table.get("special_damage") if isinstance(table, dict) else getattr(table, "special_damage", None)
+    beat_up = None if special is None else (special.get("beat_up") if isinstance(special, dict)
+                                            else getattr(special, "beat_up", None))
+    beat_up = [False] * len(hits) if beat_up is None else (beat_up.tolist() if hasattr(beat_up, "tolist") else list(beat_up))
+    return tuple(bool(h != 0 or c or b) for h, c, b in zip(hits, contact, beat_up, strict=True))
 
 
 def _queued_multihit_reachable(table, data):

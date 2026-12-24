@@ -17,7 +17,8 @@ Gen 3 wave 2 (W05) appends multihit_draws after W13's residual_tie_draws. The co
 a fixed historical generation, and it carries the copy too; the W05 layout (84 fields) is that plus multihit_draws. Gen 3
 wave 3 appends W08's five leaves (89) and W12's action count (90); wave 4 (W16) appends stockpile_layers (91); wave 5
 (W06) appends its ten M03 lock leaves (101); wave 6 (W19) appends nature and item_pick_draws (103); wave 7 appends
-W10's three restriction leaves (106) and W11's Lock-On pair (108, current).
+W10's three restriction leaves (106) and W11's Lock-On pair (108); W17 appends the two Fury Cutter leaves and
+party_order (111 fields, current), so every historical decode here states its proven fresh construction.
 """
 import copy
 import sys
@@ -46,6 +47,7 @@ W08 = ('future_counter', 'future_move', 'future_damage', 'future_source', 'delay
 W12 = ('active_move_actions',)
 W16 = ('stockpile_layers',)
 W19 = ('nature', 'item_pick_draws')
+W17 = ('fury_cutter_mult', 'fury_cutter_turns', 'party_order')
 CURRENT = frozenset(BattleState._fields)
 # Fixed historical generations (wave-1 round-2 verdict, inherited guard omissions), never "today's tree minus one leaf":
 # the complete pre-W04 layout is the literal field list pinned in tests/test_gpu_engine_gen3_w04_storage.py
@@ -64,6 +66,7 @@ W19_COMPLETE = W06_COMPLETE | frozenset(W19)         # the complete Wave 6 layou
 W10 = ('taunt_counter', 'disable_counter', 'disable_move')
 W11 = ('lock_on_counter', 'lock_on_target')
 W10_COMPLETE = W19_COMPLETE | frozenset(W10)         # the complete W10 layout (= the complete layout before W11)
+W11_COMPLETE = W10_COMPLETE | frozenset(W11)         # the complete Wave 7 layout (= the complete layout before W17)
 assert w04.W04 == W04 and w04.W03B == W03B and w04.W13 == W13 and w04.W05 == W05
 assert w04.W04_COMPLETE == PRE_W03B and w04.W03B_COMPLETE == W03B_COMPLETE
 assert w04.W13_COMPLETE == W13_COMPLETE and w04.W05_COMPLETE == W05_COMPLETE
@@ -90,15 +93,17 @@ class SchemaDeclarationTests(unittest.TestCase):
         self.assertEqual(g.MULTIHIT_FIELDS, W05)
         self.assertEqual(g.PRE_MULTIHIT_FIELDS, W13_COMPLETE)
         self.assertEqual((g.FUTURE_ATTACK_FIELDS, g.ACTIVE_MOVE_ACTIONS_FIELDS, g.STOCKPILE_FIELDS, g.LOCK_FIELDS,
-                          g.ITEM_PICK_FIELDS, g.RESTRICTION_FIELDS, g.LOCK_ON_FIELDS),
-                         (W08, W12, W16, W06, W19, W10, W11))
+                          g.ITEM_PICK_FIELDS, g.RESTRICTION_FIELDS, g.LOCK_ON_FIELDS, g.W17_FIELDS),
+                         (W08, W12, W16, W06, W19, W10, W11, W17))
         self.assertEqual((g.PRE_FUTURE_ATTACK_FIELDS, g.PRE_ACTIVE_MOVE_ACTIONS_FIELDS, g.PRE_STOCKPILE_FIELDS,
-                          g.PRE_LOCK_FIELDS, g.PRE_ITEM_PICK_FIELDS, g.PRE_RESTRICTION_FIELDS, g.PRE_LOCK_ON_FIELDS),
-                         (W05_COMPLETE, W08_COMPLETE, W12_COMPLETE, W16_COMPLETE, W06_COMPLETE, W19_COMPLETE, W10_COMPLETE))
-        # Newest first: the current layout, then W10, W19, W06, W16, W12, W08, W05, W13, W03b, W04 and pre-W04.
-        self.assertEqual(g.STATE_SCHEMAS[:12], (CURRENT, W10_COMPLETE, W19_COMPLETE, W06_COMPLETE, W16_COMPLETE,
-                                                W12_COMPLETE, W08_COMPLETE, W05_COMPLETE, W13_COMPLETE, W03B_COMPLETE,
-                                                PRE_W03B, PRE_W04))
+                          g.PRE_LOCK_FIELDS, g.PRE_ITEM_PICK_FIELDS, g.PRE_RESTRICTION_FIELDS, g.PRE_LOCK_ON_FIELDS,
+                          g.PRE_PARTY_ORDER_FIELDS),
+                         (W05_COMPLETE, W08_COMPLETE, W12_COMPLETE, W16_COMPLETE, W06_COMPLETE, W19_COMPLETE,
+                          W10_COMPLETE, W11_COMPLETE))
+        # Newest first: the current layout, then W11, W10, W19, W06, W16, W12, W08, W05, W13, W03b, W04 and pre-W04.
+        self.assertEqual(g.STATE_SCHEMAS[:13], (CURRENT, W11_COMPLETE, W10_COMPLETE, W19_COMPLETE, W06_COMPLETE,
+                                                W16_COMPLETE, W12_COMPLETE, W08_COMPLETE, W05_COMPLETE, W13_COMPLETE,
+                                                W03B_COMPLETE, PRE_W03B, PRE_W04))
         # The complete W03b layout is a genuine historical generation, distinct from the current one (W13 appended
         # its saved residual_ties copy after it), so it cannot stand in for "current".
         self.assertNotEqual(W03B_COMPLETE, CURRENT)
@@ -106,29 +111,29 @@ class SchemaDeclarationTests(unittest.TestCase):
         self.assertNotIn('residual_tie_draws', W03B_COMPLETE)
         # The complete W13 layout is likewise a historical generation: W05 appended its saved multihit copy after it.
         self.assertNotEqual(W13_COMPLETE, CURRENT)
-        self.assertEqual(W13_COMPLETE | frozenset(W05) | frozenset(W08) | frozenset(W12) | frozenset(W16) | frozenset(W06) | frozenset(W19) | frozenset(W10) | frozenset(W11), CURRENT)
-        self.assertEqual(W10_COMPLETE | frozenset(W11), CURRENT)
+        self.assertEqual(W13_COMPLETE | frozenset(W05) | frozenset(W08) | frozenset(W12) | frozenset(W16) | frozenset(W06) | frozenset(W19) | frozenset(W10) | frozenset(W11) | frozenset(W17), CURRENT)
+        self.assertEqual(W11_COMPLETE | frozenset(W17), CURRENT)
 
     def test_the_complete_w13_layout_is_a_historical_generation_without_the_multihit_copy(self):
-        """W05's saved multihit copy is carried by the W05 layout and the wave-3..wave-7 layouts after it. The
+        """W05's saved multihit copy is carried by the W05 layout and the wave-3..wave-7 and W17 layouts after it. The
         complete W13 layout (83 fields: the complete W03b layout plus residual_tie_draws) is the W05 layout (84 fields)
         minus exactly that leaf, and no older generation carries it."""
         self.assertEqual((len(W13_COMPLETE), len(W05_COMPLETE), len(W08_COMPLETE), len(W12_COMPLETE), len(W16_COMPLETE),
-                          len(W06_COMPLETE), len(W19_COMPLETE), len(W10_COMPLETE), len(CURRENT)),
-                         (83, 84, 89, 90, 91, 101, 103, 106, 108))
-        self.assertEqual(BattleState._fields[83:], W05 + W08 + W12 + W16 + W06 + W19 + W10 + W11)
+                          len(W06_COMPLETE), len(W19_COMPLETE), len(W10_COMPLETE), len(W11_COMPLETE), len(CURRENT)),
+                         (83, 84, 89, 90, 91, 101, 103, 106, 108, 111))
+        self.assertEqual(BattleState._fields[83:], W05 + W08 + W12 + W16 + W06 + W19 + W10 + W11 + W17)
         self.assertEqual(W05_COMPLETE - frozenset(W05), W13_COMPLETE)
         self.assertNotIn('multihit_draws', W13_COMPLETE)
-        self.assertEqual(g.STATE_SCHEMAS[8], W13_COMPLETE)
+        self.assertEqual(g.STATE_SCHEMAS[9], W13_COMPLETE)
         carriers = [schema for schema in g.STATE_SCHEMAS if 'multihit_draws' in schema]
-        self.assertEqual(carriers, [CURRENT, W10_COMPLETE, W19_COMPLETE, W06_COMPLETE, W16_COMPLETE, W12_COMPLETE,
-                                    W08_COMPLETE, W05_COMPLETE])
-        for schema in g.STATE_SCHEMAS[8:]:
+        self.assertEqual(carriers, [CURRENT, W11_COMPLETE, W10_COMPLETE, W19_COMPLETE, W06_COMPLETE, W16_COMPLETE,
+                                    W12_COMPLETE, W08_COMPLETE, W05_COMPLETE])
+        for schema in g.STATE_SCHEMAS[9:]:
             with self.subTest(fields=len(schema)):
                 self.assertNotIn('multihit_draws', schema)
         # The multihit copy on any generation older than the complete W13 layout is not a registered schema (only the
         # complete W13 layout plus the copy, which is the complete W05 layout, is).
-        for schema in g.STATE_SCHEMAS[9:]:
+        for schema in g.STATE_SCHEMAS[10:]:
             with self.subTest(fields=len(schema)):
                 self.assertNotIn(schema | frozenset(W05), g.STATE_SCHEMAS)
         # W05's copy on the complete W03b layout without W13's copy (a skipped generation) is not a schema either.
@@ -141,42 +146,43 @@ class SchemaDeclarationTests(unittest.TestCase):
         """Gen 3 wave 4 (W16): stockpile_layers is carried by the wave-4 and current layouts only; on any generation older
         than the complete W12 layout (a skipped generation) it is no schema."""
         self.assertEqual(g.STOCKPILE_FIELDS, W16)
-        self.assertEqual(g.STATE_SCHEMAS[5], W12_COMPLETE)
+        self.assertEqual(g.STATE_SCHEMAS[6], W12_COMPLETE)
         self.assertEqual([schema for schema in g.STATE_SCHEMAS if 'stockpile_layers' in schema],
-                         [CURRENT, W10_COMPLETE, W19_COMPLETE, W06_COMPLETE, W16_COMPLETE])
-        for schema in g.STATE_SCHEMAS[6:]:
+                         [CURRENT, W11_COMPLETE, W10_COMPLETE, W19_COMPLETE, W06_COMPLETE, W16_COMPLETE])
+        for schema in g.STATE_SCHEMAS[7:]:
             with self.subTest(fields=len(schema)):
                 self.assertNotIn(schema | frozenset(W16), g.STATE_SCHEMAS)
 
     def test_no_older_schema_carries_the_copy(self):
-        """Exactly the generations from W03b on carry the copy: the current layout and the complete W10, W19, W06, W16, W12,
+        """Exactly the generations from W03b on carry the copy: the current layout and the complete W11, W10, W19, W06, W16, W12,
         W08, W05, W13 and W03b layouts. Every generation before W03b lacks it (the copy is not "current-generation only":
         later generations inherit it, and the historical schemas carry it too)."""
         carriers = [schema for schema in g.STATE_SCHEMAS if 'random_power_draws' in schema]
-        self.assertEqual(carriers, [CURRENT, W10_COMPLETE, W19_COMPLETE, W06_COMPLETE, W16_COMPLETE, W12_COMPLETE,
-                                    W08_COMPLETE, W05_COMPLETE, W13_COMPLETE, W03B_COMPLETE])
+        self.assertEqual(carriers, [CURRENT, W11_COMPLETE, W10_COMPLETE, W19_COMPLETE, W06_COMPLETE, W16_COMPLETE,
+                                    W12_COMPLETE, W08_COMPLETE, W05_COMPLETE, W13_COMPLETE, W03B_COMPLETE])
         for schema in g.STATE_SCHEMAS:
             with self.subTest(fields=len(schema)):
                 self.assertEqual('random_power_draws' in schema, W03B_COMPLETE <= schema)
-        older = g.STATE_SCHEMAS[10:]
+        older = g.STATE_SCHEMAS[11:]
         # Every schema older than the complete W03b layout lacks the copy.
         for schema in older:
             with self.subTest(fields=len(schema)):
                 self.assertNotIn('random_power_draws', schema)
         # The copy added to the complete W04 layout is, by construction, the complete W03b layout: the oldest
-        # registered schema allowed to carry it. (It is STATE_SCHEMAS[9], so it is excluded from the check below, not
+        # registered schema allowed to carry it. (It is STATE_SCHEMAS[10], so it is excluded from the check below, not
         # exempted from it.)
         self.assertEqual(older[0], PRE_W03B)
         self.assertEqual(PRE_W03B | frozenset(W03B), W03B_COMPLETE)
-        self.assertEqual(g.STATE_SCHEMAS[9], W03B_COMPLETE)
-        self.assertEqual(g.STATE_SCHEMAS[8], W13_COMPLETE)
-        self.assertEqual(g.STATE_SCHEMAS[7], W05_COMPLETE)
-        self.assertEqual(g.STATE_SCHEMAS[6], W08_COMPLETE)
-        self.assertEqual(g.STATE_SCHEMAS[5], W12_COMPLETE)
-        self.assertEqual(g.STATE_SCHEMAS[4], W16_COMPLETE)
-        self.assertEqual(g.STATE_SCHEMAS[3], W06_COMPLETE)
-        self.assertEqual(g.STATE_SCHEMAS[2], W19_COMPLETE)
-        self.assertEqual(g.STATE_SCHEMAS[1], W10_COMPLETE)
+        self.assertEqual(g.STATE_SCHEMAS[10], W03B_COMPLETE)
+        self.assertEqual(g.STATE_SCHEMAS[9], W13_COMPLETE)
+        self.assertEqual(g.STATE_SCHEMAS[8], W05_COMPLETE)
+        self.assertEqual(g.STATE_SCHEMAS[7], W08_COMPLETE)
+        self.assertEqual(g.STATE_SCHEMAS[6], W12_COMPLETE)
+        self.assertEqual(g.STATE_SCHEMAS[5], W16_COMPLETE)
+        self.assertEqual(g.STATE_SCHEMAS[4], W06_COMPLETE)
+        self.assertEqual(g.STATE_SCHEMAS[3], W19_COMPLETE)
+        self.assertEqual(g.STATE_SCHEMAS[2], W10_COMPLETE)
+        self.assertEqual(g.STATE_SCHEMAS[1], W11_COMPLETE)
         self.assertEqual(g.STATE_SCHEMAS[0], CURRENT)
         # Every schema older than the complete W04 layout, given the copy, is not a registered schema, so the readers'
         # schema gate (finite_gameplay_comparison._state_values: `fields not in STATE_SCHEMAS`) refuses it, not decodes.
@@ -198,7 +204,7 @@ class DecodeStateTests(unittest.TestCase):
         p = packet(PRE_W03B, hp=[[[123] * 6] * 2], pending_residual=[True], shed_skin_draws=[[17, 83]], **LIVE_W04)
         for lay in (layout(PRE_W03B), dict(r._state_layout())):
             with self.subTest(layout=len(lay)):
-                state = g.decode_state(p, lay)
+                state = g.decode_state(p, lay, installations=g.FRESH_CONSTRUCTION)
                 self.assertIsInstance(state, BattleState)
                 assert_zero_copy(self, state)
                 for name in PRE_W03B:      # every stored leaf, the W04 counters included, is kept literally
@@ -207,12 +213,13 @@ class DecodeStateTests(unittest.TestCase):
     def test_older_layouts_also_decode_with_a_zero_copy(self):
         for fields in (g.PRE_SIDE_CONDITION_FIELDS, g.PRE_SUSPENSION_FIELDS, g.PRE_CURE_FIELDS):
             with self.subTest(fields=len(fields)):
-                assert_zero_copy(self, g.decode_state(packet(fields), layout(fields)))
+                assert_zero_copy(self, g.decode_state(packet(fields), layout(fields),
+                                                      installations=g.FRESH_CONSTRUCTION))
 
     def test_restore_state_fills_only_the_copy_on_the_w04_layout(self):
         values, old = g._state_values(packet(PRE_W03B, **LIVE_W04), layout(PRE_W03B))
         self.assertTrue(old)
-        state = g.restore_state(values)
+        state = g.restore_state(values, installations=g.FRESH_CONSTRUCTION)
         assert_zero_copy(self, state)
         for name in W04:
             self.assertEqual(np.asarray(getattr(state, name)).tolist(), LIVE_W04[name], name)
@@ -225,7 +232,7 @@ class DecodeStateTests(unittest.TestCase):
         for lay in (layout(W03B_COMPLETE), dict(r._state_layout())):
             with self.subTest(layout=len(lay)):
                 with patch.object(g, 'restore_state', wraps=g.restore_state) as restore:
-                    state = g.decode_state(p, lay)
+                    state = g.decode_state(p, lay, installations=g.FRESH_CONSTRUCTION)
                 self.assertEqual(restore.call_count, 1)
                 value = np.asarray(state.random_power_draws)
                 self.assertEqual((value.dtype, value.tolist()), (np.dtype('int32'), SAVED))
@@ -279,12 +286,13 @@ class DecodeStateTests(unittest.TestCase):
 class OrdinaryPanelTests(unittest.TestCase):
     def test_old_roots_batch_with_a_zero_copy(self):
         raw = root(PRE_W03B, **{k: v[0] for k, v in LIVE_W04.items()})
-        state = ordinary_panel._batched(raw)
+        fresh = g.FRESH_CONSTRUCTION
+        state = ordinary_panel._batched(raw, installations=fresh)
         assert_zero_copy(self, state)
         for name in W04:
             self.assertEqual(np.asarray(getattr(state, name)).tolist(), LIVE_W04[name], name)
-        assert_zero_copy(self, ordinary_panel._batched(root(PRE_W04)))
-        assert_zero_copy(self, ordinary_panel._batched(root(g.PRE_SUSPENSION_FIELDS)))
+        assert_zero_copy(self, ordinary_panel._batched(root(PRE_W04), installations=fresh))
+        assert_zero_copy(self, ordinary_panel._batched(root(g.PRE_SUSPENSION_FIELDS), installations=fresh))
 
     def test_a_current_root_round_trips(self):
         raw = root(CURRENT, random_power_draws=SAVED[0], **{k: v[0] for k, v in LIVE_W04.items()})

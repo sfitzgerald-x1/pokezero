@@ -21,9 +21,9 @@ SOURCE = ROOT / "gpu_engine/transition.py"
 REVIEWED_DOMAIN_MODULES = tuple((
     "absorption action_history baton berries combat critical damage_moves effects encore "
     "entry focus_punch forecast formula_moves future_attack gated_moves held_extra infatuation items linked_traps locked_moves markers mechanics multihit ohko "
-    "phazing power_markers pressure pursuit "
+    "party_order phazing power_markers pressure pursuit "
     "random_power request_law residual_order residual_volatiles restrictions secondary "
-    "self_destruct side_conditions sleep_talk solar_beam state stockpile sustain transform transition two_turn variable_moves "
+    "self_destruct side_conditions sleep_talk solar_beam special_damage state stockpile sustain transform transition two_turn variable_moves "
     "weather").split())
 
 

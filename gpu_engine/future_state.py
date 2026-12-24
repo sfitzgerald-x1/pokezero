@@ -111,6 +111,16 @@ RESTRICTION_MAX = {"taunt_counter": 2, "disable_counter": 6}   # Taunt 2 (gen3 :
 # predates them) and maps; a state carrying only one of the two refuses (PARTIAL_LOCK_ON_LAYOUT).
 LOCK_ON_FIELDS = ("lock_on_counter", "lock_on_target")
 LOCK_ON_MAX = 2   # markers.LOCK_ON_DURATION
+# Gen 3 batch W17: Fury Cutter's power multiplier and remaining turns ([B,2,6] int32, state.py) have no certified native
+# mapping, so a live one refuses. A historical state without the leaves maps.
+FURY_CUTTER_FIELDS = ("fury_cutter_mult", "fury_cutter_turns")
+# Gen 3 batch W17, gate G1 option (a): both sides' current party order is ALWAYS part of a future's identity (two states
+# that differ only in it have different Beat Up futures). It is not an inactive draw. The native engine has no such
+# field: the root's order is a declared, immutable carry held in the certificate's input fields, never a Side argument,
+# and a native successor's order comes only from the native side's own installation evidence
+# (party_order.host_native_successor), never from the JAX successor.
+PARTY_ORDER_FIELD = "party_order"
+DRAG_MOVES = frozenset(("roar", "whirlwind"))
 
 # Every field must have an explicit policy, including external chance addresses.
 FIELD_POLICY = {
@@ -202,6 +212,8 @@ FIELD_POLICY = {
     **{name: RESTRICTION_REASON for name in RESTRICTION_FIELDS},
     "lock_on_counter": "Lock-On / Mind Reader remaining duration 0..2 (W11); a live lock refuses (LOCK_ON bit already unmapped)",
     "lock_on_target": "Lock-On / Mind Reader locked target party index (-1 none, W11); refuses with its counter",
+    **{name: "Fury Cutter volatile (W17); a live one refuses, no certified native mapping" for name in FURY_CUTTER_FIELDS},
+    PARTY_ORDER_FIELD: "future identity on both sides (W17, G1): external root carry; native successor by independent installation proof only",
 }
 NATIVE_PATHS = {
     "species": ("side[].pokemon[].id",), "level": ("side[].pokemon[].level",),
@@ -289,6 +301,8 @@ NATIVE_PATHS = {
     "disable_move": ("UNRESOLVED: native Disable recorded move id not represented (refused unless 0)",),
     "lock_on_counter": ("UNRESOLVED: side[].volatile_statuses.LOCKON duration (refused while nonzero)",),
     "lock_on_target": ("UNRESOLVED: LOCKON source/target pair (refused unless -1)",),
+    **{name: ("NO_CERTIFIED_NATIVE_FIELD: Fury Cutter chain (refused while nonzero)",) for name in FURY_CUTTER_FIELDS},
+    PARTY_ORDER_FIELD: ("EXTERNAL_ROOT_CARRY: no native field; key entry party_order[side][position]",),
 }
 SIDE_NAMES = ("side_one", "side_two")
 BOOST_NAMES = ("attack", "defense", "special_attack", "special_defense", "speed", "accuracy", "evasion")
@@ -315,7 +329,7 @@ SHAPES = {name: (2, 6) for name in ("species", "level", "hidden_power_type", "hi
     "encore_move", "encore_counter", "charge_move", "charge_counter", "item", "ability", "base_ability", "volatile",
     "confusion_counter", "protect_counter", "substitute_hp", "trap_source", "truant_loaf", "item_knocked",
     "recharge_counter", "perish_counter", "yawn_counter", "partial_trap_counter", "partial_trap_source", "attract_source",
-    STOCKPILE_FIELD, *RESTRICTION_FIELDS, *LOCK_ON_FIELDS)}
+    STOCKPILE_FIELD, *RESTRICTION_FIELDS, *LOCK_ON_FIELDS, *FURY_CUTTER_FIELDS)}
 SHAPES.update({name: (2,) for name in ("active", "entry_pending", "active_turns", "trapped", "forced_switch",
     "last_action_kind", "last_action_index",
     "baton_pass", "queued_actions", "queued_stall", "phazing_draws", "secondary_draws", "sleep_talk_draws",
@@ -327,7 +341,7 @@ SHAPES.update({name: () for name in ("queued_actor", "pending_residual", "replac
     "weather_counter", "turn", "done", "winner")})
 SHAPES.update(types=(2, 6, 2), base_types=(2, 6, 2), stats=(2, 6, 6), moves=(2, 6, 4), pp=(2, 6, 4), disabled=(2, 6, 4),
     boosts=(2, 6, 7), residual_draws=(2, 12), effect_draws=(2, 5), shed_skin_draws=(2,), residual_tie_draws=(8,),
-    **{MULTIHIT_FIELD: (2, 20)},
+    **{MULTIHIT_FIELD: (2, 20), PARTY_ORDER_FIELD: (2, 6)},
     transform_stats=(2, 5), transform_moves=(2, 4), transform_pp=(2, 4), transform_hidden_power=(2, 2))
 SHAPES.update({name: (2, 6, 5) for name in LOCK_SLOT_FIELDS})        # Gen 3 batch W06
 SHAPES.update({name: (2, 6) for name in LOCK_MON_FIELDS})
@@ -568,6 +582,9 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
     if "rest_origin" not in data:
         add("rest_origin", "REST_ORIGIN_REQUIRED", "Retain the producer-owned sleep origin; never infer Rest from a three-turn counter")
         return None, gaps, (), False, False
+    if PARTY_ORDER_FIELD not in data:
+        add(PARTY_ORDER_FIELD, "PARTY_ORDER_UNAVAILABLE", "Retain the current party order; never infer it from the active index, HP or a missing field")
+        return None, gaps, (), False, False
     if original_static is not None:
         required = {f"{side}.pokemon[{p}]" for side in SIDE_NAMES for p in range(6)}
         if set(dict(original_static)) != required or original_genders is None:
@@ -578,7 +595,7 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
         "queued_switch_target", "queued_run_switch", "attract_source",
         *TRANSFORM_FIELDS, *SIDE_CONDITION_FIELDS, RANDOM_POWER_FIELD, RESIDUAL_TIES_FIELD, MULTIHIT_FIELD,
         *FUTURE_SLOT_FIELDS, DELAYED_ACCURACY_FIELD, ACTIVE_MOVE_ACTIONS_FIELD, STOCKPILE_FIELD, *LOCK_FIELDS,
-        ITEM_PICK_FIELD, NATURE_FIELD, *RESTRICTION_FIELDS, *LOCK_ON_FIELDS}  # legacy fields remain explicitly unknown
+        ITEM_PICK_FIELD, NATURE_FIELD, *RESTRICTION_FIELDS, *LOCK_ON_FIELDS, *FURY_CUTTER_FIELDS}  # legacy fields remain explicitly unknown
     if set(data) - set(FIELD_POLICY) or expected - set(data):
         add("schema", "UNCLASSIFIED_JAX_FIELD", repr(sorted(set(data) ^ expected)))
         return None, gaps, (), False, False
@@ -593,6 +610,15 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
             "A nonzero saved multihit copy outside a suspended turn has no native field")
     if gaps:
         return None, gaps, (), False, False
+    from .party_order import PartyOrderError, require_host
+    try:
+        orders = require_host(data[PARTY_ORDER_FIELD], data["active"], data["species"])
+    except PartyOrderError as error:
+        add(PARTY_ORDER_FIELD, error.code, str(error))
+        return None, gaps, (), False, False
+    for name in FURY_CUTTER_FIELDS:
+        if any(value for row in data.get(name, ()) for value in row):
+            add(name, "FURY_CUTTER_UNREPRESENTED", "A live Fury Cutter chain has no certified native mapping")
     for side, (kind, index) in enumerate(zip(data["last_action_kind"], data["last_action_index"])):
         valid = type(kind) is int and type(index) is int and (
             (kind in (0, 3) and index == -1) or (kind == 1 and 0 <= index < 6)
@@ -784,7 +810,7 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
     result = {"weather": WEATHER_NAMES[data["weather"]], "weather_turns_remaining": native_weather_clock,
         "terrain": "none", "terrain_turns_remaining": 0, "trick_room": False,
         "trick_room_turns_remaining": 0, "team_preview": False,
-        "derived_done": done, "derived_winner": winner,
+        "derived_done": done, "derived_winner": winner, PARTY_ORDER_FIELD: orders,
         "conditional_last": use_last, "conditional_damage": use_damage}
     static = dict(retained_static)
     for side, side_name in enumerate(SIDE_NAMES):
@@ -983,7 +1009,8 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
 
 def _construct_native(expected, module):
     """Shared physical constructor; boundary policy is applied before this call."""
-    arguments = {k: v for k, v in expected.items() if k not in (*SIDE_NAMES, "derived_done", "derived_winner", "conditional_last", "conditional_damage")}
+    arguments = {k: v for k, v in expected.items() if k not in (*SIDE_NAMES, "derived_done", "derived_winner",
+        "conditional_last", "conditional_damage", PARTY_ORDER_FIELD)}   # the order is an external carry, not a native argument
     for name in SIDE_NAMES:
         side = dict(expected[name])
         side["pokemon"] = [module.Pokemon(**dict(mon, moves=[module.Move(**move) for move in mon["moves"]])) for mon in side["pokemon"]]
@@ -1031,7 +1058,7 @@ def _native_input_from_data(data, metadata, *, module=None,
         raw_native = native.to_string()
     except (ValueError, TypeError, AttributeError) as error:
         return Refused((Gap("native", "CONSTRUCTION_FAILED", str(error)),), raw)
-    actual = canonical_native_future(native, certificate)
+    actual = canonical_native_future(native, certificate, installations=no_installation())
     if isinstance(actual, Refused):
         return actual
     if actual.key != tuple(_flat(expected)):
@@ -1139,14 +1166,67 @@ def _fold_bench_rest_refund(mon):
         mon["rest_sleep_pending_refund"] = 0
 
 
-def canonical_native_future(native_state, certificate):
-    """Parse complete bound wire state; unknown live native-only fields refuse."""
-    return _canonical_native_future(native_state, certificate)
+def no_installation():
+    """The evidence for the certificate's own root (nothing has been executed since it)."""
+    from .party_order import InstallEvidence
+    return (InstallEvidence(), InstallEvidence())
 
 
-def _canonical_native_future(native_state, certificate, *, boundary="ordinary"):
+def step_installations(data, actions, reachable_names):
+    """Both sides' installation evidence for one step of the sampled root `data` under the bound nine-slot `actions`.
+
+    `reachable_names`: per side, the names of every move its closed selected set can run (Sleep Talk callables and an
+    Encore lock included). All three are known before either engine executes."""
+    from .party_order import InstallEvidence
+    forced = tuple(bool(f) for f in data["forced_switch"])
+    replacement = any(forced)
+    out = []
+    for side in range(2):
+        action, active = actions[side], data["active"][side]
+        switch = None
+        if action >= 4 and (not replacement or forced[side]):
+            switch = [p for p in range(6) if p != active][action - 4]
+        foe = () if replacement else reachable_names[1 - side]
+        out.append(InstallEvidence(switch, bool(DRAG_MOVES & set(foe)), "pursuit" in foe))
+    return tuple(out)
+
+
+def plan_installations(plan):
+    """step_installations for a bound chance_consumers / phase_d_chance ConsumerPlan."""
+    names = plan.metadata["vocabulary"]["moves"]
+    return step_installations(dict(plan.native_actions.raw_jax), plan.native_actions.raw_actions,
+        tuple(tuple(names[move] for move in moves) for moves in plan.reachable_moves))
+
+
+def _native_party_order(values, certificate, installations):
+    """The native key's order: the certificate's root carry advanced by the native side's own evidence.
+
+    Without bound evidence the request is unknown: a side the opposing party cannot drag had at most one installation in
+    the step, which the native active decides; any other side refuses."""
+    from .party_order import InstallEvidence, UNAVAILABLE, UNKNOWN_SWITCH, PartyOrderError, host_native_successor, require_host
+    root = dict(certificate.input_fields)
+    if PARTY_ORDER_FIELD not in root:
+        raise PartyOrderError(UNAVAILABLE, "the certificate's root carries no party order")
+    orders = require_host(root[PARTY_ORDER_FIELD], root["active"], root["species"])
+    if installations is None:
+        moves = [{move["id"] for mon in values[name]["pokemon"] for move in mon["moves"]} for name in SIDE_NAMES]
+        installations = tuple(InstallEvidence(UNKNOWN_SWITCH, bool(DRAG_MOVES & moves[1 - side])) for side in range(2))
+    final = tuple(int(values[name]["active_index"]) for name in SIDE_NAMES)
+    return host_native_successor(orders, root["active"], root["species"], final, installations)
+
+
+def canonical_native_future(native_state, certificate, *, installations=None):
+    """Parse complete bound wire state; unknown live native-only fields refuse.
+
+    `installations`: the step's InstallEvidence per side (step_installations), no_installation() for the certificate's
+    own root, or None when the caller has none (_native_party_order)."""
+    return _canonical_native_future(native_state, certificate, installations=installations)
+
+
+def _canonical_native_future(native_state, certificate, *, boundary="ordinary", installations=None):
     if boundary not in ("ordinary", "suspended", "coupled-output"):
         raise ValueError("unknown correspondence boundary policy")
+    from .party_order import PartyOrderError
     raw = native_state if isinstance(native_state, str) else native_state.to_string()
     gaps = []
     try:
@@ -1229,6 +1309,10 @@ def _canonical_native_future(native_state, certificate, *, boundary="ordinary"):
         done = not all(alive)
         values.update(derived_done=done, derived_winner=-1 if not done else 0 if alive[0] else 1 if alive[1] else 2,
             conditional_last=use_last, conditional_damage=use_damage)
+        try:
+            values[PARTY_ORDER_FIELD] = _native_party_order(values, certificate, installations)
+        except PartyOrderError as error:
+            gaps.append(Gap(PARTY_ORDER_FIELD, error.code, str(error)))
     except (ValueError, IndexError, TypeError) as error:
         gaps.append(Gap("native.schema", "UNKNOWN_NATIVE_LAYOUT", str(error)))
     if gaps:

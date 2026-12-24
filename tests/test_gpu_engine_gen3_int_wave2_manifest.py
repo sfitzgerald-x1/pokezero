@@ -93,9 +93,10 @@ RULING_MULTIHIT_BOUNDS = (8,) + (16,) * 8 + (100,) * 3 + (60,) * 4 + (4,) * 4   
 RULING_MULTIHIT_SALT = 2645751
 RULING_MULTIHIT_WIDTH = 20
 RULING_COUNT_MASSES = {2: Fraction(3, 8), 3: Fraction(3, 8), 4: Fraction(1, 8), 5: Fraction(1, 8)}   # 2-5 hits
-# Ruling Q2 column roles: 0 count; 1-6 hits 3-5 crit/damage; 7-8 dormant (Beat Up); 9-10 later Triple Kick accuracy;
+# Ruling Q2 column roles: 0 count; 1-8 hits 3-6 crit/damage (W17 activates Beat Up hit 6); 9-10 later Triple Kick accuracy;
 # 11 Twineedle's second secondary; 12-15 contact; 16-19 Effect Spore duration.
-RULING_COLUMNS = {'count': (0,), 'roll': (1, 2, 3, 4, 5, 6), 'dormant': (7, 8), 'accuracy': (9, 10), 'secondary': (11,),
+RULING_ROLL_COLUMNS = {3: (1, 2), 4: (3, 4), 5: (5, 6), 6: (7, 8)}
+RULING_COLUMNS = {'count': (0,), 'roll': (1, 2, 3, 4, 5, 6, 7, 8), 'accuracy': (9, 10), 'secondary': (11,),
                   'contact': (12, 13, 14, 15), 'sleep': (16, 17, 18, 19)}
 RULING_MULTIHIT_COORDINATES = tuple(f'multihit.{s}.{c}:{b}' for s in range(2) for c, b in enumerate(RULING_MULTIHIT_BOUNDS))
 W05_CHANCE_WIDTH = 11          # ChanceInputs fields after W05
@@ -322,8 +323,7 @@ TEXT_MUTATIONS = (
      'MULTIHIT_BOUNDS = (8,) + (16,) * 8 + (100,) * 3 + (60,) * 4 + (4,) * 3 + (5,)'),
     ('mirror planner bound changed', PLANNER_D, 'MULTIHIT_BOUNDS = (8,) + (16,) * 8 + (100,) * 3 + (60,) * 4 + (4,) * 4',
      'MULTIHIT_BOUNDS = (8,) + (16,) * 8 + (100,) * 3 + (60,) * 4 + (4,) * 3 + (5,)'),
-    ('mirror planner dormant columns changed', PLANNER_D, 'MULTIHIT_DORMANT_COLUMNS = (7, 8)',
-     'MULTIHIT_DORMANT_COLUMNS = (7,)'),
+    ('mirror planner hit 6 rolls reversed', PLANNER_D, '6: (7, 8)}', '6: (8, 7)}'),
 )
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -364,9 +364,12 @@ def column_role_problems(constants):
 
     def values(table):
         return tuple(sorted(table.values())) if isinstance(table, dict) else tuple(sorted(table))
+    if constants['MULTIHIT_ROLL_COLUMNS'] != RULING_ROLL_COLUMNS:
+        problems.append('wrong critical/damage column pairs for hits 3-6')
+    if constants.get('MULTIHIT_DORMANT_COLUMNS'):
+        problems.append('W17 leaves no dormant multihit columns')
     got = {'count': (constants['MULTIHIT_COUNT_COLUMN'],),
            'roll': tuple(sorted(c for pair in constants['MULTIHIT_ROLL_COLUMNS'].values() for c in pair)),
-           'dormant': values(constants['MULTIHIT_DORMANT_COLUMNS']),
            'accuracy': values(constants['MULTIHIT_ACCURACY_COLUMNS']),
            'secondary': values(constants['MULTIHIT_SECONDARY_COLUMNS']),
            'contact': values(constants['MULTIHIT_CONTACT_COLUMNS']),
@@ -381,16 +384,15 @@ def column_role_problems(constants):
 
 
 def consumer_problems(declaration):
-    """multihit.* CONSUMERS: one entry per seat and per non-dormant column, none for the dormant ones (ruling Q2)."""
-    want = {f'multihit.{s}.{c}' for s in range(2) for c in range(RULING_MULTIHIT_WIDTH)
-            if c not in RULING_COLUMNS['dormant']}
+    """W17 requires a consumer for every column on both seats."""
+    want = {f'multihit.{s}.{c}' for s in range(2) for c in range(RULING_MULTIHIT_WIDTH)}
     got = set(declaration['consumers'])
     return [] if got == want else [f'multihit consumers differ: missing {sorted(want - got)}, extra {sorted(got - want)}']
 
 
 def planner_problems(text_cc, text_pd, finite_coordinates, hit_sample):
     """Both planners: the forty coordinates are the ruling's and finite_law's tail after the eight residual_ties; the
-    mirror holds; the count partition and column roles are the ruling's; the consumers cover every non-dormant column."""
+    mirror holds; the count partition and column roles are the ruling's; the consumers cover every column."""
     problems = mirror_problems(text_cc, text_pd)
     tail = tuple(f'{n}:{b}' for n, b in finite_coordinates[-len(RULING_MULTIHIT_COORDINATES):])
     names = [n for n, _ in finite_coordinates]
@@ -533,10 +535,10 @@ K_DOMAIN_MODULES = tuple(
     'infatuation items linked_traps mechanics ohko phazing pressure pursuit random_power request_law residual_order '
     'residual_volatiles secondary self_destruct side_conditions sleep_talk solar_beam state sustain transform transition '
     'variable_moves weather'.split())
-# Every module enrolled after wave 2: Rage / Leppa (2), wave 3 (W08, W12), wave 4 (W16 stockpile), wave 5 (W06 locked_moves), wave 6 (W07 two_turn), wave 7 (W10 restrictions).
-POST_W2_MODULES = ('berries', 'power_markers', 'future_attack', 'gated_moves', 'stockpile', 'locked_moves', 'two_turn', 'restrictions')
-K_DOMAIN_COUNT, ENROLLED_DOMAIN_COUNT = 35, 46      # ruling Q10: 35 -> 38; then POST_W2_MODULES: 40, 42, 43, 44, 45, 46 (wave 7)
-K_WITNESS_COUNT, ENROLLED_WITNESS_COUNT = 98, 109   # ruling Q10: 98 -> 101; then POST_W2_MODULES: 103, 105, 106, 107, 108, 109
+# Every module enrolled after wave 2: Rage / Leppa (2), wave 3 (W08, W12), wave 4 (W16 stockpile), wave 5 (W06 locked_moves), wave 6 (W07 two_turn), wave 7 (W10 restrictions), W17 (party_order, special_damage).
+POST_W2_MODULES = ('berries', 'power_markers', 'future_attack', 'gated_moves', 'stockpile', 'locked_moves', 'two_turn', 'restrictions', 'party_order', 'special_damage')
+K_DOMAIN_COUNT, ENROLLED_DOMAIN_COUNT = 35, 48      # ruling Q10: 35 -> 38; then POST_W2_MODULES: 40, 42, 43, 44, 45, 46, 48 (W17)
+K_WITNESS_COUNT, ENROLLED_WITNESS_COUNT = 98, 111   # ruling Q10: 98 -> 101; then POST_W2_MODULES: 103, 105, 106, 107, 108, 109, 111
 MODULE_LISTS = (('chance_consumers.py', 'DOMAIN_MODULES'), ('phase_d_chance.py', 'DOMAIN_MODULES'),
                 ('conditional_law.py', 'KERNEL_MODULES'))
 DOMAIN_TABLES = tuple(pins.DOMAIN_TABLES)          # the four per-module pin tables and the list each binds
@@ -877,7 +879,7 @@ class StorageDecodeTests(unittest.TestCase):
         for fields in (k_fields, current):
             with self.subTest(fields=len(fields)):
                 self.assertIn(fields, g.STATE_SCHEMAS)
-                state = g.decode_state(*self.packet(arrays, fields))
+                state = g.decode_state(*self.packet(arrays, fields), installations=g.FRESH_CONSTRUCTION)
                 for name in BattleState._fields:
                     # K's generation: the neutral zero bank. Wave-3..7 leaves: empty_state's values, which `arrays` holds.
                     zero = name == 'multihit_draws' and name not in fields
@@ -909,7 +911,8 @@ class StorageDecodeTests(unittest.TestCase):
             g.decode_state(packet, layout)
         # The control: the same packet WITHOUT the leaf is K's generation and decodes, so the refusals above come from
         # the malformed current leaf, never from a fallback to the historical layout.
-        state = g.decode_state(*self.packet(arrays, frozenset(K_LAYOUT['battle_state'])))
+        state = g.decode_state(*self.packet(arrays, frozenset(K_LAYOUT['battle_state'])),
+                               installations=g.FRESH_CONSTRUCTION)
         np.testing.assert_array_equal(np.asarray(state.multihit_draws), np.zeros_like(good))
 
     def test_misplaced_or_partial_layouts_refuse(self):
@@ -961,8 +964,8 @@ class PlannerMirrorPartitionTests(unittest.TestCase):
              'Observation("less_than", 5), Observation("less_than", 7))'),
             ('count cut dropped', PLANNER, 'Observation("less_than", 6), Observation("less_than", 7))',
              'Observation("less_than", 7))'),
-            ('mirror dormant columns', PLANNER_D, 'MULTIHIT_DORMANT_COLUMNS = (7, 8)', 'MULTIHIT_DORMANT_COLUMNS = (7,)'),
-            ('both dormant columns', 'both', 'MULTIHIT_DORMANT_COLUMNS = (7, 8)', 'MULTIHIT_DORMANT_COLUMNS = (8, 7, 6)'),
+            ('mirror missing hit 6', PLANNER_D, ', 6: (7, 8)}', '}'),
+            ('both reverse hit 6 rolls', 'both', '6: (7, 8)}', '6: (8, 7)}'),
             ('mirror contact column', PLANNER_D, 'MULTIHIT_CONTACT_COLUMNS = {2: 12, 3: 13, 4: 14, 5: 15}',
              'MULTIHIT_CONTACT_COLUMNS = {2: 12, 3: 13, 4: 14, 5: 16}'),
             ('both bounds', 'both', 'MULTIHIT_BOUNDS = (8,) + (16,) * 8 + (100,) * 3 + (60,) * 4 + (4,) * 4',
@@ -980,7 +983,7 @@ class PlannerMirrorPartitionTests(unittest.TestCase):
         self.assertNotEqual(count_partition_problems((), (2, 2, 3, 3, 3, 3, 4, 5), 8), [])     # wrong masses
         self.assertEqual(count_partition_problems((finite_law.Observation('identity'),), sample, 8), [])   # finer: ok
         consumers = multihit_declaration(cc)
-        consumers['consumers'] = {**consumers['consumers'], 'multihit.0.7': ['a dormant column read']}
+        del consumers['consumers']['multihit.0.7']
         self.assertNotEqual(consumer_problems(consumers), [])
 
 

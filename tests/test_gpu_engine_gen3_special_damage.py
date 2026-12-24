@@ -15,9 +15,12 @@ Four kinds of check:
   misses and residuals, Beat Up's hitter order and per-hit damage, the crash gate and amount, eagerly and under jit.
 """
 import importlib.util
+import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
+import tempfile
 import unittest
 
 import numpy as np
@@ -148,6 +151,32 @@ class RowTests(unittest.TestCase):
             self.s.from_metadata(metadata(MOVES), partial)
         self.assertIn('skarmory', str(caught.exception))
 
+    def test_a_vocabulary_with_missingno_is_ready_without_a_row_for_it(self):
+        """The pool vocabulary lists missingno and the generated file does not: its row is 0, the others are unchanged.
+        Any other species without a row still leaves the table not ready."""
+        species = SPECIES + ['missingno']
+        for build in (lambda meta: self.s.from_metadata(meta, SPECIES_DATA),
+                      lambda meta: self.s.wire_from_metadata(dict(meta, special_damage_species=SPECIES_DATA))):
+            table = build(metadata(MOVES, species))
+            self.assertTrue(bool(table.species_ready))
+            for field in ('weight_hg', 'base_atk', 'base_def'):
+                got = np.asarray(getattr(table, field)).tolist()
+                self.assertEqual(got, np.asarray(getattr(self.t, field)).tolist() + [0], field)
+        other = dict(metadata(MOVES, species + ['mew']), special_damage_species=SPECIES_DATA)
+        self.assertFalse(bool(self.s.wire_from_metadata(other).species_ready))
+
+    def test_a_species_file_with_a_missingno_row_is_refused(self):
+        doc = dict(schema=self.s.SPECIES_SCHEMA, generator='test', simulator_commit=self.s.SIMULATOR_COMMIT,
+                   columns=['weighthg', 'base_atk', 'base_def'], species={'pikachu': [60, 55, 30]})
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'species.json'
+            path.write_text(json.dumps(doc), encoding='utf-8')
+            self.assertEqual(self.s.load_species_data(path), doc['species'])
+            doc['species']['missingno'] = [15908, 136, 0]
+            path.write_text(json.dumps(doc), encoding='utf-8')
+            with self.assertRaises(ValueError):
+                self.s.load_species_data(path)
+
     def test_bad_species_values_are_refused(self):
         for bad in ((0, 1, 1), (10, 1), (10.0, 1, 1), (10, -5, 1), (True, 1, 1)):
             with self.subTest(bad=bad):
@@ -165,6 +194,37 @@ class RowTests(unittest.TestCase):
             self.assertFalse(b.any(), field)
         for field in ('weight_hg', 'base_atk', 'base_def'):
             self.assertTrue(np.array_equal(np.asarray(getattr(self.t, field)), np.asarray(getattr(other, field))))
+
+
+@unittest.skipUnless(shutil.which('node'), 'requires node')
+class GeneratorTests(unittest.TestCase):
+    """The offline generator's species filter over an authored dex (no Showdown checkout needed)."""
+    SCRIPT = r"""
+const g = require(process.argv[1]);
+const mon = (id, num, weighthg, atk, def) => ({id, num, weighthg, baseStats: {atk, def}, exists: true, gen: 1});
+const rows = (...all) => g.speciesRows({species: {all: () => all}});
+const error = (...all) => { try { rows(...all); return null; } catch (e) { return e.message; } };
+const pikachu = mon('pikachu', 25, 60, 55, 30);
+process.stdout.write(JSON.stringify({
+  names: g.NON_DEX_SPECIES,
+  rows: rows(pikachu, mon('missingno', 0, 15908, 136, 0)),
+  unknown: error(pikachu, mon('glitch', 0, 10, 10, 10)),
+  zero: error(mon('pikachu', 25, 60, 55, 0)),
+}));
+"""
+
+    def test_missingno_is_skipped_and_nothing_else_is(self):
+        done = subprocess.run([shutil.which('node'), '-e', self.SCRIPT,
+                               str(ROOT / 'gpu_engine/generate_gen3_special_damage.cjs')],
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        got = json.loads(done.stdout)
+        self.assertEqual(got['rows'], {'pikachu': [60, 55, 30]})
+        self.assertIn('NON_DEX_SPECIES', got['unknown'] or '')
+        self.assertIn('three positive integers', got['zero'] or '')
+        if HAS_JAX:
+            from gpu_engine import special_damage
+            self.assertEqual(tuple(got['names']), special_damage.NON_DEX_SPECIES)
 
 
 @unittest.skipUnless(HAS_JAX and shutil.which('node') and showdown_root(), 'requires JAX, node and a built Showdown')

@@ -48,9 +48,10 @@ class ComparisonGenerationTests(unittest.TestCase):
         self.assertEqual(f.LOCK_ON_FIELDS, LOCK_ON_FIELDS)
         self.assertEqual(f.STATE_FIELDS, frozenset(self.State._fields))
         self.assertEqual(f.STATE_SCHEMAS[0], f.STATE_FIELDS)
-        self.assertEqual(f.STATE_SCHEMAS[1], f.PRE_LOCK_ON_FIELDS)
-        self.assertEqual(f.STATE_SCHEMAS[2], f.PRE_RESTRICTION_FIELDS)
-        self.assertEqual(f.PRE_LOCK_ON_FIELDS, f.STATE_FIELDS - frozenset(LOCK_ON_FIELDS))
+        self.assertEqual(f.STATE_SCHEMAS[1], f.PRE_PARTY_ORDER_FIELDS)
+        self.assertEqual(f.STATE_SCHEMAS[2], f.PRE_LOCK_ON_FIELDS)
+        self.assertEqual(f.STATE_SCHEMAS[3], f.PRE_RESTRICTION_FIELDS)
+        self.assertEqual(f.PRE_LOCK_ON_FIELDS, f.PRE_PARTY_ORDER_FIELDS - frozenset(LOCK_ON_FIELDS))
         self.assertEqual(f.PRE_LOCK_ON_FIELDS, f.PRE_RESTRICTION_FIELDS | frozenset(RESTRICTION_FIELDS))
         self.assertEqual(len(f.STATE_SCHEMAS), len(set(f.STATE_SCHEMAS)))
 
@@ -70,7 +71,7 @@ class ComparisonGenerationTests(unittest.TestCase):
                        f.PRE_RANDOM_POWER_FIELDS, f.PRE_SIDE_CONDITION_FIELDS):
             with self.subTest(layout=len(fields)):
                 packet, layout = self.packet(fields)
-                state = f.decode_state(packet, layout)
+                state = f.decode_state(packet, layout, installations=f.FRESH_CONSTRUCTION)
                 np.testing.assert_array_equal(np.asarray(state.lock_on_counter), np.zeros((1, 2, 6), np.int32))
                 np.testing.assert_array_equal(np.asarray(state.lock_on_target), np.full((1, 2, 6), -1, np.int32))
                 self.assertEqual(np.asarray(state.lock_on_target).dtype, np.dtype('int32'))
@@ -115,23 +116,25 @@ class OrdinaryPanelTests(unittest.TestCase):
         return {k: np.asarray(v)[0].tolist() for k, v in s._asdict().items() if k not in drop}
 
     def test_current_and_w10_roots(self):
+        from gpu_engine import finite_gameplay_comparison as g
         raw = self.raw()
         raw['lock_on_counter'][1][0] = 1;raw['lock_on_target'][1][0] = 0;raw['volatile'][1][0] = LOCK_ON_BIT
         state = self.batched(raw)
         self.assertEqual(np.asarray(state.lock_on_counter)[0].tolist(), raw['lock_on_counter'])
         self.assertEqual(np.asarray(state.lock_on_target)[0].tolist(), raw['lock_on_target'])
-        older = self.batched(self.raw(drop=LOCK_ON_FIELDS))
+        older = self.batched(self.raw(drop=LOCK_ON_FIELDS + g.W17_FIELDS), installations=g.FRESH_CONSTRUCTION)
         self.assertEqual(np.asarray(older.lock_on_counter)[0].tolist(), [[0] * 6] * 2)
         self.assertEqual(np.asarray(older.lock_on_target)[0].tolist(), [[-1] * 6] * 2)
 
     def test_refusals(self):
+        from gpu_engine import finite_gameplay_comparison as g
         with self.assertRaisesRegex(ValueError, 'partial Lock-On layout'):
-            self.batched(self.raw(drop=('lock_on_target',)))
+            self.batched(self.raw(drop=('lock_on_target',) + g.W17_FIELDS))
         with self.assertRaisesRegex(ValueError, 'Lock-On leaves on a layout from before W10'):
-            self.batched(self.raw(drop=RESTRICTION_FIELDS))
-        raw = self.raw(drop=LOCK_ON_FIELDS);raw['volatile'][0][0] = LOCK_ON_BIT
+            self.batched(self.raw(drop=RESTRICTION_FIELDS + g.W17_FIELDS))
+        raw = self.raw(drop=LOCK_ON_FIELDS + g.W17_FIELDS);raw['volatile'][0][0] = LOCK_ON_BIT
         with self.assertRaisesRegex(ValueError, 'historical LOCK_ON volatile'):
-            self.batched(raw)
+            self.batched(raw, installations=g.FRESH_CONSTRUCTION)
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
@@ -144,14 +147,18 @@ class TableGateGenerationTests(unittest.TestCase):
 
     def test_registry_and_schemas(self):
         tg = self.tg
-        self.assertEqual(tg.CURRENT_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v10')
+        self.assertEqual(tg.CURRENT_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v11')
+        self.assertEqual(tg.V10_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v10')
         self.assertEqual(tg.V9_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v9')
         self.assertEqual(tg.V8_SNAPSHOT_SCHEMA, 'pokezero.table_gate.snapshot.v8')
         counter, target = (tg.get_added_leaf('state.' + n) for n in LOCK_ON_FIELDS)
         self.assertEqual((counter.shape_suffix, counter.dtype, counter.fill), ((2, 6), 'int32', 0))
         self.assertEqual((target.shape_suffix, target.dtype, target.fill), ((2, 6), 'int32', -1))
         self.assertEqual(tg.get_snapshot_schema(tg.V9_SNAPSHOT_SCHEMA).omitted_leaves,
-                         ('state.lock_on_counter', 'state.lock_on_target'))
+                         ('state.fury_cutter_mult', 'state.fury_cutter_turns', 'state.lock_on_counter',
+                          'state.lock_on_target', 'state.party_order'))
+        self.assertEqual(tg.get_snapshot_schema(tg.V10_SNAPSHOT_SCHEMA).omitted_leaves,
+                         ('state.fury_cutter_mult', 'state.fury_cutter_turns', 'state.party_order'))
         self.assertEqual(tg.get_snapshot_schema(tg.CURRENT_SNAPSHOT_SCHEMA).omitted_leaves, ())
         for name in (tg.LEGACY_SNAPSHOT_SCHEMA, tg.V2_SNAPSHOT_SCHEMA, tg.V3_SNAPSHOT_SCHEMA, tg.V4_SNAPSHOT_SCHEMA,
                      tg.V5_SNAPSHOT_SCHEMA, tg.V6_SNAPSHOT_SCHEMA, tg.V7_SNAPSHOT_SCHEMA, tg.V8_SNAPSHOT_SCHEMA):
@@ -185,8 +192,9 @@ class TableGateGenerationTests(unittest.TestCase):
         return out, s, public
 
     def test_historical_v9_and_v8_fill_the_empty_pair_and_refuse_a_live_bit(self):
-        for schema, dropped in ((self.tg.V9_SNAPSHOT_SCHEMA, LOCK_ON_FIELDS),
-                                (self.tg.V8_SNAPSHOT_SCHEMA, RESTRICTION_FIELDS + LOCK_ON_FIELDS)):
+        w17 = ('fury_cutter_mult', 'fury_cutter_turns', 'party_order')
+        for schema, dropped in ((self.tg.V9_SNAPSHOT_SCHEMA, LOCK_ON_FIELDS + w17),
+                                (self.tg.V8_SNAPSHOT_SCHEMA, RESTRICTION_FIELDS + LOCK_ON_FIELDS + w17)):
             with self.subTest(schema=schema), tempfile.TemporaryDirectory() as folder:
                 path, s, public = self.historical(folder, schema, dropped, bit=False)
                 snap, _ = self.tg.load_snapshot(path, s, public, expected_schema=schema)

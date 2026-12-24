@@ -1,0 +1,37 @@
+{
+  "schema": "pokezero.ported.fragment.v1",
+  "batch": "W17",
+  "moves": [
+    {"id": "lowkick", "family": "single", "source": "data/moves.ts:10449", "test": "tests/test_gpu_engine_gen3_w17.py",
+     "note": "W17 (M11d): base power 20/40/60/80/100/120 from the target's current species weight (thresholds 100, 250, 500, 1000, 2000 hg); a transformed target uses the copied species' weight. The weights come only from the generated gpu_engine/gen3_special_damage_species.json; without it a reachable Low Kick is refused, never given a default power."},
+    {"id": "furycutter", "family": "single", "source": "data/moves.ts:6311", "test": "tests/test_gpu_engine_gen3_w17.py",
+     "note": "W17 (M11d): base power 10 times the stored multiplier (1, 2, 4, 8, 16; at most 160), raised only by a landed hit and kept for a two-residual duration (leaves fury_cutter_mult and fury_cutter_turns). Baton Pass copies both leaves."},
+    {"id": "highjumpkick", "family": "single", "source": "data/moves.ts:8904", "test": "tests/test_gpu_engine_gen3_w17.py",
+     "note": "W17 (M11d): a failed kick rolls its own damage and the user loses half of it, at least 1 and at most half the TARGET's maximum HP (data/mods/gen3/moves.ts:357-367). No crash into a target immune to Fighting unless identified; Wonder Guard does crash."},
+    {"id": "jumpkick", "family": "single", "source": "data/moves.ts:9845", "test": "tests/test_gpu_engine_gen3_w17.py",
+     "note": "W17 (M11d): the same crash handler as High Jump Kick (data/mods/gen3/moves.ts:372-382)."},
+    {"id": "beatup", "family": "single", "source": "data/moves.ts:1150", "test": "tests/test_gpu_engine_gen3_w17.py",
+     "note": "W17 (M11d; G1 option (a)): one typeless Special hit per present, unfainted, statusless party member, in the current party order held by BattleState.party_order, each with that member's original-species base Attack against the target's base Defense (data/mods/gen3/moves.ts:31-56). Zero to six hits; hit 6 reads multihit_draws columns 7 and 8. An invalid party order is refused before any state change."}
+  ],
+  "abilities": [],
+  "items": [],
+  "noop": {"moves": [], "abilities": [], "items": []},
+  "conditional": [
+    {"id": "lowkick", "kind": "move", "source": "data/items.ts:2271",
+     "invalid_with": {"items": ["focusband", "kingsrock"]},
+     "reason": "W17 refuses the unwired held-item interactions until I4 (W21), which retires this rule as W17:lowkick: Focus Band's Damage handler (data/items.ts:2271-2277) can meet this hit, and King's Rock (data/mods/gen3/items.ts:142) is refused with it as the conservative common restriction (W03 condition 4 pattern)."},
+    {"id": "furycutter", "kind": "move", "source": "data/items.ts:2271",
+     "invalid_with": {"items": ["focusband", "kingsrock"]},
+     "reason": "As lowkick; I4 (W21) retires this rule as W17:furycutter."},
+    {"id": "highjumpkick", "kind": "move", "source": "data/items.ts:2271",
+     "invalid_with": {"items": ["focusband", "kingsrock"]},
+     "reason": "As lowkick, and Focus Band also meets the crash: the crash is a Move-effect Damage event on the user (data/mods/gen3/moves.ts:360-365), so it draws even at zero damage and can save the user. I4 (W21) retires this rule as W17:highjumpkick."},
+    {"id": "jumpkick", "kind": "move", "source": "data/items.ts:2271",
+     "invalid_with": {"items": ["focusband", "kingsrock"]},
+     "reason": "As highjumpkick (data/mods/gen3/moves.ts:375-380); I4 (W21) retires this rule as W17:jumpkick."},
+    {"id": "beatup", "kind": "move", "source": "data/items.ts:2271",
+     "invalid_with": {"items": ["focusband", "kingsrock"]},
+     "reason": "As lowkick, per hit: neither item's draws are wired for any of the up to six hits. I4 (W21) retires this rule as W17:beatup."}
+  ],
+  "retires": []
+}
