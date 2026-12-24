@@ -157,7 +157,8 @@ class ConditionedBankTests(unittest.TestCase):
 
     def test_complete_key_requires_the_keyword(self):
         from gpu_engine import conditioned_future as cf, future_state as mapping
-        physical = mapping.CanonicalFuture(key=(), certificate=None)
+        order = tuple((f'party_order[{side}][{place}]', place) for side in range(2) for place in range(6))
+        physical = mapping.CanonicalFuture(key=order, certificate=None)
         args = (physical, (), cf._NO_BLOCK, (0, 0), (0, 0))
         ties, hits, delayed = (0,) * 8, ((0,) * 20,) * 2, (0, 0)
         pick = dict(saved_item_pick=(0, 0))                                                     # W19's bank, always given here

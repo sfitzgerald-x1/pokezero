@@ -54,8 +54,8 @@ def _nature_controls():
 
 
 def _nature_layouts(f):
-    """Every complete layout that stores `nature`: the current one (108), W10's (106) and W19's (103)."""
-    return f.STATE_FIELDS, f.PRE_LOCK_ON_FIELDS, f.PRE_RESTRICTION_FIELDS
+    """Every complete layout that stores `nature`: W17's (111), W11's (108), W10's (106) and W19's (103)."""
+    return f.STATE_FIELDS, f.PRE_PARTY_ORDER_FIELDS, f.PRE_LOCK_ON_FIELDS, f.PRE_RESTRICTION_FIELDS
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
@@ -157,7 +157,7 @@ class ComparisonLayoutTests(unittest.TestCase):
         from gpu_engine import items
         from tests.test_gpu_engine_gen3_w19 import transition_metadata
         table = items.from_metadata(transition_metadata())
-        self.assertEqual([len(fields) for fields in _nature_layouts(self.f)], [108, 106, 103])
+        self.assertEqual([len(fields) for fields in _nature_layouts(self.f)], [111, 108, 106, 103])
         for fields in _nature_layouts(self.f):
             _, packet, layout = _layout_and_packet(sorted(fields))
             for label, item, nature, refused in _nature_controls():
@@ -165,11 +165,11 @@ class ComparisonLayoutTests(unittest.TestCase):
                     root = dict(packet, item=np.asarray([item], np.int32), nature=np.asarray([nature], np.int32))
                     if refused:
                         with self.assertRaisesRegex(ValueError, self.f.HISTORICAL_I2_NATURE_UNAVAILABLE):
-                            self.f.decode_state(root, layout, i2_table=table)
+                            self.f.decode_state(root, layout, i2_table=table, installations=self.f.FRESH_CONSTRUCTION)
                     else:
-                        out = self.f.decode_state(root, layout, i2_table=table)
+                        out = self.f.decode_state(root, layout, i2_table=table, installations=self.f.FRESH_CONSTRUCTION)
                         self.assertEqual(np.asarray(out.nature).tolist(), [nature])
-                    self.f.decode_state(root, layout)                             # no item table: not checked
+                    self.f.decode_state(root, layout, installations=self.f.FRESH_CONSTRUCTION)  # no item table: not checked
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
@@ -298,11 +298,11 @@ class OrdinaryPanelLayoutTests(unittest.TestCase):
                     raw = _root(sorted(fields), item=item, nature=nature)
                     if refused:
                         with self.assertRaisesRegex(ValueError, self.f.HISTORICAL_I2_NATURE_UNAVAILABLE):
-                            self.panel._batched(raw, i2_table=self.table)
+                            self.panel._batched(raw, i2_table=self.table, installations=self.f.FRESH_CONSTRUCTION)
                     else:
-                        out = self.panel._batched(raw, i2_table=self.table)
+                        out = self.panel._batched(raw, i2_table=self.table, installations=self.f.FRESH_CONSTRUCTION)
                         self.assertEqual(np.asarray(out.nature).tolist(), [nature])
-                    self.panel._batched(raw)                                      # no item table: not checked
+                    self.panel._batched(raw, installations=self.f.FRESH_CONSTRUCTION)  # no item table: not checked
 
     def test_a_malformed_stored_nature_refuses(self):
         for fields in _nature_layouts(self.f):

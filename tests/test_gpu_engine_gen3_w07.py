@@ -210,7 +210,11 @@ class StepSourceTests(unittest.TestCase):
         self.assertEqual({d for d in defs if 'lock' in d.lower()},
                          {'_lock_put', '_lock_stamp_starts', '_lock_stamp_ends', '_lock_kick_crash', 'lock_fatigue_chance'},
                          'no second lock-choice function')
-        self.assertEqual(self.source.count('get_locked_move(state)'), 1)
+        # W17 checks Beat Up / Low Kick reachability before draws. W06 resolves the queued move before priority.
+        callers = [fn.name for fn in self.transition.body if isinstance(fn, ast.FunctionDef)
+                   for call in ast.walk(fn) if isinstance(call, ast.Call) and isinstance(call.func, ast.Name)
+                   and call.func.id == 'get_locked_move' and ast.unparse(call) == 'get_locked_move(state)']
+        self.assertCountEqual(callers, ['_reachable_moves', 'step_with_chance'])
 
     def test_departure_clears_the_shared_charge_leaves(self):
         """entry.depart already zeroes charge_move and charge_counter on every departure (entry.py:117-121); W07 reuses

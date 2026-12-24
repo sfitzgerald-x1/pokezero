@@ -156,7 +156,7 @@ TEXT_MUTATIONS = (
     ('W08 table row dropped', manifest.TRANSITION, '    future_attack: delayed.FutureTable | None = None\n', ''),
     ('finite-law bound', manifest.FINITE_LAW, 'DELAYED_ACCURACY_BOUND = 100', 'DELAYED_ACCURACY_BOUND = 99'),
     ('suspension field dropped', manifest.BATON, ",'delayed_accuracy_draws','lock_fatigue_draws','item_pick_draws')\n", ",'lock_fatigue_draws','item_pick_draws')\n"),
-    ('storage generations merged', manifest.STORAGE, 'PRE_STOCKPILE_FIELDS,\n                 PRE_ACTIVE_MOVE_ACTIONS_FIELDS,', 'PRE_STOCKPILE_FIELDS,'),
+    ('storage generations merged', manifest.STORAGE, 'PRE_STOCKPILE_FIELDS, PRE_ACTIVE_MOVE_ACTIONS_FIELDS,', 'PRE_STOCKPILE_FIELDS,'),
     ('W05 generation dropped', manifest.STORAGE, 'PRE_ACTIVE_MOVE_ACTIONS_FIELDS, PRE_FUTURE_ATTACK_FIELDS, PRE_MULTIHIT_FIELDS,',
      'PRE_ACTIVE_MOVE_ACTIONS_FIELDS, PRE_MULTIHIT_FIELDS,'),
     ('key keyword defaulted', manifest.CONDITIONED, '\n                  saved_delayed_accuracy, saved_lock_fatigue, saved_item_pick):',

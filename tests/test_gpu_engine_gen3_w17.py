@@ -771,21 +771,22 @@ class FutureIdentityTests(unittest.TestCase):
     def test_t12_two_orders_of_one_physical_state_are_two_futures(self):
         from gpu_engine import conditioned_future as cf
         keys, complete = [], []
+        saved = dict(saved_residual_ties=(0,) * 8, saved_multihit=((0,) * 20,) * 2,
+                     saved_delayed_accuracy=(0, 0), saved_lock_fatigue=(0, 0), saved_item_pick=(0, 0))
         for order in ((2, 0, 1, 3, 4, 5), (2, 1, 0, 3, 4, 5)):
             f, data, meta, native = self.root(order)
             future = f.canonical_jax_future(data, None, meta, certificate=native.certificate)
             self.assertIsInstance(future, f.CanonicalFuture, future)
             self.assertEqual(sum(name.startswith('party_order[') for name, _ in future.key), 12)
             keys.append(dict(future.key))
-            complete.append(dict(cf._complete_key(future, (), cf._NO_BLOCK, (0, 0), (0, 0), saved_residual_ties=(0,) * 8,
-                                                  saved_multihit=((0,) * 20,) * 2).key))
+            complete.append(dict(cf._complete_key(future, (), cf._NO_BLOCK, (0, 0), (0, 0), **saved).key))
             own = f.canonical_native_future(native.state, native.certificate, installations=f.no_installation())
             self.assertEqual(own.key, future.key)
         for left, right in (keys, complete):
             self.assertEqual({k for k in left if left[k] != right[k]}, {'party_order[0][1]', 'party_order[0][2]'})
         with self.assertRaisesRegex(ValueError, 'PARTY_ORDER_UNAVAILABLE'):
             cf._complete_key(f.CanonicalFuture(key=(), certificate=None), (), cf._NO_BLOCK, (0, 0), (0, 0),
-                             saved_residual_ties=(0,) * 8, saved_multihit=((0,) * 20,) * 2)
+                             **saved)
 
     def test_t12_a_missing_or_invalid_root_order_refuses_by_name(self):
         import test_gpu_engine_future_state as fs

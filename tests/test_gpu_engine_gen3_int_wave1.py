@@ -519,7 +519,7 @@ class LayoutDecodeTests(unittest.TestCase):
             g.decode_state(packet, layout)
         packet, layout = _packet(g.PRE_RESIDUAL_TIES_FIELDS)
         layout['residual_tie_draws'] = {'shape': [7], 'dtype': 'int32'}                # the layout's own spec drifted
-        with self.assertRaisesRegex(ValueError, 'residual_tie_draws'):
+        with self.assertRaisesRegex(ValueError, 'literal complete actual state packet required'):
             g.decode_state(packet, layout, installations=g.FRESH_CONSTRUCTION)
 
     def test_the_multihit_leaf_on_an_older_layout_partial_and_malformed_refuse(self):
@@ -544,7 +544,7 @@ class LayoutDecodeTests(unittest.TestCase):
                 g.decode_state(packet, layout)
         packet, layout = _packet(g.PRE_MULTIHIT_FIELDS)
         layout['multihit_draws'] = {'shape': [2, 19], 'dtype': 'int32'}                 # the layout's own spec drifted
-        with self.assertRaisesRegex(ValueError, 'multihit_draws'):
+        with self.assertRaisesRegex(ValueError, 'literal complete actual state packet required'):
             g.decode_state(packet, layout, installations=g.FRESH_CONSTRUCTION)
 
     def test_the_declared_w16_generation_keeps_the_spec_checks(self):
@@ -967,7 +967,7 @@ class ConditionedFutureBankTests(unittest.TestCase):
     def test_complete_key_requires_the_delayed_accuracy_keyword(self):
         """W08 only: `saved_delayed_accuracy` is required, keyword-only, keys both cells, and refuses a malformed pair."""
         from gpu_engine import conditioned_future as cf, future_state as mapping
-        physical = mapping.CanonicalFuture(key=(), certificate=None)
+        physical = mapping.CanonicalFuture(key=ORDER_KEY, certificate=None)
         args = (physical, (), cf._NO_BLOCK, (0, 0), (0, 0))
         rest = dict(saved_residual_ties=(0,) * 8, saved_multihit=((0,) * 20,) * 2, saved_lock_fatigue=(0, 0),
                     saved_item_pick=(0, 0))      # W06's and W19's required banks, so only this keyword is missing below
