@@ -8,7 +8,7 @@ import unittest
 from tests import gpu_engine_gen3_wave13_delta as wave13
 
 SOURCES = (
-    ('transition.py', wave13.W25_TRANSITION_DELTA, wave13.BEFORE_WAVE13_TRANSITION_SHA256),
+    ('transition.py', wave13.W25_TRANSITION_DELTA + wave13.CLOSURE_TRANSITION_DELTA, wave13.BEFORE_WAVE13_TRANSITION_SHA256),
     ('state.py', wave13.W25_STATE_DELTA, wave13.BEFORE_WAVE13_STATE_SHA256),
 )
 

@@ -727,8 +727,14 @@ FRAGMENT_DELTAS = {
     'm13.json': ('W26', _ids('move', 'mimic sketch roleplay skillswap conversion conversion2 camouflage psychup'), ()),
     # W27 narrows W04's conditionals in place, preserving their caller operands.
     'm15.json': ('W27', _ids('move', 'magiccoat snatch'), ()),
-    # Gen 3 batch W25 (M12; X24 literal delta): Nature Power alone. Metronome, Assist and Mirror Move are wired but unlisted.
-    'm12.json': ('W25', _ids('move', 'naturepower'), ()),
+    'm12.json': ('W25', _ids('move', 'naturepower assist metronome mirrormove'), ()),
+    'closure.json': ('CLOSURE', frozenset(), (
+        'RL:leppaberry', 'W01:glare', 'W04:lightscreen', 'W04:mist',
+        'W04:reflect', 'W04:safeguard', 'W07:bounce', 'W07:dig',
+        'W07:dive', 'W07:fly', 'W07:razorwind', 'W07:skullbash',
+        'W07:skyattack', 'W09:leppaberry', 'W11:minimize', 'W14:mudsport',
+        'W14:watersport', 'W16:stockpile', 'W16:swallow', 'W18:focusenergy',
+    )),
     'm16.json': ('M16', _ids('move', 'helpinghand followme'), ()),
     # Rage / Leppa batch (RL): one move and one item; Charge, the Sports and the status berries stay unported.
     'rage_leppa.json': ('RL', _ids('move', 'rage') | _ids('item', 'leppaberry'), ()),
@@ -918,8 +924,16 @@ W21_FILE = 'i4.json'
 
 def _fragments(exclude=()):
     folder = ROOT / 'gpu_engine' / 'ported'
-    return [(p.name, ported.loads_fragment(p.read_text(encoding='utf-8')))
-            for p in sorted(folder.glob('*.json')) if p.name not in exclude]
+    # Historical admission controls exercise the Wave 13 rules and caller roster.
+    docs = []
+    for path in sorted(folder.glob('*.json')):
+        if path.name in exclude or path.name == 'closure.json':
+            continue
+        doc = ported.loads_fragment(path.read_text(encoding='utf-8'))
+        if path.name == 'm12.json':
+            doc['moves'] = [row for row in doc['moves'] if row['id'] == 'naturepower']
+        docs.append((path.name, doc))
+    return docs
 
 
 def _list_without(name):
@@ -1564,17 +1578,14 @@ class W04FragmentTests(unittest.TestCase):
     def setUpClass(cls):
         folder = ROOT / 'gpu_engine' / 'ported'
         cls.doc = ported.loads_fragment((folder / 'm05.json').read_text(encoding='utf-8'))
-        cls.plist = ported.load()
-        cls.without = ported.build([(p.name, ported.loads_fragment(p.read_text(encoding='utf-8')))
-                                    for p in sorted(folder.glob('*.json')) if p.name != 'm05.json'])
-        # The same fragments with m05.json's conditionals restored to their pre-W04b operands (the refused-before control).
+        cls.plist = ported.build(_fragments())
+        cls.without = _list_without('m05.json')
         historical = []
-        for p in sorted(folder.glob('*.json')):
-            doc = ported.loads_fragment(p.read_text(encoding='utf-8'))
-            if p.name == 'm05.json':
+        for name, doc in _fragments():
+            if name == 'm05.json':
                 for rule in doc['conditional']:
                     rule['invalid_with'] = json.loads(json.dumps(W04_HISTORICAL_REFUSALS[rule['id']]))
-            historical.append((p.name, doc))
+            historical.append((name, doc))
         cls.historical = ported.build(historical)
         # The retired operands are no longer referenced by the list, so they are added to the vocabulary explicitly.
         retired = [(key, name) for operands in W04_RETIRED.values() for key, names in operands.items() for name in names]
@@ -1716,7 +1727,8 @@ class SharedItemAdapterTests(unittest.TestCase):
         self.assertFalse(ported.GEN3_EFFECT_ITEMS & (NOOP_ITEMS | PAST_ITEMS | {'mail', 'berryjuice'}))
         plist = ported.load()
         self.assertIn(ported.MAIL, plist.items - plist.noop_items)
-        self.assertLessEqual(plist.items - plist.noop_items, ported.GEN3_EFFECT_ITEMS | {ported.MAIL})
+        self.assertEqual(plist.items - plist.noop_items, ported.GEN3_EFFECT_ITEMS | {ported.MAIL})
+        self.assertTrue(plist.items.isdisjoint(PAST_ITEMS | {'berryjuice'}))
         if FULL_VOCABULARY_FIXTURE.exists():
             items = set(json.loads(FULL_VOCABULARY_FIXTURE.read_text(encoding='utf-8'))['vocabulary']['items'])
             if len(items) > 100:

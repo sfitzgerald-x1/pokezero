@@ -1523,7 +1523,7 @@ def baton_copy(c,state,side,outgoing,use):
     # disable, torment and imprison are not (baton.py drops the disable leaves and bits 20/21).
     # Gen 3 W18 (wave-9 integration): focusenergy likewise (showdown.py:5172; baton.py copies FOCUS_ENERGY).
     names={'confusion','leechseed','substitute','solarbeam','partiallytrapped','ingrain','curse','rage','bide','uproar',
-           'taunt','grudge','focusenergy',*PERISH_BAG}
+           'taunt','grudge','focusenergy','mudsport','watersport',*PERISH_BAG}
     allowed=j.asarray([name in names for name in VOLATILE_NAMES])
     bag=_li.take(c.trackers.public_volatiles,r,side,src)&allowed[None,:]
     c=c._replace(trackers=_write(c.trackers,'public_volatiles',side,p,bag,use))

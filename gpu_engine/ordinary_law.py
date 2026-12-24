@@ -37,7 +37,7 @@ DOMAIN_PINS = {
     'action_history.py': 'a47bdb2712f7eadaed12d91ede70be2ebe9f1c1ae3f70fe56495437997212407',
     'baton.py': 'e30d896cfda2ff3e6668579d8c35356a22a61050ea0beff6933e19e52b16cb11',
     'berries.py': 'cd6b5d5e4b45ec054051c9d18a5aa45176df9939181c6776149e0c8702410dc4',
-    'caller_wire.py': 'ba6be372c93e6037050e801394c49f8972cdaaf3cf47220853eafddf91b935a0',
+    'caller_wire.py': '58444cb07a823a3454c1ea13a40296fe3b685f55d33444a113913a47f756d6a6',
     'callers.py': '0162ef83755b57c4565649a287d3d227ce876ce3c7f68b6c82b73ef296360334',
     'combat.py': 'f687af3b5699e160542eaf7b32bb6fc61d67ff877e77891db150da1e224365b0',
     'copy_moves.py': '5cef75c072f4abe2287d2ca8b36ef1e1a96d9cc41a0824a4d641860641f04c6d',
@@ -82,7 +82,7 @@ DOMAIN_PINS = {
     'stockpile.py': '19a1a0c6b28df3591b19272ca9e82b907a93028d586d8fb5aff8efa7c20e713c',
     'sustain.py': '0b575a55f091312679058e0ab990116b1f2348f163654ae777e293c1e7b51b24',
     'transform.py': 'e0f6319372ddcb533d5d5cdc3724461d171b940dd54d3fc16dec855eba90f3f3',
-    'transition.py': 'e3daea0666e81d2ec7c1958e227b8cc3dfe55e9b5414fca694ad67fef8a67a2b',
+    'transition.py': '1dd4b77e7cb2be13cc8c01a765b682e54d2e95c91bc4473a5574c45500a24679',
     'two_turn.py': 'ff85923a1efa74c18c1d3b7befd0171378d751e88eb34e0a773def30f24d7819',
     'variable_moves.py': '0d3655aac5b547782457be46ebfee0b8b66ece3a360d05d4ec34cebbf801ea6d',
     'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',
@@ -90,7 +90,7 @@ DOMAIN_PINS = {
 # Filled only after reviewed implementation stabilizes; drift must refuse.
 MAPPING_PINS = {
     'carry_law.py': '905b11660d3bd3adfcfa7c98af01b0e1c9261c726769a58a5521b07821f536db',
-    'chance_consumers.py': 'af060daf9c0142ebcde0b97ae076faadf8802712a1407c9eb5be09aa5e011afa',
+    'chance_consumers.py': 'f346aeffc4585285328ca08e8101aa1b33acafcda92a216623bd76c3cfa6a9cf',
     'conditioned_future.py': '7b853aafc621f309728b3665ae0629e8adeec018ca0f356f4e305f956e44a76e',
     'fidelity_panel.py': 'ec399ca76feadbc9cf67188c5d1b21dde614abaffb1001c20385a818fbb0944c',
     'finite_law.py': 'f4a6384f506155313f5d6e611eb1404ee9f1de3193d6368ed2aec138c311efb7',

@@ -2,11 +2,8 @@
 Power) to the step. callers.py keeps the pure picks; this file owns what needs the battle state: the table for a real
 vocabulary, the party-order adapter, Nature Power's self-roll, the Pressure payment and the attackedBy record.
 
-Metronome's candidate order (M12.R1). callers.from_metadata needs the simulator's order. A vocabulary supplies it as
-metadata['metronome_order'] (the simulator's num-ordered ids) or as a `num` on every candidate row; the count must then
-be METRONOME_COUNT. generate_teams.cjs emits neither today, and every pool's vocabulary names Metronome, so a table
-without the order leaves Metronome UNWIRED (kind 0: the same no-effect placeholder as before W25) instead of guessing an
-order. gpu_engine/ported refuses Metronome in both cases until its reachable callees are ported.
+Generated pools have flags but no move numbers. Use the pinned simulator order for full Gen 3 pools,
+checking the candidate set in callers.from_metadata. Small fixtures may supply numbers or an explicit order.
 
 Party order (M12.R9). `party_order` is the ONE place W17's authoritative permutation plugs in; see its docstring.
 """
@@ -64,6 +61,12 @@ def from_metadata(metadata, *, metronome_count=METRONOME_COUNT):
     order = metadata.get("metronome_order")
     flagged = [row for name, row in zip(names, rows) if row is not None and not name.startswith(callers.HIDDEN_POWER)
                and (row.get("flags") or {}).get("metronome")]
+    if callers.METRONOME in names and order is None and len(names) >= METRONOME_COUNT:
+        numbered = sum(row.get("num") is not None for row in flagged)
+        if not numbered:
+            order = callers.GEN3_METRONOME_ORDER
+        elif numbered != len(flagged):
+            raise ValueError("METRONOME_ORDER: partially numbered Gen 3 candidate rows")
     wired = callers.METRONOME in names and (order is not None or (bool(flagged)
         and all(row.get("num") is not None for row in flagged)))
     if wired:
@@ -99,12 +102,8 @@ def complete_permutation(order):
 def party_order(state, side):
     """([B,6] physical index at each Showdown party position, [B] the active's position).
 
-    W17 HOOK. W17 (M11d) owns the authoritative leaf `party_order` [B,2,6], -1 at absent positions. Once BattleState has
-    it, this function reads it and nothing else in W25 changes. Until then the order is PROVISIONAL: the roster order
-    with the active exchanged into position 0. That is exact only before a side's second distinct switch. Assist samples
-    uniformly over the candidate slots, so its outcome LAW is the same for every complete permutation; only which draw
-    picks which slot depends on the order. A draw-coupled simulator comparison therefore needs W17, and gpu_engine/ported
-    refuses Assist until then."""
+    BattleState supplies W17's authoritative permutation. Only legacy fixtures without that leaf
+    use roster order with the active exchanged into position zero."""
     rows = jnp.arange(state.active.shape[0])
     active = state.active[rows, side]
     leaf = getattr(state, "party_order", None)

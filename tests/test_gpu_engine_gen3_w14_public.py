@@ -17,9 +17,7 @@ What is checked:
 - Rage's silent end at the holder's next move attempt, whatever stops the move, in the device carry (RagePublicTests)
   and the host reader (RageHostReaderTests): not at a switch-time Pursuit, never passed by Baton Pass, set again by the
   next Rage that lands;
-- one KNOWN public gap outside W14's files, as an expected failure: the device Baton copy's name set
-  (engine_device_public_hooks.baton_copy) lacks the Sports (so gpu_engine/ported/m09c.json refuses each Sport beside
-  Baton Pass).
+- both Sports transfer to the Baton recipient in the public bag.
 """
 import sys
 import unittest
@@ -215,22 +213,14 @@ class RageHostReaderTests(unittest.TestCase):
                                    '|switch|p1a: Absol|Absol, L80|100/100|[from] Baton Pass'))
 
 
-class BatonPublicGapTests(DeviceHarness, unittest.TestCase):
-    @unittest.expectedFailure
-    def test_known_gap_device_baton_copy_lacks_the_sports(self):
-        """KNOWN GAP (REVIEWER NEEDED): Baton Pass copies MUD_SPORT in the engine and B2 transfers 'mudsport'
-        (showdown.py _BATON_PASS_TRANSFERRED_VOLATILES), but engine_device_public_hooks.baton_copy's name set lacks it.
-        Expected to fail until that set gains 'mudsport' / 'watersport' (then retire W14:mudsport / W14:watersport)."""
-        lanes = [(BATONPASS, merge(bits(0, MUD), SLOTS(0, BATONPASS)))]
-        import jax
-        import jax.numpy as j
-        from gpu_engine import engine_device_trackers as tr
-        _, first, _ = self.device(lanes)
-        with jax.disable_jit():
-            out = self.t.step_with_public(first.step.state, j.asarray([[4, 0]], j.int32), self.table, first.trackers,
-                                          chance_inputs=self.chance(1))
-            views = tuple(tr.readout(out.trackers, j.full((1,), o, j.int32)) for o in range(2))
-        self.assertTrue(bool(self.a(out.step.state.volatile)[0, 0, 1] & MUD))
+class BatonPublicTests(DeviceHarness, unittest.TestCase):
+    def test_baton_copy_transfers_both_sports(self):
+        sports = MUD | w14.WATERSP
+        # Populate the public bag via real moves. A hidden state bit alone emits no -start.
+        lanes = [(MUDSPORT, SLOTS(0, MUDSPORT, WATERSPORT, BATONPASS))]
+        _, out, views = self.device(lanes, steps=((0, 0), (1, 0), (2, 0), (4, 0)))
+        self.assertEqual(self.a(out.step.state.volatile)[0, 0, 1] & sports, sports)
+        self.assertEqual(self.bag(out, views, 0, "watersport"), [True])
         self.assertEqual(self.bag(out, views, 0, 'mudsport'), [True])
 
 

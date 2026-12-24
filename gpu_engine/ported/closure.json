@@ -1,0 +1,26 @@
+{
+  "schema": "pokezero.ported.fragment.v1",
+  "batch": "CLOSURE",
+  "retires": [
+    "RL:leppaberry",
+    "W01:glare",
+    "W04:lightscreen",
+    "W04:mist",
+    "W04:reflect",
+    "W04:safeguard",
+    "W07:bounce",
+    "W07:dig",
+    "W07:dive",
+    "W07:fly",
+    "W07:razorwind",
+    "W07:skullbash",
+    "W07:skyattack",
+    "W09:leppaberry",
+    "W11:minimize",
+    "W14:mudsport",
+    "W14:watersport",
+    "W16:stockpile",
+    "W16:swallow",
+    "W18:focusenergy"
+  ]
+}
