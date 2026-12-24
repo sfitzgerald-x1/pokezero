@@ -147,8 +147,8 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(self.transition_text.count('marker_rules.final_factor('), 1)
 
     def test_one_sure_hit_mechanism_by_pair(self):
-        # Two sources, one function: the acting active's hit, and the stored source of a W08 delayed impact (X11).
-        self.assertEqual(self.transition_text.count('marker_rules.sure_hit_pair('), 2)
+        # Three sources, one function: Magic Coat reflected hit (W27), acting active's hit, and W08 delayed impact (X11).
+        self.assertEqual(self.transition_text.count('marker_rules.sure_hit_pair('), 3)
         self.assertNotIn('marker_rules.sure_hit(', self.transition_text)
         self.assertIn('sure_hit=_w11_sure', self.transition_text)
         self.assertEqual(self.transition_text.count('sure_hit=_w11_delayed_sure'), 1)

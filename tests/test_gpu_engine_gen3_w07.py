@@ -171,7 +171,8 @@ class StepSourceTests(unittest.TestCase):
         at = names.index('random_power')
         self.assertEqual(names[at + 1:], ['multihit', 'held_extra', 'power_markers', 'berries', 'future_attack',
                                           'gated_moves', 'stockpile', 'locked_moves', 'two_turn', 'move_targets',
-                                          'restrictions', 'markers', 'special_damage'])
+                                          'restrictions', 'markers', 'special_damage', 'copy', 'reflect_steal',
+                                          'callers'])
         for f in fields[at + 1:]:
             self.assertIsInstance(f.value, ast.Constant);self.assertIsNone(f.value.value)
 
