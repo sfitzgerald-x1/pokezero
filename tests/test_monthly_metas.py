@@ -267,6 +267,115 @@ class CommitTests(unittest.TestCase):
             metas.probe(metas.load(), 'unit')
 
 
+class PackedTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # Load the pure schedule without executing pokezero.__init__.
+        spec = importlib.util.spec_from_file_location('_schedule', REPO / 'src/pokezero/mixture_schedule.py')
+        cls.schedule = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.schedule)
+        cls.weights = tuple(f.weight for f in metas.mix(metas.load(), BLOCKED))
+        cls.rounds = ((10_000_001, 20_000), (10_020_001, 20_000))
+        cls.offsets = cls.schedule.prefixes(2, cls.weights, cls.rounds)
+
+    def test_thirteen_formats_match_canonical_stream_draws_and_batch_prefixes(self):
+        self.assertEqual(len(self.weights), 13)
+        totals = [0] * 13
+        for r, (start, count) in enumerate(self.rounds):
+            groups = self.schedule.lanes(2, self.weights, start, count)
+            for lane in range(count):
+                payload = json.dumps([2, 'format', start + lane], separators=(',', ':')).encode()
+                point = int.from_bytes(hashlib.sha256(payload).digest()[:8], 'big') * 10_000 >> 64
+                for i, weight in enumerate(self.weights):
+                    if point < weight:
+                        break
+                    point -= weight
+                position = (totals[i] - self.offsets[r][i]) // 2
+                self.assertEqual(groups[i][position], lane)
+                totals[i] += 2
+            self.assertEqual(tuple(totals), self.offsets[r + 1])
+        self.assertEqual(sum(totals), 80_000)
+        batches = tuple((start + n, min(count - n, 2048)) for start, count in self.rounds
+                        for n in range(0, count, 2048))
+        self.assertEqual(self.schedule.prefixes(2, self.weights, batches)[::10], self.offsets)
+
+    def test_exact_segments_and_one_team_short(self):
+        from gpu_engine import pool_segments
+        sizes = list(metas.packed_sizes(self.offsets, bytes_per_team=384, limit=8 * GIB))
+        self.assertEqual([s['segment_teams'] for s in sizes], [[n] for n in self.offsets[-1]])
+        for i, total in enumerate(self.offsets[-1]):
+            split = self.offsets[1][i]
+            manifest = dict(segments=[dict(row_start=0, team_rows=split), dict(row_start=split, team_rows=total - split)])
+            pool_segments.require_packed(manifest, self.offsets, i, context='test')
+            manifest['segments'][-1]['team_rows'] -= 1
+            with self.assertRaisesRegex(ValueError, 'exactly'):
+                pool_segments.require_packed(manifest, self.offsets, i, context='test')
+
+    def test_variable_segments_and_unequal_shards_cover_every_seed_once(self):
+        from tools import build_pool_segments as builder
+        offsets = ((0,), (200_002,), (400_004,), (600_014,))
+        sizes, = metas.packed_sizes(offsets, bytes_per_team=1, limit=400_004)
+        self.assertEqual(sizes, dict(segments=2, segment_teams=[400_004, 200_010], shards_per_segment=3))
+        job = dict(row_start=0, seed_start=91, out='/unit', **sizes)
+        cursor = 0
+        for i in range(6):
+            shard = builder.shard_of(job, i)
+            self.assertEqual((shard['row_start'], shard['seeds'][0]), (cursor, cursor + 91))
+            cursor = shard['seeds'][1] - 91
+            if i == 2:
+                self.assertEqual(cursor, 400_004)
+        self.assertEqual(cursor, 600_014)
+
+    def test_packed_smoke_jobs_and_recipe_agree(self):
+        formats = metas.mix(metas.load(), BLOCKED)
+        world = NS(simulator_compiled_tree_sha256='tree')
+        package = NS(rulesets=NS(of=lambda pin, commit: world))
+        modules = {'pokezero': package, 'pokezero.mixture_schedule': self.schedule}
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(sys.modules, modules), \
+                mock.patch.object(metas, '_formats', return_value=formats), contextlib.redirect_stdout(io.StringIO()):
+            root = Path(folder).resolve()
+            draft = dict(trunk=dict(formats=[], sampling_seed=2, games=200_000_000,
+                                    addresses=dict(team_start=20_000_000, stream_start=self.rounds[0][0])),
+                         runtime=dict(showdown=dict(commit='unit', compiled_tree_sha256='tree')), specialize=None)
+            path = root / 'draft.json'
+            path.write_text(json.dumps(draft))
+            args = [str(path), '--checkouts', str(root), '--pools', str(root), '--packed', '--smoke-games', '40000']
+            self.assertEqual(metas.main(['jobs', *args, '--out', str(root / 'jobs')]), 0)
+            for item, expected in zip(formats, self.offsets[-1]):
+                job = json.loads((root / 'jobs' / f'{item.set_source}.json').read_bytes())
+                self.assertEqual((job['row_start'], job['segment_teams'], job['shards_per_segment']), (0, [expected], 1))
+                Path(job['out']).mkdir()
+                Path(job['out'], 'manifest.json').write_text('{}')
+            out = root / 'recipe.json'
+            self.assertEqual(metas.main(['recipe', *args, '--out', str(out)]), 0)
+            trunk = json.loads(out.read_bytes())['trunk']
+            self.assertEqual((trunk['games'], trunk['pool_addressing'], trunk['smoke']), (40_000, 'packed', True))
+            self.assertEqual([member['weight'] for member in trunk['formats']], list(self.weights))
+
+    def test_jobs_refuse_invalid_drafts_before_pin_lookup(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'draft.json'
+            for formats, games, smoke, message in (([{}], 200_000_000, None, 'empty trunk.formats'),
+                                                    ([], 40_000, None, 'trunk.games'),
+                                                    ([], 120_000_000, None, 'trunk.games'),
+                                                    ([], 200_000_000, 50_000, 'trunk.games'),
+                                                    ([], 200_000_000, 100_000_000, 'trunk.games')):
+                path.write_text(json.dumps(dict(trunk=dict(formats=formats, games=games))))
+                with self.assertRaisesRegex(metas.MetaError, message):
+                    metas.write_jobs(NS(draft=path, packed=True, smoke_games=smoke), ())
+
+    def test_smoke_is_explicit_at_declaration_and_launch(self):
+        draft = dict(trunk=dict(formats=[], games=200_000_000))
+        for games in (40_000, 60_000, 80_000, 100_000):
+            trunk = metas.draft_options(draft, packed=True, smoke_games=games)['trunk']
+            self.assertEqual(trunk, dict(formats=[], games=games, smoke=True, pool_addressing='packed'))
+        self.assertEqual(metas.draft_options(draft, packed=False, smoke_games=None), draft)
+        for smoke in (True, False):
+            self.schedule.check_launch(smoke, smoke)
+            with self.assertRaisesRegex(ValueError, '--smoke'):
+                self.schedule.check_launch(smoke, not smoke)
+
+
 class HygieneTests(unittest.TestCase):
     def test_the_tool_needs_only_the_standard_library(self):
         imported = set()

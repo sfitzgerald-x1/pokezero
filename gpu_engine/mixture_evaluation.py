@@ -173,7 +173,7 @@ def load_side(spec: dict, target: Any, *, role: str) -> Side:
 def _run_unchecked(run: Any, target: Any, addresses: tuple[int, int]) -> str | None:
     """Refuse a bank whose teams this run trains on. Returns why the run could not be compared, or None."""
     from pokezero import mixture_runtime as runtimes
-    from .pool_segments import seeds_of_rows
+    from .pool_segments import training_seeds
     formats = run.runtime[runtimes.FORMATS_KEY]
     if target.set_source not in {item['set_source'] for item in formats}:
         return None
@@ -181,9 +181,10 @@ def _run_unchecked(run: Any, target: Any, addresses: tuple[int, int]) -> str | N
         return (f"run {run.plan.run_id!r} trained '{target.set_source}' from a plain pool, whose seeds only its own file "
                 'states')
     first, last = runtimes.training_identity(run.plan)['team_rows']
+    addressing = getattr(run.plan, 'pool_addressing', 'global')
     for manifest in runtimes.segment_manifests(formats, compiled_tree_sha256=run.runtime['showdown']['compiled_tree_sha256']):
         if manifest['set_source'] == target.set_source and any(
-                start <= addresses[1] and addresses[0] < stop for start, stop in seeds_of_rows(manifest, first, last)):
+                start <= addresses[1] and addresses[0] < stop for start, stop in training_seeds(manifest, addressing, first, last)):
             raise MixtureEvaluationError(f'the bank deals teams that run {run.plan.run_id!r} trains on')
     return None
 

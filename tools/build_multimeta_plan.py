@@ -15,7 +15,7 @@ Everything is refused before a file is written, or the new folder is removed aga
 - the trunk's weights add up to 10,000, and it trains both reserved format ids, the only ids a later format is shown as;
 - a run's pools are the same size, reach its last team, and were drawn by their set source's generator; or, for a run too
   long to hold them, each format names a segment manifest (``pool_segments``, from ``tools/build_pool_segments.py``) that
-  covers every team row, keeps each batch inside one file and fits the memory limit, and whose files are all read back;
+  covers every required global or packed row, keeps each batch inside one file and fits the memory limit, and whose files are all read back;
 - a plain pool states its contiguous seed range, and that range is the one its rows record;
 - the specialize run draws no team seed of a set source it shares with the trunk;
 - the specialize run reuses no trunk game, team or seed, and its length and learning-rate floor are supported;
@@ -94,12 +94,20 @@ def check_recipe(recipe) -> dict:
     _exact(recipe['launch'], LAUNCH_KEYS, 'launch')
     if type(recipe['launch']['lr_warmup_updates']) is not int or recipe['launch']['lr_warmup_updates'] <= 0:
         raise PlanError('launch: a stable trunk needs a positive number of warmup updates')
-    trunk = _exact(recipe['trunk'], TRUNK_KEYS, 'trunk')
+    trunk = recipe['trunk']
+    optional = tuple(k for k in ('smoke', 'pool_addressing') if type(trunk) is dict and k in trunk)
+    _exact(trunk, (*TRUNK_KEYS, *optional), 'trunk')
+    smoke = trunk.get('smoke', False)
+    if type(smoke) is not bool or smoke and recipe['specialize'] is not None:
+        raise PlanError('trunk: smoke is a boolean and a smoke run cannot specialize')
+    if trunk.get('pool_addressing', 'global') not in ('global', 'packed'):
+        raise PlanError('trunk: pool_addressing is global or packed')
     if type(trunk['formats']) is not list or len(trunk['formats']) < 2:
         raise PlanError('trunk: a cross-meta trunk needs at least two registered formats')
     for member in trunk['formats']:
         _exact(member, (*member_keys(member), 'weight'), 'a trunk format')
-    mixture_runtime.is_segmented(trunk['formats'])   # all or none
+    if not mixture_runtime.is_segmented(trunk['formats']) and trunk.get('pool_addressing') == 'packed':
+        raise PlanError('packed addressing requires segment manifests')
     runs = [('trunk', trunk)]
     child = recipe['specialize']
     if child is not None:
@@ -119,7 +127,10 @@ def check_recipe(recipe) -> dict:
         if type(run['games']) is not int or run['games'] <= 0 or run['games'] % phase.CAMPAIGN_GAMES_PER_ROUND:
             raise PlanError(f'{name}: games is a whole number of {phase.CAMPAIGN_GAMES_PER_ROUND}-game rounds')
         v5_worker._absolute(run['out'])
-    if trunk['games'] not in phase.CAMPAIGN_TRUNK_GAMES:
+    if smoke:
+        if not phase.supported_rounds(trunk['games'] // phase.CAMPAIGN_GAMES_PER_ROUND, True):
+            raise PlanError('trunk: smoke requires 2 to 5 rounds')
+    elif trunk['games'] not in phase.CAMPAIGN_TRUNK_GAMES:
         raise PlanError(f'trunk: a stable trunk is declared to one of {phase.CAMPAIGN_TRUNK_GAMES} games')
     return recipe
 
@@ -236,11 +247,10 @@ def check_genders(members, what) -> None:
 def check_segments(members, plan, showdown, what, *, files_of) -> list[dict]:
     """The members' segment manifests: every team row of the plan is covered, no batch crosses a file, the largest segments
     fit in memory together, and ``files_of(manifest, context=)`` has read every file back."""
-    from gpu_engine import pool_segments
     manifests = mixture_runtime.segment_manifests(members, compiled_tree_sha256=showdown['compiled_tree_sha256'])
+    mixture_runtime.require_coverage(plan, manifests, context=what)
     for member, manifest in zip(members, manifests, strict=True):
         context = f"{what}: format {member['format_id']!r}"
-        pool_segments.require_rows(manifest, plan.iterations, context=context)
         files_of(manifest, context=context)
     return manifests
 
@@ -272,10 +282,13 @@ def peak_rate(train, launch) -> float:
 def _bind(recipe, run, members, mixture, profile, shared, **schedule):
     plan = phase.bind_campaign_plan(
         profile, shared.labels, category_vocabulary=shared.category, run_id=run['run_id'], arm=ARM, replicate=REPLICATE,
-        iterations=phase.campaign_iterations(run['run_id'], run['games'] // phase.CAMPAIGN_GAMES_PER_ROUND, **run['addresses']),
+        iterations=phase.campaign_iterations(run['run_id'], run['games'] // phase.CAMPAIGN_GAMES_PER_ROUND,
+                                             smoke=run.get('smoke', False), **run['addresses']),
+        smoke=run.get('smoke', False),
         pool_sha256=mixture_runtime.formats_binding(members),
         selection_seed=run['selection_seed'], mechanics_revision=recipe['mechanics_revision'], set_source_mixture=mixture)
-    plan = replace(plan, model=replace(plan.model, **recipe['model']), **recipe['options'], **schedule)
+    plan = replace(plan, model=replace(plan.model, **recipe['model']), **recipe['options'],
+                   pool_addressing=run.get('pool_addressing', 'global'), **schedule)
     mixture_runtime.check_plan(plan, context=run['run_id'])
     return plan
 
@@ -339,6 +352,8 @@ def launch_argv(recipe, name, records, *, trunk_identity=None) -> list[str]:
     if options['learner_matmul_precision'] is not None:
         argv += ['--learner-matmul-precision', options['learner_matmul_precision']]
     if name == 'trunk':
+        if run.get('smoke'):
+            argv.append('--smoke')
         return [*argv, '--reference-run', 'none', '--lr-trunk', LR_TRUNK]
     if trunk_identity is None:
         raise PlanError('specialize: its launch names the trunk it starts from by declaration identity')
@@ -383,7 +398,7 @@ def load_shared(recipe):
 def build(recipe, profile, shared, *, pool_of=read_pool, files_of=None) -> dict[str, tuple[Any, list]]:
     """Run name -> (plan, its formats), every check made that needs no written file. ``files_of`` reads a segment
     manifest's files back (``pool_segments.verify_files``)."""
-    from gpu_engine.pool_segments import seeds_of_rows, verify_files
+    from gpu_engine.pool_segments import training_seeds, verify_files
     check_recipe(recipe)
     set_source.check_registry()
     trunk = trunk_plan(recipe, profile, shared)
@@ -395,7 +410,7 @@ def build(recipe, profile, shared, *, pool_of=read_pool, files_of=None) -> dict[
         first, last = rows_used(plan)
         if mixture_runtime.is_segmented(members):
             manifests = check_segments(members, plan, showdown, name, files_of=files_of or verify_files)
-            spans = [seeds_of_rows(manifest, first, last) for manifest in manifests]
+            spans = [training_seeds(m, plan.pool_addressing, first, last) for m in manifests]
         else:
             check_genders(members, name)
             pools = [pool_of(member['constructor_pool']['path']) for member in members]
@@ -434,6 +449,10 @@ def write(recipe, runs, profile, shared, out) -> dict:
             launches[name] = dict(module='gpu_engine.v2_fused', argv=argv, unresolved=unresolved, declaration=declaration,
                                   runtime=runtime, games=recipe[name]['games'],
                                   set_source_mixture_sha256=plan.set_source_mixture.sha256)
+            if plan.smoke:
+                launches[name]['smoke'] = True
+            if plan.pool_addressing == 'packed':
+                launches[name]['pool_addressing'] = 'packed'
             if name == 'specialize':
                 launches[name]['parent'] = dict(recipe[name]['parent'], declaration_identity=trunk_identity)
         publish('launch.json', (json.dumps(launches, indent=1, sort_keys=True) + '\n').encode())

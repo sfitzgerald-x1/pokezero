@@ -123,6 +123,27 @@ def segment_manifests(formats: Any, *, compiled_tree_sha256: str) -> list[dict]:
     return manifests
 
 
+def packed_offsets(plan):
+    """Global batch order, independent of rank, resume point and absolute team addresses."""
+    from .mixture_schedule import prefixes
+    mixture = plan.set_source_mixture
+    ranges = tuple((b.games.stream_start, len(b.games)) for batches in plan.iterations for b in batches)
+    return prefixes(mixture.sampling_seed, tuple(f.weight for f in mixture.formats), ranges)
+
+
+def require_coverage(plan, manifests, *, context):
+    from gpu_engine import pool_segments
+    packed = getattr(plan, 'pool_addressing', 'global') == 'packed'
+    offsets = packed_offsets(plan) if packed else None
+    for index, (item, manifest) in enumerate(zip(plan.set_source_mixture.formats, manifests, strict=True)):
+        name = f'{context}: format {item.format_id!r}'
+        if packed:
+            pool_segments.require_packed(manifest, offsets, index, context=name)
+        else:
+            pool_segments.require_rows(manifest, plan.iterations, context=name)
+    return offsets
+
+
 def check_plan(plan: Any, *, context: str) -> mixtures.SetSourceMixture:
     """The mixture of a plan the device route can collect; refuses what the route does not carry, by name."""
     mixture = mixtures.check(getattr(plan, mixtures.KEY, None), context=context)
@@ -196,6 +217,8 @@ def metadata(runtime: Any, declaration: Mapping, *, verify_pool_files: bool = Tr
     formats, show = runtime[FORMATS_KEY], runtime['showdown']
     for item in formats:
         worker._absolute(item['root'])
+    if declaration.get('pool_addressing') == 'packed' and not is_segmented(formats):
+        raise _refuse('packed addressing requires segment manifests')
     if formats_binding(formats) != declaration['pool_sha256']:
         raise _refuse('runtime: the declared constructor pools differ')
     if is_segmented(formats):
@@ -260,10 +283,10 @@ def prepare_formats(inputs: Any, *, checkout: Any) -> tuple[Any, mixtures.Format
     genders = inputs.gender_policy
     manifests = None
     if is_segmented(runtime[FORMATS_KEY]):
-        from gpu_engine import pool_segments
         manifests = segment_manifests(runtime[FORMATS_KEY], compiled_tree_sha256=runtime['showdown']['compiled_tree_sha256'])
-        for item, manifest in zip(mixture.formats, manifests):   # before anything is compiled
-            pool_segments.require_rows(manifest, plan.iterations, context=f'{context}: format {item.format_id!r}')
+        require_coverage(plan, manifests, context=context)
+    elif getattr(plan, 'pool_addressing', 'global') == 'packed':
+        raise _refuse('packed addressing requires segment manifests')
     devices = {}
     teams = set()
     for index, item in enumerate(mixture.formats):

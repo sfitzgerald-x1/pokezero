@@ -1,6 +1,6 @@
 """One format's team pool as ordered segment files, of which a run holds one at a time.
 
-A 200M-game run constructs 400M teams per format. Its runtime document names a *segment manifest* per format instead of one
+A global 200M-game run constructs 400M teams per format, a packed run 400M in total. Its runtime document names a *segment manifest* per format instead of one
 pool. The manifest maps team rows, the addresses a plan's games already carry, to files:
 
 - segments cover one contiguous row range, and row -> generator seed is linear inside each. No seed, file or digest is used
@@ -104,6 +104,20 @@ def require_rows(manifest: dict, iterations: Any, *, context: str) -> None:
             segment_at(manifest, batch.games.team_start, batch.games.team_start + 2 * len(batch.games), context=context)
 
 
+def require_packed(manifest, offsets, index, *, context):
+    """Exact zero-based coverage, with each active constructor batch inside one file."""
+    segments = manifest['segments']
+    needed = offsets[-1][index]
+    if segments[0]['row_start'] != 0 or segments[-1]['row_start'] + segments[-1]['team_rows'] != needed:
+        raise PoolSegmentError(f'{context}: packed pool must cover exactly [0, {needed})')
+    start = 0
+    for row in offsets:
+        stop = row[index]
+        if stop > start:
+            segment_at(manifest, start, stop, context=context)
+        start = stop
+
+
 def require_memory(manifests: Any, *, context: str) -> int:
     """The bytes a rank holds at most: the largest segment of every format, all resident at once."""
     held = RESIDENT_BYTES_PER_TEAM * sum(max(segment['team_rows'] for segment in manifest['segments']) for manifest in manifests)
@@ -122,6 +136,13 @@ def seeds_of_rows(manifest: dict, start: int, stop: int) -> list[tuple[int, int]
             shift = segment['seed_start'] - segment['row_start']
             ranges.append((low + shift, high + shift))
     return ranges
+
+
+def training_seeds(manifest, addressing, first, last):
+    """Packed manifests contain exactly the played rows, regardless of global team_start."""
+    if addressing == 'packed':
+        return [(s['seed_start'], s['seed_start'] + s['team_rows']) for s in manifest['segments']]
+    return seeds_of_rows(manifest, first, last)
 
 
 def check_presence(manifest: dict, *, context: str) -> None:

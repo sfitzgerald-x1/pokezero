@@ -466,6 +466,8 @@ class Plan:
     # A declared opponent pool (pokezero.opponent_pool): a named slot rule and its frozen outsiders, bound by digest.
     # None = the original rule. Compact plans only; recorded only when declared.
     opponent_pool:OpponentPool|None=None
+    pool_addressing:str="global"
+    smoke:bool=False
 
     def __post_init__(self):
         # The mixture and learner-option checks are written out here, never in a wrapper around this method: the reviewed
@@ -623,6 +625,11 @@ class Plan:
         if self.learner_matmul_precision is not None:
             from .run_manifest import write_learner_matmul_precision
             write_learner_matmul_precision(value,self.learner_matmul_precision)
+        if self.pool_addressing != 'global' or self.smoke is not False:
+            if self.set_source_mixture is None or self.pool_addressing not in ('global', 'packed') or type(self.smoke) is not bool:
+                raise ValueError('packed pools and smoke are explicit mixture options')
+            if self.pool_addressing == 'packed':value['pool_addressing']='packed'
+            if self.smoke:value['smoke']=True
         if self.set_source_mixture is not None:   # the whole mixture and its digest
             from .set_source_mixture import write_declaration as write_mixture
             write_mixture(value,self.set_source_mixture)

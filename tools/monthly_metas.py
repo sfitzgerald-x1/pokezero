@@ -223,10 +223,49 @@ def segment_sizes(games, formats, *, bytes_per_team, limit) -> dict[str, int]:
     return dict(segments=rounds // each, segment_teams=each * TEAMS_PER_ROUND, shards_per_segment=each // gcd(each, 5))
 
 
+def draft_options(recipe, *, packed, smoke_games):
+    """Validate before importing the training package or creating job files."""
+    trunk = dict(recipe['trunk'])
+    if trunk['formats'] != []:
+        raise MetaError('the draft recipe has an empty trunk.formats; this step writes it')
+    if smoke_games is not None:
+        trunk.update(games=smoke_games, smoke=True)
+    if packed:
+        trunk['pool_addressing'] = 'packed'
+    if trunk.get('pool_addressing', 'global') not in ('global', 'packed'):
+        raise MetaError('trunk.pool_addressing is global or packed')
+    smoke, games = trunk.get('smoke', False), trunk['games']
+    if type(smoke) is not bool or smoke and recipe.get('specialize') is not None:
+        raise MetaError('smoke is a boolean and a smoke run cannot specialize')
+    allowed = (40_000, 60_000, 80_000, 100_000) if smoke else (100_000_000, 150_000_000, 200_000_000)
+    if type(games) is not int or games not in allowed:
+        raise MetaError(f'trunk.games must be one of {allowed} (smoke={smoke})')
+    return dict(recipe, trunk=trunk)
+
+
+def packed_sizes(offsets, *, bytes_per_team, limit):
+    """Group whole rounds greedily within each format's resident memory allowance."""
+    cap = limit // (bytes_per_team * len(offsets[0]))
+    for column in zip(*offsets):
+        sizes, start = [], 0
+        for previous, end in zip(column, column[1:]):
+            if end - previous > cap:
+                raise MetaError('a packed round exceeds the per-format memory budget')
+            if end - start > cap:
+                sizes.append(previous - start)
+                start = previous
+        if column[-1] == 0:
+            raise MetaError('a format drew no games and has no segment for its anchor')
+        sizes.append(column[-1] - start)
+        shards = min(min(sizes), (max(sizes) + 199_999) // 200_000)
+        yield dict(segments=len(sizes), segment_teams=sizes, shards_per_segment=shards)
+
+
 def job(recipe, item, sizes, *, schema, checkouts, pools, seed_start) -> dict:
-    """The build_pool_segments job of one format. Every format draws the whole row range of the run."""
+    """The build_pool_segments job of one format, with zero-based rows for packed pools."""
+    trunk = recipe['trunk']
     return dict(schema=schema, set_source=item.set_source, snapshot_root=str(checkouts / item.set_source),
-                showdown=recipe['runtime']['showdown'], row_start=recipe['trunk']['addresses']['team_start'],
+                showdown=recipe['runtime']['showdown'], row_start=0 if trunk.get('pool_addressing') == 'packed' else trunk['addresses']['team_start'],
                 seed_start=seed_start, out=str(pools / item.set_source), **sizes)
 
 
@@ -321,22 +360,35 @@ def _formats(args, months) -> list[Format]:
 
 
 def write_jobs(args, months) -> None:
+    recipe = draft_options(json.loads(args.draft.read_bytes()), packed=args.packed, smoke_games=args.smoke_games)
     import build_pool_segments as builder
-    recipe, formats = json.loads(args.draft.read_bytes()), _formats(args, months)
-    sizes = segment_sizes(recipe['trunk']['games'], len(formats), bytes_per_team=builder.pool_segments.RESIDENT_BYTES_PER_TEAM,
-                          limit=builder.pool_segments.RESIDENT_LIMIT_BYTES)
+    formats, trunk = _formats(args, months), recipe['trunk']
+    memory = dict(bytes_per_team=builder.pool_segments.RESIDENT_BYTES_PER_TEAM,
+                  limit=builder.pool_segments.RESIDENT_LIMIT_BYTES)
+    if trunk.get('pool_addressing') == 'packed':
+        from pokezero.mixture_schedule import prefixes
+        start, count = trunk['addresses']['stream_start'], TEAMS_PER_ROUND // 2
+        ranges = tuple((start + n, count) for n in range(0, trunk['games'], count))
+        offsets = prefixes(trunk['sampling_seed'], tuple(item.weight for item in formats), ranges)
+        plans = packed_sizes(offsets, **memory)
+    else:
+        plans = [segment_sizes(trunk['games'], len(formats), **memory)] * len(formats)
     jobs = {item.set_source: builder.check_job(job(recipe, item, sizes, schema=builder.SCHEMA, checkouts=args.checkouts,
-                                                   pools=args.pools, seed_start=args.seed_start)) for item in formats}
+                                                   pools=args.pools, seed_start=args.seed_start))
+            for item, sizes in zip(formats, plans, strict=True)}
     args.out.mkdir(parents=True)
     for name, document in jobs.items():
         _write_new(args.out / f'{name}.json', document)
-    print(f"{len(jobs)} jobs, each with shards 0..{sizes['segments'] * sizes['shards_per_segment'] - 1} and segments "
-          f"0..{sizes['segments'] - 1}")
+        sizes = document['segment_teams']
+        total = sum(sizes) if type(sizes) is list else sizes * document['segments']
+        print(f"{name}: {total} teams, shards 0..{document['segments'] * document['shards_per_segment'] - 1}, "
+              f"segments 0..{document['segments'] - 1}")
 
 
 def write_recipe(args, months) -> None:
+    recipe = draft_options(json.loads(args.draft.read_bytes()), packed=args.packed, smoke_games=args.smoke_games)
     formats = _formats(args, months)
-    _write_new(args.out, fill(json.loads(args.draft.read_bytes()), formats, checkouts=args.checkouts, pools=args.pools))
+    _write_new(args.out, fill(recipe, formats, checkouts=args.checkouts, pools=args.pools))
     for item in formats:
         print(f"{item.format_id}\t{item.set_source}\t{item.weight}\t{','.join(item.months)}")
 
@@ -361,6 +413,8 @@ def build_parser():
         step.add_argument('--checkouts', required=True, type=absolute)
         step.add_argument('--pools', required=True, type=absolute)
         step.add_argument('--out', required=True, type=absolute, help='a new folder (jobs) or file (recipe)')
+        step.add_argument('--packed', action='store_true', help='use exact format-local segment rows')
+        step.add_argument('--smoke-games', type=int, help='declare a smoke trunk of 2 to 5 whole rounds')
         step.add_argument('--exclude', action='append', default=[], metavar='NAME', help='leave out one month, by name')
         if name == 'jobs':
             step.add_argument('--seed-start', type=int, default=0, help='the first team seed of every format')

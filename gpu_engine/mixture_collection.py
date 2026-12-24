@@ -5,7 +5,8 @@ its own backend and its own kernels. One round then runs format by format on the
 
 1. ``SetSourceMixture.assign(stream id)`` fixes every game's format. It reads the declaration alone, so a resumed or
    re-sharded run draws the same format for the same game.
-2. Each format builds the whole round roster from its own pool and plays only the games assigned to it
+2. Each format builds the whole round roster and plays only the games assigned to it. Packed pools supply
+   the assigned lanes in stream order and fill unused lanes from the same segment before selection
    (``v2_collector.select_games``). All its array shapes are the round's, so a format's kernels compile once, whatever
    its share of a round.
 3. ``merge_stores`` joins the finalized rows. GAE runs inside one game, so it never crosses formats, and a row's game
@@ -37,6 +38,7 @@ class FormatBackend(RuntimeBackend):
     segments = None   # the format's segment manifest
     loaded = None     # the index of the segment ``pool`` holds
     progress = None
+    packed = None   # (sampling seed, weights, format index, shared offsets by batch stream start)
 
     def __init__(self, device: Any, shared: Any):
         super().__init__(device.prepared, device.pool, gender_policy=device.gender_policy)
@@ -80,12 +82,11 @@ class FormatBackend(RuntimeBackend):
         self._plan = SimpleNamespace(model=SimpleNamespace(label_vocabulary=own))
         self.declaration_sha256 = runs._sha(plan.manifest())
 
-    def _use_segment(self, batch):
+    def _use_segment(self, start, stop):
         """Hold the segment of the batch's rows. The rows alone decide it, so a resumed run needs no saved position."""
         from . import pool_segments
         context = f'mixture format {self.device.format_id!r}'
-        start = batch.games.team_start
-        index = pool_segments.segment_at(self.segments, start, start + 2 * len(batch.games), context=context)
+        index = pool_segments.segment_at(self.segments, start, stop, context=context)
         if index == self.loaded:
             return
         begin = time.perf_counter()
@@ -100,9 +101,29 @@ class FormatBackend(RuntimeBackend):
                           seconds=time.perf_counter() - begin)
 
     def _construct(self, batch):
-        if self.segments is not None:
-            self._use_segment(batch)
-        carry = super()._construct(batch)
+        if self.packed is not None:
+            from pokezero.mixture_schedule import lanes
+            seed, weights, index, offsets = self.packed
+            stream, count = batch.games.stream_start, len(batch.games)
+            active = lanes(seed, weights, stream, count)[index]
+            start = offsets[stream][index]
+            if active:
+                self._use_segment(start, start + 2 * len(active))
+            elif self.loaded is None:
+                self._use_segment(0, 2)
+            # Preserve full-block constructor RNG and gender roots before rank slicing.
+            # Inactive lanes use valid filler from this file and never enter select_games.
+            indices = np.empty((count, 2), np.int32)
+            base = self.material_address[1]
+            indices[:] = (base, base + 1)
+            if active:
+                indices[list(active)] = np.arange(start, start + 2 * len(active), dtype=np.int32).reshape(-1, 2)
+            carry = super()._construct(batch, team_indices=indices)
+        else:
+            if self.segments is not None:
+                start = batch.games.team_start
+                self._use_segment(start, start + 2 * len(batch.games))
+            carry = super()._construct(batch)
         # -1 indexes the last entry; a known species is always inside the format's own axis.
         return carry._replace(truth=carry.truth._replace(species=self.species_rows[carry.truth.species]))
 
@@ -198,6 +219,17 @@ class MixtureCollector:
         self.lanes, self.options, self.progress = lanes, dict(collector_options or {}), progress
         self.backends = {item.format_id: FormatBackend(router.for_format(item.format_id), shared)
                          for item in self.mixture.formats}
+        if getattr(plan, 'pool_addressing', 'global') == 'packed':
+            from pokezero.mixture_runtime import require_coverage
+            manifests = [backend.segments for backend in self.backends.values()]
+            if any(m is None for m in manifests):
+                raise ValueError('packed addressing requires segment manifests')
+            prefixes = require_coverage(plan, manifests, context='mixture collector')
+            starts = (b.games.stream_start for batches in plan.iterations for b in batches)
+            offsets = dict(zip(starts, prefixes[:-1], strict=True))
+            weights = tuple(f.weight for f in self.mixture.formats)
+            for index, backend in enumerate(self.backends.values()):
+                backend.packed = self.mixture.sampling_seed, weights, index, offsets
         for backend in self.backends.values():
             backend.check_plan(plan)
             backend.progress = progress

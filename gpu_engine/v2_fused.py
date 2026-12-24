@@ -83,7 +83,7 @@ CONFIG_UNCARRIED_KEYS = ('set_source_sha256', 'set_posterior_law_sha256', 'v5_ca
                          'learner_token_backward')
 # Likewise the declared learner options and the set-source mixture, which only a compact --declaration run carries.
 CONFIG_UNCARRIED_OPTIONS = ('lr_trunk', 'fork_tail_end_lr', 'learner_matmul_precision', 'set_source_mixture',
-                            'set_source_mixture_sha256')
+                            'set_source_mixture_sha256', 'pool_addressing', 'smoke')
 
 
 def _refuse_declared_calculator_flags(args, plan):
@@ -158,6 +158,8 @@ def prepare(args):
         require_metadata_engine_mechanics(runtime, context='v2_fused.prepare runtime')
         require_engine_mechanics_revision(getattr(plan, 'mechanics_revision', None), context='v2_fused.prepare plan')
         declared = dict(declaration_sha256=args.declaration_sha256, runtime_sha256=args.runtime_sha256, plan_arm=args.plan_arm)
+    from pokezero.mixture_schedule import check_launch
+    check_launch(getattr(plan, 'smoke', False), getattr(args, 'smoke', False))
     _refuse_declared_calculator_flags(args, plan)
     mixture = getattr(plan, 'set_source_mixture', None)
     if mixture is not None:
@@ -774,6 +776,7 @@ def argument_parser():
              'the dense store (memory only)')
     parser.add_argument('--arm', default='B', help='model shape for --config')
     parser.add_argument('--iterations', type=int, default=2, help='iterations for --config (1 or 2)')
+    parser.add_argument('--smoke', action='store_true', help='required only for a declared short mixture smoke')
     parser.add_argument('--max-iterations', type=int, default=None, help='stop after this many declared iterations')
     parser.add_argument('--segment-outcome', action='store_true',
         help='publish the durable final outcome for the supervised Job')

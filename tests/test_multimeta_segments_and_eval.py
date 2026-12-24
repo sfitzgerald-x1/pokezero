@@ -374,6 +374,126 @@ def spans(first, teams, count):
     return [(first + index * teams, teams) for index in range(count)]
 
 
+class PackedSmokeTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name).resolve()
+        self.enterContext(lineages.registered(JUNE, SEPTEMBER, JANUARY))
+        self.recipe = lineages.recipe(self.root)
+        self.recipe['specialize'] = None
+        self.trunk = self.recipe['trunk']
+        self.trunk.update(games=40_000, smoke=True, pool_addressing='packed')
+        self.profile = phasec_tests.profile()
+        self.shared = lineages.shared_vocabulary(FORMATS[JUNE], FORMATS[SEPTEMBER])
+        self.mixture = builder.trunk_mixture(self.trunk, self.shared)
+        first = self.trunk['addresses']['stream_start']
+        self.groups = self.mixture.lanes(range(first, first + 40_000))
+        for member, lanes in zip(self.trunk['formats'], self.groups):
+            del member['constructor_pool'], member['gender_policy']
+            split = 2 * sum(lane < 20_000 for lane in lanes)
+            member['pool_segments'] = month_manifest(self.root, member['set_source'],
+                                                     [(0, split), (split, 2 * len(lanes) - split)])
+
+    def build(self):
+        return builder.build(self.recipe, self.profile, self.shared, files_of=lambda *a, **kw: None)
+
+    def test_short_plan_round_trip_and_refusals(self):
+        from gpu_engine import v2_fused
+        runs = self.build()
+        plan = runs['trunk'][0]
+        launch = builder.write(self.recipe, runs, self.profile, self.shared, self.root / 'plan')['trunk']
+        self.assertEqual((launch['smoke'], launch['pool_addressing'], plan.game_offsets), (True, 'packed', (0, 20000, 40000)))
+        self.assertIn('--smoke', launch['argv'])
+        declaration = json.loads(Path(launch['declaration']['path']).read_bytes())
+        runtime = json.loads(Path(launch['runtime']['path']).read_bytes())
+        inputs = v5_worker._load_mixture_inputs(declaration, runtime, 'B0', launch['declaration']['sha256'], material=None)
+        self.assertEqual(inputs.plan, plan)
+        with self.assertRaisesRegex(ValueError, 'trains on'):
+            evaluation._run_unchecked(inputs, NS(set_source=JUNE), (0, 1))
+        args = v2_fused.parse_args([a for a in launch['argv'] if a != '--smoke'])
+        with mock.patch.object(v5_worker, '_probe'), self.assertRaisesRegex(ValueError, '--smoke'):
+            v2_fused.prepare(args)
+        del declaration['smoke']
+        with self.assertRaisesRegex(ValueError, 'supported horizon'):
+            v5_worker._declared_plan(declaration, self.profile, 'B0', self.shared.category)
+        self.trunk['smoke'] = False
+        with self.assertRaisesRegex(ValueError, 'stable trunk'):
+            self.build()
+        self.trunk.update(smoke=True, games=100_000_000)
+        with self.assertRaisesRegex(ValueError, 'smoke'):
+            self.build()
+        self.trunk.update(games=40_000)
+        self.trunk['formats'][0]['pool_segments'] = month_manifest(
+            self.root, JUNE, [(0, 2 * len(self.groups[0]) - 1)], label='-short')
+        with self.assertRaisesRegex(ValueError, 'exactly'):
+            self.build()
+
+    @unittest.skipIf(jax is None, 'JAX required')
+    def test_packed_and_global_play_identical_teams_across_rank_slices_and_resume(self):
+        from gpu_engine import mixture_collection as collection, v5_device_rollout as rollout
+        from dataclasses import replace
+        plan = self.build()['trunk'][0]
+        first = plan.iterations[0][0].games.team_start
+        manifests = mixture_runtime.segment_manifests(self.trunk['formats'], compiled_tree_sha256=TREE)
+        truth = rollout.ConstructorTruth(None, jnp.zeros((1, 1), jnp.int32), None)
+        carry = rollout.Carry(*(None,) * len(rollout.Carry._fields))._replace(truth=truth)
+        dense = np.arange(80_000).reshape(40_000, 2)
+        played = np.full_like(dense, -1)
+
+        def construct(backend, batch, *, team_indices=None):
+            if team_indices is None:
+                team_indices = np.asarray([g.team_indices for g in batch.games])
+            local = team_indices - backend.material_address[1]
+            self.assertEqual(local.shape, (len(batch.games), 2))
+            self.assertTrue(np.all(local >= 0))
+            backend.roster = backend.pool[local]
+            return carry
+
+        def load(prepared, manifest, index, **kw):
+            segment = manifest['segments'][index]
+            start = segment['row_start'] - manifest['segments'][0]['row_start']
+            return manifest['data'][start:start + segment['team_rows']], {}
+
+        def initialize(result, device, shared):
+            result.device, result.prepared, result.segments = device, None, device.segments
+            result.species_rows = jnp.array([0, -1], jnp.int32)
+
+        def collector(packed):
+            devices = {}
+            for i, item in enumerate(self.mixture.formats):
+                data = (dense + i * 80_000)
+                manifest = (dict(manifests[i], data=data[list(self.groups[i])].ravel()) if packed else
+                            dict(segments=[dict(row_start=first, team_rows=80_000, pool=dict(sha256='unit'))],
+                                 data=data.ravel()))
+                devices[item.format_id] = NS(format_id=item.format_id, segments=manifest)
+            router = NS(mixture=self.mixture, for_format=devices.__getitem__)
+            return collection.MixtureCollector(replace(plan, pool_addressing='packed' if packed else 'global'),
+                                               self.shared, router, lanes=4)
+
+        with mock.patch.object(collection.RuntimeBackend, '_construct', construct), \
+                mock.patch.object(collection.FormatBackend, 'check_plan'), \
+                mock.patch.object(collection.FormatBackend, '__init__', initialize), \
+                mock.patch.object(pool_segments, 'load', load):
+            for r in (1, 0):   # cold resume directly into the second file
+                global_run, packed_run = collector(False), collector(True)
+                for batch in plan.iterations[r]:
+                    begin = batch.games.first_ordinal
+                    for i, item in enumerate(self.mixture.formats):
+                        a, b = (run.backends[item.format_id] for run in (global_run, packed_run))
+                        a._construct(batch)
+                        b._construct(batch)
+                        active = np.array([self.mixture.assign(g.stream_id).index == i for g in batch.games])
+                        for rank in range(4):
+                            lo = r * 20_000 + rank * 5000
+                            lanes = np.flatnonzero(active)
+                            lanes = lanes[(begin + lanes >= lo) & (begin + lanes < lo + 5000)]
+                            np.testing.assert_array_equal(a.roster[lanes], b.roster[lanes])
+                            played[begin + lanes] = b.roster[lanes]
+        self.assertTrue(np.all(played >= 0))
+        self.assertEqual(len(np.unique(played)), 80_000)
+
+
 class SegmentedPlanTests(unittest.TestCase):
     """The 200M trunk and its January fork over segments, written once; then its checkpoints under a declared rule set."""
 

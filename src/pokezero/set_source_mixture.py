@@ -24,7 +24,7 @@ import json
 from types import MappingProxyType
 from typing import Any, Callable, Iterable, Mapping
 
-from . import set_source as declared_source
+from . import mixture_schedule, set_source as declared_source
 
 KEY = 'set_source_mixture'
 SHA_KEY = 'set_source_mixture_sha256'
@@ -181,12 +181,9 @@ class SetSourceMixture:
         """The format of one game, from its declared stream id alone."""
         if type(stream_id) is not int or stream_id < 0:
             raise MixtureError('mixture sampling needs the game\'s nonnegative int stream id')
-        digest = hashlib.sha256(_json([self.sampling_seed, 'format', stream_id]).encode()).digest()
-        point = int.from_bytes(digest[:8], 'big') * self.total_weight >> 64
-        for index, item in enumerate(self.formats):
-            if point < item.weight:
-                break
-            point -= item.weight
+        ends = mixture_schedule.boundaries(tuple(f.weight for f in self.formats))
+        index, digest = mixture_schedule.draw(self.sampling_seed, ends, stream_id)
+        item = self.formats[index]
         # One draw, two adjacent intervals: adding a live rate never changes which games are hidden as unknown.
         draw = int.from_bytes(digest[8:16], 'big') * 10_000 >> 64
         seen = (UNKNOWN_FORMAT if draw < self.unknown_per_10000 else

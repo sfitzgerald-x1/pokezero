@@ -173,8 +173,8 @@ class RuntimeBackend:
         return dict(plan=plan,batch=batch,bindings=bindings,bank=bank,collector=collector,
             params=params)
 
-    def _construct(self,batch):
-        indices=np.asarray([game.team_indices for game in batch.games],np.int32)
+    def _construct(self,batch,*,team_indices=None):
+        indices=np.asarray([game.team_indices for game in batch.games] if team_indices is None else team_indices,np.int32)
         if self.material_address is not None:
             indices = indices - self.material_address[1]
         raw=transition.state_from_pool(self.pool.arrays,indices,seed=batch.constructor_seed)
