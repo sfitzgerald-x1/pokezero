@@ -102,6 +102,8 @@ class Distribution:
             sharding='contiguous_game_indices_original_block_constructor',
             rows='canonical_block_frame_row_owner', loss='global_weighted_terms_v1',
             rng='independent_rank_dropout_streams_checkpointed', checkpoint='shared_round_boundary')
+        if getattr(args, 'collector_min_lanes', 128) != 128:
+            self.contract['collector_min_lanes'] = args.collector_min_lanes
         self.games_by_round = [sum(len(b.games) for b in batches) for batches in plan.iterations]
         if any(c != self.contract for c in self.gather(self.contract)):
             raise ValueError('ranks disagree about the declared training contract')
@@ -124,6 +126,8 @@ class Distribution:
                 or r['training'].get('campaign_schedule') != report['training'].get('campaign_schedule') for r in reports):
             raise ValueError('rank snapshot/update accounting diverged')
         combined = dict(reports[0], ranks=reports, world_size=self.world_size)
+        if 'collector_levels' in report:
+            combined['collector_levels'] = dict(ranks=[r['collector_levels'] for r in reports])
         for key in ('games', 'rows'):
             combined[key] = sum(r[key] for r in reports)
         if combined['games'] != self.games_by_round[report['iteration']]:

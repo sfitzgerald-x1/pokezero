@@ -955,6 +955,7 @@ class RefillCollector:
         # Integer-valued expectations (planner shares) keep the layout a pure
         # function of (games, groups, lanes), so rebind() can reuse kernels.
         layout = lane_layout([max(1, int(round(x))) for x in layout_counts], lanes)
+        self.min_lanes = min_lanes
         self.levels = tuple(make_level(x, roster.groups, refill=i == 0)
             for i, x in enumerate(shrink_levels(layout, factor=shrink_factor, min_lanes=min(min_lanes, lanes))))
         self.rows_per_game = rows_per_game;self.donate = donate
@@ -1175,7 +1176,13 @@ class RefillCollector:
             not_ended=int(jax.device_get(j.sum(book.status == NOT_ENDED)))
                 - (0 if roster.active is None else int((~roster.active).sum())),
             rows=sum(c for _, c in segments))
-        for entry in stats['levels']:
+        # Compactions are sequential, including levels crossed without a tick.
+        # Charge each outgoing compaction to the level that initiated it.
+        start = total if queue_end is None else queue_end['seconds']
+        for index, entry in enumerate(stats['levels']):
+            end = stats['compactions'][index]['at_seconds'] if index < level else total
+            entry['tail_seconds'] = end - start
+            start = end
             entry['seconds_per_tick'] = None if not entry['ticks'] else entry['seconds'] / entry['ticks']
         return RunResult(roster, book, segments, stats, frames)
 
