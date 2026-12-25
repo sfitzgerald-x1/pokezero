@@ -12,7 +12,7 @@ Everything is refused before a file is written, or the new folder is removed aga
 
 - every format is a registered set source with a registered rule set on the recipe's mechanics revision, and each one's
   tables rebuild from its checkout and fit the one shared vocabulary;
-- the trunk's weights add up to 10,000, and it trains both reserved format ids, the only ids a later format is shown as;
+- the trunk uses positive integer weights (legacy draws total 10,000), and it trains both reserved format ids, the only ids a later format is shown as;
 - a run's pools are the same size, reach its last team, and were drawn by their set source's generator; or, for a run too
   long to hold them, each format names a segment manifest (``pool_segments``, from ``tools/build_pool_segments.py``) that
   covers every required global or packed row, keeps each batch inside one file and fits the memory limit, and whose files are all read back;
@@ -95,8 +95,13 @@ def check_recipe(recipe) -> dict:
     if type(recipe['launch']['lr_warmup_updates']) is not int or recipe['launch']['lr_warmup_updates'] <= 0:
         raise PlanError('launch: a stable trunk needs a positive number of warmup updates')
     trunk = recipe['trunk']
-    optional = tuple(k for k in ('smoke', 'pool_addressing') if type(trunk) is dict and k in trunk)
+    optional = tuple(k for k in ('smoke', 'pool_addressing', 'block_games', 'format_team_counts')
+                     if type(trunk) is dict and k in trunk)
     _exact(trunk, (*TRUNK_KEYS, *optional), 'trunk')
+    if 'block_games' in trunk and (type(trunk['block_games']) is not int or trunk['block_games'] <= 0):
+        raise PlanError('trunk: block_games must be a positive integer')
+    if 'format_team_counts' in trunk and trunk.get('pool_addressing') != 'packed':
+        raise PlanError('trunk: format_team_counts requires packed addressing')
     smoke = trunk.get('smoke', False)
     if type(smoke) is not bool or smoke and recipe['specialize'] is not None:
         raise PlanError('trunk: smoke is a boolean and a smoke run cannot specialize')
@@ -140,13 +145,15 @@ def check_recipe(recipe) -> dict:
 def _mixture(run, members, shared, **rates):
     return mixtures.SetSourceMixture(
         formats=tuple(mixtures.MixtureFormat(member['format_id'], member['set_source'], member['weight']) for member in members),
+        block_games=run.get('block_games'),
         sampling_seed=run['sampling_seed'], category_vocabulary_binding=shared.binding, category_vocab_size=shared.size,
         label_vocabulary_sha256=shared.labels.sha256, condition=True, **rates)
 
 
 def trunk_mixture(trunk, shared) -> mixtures.SetSourceMixture:
     weights = [member['weight'] for member in trunk['formats']]
-    if any(type(weight) is not int or weight <= 0 for weight in weights) or sum(weights) != WEIGHT_TOTAL:
+    if trunk.get('block_games') is None and (
+            any(type(weight) is not int or weight <= 0 for weight in weights) or sum(weights) != WEIGHT_TOTAL):
         raise PlanError(f'trunk: the format weights are positive ints that add up to {WEIGHT_TOTAL} (got {weights})')
     rates = {name: trunk[name] for name in ('unknown_per_10000', 'live_per_10000')}
     if any(type(rate) is not int or rate <= 0 for rate in rates.values()):
@@ -290,6 +297,11 @@ def _bind(recipe, run, members, mixture, profile, shared, **schedule):
     plan = replace(plan, model=replace(plan.model, **recipe['model']), **recipe['options'],
                    pool_addressing=run.get('pool_addressing', 'global'), **schedule)
     mixture_runtime.check_plan(plan, context=run['run_id'])
+    if 'format_team_counts' in run:
+        counts = run['format_team_counts']
+        expected = dict(zip((f.format_id for f in mixture.formats), mixture_runtime.packed_offsets(plan)[-1]))
+        if counts != expected or any(type(n) is not int for n in counts.values()):
+            raise PlanError('packed format_team_counts differ from the declared stream schedule')
     return plan
 
 

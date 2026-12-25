@@ -25,6 +25,7 @@ from typing import Any
 from .v2_material_contract import artifact, digest, encode, gender_semantics
 
 SCHEMA = 'pokezero.pool_segments.v1'
+ANCHOR_ONLY = 'pokezero.pool_anchor_only.v1'
 KEYS = ('schema', 'set_source', 'set_generator_sha256', 'compiled_tree_sha256', 'static_metadata_sha256',
         'gender_semantics_sha256', 'anchor', 'segments')
 SEGMENT_KEYS = ('row_start', 'team_rows', 'seed_start', 'pool', 'pool_bytes', 'gender_policy')
@@ -55,11 +56,17 @@ def check_manifest(manifest: Any, *, context: str) -> dict:
     """The manifest's structure and its no-overlap rules. Reads no file."""
     from pokezero import set_source as sources
     _exact(manifest, KEYS, f'{context}: a segment manifest')
-    if manifest['schema'] != SCHEMA:
+    if manifest['schema'] not in (SCHEMA, ANCHOR_ONLY):
         raise PoolSegmentError(f'{context}: the segment manifest schema is {SCHEMA!r}')
     expected = sources.set_generator_sha256(sources.set_generator(manifest['set_source']))
     if manifest['set_generator_sha256'] != expected:
         raise PoolSegmentError(f"{context}: the segments were not drawn by the generator of '{manifest['set_source']}'")
+    if manifest['schema'] == ANCHOR_ONLY:
+        if (manifest['segments'] != [] or manifest['gender_semantics_sha256'] is not None
+                or not _hex(manifest['compiled_tree_sha256']) or not _hex(manifest['static_metadata_sha256'])):
+            raise PoolSegmentError(f'{context}: an anchor-only manifest has no playable segments or gender policy')
+        artifact(manifest['anchor'])
+        return manifest
     if not all(_hex(manifest[key]) for key in ('compiled_tree_sha256', 'static_metadata_sha256', 'gender_semantics_sha256')):
         raise PoolSegmentError(f'{context}: the segment manifest needs its three digests')
     segments = manifest['segments']
@@ -108,7 +115,9 @@ def require_packed(manifest, offsets, index, *, context):
     """Exact zero-based coverage, with each active constructor batch inside one file."""
     segments = manifest['segments']
     needed = offsets[-1][index]
-    if segments[0]['row_start'] != 0 or segments[-1]['row_start'] + segments[-1]['team_rows'] != needed:
+    if not segments and needed == 0:
+        return
+    if not segments or segments[0]['row_start'] != 0 or segments[-1]['row_start'] + segments[-1]['team_rows'] != needed:
         raise PoolSegmentError(f'{context}: packed pool must cover exactly [0, {needed})')
     start = 0
     for row in offsets:
@@ -120,7 +129,8 @@ def require_packed(manifest, offsets, index, *, context):
 
 def require_memory(manifests: Any, *, context: str) -> int:
     """The bytes a rank holds at most: the largest segment of every format, all resident at once."""
-    held = RESIDENT_BYTES_PER_TEAM * sum(max(segment['team_rows'] for segment in manifest['segments']) for manifest in manifests)
+    held = RESIDENT_BYTES_PER_TEAM * sum(
+        max((segment['team_rows'] for segment in manifest['segments']), default=0) for manifest in manifests)
     if held > RESIDENT_LIMIT_BYTES:
         raise PoolSegmentError(f'{context}: the formats\' segments need {held / 2**30:.1f} GiB per rank, above the '
                                f'{RESIDENT_LIMIT_BYTES / 2**30:.0f} GiB limit; use smaller segments')
@@ -317,11 +327,15 @@ def write_manifest(out: Any, *, set_source: str, anchor: dict, segments: list) -
     from pokezero import set_source as sources
     from .v2_pool_assembly import pool_metadata
     out, header = Path(out), pool_metadata(anchor['path'])
-    policy = json.loads(Path(segments[0]['gender_policy']['path']).read_bytes())
+    gender_sha = None
+    if segments:
+        policy = json.loads(Path(segments[0]['gender_policy']['path']).read_bytes())
+        gender_sha = digest(encode(gender_semantics(policy, segments[0]['pool']['sha256'])))
     manifest = check_manifest(dict(
-        schema=SCHEMA, set_source=set_source, set_generator_sha256=sources.set_generator_sha256(sources.set_generator(set_source)),
+        schema=SCHEMA if segments else ANCHOR_ONLY, set_source=set_source,
+        set_generator_sha256=sources.set_generator_sha256(sources.set_generator(set_source)),
         compiled_tree_sha256=header['compiled_tree']['sha256'], static_metadata_sha256=static_sha256(header),
-        gender_semantics_sha256=digest(encode(gender_semantics(policy, segments[0]['pool']['sha256']))),
+        gender_semantics_sha256=gender_sha,
         anchor=anchor, segments=segments), context='segment manifest')
     verify_files(manifest, context='segment manifest')
     data = encode(manifest)

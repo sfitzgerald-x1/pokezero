@@ -139,7 +139,7 @@ def packed_offsets(plan):
     from .mixture_schedule import prefixes
     mixture = plan.set_source_mixture
     ranges = tuple((b.games.stream_start, len(b.games)) for batches in plan.iterations for b in batches)
-    return prefixes(mixture.sampling_seed, tuple(f.weight for f in mixture.formats), ranges)
+    return prefixes(mixture.sampling_seed, tuple(f.weight for f in mixture.formats), ranges, mixture.block_games)
 
 
 def require_coverage(plan, manifests, *, context):
