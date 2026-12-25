@@ -112,7 +112,8 @@ def run_fixture(root, out, *, distribution=None, evaluation=None, limit=None, wr
         def run(self, tree):
             iteration, begin, end = self.roster.fixture
             phases['collect'].append(iteration)
-            return SimpleNamespace(rows=Rows(iteration, begin, end), segments=[], stats={'occupancy': 1.})
+            return SimpleNamespace(rows=Rows(iteration, begin, end), segments=[],
+                stats={'occupancy': 1., 'levels': [], 'compactions': [], 'queue_exhausted': None, 'tail_seconds': 0.})
 
     def construct(context, backend, iteration, current, past, ordinal, *, shard=None):
         begin, end = shard or (0, 8)
