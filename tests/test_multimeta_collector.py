@@ -6,6 +6,7 @@ stand-ins of test_gpu_engine_v2_collector; the trainer is the real one on a tiny
 lineage, so a second record is patched in. No test builds a real set source or team pool.
 """
 from dataclasses import dataclass, replace
+import os
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace as NS
@@ -20,6 +21,7 @@ from pokezero import mixture_runtime, set_source, set_source_mixture as mixtures
 from pokezero.v5_contract import MAX_VARIANTS, LabelVocabulary
 
 try:
+    import jax
     import jax.numpy as j
     import torch
 except ImportError:
@@ -186,6 +188,39 @@ class ConditioningDeclarationTests(unittest.TestCase):
             mixture_runtime.pool_binding([(OLDER, 'short')])
 
 
+@unittest.skipUnless(os.environ.get('POKEZERO_CENSUS_DECLARATION'), 'requires the nine-format runtime fixture')
+class PreparedTableCensusTests(unittest.TestCase):
+    def test_all_nine_admitted_table_trees(self):
+        from gpu_engine import mixture_collection as mc
+        from pokezero import v5_worker
+        from pokezero.live_protocol_actor import ActorContract
+        inputs = v5_worker.load_inputs(
+            declaration=os.environ['POKEZERO_CENSUS_DECLARATION'],
+            expected_declaration_sha256=os.environ['POKEZERO_CENSUS_DECLARATION_SHA256'],
+            runtime=os.environ['POKEZERO_CENSUS_RUNTIME'],
+            expected_runtime_sha256=os.environ['POKEZERO_CENSUS_RUNTIME_SHA256'],
+            arm=os.environ['POKEZERO_CENSUS_ARM'], enable_v5=True)
+        plan = inputs.plan
+        formats = plan.set_source_mixture.formats
+        self.assertEqual({item.set_source for item in formats}, {'sets-' + pin for pin in (
+            '1d8968ac', 'a83c88b8', '2079c747', '636de89d', 'db93869d',
+            '0490edb4', 'c211813a', '51d66c40', '24c80eef')})
+        contract = ActorContract.for_set_source(formats[0].set_source, plan.mechanics_revision)
+        checkout = v5_worker.verify_mechanics_checkout(inputs.runtime, contract, context='mixture table census')
+        collector = mc.MixtureCollector(plan, *mixture_runtime.prepare_formats(inputs, checkout=checkout), lanes=2048)
+        self.addCleanup(collector.close)
+        reference = collector._tables[formats[0].format_id]
+        for name, tables in collector._tables.items():
+            census = collector.table_census[name]
+            print(name, len(census), 'leaves', sum(x['bytes'] for x in census.values()), 'bytes',
+                  {k: (x['original_shape'], x['shape']) for k, x in census.items() if x['original_shape'] != x['shape']})
+            self.assertEqual(jax.tree.structure(reference), jax.tree.structure(tables))
+            for path, value in census.items():
+                with self.subTest(format=name, path=path):
+                    expected = collector.table_census[formats[0].format_id][path]
+                    self.assertEqual((value['shape'], value['dtype']), (expected['shape'], expected['dtype']))
+
+
 @unittest.skipIf(torch is None, 'jax and torch required')
 class CollectorTests(unittest.TestCase):
     """Two formats over one nine-game round. A format's stand-in tables stamp its tag into every row it encodes, so a row
@@ -199,6 +234,7 @@ class CollectorTests(unittest.TestCase):
         from test_engine_mechanics_guard import _real_december_sources
         cls.fixture, cls.revision = fixture, ENGINE_MECHANICS_REVISION
 
+        @jax.tree_util.register_dataclass
         @dataclass(frozen=True, eq=False)
         class Tagged(fixture.StandInObservationTables):
             tag: float = 0.
@@ -221,7 +257,7 @@ class CollectorTests(unittest.TestCase):
     def setUp(self):
         torch.set_num_threads(1)
         from contextlib import ExitStack
-        from gpu_engine import engine_device_observation as encoder, v5_model
+        from gpu_engine import encoder_numeric, engine_device_observation as encoder, v5_model
         lineages = foundation.lineages(self.config)
         lineages.start()
         self.addCleanup(lineages.stop)
@@ -229,7 +265,11 @@ class CollectorTests(unittest.TestCase):
 
         def encode(state, view, tables, **options):
             result = fixture.encode(state, view, tables, **options)
-            return result._replace(numeric_features=result.numeric_features.at[:, 1, 0].set(tables.tag))
+            hp, maximum = state.hp[:, 0, 0], state.max_hp[:, 0, 0]
+            numeric = result.numeric_features.at[:, 1, 0].set(tables.tag)
+            numeric = numeric.at[:, 1, 1].set(encoder_numeric.ratio(hp, maximum))
+            numeric = numeric.at[:, 1, 2:4].set(encoder_numeric.ratio(hp, maximum, pair=True))
+            return result._replace(numeric_features=numeric)
 
         def forward(params, inputs, config, **options):
             result = fixture.forward(params, inputs, config, **options)
@@ -259,10 +299,11 @@ class CollectorTests(unittest.TestCase):
                   set_source_mixture=mixture, mechanics_revision=self.revision, self_moves=True,
                   **foundation.training_fields(**identity))
 
-    def collector(self, mixture, tables=None):
+    def collector(self, mixture, tables=None, **options):
         from gpu_engine import mixture_collection
         tables = tables or {item.format_id: item.format_id for item in mixture.formats}
-        devices = {item.format_id: NS(format_id=item.format_id, source_hash=set_source.lineage(item.set_source).source_hash,
+        devices = {item.format_id: NS(format_id=item.format_id, set_source=item.set_source,
+                                      source_hash=set_source.lineage(item.set_source).source_hash,
                                       prepared=NS(engine_tables=self.tables[tables[item.format_id]][0],
                                                   observation_tables=self.tables[tables[item.format_id]][1]))
                    for item in mixture.formats}
@@ -270,7 +311,7 @@ class CollectorTests(unittest.TestCase):
         with patch.object(mixture_collection, 'FormatBackend', backend):
             return mixture_collection.MixtureCollector(
                 self.plan(mixture), NS(format_row=ROWS.__getitem__), mixtures.FormatRouter(mixture, devices), lanes=4,
-                collector_options=dict(chunk_steps=self.fixture.CHUNK, rows_per_game=8, min_lanes=2))
+                collector_options=dict(chunk_steps=self.fixture.CHUNK, rows_per_game=8, min_lanes=2), **options)
 
     def collect(self, collector):
         from gpu_engine import v2_collector as v2
@@ -292,7 +333,9 @@ class CollectorTests(unittest.TestCase):
 
     def test_each_game_is_played_once_on_its_own_format(self):
         mixture = self.mixture(condition=True, unknown_per_10000=2500, live_per_10000=2500)
-        collector = self.collector(mixture)
+        events, guards = [], []
+        collector = self.collector(mixture, progress=lambda event, **data: events.append((event, data)),
+                                   compile_guard=guards.append)
         collected = self.collect(collector)
         rows = self.assert_routed(collected, mixture)
         np.testing.assert_array_equal(collected.records['streams'], self.streams)
@@ -302,10 +345,88 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(sum(collected.store.stats['dispositions'].values()), len(self.streams))
         self.assertEqual((collected.stats['not_ended'], collected.stats['rows']), (0, len(collected.store)))
         np.testing.assert_array_equal(self.streams[rows['games']], rows['streams'])   # one round-wide game index
-        self.assertEqual(set(collected.compile_timings), set(TAGS))
+        first, second = [item.format_id for item in mixture.formats]
+        self.assertEqual(list(collected.compile_timings), [first])
+        kernels = collector.collectors[first][1]._exe
+        for key, executable in kernels.items():
+            self.assertIs(executable, collector.collectors[second][1]._exe[key])
+            if key[0] == 'kernel':
+                hlo = executable.as_text()
+                self.assertIn('f32[715,715,2]', hlo)
+                self.assertFalse(any('constant(' in line and 'f32[715,715' in line for line in hlo.splitlines()))
+        levels = len(collector.collectors[first][1].levels)
+        reuse = [data for event, data in events if event == 'MIXTURE_EXECUTABLE_REUSE']
+        self.assertEqual([(x['format'], x['compile_cache_hit'], x['chunk_compilations']) for x in reuse],
+                         [(first, False, levels), (second, True, 0)])
         again = self.collect(collector)   # the same kernels, the same rows
         self.assertIsNone(again.compile_timings)
+        self.assertEqual(len(guards), 1)
+        self.assertEqual(collector.executables.chunk_compilations, levels)
         np.testing.assert_array_equal(again.store.keys(), collected.store.keys())
+
+        # Independent five-argument collectors, preserving each format's exact
+        # roster and GAE batch geometry. Compare every field including signed zeros.
+        from gpu_engine import mixture_collection as mc, v2_collector as v2
+        stores, records = [], []
+        for name in (first, second):
+            roster = collector.collectors[name][1].roster
+            single = v2.RefillCollector(*self.tables[name], self.config, self.labels, roster, lanes=4,
+                max_requests=self.fixture.MAX_REQUESTS, layout_counts=[1] * len(roster.groups), **collector.options)
+            # Exercise the original literal fallback for the reference run.
+            from contextlib import nullcontext
+            from gpu_engine import encoder_numeric
+            with patch.object(encoder_numeric, 'bind_tables', lambda _: nullcontext()):
+                result = single.run(self.fixture.params_for(roster.actor_archives))
+            stores.append(v2.finalize(result, loss_config=collector.plan.loss, discount=collector.plan.discount))
+            records.append(v2.game_records(result))
+        expected = mc.merge_stores(stores)
+        self.assertEqual(expected.stats['dispositions'], collected.store.stats['dispositions'])
+        for actual, reference in ((rows, expected.to_numpy()), (collected.records, mc.merge_records(records, self.streams))):
+            self.assertEqual(set(actual), set(reference))
+            for key, value in actual.items():
+                with self.subTest(field=key):
+                    self.assertEqual((value.shape, value.dtype), (reference[key].shape, reference[key].dtype))
+                    self.assertTrue(value.tobytes() == reference[key].tobytes())
+
+    def test_reuse_cannot_substitute_another_admitted_format(self):
+        from gpu_engine import mechanics_guard, mixture_collection as mc, v2_collector as v2
+        mixture = self.mixture()
+        collector = self.collector(mixture)
+        older, newer = (collector.router.for_format(name) for name in (OLDER, NEWER))
+        with self.assertRaisesRegex(ValueError, 'built on source'):
+            mixtures.FormatRouter(mixture, {OLDER: newer, NEWER: older})
+        with patch.object(newer, 'format_id', OLDER), patch.object(mc, 'FormatBackend', return_value=NS(
+                labels=self.labels, check_plan=lambda plan: None)):
+            with self.assertRaisesRegex(ValueError, 'wrong format'):
+                mc.MixtureCollector(self.plan(mixture), collector.shared, collector.router, lanes=4)
+        roster = v2.roster_from_blocks(self.blocks)
+        params = self.fixture.params_for(roster.actor_archives)
+        counts = [1] * len(roster.groups)
+        collector._collector(OLDER, roster, counts, params)
+        with patch.object(newer.prepared, 'observation_tables', older.prepared.observation_tables):
+            with self.assertRaisesRegex(ValueError, 'admitted tables changed'):
+                collector._collector(NEWER, roster, counts, params)
+        engine, obs = self.tables[NEWER]
+        with self.assertRaises(mechanics_guard.EngineMechanicsMismatch):
+            v2.RefillCollector(engine, replace(obs, tag=123.), self.config, self.labels, roster, lanes=4)
+
+    def test_format_backend_rejects_another_pool_and_swapped_prepared_tables(self):
+        from gpu_engine import mechanics_guard, mixture_collection as mc, source_provenance as sp
+        from test_engine_mechanics_guard import _make_admitted_dec_prepared
+        prepared, pool, _, _, metadata = _make_admitted_dec_prepared()
+        receipt = dict(pool_sha256='f' * 64, metadata_sha256=sp._sha(metadata), arrays={})
+        other = sp.ConstructorPool({}, sp._json(metadata), sp._json(receipt), sp._sha(receipt))
+        device = NS(prepared=prepared, pool=other, gender_policy=None, segments=None,
+                    format_id=NEWER, set_source=foundation.TARGET)
+        with self.assertRaisesRegex(ValueError, 'constructor pool receipt differs'):
+            mc.FormatBackend(device, None)
+        device.pool = pool
+        with self.assertRaisesRegex(ValueError, 'declared set source'):
+            mc.FormatBackend(device, None).check_plan(self.plan(self.mixture()))
+        swapped = _make_admitted_dec_prepared(tag=200)[0]
+        object.__setattr__(prepared, 'observation_tables', swapped.observation_tables)
+        with self.assertRaisesRegex(mechanics_guard.EngineMechanicsMismatch, 'substituted or mutated'):
+            mc.FormatBackend(device, None)
 
     def test_without_conditioning_the_merged_rows_are_the_single_source_rows(self):
         from gpu_engine import v2_collector as v2

@@ -32,7 +32,7 @@ from . import transition, engine_device_trackers as trackers
 from . import engine_device_observation as encoder, v5_model
 from . import benchmark_device_selfplay as sampling, request_view
 from . import v5_device_rollout as rollout
-from . import trace_memo
+from . import encoder_numeric, trace_memo
 from .v5_device_rollout import RUNNING, COMPLETE, CAPPED, REFUSED, STATUS
 
 EMPTY = 4  # lane-only status: no roster game assigned; never a game disposition
@@ -548,18 +548,14 @@ def shared_calc(params, actors):
 # --------------------------------------------------------------------------
 # One tick: original advance semantics, then book, row compaction, refill.
 
-def _make_tick(engine_tables, observation_tables, model_config, labels, bindings, level, *,
+def _make_tick(model_config, bindings, level, *, use_request_view, move_retry,
         max_requests, emit_frames, telemetry=False, calc_gate=None, skip_dead_actors=False, skip_diagnostics=False, calc_shared=True):
     move_classes = len(bindings.label_vocabulary.moves)
     lane_actor = level.lane_actor
     G = len(level.layout)
-    use_request_view = (
-        request_view.switch_legality_of(observation_tables, context='v2_collector._make_tick') == request_view.REQUEST
-    )
-    # Gen 3 W10: only the restriction table can refuse a shown move (a foe's hidden Imprison).
-    move_retry = use_request_view and getattr(engine_tables, 'restrictions', None) is not None
 
-    def advance(lanes, params, format_rows=None):
+    def advance(lanes, params, tables, format_rows=None):
+        engine_tables, observation_tables, labels = tables
         # Mirrors v5_device_rollout.make_collector.advance (actor-bank path):
         # per-lane seed replaces the batch sampling seed and per-lane static
         # actor/learner assignments replace the per-row bank declaration.
@@ -778,8 +774,8 @@ def _make_tick(engine_tables, observation_tables, model_config, labels, bindings
             for buffer, update in zip(rows, slab)))
         return rows, count + j.sum(flat, dtype=j.int32)
 
-    def tick(lanes, book, rows, roster, params):
-        carry, record, ended, extra = advance(lanes, params, roster.format_rows)
+    def tick(lanes, book, rows, roster, params, tables):
+        carry, record, ended, extra = advance(lanes, params, tables, roster.format_rows)
         live = lanes.carry.status == RUNNING
         n = book.status.shape[0]
         bad = lanes.bad | (record.requested & lanes.learner & ~record.trainable)
@@ -879,6 +875,44 @@ class RunResult:
 DEFAULT_ROWS_PER_GAME = 128
 
 
+class FormatTables(NamedTuple):
+    engine: object
+    observation: object
+    labels: object
+
+
+class _BoundKernel:
+    """Preserve the five-argument API through lowering and AOT compilation."""
+
+    def __init__(self, target, tables, numeric):
+        self._target, self._tables, self._numeric = target, tables, numeric
+
+    def __getattr__(self, name):
+        return getattr(self._target, name)
+
+    def __call__(self, lanes, book, rows, roster, params):
+        return self._target(lanes, book, rows, roster, params, self._tables, self._numeric)
+
+    def eval_shape(self, lanes, book, rows, roster, params):
+        return self._target.eval_shape(lanes, book, rows, roster, params, self._tables, self._numeric)
+
+    def trace(self, lanes, book, rows, roster, params):
+        traced = self._target.trace(lanes, book, rows, roster, params, self._tables, self._numeric)
+        return _BoundTrace(traced, self._tables, self._numeric)
+
+    def lower(self, lanes, book, rows, roster, params):
+        lowered = self._target.lower(lanes, book, rows, roster, params, self._tables, self._numeric)
+        return _BoundKernel(lowered, self._tables, self._numeric)
+
+    def compile(self, *args, **kwargs):
+        return _BoundKernel(self._target.compile(*args, **kwargs), self._tables, self._numeric)
+
+
+class _BoundTrace(_BoundKernel):
+    def lower(self, *args, **kwargs):
+        return _BoundKernel(self._target.lower(*args, **kwargs), self._tables, self._numeric)
+
+
 class RefillCollector:
     """Prepared once per roster layout; compiled kernels are reused per level."""
 
@@ -910,6 +944,8 @@ class RefillCollector:
             raise ValueError('finite positive lanes, chunk, request and row bounds required')
         if type(roster) is not Roster:raise ValueError('declared refill roster required')
         require_admitted_tables(engine_tables, observation_tables, context='v2_collector.RefillCollector')
+        self._tables = FormatTables(engine_tables, observation_tables, labels)
+        self._numeric = encoder_numeric.numeric_tables()
         self.engine_tables = engine_tables;self.observation_tables = observation_tables
         self.model_config = model_config;self.labels = labels;self.roster = roster
         self.max_requests = max_requests;self.chunk_steps = chunk_steps;self.emit_frames = emit_frames
@@ -968,8 +1004,10 @@ class RefillCollector:
             raise ValueError('a level with several actors: bind_calc(params) before building its kernel (Codex finding #5)')
         from .mechanics_guard import require_admitted_tables
         require_admitted_tables(self.engine_tables, self.observation_tables, context='v2_collector.RefillCollector._tick')
-        return _make_tick(self.engine_tables, self.observation_tables, self.model_config, self.labels, self.roster.bindings,
-            self.levels[level], max_requests=self.max_requests, emit_frames=self.emit_frames,
+        request = request_view.switch_legality_of(self.observation_tables, context='v2_collector._make_tick') == request_view.REQUEST
+        return _make_tick(self.model_config, self.roster.bindings, self.levels[level], use_request_view=request,
+            move_retry=request and getattr(self.engine_tables, 'restrictions', None) is not None,
+            max_requests=self.max_requests, emit_frames=self.emit_frames,
             telemetry=self.telemetry, calc_gate=self.calc_gate, calc_shared=shared,
             skip_dead_actors=self.skip_dead_actors and not self.levels[level].refill,
             skip_diagnostics=self.skip_diagnostics and not self.levels[level].refill)
@@ -982,19 +1020,23 @@ class RefillCollector:
     def kernel(self, level):
         def build():
             tick, _ = self._tick(level);steps = self.chunk_steps;spec = self.levels[level]
-            def chunk(lanes, book, rows, roster, params):
+            def chunk(lanes, book, rows, roster, params, tables, numeric_tables):
                 def body(state, _):
-                    lanes, book, rows, frames = tick(*state, roster, params)
+                    # Lift the invariant float lookups into this scan trace.
+                    # trace_memo only replays operands of the current trace.
+                    with encoder_numeric.bind_tables(jax.lax.stop_gradient(numeric_tables)):
+                        lanes, book, rows, frames = tick(*state, roster, params, tables)
                     return (lanes, book, rows), frames
                 (lanes, book, rows), frames = jax.lax.scan(body, (lanes, book, rows), None, length=steps)
                 live = _segment_sum((lanes.game >= 0).astype(j.int32), spec.group_of_lane, len(spec.layout))
                 return lanes, book, rows, (live, book.cursor, book.rows), frames
             return jax.jit(chunk, donate_argnums=(0, 1, 2) if self.donate else ())
-        return self._cached(('kernel', level), build)
+        return _BoundKernel(self._cached(('kernel', level), build), self._tables, self._numeric)
 
     def start(self):
         def build():
             _, refill = self._tick(0);spec = self.levels[0];G = len(spec.layout)
+            telemetry, diagnostics = self.telemetry, self.skip_diagnostics
             def start(roster):
                 L = spec.lanes;N = roster.streams.shape[0]
                 seed_index = j.zeros(L, j.int32)
@@ -1004,13 +1046,13 @@ class RefillCollector:
                     j.full(L, EMPTY, j.int32), j.full(L, -1, j.int32), z, j.zeros_like(state.hp), j.zeros_like(state.max_hp), take(roster.truth),
                     j.zeros((L, 2), bool), j.zeros((L, 2), bool), j.full((L, 2), -1, j.int32), j.zeros((L, 2, 4), bool))
                 lanes = Lanes(carry, j.full(L, -1, j.int32), j.zeros(L, j.uint32), j.zeros((L, 2), bool),
-                    j.zeros((L, 2), j.int32), j.zeros((L, 2), bool), _empty_loop_lanes(L) if self.telemetry else None)
+                    j.zeros((L, 2), j.int32), j.zeros((L, 2), bool), _empty_loop_lanes(L) if telemetry else None)
                 zn = j.zeros(N, j.int32);zero = j.zeros((), j.int32)
                 book = Book(j.zeros(G, j.int32), j.full(N, NOT_ENDED, j.int32), j.full(N, -1, j.int32), zn,
                     j.zeros((N, 2, 6), j.int32), j.zeros((N, 2, 6), j.int32), j.zeros((N, 2), bool), zero, zero, zero, zero, zero,
-                    LoopBook(*_empty_loop_lanes(N)[1:6]) if self.telemetry else None, zero, zero,
+                    LoopBook(*_empty_loop_lanes(N)[1:6]) if telemetry else None, zero, zero,
                     {k: j.zeros((), j.float32 if k == 'max_ulp' else j.int32) for k in SKIP_STATS}
-                    if self.skip_diagnostics else None, zero)
+                    if diagnostics else None, zero)
                 return refill(lanes, book, roster, j.ones(L, bool))
             return jax.jit(start)
         return self._cached(('start',), build)
@@ -1067,7 +1109,7 @@ class RefillCollector:
                 timings[f'compact_{self.levels[level].lanes}'] = time.perf_counter() - begin
         memo.close();self.trace_memo_stats = dict(active=memo.active, helpers=memo.stats())
         def build(level):
-            begin = time.perf_counter();executable = lowered[level].compile();seconds = time.perf_counter() - begin
+            begin = time.perf_counter();executable = lowered[level].compile()._target;seconds = time.perf_counter() - begin
             if progress:progress(dict(phase='COMPILED', lanes=self.levels[level].lanes, seconds=seconds))
             return level, executable, seconds
         if threads and threads > 1 and len(lowered) > 1:

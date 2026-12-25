@@ -170,7 +170,7 @@ class CollectorImprisonRetryTests(StepHarness, unittest.TestCase):
     def setUpClass(cls):
         super().setUpClass()
         from dataclasses import replace
-        from types import SimpleNamespace as NS
+        from tests.test_gpu_engine_v2_collector import StandInObservationTables
         from unittest.mock import patch
         import jax.numpy as j
         import test_gpu_engine_v5_device_rollout as rollout_fixture
@@ -218,7 +218,7 @@ class CollectorImprisonRetryTests(StepHarness, unittest.TestCase):
         vocabulary = replace(config.label_vocabulary, moves=tuple(TRANSITION_MOVES[1:]))   # label = engine move id - 1
         config = replace(config, label_vocabulary=vocabulary);bindings = replace(bindings, label_vocabulary=vocabulary)
         labels = d.compile_labels(transition_metadata(), vocabulary)
-        observation = NS(belief=None, features=NS(switch_legality='request'))
+        observation = StandInObservationTables()
         streams = tuple(range(301, 301 + cls.GAMES));archive = '2' * 64
         bank = d.actor_bank_from_assignments(bindings, (archive,), current_archive=archive, assignments=tuple(
             {'stream_id': stream, 'learner_side': 1, 'opponent': {'archive_sha256': archive}} for stream in streams))

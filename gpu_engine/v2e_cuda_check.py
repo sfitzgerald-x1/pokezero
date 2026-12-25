@@ -52,8 +52,8 @@ def p0(args):
     original = v2._make_tick
     def patched(*a, **k):
         tick, refill = original(*a, **k)
-        def tick_rt(lanes, book, rows, roster, params):
-            lanes, book, rows, record = tick(lanes, book, rows, roster, params)
+        def tick_rt(lanes, book, rows, roster, params, tables):
+            lanes, book, rows, record = tick(lanes, book, rows, roster, params, tables)
             carry, _ = v2e_cuda.roundtrip(lanes.carry)
             return lanes._replace(carry=carry), book, rows, record
         return tick_rt, refill
