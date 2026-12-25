@@ -33,6 +33,7 @@ from . import engine_device_observation as encoder, v5_model
 from . import benchmark_device_selfplay as sampling, request_view
 from . import v5_device_rollout as rollout
 from . import encoder_numeric, trace_memo
+from .v2_collector_options import DEFAULT_MIN_LANES
 from .v5_device_rollout import RUNNING, COMPLETE, CAPPED, REFUSED, STATUS
 
 EMPTY = 4  # lane-only status: no roster game assigned; never a game disposition
@@ -253,7 +254,7 @@ def lane_layout(counts, lanes):
     return tuple(layout)
 
 
-def shrink_levels(layout, *, factor=4, min_lanes=128):
+def shrink_levels(layout, *, factor=4, min_lanes=DEFAULT_MIN_LANES):
     """Fixed smaller layouts for the tail, each group scaled by 1/factor."""
     if type(factor) is not int or factor < 2 or type(min_lanes) is not int or min_lanes <= 0:
         raise ValueError('integer shrink factor >=2 and positive minimum lanes required')
@@ -917,7 +918,7 @@ class RefillCollector:
     """Prepared once per roster layout; compiled kernels are reused per level."""
 
     def __init__(self, engine_tables, observation_tables, model_config, labels, roster, *, lanes,
-            max_requests=4096, chunk_steps=8, shrink_factor=4, min_lanes=128, rows_per_game=DEFAULT_ROWS_PER_GAME,
+            max_requests=4096, chunk_steps=8, shrink_factor=4, min_lanes=DEFAULT_MIN_LANES, rows_per_game=DEFAULT_ROWS_PER_GAME,
             emit_frames=False, donate=True, layout_counts=None, telemetry=False, calc_gate=None,
             skip_dead_actors=False, skip_diagnostics=False):
         from .mechanics_guard import refuse_regression_fixture_world, require_admitted_tables

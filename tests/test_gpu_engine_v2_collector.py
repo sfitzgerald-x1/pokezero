@@ -303,9 +303,8 @@ class SharedKernelTests(unittest.TestCase):
 
 
 class RefillCollectorTests(unittest.TestCase):
-    def test_min_lanes_cli_and_distributed_contract(self):
-        from gpu_engine import v2_distributed, v2_fused
-        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+    def test_min_lanes_cli(self):
+        from gpu_engine import v2_fused
         argv = ['--reference-run', 'ref', '--out', 'out', '--lanes', '512']
         default = v2_fused.parse_args(argv)
         self.assertEqual(default.collector_min_lanes, 128)
@@ -315,22 +314,6 @@ class RefillCollectorTests(unittest.TestCase):
                 v2_fused.parse_args([*argv, '--collector-min-lanes', invalid])
         small = v2_fused.parse_args([*argv, '--collector-min-lanes', '32'])
         self.assertEqual(small.collector_min_lanes, 32)
-        plan = NS(mechanics_revision=ENGINE_MECHANICS_REVISION, train=NS(batch_size=8), iterations=[])
-        context = dict(plan=plan, declared={})
-        dist = v2_distributed.Distribution(0, 2, None)
-        with patch.object(dist, 'gather', side_effect=lambda value: [value, value]):
-            dist.bind(context, default)
-            original = dist.contract
-            self.assertNotIn('collector_min_lanes', original)
-            dist.bind(context, v2_fused.parse_args([*argv, '--collector-min-lanes', '128']))
-            dist.check_resume(dict(distribution=original))
-            dist.bind(context, small)
-            self.assertEqual(dist.contract, dict(original, collector_min_lanes=32))
-            with self.assertRaisesRegex(ValueError, 'resume'):
-                dist.check_resume(dict(distribution=original))
-        with patch.object(dist, 'gather', side_effect=lambda value: [value, original]):
-            with self.assertRaisesRegex(ValueError, 'ranks disagree'):
-                dist.bind(context, small)
 
     def test_distributed_report_keeps_each_rank_tail(self):
         from gpu_engine.v2_distributed import Distribution

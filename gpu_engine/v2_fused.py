@@ -40,6 +40,7 @@ from pokezero.v2_campaign_schedule import (LR_TRUNK, LR_TRUNK_NAMES, CampaignSch
 from pokezero import v2_fused_state
 
 from gpu_engine.v2_bench_collector import log
+from gpu_engine.v2_collector_options import DEFAULT_MIN_LANES
 
 S0_RESERVED_ROUNDS = 120
 LOSS_OVERRIDE_FIELDS = frozenset({'entropy_coefficient', 'uniform_kl_coefficient'})
@@ -874,7 +875,7 @@ def parse_args(argv=None):
     parser = argument_parser()
     args = parser.parse_args(argv)
     if args.collector_min_lanes is None:
-        args.collector_min_lanes = 128
+        args.collector_min_lanes = DEFAULT_MIN_LANES
     elif not 1 <= args.collector_min_lanes <= args.lanes:
         parser.error('--collector-min-lanes must be between 1 and --lanes')
     if args.fixed_token_startup and (not args.learner_token_backward or args.branch_from or args.cooldown_child):

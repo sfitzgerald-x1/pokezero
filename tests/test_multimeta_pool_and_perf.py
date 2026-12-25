@@ -721,6 +721,13 @@ class RestartCacheTests(unittest.TestCase):
         attempt('require', refusal='rank 0 could not load a recorded entry')
         self.assertEqual(receipt.read_bytes(), accepted)
 
+    def test_require_binds_only_a_nondefault_collector_floor(self):
+        self.record()
+        cache = self.cache('require', '--collector-min-lanes', '128')
+        self.assertNotIn('collector_min_lanes', cache.identity['arguments'])
+        self.assertTrue(cache.admit(verify_entries=True)['warm'])
+        self.refuses(r'differs .* in arguments\.collector_min_lanes', '--collector-min-lanes', '32')
+
     def test_require_refuses_every_changed_identity_by_name(self):
         self.record()
         self.refuses(r'differs .* in arguments\.lanes', '--lanes', '1024')
