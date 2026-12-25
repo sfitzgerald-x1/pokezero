@@ -188,7 +188,7 @@ class ConditioningDeclarationTests(unittest.TestCase):
             mixture_runtime.pool_binding([(OLDER, 'short')])
 
 
-@unittest.skipUnless(os.environ.get('POKEZERO_CENSUS_DECLARATION'), 'requires the nine-format runtime on Jokla')
+@unittest.skipUnless(os.environ.get('POKEZERO_CENSUS_DECLARATION'), 'requires the nine-format runtime fixture')
 class PreparedTableCensusTests(unittest.TestCase):
     def test_all_nine_admitted_table_trees(self):
         from gpu_engine import mixture_collection as mc
