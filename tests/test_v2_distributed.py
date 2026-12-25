@@ -158,6 +158,35 @@ setUpModule = torch_state_module_setup()
 
 
 class LayoutTests(unittest.TestCase):
+    def test_collector_floor_contract_across_parsers(self):
+        from gpu_engine import v2_distributed, v2_fused
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+
+        argv = ['--reference-run', 'ref', '--out', 'out', '--lanes', '512']
+        plan = SimpleNamespace(mechanics_revision=ENGINE_MECHANICS_REVISION,
+                               train=SimpleNamespace(batch_size=8), iterations=[])
+        context = dict(plan=plan, declared={})
+        dist = v2_distributed.Distribution(0, 2, None)
+        with patch.object(dist, 'gather', side_effect=lambda value: [value, value]):
+            dist.bind(context, v2_fused.parse_args(argv))
+            legacy = dist.contract
+            self.assertNotIn('collector_min_lanes', legacy)
+            for parse in (v2_fused.argument_parser().parse_args, v2_fused.parse_args):
+                for options in ([], ['--collector-min-lanes', '128']):
+                    with self.subTest(parse=parse, options=options):
+                        dist.bind(context, parse(argv + options))
+                        self.assertEqual(dist.contract, legacy)
+                        dist.check_resume(dict(distribution=legacy))
+                with self.subTest(parse=parse, floor=32):
+                    small = parse([*argv, '--collector-min-lanes', '32'])
+                    dist.bind(context, small)
+                    self.assertEqual(dist.contract, dict(legacy, collector_min_lanes=32))
+                    with self.assertRaisesRegex(ValueError, 'resume'):
+                        dist.check_resume(dict(distribution=legacy))
+                    with patch.object(dist, 'gather', side_effect=lambda value: [value, legacy]):
+                        with self.assertRaisesRegex(ValueError, 'ranks disagree'):
+                            dist.bind(context, small)
+
     def test_constructor_shards_slice_original_blocks_after_rng(self):
         from gpu_engine import v2_fused, v2_collector
         from pokezero import v5_run as runs

@@ -33,6 +33,8 @@ import platform
 import re
 import threading
 
+from gpu_engine.v2_collector_options import collector_lane_overrides
+
 SCHEMA = 'pokezero.restart_cache.v2'
 RECEIPT = 'restart-cache.json'
 MODES = ('record', 'require')
@@ -76,6 +78,7 @@ def source_sha256():
 def launch_identity(args, world_size):
     """Everything known before preparation that decides whether the recorded entries can serve this launch."""
     arguments = {name: getattr(args, name, None) for name in ARGUMENTS}
+    arguments.update(collector_lane_overrides(args))
     if getattr(args, 'config', None):
         arguments.update(config_sha256=_file_sha256(args.config), arm=args.arm, iterations=args.iterations)
     value = dict(python=platform.python_version(), packages={name: _version(name) for name in PACKAGES},

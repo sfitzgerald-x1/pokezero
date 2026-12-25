@@ -40,6 +40,7 @@ from pokezero.v2_campaign_schedule import (LR_TRUNK, LR_TRUNK_NAMES, CampaignSch
 from pokezero import v2_fused_state
 
 from gpu_engine.v2_bench_collector import log
+from gpu_engine.v2_collector_options import DEFAULT_MIN_LANES
 
 S0_RESERVED_ROUNDS = 120
 LOSS_OVERRIDE_FIELDS = frozenset({'entropy_coefficient', 'uniform_kl_coefficient'})
@@ -536,6 +537,25 @@ def audit(store, blocks, out, *, host_workers=None):
     return written
 
 
+def collector_levels(stats):
+    """Sum sequential formats by lane width, retaining wall time after queue exhaustion."""
+    levels = {}
+    for entry in stats['levels']:
+        lanes = entry['lanes']
+        row = levels.setdefault(lanes, dict(lanes=lanes, ticks=0, seconds=0., tail_seconds=0.,
+                                            compactions=0, compaction_seconds=0.))
+        for name in ('ticks', 'seconds', 'tail_seconds'):
+            row[name] += entry[name]
+    for move in stats['compactions']:
+        row = levels[move['lanes_from']]
+        row['compactions'] += 1
+        row['compaction_seconds'] += move['seconds']
+    queue = stats['queue_exhausted']
+    return dict(levels=list(levels.values()), tail_seconds=stats['tail_seconds'],
+                compaction_seconds=sum(row['compaction_seconds'] for row in levels.values()),
+                queue_exhausted_seconds=None if queue is None else queue['seconds'])
+
+
 def training_summary(updates):
     """Mean of every numeric metric over the iteration and over its final epoch."""
     from pokezero.v2_trainer import summarize_stability
@@ -787,6 +807,8 @@ def argument_parser():
     parser.add_argument('--material', nargs=5, metavar=('PLAN', 'PLAN_SHA', 'INDEX', 'MANIFEST', 'MANIFEST_SHA'),
         help='bind the supervised segment to its immutable address plan and material manifest')
     parser.add_argument('--lanes', type=int, default=2048)
+    parser.add_argument('--collector-min-lanes', type=int,
+        help='Tail shrink floor, rounded up per actor group (default 128, capped at --lanes when omitted)')
     parser.add_argument('--mode', default='cudagraphs')
     parser.add_argument('--native-embedding-backward', action='store_true',
         help='opt in to native category-embedding backward; must match on resume')
@@ -852,6 +874,10 @@ def argument_parser():
 def parse_args(argv=None):
     parser = argument_parser()
     args = parser.parse_args(argv)
+    if args.collector_min_lanes is None:
+        args.collector_min_lanes = DEFAULT_MIN_LANES
+    elif not 1 <= args.collector_min_lanes <= args.lanes:
+        parser.error('--collector-min-lanes must be between 1 and --lanes')
     if args.fixed_token_startup and (not args.learner_token_backward or args.branch_from or args.cooldown_child):
         parser.error('--fixed-token-startup requires a fixed scratch initializer')
     if args.learner_token_backward:
@@ -2210,6 +2236,7 @@ def main(argv=None, *, distribution=None):
         # rank-local placement so all ranks wait on the same compilation.
         mixture_collector = MixtureCollector(plan, *context['formats'], lanes=args.lanes, progress=log,
             compile_threads=args.compile_threads, compile_guard=lambda key: compile_guard(key.stagger_key()), collector_options=dict(
+                min_lanes=args.collector_min_lanes,
                 rows_per_game=v2c.DEFAULT_ROWS_PER_GAME * (2 if both_seats else 1), calc_gate=args.v5_calc_live_gate,
                 skip_dead_actors=args.collector_skip_dead_actors, **item2_collector))
     reference_ends = {e['payload']['stream_id']: e['payload'] for e in events if e['kind'] == 'GAME_END'}
@@ -2298,6 +2325,7 @@ def main(argv=None, *, distribution=None):
             else:
                 collector = v2c.RefillCollector(context['prepared'].engine_tables, context['prepared'].observation_tables, plan.model,
                     backend.labels, roster, lanes=args.lanes, max_requests=plan.max_requests,
+                    min_lanes=args.collector_min_lanes,
                     rows_per_game=v2c.DEFAULT_ROWS_PER_GAME * (2 if both_seats else 1),
                     layout_counts=layout_counts, calc_gate=args.v5_calc_live_gate,
                     skip_dead_actors=args.collector_skip_dead_actors, **item2_collector)
@@ -2434,6 +2462,7 @@ def main(argv=None, *, distribution=None):
             training=dict(updates=len(updates), steps=runtime.steps, rows=runtime.rows, mode=trainer.mode_report(),
                 **training_summary(updates)),
             collector={k: v for k, v in stats.items() if isinstance(v, (int, float, str))},
+            collector_levels=collector_levels(stats),
             audit=audit_records, games_matching_reference=same, snapshot=asdict(snapshot), behavior=behavior)
         report['training']['loss_coefficients'] = dict(entropy=runtime.loss_config.entropy_coefficient,
                                                        uniform_kl=runtime.loss_config.uniform_kl_coefficient)
@@ -2471,7 +2500,7 @@ def main(argv=None, *, distribution=None):
             final_epoch_loss=final_metrics.get('loss'), matching=same,
             approx_kl=final_metrics.get('approx_kl'), clip_fraction=final_metrics.get('clip_fraction'),
             value_explained_variance=final_metrics.get('value_explained_variance'),
-            entropy_min=report['training'].get('entropy_min'))
+            entropy_min=report['training'].get('entropy_min'), collector_levels=report['collector_levels'])
         def commit_round():
             state = dict(row_order=row_order, declaration_sha256=declaration_sha256)
             if adopted_prefix is not None:

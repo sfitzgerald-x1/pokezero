@@ -33,6 +33,7 @@ from . import engine_device_observation as encoder, v5_model
 from . import benchmark_device_selfplay as sampling, request_view
 from . import v5_device_rollout as rollout
 from . import encoder_numeric, trace_memo
+from .v2_collector_options import DEFAULT_MIN_LANES
 from .v5_device_rollout import RUNNING, COMPLETE, CAPPED, REFUSED, STATUS
 
 EMPTY = 4  # lane-only status: no roster game assigned; never a game disposition
@@ -253,7 +254,7 @@ def lane_layout(counts, lanes):
     return tuple(layout)
 
 
-def shrink_levels(layout, *, factor=4, min_lanes=128):
+def shrink_levels(layout, *, factor=4, min_lanes=DEFAULT_MIN_LANES):
     """Fixed smaller layouts for the tail, each group scaled by 1/factor."""
     if type(factor) is not int or factor < 2 or type(min_lanes) is not int or min_lanes <= 0:
         raise ValueError('integer shrink factor >=2 and positive minimum lanes required')
@@ -917,7 +918,7 @@ class RefillCollector:
     """Prepared once per roster layout; compiled kernels are reused per level."""
 
     def __init__(self, engine_tables, observation_tables, model_config, labels, roster, *, lanes,
-            max_requests=4096, chunk_steps=8, shrink_factor=4, min_lanes=128, rows_per_game=DEFAULT_ROWS_PER_GAME,
+            max_requests=4096, chunk_steps=8, shrink_factor=4, min_lanes=DEFAULT_MIN_LANES, rows_per_game=DEFAULT_ROWS_PER_GAME,
             emit_frames=False, donate=True, layout_counts=None, telemetry=False, calc_gate=None,
             skip_dead_actors=False, skip_diagnostics=False):
         from .mechanics_guard import refuse_regression_fixture_world, require_admitted_tables
@@ -955,6 +956,7 @@ class RefillCollector:
         # Integer-valued expectations (planner shares) keep the layout a pure
         # function of (games, groups, lanes), so rebind() can reuse kernels.
         layout = lane_layout([max(1, int(round(x))) for x in layout_counts], lanes)
+        self.min_lanes = min_lanes
         self.levels = tuple(make_level(x, roster.groups, refill=i == 0)
             for i, x in enumerate(shrink_levels(layout, factor=shrink_factor, min_lanes=min(min_lanes, lanes))))
         self.rows_per_game = rows_per_game;self.donate = donate
@@ -1175,7 +1177,13 @@ class RefillCollector:
             not_ended=int(jax.device_get(j.sum(book.status == NOT_ENDED)))
                 - (0 if roster.active is None else int((~roster.active).sum())),
             rows=sum(c for _, c in segments))
-        for entry in stats['levels']:
+        # Compactions are sequential, including levels crossed without a tick.
+        # Charge each outgoing compaction to the level that initiated it.
+        start = total if queue_end is None else queue_end['seconds']
+        for index, entry in enumerate(stats['levels']):
+            end = stats['compactions'][index]['at_seconds'] if index < level else total
+            entry['tail_seconds'] = end - start
+            start = end
             entry['seconds_per_tick'] = None if not entry['ticks'] else entry['seconds'] / entry['ticks']
         return RunResult(roster, book, segments, stats, frames)
 

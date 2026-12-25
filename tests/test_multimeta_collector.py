@@ -333,6 +333,7 @@ class CollectorTests(unittest.TestCase):
         return rows
 
     def test_each_game_is_played_once_on_its_own_format(self):
+        from gpu_engine import v2_fused
         mixture = self.mixture(condition=True, unknown_per_10000=2500, live_per_10000=2500)
         events, guards = [], []
         collector = self.collector(mixture, progress=lambda event, **data: events.append((event, data)),
@@ -345,6 +346,11 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(sum(row['rows'] for row in collected.formats.values()), len(collected.store))
         self.assertEqual(sum(collected.store.stats['dispositions'].values()), len(self.streams))
         self.assertEqual((collected.stats['not_ended'], collected.stats['rows']), (0, len(collected.store)))
+        summary = v2_fused.collector_levels(collected.stats)
+        self.assertEqual([row['lanes'] for row in summary['levels']], [4, 2])
+        self.assertEqual(sum(row['ticks'] for row in summary['levels']), collected.stats['ticks'])
+        self.assertEqual(sum(row['compactions'] for row in summary['levels']), len(collected.stats['compactions']))
+        self.assertAlmostEqual(sum(row['tail_seconds'] for row in summary['levels']), summary['tail_seconds'])
         np.testing.assert_array_equal(self.streams[rows['games']], rows['streams'])   # one round-wide game index
         first, second = [item.format_id for item in mixture.formats]
         self.assertEqual(list(collected.compile_timings), [first])
@@ -455,6 +461,29 @@ class CollectorTests(unittest.TestCase):
         for name, value in v2.game_records(result).items():
             np.testing.assert_array_equal(merged.records[name], value)
 
+    def test_single_active_format_keeps_device_store_and_clears_segments(self):
+        from gpu_engine import mixture_collection as mc, v2_collector as v2
+        mixture = self.mixture()
+        draw = next(a for a in mc.round_formats(mixture, self.streams) if a.index == 1)
+        finalize = v2.finalize
+        captured = []
+
+        def capture(result, **options):
+            store = finalize(result, **options)
+            self.assertTrue(result.segments)
+            captured.append((result.segments, store))
+            return store
+
+        with patch.object(mc, 'round_formats', return_value=[draw] * len(self.streams)), \
+                patch.object(mc, '_host_rows', side_effect=AssertionError('unexpected staging')), \
+                patch.object(v2, 'finalize', capture):
+            collected = self.collect(self.collector(mixture))
+        (segments, store), = captured
+        self.assertEqual(segments, [])
+        self.assertIs(collected.store, store)
+        self.assertTrue(all(isinstance(value, jax.Array) for value in store.arrays.values()))
+        self.assertEqual(len(store.keys()), store.n)
+
     def test_collect_releases_capacity_before_next_run_and_merges_exact_rows(self):
         from gpu_engine import mixture_collection as mc, v2_collector as v2
         run, finalize, merge = v2.RefillCollector.run, v2.finalize, mc.merge_stores
@@ -472,6 +501,7 @@ class CollectorTests(unittest.TestCase):
             return store
 
         def checked_merge(parts):
+            self.assertGreaterEqual(len(parts), 2)
             self.assertTrue(all(ref() is None for ref in buffers))
             for part in parts:
                 for value in part.arrays.values():

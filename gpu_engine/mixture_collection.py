@@ -284,7 +284,7 @@ def _signature(collector, params):
     tables = collector._tables
     features = tables.observation.features
     law = getattr(tables.observation.belief, 'law', None)
-    static = (roster.games, roster.groups, len(roster.actor_archives),
+    static = (roster.games, roster.groups, len(roster.actor_archives), collector.min_lanes,
               tuple((level.layout, level.refill) for level in collector.levels),
               runs._sha(collector.model_config.metadata()), roster.bindings.category_sha256,
               roster.bindings.label_vocabulary.sha256,
@@ -392,7 +392,8 @@ class MixtureCollector:
         if (device.engine_tables is not original.engine or device.observation_tables is not original.observation
                 or backend.labels is not original.labels):
             raise ValueError(f'mixture format {format_id!r}: admitted tables changed')
-        key = (roster.groups, roster.games, len(roster.actor_archives), tuple(layout_counts))
+        key = (roster.groups, roster.games, len(roster.actor_archives), tuple(layout_counts),
+               self.options.get('min_lanes', 128))
         held = self.collectors.get(format_id)
         if held is not None and held[0] == key:
             collector = held[1].rebind(roster)
@@ -433,13 +434,14 @@ class MixtureCollector:
             clock = now
         for index, item in enumerate(self.mixture.formats):
             device = self.router.for_format(item.format_id)
-            if assignments is not None and not any(a.index == index for a in assignments):
+            if assignments is not None and index not in active_formats:
                 report[item.format_id] = dict(games=0, rows=0, hidden_unknown=0, hidden_live=0)
                 continue
             roster, *extra = build_roster(device.prepared, self.backends[item.format_id])
             if assignments is None:
                 streams, groups = roster.streams.copy(), (roster.groups, roster.actor_archives)
                 assignments, rest = round_formats(self.mixture, streams), extra
+                active_formats = {a.index for a in assignments}
                 rows = format_rows(self.mixture, self.shared, assignments)
             elif not np.array_equal(roster.streams, streams) or (roster.groups, roster.actor_archives) != groups:
                 raise ValueError('mixture round: the formats built different rosters')
@@ -468,12 +470,13 @@ class MixtureCollector:
             records.append(v2.game_records(result))
             stats.append(result.stats)
             loops.append(v2.loop_summary(result))
-            # finalize borrows fields from segments. Drop those references first, then
-            # replace each field so neither device capacity nor its host copy survives.
+            # finalize borrows fields from segments. Keep the device store when
+            # no other format needs capacity on this rank.
             result.segments.clear()
             del result
-            for name in store.arrays:
-                store.arrays[name] = _host_rows(store, name).copy()
+            if len(active_formats) > 1:
+                for name in store.arrays:
+                    store.arrays[name] = _host_rows(store, name).copy()
             stores.append(store)
             mark('finalize')
             report[item.format_id].update(rows=store.n, dispositions=store.stats['dispositions'])

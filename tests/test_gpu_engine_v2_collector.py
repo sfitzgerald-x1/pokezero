@@ -273,6 +273,10 @@ class SharedKernelTests(unittest.TestCase):
                 self.assertEqual(timing is None, i != 0)
         self.assertEqual((cache.chunk_compilations, len(guards)), (3, 1))
         key = guards[0]
+        for lanes, expected in ((2048, [2048, 512, 128, 32]), (512, [512, 128, 32])):
+            smaller = v2.RefillCollector(engine, observation, config, labels, roster, lanes=lanes, min_lanes=32)
+            self.assertEqual([level.lanes for level in smaller.levels], expected)
+            self.assertNotEqual(key, mc._signature(smaller, params))
         for value in (j.zeros(2, j.int32), j.zeros((), j.float32)):
             changed = (dict(params[0], actor=value), *params[1:])
             self.assertNotEqual(key, mc._signature(collector, changed))
@@ -299,6 +303,52 @@ class SharedKernelTests(unittest.TestCase):
 
 
 class RefillCollectorTests(unittest.TestCase):
+    def test_min_lanes_cli(self):
+        from gpu_engine import v2_fused
+        argv = ['--reference-run', 'ref', '--out', 'out', '--lanes', '512']
+        default = v2_fused.parse_args(argv)
+        self.assertEqual(default.collector_min_lanes, 128)
+        self.assertEqual(v2_fused.parse_args([*argv, '--lanes', '4']).collector_min_lanes, 128)
+        for invalid in ('0', '-1', '513', '1.5'):
+            with self.subTest(invalid=invalid), self.assertRaises(SystemExit):
+                v2_fused.parse_args([*argv, '--collector-min-lanes', invalid])
+        small = v2_fused.parse_args([*argv, '--collector-min-lanes', '32'])
+        self.assertEqual(small.collector_min_lanes, 32)
+
+    def test_distributed_report_keeps_each_rank_tail(self):
+        from gpu_engine.v2_distributed import Distribution
+        dist = Distribution(0, 2, None)
+        dist.games_by_round = [8]
+        reports = [dict(iteration=0, games=4, rows=12, snapshot={}, training=dict(steps=1, rows=24),
+                        dispositions={}, opponents={}, phase_seconds={}, iteration_seconds=5., steady_seconds=4.,
+                        audit=[], games_matching_reference=None, collector_levels=dict(tail_seconds=tail))
+                   for tail in (0.1, 2.3)]
+        with patch.object(dist, 'gather', return_value=reports):
+            combined = dist.reduce_report(reports[0])
+        self.assertEqual(combined['collector_levels']['ranks'], [r['collector_levels'] for r in reports])
+
+    def test_smaller_tail_preserves_row_bytes_and_reports_levels(self):
+        from gpu_engine import v2_fused
+        blocks, labels, config, _ = declaration()
+        with seams():
+            _, _, _, baseline = run_v2(blocks, labels, config, lanes=128, min_lanes=128)
+            _, _, result, smaller = run_v2(blocks, labels, config, lanes=128, min_lanes=32)
+        self.assertEqual(baseline.n, smaller.n)
+        self.assertEqual(baseline.arrays.keys(), smaller.arrays.keys())
+        for name, value in baseline.arrays.items():
+            self.assertEqual(np.asarray(value)[:baseline.n].tobytes(),
+                             np.asarray(smaller.arrays[name])[:smaller.n].tobytes(), name)
+        summary = v2_fused.collector_levels(result.stats)
+        first, tail = summary['levels']
+        self.assertEqual((first['lanes'], tail['lanes']), (128, 32))
+        self.assertEqual((first['compactions'], tail['compactions']), (1, 0))
+        self.assertGreater(tail['ticks'], 0)
+        self.assertGreater(tail['seconds'], 0)
+        self.assertEqual(summary['compaction_seconds'], result.stats['compactions'][0]['seconds'])
+        self.assertAlmostEqual(first['tail_seconds'] + tail['tail_seconds'], summary['tail_seconds'])
+        self.assertAlmostEqual(summary['queue_exhausted_seconds'] + summary['tail_seconds'],
+                               result.stats['kernel_seconds'])
+
     def compare_rows(self, original, store):
         import torch
         keys = np.concatenate([k for k, _ in original]);ours = store.to_torch()
