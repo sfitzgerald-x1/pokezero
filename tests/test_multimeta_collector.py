@@ -480,19 +480,24 @@ class CollectorTests(unittest.TestCase):
                     self.assertTrue(value.flags.owndata)
             return merge(parts)
 
-        single = self.mixture(formats=(mixtures.MixtureFormat(NEWER, foundation.TARGET, 1),))
-        for mixture in (single, self.mixture()):
-            buffers, expected = [], []
-            with self.subTest(formats=len(mixture.formats)), patch.object(v2.RefillCollector, 'run', checked_run), \
-                    patch.object(v2, 'finalize', capture), patch.object(mc, 'merge_stores', checked_merge):
-                store = self.collect(self.collector(mixture)).store
-                self.assertEqual(len(expected), len(mixture.formats))
-                self.assertEqual(set(store.arrays), set(expected[0]))
-                for name, value in store.arrays.items():
-                    reference = np.concatenate([part[name] for part in expected])
-                    self.assertIsInstance(value, jax.Array)
-                    self.assertEqual((value.shape, value.dtype), (reference.shape, reference.dtype))
-                    self.assertEqual(np.asarray(value).tobytes(), reference.tobytes(), name)
+        buffers, expected = [], []
+        mixture = self.mixture()
+        with patch.object(v2.RefillCollector, 'run', checked_run), \
+                patch.object(v2, 'finalize', capture), patch.object(mc, 'merge_stores', checked_merge):
+            store = self.collect(self.collector(mixture)).store
+            self.assertEqual(len(expected), len(mixture.formats))
+            self.assertEqual(set(store.arrays), set(expected[0]))
+            for name, value in store.arrays.items():
+                reference = np.concatenate([part[name] for part in expected])
+                self.assertIsInstance(value, jax.Array)
+                self.assertEqual((value.shape, value.dtype), (reference.shape, reference.dtype))
+                self.assertEqual(np.asarray(value).tobytes(), reference.tobytes(), name)
+        # Single-format host-staged store still returns JAX-device arrays from merge_stores.
+        staged = v2.RowStore(expected[0], len(expected[0]['games']), dict(store.binding), dict(store.stats))
+        one = mc.merge_stores([staged])
+        for name, value in one.arrays.items():
+            self.assertIsInstance(value, jax.Array)
+            self.assertEqual(np.asarray(value).tobytes(), expected[0][name].tobytes(), name)
 
     def test_merge_refuses_repeats_and_other_namespaces(self):
         from gpu_engine import mixture_collection, v2_collector as v2
