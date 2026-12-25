@@ -416,6 +416,27 @@ def collector_history_slots(plan, count):
     return v2.history_slots(count)
 
 
+def _round_slices(plan, iteration, shard=None):
+    """Use identical rank bounds for format routing and full-batch construction."""
+    offset = 0
+    for batch in plan.iterations[iteration]:
+        begin, end = (0, len(batch.games)) if shard is None else (
+            max(0, shard[0] - offset), min(len(batch.games), shard[1] - offset))
+        offset += len(batch.games)
+        if end <= begin:
+            continue
+        yield batch, begin, end
+
+
+def _round_streams(plan, iteration, shard=None):
+    for batch, begin, end in _round_slices(plan, iteration, shard):
+        games = batch.games
+        if hasattr(games, 'stream_start'):
+            yield from range(games.stream_start + begin, games.stream_start + end)
+        else:
+            yield from (game.stream_id for game in games[begin:end])
+
+
 def construct(context, backend, iteration, current, past, ordinal, *, shard=None):
     """Original per-block constructor calls and planner assignments for one iteration."""
     import jax
@@ -435,13 +456,7 @@ def construct(context, backend, iteration, current, past, ordinal, *, shard=None
     if outsiders:
         kinds['FROZEN_OUTSIDER'] = 0   # counted within HISTORICAL
     historical = [candidate.archive_sha256 for candidate in window if candidate is not None]
-    offset = 0
-    for batch in plan.iterations[iteration]:
-        begin, end = (0, len(batch.games)) if shard is None else (
-            max(0, shard[0] - offset), min(len(batch.games), shard[1] - offset))
-        offset += len(batch.games)
-        if end <= begin:
-            continue
+    for batch, begin, end in _round_slices(plan, iteration, shard):
         games = batch.games
         assignments = tuple(
             runs.assignment(plan, game, games.first_ordinal + index if ordinal is None else ordinal[game.stream_id],
@@ -2298,7 +2313,8 @@ def main(argv=None, *, distribution=None):
             collected = mixture_collector.collect(
                 lambda prepared, backend: construct(dict(context, prepared=prepared), backend, iteration, current, past,
                                                     ordinal, **shard),
-                round_params, layout_counts=lambda roster, kinds, history: v2c.expected_counts(
+                round_params, streams=list(_round_streams(plan, iteration, **shard)),
+                layout_counts=lambda roster, kinds, history: v2c.expected_counts(
                     roster.groups, roster.games, round_fraction(history)), **item2_finalize)
             roster, (kinds, history) = collected.roster, collected.rest
             rows, loops, records = collected.store, collected.loops, collected.records

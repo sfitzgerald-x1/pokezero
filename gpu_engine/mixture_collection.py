@@ -5,7 +5,7 @@ Compatible formats share numerical executables. A round runs format by format on
 
 1. ``SetSourceMixture.assign(stream id)`` fixes every game's format. It reads the declaration alone, so a resumed or
    re-sharded run draws the same format for the same game.
-2. Each format builds the whole round roster and plays only the games assigned to it. Packed pools supply
+2. Each active format builds the rank's roster and plays only the games assigned to it. Packed pools supply
    the assigned lanes in stream order and fill unused lanes from the same segment before selection
    (``v2_collector.select_games``). All its array shapes are the round's, so a format's kernels compile once, whatever
    its share of a round.
@@ -39,7 +39,7 @@ class FormatBackend(RuntimeBackend):
     segments = None   # the format's segment manifest
     loaded = None     # the index of the segment ``pool`` holds
     progress = None
-    packed = None   # (sampling seed, weights, format index, shared offsets by batch stream start)
+    packed = None   # (sampling seed, weights, block games, format index, shared offsets by batch stream start)
 
     def __init__(self, device: Any, shared: Any):
         super().__init__(device.prepared, device.pool, gender_policy=device.gender_policy)
@@ -108,9 +108,9 @@ class FormatBackend(RuntimeBackend):
     def _construct(self, batch):
         if self.packed is not None:
             from pokezero.mixture_schedule import lanes
-            seed, weights, index, offsets = self.packed
+            seed, weights, block_games, index, offsets = self.packed
             stream, count = batch.games.stream_start, len(batch.games)
-            active = lanes(seed, weights, stream, count)[index]
+            active = lanes(seed, weights, stream, count, block_games)[index]
             start = offsets[stream][index]
             if active:
                 self._use_segment(start, start + 2 * len(active))
@@ -349,7 +349,7 @@ class MixtureCollector:
             offsets = dict(zip(starts, prefixes[:-1], strict=True))
             weights = tuple(f.weight for f in self.mixture.formats)
             for index, backend in enumerate(self.backends.values()):
-                backend.packed = self.mixture.sampling_seed, weights, index, offsets
+                backend.packed = self.mixture.sampling_seed, weights, self.mixture.block_games, index, offsets
         admitted = {}
         for item in self.mixture.formats:
             name = item.format_id
@@ -415,14 +415,14 @@ class MixtureCollector:
         self.collectors[format_id] = (key, collector)
         return collector, timings
 
-    def collect(self, build_roster, params_for, *, layout_counts=None, cap_as_tie=False):
-        """Play one round. ``build_roster(prepared, backend)`` returns the whole round's (roster, *rest) in one format's
-        pool; ``params_for(roster)`` returns the actor parameters in its archive order; ``layout_counts(roster, *rest)``
+    def collect(self, build_roster, params_for, *, streams, layout_counts=None, cap_as_tie=False):
+        """Play one round of declared rank-local ``streams``. ``build_roster(prepared, backend)`` returns the whole
+        round's (roster, *rest) in one format's pool; ``params_for(roster)`` returns the actor parameters in its archive order; ``layout_counts(roster, *rest)``
         gives the planned games per actor group. Returns a namespace: ``store``, ``records``, ``stats``, ``loops``,
         ``formats`` (per-format counts), ``assignments``, ``roster`` (the last one, for its archive order), ``rest``,
         ``compile_timings`` (of the formats compiled now), ``row_capacity`` and ``phase_seconds``."""
         stores, records, stats, loops, report, rest = [], [], [], [], {}, None
-        assignments = streams = groups = None
+        groups = None
         compiled, capacity = {}, 0
         phase = dict.fromkeys(('construct', 'collector_compile', 'collect', 'finalize'), 0.)
         clock = time.perf_counter()
@@ -432,27 +432,27 @@ class MixtureCollector:
             now = time.perf_counter()
             phase[name] += now - clock
             clock = now
+        streams = np.asarray(streams)
+        assignments = round_formats(self.mixture, streams)
+        active_formats = {a.index for a in assignments}
+        if not active_formats:
+            raise ValueError('mixture round needs at least one stream')
+        rows = format_rows(self.mixture, self.shared, assignments)
         for index, item in enumerate(self.mixture.formats):
-            device = self.router.for_format(item.format_id)
-            if assignments is not None and index not in active_formats:
+            if index not in active_formats:
                 report[item.format_id] = dict(games=0, rows=0, hidden_unknown=0, hidden_live=0)
                 continue
+            device = self.router.for_format(item.format_id)
             roster, *extra = build_roster(device.prepared, self.backends[item.format_id])
-            if assignments is None:
-                streams, groups = roster.streams.copy(), (roster.groups, roster.actor_archives)
-                assignments, rest = round_formats(self.mixture, streams), extra
-                active_formats = {a.index for a in assignments}
-                rows = format_rows(self.mixture, self.shared, assignments)
-            elif not np.array_equal(roster.streams, streams) or (roster.groups, roster.actor_archives) != groups:
-                raise ValueError('mixture round: the formats built different rosters')
+            if groups is None:
+                groups, rest = (roster.groups, roster.actor_archives), extra
+            if not np.array_equal(roster.streams, streams) or (roster.groups, roster.actor_archives) != groups:
+                raise ValueError('mixture round: roster differs from planned streams or actor groups')
             active = np.asarray([a.index == index for a in assignments])
             report[item.format_id] = dict(
                 games=int(active.sum()), rows=0,
                 hidden_unknown=sum(a.index == index and a.conditioning_id == mixtures.UNKNOWN_FORMAT for a in assignments),
                 hidden_live=sum(a.index == index and a.conditioning_id == mixtures.LIVE_FORMAT for a in assignments))
-            if not active.any():
-                mark('construct')
-                continue
             params = params_for(roster)
             # Without a planner's expectation, spread the lanes by group count alone: a layout that follows one round's
             # draws would recompile the next round.

@@ -315,6 +315,16 @@ scans the declared streams once using the mixture seed and integer weights. Use 
 ranges printed for each pin. Packed jobs list the team counts in `segment_teams`, one per segment.
 Each segment holds whole rounds and splits into nonempty shards that differ by at most one team.
 
+For one format per rank, add `--format-block-games 5000` to both `jobs` and `recipe` and use a positive
+`stream_start` divisible by 5,000. The block number is the absolute stream ID divided by 5,000, rounded down.
+Unaligned shards can span multiple formats. This mode uses the original integer monthly weights, with no
+rounding to 10,000. Smooth weighted round robin breaks ties in declaration order. The sampling seed still
+controls each game's unknown/live draw. Changing the block size changes the declaration digest.
+
+With nine equal formats, eight blocks use eight formats. For the unused format run only the job's
+`manifest` step. It builds a 64-team preparation anchor with no playable segments. The packed recipe records
+`format_team_counts` including zeros. A 60,000-game smoke plays twelve blocks and covers all nine formats.
+
 For a four-rank throughput smoke across the nine registered formats, use a fresh run ID and output paths,
 set `specialize` to null and replace the exclusion in both commands with these arguments.
 
@@ -364,7 +374,7 @@ in the recipe is the reviewer's; a wrong one is refused when the file is read.
 The numbers above show the shape; they are not a recommended recipe. The rules:
 
 - **Formats.** At least two in the trunk. Each is a registered set source with a rule set on the recipe's mechanics
-  revision, on that rule set's simulator build. The trunk's weights are ints that add up to 10,000.
+  revision, on that rule set's simulator build. Legacy trunk weights are integers that add up to 10,000.
 - **Format ids.** `unknown_per_10000` and `live_per_10000` are both positive in the trunk. A later format has no row of
   its own, so its games are shown only as `live/latest` or `unknown`, and the trunk must have trained both.
 - **Pools.** All plain pools of a run hold the same number of teams, reach the run's last team address (two teams per game) and

@@ -317,7 +317,7 @@ class CollectorTests(unittest.TestCase):
     def collect(self, collector):
         from gpu_engine import v2_collector as v2
         return collector.collect(lambda prepared, backend: (v2.roster_from_blocks(self.blocks), dict(SELFPLAY=9), 0),
-                                 lambda roster: self.fixture.params_for(roster.actor_archives))
+                                 lambda roster: self.fixture.params_for(roster.actor_archives), streams=self.streams)
 
     def assert_routed(self, collected, mixture):
         """Every row carries its own game's format tables and conditioning row, and the actor saw that row."""
@@ -460,6 +460,35 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(merged.store.stats['dispositions'], store.stats['dispositions'])
         for name, value in v2.game_records(result).items():
             np.testing.assert_array_equal(merged.records[name], value)
+
+    def test_block_rotation_constructs_only_the_active_format_and_reuses_kernels(self):
+        from gpu_engine import mixture_collection as mc, v2_collector as v2
+        base = self.mixture()
+        mixture = replace(base, formats=tuple(replace(f, weight=1) for f in base.formats), block_games=5000)
+        guards, built = [], []
+        collector = self.collector(mixture, compile_guard=guards.append)
+
+        def build(prepared, backend):
+            built.append(backend)
+            return (v2.roster_from_blocks(blocks),)
+
+        with patch.object(mc, '_host_rows', side_effect=AssertionError('unexpected staging')):
+            for block, name in enumerate((NEWER, OLDER, NEWER), 1):
+                blocks = []
+                for carry, bank, seed in self.blocks:
+                    ids = tuple(s + block * 5000 for s in bank.streams)
+                    blocks.append((carry._replace(streams=carry.streams + block * 5000), replace(bank, streams=ids), seed))
+                streams = self.streams + block * 5000
+                collected = collector.collect(build, lambda r: self.fixture.params_for(r.actor_archives), streams=streams)
+                self.assertEqual(collected.assignments, mc.round_formats(mixture, streams))
+                self.assertEqual(collected.formats[name]['games'], len(streams))
+                self.assertTrue(all(isinstance(v, jax.Array) for v in collected.store.arrays.values()))
+                self.assertEqual(len(built), block)
+                self.assertIs(built[-1], collector.backends[name])
+                self.assertEqual(collected.compile_timings is None, block > 1)
+            with self.assertRaisesRegex(ValueError, 'planned streams'):
+                collector.collect(build, lambda r: None, streams=streams + 1)
+        self.assertEqual(len(guards), 1)
 
     def test_single_active_format_keeps_device_store_and_clears_segments(self):
         from gpu_engine import mixture_collection as mc, v2_collector as v2

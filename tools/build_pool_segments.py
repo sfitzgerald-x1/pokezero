@@ -39,6 +39,9 @@ def check_job(job) -> dict:
         raise ValueError(f'the job schema is {SCHEMA!r}')
     sizes = job['segment_teams']
     numbers = {key: job[key] for key in ('row_start', 'seed_start', 'segments', 'shards_per_segment')}
+    # An unused packed format still needs its own checked preparation anchor.
+    if sizes == [] and type(job['segments']) is int and job['segments'] == 0:
+        del numbers['segments']
     if type(sizes) is not list:
         numbers['segment_teams'] = sizes
     if any(type(value) is not int or value < (key not in ('row_start', 'seed_start')) for key, value in numbers.items()):
@@ -47,7 +50,7 @@ def check_job(job) -> dict:
         if job['row_start'] != 0 or len(sizes) != job['segments'] or any(
                 type(n) is not int or n % 2 or n < job['shards_per_segment'] for n in sizes):
             raise ValueError('packed sizes require zero start and one even team count per segment with nonempty shards')
-        total = sum(sizes)
+        total = sum(sizes) if sizes else pool_segments.ANCHOR_TEAMS
     else:
         if sizes % job['shards_per_segment']:
             raise ValueError('segment_teams is a multiple of shards_per_segment')
@@ -121,7 +124,14 @@ def join_segment(job, index) -> dict:
 def join_manifest(job) -> dict:
     out = Path(job['out'])
     segments = [_finished(out / f'segment-{index:05d}.json', f'segment {index}') for index in range(job['segments'])]
-    anchor = pool_segments.write_anchor(segments[0]['pool']['path'], out / 'anchor.npz')
+    path = out / 'anchor.npz'
+    if segments:
+        anchor = pool_segments.write_anchor(segments[0]['pool']['path'], path)
+    else:
+        from gpu_engine.team_pool import generate_snapshot
+        result = generate_snapshot(path, set_source=job['set_source'], snapshot_root=job['snapshot_root'],
+                                   showdown=job['showdown'], teams=pool_segments.ANCHOR_TEAMS, seed_start=job['seed_start'])
+        anchor = dict(path=str(path), sha256=result['sha256'])
     return pool_segments.write_manifest(out / 'manifest.json', set_source=job['set_source'], anchor=anchor, segments=segments)
 
 

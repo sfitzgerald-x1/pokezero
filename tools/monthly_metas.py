@@ -176,7 +176,7 @@ def normalise(weights, total=WEIGHT_TOTAL) -> list[int]:
     return result
 
 
-def mix(months, excluded=()) -> list[Format]:
+def mix(months, excluded=(), *, normalize=True) -> list[Format]:
     """The formats of the months not excluded. Refuses while one of them is blocked, naming every one."""
     unknown = sorted(set(excluded) - {item.name for item in months})
     if unknown:
@@ -192,7 +192,9 @@ def mix(months, excluded=()) -> list[Format]:
         groups.setdefault(item.commit, []).append(item)
     if len(groups) < 2:
         raise MetaError('a mixture needs at least two formats')
-    weights = normalise([sum(item.weight for item in group) for group in groups.values()])
+    weights = [sum(item.weight for item in group) for group in groups.values()]
+    if normalize:
+        weights = normalise(weights)
     return [Format(f'gen3-{first[commit]}', group[0].pin, commit, group[0].rules, weight, tuple(item.name for item in group))
             for (commit, group), weight in zip(groups.items(), weights)]
 
@@ -223,13 +225,20 @@ def segment_sizes(games, formats, *, bytes_per_team, limit) -> dict[str, int]:
     return dict(segments=rounds // each, segment_teams=each * TEAMS_PER_ROUND, shards_per_segment=each // gcd(each, 5))
 
 
-def draft_options(recipe, *, packed, smoke_games):
+def draft_options(recipe, *, packed, smoke_games, format_block_games=None):
     """Validate before importing the training package or creating job files."""
     trunk = dict(recipe['trunk'])
     if trunk['formats'] != []:
         raise MetaError('the draft recipe has an empty trunk.formats; this step writes it')
     if smoke_games is not None:
         trunk.update(games=smoke_games, smoke=True)
+    if format_block_games is not None:
+        trunk['block_games'] = format_block_games
+    if 'block_games' in trunk and (type(trunk['block_games']) is not int or trunk['block_games'] <= 0):
+        raise MetaError('trunk.block_games must be a positive integer')
+    if 'block_games' in trunk and trunk['addresses']['stream_start'] % trunk['block_games']:
+        print('WARNING: stream_start is not a multiple of block_games. Rank shards of that size will span '
+              'two blocks.', file=sys.stderr)
     if packed:
         trunk['pool_addressing'] = 'packed'
     if trunk.get('pool_addressing', 'global') not in ('global', 'packed'):
@@ -255,7 +264,8 @@ def packed_sizes(offsets, *, bytes_per_team, limit):
                 sizes.append(previous - start)
                 start = previous
         if column[-1] == 0:
-            raise MetaError('a format drew no games and has no segment for its anchor')
+            yield dict(segments=0, segment_teams=[], shards_per_segment=1)
+            continue
         sizes.append(column[-1] - start)
         shards = min(min(sizes), (max(sizes) + 199_999) // 200_000)
         yield dict(segments=len(sizes), segment_teams=sizes, shards_per_segment=shards)
@@ -352,24 +362,29 @@ def _write_new(path, value) -> None:
         stream.write(json.dumps(value, indent=1) + '\n')
 
 
-def _formats(args, months) -> list[Format]:
+def _formats(args, months, trunk) -> list[Format]:
     from pokezero.search_tables import SEARCH_TABLE_PINS
-    formats = mix(months, args.exclude)
+    formats = mix(months, args.exclude, normalize='block_games' not in trunk)
     require_registered(formats, SEARCH_TABLE_PINS)
     return formats
 
 
+def _packed_offsets(trunk, formats):
+    from pokezero.mixture_schedule import prefixes
+    start, count = trunk['addresses']['stream_start'], TEAMS_PER_ROUND // 2
+    ranges = tuple((start + n, count) for n in range(0, trunk['games'], count))
+    return prefixes(trunk['sampling_seed'], tuple(item.weight for item in formats), ranges, trunk.get('block_games'))
+
+
 def write_jobs(args, months) -> None:
-    recipe = draft_options(json.loads(args.draft.read_bytes()), packed=args.packed, smoke_games=args.smoke_games)
+    recipe = draft_options(json.loads(args.draft.read_bytes()), packed=args.packed, smoke_games=args.smoke_games,
+                           format_block_games=getattr(args, 'format_block_games', None))
     import build_pool_segments as builder
-    formats, trunk = _formats(args, months), recipe['trunk']
+    formats, trunk = _formats(args, months, recipe['trunk']), recipe['trunk']
     memory = dict(bytes_per_team=builder.pool_segments.RESIDENT_BYTES_PER_TEAM,
                   limit=builder.pool_segments.RESIDENT_LIMIT_BYTES)
     if trunk.get('pool_addressing') == 'packed':
-        from pokezero.mixture_schedule import prefixes
-        start, count = trunk['addresses']['stream_start'], TEAMS_PER_ROUND // 2
-        ranges = tuple((start + n, count) for n in range(0, trunk['games'], count))
-        offsets = prefixes(trunk['sampling_seed'], tuple(item.weight for item in formats), ranges)
+        offsets = _packed_offsets(trunk, formats)
         plans = packed_sizes(offsets, **memory)
     else:
         plans = [segment_sizes(trunk['games'], len(formats), **memory)] * len(formats)
@@ -379,6 +394,9 @@ def write_jobs(args, months) -> None:
     args.out.mkdir(parents=True)
     for name, document in jobs.items():
         _write_new(args.out / f'{name}.json', document)
+        if not document['segments']:
+            print(f'{name}: 0 teams, run manifest only to prepare the anchor')
+            continue
         sizes = document['segment_teams']
         total = sum(sizes) if type(sizes) is list else sizes * document['segments']
         print(f"{name}: {total} teams, shards 0..{document['segments'] * document['shards_per_segment'] - 1}, "
@@ -386,8 +404,12 @@ def write_jobs(args, months) -> None:
 
 
 def write_recipe(args, months) -> None:
-    recipe = draft_options(json.loads(args.draft.read_bytes()), packed=args.packed, smoke_games=args.smoke_games)
-    formats = _formats(args, months)
+    recipe = draft_options(json.loads(args.draft.read_bytes()), packed=args.packed, smoke_games=args.smoke_games,
+                           format_block_games=getattr(args, 'format_block_games', None))
+    formats = _formats(args, months, recipe['trunk'])
+    trunk = recipe['trunk']
+    if 'block_games' in trunk and trunk.get('pool_addressing') == 'packed':
+        trunk['format_team_counts'] = dict(zip((f.format_id for f in formats), _packed_offsets(trunk, formats)[-1]))
     _write_new(args.out, fill(recipe, formats, checkouts=args.checkouts, pools=args.pools))
     for item in formats:
         print(f"{item.format_id}\t{item.set_source}\t{item.weight}\t{','.join(item.months)}")
@@ -413,6 +435,8 @@ def build_parser():
         step.add_argument('--checkouts', required=True, type=absolute)
         step.add_argument('--pools', required=True, type=absolute)
         step.add_argument('--out', required=True, type=absolute, help='a new folder (jobs) or file (recipe)')
+        step.add_argument('--format-block-games', type=int, metavar='N',
+                          help='assign each absolute block of N streams by smooth weighted round robin')
         step.add_argument('--packed', action='store_true', help='use exact format-local segment rows')
         step.add_argument('--smoke-games', type=int, help='declare a smoke trunk of 2 to 5 whole rounds')
         step.add_argument('--exclude', action='append', default=[], metavar='NAME', help='leave out one month, by name')

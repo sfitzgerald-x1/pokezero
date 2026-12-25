@@ -30,6 +30,7 @@ KEY = 'set_source_mixture'
 SHA_KEY = 'set_source_mixture_sha256'
 SCHEMA = 'pokezero.set_source_mixture.v1'
 SAMPLING_RULE = 'sha256(json[seed,"format",stream])-integer-weights'
+BLOCK_RULE = 'smooth-weighted-round-robin-v1'
 UNKNOWN_FORMAT = 'unknown'
 LIVE_FORMAT = 'live/latest'
 RESERVED_FORMATS = (LIVE_FORMAT, UNKNOWN_FORMAT)
@@ -97,7 +98,8 @@ class FormatAssignment:
 class SetSourceMixture:
     """The whole immutable declaration. ``unknown_per_10000`` and ``live_per_10000``: games out of 10,000 whose format id
     is replaced by ``UNKNOWN_FORMAT`` or ``LIVE_FORMAT``. ``condition``: the model sees format ids (without it no
-    observation changes). The last two are written only when set, so a document without them keeps its digest."""
+    observation changes). Optional fields are omitted at their defaults. With block_games, format
+    routing follows absolute stream blocks in declaration order. Conditioning still uses the seeded per-game draw."""
     formats: tuple[MixtureFormat, ...]
     sampling_seed: int
     category_vocabulary_binding: str
@@ -106,6 +108,7 @@ class SetSourceMixture:
     unknown_per_10000: int = 0
     live_per_10000: int = 0
     condition: bool = False
+    block_games: int | None = None
 
     def __post_init__(self):
         if type(self.formats) not in (tuple, list) or not all(type(item) is MixtureFormat for item in self.formats):
@@ -124,6 +127,8 @@ class SetSourceMixture:
             if len(set(values)) != len(values):
                 raise MixtureError(f'mixture repeats a {what}')
         object.__setattr__(self, 'formats', formats)
+        if self.block_games is not None and (type(self.block_games) is not int or self.block_games <= 0):
+            raise MixtureError('mixture block_games must be a positive integer')
         if type(self.sampling_seed) is not int or not 0 <= self.sampling_seed < 2 ** 63:
             raise MixtureError('mixture sampling seed must be a nonnegative 63-bit int')
         if type(self.unknown_per_10000) is not int or not 0 <= self.unknown_per_10000 < 10_000:
@@ -140,7 +145,9 @@ class SetSourceMixture:
     # -- identity -----------------------------------------------------------
     def document(self) -> dict[str, Any]:
         """The canonical declaration, each pin with its registered lineage digest."""
-        return dict(schema=SCHEMA, sampling_rule=SAMPLING_RULE, sampling_seed=self.sampling_seed,
+        rule = SAMPLING_RULE if self.block_games is None else BLOCK_RULE
+        return dict(schema=SCHEMA, sampling_rule=rule, sampling_seed=self.sampling_seed,
+                    **({'block_games': self.block_games} if self.block_games is not None else {}),
                     unknown_per_10000=self.unknown_per_10000,
                     vocabulary=dict(category_vocabulary_binding=self.category_vocabulary_binding,
                                     category_vocab_size=self.category_vocab_size,
@@ -181,8 +188,11 @@ class SetSourceMixture:
         """The format of one game, from its declared stream id alone."""
         if type(stream_id) is not int or stream_id < 0:
             raise MixtureError('mixture sampling needs the game\'s nonnegative int stream id')
-        ends = mixture_schedule.boundaries(tuple(f.weight for f in self.formats))
+        weights = tuple(f.weight for f in self.formats)
+        ends = mixture_schedule.boundaries(weights)
         index, digest = mixture_schedule.draw(self.sampling_seed, ends, stream_id)
+        if self.block_games is not None:
+            index = mixture_schedule.block_index(weights, stream_id, self.block_games)
         item = self.formats[index]
         # One draw, two adjacent intervals: adding a live rate never changes which games are hidden as unknown.
         draw = int.from_bytes(digest[8:16], 'big') * 10_000 >> 64
@@ -208,6 +218,7 @@ def from_document(document: Any, *, context: str = KEY) -> SetSourceMixture:
         mixture = SetSourceMixture(
             formats=tuple(MixtureFormat(item['format_id'], item['set_source'], item['weight'])
                           for item in document['formats']),
+            block_games=document.get('block_games'),
             sampling_seed=document['sampling_seed'], unknown_per_10000=document['unknown_per_10000'],
             category_vocabulary_binding=vocabulary['category_vocabulary_binding'],
             category_vocab_size=vocabulary['category_vocab_size'],

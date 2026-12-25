@@ -209,6 +209,22 @@ class SegmentFileTests(unittest.TestCase):
             with np.load(segment['pool']['path']) as archive:
                 self.assertEqual(archive['seeds'].tolist(), list(range(1000 + 8 * index, 1008 + 8 * index)))
 
+    def test_zero_draws_generate_only_a_preparation_anchor(self):
+        out = self.root / 'anchor-only'
+        out.mkdir()
+        job = job_tool.check_job(dict(self.job, out=str(out), row_start=0, segments=0, segment_teams=[],
+                                      shards_per_segment=1))
+        with mock.patch.object(team_pool, 'generate_snapshot',
+                               side_effect=lambda path, **kw: draw(path, kw['teams'], kw['seed_start'])):
+            record = job_tool.join_manifest(job)
+        manifest = pool_segments.check_manifest(json.loads(Path(record['path']).read_bytes()), context='test')
+        self.assertEqual(manifest['segments'], [])
+        self.assertEqual(pool_segments.require_memory([manifest], context='test'), 0)
+        self.assertEqual(pool_segments.training_seeds(manifest, 'packed', 0, 40000), [])
+        pool_segments.require_packed(manifest, ((0,), (0,)), 0, context='test')
+        with self.assertRaisesRegex(ValueError, 'exactly'):
+            pool_segments.require_packed(manifest, ((0,), (2,)), 0, context='test')
+
     def test_a_job_states_a_registered_source_on_its_own_simulator(self):
         for changes, message in ((dict(segment_teams=9), 'multiple'), (dict(segments=0), 'positive'), (dict(row_start=-1), 'nonnegative'),
                                  (dict(seed_start=2**32 - 1), '32-bit'), (dict(out='relative'), 'absolute'),
@@ -420,6 +436,42 @@ class PackedSmokeTests(unittest.TestCase):
             self.assertEqual(committed, dict(stripped, pool_addressing='packed'))
             self.assertNotIn('pool_addressing', stripped)
 
+    def test_block_recipe_plan_worker_and_shards_agree(self):
+        from gpu_engine import v2_fused
+        from pokezero.v2_distributed import shard_bounds
+        metas = lineages.tool('monthly_metas')
+        self.trunk.update(formats=[])
+        self.trunk['addresses']['stream_start'] = 10 * MILLION
+        draft, recipe = self.root / 'draft.json', self.root / 'recipe.json'
+        draft.write_text(json.dumps(self.recipe))
+        formats = []
+        for pin in (JUNE, SEPTEMBER):
+            directory = self.root / pin
+            directory.mkdir()
+            record = month_manifest(directory, pin, [(0, 20000), (20000, 20000)])
+            shutil.copyfile(record['path'], directory / 'manifest.json')
+            formats.append(NS(format_id=FORMATS[pin], set_source=pin, months=(pin,), weight=1))
+        with mock.patch.object(metas, '_formats', return_value=formats), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(metas.main(['recipe', str(draft), '--out', str(recipe), '--pools', str(self.root),
+                                         '--checkouts', str(self.root), '--packed', '--format-block-games', '5000']), 0)
+        self.recipe = json.loads(recipe.read_bytes())
+        runs = self.build()
+        plan = runs['trunk'][0]
+        launch = builder.write(self.recipe, runs, self.profile, self.shared, self.root / 'plan')['trunk']
+        declaration = json.loads(Path(launch['declaration']['path']).read_bytes())
+        runtime = json.loads(Path(launch['runtime']['path']).read_bytes())
+        self.assertEqual(declaration[mixtures.KEY]['block_games'], 5000)
+        self.assertEqual(v5_worker._load_mixture_inputs(declaration, runtime, 'B0', launch['declaration']['sha256'],
+                                                       material=None).plan, plan)
+        for rank in range(4):
+            streams = list(v2_fused._round_streams(plan, 1, shard_bounds(20000, rank, 4)))
+            start = 10 * MILLION + 20000 + rank * 5000
+            self.assertEqual(streams, list(range(start, start + 5000)))
+            self.assertEqual({plan.set_source_mixture.assign(i).index for i in streams}, {rank % 2})
+        self.recipe['trunk']['format_team_counts'][FORMATS[JUNE]] += 2
+        with self.assertRaisesRegex(ValueError, 'format_team_counts'):
+            self.build()
+
     def test_short_plan_round_trip_and_refusals(self):
         from gpu_engine import v2_fused
         runs = self.build()
@@ -453,6 +505,21 @@ class PackedSmokeTests(unittest.TestCase):
 
     @unittest.skipIf(jax is None, 'JAX required')
     def test_packed_and_global_play_identical_teams_across_rank_slices_and_resume(self):
+        self.assert_packed_matches_global()
+
+    @unittest.skipIf(jax is None, 'JAX required')
+    def test_block_packed_and_global_agree_across_rank_slices_and_resume(self):
+        self.trunk['block_games'] = 5000
+        self.trunk['addresses']['stream_start'] = 10 * MILLION
+        for member in self.trunk['formats']:
+            member['weight'] = 1
+            member['pool_segments'] = month_manifest(self.root, member['set_source'],
+                                                     [(0, 20000), (20000, 20000)], label='-blocks')
+        self.mixture = builder.trunk_mixture(self.trunk, self.shared)
+        self.groups = self.mixture.lanes(range(10 * MILLION, 10 * MILLION + 40000))
+        self.assert_packed_matches_global()
+
+    def assert_packed_matches_global(self):
         from gpu_engine import mixture_collection as collection, v5_device_rollout as rollout
         from dataclasses import replace
         class Observation(NamedTuple):
