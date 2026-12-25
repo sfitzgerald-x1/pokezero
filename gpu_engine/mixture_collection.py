@@ -145,6 +145,11 @@ def format_rows(mixture: mixtures.SetSourceMixture, shared: Any, assignments: An
     return np.asarray([shared.format_row(item.conditioning_id) for item in assignments], np.int32)
 
 
+def _host_rows(store: v2.RowStore, name: str) -> np.ndarray:
+    # Slice on the host so the actual row count never specializes a JAX slice.
+    return np.asarray(jax.device_get(store.arrays[name]))[:store.n]
+
+
 def merge_stores(parts: Any) -> v2.RowStore:
     """One learner store from the formats' stores: the same namespaces, no repeated (stream, frame, owner), no game in
     two formats. Row order is format order; ``v2_distributed`` puts rows in canonical order before training."""
@@ -164,8 +169,13 @@ def merge_stores(parts: Any) -> v2.RowStore:
     if len(np.unique(streams)) != len(streams) or len(np.unique(joined, axis=0)) != len(joined):
         raise ValueError('mixture merge: a game or decision was collected by two formats')
     if len(parts) == 1:
-        return first
-    arrays = {name: j.concatenate([part.arrays[name][:part.n] for part in parts]) for name in first.arrays}
+        if all(isinstance(value, jax.Array) for value in first.arrays.values()):
+            return first
+        arrays = {name: j.asarray(_host_rows(first, name)) for name in first.arrays}
+        jax.block_until_ready(arrays)
+        return v2.RowStore(arrays, first.n, first.binding, first.stats)
+    arrays = {name: j.asarray(np.concatenate([_host_rows(part, name) for part in parts], axis=0))
+              for name in first.arrays}
     jax.block_until_ready(arrays)
     stats = {}
     for part in parts:
@@ -455,11 +465,16 @@ class MixtureCollector:
             result = collector.run(params)
             mark('collect')
             store = v2.finalize(result, loss_config=self.plan.loss, discount=self.plan.discount, cap_as_tie=cap_as_tie)
-            stores.append(store)
             records.append(v2.game_records(result))
             stats.append(result.stats)
             loops.append(v2.loop_summary(result))
-            result.segments.clear()   # the store holds its own references
+            # finalize borrows fields from segments. Drop those references first, then
+            # replace each field so neither device capacity nor its host copy survives.
+            result.segments.clear()
+            del result
+            for name in store.arrays:
+                store.arrays[name] = _host_rows(store, name).copy()
+            stores.append(store)
             mark('finalize')
             report[item.format_id].update(rows=store.n, dispositions=store.stats['dispositions'])
             if self.progress is not None:
