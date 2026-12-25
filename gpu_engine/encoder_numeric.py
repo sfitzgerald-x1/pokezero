@@ -3,9 +3,12 @@
 The source encoder evaluates rational features in binary64 before storing
 float32. XLA's reciprocal multiplication (including GPU dynamic division)
 does not preserve those bits. These bounded integer domains are evaluated on
-the host and embedded as constants in the compiled readout.
+the host. Collectors supply the large lookups as read-only device arguments.
 """
-from functools import lru_cache
+from contextlib import contextmanager
+from contextvars import ContextVar
+from functools import lru_cache, wraps
+from typing import NamedTuple
 
 import jax
 import jax.numpy as j
@@ -110,7 +113,37 @@ def _ratio_table(limit, pair):
     return np.stack((high, (exact - high.astype(np.float64)).astype(np.float32)), axis=-1)
 
 
-@trace_memo.memoize
+class NumericTables(NamedTuple):
+    ratio_714: object
+    ratio_pair_714: object
+    ratio_pair_100: object
+    ratio_64: object
+
+
+_LOOKUPS = {(714, False): 'ratio_714', (714, True): 'ratio_pair_714',
+            (100, True): 'ratio_pair_100', (64, False): 'ratio_64'}
+_BOUND = ContextVar('encoder_numeric_tables', default=None)
+
+
+@lru_cache(None)
+def _device_tables(device):
+    return NumericTables(**{name: jax.device_put(_ratio_table(*key), device)
+                            for key, name in _LOOKUPS.items()})
+
+
+def numeric_tables():
+    return _device_tables(jax.config.jax_default_device or jax.local_devices()[0])
+
+
+@contextmanager
+def bind_tables(tables):
+    token = _BOUND.set(tables)
+    try:
+        yield
+    finally:
+        _BOUND.reset(token)
+
+
 def ratio(numerator, denominator, *, limit=714, pair=False):
     """Bounded nonnegative integer ratio; denominator zero has legacy value 1.
 
@@ -120,12 +153,23 @@ def ratio(numerator, denominator, *, limit=714, pair=False):
     positive int32 denominator domain through integer long division, including
     the binary64 rounding performed by Python. No device float division runs.
     """
-    if _concrete(numerator, denominator):
+    # Resolve the context before memoization so a replay always receives
+    # the current lookup tracer, even across lowerings in one Session.
+    tables = _BOUND.get()
+    name = _LOOKUPS.get((limit, pair))
+    lookup = None if tables is None or name is None else getattr(tables, name)
+    return _memo_ratio(numerator, denominator, limit=limit, pair=pair, lookup=lookup)
+
+
+@trace_memo.memoize
+@wraps(ratio)  # retain the public helper name in trace_memo counters
+def _memo_ratio(numerator, denominator, *, limit, pair, lookup):
+    if lookup is None and _concrete(numerator, denominator):
         return _RATIO(numerator, denominator, limit=limit, pair=pair)
-    return _ratio_impl(numerator, denominator, limit=limit, pair=pair)
+    return _ratio_impl(numerator, denominator, limit=limit, pair=pair, table_arg=lookup)
 
 
-def _ratio_impl(numerator, denominator, *, limit=714, pair=False):
+def _ratio_impl(numerator, denominator, *, limit=714, pair=False, table_arg=None):
     numerator, denominator = j.broadcast_arrays(j.asarray(numerator), j.asarray(denominator))
     if j.issubdtype(denominator.dtype, j.floating):
         bits = jax.lax.bitcast_convert_type(denominator, j.uint32)
@@ -144,7 +188,7 @@ def _ratio_impl(numerator, denominator, *, limit=714, pair=False):
     d = denominator.astype(j.int32)
     def lookup(_, values):
         n, d, _, _, _ = values
-        table = j.asarray(_ratio_table(limit, pair))
+        table = j.asarray(_ratio_table(limit, pair)) if table_arg is None else table_arg
         return table[j.clip(d, 1, limit), j.clip(n, 0, limit)]
 
     def generic(_, values):

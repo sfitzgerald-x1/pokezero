@@ -455,6 +455,8 @@ class PackedSmokeTests(unittest.TestCase):
     def test_packed_and_global_play_identical_teams_across_rank_slices_and_resume(self):
         from gpu_engine import mixture_collection as collection, v5_device_rollout as rollout
         from dataclasses import replace
+        class Observation(NamedTuple):
+            belief: object = None
         plan = self.build()['trunk'][0]
         first = plan.iterations[0][0].games.team_start
         manifests = mixture_runtime.segment_manifests(self.trunk['formats'], compiled_tree_sha256=TREE)
@@ -479,6 +481,7 @@ class PackedSmokeTests(unittest.TestCase):
 
         def initialize(result, device, shared):
             result.device, result.prepared, result.segments = device, None, device.segments
+            result.labels = None
             result.species_rows = jnp.array([0, -1], jnp.int32)
 
         def collector(packed):
@@ -488,7 +491,8 @@ class PackedSmokeTests(unittest.TestCase):
                 manifest = (dict(manifests[i], data=data[list(self.groups[i])].ravel()) if packed else
                             dict(segments=[dict(row_start=first, team_rows=80_000, pool=dict(sha256='unit'))],
                                  data=data.ravel()))
-                devices[item.format_id] = NS(format_id=item.format_id, segments=manifest)
+                devices[item.format_id] = NS(format_id=item.format_id, set_source=item.set_source, segments=manifest,
+                    prepared=NS(engine_tables=None, observation_tables=Observation()))
             router = NS(mixture=self.mixture, for_format=devices.__getitem__)
             return collection.MixtureCollector(replace(plan, pool_addressing='packed' if packed else 'global'),
                                                self.shared, router, lanes=4)

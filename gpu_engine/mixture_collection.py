@@ -1,7 +1,7 @@
 """Device collection for a run declaring a set-source mixture.
 
-Belief tables, posterior tables and constructor truth are compiled constants of a collection kernel, so each format has
-its own backend and its own kernels. One round then runs format by format on the same device:
+Each format owns its admitted backend and supplies tables and truth as runtime inputs.
+Compatible formats share numerical executables. A round runs format by format on the same device:
 
 1. ``SetSourceMixture.assign(stream id)`` fixes every game's format. It reads the declaration alone, so a resumed or
    re-sharded run draws the same format for the same game.
@@ -15,17 +15,18 @@ its own backend and its own kernels. One round then runs format by format on the
 from __future__ import annotations
 
 from contextlib import nullcontext
+from functools import partial
 import json
 import time
-from types import SimpleNamespace
-from typing import Any
+from types import MappingProxyType, SimpleNamespace
+from typing import Any, NamedTuple
 
 import jax
 import jax.numpy as j
 import numpy as np
 
 from pokezero import set_source_mixture as mixtures, v5_run as runs
-from . import v2_collector as v2, v5_device_rollout as rollout
+from . import encoder_numeric, request_view, transition, v2_collector as v2, v5_device_rollout as rollout
 from .v5_device_backend import RuntimeBackend
 
 
@@ -46,6 +47,7 @@ class FormatBackend(RuntimeBackend):
 
     def check_plan(self, plan):
         from pokezero.mixture_runtime import check_plan
+        from pokezero.set_source import lineage
         from pokezero.v5_contract import source_variant_census
         from .mechanics_guard import (refuse_regression_fixture_world, require_admitted_prepared,
                                       require_engine_mechanics_revision, require_prepared_pool)
@@ -53,6 +55,9 @@ class FormatBackend(RuntimeBackend):
         refuse_regression_fixture_world(plan, self.prepared, context=context)
         require_admitted_prepared(self.prepared, context=context)
         require_prepared_pool(self.prepared, self.pool if self.segments is None else self.device.pool, context=context)
+        if (self.prepared is not self.device.prepared
+                or self.prepared.source.metadata.source_hash != lineage(self.device.set_source).source_hash):
+            raise ValueError(f'{context}: prepared tables differ from the declared set source')
         mixture = check_plan(plan, context=context)
         require_engine_mechanics_revision(plan.mechanics_revision, context=context)
         if self.declaration_sha256 is not None:
@@ -206,6 +211,111 @@ def merge_run_stats(parts: Any) -> dict:
     return out
 
 
+_LEXICAL = {'ability': ('ability_category', 'trapper'), 'item': ('item_category',),
+            'move': ('move_category', 'max_pp')}
+
+
+def _lexical_widths(tables):
+    return {kind: max((len(getattr(t.observation.belief, fields[0])) for t in tables
+                       if t.observation.belief is not None), default=0)
+            for kind, fields in _LEXICAL.items()}
+
+
+def _pad_lexical(tables, widths):
+    """Only extend lexical ID ranges. Zero is the empty bucket. No source
+    variants, engine vocabulary rows, priors or valid counts are extended.
+    The first-occurrence scatter cannot select an appended ID, so extra
+    buckets are false and sort after all present IDs.
+    """
+    belief = tables.observation.belief
+    if belief is None:
+        return tables
+    changes = {}
+    for kind, fields in _LEXICAL.items():
+        size = len(getattr(belief, fields[0]))
+        if size == widths[kind]:
+            continue
+        if not 0 < size < widths[kind]:
+            raise ValueError(f'invalid {kind} lookup width')
+        for prefix in ('variant_', 'engine_'):
+            ids = np.asarray(getattr(belief, prefix + kind))
+            if ids.dtype.kind not in 'iu' or np.any((ids < 0) | (ids >= size)):
+                raise ValueError(f'{kind} ID outside original lookup')
+        for field in fields:
+            array = getattr(belief, field)
+            if array.shape != (size,):
+                raise ValueError(f'unaligned lexical table {field}')
+            changes[field] = j.pad(array, (0, widths[kind] - size))
+    if not changes:
+        return tables
+    return tables._replace(observation=tables.observation._replace(belief=belief._replace(**changes)))
+
+
+@jax.jit
+def _initialize(state, engine, belief, numeric):
+    with encoder_numeric.bind_tables(numeric):
+        return transition.initialize_with_public(state, engine, belief_tables=belief)
+
+
+class ExecutableSignature(NamedTuple):
+    static: tuple
+    tree: object
+    leaves: tuple
+    platform: tuple
+    placement: tuple
+
+    def stagger_key(self):
+        # Ranks on the same host use different local device ordinals.
+        return self.static, self.tree, self.leaves, self.platform
+
+
+def _signature(collector, params):
+    roster = collector.roster
+    tables = collector._tables
+    features = tables.observation.features
+    law = getattr(tables.observation.belief, 'law', None)
+    static = (roster.games, roster.groups, len(roster.actor_archives),
+              tuple((level.layout, level.refill) for level in collector.levels),
+              runs._sha(collector.model_config.metadata()), roster.bindings.category_sha256,
+              roster.bindings.label_vocabulary.sha256,
+              request_view.switch_legality_of(tables.observation),
+              bool(getattr(features, 'stats_enabled', False)), None if law is None else int(law),
+              collector.bind_calc(params), collector.max_requests, collector.chunk_steps,
+              collector.rows_per_game, collector.row_capacity(), collector.donate, collector.emit_frames,
+              collector.telemetry, collector.calc_gate, collector.skip_dead_actors, collector.skip_diagnostics)
+    arrays, tree = jax.tree.flatten((params, roster.device, tables, collector._numeric))
+    leaves = tuple((x.shape, str(x.dtype), x.weak_type) for x in map(jax.typeof, arrays))
+    device = jax.config.jax_default_device or jax.local_devices()[0]
+    placement = tuple((getattr(x, 'committed', False), getattr(x, 'sharding', None)) for x in arrays)
+    return ExecutableSignature(static, tree, leaves, (device.platform, device.device_kind), (device, placement))
+
+
+class ExecutableCache:
+    """Worker-local AOT programs only. Never cache a backend or a bound kernel here."""
+
+    def __init__(self):
+        self._programs = {}
+        self.chunk_compilations = 0
+
+    def bind(self, collector, params, compile_guard, threads):
+        key = _signature(collector, params)
+        if key in self._programs:
+            collector._exe = self._programs[key].copy()
+            return None
+        # A rebound roster can have different parameter or device signatures.
+        collector._exe.clear()
+        collector._jit.clear()
+        collector.compile_seconds.clear()
+        guard = compile_guard(key)
+        with guard if guard is not None else nullcontext():
+            timings = dict(collector.compile(params, threads=threads))
+        if guard is not None:
+            timings['stagger'] = guard.report
+        self._programs[key] = collector._exe.copy()
+        self.chunk_compilations += len(collector.levels)
+        return timings
+
+
 class MixtureCollector:
     """Every format's backend and refill collector for one run."""
 
@@ -230,29 +340,67 @@ class MixtureCollector:
             weights = tuple(f.weight for f in self.mixture.formats)
             for index, backend in enumerate(self.backends.values()):
                 backend.packed = self.mixture.sampling_seed, weights, index, offsets
-        for backend in self.backends.values():
+        admitted = {}
+        for item in self.mixture.formats:
+            name = item.format_id
+            device = router.for_format(name)
+            if device.format_id != name or device.set_source != item.set_source:
+                raise ValueError(f'mixture format {name!r}: wrong format or set source')
+            backend = self.backends[name]
             backend.check_plan(plan)
             backend.progress = progress
+            admitted[name] = v2.FormatTables(device.prepared.engine_tables, device.prepared.observation_tables,
+                                             backend.labels)
+        widths = _lexical_widths(admitted.values())
+        self._admitted = MappingProxyType(admitted)
+        self._tables = MappingProxyType({name: _pad_lexical(tables, widths) for name, tables in admitted.items()})
+        self.table_census = {}
+        for name, tables in self._tables.items():
+            self.backends[name].initialize = partial(_initialize, engine=tables.engine,
+                belief=tables.observation.belief, numeric=encoder_numeric.numeric_tables())
+            original = dict(jax.tree_util.tree_leaves_with_path(admitted[name]))
+            census = {}
+            for path, value in jax.tree_util.tree_leaves_with_path(tables):
+                aval = jax.typeof(value)
+                census[jax.tree_util.keystr(path)] = dict(shape=aval.shape, dtype=str(aval.dtype),
+                    original_shape=jax.typeof(original[path]).shape, bytes=aval.size * aval.dtype.itemsize)
+            self.table_census[name] = census
+            if progress:
+                progress('MIXTURE_TABLE_CENSUS', format=name, leaves=len(census),
+                         bytes=sum(x['bytes'] for x in census.values()),
+                         padded={k: x for k, x in census.items() if x['original_shape'] != x['shape']})
+        self.executables = ExecutableCache()
         self.compile_threads, self.compile_guard = compile_threads, compile_guard or (lambda key: None)
         self.collectors: dict[str, tuple] = {}   # format id -> (layout key, collector)
 
     def _collector(self, format_id, roster, layout_counts, params):
         """(collector, compile timings): the format's collector rebound to ``roster`` when only the games changed (no
         timings), or a new one when the actor groups, round size or lane layout did."""
-        key = (roster.groups, roster.games, tuple(layout_counts))
+        device = self.router.for_format(format_id).prepared
+        backend = self.backends[format_id]
+        original = self._admitted[format_id]
+        if (device.engine_tables is not original.engine or device.observation_tables is not original.observation
+                or backend.labels is not original.labels):
+            raise ValueError(f'mixture format {format_id!r}: admitted tables changed')
+        key = (roster.groups, roster.games, len(roster.actor_archives), tuple(layout_counts))
         held = self.collectors.get(format_id)
         if held is not None and held[0] == key:
-            return held[1].rebind(roster), None
-        self.collectors.pop(format_id, None)
-        device = self.router.for_format(format_id).prepared
-        collector = v2.RefillCollector(device.engine_tables, device.observation_tables, self.plan.model,
-                                       self.backends[format_id].labels, roster, lanes=self.lanes,
-                                       max_requests=self.plan.max_requests, layout_counts=layout_counts, **self.options)
-        guard = self.compile_guard((format_id, len(roster.groups), roster.games))
-        with guard if guard is not None else nullcontext():
-            timings = dict(collector.compile(params, threads=self.compile_threads))
-        if guard is not None:
-            timings['stagger'] = guard.report
+            collector = held[1].rebind(roster)
+        else:
+            backend.check_plan(self.plan)
+            collector = v2.RefillCollector(device.engine_tables, device.observation_tables, self.plan.model,
+                                           backend.labels, roster, lanes=self.lanes,
+                                           max_requests=self.plan.max_requests, layout_counts=layout_counts, **self.options)
+            collector._tables = self._tables[format_id]
+        if (collector._tables is not self._tables[format_id] or collector.engine_tables is not original.engine
+                or collector.observation_tables is not original.observation or collector.labels is not original.labels):
+            raise ValueError(f'mixture format {format_id!r}: collector tables changed')
+        timings = self.executables.bind(collector, params, self.compile_guard, self.compile_threads)
+        if self.progress:
+            self.progress('MIXTURE_EXECUTABLE_REUSE', format=format_id, compile_cache_hit=timings is None,
+                          lanes=[x.lanes for x in collector.levels],
+                          chunk_compilations=0 if timings is None else len(collector.levels),
+                          total_chunk_compilations=self.executables.chunk_compilations)
         self.collectors[format_id] = (key, collector)
         return collector, timings
 

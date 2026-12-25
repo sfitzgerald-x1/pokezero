@@ -46,6 +46,7 @@ from pokezero.v5_model import TOKEN_ROLES
 from tests.test_gpu_engine_v5_device_rollout import fixture as base_fixture
 
 
+@jax.tree_util.register_dataclass
 @dataclass(frozen=True, eq=False)
 class _CombatStub:
     shadow_tag: object
@@ -53,12 +54,14 @@ class _CombatStub:
     arena_trap: object
 
 
+@jax.tree_util.register_dataclass
 @dataclass(frozen=True, eq=False)
 class _EngTables:
     struggle: object
     combat: object = None
 
 
+@jax.tree_util.register_dataclass
 @dataclass(frozen=True, eq=False)
 class _ObsTables:
     belief: object = None

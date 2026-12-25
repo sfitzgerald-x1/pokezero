@@ -165,9 +165,9 @@ def prepare(args):
     if mixture is not None:
         refused = [flag for flag, value in (('--v5-calc', getattr(args, 'v5_calc', None)), ('--material', material),
             ('--fixed-token-startup', getattr(args, 'fixed_token_startup', False) or None),
-            # Other ranks would wait for rank 0 to compile a format of which it may have drawn no game.
+            # A rank may never need a specialization used by another rank.
             ('--compile-rank0-first', getattr(args, 'compile_rank0_first', False) or None),
-            # MixtureCollector compiles per-format collectors without restart_cache observe/commit wiring.
+            # The shared mixture cache has no restart_cache observe/commit wiring.
             ('--restart-cache', getattr(args, 'restart_cache', None))) if value is not None]
         if refused:
             # --material names one source's segments; a mixture's runtime document names each format's (pool_segments).
@@ -2206,8 +2206,10 @@ def main(argv=None, *, distribution=None):
                               args.compile_slots, rank0_first=args.compile_rank0_first, key=repr(key))
     if mixture is not None:
         from gpu_engine.mixture_collection import MixtureCollector
+        # Only a cache miss enters the guard. Use the shared signature without
+        # rank-local placement so all ranks wait on the same compilation.
         mixture_collector = MixtureCollector(plan, *context['formats'], lanes=args.lanes, progress=log,
-            compile_threads=args.compile_threads, compile_guard=compile_guard, collector_options=dict(
+            compile_threads=args.compile_threads, compile_guard=lambda key: compile_guard(key.stagger_key()), collector_options=dict(
                 rows_per_game=v2c.DEFAULT_ROWS_PER_GAME * (2 if both_seats else 1), calc_gate=args.v5_calc_live_gate,
                 skip_dead_actors=args.collector_skip_dead_actors, **item2_collector))
     reference_ends = {e['payload']['stream_id']: e['payload'] for e in events if e['kind'] == 'GAME_END'}

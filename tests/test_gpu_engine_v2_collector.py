@@ -21,6 +21,7 @@ from pokezero.v5_model import TOKEN_ROLES
 from pokezero.v5_loss import V5LossConfig
 from tests.test_gpu_engine_v5_device_rollout import fixture
 
+@jax.tree_util.register_dataclass
 @dataclass(frozen=True, eq=False)
 class StandInEngineTables:
     struggle: object
@@ -32,6 +33,10 @@ class _StandInFeatures:
     switch_legality: str = 'request'
 
 
+jax.tree_util.register_dataclass(_StandInFeatures, data_fields=[], meta_fields=['switch_legality'])
+
+
+@jax.tree_util.register_dataclass
 @dataclass(frozen=True, eq=False)
 class StandInObservationTables:
     belief: object = None
@@ -203,6 +208,94 @@ def live_frames(chunks, *, v2_frames):
             out[key] = {name: np.asarray(getattr(frames, name)[t, lane]) for name in d.Frames._fields
                 if getattr(frames, name) is not None and name not in ('actor_indices',)}
     return out
+
+
+class SharedKernelTests(unittest.TestCase):
+    def test_numeric_lookup_arguments_and_memo_replay(self):
+        from gpu_engine import encoder_numeric as en, trace_memo
+        tables = en.numeric_tables()
+
+        def ratios(n, d):
+            return tuple(en.ratio(n + offset, d, limit=limit, pair=pair)
+                         for limit, pair in ((714, False), (714, True), (100, True), (64, False))
+                         for offset in (0, 1))
+
+        def bound(n, d, values):
+            with en.bind_tables(values):
+                return ratios(n, d)
+
+        inputs = (j.array([0, 1, 2, 4, 12], j.int32), j.array([0, 3, 7, 9, 64], j.int32))
+        with trace_memo.Session(active=True) as memo:
+            lowered = jax.jit(bound).lower(*inputs, tables)
+        self.assertGreater(memo.stats()['gpu_engine.encoder_numeric.ratio']['hits'], 0)
+        memo.close()
+        text = lowered.as_text()
+        for table in tables:
+            shape = 'tensor<' + 'x'.join(map(str, table.shape)) + 'xf32>'
+            self.assertIn(shape, text)
+            self.assertFalse(any('stablehlo.constant' in line and shape in line for line in text.splitlines()))
+        compiled = lowered.compile()
+        optimized = compiled.as_text()
+        print('ratio lookup census', len(text), 'StableHLO chars,', len(optimized), 'optimized HLO chars')
+        for table in tables:
+            shape = 'f32[' + ','.join(map(str, table.shape)) + ']'
+            self.assertFalse(any('constant(' in line and shape in line for line in optimized.splitlines()))
+        for args in (inputs, (inputs[0], j.array([1, 65, 101, 714, 715], j.int32))):
+            for expected, actual in zip(ratios(*args), compiled(*args, tables), strict=True):
+                self.assertEqual(np.asarray(expected).tobytes(), np.asarray(actual).tobytes())
+        # Both the first call and its replay must read the actual argument.
+        changed = tables._replace(ratio_714=j.zeros_like(tables.ratio_714))
+        for value in compiled(*inputs, changed)[:2]:
+            self.assertFalse(np.asarray(value).any())
+        with en.bind_tables(changed):
+            with self.assertRaises(RuntimeError), en.bind_tables(tables):
+                raise RuntimeError()
+            self.assertEqual(float(en.ratio(1, 2)), 0.)
+        self.assertEqual(float(en.ratio(1, 2)), .5)
+
+    def test_cache_uses_layout_and_abstract_inputs(self):
+        from gpu_engine import mixture_collection as mc
+        blocks, labels, config, _ = declaration()
+        roster = v2.roster_from_blocks(blocks)
+        params = params_for(roster.actor_archives)
+        cache = mc.ExecutableCache()
+        guards = []
+        engine, observation = admitted_tables()
+        for i in range(9):
+            collector = v2.RefillCollector(engine, observation, config, labels, roster, lanes=2048)
+            self.assertEqual([level.lanes for level in collector.levels], [2048, 512, 128])
+            def compile_stub(*args, **kwargs):
+                collector._exe.update({('kernel', level): object() for level in range(3)})
+                return {}
+            with patch.object(collector, 'compile', side_effect=compile_stub) as compile_call:
+                timing = cache.bind(collector, params, guards.append, None)
+                self.assertEqual(compile_call.call_count, int(i == 0))
+                self.assertEqual(timing is None, i != 0)
+        self.assertEqual((cache.chunk_compilations, len(guards)), (3, 1))
+        key = guards[0]
+        for value in (j.zeros(2, j.int32), j.zeros((), j.float32)):
+            changed = (dict(params[0], actor=value), *params[1:])
+            self.assertNotEqual(key, mc._signature(collector, changed))
+        other = v2.RefillCollector(engine, observation, config, labels, roster, lanes=2048, telemetry=True)
+        self.assertNotEqual(key, mc._signature(other, params))
+
+    def test_padding_keeps_lexical_buckets_and_original_bounds(self):
+        from gpu_engine import engine_device_belief as belief, mixture_collection as mc, public_belief_features as features
+        ids = j.array([[1, 2, 1, 0]], j.int32)
+        small = belief.Tables(*([None] * len(belief.Tables._fields)))._replace(
+            item_category=j.array([0, 9, 3]), variant_item=ids, engine_item=ids[0],
+            move_category=j.zeros(1), ability_category=j.zeros(1))
+        obs = e.Tables(*([None] * len(e.Tables._fields)))._replace(belief=small)
+        widths = dict(ability=1, move=1, item=7)
+        padded = mc._pad_lexical(v2.FormatTables(None, obs, None), widths).observation.belief
+        self.assertEqual(padded.item_category.tolist(), [0, 9, 3, 0, 0, 0, 0])
+        def buckets(table):
+            first = features._first_occurrences(ids, ids > 0, len(table.item_category))
+            return table.item_category[features._buckets(first < ids.shape[-1], 6)]
+        np.testing.assert_array_equal(buckets(small), buckets(padded))
+        bad = obs._replace(belief=small._replace(engine_item=j.array([3])))
+        with self.assertRaisesRegex(ValueError, 'original lookup'):
+            mc._pad_lexical(v2.FormatTables(None, bad, None), widths)
 
 
 class RefillCollectorTests(unittest.TestCase):
