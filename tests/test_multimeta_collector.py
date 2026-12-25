@@ -12,6 +12,7 @@ import tempfile
 from types import SimpleNamespace as NS
 import unittest
 from unittest.mock import patch
+import weakref
 
 import numpy as np
 
@@ -454,6 +455,50 @@ class CollectorTests(unittest.TestCase):
         for name, value in v2.game_records(result).items():
             np.testing.assert_array_equal(merged.records[name], value)
 
+    def test_collect_releases_capacity_before_next_run_and_merges_exact_rows(self):
+        from gpu_engine import mixture_collection as mc, v2_collector as v2
+        run, finalize, merge = v2.RefillCollector.run, v2.finalize, mc.merge_stores
+
+        def checked_run(collector, params):
+            self.assertTrue(all(ref() is None for ref in buffers))
+            return run(collector, params)
+
+        def capture(result, **options):
+            store = finalize(result, **options)
+            self.assertGreater(len(store.arrays['categorical_ids']), store.n)
+            buffers.extend(weakref.ref(rows.categorical_ids) for rows, _ in result.segments)
+            buffers.extend(weakref.ref(value) for value in store.arrays.values())
+            expected.append({name: np.asarray(value)[:store.n].copy() for name, value in store.arrays.items()})
+            return store
+
+        def checked_merge(parts):
+            self.assertTrue(all(ref() is None for ref in buffers))
+            for part in parts:
+                for value in part.arrays.values():
+                    self.assertIsInstance(value, np.ndarray)
+                    self.assertEqual(len(value), part.n)
+                    self.assertTrue(value.flags.owndata)
+            return merge(parts)
+
+        buffers, expected = [], []
+        mixture = self.mixture()
+        with patch.object(v2.RefillCollector, 'run', checked_run), \
+                patch.object(v2, 'finalize', capture), patch.object(mc, 'merge_stores', checked_merge):
+            store = self.collect(self.collector(mixture)).store
+            self.assertEqual(len(expected), len(mixture.formats))
+            self.assertEqual(set(store.arrays), set(expected[0]))
+            for name, value in store.arrays.items():
+                reference = np.concatenate([part[name] for part in expected])
+                self.assertIsInstance(value, jax.Array)
+                self.assertEqual((value.shape, value.dtype), (reference.shape, reference.dtype))
+                self.assertEqual(np.asarray(value).tobytes(), reference.tobytes(), name)
+        # Single-format host-staged store still returns JAX-device arrays from merge_stores.
+        staged = v2.RowStore(expected[0], len(expected[0]['games']), dict(store.binding), dict(store.stats))
+        one = mc.merge_stores([staged])
+        for name, value in one.arrays.items():
+            self.assertIsInstance(value, jax.Array)
+            self.assertEqual(np.asarray(value).tobytes(), expected[0][name].tobytes(), name)
+
     def test_merge_refuses_repeats_and_other_namespaces(self):
         from gpu_engine import mixture_collection, v2_collector as v2
         store = self.collect(self.collector(self.mixture())).store
@@ -462,6 +507,16 @@ class CollectorTests(unittest.TestCase):
         other = v2.RowStore(store.arrays, store.n, dict(store.binding, category_vocabulary_sha256='9' * 64), store.stats)
         with self.assertRaisesRegex(ValueError, 'one shared vocabulary'):
             mixture_collection.merge_stores([store, other])
+        host = {name: np.asarray(value).copy() for name, value in store.arrays.items()}
+        host['frames'] += host['frames'].max() + 1   # same games, distinct decisions
+        with self.assertRaisesRegex(ValueError, 'collected by two formats'):
+            mixture_collection.merge_stores([store, replace(store, arrays=host)])
+        for frames in (host['frames'].astype(np.float32), host['frames'][:, None]):
+            with self.assertRaisesRegex(ValueError, 'frames differs in type or row shape'):
+                mixture_collection.merge_stores([store, replace(store, arrays=dict(host, frames=frames))])
+        host.pop('frames')
+        with self.assertRaisesRegex(ValueError, 'one shared vocabulary'):
+            mixture_collection.merge_stores([store, replace(store, arrays=host)])
         with self.assertRaises(ValueError):
             mixture_collection.merge_stores([])
         records = dict(streams=np.array([1, 2]), status=np.array([0, 0]))
