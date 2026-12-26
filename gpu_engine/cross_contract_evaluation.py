@@ -222,10 +222,13 @@ def _reader(path, kind, world, *, token='UNKNOWN', vocabulary=None, wise_ft=None
                 raise ValueError('legacy v5 requires self_moves and v5_calc')
             declared_binding.check_calculator_inputs(meta['v5_calc'], set_posterior_law=law, set_source=None,
                                                      mechanics_revision=None, context='April v5')
+            declared_label_sha = meta.get('model', {}).get('label_vocabulary_sha256')
+            if declared_label_sha not in (world.labels.sha256, world.dex_labels.sha256):
+                raise ValueError('v5 actor category/label namespace differs')
             params, model, _ = v5_model.load(
                 path, expected_archive_sha256=digest, expected_checkpoint_sha256=meta['checkpoint_sha256'],
                 expected_category_vocabulary_sha256=set_source.vocabulary_identities(category)[1],
-                expected_label_vocabulary_sha256=world.labels.sha256, expected_set_posterior_law=law, enable_v5=True)
+                expected_label_vocabulary_sha256=declared_label_sha, expected_set_posterior_law=law, enable_v5=True)
             if model.category_vocab_size != 916:
                 raise ValueError('legacy v5 category size differs')
             _check_calc(world, model, meta['v5_calc'])
@@ -250,6 +253,7 @@ class World:
     dex: object
     source: object
     labels: object
+    dex_labels: object
     legacy: object
     metadata: dict
     april_source: object
@@ -296,9 +300,13 @@ def _world(april_root, engine_root, name='april'):
     source = Gen3RandbatSource.from_showdown_root(april['root'], rules=pin.rules, use_cache=False, node=str(node))
     if source.metadata.source_hash != champion.belief_set_source_hash:
         raise ValueError('expected April belief source')
+    from pokezero.v5_contract import LabelVocabulary
     v2_engine_eval_runner._refuse_law_prior_override(source.metadata.source_hash)
     labels = set_source.label_vocabulary(source, expected_source_hash=champion.belief_set_source_hash)
-    legacy = set_source.category_vocabulary(april['root'], april['root'], dex=declared_binding.checked_dex(old))
+    april_dex = declared_binding.checked_dex(old)
+    dex_labels = LabelVocabulary.from_public_source(
+        source, move_ids=tuple(sorted(april_dex.moves)), expected_source_hash=champion.belief_set_source_hash)
+    legacy = set_source.category_vocabulary(april['root'], april['root'], dex=april_dex)
     if set_source.vocabulary_identities(legacy) != (champion.category_vocab_sha256,
                                                    set_source._DEFAULT_CATEGORY_BINDING, 916):
         raise ValueError('expected the original April vocabulary')
@@ -322,7 +330,7 @@ def _world(april_root, engine_root, name='april'):
     mechanics_guard.require_pool_engine_mechanics(metadata, declared=ENGINE_MECHANICS_REVISION, context='diagnostic')
     if metadata['compiled_tree']['sha256'] != show['compiled_tree_sha256']:
         raise ValueError('constructor build differs from engine')
-    return World(april, old, show, contract, dex, source, labels, legacy, metadata, april_source, source_labels, name)
+    return World(april, old, show, contract, dex, source, labels, dex_labels, legacy, metadata, april_source, source_labels, name)
 
 
 # Same generator and four little-endian words as regenerate_packed.cjs, with
