@@ -16,12 +16,12 @@ class PromotionTests(unittest.TestCase):
         self.panel = dict(latest='latest', own={w: f'id{i}' for i, w in enumerate(
                               [*map(str, range(6)), *sorted(promotion.REPLAY)])},
                           unknown=[*sorted(promotion.REPLAY), 'excluded'], excluded='excluded',
-                          candidate='a'*64, parent='b'*64, opponents=['max_damage', 'c'*64])
+                          candidate='a'*64, parent='b'*64, opponents=['8'*64, 'c'*64])
         self.rows = []
         self.by_world = {}
 
         def actor(digest, token):
-            return dict(archive_sha256=digest, conditioning_id=token, trained_from=[], run_id='unit',
+            return dict(archive_sha256=digest, conditioning_id=token, trained_from=[], run_id='unit-' + digest[0],
                         plan_arm='B0', checkpoint_sha256=digest, declaration_sha256=digest, runtime_sha256=digest,
                         set_source_mixture_sha256=digest, pool_sha256=digest, trained_formats=['x', 'y'])
 
@@ -30,7 +30,7 @@ class PromotionTests(unittest.TestCase):
                      for i in range(10) for seat in range(2)]
             return dict(schema='pokezero.mixture_evaluation_receipt.v1', ruleset=world, first_cluster=0,
                         candidate=actor(self.panel[who], token), bank_sha256='d'*64, ruleset_sha256='e'*64,
-                        opponent=other if other == 'max_damage' else actor(other, token), max_requests=2,
+                        opponent=actor(other, token), max_requests=2,
                         clusters=10, games=games, result=dict(games=20, ci90=[0, 0]),
                         bank_checked_against_training_seeds=True, bank_unchecked_reasons=[])
 
@@ -187,15 +187,54 @@ class PromotionTests(unittest.TestCase):
                 run('--samples', '1')
             self.assertEqual(run('--synthetic-test', '--samples', '1')['decision'], 'SYNTHETIC_PASS')
 
-    def test_confirmation(self):
-        with self.assertRaisesRegex(ValueError, 'draws'):
-            promotion.evaluate(self.panel, self.rows, self.direct, samples=1)
+    def test_max_damage_is_diagnostic_only(self):
+        first = self.panel['opponents'][0]
+        self.panel['opponents'][0] = 'max_damage'
+        for row in self.rows:
+            if row['opponent']['archive_sha256'] == first:
+                row['opponent'] = 'max_damage'
+        with self.assertRaisesRegex(ValueError, 'max_damage'):
+            promotion.evaluate(self.panel, self.rows, self.direct)
+        self.assertEqual(self.run_gate()['decision'], 'SYNTHETIC_PASS')
+
+    def prepare_confirmation(self):
+        trunk = dict(run_id='unit-b', pool_sha256=self.panel['parent'], team_rows=[0, 10],
+                     declaration_identity='1'*64)
         for row in [*self.rows, self.direct]:
+            for side in (row['candidate'], row['opponent']):
+                if side['archive_sha256'] == self.panel['parent']:
+                    side['ancestor_identity'] = trunk
+                elif side['archive_sha256'] == self.panel['candidate']:
+                    side.update(trained_from=[dict(trunk)], parent_checkpoint_sha256='b'*64)
             n = 8000 if row['ruleset'] == 'latest' else 4000
             row.update(max_requests=250, clusters=n, source_commit='a'*40, registration_sha256='a'*64,
                        inference=promotion.INFERENCE, result=dict(games=n*2))
             win = row['candidate']['archive_sha256'] == self.panel['candidate']
             row['games'] = [(i, seat, 1, False, seat if win else 2) for i in range(n) for seat in (0, 1)]
+
+    def test_confirmation_requires_exact_parent(self):
+        from contextlib import ExitStack
+
+        self.prepare_confirmation()
+        other = dict(self.direct['opponent']['ancestor_identity'], declaration_identity='2'*64)
+        for digest, change, error in [
+                (self.panel['candidate'], dict(trained_from=[]), 'lineage'),
+                (self.panel['candidate'], dict(trained_from=[other]), 'lineage'),
+                (self.panel['candidate'], dict(parent_checkpoint_sha256=None), 'parent checkpoint'),
+                (self.panel['parent'], dict(checkpoint_sha256='9'*64), 'parent checkpoint'),
+                (self.panel['opponents'][0], dict(checkpoint_sha256='c'*64), 'distinct opponent')]:
+            with self.subTest(change=change), ExitStack() as stack:
+                for row in [*self.rows, self.direct]:
+                    for side in (row['candidate'], row['opponent']):
+                        if side['archive_sha256'] == digest:
+                            stack.enter_context(patch.dict(side, change))
+                with self.assertRaisesRegex(ValueError, error):
+                    promotion.evaluate(self.panel, self.rows, self.direct)
+
+    def test_confirmation(self):
+        with self.assertRaisesRegex(ValueError, 'draws'):
+            promotion.evaluate(self.panel, self.rows, self.direct, samples=1)
+        self.prepare_confirmation()
 
         def confirm():
             return promotion.evaluate(self.panel, self.rows, self.direct)
@@ -363,6 +402,20 @@ class ActorTests(unittest.TestCase):
                     (SimpleNamespace(plan=fork.plan, vocabulary={}), pin, options)]:
             with patch.object(self.actor, '_source', side_effect=[left, bad]), self.assertRaisesRegex(ValueError, 'incompatible'):
                 self.actor.export_wise_ft(*self.paths, self.out, **self.pins, alpha=.6)
+
+    def test_raw_evaluation_parent_binding(self):
+        ancestor = {k: self.pins['parent'][k] for k in self.evaluation.ANCESTOR_KEYS}
+        parent, child = [dict(pin) for pin in (self.pins['parent'], self.pins['child'])]
+        for side, path in zip((parent, child), self.paths):
+            side.update(archive=dict(path=str(path), sha256=side.pop('archive_sha256')),
+                        conditioning_id='live/latest', ancestors=[] if side is parent else [ancestor])
+        trunk = self.evaluation.load_side(parent, self.latest, role='candidate').identity()
+        fork = self.evaluation.load_side(child, self.latest, role='candidate').identity()
+        self.assertEqual(fork['trained_from'], [trunk['ancestor_identity']])
+        self.assertEqual(fork['parent_checkpoint_sha256'], trunk['checkpoint_sha256'])
+        child.pop('launch')
+        self.assertNotIn('parent_checkpoint_sha256',
+                         self.evaluation.load_side(child, self.latest, role='candidate').identity())
 
     def test_evaluation(self):
         actor = self.evaluation.load_side(self.side, self.latest, role='candidate')

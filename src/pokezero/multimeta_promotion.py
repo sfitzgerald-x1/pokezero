@@ -2,7 +2,7 @@
 
 The registered panel supplies latest (ruleset), own (ruleset -> format id),
 unknown (four rulesets), excluded (one of those four), candidate and parent
-(archive digests), opponents (two archive digests or "max_damage" for one),
+(archive digests), opponents (two archive digests, with "max_damage" allowed only in diagnostics),
 and optional incumbent (archive digest). Direct is a separate latest receipt.
 Score differences and cap increases are percentage points. Direct scores
 and absolute rates are percentages. Lower bounds use the empirical inverse CDF.
@@ -187,10 +187,13 @@ def evaluate(panel, receipts, direct, *, samples=100_000, seed=0, confirm=True):
             or set(unknown) - own.keys() != {panel['excluded']} or latest in own or latest in unknown
             or (confirm and set(unknown) & own.keys() != REPLAY)
             or any(type(t) is not str or not t or t in (UNKNOWN, LIVE) for t in own.values())
-            or len(set(own.values())) != 9 or len(opponents) != 2 or len(set(opponents)) != 2
+            or len(set(own.values())) != 9 or len(opponents) != 2 or any(type(o) is not str for o in opponents)
+            or len(set(opponents)) != 2
             or candidate in (parent, incumbent)):
         raise ValueError('expected nine own, three replay UNKNOWN, one excluded UNKNOWN, latest and two opponents')
     for opponent in opponents:
+        if confirm and opponent == 'max_damage':
+            raise ValueError('confirmation requires two registered actor opponents, excluding max_damage')
         if opponent != 'max_damage':
             _digest(opponent)
     latest_cell = (latest, LIVE)
@@ -223,8 +226,10 @@ def evaluate(panel, receipts, direct, *, samples=100_000, seed=0, confirm=True):
                 raise ValueError('evaluator source differs')
             evaluator = binding
         for side in (actor, rival):
-            if side == 'max_damage':
+            if not confirm and side == 'max_damage':
                 continue
+            if type(side) is not dict:
+                raise ValueError('expected a registered actor identity')
             _identity(side)
             identity = {k: v for k, v in side.items() if k != 'conditioning_id'}
             if identities.setdefault(side['archive_sha256'], identity) != identity:
@@ -257,6 +262,17 @@ def evaluate(panel, receipts, direct, *, samples=100_000, seed=0, confirm=True):
             raise ValueError('duplicate panel')
         rows[key] = games, receipt['opponent']
     _, games = check(direct, True)
+    if confirm:
+        if len({identities[o]['checkpoint_sha256'] for o in opponents if o in identities}) != 2:
+            raise ValueError('confirmation requires distinct opponent checkpoints')
+        trunk = identities.get(parent)
+        child = identities[candidate]
+        if (not trunk or trunk['trained_from'] or len(child['trained_from']) != 1
+                or child['trained_from'][0] != trunk.get('ancestor_identity')
+                or any(child['trained_from'][0][k] != trunk[k] for k in ('run_id', 'pool_sha256'))):
+            raise ValueError('candidate lineage differs from parent comparator')
+        if 'wise_ft' not in child and child.get('parent_checkpoint_sha256') != trunk['checkpoint_sha256']:
+            raise ValueError('candidate parent checkpoint differs from comparator')
     if 'wise_ft' in identities[candidate]:
         base = identities[candidate]['wise_ft']['parent']
         if (base['archive_sha256'] != parent or parent not in identities or identities[parent]['trained_from']

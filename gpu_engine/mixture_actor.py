@@ -288,12 +288,20 @@ def _source(spec):
 
 def _check_cut(plan, parent, child, launch):
     """Require an authenticated cut even for declarations with launch-only fork pins."""
+    cut = _fork_cut(plan, parent['identity'], child, launch)
+    if cut != parent['checkpoint_sha256']:
+        raise ValueError('WiSE-FT parent checkpoint differs from the declared fork cut or cut is missing')
+    child['parent_checkpoint_sha256'] = cut
+
+
+def _fork_cut(plan, identity, child, launch):
+    """Resolve a raw or blended child's fork cut from its admitted plan and pinned launch."""
     from pokezero import v5_worker as worker
     cuts = []
     frozen = getattr(getattr(plan, 'opponent_pool', None), 'frozen_ancestors', None)
     if frozen is not None:
-        if frozen.parent_identity != parent['identity']['declaration_identity']:
-            raise ValueError('WiSE-FT frozen parent identity differs')
+        if frozen.parent_identity != identity['declaration_identity']:
+            raise ValueError('frozen parent identity differs')
         cuts.append(frozen.parent_checkpoint_sha256)
     if hasattr(plan, 'parent_checkpoint_sha256'):
         cuts.append(plan.parent_checkpoint_sha256)
@@ -302,18 +310,21 @@ def _check_cut(plan, parent, child, launch):
         cut = record['parent']
         argv = record['argv']
         flags = {'--declaration-sha256': child['declaration_sha256'], '--runtime-sha256': child['runtime_sha256'],
-                 '--plan-arm': child['plan_arm'], '--fork-parent-identity': parent['identity']['declaration_identity'],
+                 '--plan-arm': child['plan_arm'], '--fork-parent-identity': identity['declaration_identity'],
                  '--cooldown-parent-sha256': cut['checkpoint_sha256'], '--fork-parent-games': str(cut['games'])}
         if (record['unresolved'] or not argv or record['declaration']['sha256'] != child['declaration_sha256']
                 or record['runtime']['sha256'] != child['runtime_sha256']
-                or cut['declaration_identity'] != parent['identity']['declaration_identity']
+                or cut['declaration_identity'] != identity['declaration_identity']
                 or any(argv.count(k) != 1 or argv[argv.index(k)+1:argv.index(k)+2] != [v] for k, v in flags.items())):
-            raise ValueError('WiSE-FT child launch binding differs')
+            raise ValueError('child launch binding differs')
         child['launch_sha256'] = launch['sha256']
         cuts.append(cut['checkpoint_sha256'])
-    if not cuts or any(cut != parent['checkpoint_sha256'] for cut in cuts):
-        raise ValueError('WiSE-FT parent checkpoint differs from the declared fork cut or cut is missing')
-    child['parent_checkpoint_sha256'] = parent['checkpoint_sha256']
+    if not cuts:
+        return None
+    contract._binding(cuts[0])
+    if any(cut != cuts[0] for cut in cuts):
+        raise ValueError('conflicting parent checkpoint cuts')
+    return cuts[0]
 
 
 def _sources(parent, child, alpha):

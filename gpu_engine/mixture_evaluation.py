@@ -16,7 +16,8 @@ names that world, a registered rule set, and what each policy is shown as its fo
   ``bank_checked_against_training_seeds`` is true only if every one of those runs was compared; otherwise
   ``bank_unchecked_reasons`` says what was not.
 
-The registration has exactly ``KEYS``; a policy has exactly ``SIDE_KEYS`` or ``WISE_KEYS``, and the opponent is one or ``"max_damage"``.
+The registration has exactly ``KEYS``. A raw policy has ``SIDE_KEYS`` plus an optional pinned ``launch`` for a
+specialization whose plan omits the fork cut. A blend has ``WISE_KEYS``. The opponent may also be ``"max_damage"``.
 ``constructor_metadata`` is the header of any pool written by the engine's mechanics build. ``plan_bank`` and the bank's own
 header are checked by the declared evaluator's reader; the bank's ``root_identity.dist_tree`` is the simulator's build, also
 for a historical month, whose own generator build is ``executed_sha256``. The receipt holds digests and outcomes, no paths.
@@ -66,7 +67,7 @@ def check_registration(document: Any) -> dict:
             _exact(side, WISE_KEYS, what)
             _exact(side['wise_ft'], ('parent', 'child', 'alpha'), 'wise_ft')
             continue
-        _exact(side, SIDE_KEYS, f'the {what}')
+        _raw_keys(side, f'the {what}')
         if type(side['ancestors']) is not list:
             raise MixtureEvaluationError(f'the {what}: ancestors is a list, empty when none is supplied')
         for ancestor in side['ancestors']:
@@ -77,6 +78,13 @@ def check_registration(document: Any) -> dict:
     if type(document['max_requests']) is not int or document['max_requests'] <= 0:
         raise MixtureEvaluationError('max_requests is a positive int')
     return document
+
+
+def _raw_keys(side, role):
+    keys = (*SIDE_KEYS, 'launch') if type(side) is dict and 'launch' in side else SIDE_KEYS
+    _exact(side, keys, role)
+    if 'launch' in side:
+        _exact(side['launch'], ('path', 'sha256'), 'specialization launch')
 
 
 def conditioning_row(mixture: Any, shared: Any, target: Any, conditioning_id: Any) -> int | None:
@@ -112,6 +120,8 @@ class Side:
     trained_from: list | None = None    # the archive's lineage; None: the archive does not state one
     ancestors: tuple = ()               # an ``Ancestor`` for each run of it, or none
     wise_ft: dict | None = None
+    ancestor_identity: dict | None = None
+    parent_checkpoint_sha256: str | None = None
 
     def identity(self) -> dict:
         """What the receipt says about it: digests and names, no path."""
@@ -123,6 +133,10 @@ class Side:
                       pool_sha256=self.plan.pool_sha256, trained_from=self.trained_from)
         if self.wise_ft is not None:
             result['wise_ft'] = self.wise_ft
+        if self.ancestor_identity is not None:
+            result['ancestor_identity'] = self.ancestor_identity
+        if self.parent_checkpoint_sha256 is not None:
+            result['parent_checkpoint_sha256'] = self.parent_checkpoint_sha256
         return result
 
 
@@ -174,7 +188,7 @@ def load_side(spec: dict, target: Any, *, role: str) -> Side:
         child = dict(spec['wise_ft']['child'], archive=spec['archive'], conditioning_id=spec['conditioning_id'])
         return Side(child, fork.runtime, fork.plan, shared, params, row, metadata['trained_from'],
                     (Ancestor(trunk.plan, trunk.runtime),), metadata['wise_ft'])
-    _exact(spec, SIDE_KEYS, role)
+    _raw_keys(spec, role)
     declaration, runtime = worker._record(spec['declaration']), worker._record(spec['runtime'])
     if not mixtures._declares(declaration):
         raise MixtureEvaluationError(f'{context}: the run declares no set-source mixture; use the single-source evaluator')
@@ -193,8 +207,18 @@ def load_side(spec: dict, target: Any, *, role: str) -> Side:
     if metadata.get('training_identity') != mixture_runtime.training_identity(plan):
         raise MixtureEvaluationError(f'{context}: training identity including pool addressing differs from the archive')
     trained_from = metadata['trained_from']
+    if 'launch' in spec and not trained_from:
+        raise MixtureEvaluationError('specialization launch requires parent lineage')
+    cut = None
+    if trained_from:
+        child = dict(declaration_sha256=spec['declaration']['sha256'], runtime_sha256=spec['runtime']['sha256'],
+                     plan_arm=spec['plan_arm'])
+        cut = mixture_actor._fork_cut(plan, trained_from[0], child, spec.get('launch'))
+        if cut is not None and metadata.get('parent_checkpoint_sha256', cut) != cut:
+            raise MixtureEvaluationError('parent checkpoint differs from child archive')
     return Side(spec, inputs.runtime, plan, shared, params, row, trained_from,
-                load_ancestors(spec['ancestors'], trained_from, context=context))
+                load_ancestors(spec['ancestors'], trained_from, context=context),
+                ancestor_identity=mixture_runtime.ancestor_identity(declaration), parent_checkpoint_sha256=cut)
 
 
 def _run_unchecked(run: Any, target: Any, addresses: tuple[int, int]) -> str | None:
