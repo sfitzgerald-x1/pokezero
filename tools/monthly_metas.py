@@ -15,7 +15,12 @@ checks it and drives the tools that do the work: ``register_set_source_snapshot.
 A month is never dropped silently. ``jobs`` and ``recipe`` refuse while a month is blocked, unless ``--exclude`` names it.
 Months served by one commit are one format with their weights added, because a mixture names a set source once.
 
-DRAFT.json is a plan recipe whose ``trunk.formats`` is an empty list. A checkout is the folder ``CHECKOUTS/<pin>`` and a
+With --specialize, keep the completed trunk and supply specialize.formats in target-first order.
+Align stream_start to 180000 games. Optional specialize.source_commit overrides only the child runtime revision.
+Each entry gives format_id, set_source, weight and optionally both unknown_per_10000 and live_per_10000.
+Use a fresh pools directory. Child seeds are consecutive across sources, starting after the parent
+segments by default. Otherwise DRAFT.json is a plan recipe whose ``trunk.formats`` is an empty list.
+A checkout is the folder ``CHECKOUTS/<pin>`` and a
 pool is written to ``POOLS/<pin>``. ``docs/set_source.md`` ("Monthly metas") has the whole sequence. Only ``jobs`` and
 ``recipe`` import the package; the rest needs the standard library and git.
 """
@@ -284,27 +289,30 @@ def packed_sizes(offsets, *, bytes_per_team, limit):
         yield dict(segments=len(sizes), segment_teams=sizes, shards_per_segment=shards)
 
 
-def job(recipe, item, sizes, *, schema, checkouts, pools, seed_start) -> dict:
+def job(recipe, item, sizes, *, schema, checkouts, pools, seed_start, name='trunk') -> dict:
     """The build_pool_segments job of one format, with zero-based rows for packed pools."""
-    trunk = recipe['trunk']
+    run = recipe[name]
     return dict(schema=schema, set_source=item.set_source, snapshot_root=str(checkouts / item.set_source),
-                showdown=recipe['runtime']['showdown'], row_start=0 if trunk.get('pool_addressing') == 'packed' else trunk['addresses']['team_start'],
+                showdown=recipe['runtime']['showdown'], row_start=0 if run.get('pool_addressing') == 'packed' else run['addresses']['team_start'],
                 seed_start=seed_start, out=str(pools / item.set_source), **sizes)
 
 
-def fill(recipe, formats, *, checkouts, pools) -> dict:
-    """The draft recipe with its trunk formats, each on its finished segment manifest."""
-    if recipe['trunk']['formats'] != []:
+def fill(recipe, formats, *, checkouts, pools, name='trunk') -> dict:
+    """The draft recipe with its formats, each on its finished segment manifest."""
+    if name == 'trunk' and recipe['trunk']['formats'] != []:
         raise MetaError('the draft recipe has an empty trunk.formats; this step writes it')
     rows = []
-    for item in formats:
+    for index, item in enumerate(formats):
         path = pools / item.set_source / 'manifest.json'
         if not path.is_file():
-            raise MetaError(f'{item.months[0]}: the pool of {item.set_source} has no manifest.json yet')
+            label = item.months[0] if name == 'trunk' else item.format_id
+            raise MetaError(f'{label}: the pool of {item.set_source} has no manifest.json yet')
         rows.append(dict(format_id=item.format_id, set_source=item.set_source, root=str(checkouts / item.set_source),
                          weight=item.weight,
                          pool_segments=dict(path=str(path), sha256=hashlib.sha256(path.read_bytes()).hexdigest())))
-    return dict(recipe, trunk=dict(recipe['trunk'], formats=rows))
+        if name == 'specialize':
+            rows[-1].update(recipe[name]['formats'][index])
+    return {**recipe, name: dict(recipe[name], formats=rows)}
 
 
 # ------------------------------------------------------------------------------------------------------- the commits
@@ -389,22 +397,87 @@ def _packed_offsets(trunk, formats):
     return prefixes(trunk['sampling_seed'], tuple(item.weight for item in formats), ranges, trunk.get('block_games'))
 
 
+def _draft(args, months):
+    recipe = json.loads(args.draft.read_bytes())
+    if not getattr(args, 'specialize', False):
+        recipe = draft_options(recipe, packed=args.packed, smoke_games=args.smoke_games,
+                               format_block_games=getattr(args, 'format_block_games', None),
+                               row_permutation_seed=getattr(args, 'row_permutation_seed', None))
+        return recipe, 'trunk', _formats(args, months, recipe['trunk'])
+    if args.smoke_games is not None or args.exclude:
+        raise MetaError('--specialize uses explicit formats and excludes smoke and month filters')
+    from pokezero import set_source_mixture as mixtures
+    from pokezero.multimeta_trunk import check_seed
+    from pokezero.mixture_schedule import CHILD_STREAM_ALIGNMENT
+    child, trunk = recipe['specialize'], recipe['trunk']
+    if type(child) is not dict or type(child.get('formats')) is not list or len(child['formats']) < 2 or 'format' in child:
+        raise MetaError('specialize.formats needs a target followed by replay formats')
+    child.setdefault('pool_addressing', 'packed')
+    child.setdefault('block_games', 5000)
+    if (child['pool_addressing'] != 'packed' or type(child['block_games']) is not int or child['block_games'] != 5000
+            or args.format_block_games not in (None, 5000) or child['addresses']['stream_start'] % CHILD_STREAM_ALIGNMENT
+            or type(child['games']) is not int or child['games'] <= 0 or child['games'] % 20_000):
+        raise MetaError(f'specialize needs packed 5000-game blocks, whole rounds and stream_start aligned to {CHILD_STREAM_ALIGNMENT}')
+    if args.row_permutation_seed is not None:
+        child['row_permutation_seed'] = args.row_permutation_seed
+    child['row_permutation_seed'] = check_seed(child.get('row_permutation_seed', trunk.get('row_permutation_seed')))
+    parent = {m['format_id']: m['set_source'] for m in trunk['formats']}
+    formats, sources, ids = [], set(), set()
+    for index, row in enumerate(child['formats']):
+        keys = {'format_id', 'set_source', 'weight'}
+        if type(row) is not dict or set(row) not in (keys, keys | {'unknown_per_10000', 'live_per_10000'}):
+            raise MetaError('specialize draft needs weighted pins and optional paired conditioning rates')
+        item = mixtures.MixtureFormat(**row)
+        if 'unknown_per_10000' in row and item.unknown_per_10000 is None:
+            raise MetaError('specialize: member rates must be integers')
+        if index and row.get('live_per_10000', child.get('live_per_10000', 0)):
+            raise MetaError('specialize: replay formats require live_per_10000=0')
+        if item.set_source in sources or item.format_id in ids:
+            raise MetaError('specialize repeats a set source or format')
+        if item.format_id in parent:
+            if parent[item.format_id] != item.set_source:
+                raise MetaError('specialize format differs from the parent source')
+        elif index or item.set_source in parent.values() or item.unknown_per_10000 is None or (
+                item.unknown_per_10000 + item.live_per_10000 != 10_000):
+            raise MetaError('only a reserved-only target can be absent from the parent vocabulary')
+        sources.add(item.set_source)
+        ids.add(item.format_id)
+        formats.append(item)
+    return recipe, 'specialize', formats
+
+
 def write_jobs(args, months) -> None:
-    recipe = draft_options(json.loads(args.draft.read_bytes()), packed=args.packed, smoke_games=args.smoke_games,
-                           format_block_games=getattr(args, 'format_block_games', None),
-                           row_permutation_seed=getattr(args, 'row_permutation_seed', None))
+    recipe, name, formats = _draft(args, months)
     import build_pool_segments as builder
-    formats, trunk = _formats(args, months, recipe['trunk']), recipe['trunk']
+    run = recipe[name]
     memory = dict(bytes_per_team=builder.pool_segments.RESIDENT_BYTES_PER_TEAM,
                   limit=builder.pool_segments.RESIDENT_LIMIT_BYTES)
-    if trunk.get('pool_addressing') == 'packed':
-        offsets = _packed_offsets(trunk, formats)
+    seed = args.seed_start
+    if name == 'specialize':
+        from pokezero import mixture_runtime
+        manifests = mixture_runtime.segment_manifests(recipe['trunk']['formats'],
+            compiled_tree_sha256=recipe['runtime']['showdown']['compiled_tree_sha256'])
+        last = max((s['seed_start'] + s['team_rows'] for m in manifests for s in m['segments']), default=0)
+        if seed is None:
+            seed = last
+        if any(Path(m['pool_segments']['path']).resolve() == (args.pools / m['set_source'] / 'manifest.json').resolve()
+               for m in recipe['trunk']['formats']):
+            raise MetaError('specialize needs a fresh pool directory')
+    if run.get('pool_addressing') == 'packed':
+        offsets = _packed_offsets(run, formats)
         plans = packed_sizes(offsets, **memory)
     else:
-        plans = [segment_sizes(trunk['games'], len(formats), **memory)] * len(formats)
-    jobs = {item.set_source: builder.check_job(job(recipe, item, sizes, schema=builder.SCHEMA, checkouts=args.checkouts,
-                                                   pools=args.pools, seed_start=args.seed_start))
-            for item, sizes in zip(formats, plans, strict=True)}
+        plans = [segment_sizes(run['games'], len(formats), **memory)] * len(formats)
+    jobs = {}
+    for item, sizes in zip(formats, plans, strict=True):
+        jobs[item.set_source] = builder.check_job(job(recipe, item, sizes, schema=builder.SCHEMA, checkouts=args.checkouts,
+                                                      pools=args.pools, seed_start=seed or 0, name=name))
+        if name == 'specialize':
+            stop = seed + sum(sizes['segment_teams'])
+            if any(seed < s['seed_start'] + s['team_rows'] and s['seed_start'] < stop
+                   for m in manifests for s in m['segments']):
+                raise MetaError('specialize team seeds overlap the trunk')
+            seed = stop
     args.out.mkdir(parents=True)
     for name, document in jobs.items():
         _write_new(args.out / f'{name}.json', document)
@@ -418,16 +491,14 @@ def write_jobs(args, months) -> None:
 
 
 def write_recipe(args, months) -> None:
-    recipe = draft_options(json.loads(args.draft.read_bytes()), packed=args.packed, smoke_games=args.smoke_games,
-                           format_block_games=getattr(args, 'format_block_games', None),
-                           row_permutation_seed=getattr(args, 'row_permutation_seed', None))
-    formats = _formats(args, months, recipe['trunk'])
-    trunk = recipe['trunk']
-    if 'block_games' in trunk and trunk.get('pool_addressing') == 'packed':
-        trunk['format_team_counts'] = dict(zip((f.format_id for f in formats), _packed_offsets(trunk, formats)[-1]))
-    _write_new(args.out, fill(recipe, formats, checkouts=args.checkouts, pools=args.pools))
+    recipe, name, formats = _draft(args, months)
+    run = recipe[name]
+    if 'block_games' in run and run.get('pool_addressing') == 'packed':
+        offsets = _packed_offsets(run, formats)
+        run['format_team_counts'] = dict(zip((f.format_id for f in formats), offsets[-1]))
+    _write_new(args.out, fill(recipe, formats, checkouts=args.checkouts, pools=args.pools, name=name))
     for item in formats:
-        print(f"{item.format_id}\t{item.set_source}\t{item.weight}\t{','.join(item.months)}")
+        print(f"{item.format_id}\t{item.set_source}\t{item.weight}\t{','.join(getattr(item, 'months', ()))}")
 
 
 def build_parser():
@@ -452,12 +523,13 @@ def build_parser():
         step.add_argument('--out', required=True, type=absolute, help='a new folder (jobs) or file (recipe)')
         step.add_argument('--format-block-games', type=int, metavar='N',
                           help='assign each absolute block of N streams by smooth weighted round robin')
+        step.add_argument('--specialize', action='store_true', help='build only the packed child of a completed trunk')
         step.add_argument('--packed', action='store_true', help='use exact format-local segment rows')
         step.add_argument('--smoke-games', type=int, help='declare a smoke trunk of 2 to 5 whole rounds')
         step.add_argument('--row-permutation-seed', type=int, help='global learner shuffle (block default 1582026)')
         step.add_argument('--exclude', action='append', default=[], metavar='NAME', help='leave out one month, by name')
         if name == 'jobs':
-            step.add_argument('--seed-start', type=int, default=0, help='the first team seed of every format')
+            step.add_argument('--seed-start', type=int, help='first team seed (trunk default 0, child after trunk)')
     return parser
 
 

@@ -349,7 +349,7 @@ class MixtureCollector:
             offsets = dict(zip(starts, prefixes[:-1], strict=True))
             weights = tuple(f.weight for f in self.mixture.formats)
             for index, backend in enumerate(self.backends.values()):
-                backend.packed = self.mixture.sampling_seed, weights, self.mixture.block_games, index, offsets
+                backend.packed = (self.mixture.sampling_seed, weights, self.mixture.block_games, index, offsets)
         admitted = {}
         for item in self.mixture.formats:
             name = item.format_id

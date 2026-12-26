@@ -223,8 +223,7 @@ def metadata(runtime: Any, declaration: Mapping, *, verify_pool_files: bool = Tr
     if (shared.binding, shared.size, shared.labels.sha256) != (
             mixture.category_vocabulary_binding, mixture.category_vocab_size, mixture.label_vocabulary_sha256):
         raise _refuse('runtime: the shared vocabulary is not the one the mixture declares')
-    for format_id in mixture.conditioning_ids:   # every id a game can be shown has its own row, or it is refused here
-        shared.format_row(format_id)
+    mixture.check_conditioning(shared)
     formats, show = runtime[FORMATS_KEY], runtime['showdown']
     for item in formats:
         worker._absolute(item['root'])
@@ -291,6 +290,8 @@ def prepare_formats(inputs: Any, *, checkout: Any) -> tuple[Any, mixtures.Format
     shared = shared_vocab.from_document(inputs.vocabulary)
     if shared.binding != mixture.category_vocabulary_binding or shared.labels.sha256 != mixture.label_vocabulary_sha256:
         raise _refuse(f'{context}: the shared vocabulary is not the one the mixture declares')
+    if mixture.has_overrides:
+        mixture.check_conditioning(shared)
     genders = inputs.gender_policy
     manifests = None
     if is_segmented(runtime[FORMATS_KEY]):

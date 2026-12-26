@@ -71,13 +71,19 @@ def check_format_id(value: Any, *, reserved: bool = False) -> str:
 
 @dataclass(frozen=True)
 class MixtureFormat:
-    """One format version of the mixture: its id, its pin and its integer weight."""
+    """One weighted pin. Supply both rates to override the defaults. Own-id mass is the remainder."""
     format_id: str
     set_source: str
     weight: int
+    unknown_per_10000: int | None = None
+    live_per_10000: int | None = None
 
     def __post_init__(self):
         check_format_id(self.format_id)
+        unknown, live = self.unknown_per_10000, self.live_per_10000
+        if unknown is not None or live is not None:
+            if type(unknown) is not int or type(live) is not int or min(unknown, live) < 0 or unknown + live > 10_000:
+                raise MixtureError('member conditioning requires both integer rates with a total in 0..10000')
         if self.set_source is None:
             raise MixtureError('mixture format needs a declared set source; the default source is never declared')
         declared_source.check(self.set_source, context=f'mixture format {self.format_id!r}')
@@ -99,7 +105,7 @@ class SetSourceMixture:
     """The whole immutable declaration. ``unknown_per_10000`` and ``live_per_10000``: games out of 10,000 whose format id
     is replaced by ``UNKNOWN_FORMAT`` or ``LIVE_FORMAT``. ``condition``: the model sees format ids (without it no
     observation changes). Optional fields are omitted at their defaults. With block_games, format
-    routing follows absolute stream blocks in declaration order. Conditioning still uses the seeded per-game draw."""
+    routing follows absolute stream blocks. Conditioning still uses the seeded per-game draw."""
     formats: tuple[MixtureFormat, ...]
     sampling_seed: int
     category_vocabulary_binding: str
@@ -122,6 +128,8 @@ class SetSourceMixture:
         if not alone and not 2 <= len(formats) <= MAX_FORMATS:
             raise MixtureError(f'mixture needs 2 to {MAX_FORMATS} formats; one format is a plain set_source declaration, '
                                f'or a conditioned target whose live and unknown rates add up to 10000')
+        if self.has_overrides and (alone or not self.condition):
+            raise MixtureError('member conditioning requires a conditioned multi-format mixture')
         for what in ('format_id', 'set_source'):
             values = [getattr(item, what) for item in formats]
             if len(set(values)) != len(values):
@@ -153,7 +161,9 @@ class SetSourceMixture:
                                     category_vocab_size=self.category_vocab_size,
                                     label_vocabulary_sha256=self.label_vocabulary_sha256),
                     formats=[dict(format_id=item.format_id, set_source=item.set_source,
-                                  set_source_sha256=declared_source.lineage(item.set_source).sha256, weight=item.weight)
+                                  set_source_sha256=declared_source.lineage(item.set_source).sha256, weight=item.weight,
+                                  **(dict(unknown_per_10000=item.unknown_per_10000, live_per_10000=item.live_per_10000)
+                                     if item.unknown_per_10000 is not None else {}))
                              for item in self.formats],
                     **({'live_per_10000': self.live_per_10000} if self.live_per_10000 else {}),
                     **({'condition': True} if self.condition else {}))
@@ -167,9 +177,27 @@ class SetSourceMixture:
         """Every format id a game's observations can carry (none without ``condition``)."""
         if not self.condition:
             return ()
-        own = self.unknown_per_10000 + self.live_per_10000 < 10_000
-        return (*(item.format_id for item in self.formats if own),
-                *((UNKNOWN_FORMAT,) if self.unknown_per_10000 else ()), *((LIVE_FORMAT,) if self.live_per_10000 else ()))
+        rates = [self.rates(item) for item in self.formats]
+        own = [item.format_id for item, pair in zip(self.formats, rates) if sum(pair) < 10_000]
+        if any(unknown for unknown, _ in rates):
+            own.append(UNKNOWN_FORMAT)
+        if any(live for _, live in rates):
+            own.append(LIVE_FORMAT)
+        return tuple(own)
+
+    @property
+    def has_overrides(self) -> bool:
+        return any(item.unknown_per_10000 is not None for item in self.formats)
+
+    def check_conditioning(self, shared: Any) -> None:
+        """Reject any possible token without a parent vocabulary row before drawing a game."""
+        for token in self.conditioning_ids:
+            shared.format_row(token)
+
+    def rates(self, item: MixtureFormat) -> tuple[int, int]:
+        if item.unknown_per_10000 is None:
+            return self.unknown_per_10000, self.live_per_10000
+        return item.unknown_per_10000, item.live_per_10000
 
     @property
     def total_weight(self) -> int:
@@ -196,8 +224,9 @@ class SetSourceMixture:
         item = self.formats[index]
         # One draw, two adjacent intervals: adding a live rate never changes which games are hidden as unknown.
         draw = int.from_bytes(digest[8:16], 'big') * 10_000 >> 64
-        seen = (UNKNOWN_FORMAT if draw < self.unknown_per_10000 else
-                LIVE_FORMAT if draw < self.unknown_per_10000 + self.live_per_10000 else item.format_id)
+        unknown, live = self.rates(item)
+        seen = (UNKNOWN_FORMAT if draw < unknown else
+                LIVE_FORMAT if draw < unknown + live else item.format_id)
         return FormatAssignment(index, item.format_id, item.set_source, seen)
 
     def lanes(self, stream_ids: Iterable[int]) -> tuple[tuple[int, ...], ...]:
@@ -216,7 +245,8 @@ def from_document(document: Any, *, context: str = KEY) -> SetSourceMixture:
     try:
         vocabulary = document['vocabulary']
         mixture = SetSourceMixture(
-            formats=tuple(MixtureFormat(item['format_id'], item['set_source'], item['weight'])
+            formats=tuple(MixtureFormat(item['format_id'], item['set_source'], item['weight'],
+                                        item.get('unknown_per_10000'), item.get('live_per_10000'))
                           for item in document['formats']),
             block_games=document.get('block_games'),
             sampling_seed=document['sampling_seed'], unknown_per_10000=document['unknown_per_10000'],

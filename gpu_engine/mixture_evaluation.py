@@ -81,6 +81,8 @@ def conditioning_row(mixture: Any, shared: Any, target: Any, conditioning_id: An
         if conditioning_id is not None:
             raise MixtureEvaluationError('this run trained without format ids; its conditioning_id is null')
         return None
+    if mixture.has_overrides:
+        mixture.check_conditioning(shared)
     if type(conditioning_id) is not str:
         raise MixtureEvaluationError(f'this run trained with format ids; state one of {mixture.conditioning_ids}')
     if conditioning_id not in mixture.conditioning_ids:
@@ -205,6 +207,8 @@ def bank_unchecked_reasons(sides: Any, target: Any, addresses: tuple[int, int]) 
         elif len(side.ancestors) != len(side.trained_from):
             reasons.append(f"run {name!r} descends from {[item['run_id'] for item in side.trained_from]}, whose declarations "
                            'and runtimes were not supplied')
+        elif not side.trained_from and getattr(side.plan, 'fork_tail_end_lr', None) is not None:
+            reasons.append(f'run {name!r} uses a fork tail but its archive names no parent')
         elif not side.trained_from and len(side.plan.set_source_mixture.formats) == 1:
             reasons.append(f'run {name!r} trains one format, as a specialized run does, but its archive names no parent')
     return list(dict.fromkeys(reason for reason in reasons if reason is not None))

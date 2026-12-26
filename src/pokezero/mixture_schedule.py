@@ -5,6 +5,7 @@ from hashlib import sha256
 from itertools import accumulate, repeat
 from math import gcd
 
+CHILD_STREAM_ALIGNMENT = 180_000  # Common phase zero for 36- and 18-block cycles of 5,000 games.
 SMOKE_ROUNDS = (2, 3, 4, 5)
 
 

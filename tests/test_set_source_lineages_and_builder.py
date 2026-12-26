@@ -514,6 +514,40 @@ class PlanBuilderTests(unittest.TestCase):
             builder.write(self.recipe, self.runs, self.profile, self.shared, out)
         self.assertTrue((out / 'launch.json').is_file())   # an existing folder is never touched
 
+    def test_child_source_changes_only_child_runtime(self):
+        out = self.root / 'source-plan'
+        original = builder.write(self.recipe, self.runs, self.profile, self.shared, out)
+        before = {p.name: p.read_bytes() for p in out.glob('*.json')}
+        # Runtime records include absolute vocabulary paths. Rebuild at the same location.
+        out.rename(self.root / 'original-source-plan')
+        changed = self.changed('specialize', 'source_commit', value='b' * 40)
+        builder.check_recipe(changed)
+        updated = builder.write(changed, self.runs, self.profile, self.shared, out)
+        self.assertEqual(changed['runtime'], self.recipe['runtime'])
+        for name in ('trunk-runtime.json', 'trunk-declaration.json'):
+            self.assertEqual((out / name).read_bytes(), before[name])
+        previous = json.loads(before['specialize-runtime.json'])
+        self.assertEqual(previous['source_commit'], self.recipe['runtime']['source_commit'])
+        payload = (out / 'specialize-runtime.json').read_bytes()
+        self.assertEqual(json.loads(payload), dict(previous, source_commit='b' * 40))
+        digest = updated['specialize']['runtime']['sha256']
+        self.assertEqual(digest, hashlib.sha256(payload).hexdigest())
+        self.assertNotEqual(digest, original['specialize']['runtime']['sha256'])
+
+    def test_packed_child_live_is_target_only(self):
+        target = dict(self.recipe['specialize']['format'], weight=3, unknown_per_10000=1500, live_per_10000=8500)
+        replay = dict(self.recipe['trunk']['formats'][0], weight=1)
+        child = dict(formats=[target, replay], block_games=5000, sampling_seed=4, unknown_per_10000=1500,
+                     live_per_10000=self.recipe['trunk']['live_per_10000'])
+        with self.assertRaisesRegex(builder.PlanError, 'replay'):
+            builder.specialize_mixture(child, self.shared, self.trunk.set_source_mixture)
+        replay.update(unknown_per_10000=1500, live_per_10000=0)
+        builder.specialize_mixture(child, self.shared, self.trunk.set_source_mixture)
+        child['live_per_10000'] = 0
+        replay['live_per_10000'] = 1000
+        with self.assertRaisesRegex(builder.PlanError, 'replay'):
+            builder.specialize_mixture(child, self.shared, self.trunk.set_source_mixture)
+
     def test_a_refused_folder_is_removed(self):
         out, member = self.root / 'refused', self.recipe['trunk']['formats'][0]['constructor_pool']
         original = Path(member['path']).read_bytes()

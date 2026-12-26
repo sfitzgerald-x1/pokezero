@@ -75,7 +75,7 @@ _MODEL_KEYS=('category_vocab_size','category_vocabulary_sha256','arm','replicate
 
 
 def _plan(document,profile,arm,category_vocabulary,set_source=None,mechanics_revision=None,set_source_mixture=None,
-          smoke=False,row_permutation_seed=None):
+          smoke=False,row_permutation_seed=None,packed_child=False):
     from . import v5_run as run,v5_training as training,v5_phasec as phase
     from .v5_model import V5ModelConfig
     from .v5_loss import V5LossConfig
@@ -134,6 +134,9 @@ def _plan(document,profile,arm,category_vocabulary,set_source=None,mechanics_rev
                                                     row_permutation_seed=row_permutation_seed)))
     if result.compact:
         expected=replace(expected,model=replace(expected.model,layers=model.layers,expert_width=model.expert_width))
+    if packed_child:
+        # Plan validates the child history bounds, slot rule and outsider model digests.
+        extras.update(historical_fraction=result.historical_fraction, historical_window=result.historical_window)
     if extras:expected=replace(expected,**extras)
     # The Phase C builders carry the set source and mechanics revision they were given; the document compared here has
     # them removed (its caller, _declared_plan, restores every declared key and compares the whole manifest).
@@ -236,13 +239,18 @@ def _declared_plan(document,profile,arm,category_vocabulary):
     from .multimeta_trunk import read_options
     values.update(read_options(values, rounds=len(document['iterations'])))
     mechanics=document.get('mechanics_revision')
+    packed_child = False
     if 'set_source_mixture' in values:
         from .set_source_mixture import read_declaration as read_mixture
         values['set_source_mixture']=read_mixture(document,context='declaration')
+        packed_child = (len(values['set_source_mixture'].formats) > 1 and values.get('pool_addressing') == 'packed'
+                        and values.get('fork_tail_end_lr') is not None)
+        if values['set_source_mixture'].has_overrides and not packed_child:
+            raise ValueError('target/replay routing requires a packed linear-tail child')
     # The recipe is rebuilt with the mixture, whose shared vocabularies are not the champion's.
     mixture={k:values[k] for k in ('set_source_mixture','smoke','row_permutation_seed') if k in values}
     plan=replace(_plan(rest,profile,arm,category_vocabulary,set_source=document.get('set_source'),
-        mechanics_revision=mechanics,**mixture),**values)
+        mechanics_revision=mechanics,packed_child=packed_child,**mixture),**values)
     if run._json(plan.manifest())!=run._json(document):raise ValueError('full original plan differs; no default or discarded fields')
     return plan
 
