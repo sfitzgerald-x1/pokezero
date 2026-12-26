@@ -6,6 +6,8 @@ unknown (four rulesets), excluded (one of those four), candidate and parent
 and optional incumbent (archive digest). Direct is a separate latest receipt.
 Score differences and cap increases are percentage points. Direct scores
 and absolute rates are percentages. Lower bounds use the empirical inverse CDF.
+Confirmation is the default. confirm=False is for reduced tests only and can
+return SYNTHETIC_PASS or REJECT. Each report cell names both its ruleset and token.
 """
 from collections import Counter
 from fractions import Fraction
@@ -28,12 +30,12 @@ def _digest(value):
 def _games(receipt):
     if (receipt['schema'] != 'pokezero.mixture_evaluation_receipt.v1'
             or receipt['bank_checked_against_training_seeds'] is not True or receipt['bank_unchecked_reasons'] != []
-            or any(section.get(key, 0) for section in (receipt, receipt['result'])
+            or any(type(section.get(key, 0)) is not int or section.get(key, 0) != 0 for section in (receipt, receipt['result'])
                    for key in ('missing', 'refused', 'missing_games', 'refused_games'))):
         raise ValueError('unchecked bank or missing/refused games')
     n, limit = receipt['clusters'], receipt['max_requests']
     if (type(n) is not int or n <= 0 or type(limit) is not int or limit <= 0
-            or len(receipt['games']) != 2*n or receipt['result']['games'] != 2*n):
+            or type(receipt['result']['games']) is not int or len(receipt['games']) != 2*n or receipt['result']['games'] != 2*n):
         raise ValueError('incomplete evaluation panel')
     games = {}
     for seed, seat, requests, cap, winner in receipt['games']:
@@ -55,7 +57,7 @@ def _bootstrap(values, samples, rng):
     bins = sorted(counts)
     if len(bins) == 1:
         return [bins[0] * n] * samples
-    if not hasattr(rng, 'binomialvariate'):  # Python before 3.12
+    if not hasattr(rng, 'binomialvariate') or len(bins) * 8 > n:
         return [sum(rng.choices(values, k=n)) for _ in range(samples)]
     draws = []
     for _ in range(samples):
@@ -88,85 +90,196 @@ def _rates(games):
                 cap_rate=100 * mean(cap for _, cap in games.values()))
 
 
-def evaluate(panel, receipts, direct, *, samples=100_000, seed=0):
-    if type(samples) is not int or samples <= 0 or type(seed) is not int:
-        raise ValueError('positive bootstrap count and integer seed required')
-    rng = random.Random(seed)
+INFERENCE = 'public_raw_greedy_float32'
+LIVE = 'live/latest'
+UNKNOWN = 'unknown'
+REPLAY = {'gen3rb-2026-03', 'gen3rb-2026-08', 'gen3rb-2026-12'}
+
+
+def _joint_bootstrap(columns, samples, rng):
+    """Stratify seeds by which cells use them, including partially overlapping banks.
+
+    Each resampled observation is a whole vector of paired cluster totals. Pack
+    shifted totals into integer lanes wide enough that summing cannot carry into
+    the next cell. A histogram then samples the joint distribution exactly.
+    """
+    membership = {}
+    for cell, column in columns.items():
+        for seed in column:
+            membership.setdefault(seed, []).append(cell)
+    groups = {}
+    for seed, cells in membership.items():
+        groups.setdefault(tuple(cells), []).append(seed)
+    draws = {cell: [0] * samples for cell in columns}
+    for cells, seeds in groups.items():
+        n = len(seeds)
+        # Each panel delta is in [-8, 8], and the duel total is in [0, 4].
+        bits = (16 * n).bit_length()
+        mask = (1 << bits) - 1
+        vectors = [sum((columns[cell][seed] + 8) << (bits * i) for i, cell in enumerate(cells))
+                   for seed in sorted(seeds)]
+        totals = _bootstrap(vectors, samples, rng)
+        for i, cell in enumerate(cells):
+            shift = bits * i
+            dest = draws[cell]
+            for j, total in enumerate(totals):
+                dest[j] += ((total >> shift) & mask) - 8 * n
+    return {cell: (len(column), sum(column.values()), draws[cell]) for cell, column in columns.items()}
+
+
+def _ancestor(item):
+    if (type(item) is not dict or set(item) - {'pool_addressing'} !=
+            {'run_id', 'pool_sha256', 'team_rows', 'declaration_identity'}):
+        raise ValueError('invalid ancestor')
+    for key in ('pool_sha256', 'declaration_identity'):
+        _digest(item.get(key))
+    rows = item.get('team_rows')
+    if (type(item.get('run_id')) is not str or not item['run_id']
+            or type(rows) is not list or len(rows) != 2 or any(type(x) is not int for x in rows)
+            or not 0 <= rows[0] < rows[1] or item.get('pool_addressing', 'packed') != 'packed'):
+        raise ValueError('invalid ancestor identity')
+
+
+def _identity(side):
+    for key in ('archive_sha256', 'checkpoint_sha256', 'declaration_sha256', 'runtime_sha256',
+                'set_source_mixture_sha256', 'pool_sha256'):
+        _digest(side.get(key))
+    formats = side.get('trained_formats')
+    lineage = side.get('trained_from')
+    if (any(type(side.get(k)) is not str or not side[k] for k in ('run_id', 'plan_arm'))
+            or 'conditioning_id' not in side
+            or (side['conditioning_id'] is not None and
+                (type(side['conditioning_id']) is not str or not side['conditioning_id']))
+            or type(formats) is not list or not formats or any(type(t) is not str or not t for t in formats)
+            or len(set(formats)) != len(formats) or type(lineage) is not list
+            or (len(formats) == 1 and not lineage)):
+        raise ValueError('incomplete actor identity or lineage')
+    for item in lineage:
+        _ancestor(item)
+    if 'wise_ft' in side:
+        provenance = side['wise_ft']
+        base, child = provenance['parent'], provenance['child']
+        for source in (base, child):
+            _ancestor(source['identity'])
+            for k in ('archive_sha256', 'checkpoint_sha256', 'declaration_sha256', 'runtime_sha256'):
+                _digest(source.get(k))
+        if (provenance['kind'] != 'wise_ft_blend' or type(provenance['alpha']) is not float
+                or not 0 < provenance['alpha'] < 1 or lineage != [base['identity']]
+                or any(child[k] != side[k] for k in ('declaration_sha256', 'runtime_sha256', 'plan_arm', 'checkpoint_sha256'))
+                or any(child['identity'][k] != side[k] for k in ('run_id', 'pool_sha256'))
+                or child.get('parent_checkpoint_sha256') != base['checkpoint_sha256']
+                or child['archive_sha256'] == base['archive_sha256']):
+            raise ValueError('inconsistent WiSE-FT lineage')
+
+
+def evaluate(panel, receipts, direct, *, samples=100_000, seed=0, confirm=True):
+    if type(samples) is not int or samples <= 0 or type(seed) is not int or type(confirm) is not bool:
+        raise ValueError('positive bootstrap count, integer seed and boolean confirm required')
+    if confirm and samples != 100_000:
+        raise ValueError('confirmation requires 100000 bootstrap draws')
     latest, own, unknown = panel['latest'], panel['own'], panel['unknown']
     candidate, parent = map(_digest, (panel['candidate'], panel['parent']))
     incumbent = parent if panel.get('incumbent') is None else _digest(panel['incumbent'])
     opponents = panel['opponents']
-    tokens = {**own, **dict.fromkeys(unknown, 'unknown'), latest: 'live/latest'}
     if (type(own) is not dict or type(unknown) is not list or type(opponents) is not list
-            or any(type(w) is not str or not w for w in tokens)
-            or len(own) != 9 or len(unknown) != 4 or len(tokens) != 14 or panel['excluded'] not in unknown
-            or len(set(own.values())) != 9 or any(type(t) is not str or not t or t in ('unknown', 'live/latest') for t in own.values())
-            or len(opponents) != 2 or len(set(opponents)) != 2 or candidate in (parent, incumbent)):
-        raise ValueError('expected latest, nine own, four UNKNOWN including excluded, and two opponents')
+            or any(type(w) is not str or not w for w in [*own, *unknown, latest])
+            or len(own) != 9 or len(unknown) != 4 or len(set(unknown)) != 4
+            or set(unknown) - own.keys() != {panel['excluded']} or latest in own or latest in unknown
+            or (confirm and set(unknown) & own.keys() != REPLAY)
+            or any(type(t) is not str or not t or t in (UNKNOWN, LIVE) for t in own.values())
+            or len(set(own.values())) != 9 or len(opponents) != 2 or len(set(opponents)) != 2
+            or candidate in (parent, incumbent)):
+        raise ValueError('expected nine own, three replay UNKNOWN, one excluded UNKNOWN, latest and two opponents')
     for opponent in opponents:
         if opponent != 'max_damage':
             _digest(opponent)
-    rows, panels, identities = {}, {}, {}
+    latest_cell = (latest, LIVE)
+    groups = dict(own=list(own.items()), unknown=[(w, UNKNOWN) for w in unknown])
+    history = sorted(groups['own'] + groups['unknown'])
+    cells = [*history, latest_cell]
+    rows, panels, identities, rules, banks = {}, {}, {}, {}, {}
+    evaluator = None
 
     def check(receipt, duel=False):
+        nonlocal evaluator
         world = receipt['ruleset']
         actor, rival = receipt['candidate'], receipt['opponent']
-        who = _digest(actor['archive_sha256'])
-        other = rival if rival == 'max_damage' else _digest(rival['archive_sha256'])
-        if world not in tokens or actor['conditioning_id'] != tokens[world]:
+        cell = (world, actor.get('conditioning_id'))
+        if cell not in cells:
             raise ValueError('unexpected world or conditioning token')
-        if duel:
-            if (world, who, other) != (latest, candidate, incumbent) or rival['conditioning_id'] != tokens[latest]:
-                raise ValueError('wrong direct duel')
-        elif who not in (candidate, parent) or other not in opponents:
-            raise ValueError('unregistered actor or opponent')
+        if receipt['max_requests'] != direct['max_requests']:
+            raise ValueError('request cap differs between receipts')
+        if confirm:
+            if receipt['clusters'] != (8000 if cell == latest_cell else 4000):
+                raise ValueError('wrong confirmation cluster count')
+            if receipt['max_requests'] != 250 or receipt.get('inference') != INFERENCE:
+                raise ValueError('wrong confirmation request cap or inference contract')
+            commit = receipt.get('source_commit')
+            if type(commit) is not str or not re.fullmatch('[0-9a-f]{40}', commit):
+                raise ValueError('missing evaluator source commit')
+            _digest(receipt.get('registration_sha256'))
+            binding = (commit, receipt.get('code_fingerprint'))
+            if evaluator is not None and binding != evaluator:
+                raise ValueError('evaluator source differs')
+            evaluator = binding
         for side in (actor, rival):
             if side == 'max_damage':
                 continue
+            _identity(side)
             identity = {k: v for k, v in side.items() if k != 'conditioning_id'}
-            if (type(side.get('trained_from')) is not list
-                    or identities.setdefault(side['archive_sha256'], identity) != identity):
-                raise ValueError('missing lineage or inconsistent archive identity')
-            if 'wise_ft' in side:
-                provenance = side['wise_ft']
-                base, child = provenance['parent'], provenance['child']
-                if (provenance['kind'] != 'wise_ft_blend' or type(provenance['alpha']) is not float
-                        or not 0 < provenance['alpha'] < 1 or side['trained_from'] != [base['identity']]
-                        or child['declaration_sha256'] != side['declaration_sha256']
-                        or child['checkpoint_sha256'] != side['checkpoint_sha256']
-                        or _digest(child['archive_sha256']) == _digest(base['archive_sha256'])
-                        or (side['archive_sha256'] == candidate and base['archive_sha256'] != parent)):
-                    raise ValueError('inconsistent WiSE-FT lineage')
-        key = (world, who, other)
-        binding = (_digest(receipt['bank_sha256']), _digest(receipt['ruleset_sha256']),
-                   receipt['first_cluster'], receipt['max_requests'])
-        if not duel and panels.setdefault(world, binding) != binding:
-            raise ValueError('bank, ruleset or request limit differs')
-        if duel and binding[1] != panels[world][1]:
-            raise ValueError('direct ruleset differs')
-        return key, _games(receipt)
+            if identities.setdefault(side['archive_sha256'], identity) != identity:
+                raise ValueError('inconsistent archive identity')
+        who = actor['archive_sha256']
+        other = rival if rival == 'max_damage' else rival['archive_sha256']
+        if duel:
+            if (cell, who, other) != (latest_cell, candidate, incumbent) or rival['conditioning_id'] != LIVE:
+                raise ValueError('wrong direct duel')
+        elif who not in (candidate, parent) or other not in opponents:
+            raise ValueError('unregistered actor or opponent')
+        rule = _digest(receipt['ruleset_sha256'])
+        if rules.setdefault(world, rule) != rule:
+            raise ValueError('ruleset differs across cells')
+        start = receipt['first_cluster']
+        if type(start) is not int or start < 0:
+            raise ValueError('invalid bank slice')
+        bank = (_digest(receipt['bank_sha256']), start, receipt['clusters'])
+        if not duel and panels.setdefault(cell, bank) != bank:
+            raise ValueError('bank differs')
+        games = _games(receipt)
+        seeds = frozenset(k for k, seat in games if seat == 0)
+        if banks.setdefault(bank, seeds) != seeds:
+            raise ValueError('mismatched seeds for bank slice')
+        return (cell, who, other), games
 
     for receipt in receipts:
         key, games = check(receipt)
         if key in rows:
             raise ValueError('duplicate panel')
         rows[key] = games, receipt['opponent']
-    failures, worlds, strata, caps = [], {}, {}, {}
+    _, games = check(direct, True)
+    if 'wise_ft' in identities[candidate]:
+        base = identities[candidate]['wise_ft']['parent']
+        if (base['archive_sha256'] != parent or parent not in identities or identities[parent]['trained_from']
+                or any(base[k] != identities[parent][k] for k in
+                       ('checkpoint_sha256', 'declaration_sha256', 'runtime_sha256', 'plan_arm'))
+                or any(base['identity'][k] != identities[parent][k] for k in ('run_id', 'pool_sha256'))):
+            raise ValueError('WiSE-FT parent differs from comparator')
+    failures, reports, columns, caps = [], {}, {}, {}
 
     def gate(name, passed):
         if not passed:
             failures.append(name)
 
-    for world in sorted(tokens):
+    for cell in cells:
         breakdown = {}
         delta = Counter()
         cap = 0
         keys = None
         for other in opponents:
-            if any((world, who, other) not in rows for who in (candidate, parent)):
+            if any((cell, who, other) not in rows for who in (candidate, parent)):
                 raise ValueError('missing paired evaluation')
-            a, rival = rows[world, candidate, other]
-            b, reference = rows[world, parent, other]
+            a, rival = rows[cell, candidate, other]
+            b, reference = rows[cell, parent, other]
             if rival != reference or a.keys() != b.keys() or (keys is not None and keys != a.keys()):
                 raise ValueError('mismatched seed, seat or opponent keys')
             keys = a.keys()
@@ -174,31 +287,37 @@ def evaluate(panel, receipts, direct, *, samples=100_000, seed=0):
                 delta[k[0]] += a[k][0] - b[k][0]
                 cap += a[k][1] - b[k][1]
             breakdown[other] = dict(candidate=_rates(a), parent=_rates(b))
-        values = [delta[k] for k in sorted(delta)]
-        strata[world] = len(values), sum(values), _bootstrap(values, samples, rng)
-        caps[world] = Fraction(100 * cap, 4 * len(values))
-        info, _, lower = _summary([strata[world]], 8, 20 if world == latest else 260)
+        columns[cell] = delta
+        caps[cell] = Fraction(100 * cap, 4 * len(delta))
         rates = {role: mean(item[role]['cap_rate'] for item in breakdown.values())
                  for role in ('candidate', 'parent')}
-        worlds[world] = dict(info, opponents=breakdown, cap_rates=rates, cap_increase=float(caps[world]))
-        gate(world + '.score', lower > (Fraction(1, 4) if world == latest else -3))
-        gate(world + '.caps', caps[world] < (Fraction(3, 10) if world == latest else Fraction(3, 4)))
+        reports[cell] = dict(ruleset=cell[0], conditioning_id=cell[1], opponents=breakdown,
+                             cap_rates=rates, cap_increase=float(caps[cell]))
+
+    columns['direct'] = {k: games[k, 0][0] + games[k, 1][0] for k, seat in games if seat == 0}
+    strata = _joint_bootstrap(columns, samples, random.Random(seed))
+    for cell in cells:
+        live = cell == latest_cell
+        info, _, lower = _summary([strata[cell]], 8, 20 if live else 260)
+        reports[cell].update(info)
+        name = '/'.join(cell)
+        gate(name + '.score', lower > (Fraction(1, 4) if live else -3))
+        gate(name + '.caps', caps[cell] < (Fraction(3, 10) if live else Fraction(3, 4)))
 
     macros = {}
-    for name, group, threshold in [('own', own, -65), ('unknown', unknown, -90)]:
-        macros[name], _, lower = _summary([strata[w] for w in group], 8)
+    for name, threshold in [('own', -65), ('unknown', -90)]:
+        macros[name], _, lower = _summary([strata[w] for w in groups[name]], 8)
         gate(name, lower > Fraction(threshold, 100))
-    history = sorted(set(tokens) - {latest})
     increase = mean(caps[w] for w in history)
-    historical_rates = {role: mean(worlds[w]['cap_rates'][role] for w in history)
+    historical_rates = {role: mean(reports[w]['cap_rates'][role] for w in history)
                         for role in ('candidate', 'parent')}
     gate('historical.caps', increase < Fraction(3, 10))
-    _, games = check(direct, True)
-    values = [games[k, 0][0] + games[k, 1][0] for k, seat in sorted(games) if seat == 0]
-    duel, point, lower = _summary([(len(values), sum(values), _bootstrap(values, samples, rng))], 4)
+    duel, point, lower = _summary([strata['direct']], 4)
     gate('direct.score', point >= Fraction(5025, 100))
     gate('direct.lower', lower > Fraction(495, 10))
-    return dict(decision='REJECT' if failures else 'PROMOTE', failed_gates=failures, samples=samples, seed=seed,
-                panel=panel, worlds=worlds, macros=macros, historical_cap_increase=float(increase),
-                historical_cap_rates=historical_rates,
-                worst_world=min(history, key=lambda w: worlds[w]['estimate']), direct=dict(duel, **_rates(games)))
+    worst = min(history, key=lambda w: reports[w]['estimate'])
+    decision = 'PROMOTE' if confirm else 'SYNTHETIC_PASS'
+    return dict(decision='REJECT' if failures else decision, failed_gates=failures, samples=samples, seed=seed,
+                panel=panel, cells=list(reports.values()), macros=macros, historical_cap_increase=float(increase),
+                historical_cap_rates=historical_rates, worst_cell=dict(ruleset=worst[0], conditioning_id=worst[1]),
+                direct=dict(duel, **_rates(games)))

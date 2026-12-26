@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Callable
 
 from gpu_engine import mechanics_guard, mixture_evaluation as evaluation
-from . import actions, rulesets, set_source_mixture as mixtures, shared_gen3_vocab, v5_contract, v5_worker
+from . import actions, set_source_mixture as mixtures, shared_gen3_vocab, v5_contract, v5_worker
 
 
 @dataclass(frozen=True)
@@ -23,8 +23,8 @@ class BoundActor:
 
 
 def bind(*, ruleset, side, set_source_root, constructor_metadata, expected):
-    target = rulesets.get(ruleset)
-    if not target.set_source or not target.mechanics_revision or not side.get('conditioning_id'):
+    target = evaluation.target_ruleset(ruleset)
+    if not side.get('conditioning_id'):
         raise ValueError('serving requires a declared target and explicit conditioning id')
     actor = evaluation.load_side(side, target, role='serving')
     plan = actor.plan

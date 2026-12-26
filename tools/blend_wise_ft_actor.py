@@ -1,5 +1,7 @@
 """Blend ordinary archives. Each input JSON has declaration/runtime/archive {path, sha256},
-plan_arm and checkpoint_sha256. Stdout is the derived evaluation side (supply conditioning_id).
+plan_arm and checkpoint_sha256. For a child without a frozen parent checkpoint pin,
+include launch {path, sha256} for the resolved build_multimeta_plan launch.json.
+Stdout is the derived evaluation side (supply conditioning_id).
 """
 import argparse
 import json

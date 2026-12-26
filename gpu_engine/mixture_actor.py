@@ -243,7 +243,8 @@ def _alpha(alpha):
 
 def interpolate(parent, child, alpha):
     """CPU float32 arithmetic. The v5 value support is a fixed buffer."""
-    _alpha(alpha)
+    if type(alpha) is not float or not 0 <= alpha <= 1:
+        raise ValueError('interpolation alpha must be in [0, 1]')
     if parent.keys() != child.keys():
         raise ValueError('WiSE-FT parameter keys differ')
     result = {}
@@ -256,7 +257,10 @@ def interpolate(parent, child, alpha):
                 raise ValueError(f'WiSE-FT buffer differs for {name}')
             result[name] = left.copy()
         elif left.dtype == np.float32:
-            result[name] = np.float32(1 - alpha) * left + np.float32(alpha) * right
+            if alpha in (0., 1.):
+                result[name] = (right if alpha else left).copy()
+            else:
+                result[name] = np.float32(1 - alpha) * left + np.float32(alpha) * right
         else:
             raise ValueError(f'WiSE-FT requires float32 parameters for {name}')
     return result
@@ -282,9 +286,41 @@ def _source(spec):
     return inputs, pin, options
 
 
+def _check_cut(plan, parent, child, launch):
+    """Require an authenticated cut even for declarations with launch-only fork pins."""
+    from pokezero import v5_worker as worker
+    cuts = []
+    frozen = getattr(getattr(plan, 'opponent_pool', None), 'frozen_ancestors', None)
+    if frozen is not None:
+        if frozen.parent_identity != parent['identity']['declaration_identity']:
+            raise ValueError('WiSE-FT frozen parent identity differs')
+        cuts.append(frozen.parent_checkpoint_sha256)
+    if hasattr(plan, 'parent_checkpoint_sha256'):
+        cuts.append(plan.parent_checkpoint_sha256)
+    if launch is not None:
+        record = worker._record(launch)['specialize']
+        cut = record['parent']
+        argv = record['argv']
+        flags = {'--declaration-sha256': child['declaration_sha256'], '--runtime-sha256': child['runtime_sha256'],
+                 '--plan-arm': child['plan_arm'], '--fork-parent-identity': parent['identity']['declaration_identity'],
+                 '--cooldown-parent-sha256': cut['checkpoint_sha256'], '--fork-parent-games': str(cut['games'])}
+        if (record['unresolved'] or not argv or record['declaration']['sha256'] != child['declaration_sha256']
+                or record['runtime']['sha256'] != child['runtime_sha256']
+                or cut['declaration_identity'] != parent['identity']['declaration_identity']
+                or any(argv.count(k) != 1 or argv[argv.index(k)+1:argv.index(k)+2] != [v] for k, v in flags.items())):
+            raise ValueError('WiSE-FT child launch binding differs')
+        child['launch_sha256'] = launch['sha256']
+        cuts.append(cut['checkpoint_sha256'])
+    if not cuts or any(cut != parent['checkpoint_sha256'] for cut in cuts):
+        raise ValueError('WiSE-FT parent checkpoint differs from the declared fork cut or cut is missing')
+    child['parent_checkpoint_sha256'] = parent['checkpoint_sha256']
+
+
 def _sources(parent, child, alpha):
     provenance = dict(kind='wise_ft_blend', alpha=_alpha(alpha))
     trunk, provenance['parent'], left = _source(parent)
+    child = dict(child)
+    launch = child.pop('launch', None)
     fork, provenance['child'], right = _source(child)
     parent_formats = {item.format_id: item.set_source for item in left['mixture'].formats}
     if (any(item.format_id in parent_formats and parent_formats[item.format_id] != item.set_source
@@ -294,7 +330,16 @@ def _sources(parent, child, alpha):
             or len(left['mixture'].formats) < 2 or not left['mixture'].condition or not right['mixture'].condition
             or not set(right['mixture'].conditioning_ids) <= set(left['mixture'].conditioning_ids)):
         raise ValueError('incompatible WiSE-FT mechanics, model, self_moves, vocabulary or conditioning')
+    _check_cut(fork.plan, provenance['parent'], provenance['child'], launch)
     return provenance, trunk, fork, left, right
+
+
+def _check_child(metadata, parent):
+    if ('parent_checkpoint_sha256' in metadata
+            and metadata['parent_checkpoint_sha256'] != parent['checkpoint_sha256']):
+        raise ValueError('WiSE-FT parent checkpoint differs from child archive')
+    if metadata['trained_from'] != [parent['identity']]:
+        raise ValueError('WiSE-FT lineage differs from the parent declaration')
 
 
 def export_wise_ft(parent_path, child_path, out, *, parent, child, alpha):
@@ -302,7 +347,8 @@ def export_wise_ft(parent_path, child_path, out, *, parent, child, alpha):
     provenance, _, _, left, right = _sources(parent, child, alpha)
     a, _, base = _load(parent_path, **left, numpy_only=True)
     b, config, metadata = _load(child_path, **right, numpy_only=True)
-    if base['trained_from'] != [] or metadata['trained_from'] != [provenance['parent']['identity']]:
+    _check_child(metadata, provenance['parent'])
+    if base['trained_from'] != []:
         raise ValueError('WiSE-FT requires a root parent and its direct child')
     params = interpolate(a, b, alpha)
     v5_model.validate_weights(params, config)
@@ -314,6 +360,5 @@ def load_wise_ft(path, *, expected_archive_sha256, parent, child, alpha):
     provenance, trunk, fork, _, right = _sources(parent, child, alpha)
     right['expected_archive_sha256'] = expected_archive_sha256
     params, _, metadata = _load(path, **right, provenance=provenance)
-    if metadata['trained_from'] != [provenance['parent']['identity']]:
-        raise ValueError('WiSE-FT lineage differs from the parent declaration')
+    _check_child(metadata, provenance['parent'])
     return params, metadata, trunk, fork

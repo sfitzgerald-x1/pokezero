@@ -334,17 +334,24 @@ def make_match(world: World, candidate: Side, opponent: Side | None, *, max_requ
     return execute, None if opponent is None else opponent.params
 
 
+def target_ruleset(name):
+    from pokezero import rulesets
+    target = rulesets.get(name)
+    if target.set_source is None or target.mechanics_revision is None:
+        raise MixtureEvaluationError(f"rule set '{target.name}' declares no set source and mechanics for a mixture to play")
+    return target
+
+
 def evaluate(document: Any, *, batch_size: int) -> dict:
     """Play the registered panel, both seats of every cluster, and return the result part of the receipt."""
-    from pokezero import rulesets, v5_worker as worker
+    from pokezero import v5_worker as worker
+    from pokezero.multimeta_promotion import INFERENCE, game_score
     from . import v2_engine_eval_runner as runner
     from .v2_engine_evaluation import score
     check_registration(document)
     if type(batch_size) is not int or batch_size <= 0:
         raise MixtureEvaluationError('the batch size is a positive int')
-    target = rulesets.get(document['ruleset'])
-    if target.set_source is None or target.mechanics_revision is None:
-        raise MixtureEvaluationError(f"rule set '{target.name}' declares no set source and mechanics for a mixture to play")
+    target = target_ruleset(document['ruleset'])
     candidate = load_side(document['candidate'], target, role='candidate')
     opponent = None if document['opponent'] == MAX_DAMAGE else load_side(document['opponent'], target, role='opponent')
     sides = [side for side in (candidate, opponent) if side is not None]
@@ -367,9 +374,8 @@ def evaluate(document: Any, *, batch_size: int) -> dict:
     outcomes = runner._play(cells, arrays, genders, execute, candidate.params, rival, batch_size)
     result = score(cells, outcomes, max_requests=document['max_requests'])
     if any(side.wise_ft is not None for side in sides):
-        from pokezero.multimeta_promotion import game_score
         result['score'] = sum(game_score(g.seat, g.capped, g.winner) for g in outcomes) / len(cells)
-    return dict(ruleset=target.name, ruleset_sha256=target.sha256, set_source=target.set_source,
+    return dict(inference=INFERENCE, ruleset=target.name, ruleset_sha256=target.sha256, set_source=target.set_source,
                 mechanics_revision=target.mechanics_revision, bank_sha256=bank['sha256'], first_cluster=first_cluster,
                 clusters=len(rows), team_addresses=list(addresses), bank_checked_against_training_seeds=not unchecked,
                 bank_unchecked_reasons=unchecked, max_requests=document['max_requests'], candidate=candidate.identity(),

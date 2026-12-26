@@ -13,14 +13,17 @@ spec.loader.exec_module(promotion)
 
 class PromotionTests(unittest.TestCase):
     def setUp(self):
-        self.panel = dict(latest='latest', own={str(i): f'id{i}' for i in range(9)},
-                          unknown=['a', 'b', 'c', 'excluded'], excluded='excluded',
+        self.panel = dict(latest='latest', own={w: f'id{i}' for i, w in enumerate(
+                              [*map(str, range(6)), *sorted(promotion.REPLAY)])},
+                          unknown=[*sorted(promotion.REPLAY), 'excluded'], excluded='excluded',
                           candidate='a'*64, parent='b'*64, opponents=['max_damage', 'c'*64])
         self.rows = []
         self.by_world = {}
 
         def actor(digest, token):
-            return dict(archive_sha256=digest, conditioning_id=token, trained_from=[])
+            return dict(archive_sha256=digest, conditioning_id=token, trained_from=[], run_id='unit',
+                        plan_arm='B0', checkpoint_sha256=digest, declaration_sha256=digest, runtime_sha256=digest,
+                        set_source_mixture_sha256=digest, pool_sha256=digest, trained_formats=['x', 'y'])
 
         def receipt(world, token, who, other):
             games = [[i, seat, 1, False, seat if who == 'candidate' else 2]
@@ -31,24 +34,26 @@ class PromotionTests(unittest.TestCase):
                         clusters=10, games=games, result=dict(games=20, ci90=[0, 0]),
                         bank_checked_against_training_seeds=True, bank_unchecked_reasons=[])
 
-        for world, token in dict(self.panel['own'], **dict.fromkeys(self.panel['unknown'], 'unknown'),
-                                 latest='live/latest').items():
+        for world, token in [*self.panel['own'].items(), *dict.fromkeys(self.panel['unknown'], 'unknown').items(),
+                             ('latest', 'live/latest')]:
             for who in ('candidate', 'parent'):
                 rows = [receipt(world, token, who, other) for other in self.panel['opponents']]
-                self.by_world[world, who] = rows
+                self.by_world[world if token != 'unknown' else world + '/unknown', who] = rows
                 self.rows.extend(rows)
         self.direct = receipt('latest', 'live/latest', 'candidate', self.panel['parent'])
 
     def run_gate(self):
-        return promotion.evaluate(self.panel, self.rows, self.direct, samples=101, seed=42)
+        return promotion.evaluate(self.panel, self.rows, self.direct, samples=101, seed=42, confirm=False)
 
     def test_pass_and_scoring(self):
         report = self.run_gate()
-        self.assertEqual(report['decision'], 'PROMOTE')
+        self.assertEqual(report['decision'], 'SYNTHETIC_PASS')
         self.assertEqual(report['macros']['own']['lower'], 50)
-        self.assertEqual(report['worlds']['a']['confidence'], 1 - .05/13)
+        cells = {(r['ruleset'], r['conditioning_id']): r for r in report['cells']}
+        self.assertEqual((len(cells), len({w for w, _ in cells})), (14, 11))
+        self.assertEqual(cells['gen3rb-2026-03', 'unknown']['confidence'], 1 - .05/13)
         self.assertEqual(report['direct']['estimate'], 100)
-        self.assertEqual(report['worlds']['0']['seeds'], 10)
+        self.assertEqual(cells['0', 'id0']['seeds'], 10)
         self.assertEqual(promotion.game_score(0, True, None), 0)
         self.assertEqual(promotion.game_score(0, False, 1), 0)
 
@@ -56,7 +61,7 @@ class PromotionTests(unittest.TestCase):
         for row in self.rows:
             for game in row['games']:
                 game[-1] = 2
-        for world in ('latest', '0', 'a'):
+        for world in ('latest', '0', 'gen3rb-2026-03/unknown'):
             for row in self.by_world[world, 'candidate']:
                 for game in row['games']:
                     game[-1] = 1 - game[1]
@@ -65,7 +70,7 @@ class PromotionTests(unittest.TestCase):
         report = self.run_gate()
         self.assertEqual(report['decision'], 'REJECT')
         self.assertEqual(set(report['failed_gates']),
-                         {'latest.score', '0.score', 'a.score', 'own', 'unknown', 'direct.score'})
+                         {'latest/live/latest.score', '0/id0.score', 'gen3rb-2026-03/unknown.score', 'own', 'unknown', 'direct.score'})
 
     def test_cluster_resampling_and_bounds(self):
         for row in [self.direct, *self.by_world['latest', 'candidate']]:
@@ -73,21 +78,23 @@ class PromotionTests(unittest.TestCase):
                 game[-1] = 1 - game[1]
         report = self.run_gate()
         self.assertEqual(report, self.run_gate())
-        self.assertEqual(report['worlds']['latest']['estimate'], 10)
-        self.assertEqual(set(report['failed_gates']), {'latest.score', 'direct.lower'})
+        self.assertEqual(next(r for r in report['cells'] if r['ruleset'] == 'latest')['estimate'], 10)
+        self.assertEqual(set(report['failed_gates']), {'latest/live/latest.score', 'direct.lower'})
         self.assertEqual(report['direct']['lower'] % 10, 0)
 
     def test_caps_and_single_cell(self):
         for w in ('latest', *self.panel['own']):
             self.by_world[w, 'candidate'][0]['games'][0][2:] = [2, True, None]
-        for row in self.by_world['a', 'candidate']:
+        for row in self.by_world['gen3rb-2026-03/unknown', 'candidate']:
             for game in row['games']:
                 game[-1] = 2
             row['games'][0][-1] = 1
         failed = self.run_gate()['failed_gates']
-        for name in ('latest.caps', 'historical.caps', '1.caps', 'a.score'):
+        for name in ('latest/live/latest.caps', 'historical.caps', '1/id1.caps', 'gen3rb-2026-03/unknown.score'):
             self.assertIn(name, failed)
         self.assertNotIn('unknown', failed)
+        self.assertNotIn('gen3rb-2026-03/unknown.caps', failed)
+        self.assertIn('gen3rb-2026-03/id6.caps', failed)
 
     def test_equal_world_weights_and_percentile_ranks(self):
         # Double a losing world's seed count. It still gets one ninth of the macro.
@@ -101,8 +108,8 @@ class PromotionTests(unittest.TestCase):
                         game[-1] = 1 - game[1]
         report = self.run_gate()
         self.assertAlmostEqual(report['macros']['own']['estimate'], 350 / 9)
-        self.assertEqual(report['worst_world'], '0')
-        self.assertEqual(report['failed_gates'], ['0.score'])
+        self.assertEqual(report['worst_cell'], dict(ruleset='0', conditioning_id='id0'))
+        self.assertEqual(report['failed_gates'], ['0/id0.score'])
         strata = [(1, 0, list(range(520)))]
         self.assertEqual(promotion._summary(strata, 100, 260)[2], 1)
         self.assertEqual(promotion._summary(strata, 100)[2], 25)
@@ -112,7 +119,100 @@ class PromotionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'direct duel'):
             self.run_gate()
         self.direct['opponent']['archive_sha256'] = self.panel['incumbent']
-        self.assertEqual(self.run_gate()['decision'], 'PROMOTE')
+        self.assertEqual(self.run_gate()['decision'], 'SYNTHETIC_PASS')
+
+    def test_partition_and_duplicate(self):
+        for change in (dict(unknown=['a', 'b', 'c', 'excluded']),
+                       dict(unknown=[*self.panel['unknown'][:2], 'excluded', 'excluded']),
+                       dict(latest='0'), dict(excluded='0')):
+            with patch.dict(self.panel, change), self.assertRaises(ValueError):
+                self.run_gate()
+        self.rows.append(self.rows[0])
+        with self.assertRaisesRegex(ValueError, 'duplicate'):
+            self.run_gate()
+
+    def test_shared_seed_adverse_covariance(self):
+        # Six wins, four losses against a tie baseline. With perfect correlation
+        # the nine-world macro has exactly one world's sampling distribution.
+        for row in self.rows:
+            if row['ruleset'] in self.panel['own'] and row['candidate']['archive_sha256'] == self.panel['candidate']:
+                for game in row['games'][:8]:
+                    game[-1] = 1 - game[1]
+                row['games'].reverse()
+
+        def macro():
+            return promotion.evaluate(self.panel, self.rows, self.direct, confirm=False,
+                                      samples=4001, seed=7)['macros']['own']
+        shared = macro()
+        self.assertEqual(shared['lower'], -20)
+        for row in self.rows:
+            world = row['ruleset']
+            if world in self.panel['own']:
+                index = list(self.panel['own']).index(world) + 1
+                row['bank_sha256'] = f'{index:064x}'
+                for game in row['games']:
+                    game[0] += 10 * index
+        independent = macro()
+        self.assertEqual(shared['estimate'], independent['estimate'])
+        self.assertGreater(independent['lower'], -.65)
+
+    def test_cli_defaults_to_confirmation(self):
+        import hashlib
+        import io
+        import runpy
+        import sys
+        import tempfile
+
+        script = str(ROOT / 'tools/evaluate_multimeta_promotion.py')
+        with tempfile.TemporaryDirectory(dir=ROOT) as folder:
+            def pin(i, receipt):
+                blob = json.dumps(receipt).encode()
+                path = Path(folder) / str(i)
+                path.write_bytes(blob)
+                return dict(path=path.name, sha256=hashlib.sha256(blob).hexdigest())
+
+            manifest = Path(folder) / 'manifest.json'
+            manifest.write_text(json.dumps(dict(panel=self.panel, direct=pin('direct', self.direct),
+                                                receipts=[pin(i, row) for i, row in enumerate(self.rows)])))
+
+            def run(*args):
+                with patch.object(sys, 'argv', [script, str(manifest), *args]), patch.object(sys, 'path', sys.path.copy()), \
+                        patch.object(sys, 'stdout', io.StringIO()) as output:
+                    runpy.run_path(script, run_name='__main__')
+                    return json.loads(output.getvalue())
+
+            with self.assertRaisesRegex(ValueError, 'cluster count'):
+                run()
+            with self.assertRaisesRegex(ValueError, 'draws'):
+                run('--samples', '1')
+            self.assertEqual(run('--synthetic-test', '--samples', '1')['decision'], 'SYNTHETIC_PASS')
+
+    def test_confirmation(self):
+        with self.assertRaisesRegex(ValueError, 'draws'):
+            promotion.evaluate(self.panel, self.rows, self.direct, samples=1)
+        for row in [*self.rows, self.direct]:
+            n = 8000 if row['ruleset'] == 'latest' else 4000
+            row.update(max_requests=250, clusters=n, source_commit='a'*40, registration_sha256='a'*64,
+                       inference=promotion.INFERENCE, result=dict(games=n*2))
+            win = row['candidate']['archive_sha256'] == self.panel['candidate']
+            row['games'] = [(i, seat, 1, False, seat if win else 2) for i in range(n) for seat in (0, 1)]
+
+        def confirm():
+            return promotion.evaluate(self.panel, self.rows, self.direct)
+        for row in (self.rows[0], self.rows[-1], self.direct):
+            with patch.dict(row, clusters=1, games=row['games'][:2], result=dict(games=2)), \
+                    self.assertRaisesRegex(ValueError, 'cluster count'):
+                confirm()
+        for change, error in [(dict(source_commit='b'*40), 'source differs'), (dict(max_requests=1), 'cap'),
+                              (dict(code_fingerprint='c'*64), 'source differs'),
+                              (dict(inference='sample'), 'inference'), (dict(bank_unchecked_reasons=['x']), 'unchecked')]:
+            with patch.dict(self.direct, change), self.assertRaisesRegex(ValueError, error):
+                confirm()
+        for actor in (self.rows[0]['candidate'], self.rows[1]['opponent'], self.direct['opponent']):
+            with patch.dict(actor, clear=True, archive_sha256=actor['archive_sha256'],
+                            conditioning_id=actor['conditioning_id'], trained_from=[]), self.assertRaises(ValueError):
+                confirm()
+        self.assertEqual(confirm()['decision'], 'PROMOTE')
 
     def test_bad_evidence(self):
         for change in (dict(bank_checked_against_training_seeds=False), dict(bank_unchecked_reasons=['missing']),
@@ -133,6 +233,7 @@ class PromotionTests(unittest.TestCase):
 class ActorTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        import hashlib
         import numpy as np
         from gpu_engine import mixture_actor as actor, mixture_evaluation
         from pokezero import mixture_runtime, rulesets
@@ -141,9 +242,12 @@ class ActorTests(unittest.TestCase):
         cls.actor, cls.evaluation = actor, mixture_evaluation
         # Use the existing registered trunk and January fork, with small weight tensors.
         fixtures.SegmentedPlanTests.setUpClass.__func__(cls)
+        cls.recipe['specialize']['parent']['checkpoint_sha256'] = 'a'*64
+        cls.launches = fixtures.builder.write(cls.recipe, cls.runs, cls.profile, cls.shared, cls.root / 'resolved')
         cls.latest = rulesets.get('gen3rb-2027-01')
         cls.history = rulesets.get('gen3rb-2025-06')
         cls.token = fixtures.FORMATS[fixtures.JUNE]
+        cls.real_shapes = staticmethod(actor.v5_model.shapes)
         cls.enterClassContext(patch.object(actor.v5_model, 'shapes', lambda c, **kw: {
             'weight': (3,), 'value_centers': (c.value_bins,)}))
         cls.pins = {}
@@ -169,6 +273,8 @@ class ActorTests(unittest.TestCase):
                                   checkpoint_sha256=metadata['checkpoint_sha256'],
                                   archive_sha256=result['weights_archive_sha256'])
             lineage = [mixture_runtime.ancestor_identity(json.loads(Path(launch['declaration']['path']).read_bytes()))]
+        record = cls.root / 'resolved' / 'launch.json'
+        cls.pins['child']['launch'] = dict(path=str(record), sha256=hashlib.sha256(record.read_bytes()).hexdigest())
         cls.out = cls.root / 'derived.npz'
         cls.meta = actor.export_wise_ft(*cls.paths, cls.out, **cls.pins, alpha=.6)
         cls.side = dict(archive=dict(path=str(cls.out), sha256=cls.meta['weights_archive_sha256']),
@@ -184,7 +290,15 @@ class ActorTests(unittest.TestCase):
             self.assertEqual(got['x'].dtype, np.float32)
             np.testing.assert_array_equal(got['x'], np.float32(1-alpha)*a['x'] + np.float32(alpha)*b['x'])
             np.testing.assert_array_equal(got['y'], a['y'])
-        for alpha in (False, 0., 1., -.1, 1.1, '0.6', float('nan'), float('inf')):
+        for alpha, expected in [(0., a), (1., b)]:
+            for key, tensor in blend(a, b, alpha).items():
+                np.testing.assert_array_equal(tensor, expected[key])
+            with self.assertRaisesRegex(ValueError, 'strictly'):
+                self.actor.export_wise_ft(*self.paths, self.out, **self.pins, alpha=alpha)
+            with self.assertRaisesRegex(ValueError, 'strictly'):
+                self.actor.load_wise_ft(self.out, expected_archive_sha256=self.side['archive']['sha256'],
+                                        **self.pins, alpha=alpha)
+        for alpha in (False, -.1, 1.1, '0.6', float('nan'), float('inf')):
             with self.assertRaises(ValueError):
                 blend(a, b, alpha)
         for bad in ({}, dict(b, x=b['x'][:1]), dict(b, x=b['x'].astype(float)), dict(b, y=a['y']+1)):
@@ -208,10 +322,42 @@ class ActorTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.evaluation.load_side(dict(self.side, **change), self.latest, role='candidate')
 
+    def test_wrong_cut_same_trunk(self):
+        # Same declaration and runtime, different checkpoint of that trunk.
+        import numpy as np
+        alternate = self.root / 'earlier.npz'
+        with np.load(self.paths[0], allow_pickle=False) as archive:
+            metadata = json.loads(archive['metadata_json'].tobytes())
+            params = {k: archive[k] for k in archive.files if k != 'metadata_json'}
+        params['weight'] += 1
+        metadata.update(checkpoint_sha256='9'*64, tensor_sha256=self.actor._digests(params))
+        digest = self.actor._write(alternate, metadata, params)['weights_archive_sha256']
+        wrong = dict(self.pins['parent'], checkpoint_sha256='9'*64, archive_sha256=digest)
+        pins = dict(self.pins, parent=wrong)
+        with self.assertRaisesRegex(ValueError, 'parent checkpoint'):
+            self.actor.export_wise_ft(alternate, self.paths[1], self.out, **pins, alpha=.6)
+        with self.assertRaisesRegex(ValueError, 'parent checkpoint'):
+            self.actor.load_wise_ft(self.out, expected_archive_sha256=self.side['archive']['sha256'], **pins, alpha=.6)
+
+    def test_missing_or_conflicting_cut(self):
+        from types import SimpleNamespace
+        child = dict(self.pins['child'])
+        child.pop('launch')
+        with self.assertRaisesRegex(ValueError, 'cut is missing'):
+            self.actor.load_wise_ft(self.out, expected_archive_sha256=self.side['archive']['sha256'],
+                                    parent=self.pins['parent'], child=child, alpha=.6)
+        base = self.meta['wise_ft']['parent']
+        frozen = SimpleNamespace(parent_identity=base['identity']['declaration_identity'],
+                                 parent_checkpoint_sha256='9'*64)
+        plan = SimpleNamespace(opponent_pool=SimpleNamespace(frozen_ancestors=frozen))
+        with self.assertRaisesRegex(ValueError, 'parent checkpoint'):
+            self.actor._check_cut(plan, base, dict(self.meta['wise_ft']['child']), self.pins['child']['launch'])
+
     def test_incompatible_sources(self):
         from types import SimpleNamespace
         source = self.actor._source
-        left, right = [source(self.pins[k]) for k in ('parent', 'child')]
+        left = source(self.pins['parent'])
+        right = source({k: v for k, v in self.pins['child'].items() if k != 'launch'})
         fork, pin, options = right
         for bad in [(fork, pin, dict(options, revision='0'*40)),
                     (SimpleNamespace(plan=fork.plan, vocabulary={}), pin, options)]:
@@ -221,6 +367,7 @@ class ActorTests(unittest.TestCase):
     def test_evaluation(self):
         actor = self.evaluation.load_side(self.side, self.latest, role='candidate')
         self.assertEqual(actor.identity()['wise_ft'], self.meta['wise_ft'])
+        promotion._identity(actor.identity())
         self.assertEqual(actor.ancestors[0].plan, self.trunk)
         self.assertEqual(self.evaluation.bank_unchecked_reasons([actor], self.latest, (900000000, 900000001)), [])
         with self.assertRaises(ValueError):
@@ -242,6 +389,7 @@ class ActorTests(unittest.TestCase):
         self.enterContext(patch.object(self.evaluation, 'make_match', return_value=(None, None)))
         play = self.enterContext(patch.object(runner, '_play', return_value=outcomes))
         receipt = self.evaluation.evaluate(document, batch_size=2)
+        self.assertEqual(receipt['inference'], promotion.INFERENCE)
         self.assertEqual(receipt['result']['score'], .25)
         self.assertTrue(receipt['bank_checked_against_training_seeds'])
         play.return_value = outcomes[:1]
@@ -251,32 +399,79 @@ class ActorTests(unittest.TestCase):
                 self.assertRaisesRegex(ValueError, 'checked bank'):
             self.evaluation.evaluate(document, batch_size=2)
 
-    def test_serving_ordinary_mask_and_conditioning(self):
-        import jax.numpy as jnp
+    def test_cpu_serving_matches_candidate_request(self):
+        from dataclasses import replace
         from types import SimpleNamespace
-        from gpu_engine import engine_device_observation as encoder, v2_engine_evaluation_device as device
-        from pokezero import mixture_serving as serving
-        side = dict(self.pins['parent'], conditioning_id=self.token, ancestors=[])
-        side['archive'] = dict(path=str(self.paths[0]), sha256=side.pop('archive_sha256'))
+        import jax
+        import jax.numpy as jnp
+        import numpy as np
+        from gpu_engine import engine_device_observation as encoder, engine_device_trackers as trackers
+        from gpu_engine import v2_engine_evaluation_device as device, v5_model
+        from gpu_engine.v2_collector import condition_observation
+        from pokezero import mixture_serving as serving, shared_gen3_vocab as vocab
+        from tests.test_gpu_engine_device_observation import DeviceObservationTests
+
+        self.enterContext(jax.default_device(jax.devices('cpu')[0]))
+        DeviceObservationTests.setUpClass()
+        fixture = DeviceObservationTests()
+        state, _, seats, _ = fixture.facts(b=3)
+        state = state._replace(species=state.species.at[:, :, 2].set(3))
+        public = trackers.initialize(state)
+        # Seat zero's first canonical switch targets physical slot 2, seat one's
+        # second targets slot 0. Active slot 1 is absent from dispatch lanes.
+        order = jnp.array([1, 2, 0, 3, 4, 5], jnp.int32)
+        public = public._replace(own_order=jnp.broadcast_to(order, public.own_order.shape))
+        legal = jnp.zeros((3, 2, 9), bool).at[0, 0, 5].set(True).at[1, 1, 4].set(True)
+        legal = legal.at[2, 0, :2].set(True).at[2, 0, 4:6].set(True)
+        world = SimpleNamespace(engine=None, tables={True: fixture.tables, False: fixture.tables})
         self.enterContext(patch.object(serving.mechanics_guard, 'require_admitted_tables'))
-        world = SimpleNamespace(engine='engine', tables={True: 'tables'})
         self.enterContext(patch.object(self.evaluation, 'build_world', return_value=world))
-        actor = serving.bind(expected=None, side=side, ruleset=self.history.name, set_source_root=str(self.root),
-                             constructor_metadata=side['declaration'])
-        blank = encoder.Observation(*(None,) * len(encoder.Observation._fields))
-        observation = blank._replace(categorical_ids=jnp.zeros((1, 29, 41), jnp.int32), error=jnp.zeros(1, jnp.int32),
-                                     legal_action_mask=jnp.arange(9)[None, :] == 2)
-        observe = self.enterContext(patch.object(device, '_observe', return_value=observation))
-        self.enterContext(patch.object(encoder, 'actor_inputs', lambda obs: obs.categorical_ids))
-        self.enterContext(patch.object(encoder, 'map_actions', lambda obs, state, sides, actions: actions))
-        output = SimpleNamespace(policy_logits=jnp.arange(9.)[None, :], value=jnp.zeros(1), valid=jnp.ones(1, bool))
-        forward = self.enterContext(patch.object(device.v5_model, 'forward', return_value=output))
-        action, valid = actor.choose(None, None, None, None, None, None)
-        self.assertEqual((action.tolist(), valid.tolist()), ([2], [True]))
-        self.assertEqual(int(forward.call_args.args[1][0, 0, 40]), self.shared.format_row(self.token))
-        self.assertEqual(forward.call_args.kwargs['compute_dtype'], 'float32')
-        observe.return_value = observation._replace(legal_action_mask=jnp.zeros((1, 9), bool))
-        self.assertEqual(actor.choose(None, None, None, None, None, None)[1].tolist(), [False])
+
+        # Read the actual derived side and its format binding, substituting only
+        # a small dense model for the archive fixture's three-element tensor.
+        config = replace(self.child.model, width=8, attention_heads=2, expert_width=12, layers=1,
+                         value_hidden=(10, 12), category_vocab_size=max(self.shared.size, fixture.catalog.vocabulary.size))
+        rng = np.random.default_rng(18)
+        params = {k: jnp.asarray(rng.normal(0, .2, size=shape), jnp.float32)
+                  for k, shape in self.real_shapes(config).items()}
+        params['category_embedding.weight'] = params['category_embedding.weight'].at[0].set(0)
+        inputs = (state, public, seats, legal, jnp.arange(3), jnp.zeros(3, jnp.int32))
+        logits = []
+        for target, token in [(self.latest, 'live/latest'), (self.history, 'unknown'), (self.history, self.token)]:
+            side = dict(self.side, conditioning_id=token)
+            loaded = self.evaluation.load_side(side, target, role='candidate')
+            plan = SimpleNamespace(model=config, run_id=loaded.plan.run_id, pool_sha256=loaded.plan.pool_sha256,
+                                   set_source_mixture=loaded.plan.set_source_mixture, self_moves=loaded.plan.self_moves)
+            small = replace(loaded, params=params, plan=plan)
+            with patch.object(self.evaluation, 'load_side', return_value=small):
+                bound = serving.bind(expected=None, ruleset=target.name, side=side, set_source_root=str(self.root),
+                                     constructor_metadata=self.pins['child']['declaration'])
+            with patch.object(v5_model, 'shapes', self.real_shapes):
+                # Independently follow the candidate tick in make_conditioned_batch.
+                obs = device._observe(state, public, seats, legal, fixture.tables)
+                row = self.shared.format_row(token)
+                obs = condition_observation(obs, jnp.full(3, row, jnp.int32))
+                out = v5_model.forward(params, encoder.actor_inputs(obs), config, compute_dtype='float32')
+                action, valid = device._choose(out, obs)
+                physical = encoder.map_actions(obs, state, seats, action)
+                with patch.object(device, '_choose', wraps=device._choose) as choose:
+                    dispatch, accepted = bound.choose(*inputs)
+                    served, view = choose.call_args.args
+                np.testing.assert_array_equal(view.categorical_ids[:, vocab.FORMAT_TOKEN, vocab.FORMAT_COLUMN], [row]*3)
+                np.testing.assert_array_equal(view.legal_action_mask, obs.legal_action_mask)
+                np.testing.assert_array_equal(view.switch_targets, [[2, 0, 3, 4, 5]]*3)
+                np.testing.assert_array_equal(served.policy_logits, out.policy_logits)
+                np.testing.assert_array_equal(action[:2], [4, 5])
+                np.testing.assert_array_equal(physical[:2], [5, 4])
+                self.assertTrue(bool(legal[2, 0, physical[2]]))
+                np.testing.assert_array_equal(dispatch, physical)
+                np.testing.assert_array_equal(accepted, valid)
+                self.assertTrue(bool(accepted.all()))
+                logits.append(out.policy_logits)
+                self.assertFalse(bool(bound.choose(state, public, seats, jnp.zeros_like(legal), *inputs[-2:])[1].any()))
+        for i, left in enumerate(logits):
+            for right in logits[:i]:
+                self.assertFalse(np.array_equal(left, right))
 
     def test_serving(self):
         from types import SimpleNamespace
@@ -285,9 +480,8 @@ class ActorTests(unittest.TestCase):
             self.actor.mixtures.refuse_actor_export(self.meta, context='test')
         header = self.side['wise_ft']['parent']['declaration']
         self.enterContext(patch.object(serving.mechanics_guard, 'require_admitted_tables'))
-        world = SimpleNamespace(engine='engine', tables={True: 'tables'})
-        with patch.object(self.evaluation, 'build_world', return_value=world), \
-                patch.object(self.evaluation, 'policy_opponent', return_value=lambda params: params) as policy:
+        world = SimpleNamespace(engine='engine', tables={bool(self.child.self_moves): 'tables'})
+        with patch.object(self.evaluation, 'build_world', return_value=world):
             for i, (target, token) in enumerate([(self.latest, 'live/latest'), (self.history, 'unknown'),
                                                   (self.history, self.token)]):
                 options = dict(ruleset=target.name, side=dict(self.side, conditioning_id=token),
@@ -295,8 +489,8 @@ class ActorTests(unittest.TestCase):
                 path = self.root / f'contract{i}.json'
                 actor = serving.export(path, **options)
                 self.assertEqual(actor.contract['format_row'], self.shared.format_row(token))
-                policy.assert_called_with(self.child.model, 'tables', self.shared.format_row(token))
-                self.assertIn('weight', serving.bind(expected=json.loads(path.read_bytes()), **options).choose())
+                rebound = serving.bind(expected=json.loads(path.read_bytes()), **options)
+                self.assertEqual(rebound.contract, actor.contract)
                 with self.assertRaises(ValueError):
                     serving.bind(expected=dict(actor.contract, action_count=10), **options)
             for token in (None, 'live/latest', 'invalid'):
