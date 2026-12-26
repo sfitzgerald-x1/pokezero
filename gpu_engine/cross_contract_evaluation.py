@@ -417,6 +417,12 @@ def _play(world, a, b, rows, batch_size, max_requests):
         second = catalog(b)
         mechanics_guard._require_trace_copy_pairing(engine, world.metadata, second, context='diagnostic')
         rival = engine_device_observation.compile_tables(world.metadata, catalog=second)
+        # Both catalogs use this world's dex and metadata. The remaining
+        # belief inputs include the category mapping and all resolved masks
+        # (in particular law 3 adds K1 and strike tables even on April).
+        if (world.name == 'april' and first.source is second.source and first.masks == second.masks
+                and a.identity['category_vocabulary_sha256'] == b.identity['category_vocabulary_sha256']):
+            rival = rival._replace(belief=own.belief)
         allow_oov = world.name == 'december' and b.identity['kind'] != 'mixture'
         if not allow_oov:
             _check_team_categories(arrays, rival, b.vocabulary, world.metadata)
