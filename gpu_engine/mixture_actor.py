@@ -1,10 +1,10 @@
-"""Actor archives of a run declaring a set-source mixture, for that run's own collector only.
+"""Actor archives of a run declaring a set-source mixture.
 
 gpu_engine/v5_model.py is a frozen source whose export and load refuse a mixture: a served actor plays one set source.
 A cross-meta run still has to hand its weights to its own collector, and to its historical opponents, every round. These
 archives have their own schema, so every other loader (serving, evaluation, single-source runs) refuses them, and they
-are read only against the admitted plan's mixture, mechanics revision, pools and team rows. The weights, shapes and digests
-are checked by the frozen module's own functions.
+are read only against the producing plan's mixture, mechanics revision, pools and team rows. A specialize collector
+can also play its explicitly pinned trunk snapshots after verifying both the checkpoint and archive against that trunk.
 
 An archive also states the runs its weights descend from (``trained_from``), nearest first: a specialized checkpoint has
 seen its trunk's teams, which its own declaration does not name.
@@ -13,6 +13,7 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import re
 
 import numpy as np
 
@@ -110,6 +111,12 @@ def load(path, *, plan, expected_archive_sha256, expected_checkpoint_sha256, inh
     mixture_runtime.check_lineage(list(inherited), context=context)
     admitted = [mixture_runtime.training_identity(plan),
                 *({key: value for key, value in item.items() if key != 'declaration_identity'} for item in inherited)]
+    return _load(path, plan, mixture, revision, admitted, expected_archive_sha256, expected_checkpoint_sha256)
+
+
+def _load(path, plan, mixture, revision, admitted, expected_archive_sha256, expected_checkpoint_sha256):
+    from pokezero import mixture_runtime
+    context = 'mixture actor archive'
     for value in (expected_archive_sha256, expected_checkpoint_sha256):
         contract._binding(value)
     v5_model._sources()
@@ -117,6 +124,8 @@ def load(path, *, plan, expected_archive_sha256, expected_checkpoint_sha256, inh
     if digest != expected_archive_sha256:
         raise ValueError(f'{context}: caller-trusted archive SHA256 differs')
     with np.load(io.BytesIO(blob), allow_pickle=False) as archive:
+        if len(set(archive.files)) != len(archive.files) or 'metadata_json' not in archive.files:
+            raise ValueError(f'{context}: duplicate entries or missing metadata')
         metadata = json.loads(archive['metadata_json'].tobytes())
         params = {name: archive[name] for name in archive.files if name != 'metadata_json'}
     if (type(metadata) is not dict or metadata.get('schema') != ARCHIVE_SCHEMA
@@ -145,3 +154,69 @@ def load(path, *, plan, expected_archive_sha256, expected_checkpoint_sha256, inh
     import jax.numpy as j
     return ({name: j.asarray(value) for name, value in params.items()}, config,
             dict(metadata, weights_archive_sha256=digest))
+
+
+def parent_artifacts(root, snapshot):
+    """The writer's paired paths, with no aliases through the directory, symlinks or hard links."""
+    match = re.fullmatch(rf'artifacts/actor-{snapshot.iteration}(-[0-9a-f]{{32}})?\.npz', snapshot.archive)
+    if not match or snapshot.checkpoint != f"artifacts/train-{snapshot.iteration}{match[1] or ''}.pt":
+        raise ValueError('frozen ancestor requires the original paired artifact paths')
+    paths = root / snapshot.checkpoint, root / snapshot.archive
+    for path in paths:
+        if path.parent.is_symlink() or path.is_symlink() or not path.is_file() or path.stat().st_nlink != 1:
+            raise ValueError('missing or aliased frozen ancestor artifact')
+    return paths
+
+
+def verify_parent_checkpoint(root, snapshot, mixture, revision, self_moves, proof, window):
+    """Check once on the coordinator. Bind each exported tensor to the pinned checkpoint."""
+    from pokezero.checkpoint_self_moves import checked_checkpoint, off_from_receipt, resolve_self_moves
+    from pokezero.v2_trainer import V2_SCHEMA, _v2_digest
+    path, _ = parent_artifacts(root, snapshot)
+    checked = checked_checkpoint(path, expected_checkpoint_sha256=snapshot.checkpoint_sha256)
+    section = checked.payload.get('v2')
+    if (type(section) is not dict or section.get('schema') != V2_SCHEMA or section.get('window') != window
+            or checked.payload.get('v2_sha256') != _v2_digest(section)
+            or type(section.get('cursor')) is not dict or section['cursor'].get('complete') is not True):
+        raise ValueError('frozen parent checkpoint progress differs from the committed round')
+    resolve_self_moves(checked, expected_self_moves=self_moves,
+                       off_provenance=None if self_moves else off_from_receipt(proof))
+    _check_declaration(checked.metadata, mixture, revision, 'frozen parent checkpoint')
+    config = v5_model._config(checked.metadata['model'])
+    if v5_model._sha(config.metadata()) != snapshot.model_sha256:
+        raise ValueError('frozen parent checkpoint model differs')
+    arrays = {key: tensor.cpu().numpy() for key, tensor in checked.payload['state_dict'].items()}
+    v5_model.validate_weights(arrays, config, include_auxiliary=True)
+    return checked.payload['metadata_sha256'], _digests({key: arrays[key] for key in v5_model.shapes(config)})
+
+
+def load_frozen_ancestors(plan, parent):
+    """Only the ordered ledger entries verified by specialize_parent. No inherited or initializer roles."""
+    from .mechanics_guard import refuse_regression_fixture_world
+    context = 'frozen parent archive'
+    child, revision = _plan_mixture(plan, context)
+    mixture = parent['declaration']['set_source_mixture']
+    mechanics.require_equal(parent['declaration']['mechanics_revision'], revision, context=context)
+    mixture.check_model(plan.model, context=context)
+    if not set(child.conditioning_ids) <= set(mixture.conditioning_ids):
+        raise ValueError('child uses format rows outside the parent vocabulary')
+    pool = plan.opponent_pool
+    pins = pool.frozen_ancestors
+    identity = dict(parent['frozen_identity'])
+    if (identity.pop('declaration_identity') != pins.parent_identity or parent['parent_games'] != pins.parent_games
+            or parent['snapshot'].checkpoint_sha256 != pins.parent_checkpoint_sha256):
+        raise ValueError('frozen parent binding differs')
+    result = {}
+    for number, pin, (snapshot, checkpoint) in zip(pins.completed_rounds, pool.frozen, parent['frozen'], strict=True):
+        if (snapshot.iteration != number - 1 or snapshot.iteration > parent['snapshot'].iteration
+                or snapshot.archive_sha256 != pin.archive_sha256 or snapshot.checkpoint_sha256 != pin.checkpoint_sha256
+                or snapshot.model_sha256 != pin.model_sha256):
+            raise ValueError('frozen parent snapshot differs from the declared slot')
+        refuse_regression_fixture_world(plan, snapshot, context=context)
+        _, path = parent_artifacts(parent['frozen_root'], snapshot)
+        params, _, meta = _load(path, plan, mixture, revision, [identity],
+                                pin.archive_sha256, pin.checkpoint_sha256)
+        if meta['trained_from'] != [] or (meta.get('checkpoint_metadata_sha256'), meta['tensor_sha256']) != checkpoint:
+            raise ValueError('frozen parent archive lineage or checkpoint differs')
+        result[pin.archive_sha256] = params
+    return result
