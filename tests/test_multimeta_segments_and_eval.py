@@ -633,7 +633,7 @@ class SegmentedPlanTests(unittest.TestCase):
         draft = copy.deepcopy(self.recipe)
         child = draft['specialize']
         child.pop('format')
-        child['addresses']['stream_start'] = 5000
+        child['addresses']['stream_start'] = 180_000
         child['parent']['checkpoint_sha256'] = 'a' * 64
         frozen = tuple(opponent_pool.FrozenOutsider(f'actor-{i}', f'{i:064x}', f'{i+10:064x}',
                                                    v5_run._sha(self.trunk.model.metadata())) for i in range(8))
