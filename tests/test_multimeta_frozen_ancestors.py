@@ -345,7 +345,7 @@ class FrozenTests(unittest.TestCase):
             encoded = run._json(draws)
             self.assertEqual(previous.setdefault(completed, encoded), encoded)
         plain = history.campaign()
-        self.assertEqual(run._json(run.opponent_history(plain, current, past)), run._json(past[1:]))
+        self.assertEqual(run._json(run.opponent_history(plain, current, past)), run._json((None,) * 8 + past[1:]))
         self.assertFalse(any(run.assignment(plain, NS(stream_id=i), i, self.first, ())['opponent_kind']
                              != 'SELFPLAY' for i in range(128)))
 
