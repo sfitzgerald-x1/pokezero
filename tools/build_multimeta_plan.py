@@ -48,6 +48,7 @@ from pokezero.v2_campaign_schedule import LR_TRUNK, tail_floor  # noqa: E402
 from pokezero.v2_fused_state import (SPECIALIZE_CHOICES, check_runtime_matmul, declaration_identity,  # noqa: E402
                                      verify_disjoint_campaign_addresses)
 from pokezero.v2_lr_start import scaled_peak_rate  # noqa: E402
+from pokezero.mixture_schedule import CHILD_STREAM_ALIGNMENT
 from pokezero.multimeta_trunk import check_plan_controls, check_seed, trunk_options
 from pokezero.opponent_pool import OpponentPool  # noqa: E402  # noqa: E402
 
@@ -92,7 +93,7 @@ def child_members(child):
 
 
 def check_packed_child(child, trunk):
-    optional = [key for key in (*HISTORY_KEYS, 'frozen_outsiders', 'format_team_counts', 'live_per_10000',
+    optional = [key for key in (*HISTORY_KEYS, 'source_commit', 'frozen_outsiders', 'format_team_counts', 'live_per_10000',
                                 'row_permutation_seed') if key in child]
     _exact(child, (*SPECIALIZE_KEYS, 'formats', 'pool_addressing', 'block_games',
                    *optional), 'specialize')
@@ -160,7 +161,8 @@ def check_recipe(recipe) -> dict:
         if type(child) is dict and 'formats' in child:
             check_packed_child(child, trunk)
         else:
-            _exact(child, (*SPECIALIZE_KEYS, 'format'), 'specialize')
+            optional = ('source_commit',) if type(child) is dict and 'source_commit' in child else ()
+            _exact(child, (*SPECIALIZE_KEYS, 'format', *optional), 'specialize')
             _exact(child['format'], member_keys(child['format']), 'the specialize format')
         _exact(child['parent'], ('games', 'checkpoint_sha256'), 'specialize parent')
         if 'formats' in child and child['parent']['checkpoint_sha256'] is not None:
@@ -178,8 +180,8 @@ def check_recipe(recipe) -> dict:
         _exact(run['addresses'], ADDRESS_KEYS, f'{name} addresses')
         if type(run['games']) is not int or run['games'] <= 0 or run['games'] % phase.CAMPAIGN_GAMES_PER_ROUND:
             raise PlanError(f'{name}: games is a whole number of {phase.CAMPAIGN_GAMES_PER_ROUND}-game rounds')
-        if name == 'specialize' and 'formats' in run and run['addresses']['stream_start'] % run['block_games']:
-            raise PlanError('specialize: stream_start must align with block_games')
+        if name == 'specialize' and 'formats' in run and run['addresses']['stream_start'] % CHILD_STREAM_ALIGNMENT:
+            raise PlanError(f'specialize: stream_start must be a multiple of {CHILD_STREAM_ALIGNMENT}')
         v5_worker._absolute(run['out'])
     if smoke:
         if not phase.supported_rounds(trunk['games'] // phase.CAMPAIGN_GAMES_PER_ROUND, True):
@@ -223,14 +225,16 @@ def specialize_mixture(child, shared, trunk) -> mixtures.SetSourceMixture:
         raise PlanError('specialize: unknown_per_10000 is an int in 0..9999')
     if 'formats' in child:
         target = _mixture(child, child['formats'], shared, unknown_per_10000=unknown,
-                          live_per_10000=child.get('live_per_10000', 0), target_first=True)
+                          live_per_10000=child.get('live_per_10000', 0))
+        if any(target.rates(item)[1] for item in target.formats[1:]):
+            raise PlanError('specialize: replay formats require live_per_10000=0')
     else:
         target = _mixture(child, [dict(child['format'], weight=1)], shared,
                           unknown_per_10000=unknown, live_per_10000=10_000 - unknown)
     untrained = sorted(set(target.conditioning_ids) - set(trunk.conditioning_ids))
     if untrained:
         raise PlanError(f'specialize: the trunk never trains format ids {untrained}')
-    if target.target_first:
+    if 'formats' in child:
         if set(shared.format_ids) != set(trunk.conditioning_ids):
             raise PlanError('specialize: the shared format rows must be exactly the parent vocabulary')
         target.check_conditioning(shared)
@@ -370,7 +374,7 @@ def _bind(recipe, run, members, mixture, profile, shared, **schedule):
         pool_sha256=mixture_runtime.formats_binding(members),
         selection_seed=run['selection_seed'], mechanics_revision=recipe['mechanics_revision'], set_source_mixture=mixture)
     options = dict(recipe['options'])
-    if mixture.target_first:
+    if 'parent' in run and 'formats' in run:
         options.update({k: run[k] for k in HISTORY_KEYS if k in run})
         if 'opponent_pool' in options:
             options['opponent_pool'] = OpponentPool.from_metadata(options['opponent_pool'])
@@ -421,10 +425,12 @@ def specialize_plan(recipe, profile, shared, trunk):
     return plan
 
 
-def runtime_document(recipe, plan, members, vocabulary) -> dict[str, Any]:
+def runtime_document(recipe, name, plan, members, vocabulary) -> dict[str, Any]:
     document = dict(recipe['runtime'], schema=v5_worker.SCHEMA, control_inventory=recipe['control_inventory'],
                     category_vocabulary=vocabulary, mechanics_revision=recipe['mechanics_revision'],
                     formats=[{key: member[key] for key in member_keys(member)} for member in members])
+    if name == 'specialize' and 'source_commit' in recipe[name]:
+        document['source_commit'] = recipe[name]['source_commit']
     document[mixtures.SHA_KEY] = plan.set_source_mixture.sha256
     mixture_runtime.check_document(document, plan.set_source_mixture)
     check_runtime_matmul(plan, document)
@@ -580,7 +586,7 @@ def write(recipe, runs, profile, shared, out) -> dict:
         launches, trunk_identity = {}, declaration_identity(runs['trunk'][0].manifest())
         for name, (plan, members) in runs.items():
             declaration = publish(f'{name}-declaration.json', reread(plan, profile, shared))
-            document = runtime_document(recipe, plan, members, vocabulary)
+            document = runtime_document(recipe, name, plan, members, vocabulary)
             runtime = publish(f'{name}-runtime.json', v5_run._json(document).encode())
             mixture_runtime.metadata(document, plan.manifest())   # hashes every bound file but segments, which build() read
             unresolved = (['specialize.parent.checkpoint_sha256']

@@ -66,11 +66,13 @@ class ChildRoutingTests(unittest.TestCase):
 
     def child(self, weight=27):
         return replace(self.trunk, formats=(replace(self.target, weight=weight), *self.trunk.formats),
-                       target_first=True, unknown_per_10000=1500, live_per_10000=0)
+                       unknown_per_10000=1500, live_per_10000=0)
 
     def test_repeated_ranks_masks_and_local_tables(self):
         m = self.m
-        for weight, ranks, expected in ((27, 3, [370, 62, 120, 24]), (9, 2, [246, 42, 244, 44])):
+        for weight, ranks, per_rank, histogram, expected in (
+                (27, 3, (390, 390, 332, 388), (0, 500, 0), [368, 64, 125, 19]),
+                (9, 2, (278, 222, 278, 222), (500, 0, 0), [246, 42, 247, 41])):
             child = self.child(weight)
             self.assertEqual(child.conditioning_ids, self.trunk.conditioning_ids)
             tables = {f.format_id: NS(source_hash=m.declared_source.lineage(f.set_source).source_hash)
@@ -79,17 +81,21 @@ class ChildRoutingTests(unittest.TestCase):
             restored = m.read_declaration(json.loads(json.dumps(m.write_declaration({}, child))))
             counts = Counter()
             weights = (weight,) + (1,)*9
-            ranges = tuple((5000 + i * 20000, 20000) for i in range(500))
-            offsets = m.mixture_schedule.prefixes(42, weights, ranges, 5000, True)
+            ranges = tuple((180_000 + i * 20000, 20000) for i in range(500))
+            offsets = m.mixture_schedule.prefixes(42, weights, ranges, 5000)
             for before, after in zip(offsets, offsets[1:]):
                 self.assertEqual(after[0] - before[0], ranks * 10000)
                 self.assertEqual(sum(after) - sum(before), 40000)
-            for start, _ in ranges[:9]:
-                rank_ids = [child.assign(start + r*5000).index for r in range(4)]
+            self.assertEqual(child.document()['sampling_rule'], 'smooth-weighted-round-robin-v1')
+            rounds = [[child.assign(start + rank * 5000).index for rank in range(4)] for start, _ in ranges]
+            self.assertEqual(tuple(column.count(0) for column in zip(*rounds)), per_rank)
+            totals = Counter(row.count(0) for row in rounds)
+            self.assertEqual(tuple(totals[n] for n in (2, 3, 4)), histogram)
+            for (start, _), rank_ids in zip(ranges[:9], rounds):
                 self.assertEqual(rank_ids.count(0), ranks)
                 for rank, index in enumerate(rank_ids):
                     first = start + rank*5000
-                    groups = m.mixture_schedule.lanes(42, weights, first, 16, 5000, True)
+                    groups = m.mixture_schedule.lanes(42, weights, first, 16, 5000)
                     self.assertEqual(groups[index], tuple(range(16)))
                     for stream in reversed(range(first, first + 16)):
                         game, table = router.for_game(stream)
@@ -113,7 +119,7 @@ class ChildRoutingTests(unittest.TestCase):
             with self.assertRaises(m.MixtureError):
                 replace(self.target, unknown_per_10000=unknown, live_per_10000=live)
         unsafe = replace(child, formats=(replace(self.target, live_per_10000=8499), *child.formats[1:]))
-        for changed in (replace(child, target_first=False), replace(child, sampling_seed=43), unsafe):
+        for changed in (replace(child, block_games=10000), replace(child, sampling_seed=43), unsafe):
             with self.assertRaises(m.MixtureError):
                 m.require_equal(child, changed, context='resume')
             with self.assertRaisesRegex(m.MixtureError, 'digest'):
@@ -146,10 +152,10 @@ class ChildRoutingTests(unittest.TestCase):
             folder.mkdir()
             rows = [dict(vars(self.target), weight=weight),
                     *[dict(format_id=f.format_id, set_source=f.set_source, weight=1) for f in self.trunk.formats]]
-            child = dict(formats=rows, games=10_000_000, addresses=dict(stream_start=5000), sampling_seed=42,
+            child = dict(formats=rows, games=10_000_000, addresses=dict(stream_start=180_000), source_commit='b'*40, sampling_seed=42,
                          unknown_per_10000=1500, live_per_10000=0)
             draft = dict(trunk=dict(formats=parent), specialize=child,
-                         runtime=dict(showdown=dict(commit='unit', compiled_tree_sha256='tree')))
+                         runtime=dict(source_commit='a'*40, showdown=dict(commit='unit', compiled_tree_sha256='tree')))
             path = folder / 'draft.json'
             args = [str(path), '--checkouts', '/unit', '--pools', str(folder / 'pools'), '--specialize',
                     '--row-permutation-seed', '123', '--out']
@@ -173,10 +179,20 @@ class ChildRoutingTests(unittest.TestCase):
             result = json.loads(out.read_bytes())
             self.assertEqual(result['trunk'], draft['trunk'])
             run = result['specialize']
+            self.assertEqual(result['runtime'], draft['runtime'])
+            self.assertEqual(run['source_commit'], 'b'*40)
             self.assertEqual(run['format_team_counts'], counts)
             self.assertEqual((run['block_games'], run['pool_addressing'], run['row_permutation_seed']), (5000, 'packed', 123))
             self.assertEqual(run['formats'][0]['live_per_10000'], 8500)
             self.assertNotIn('live_per_10000', run['formats'][1])
+            for record, changes, error in (
+                    (child['addresses'], dict(stream_start=5000), '180000'),
+                    (child, dict(live_per_10000=1000), 'replay'),
+                    (rows[1], dict(unknown_per_10000=1500, live_per_10000=1000), 'replay')):
+                with patch.dict(record, changes):
+                    path.write_text(json.dumps(draft))
+                    with self.assertRaisesRegex(ValueError, error):
+                        metas._draft(metas.build_parser().parse_args(['jobs', *args, str(jobs)]), ())
             for changes in (dict(set_source=rows[1]['set_source']), dict(live_per_10000=8499)):
                 rows[0] = dict(vars(self.target), **changes)
                 path.write_text(json.dumps(draft))

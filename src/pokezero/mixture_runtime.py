@@ -139,8 +139,7 @@ def packed_offsets(plan):
     from .mixture_schedule import prefixes
     mixture = plan.set_source_mixture
     ranges = tuple((b.games.stream_start, len(b.games)) for batches in plan.iterations for b in batches)
-    return prefixes(mixture.sampling_seed, tuple(f.weight for f in mixture.formats), ranges, mixture.block_games,
-                    mixture.target_first)
+    return prefixes(mixture.sampling_seed, tuple(f.weight for f in mixture.formats), ranges, mixture.block_games)
 
 
 def require_coverage(plan, manifests, *, context):
@@ -291,7 +290,7 @@ def prepare_formats(inputs: Any, *, checkout: Any) -> tuple[Any, mixtures.Format
     shared = shared_vocab.from_document(inputs.vocabulary)
     if shared.binding != mixture.category_vocabulary_binding or shared.labels.sha256 != mixture.label_vocabulary_sha256:
         raise _refuse(f'{context}: the shared vocabulary is not the one the mixture declares')
-    if mixture.target_first or mixture.has_overrides:
+    if mixture.has_overrides:
         mixture.check_conditioning(shared)
     genders = inputs.gender_policy
     manifests = None

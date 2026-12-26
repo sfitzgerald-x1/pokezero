@@ -16,6 +16,7 @@ A month is never dropped silently. ``jobs`` and ``recipe`` refuse while a month 
 Months served by one commit are one format with their weights added, because a mixture names a set source once.
 
 With --specialize, keep the completed trunk and supply specialize.formats in target-first order.
+Align stream_start to 180000 games. Optional specialize.source_commit overrides only the child runtime revision.
 Each entry gives format_id, set_source, weight and optionally both unknown_per_10000 and live_per_10000.
 Use a fresh pools directory. Child seeds are consecutive across sources, starting after the parent
 segments by default. Otherwise DRAFT.json is a plan recipe whose ``trunk.formats`` is an empty list.
@@ -389,11 +390,11 @@ def _formats(args, months, trunk) -> list[Format]:
     return formats
 
 
-def _packed_offsets(trunk, formats, *, target_first=False):
+def _packed_offsets(trunk, formats):
     from pokezero.mixture_schedule import prefixes
     start, count = trunk['addresses']['stream_start'], TEAMS_PER_ROUND // 2
     ranges = tuple((start + n, count) for n in range(0, trunk['games'], count))
-    return prefixes(trunk['sampling_seed'], tuple(item.weight for item in formats), ranges, trunk.get('block_games'), target_first)
+    return prefixes(trunk['sampling_seed'], tuple(item.weight for item in formats), ranges, trunk.get('block_games'))
 
 
 def _draft(args, months):
@@ -407,15 +408,16 @@ def _draft(args, months):
         raise MetaError('--specialize uses explicit formats and excludes smoke and month filters')
     from pokezero import set_source_mixture as mixtures
     from pokezero.multimeta_trunk import check_seed
+    from pokezero.mixture_schedule import CHILD_STREAM_ALIGNMENT
     child, trunk = recipe['specialize'], recipe['trunk']
     if type(child) is not dict or type(child.get('formats')) is not list or len(child['formats']) < 2 or 'format' in child:
         raise MetaError('specialize.formats needs a target followed by replay formats')
     child.setdefault('pool_addressing', 'packed')
     child.setdefault('block_games', 5000)
     if (child['pool_addressing'] != 'packed' or type(child['block_games']) is not int or child['block_games'] != 5000
-            or args.format_block_games not in (None, 5000) or child['addresses']['stream_start'] % 5000
+            or args.format_block_games not in (None, 5000) or child['addresses']['stream_start'] % CHILD_STREAM_ALIGNMENT
             or type(child['games']) is not int or child['games'] <= 0 or child['games'] % 20_000):
-        raise MetaError('specialize needs aligned packed 5000-game blocks and whole rounds')
+        raise MetaError(f'specialize needs packed 5000-game blocks, whole rounds and stream_start aligned to {CHILD_STREAM_ALIGNMENT}')
     if args.row_permutation_seed is not None:
         child['row_permutation_seed'] = args.row_permutation_seed
     child['row_permutation_seed'] = check_seed(child.get('row_permutation_seed', trunk.get('row_permutation_seed')))
@@ -428,6 +430,8 @@ def _draft(args, months):
         item = mixtures.MixtureFormat(**row)
         if 'unknown_per_10000' in row and item.unknown_per_10000 is None:
             raise MetaError('specialize: member rates must be integers')
+        if index and row.get('live_per_10000', child.get('live_per_10000', 0)):
+            raise MetaError('specialize: replay formats require live_per_10000=0')
         if item.set_source in sources or item.format_id in ids:
             raise MetaError('specialize repeats a set source or format')
         if item.format_id in parent:
@@ -460,7 +464,7 @@ def write_jobs(args, months) -> None:
                for m in recipe['trunk']['formats']):
             raise MetaError('specialize needs a fresh pool directory')
     if run.get('pool_addressing') == 'packed':
-        offsets = _packed_offsets(run, formats, target_first=name == 'specialize')
+        offsets = _packed_offsets(run, formats)
         plans = packed_sizes(offsets, **memory)
     else:
         plans = [segment_sizes(run['games'], len(formats), **memory)] * len(formats)
@@ -490,7 +494,7 @@ def write_recipe(args, months) -> None:
     recipe, name, formats = _draft(args, months)
     run = recipe[name]
     if 'block_games' in run and run.get('pool_addressing') == 'packed':
-        offsets = _packed_offsets(run, formats, target_first=name == 'specialize')
+        offsets = _packed_offsets(run, formats)
         run['format_team_counts'] = dict(zip((f.format_id for f in formats), offsets[-1]))
     _write_new(args.out, fill(recipe, formats, checkouts=args.checkouts, pools=args.pools, name=name))
     for item in formats:

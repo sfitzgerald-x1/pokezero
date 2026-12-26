@@ -30,7 +30,6 @@ KEY = 'set_source_mixture'
 SHA_KEY = 'set_source_mixture_sha256'
 SCHEMA = 'pokezero.set_source_mixture.v1'
 SAMPLING_RULE = 'sha256(json[seed,"format",stream])-integer-weights'
-TARGET_RULE = 'target-replay-weighted-round-robin-v1'
 BLOCK_RULE = 'smooth-weighted-round-robin-v1'
 UNKNOWN_FORMAT = 'unknown'
 LIVE_FORMAT = 'live/latest'
@@ -106,8 +105,7 @@ class SetSourceMixture:
     """The whole immutable declaration. ``unknown_per_10000`` and ``live_per_10000``: games out of 10,000 whose format id
     is replaced by ``UNKNOWN_FORMAT`` or ``LIVE_FORMAT``. ``condition``: the model sees format ids (without it no
     observation changes). Optional fields are omitted at their defaults. With block_games, format
-    routing follows absolute stream blocks. With target_first the first format competes against all replay
-    formats together. Conditioning still uses the seeded per-game draw."""
+    routing follows absolute stream blocks. Conditioning still uses the seeded per-game draw."""
     formats: tuple[MixtureFormat, ...]
     sampling_seed: int
     category_vocabulary_binding: str
@@ -117,7 +115,6 @@ class SetSourceMixture:
     live_per_10000: int = 0
     condition: bool = False
     block_games: int | None = None
-    target_first: bool = False
 
     def __post_init__(self):
         if type(self.formats) not in (tuple, list) or not all(type(item) is MixtureFormat for item in self.formats):
@@ -131,8 +128,6 @@ class SetSourceMixture:
         if not alone and not 2 <= len(formats) <= MAX_FORMATS:
             raise MixtureError(f'mixture needs 2 to {MAX_FORMATS} formats; one format is a plain set_source declaration, '
                                f'or a conditioned target whose live and unknown rates add up to 10000')
-        if type(self.target_first) is not bool or self.target_first and (self.block_games is None or alone or not self.condition):
-            raise MixtureError('target/replay routing requires blocks and multiple conditioned formats')
         if self.has_overrides and (alone or not self.condition):
             raise MixtureError('member conditioning requires a conditioned multi-format mixture')
         for what in ('format_id', 'set_source'):
@@ -159,8 +154,6 @@ class SetSourceMixture:
     def document(self) -> dict[str, Any]:
         """The canonical declaration, each pin with its registered lineage digest."""
         rule = SAMPLING_RULE if self.block_games is None else BLOCK_RULE
-        if self.target_first:
-            rule = TARGET_RULE
         return dict(schema=SCHEMA, sampling_rule=rule, sampling_seed=self.sampling_seed,
                     **({'block_games': self.block_games} if self.block_games is not None else {}),
                     unknown_per_10000=self.unknown_per_10000,
@@ -227,7 +220,7 @@ class SetSourceMixture:
         ends = mixture_schedule.boundaries(weights)
         index, digest = mixture_schedule.draw(self.sampling_seed, ends, stream_id)
         if self.block_games is not None:
-            index = mixture_schedule.block_index(weights, stream_id, self.block_games, self.target_first)
+            index = mixture_schedule.block_index(weights, stream_id, self.block_games)
         item = self.formats[index]
         # One draw, two adjacent intervals: adding a live rate never changes which games are hidden as unknown.
         draw = int.from_bytes(digest[8:16], 'big') * 10_000 >> 64
@@ -255,7 +248,7 @@ def from_document(document: Any, *, context: str = KEY) -> SetSourceMixture:
             formats=tuple(MixtureFormat(item['format_id'], item['set_source'], item['weight'],
                                         item.get('unknown_per_10000'), item.get('live_per_10000'))
                           for item in document['formats']),
-            block_games=document.get('block_games'), target_first=document['sampling_rule'] == TARGET_RULE,
+            block_games=document.get('block_games'),
             sampling_seed=document['sampling_seed'], unknown_per_10000=document['unknown_per_10000'],
             category_vocabulary_binding=vocabulary['category_vocabulary_binding'],
             category_vocab_size=vocabulary['category_vocab_size'],
