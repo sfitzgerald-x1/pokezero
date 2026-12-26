@@ -15,7 +15,8 @@ including repeated tokens. Held actions and padded lanes do not contribute.
 
 For a specialized raw archive whose format list omits parent rows, pass its
 --candidate-vocabulary runtime JSON. For WiSE-FT pass --candidate-wise-ft with
-the parent, child and alpha object used by mixture_evaluation. The same options
+the parent, child and alpha object used by mixture_evaluation and supply
+--candidate-sha256 for the derived archive. The same options
 exist for a mixture opponent. Explicit own IDs are diagnostic interventions.
 """
 import argparse
@@ -97,7 +98,7 @@ def _metadata(path):
         return _strict_json(archive['metadata_json'].tobytes(), context='actor'), digest
 
 
-def _mixture(path, meta, digest, engine_root, token, vocabulary, wise_ft):
+def _mixture(path, meta, digest, engine_root, token, vocabulary, wise_ft, expected_sha256):
     from pokezero import mixture_runtime, set_source_mixture as mixtures, shared_gen3_vocab as vocab
     from . import mixture_actor, v5_model
     from .v2_engine_eval_runner import _strict_json
@@ -111,7 +112,8 @@ def _mixture(path, meta, digest, engine_root, token, vocabulary, wise_ft):
     if meta['schema'] == mixture_actor.WISE_SCHEMA:
         if not wise_ft or vocabulary:
             raise ValueError('a blend requires its wise-ft specification and uses its verified parent vocabulary')
-        params, meta, trunk, fork = mixture_actor.load_wise_ft(path, expected_archive_sha256=digest, **read(wise_ft))
+        params, meta, trunk, fork = mixture_actor.load_wise_ft(
+            path, expected_archive_sha256=expected_sha256, **read(wise_ft))
         model = fork.plan.model
         conditioning = trunk.plan.set_source_mixture
         document = fork.vocabulary
@@ -174,9 +176,11 @@ def _reader(path, kind, world, *, token='UNKNOWN', vocabulary=None, wise_ft=None
     from . import champion, mixture_actor, v5_model
 
     meta, digest = _metadata(path)
+    schema = meta['schema']
+    if schema == mixture_actor.WISE_SCHEMA and not expected_sha256:
+        raise ValueError('WiSE-FT requires an explicit archive SHA256')
     if expected_sha256 is not None and digest != expected_sha256:
         raise ValueError('actor archive SHA256 differs from the supplied digest')
-    schema = meta['schema']
     actual = {mixture_actor.ARCHIVE_SCHEMA: 'mixture', mixture_actor.WISE_SCHEMA: 'mixture',
               v5_model.ARCHIVE_SCHEMA: 'v5', 'pokezero.gpu_champion_forward.v1': 'champion'}.get(schema)
     if actual is None or kind not in ('auto', actual):
@@ -186,7 +190,8 @@ def _reader(path, kind, world, *, token='UNKNOWN', vocabulary=None, wise_ft=None
     if actual == 'mixture':
         if posterior_law_flag.read_declaration(meta) != (None, None):
             raise ValueError('mixture archives cannot declare a single-source law')
-        params, model, shared, value, row = _mixture(path, meta, digest, world.show['root'], token, vocabulary, wise_ft)
+        params, model, shared, value, row = _mixture(
+            path, meta, digest, world.show['root'], token, vocabulary, wise_ft, expected_sha256)
         shared.admit_labels(world.source_labels)
         variants = [v for u in world.source.universes.values() for v in u.variants]
         species = {v.species for v in variants}
@@ -206,8 +211,7 @@ def _reader(path, kind, world, *, token='UNKNOWN', vocabulary=None, wise_ft=None
                     raise ValueError('supply --opponent-sha256 for a separate export of champion 9375')
             params, model, loaded = champion.load(path)
             if (loaded['weights_archive_sha256'] != digest or meta['checkpoint_sha256'] != contract.checkpoint_sha256
-                    or (model.vocabulary, model.tokens, model.numeric, model.categorical, model.token_types)
-                    != (916, 23, 132, 41, 16) or archive_self_moves(meta) or 'v5_calc' in meta
+                    or model != champion.Config() or archive_self_moves(meta) or 'v5_calc' in meta
                     or posterior_law_flag.read_declaration(meta) != (None, None)
                     or set_source.read_declaration(meta)[0] is not None
                     or mechanics_revision.read_declaration(meta) is not None):
@@ -480,7 +484,7 @@ def parser():
     p.add_argument('--conditioning-token', default='UNKNOWN', help='UNKNOWN, LIVE or a trained format ID')
     p.add_argument('--opponent-conditioning-token', help='defaults to the candidate token for a mixture')
     for role in ('candidate', 'opponent'):
-        p.add_argument(f'--{role}-sha256', help='expected archive digest (required for alternate 9375 exports)')
+        p.add_argument(f'--{role}-sha256', help='expected archive digest (required for WiSE-FT and alternate 9375 exports)')
         p.add_argument(f'--{role}-vocabulary', type=Path)
         p.add_argument(f'--{role}-wise-ft', type=Path)
     p.add_argument('--world', choices=SOURCES, default='april')

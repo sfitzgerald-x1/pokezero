@@ -268,12 +268,46 @@ class CrossContractGames(unittest.TestCase):
         for token, value in (('LIVE', mixtures.LIVE_FORMAT), ('month-0', 'month-0')):
             self.assertEqual(cross._token(token, self.mixture, self.shared), (value, self.shared.format_row(value)))
 
-    def test_champion_is_a_distinct_23_token_reader(self):
+    def test_wise_ft_requires_external_archive_pin(self):
+        meta, _ = cross._metadata(self.a)
+        meta['schema'] = mixture_actor.WISE_SCHEMA
+        path = self.root / 'blend.npz'
+        mixture_actor._write(path, meta, {})
+        spec = self.root / 'blend.json'
+        pins = dict(parent={}, child={}, alpha=.5)
+        spec.write_text(json.dumps(pins))
+        trunk = mock.Mock()
+        trunk.plan.set_source_mixture = self.mixture
+        fork = mock.Mock(vocabulary=self.shared.document())
+        fork.plan.model = self.model
+        with mock.patch.object(mixture_actor, 'load_wise_ft', return_value=({}, meta, trunk, fork)) as load:
+            for kind in ('mixture', 'auto'):
+                for pin in (None, ''):
+                    with self.subTest(kind=kind, pin=pin), self.assertRaisesRegex(ValueError, 'explicit archive SHA256'):
+                        cross._reader(path, kind, self.world, wise_ft=spec, expected_sha256=pin)
+                with self.assertRaisesRegex(ValueError, 'archive SHA256 differs'):
+                    cross._reader(path, kind, self.world, wise_ft=spec, expected_sha256='0' * 64)
+            load.assert_not_called()
+            pin = digest(path)
+            reader = cross._reader(path, 'mixture', self.world, wise_ft=spec, expected_sha256=pin)
+            load.assert_called_once_with(path, expected_archive_sha256=pin, **pins)
+            self.assertEqual(reader.identity['archive_sha256'], pin)
+
+    def test_champion_refuses_wrong_config_with_9375_identity(self):
         config = champion.Config(width=8, feedforward=8, heads=2)
         params = {k: np.zeros(shape, np.float32) for k, shape in champion.shapes(config).items()}
         path = self.root / 'champion.npz'
         mixture_actor._write(path, dict(schema='pokezero.gpu_champion_forward.v1', config=asdict(config),
                                         checkpoint_sha256=ActorContract.champion().checkpoint_sha256,
                                         parameter_count=sum(x.size for x in params.values())), params)
-        info = cross._reader(path, 'auto', self.world, expected_sha256=digest(path)).identity
+        with self.assertRaisesRegex(ValueError, 'original 9375 champion'):
+            cross._reader(path, 'auto', self.world, expected_sha256=digest(path))
+
+    def test_champion_is_a_distinct_23_token_reader(self):
+        config = champion.Config()
+        path = self.root / 'champion-default.npz'
+        loaded = mixture_actor._write(path, dict(schema='pokezero.gpu_champion_forward.v1', config=asdict(config),
+                                                 checkpoint_sha256=ActorContract.champion().checkpoint_sha256), {})
+        with mock.patch.object(champion, 'load', return_value=({}, config, loaded)):
+            info = cross._reader(path, 'auto', self.world, expected_sha256=digest(path)).identity
         self.assertEqual((info['kind'], info['self_moves'], info['law'], info['calc']), ('champion', False, None, None))
