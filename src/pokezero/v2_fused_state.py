@@ -68,6 +68,8 @@ def check_declared_learner_options(plan, *, lr_trunk, fork_tail_end_lr, lr_decay
     if seed is not None and (type(row_permutation_seed) is not int or row_permutation_seed != seed or row_order != 'file'):
         raise ValueError('every launch needs the declared --row-permutation-seed and --row-order file')
     schedule = getattr(plan, 'continuous_schedule', None)
+    if lr_decay is not None and schedule is None and getattr(plan, 'set_source_mixture', None) is not None:
+        raise ValueError('mixture --lr-decay requires a declared continuous_schedule')
     if schedule is not None and (lr_decay != schedule.decay() or warmup_updates != schedule.warmup_updates
             or plan.train.learning_rate != schedule.peak_lr or lr_trunk is not None or fork_tail_end_lr is not None):
         raise ValueError('every launch needs the declared continuous LR decay, warmup and peak')

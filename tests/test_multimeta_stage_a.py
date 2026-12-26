@@ -48,7 +48,14 @@ class HostTests(unittest.TestCase):
             cls.retention = importlib.import_module('pokezero.checkpoint_retention')
             cls.metas = importlib.import_module('monthly_metas')
             cls.builder = importlib.import_module('build_multimeta_plan')
+            # Exercise the real CLI without importing the collector or numerical libraries.
+            engine = ModuleType('gpu_engine')
+            engine.__path__ = [str(ROOT / 'gpu_engine')]
+            with patch.dict(sys.modules, {'gpu_engine': engine, 'numpy': NS(), 'gpu_engine.v2_bench_collector': NS(log=None)}):
+                sys.modules.pop('gpu_engine.v2_fused', None)
+                cls.fused = importlib.import_module('gpu_engine.v2_fused')
             cls.modules = {k: v for k, v in sys.modules.items() if k == 'pokezero' or k.startswith('pokezero.')}
+            cls.modules['gpu_engine.v2_fused'] = cls.fused
 
     def setUp(self):
         isolated = patch.dict(sys.modules, self.modules)
@@ -207,6 +214,60 @@ class HostTests(unittest.TestCase):
         self.assertIn('--retain-last-committed', retention.argv())
         rows = [dict(iteration=i, path=str(i)) for i in range(5)]
         self.assertEqual(self.retention.retained_full_checkpoints(rows, set(), retain_last_committed=3), {'2', '3', '4'})
+
+    def test_documented_production_trunk(self):
+        docs = (ROOT / 'docs/set_source.md').read_text()
+        block = docs.split('For the 135M trunk,', 1)[1].split('```json\n', 1)[1].split('\n```', 1)[0]
+        trunk = json.loads(block)
+        options = self.options.trunk_options(trunk, LAUNCH)
+        self.assertEqual(trunk, dict(games=135_000_000, block_games=5000, pool_addressing='packed',
+            row_permutation_seed=1582026, continuous_schedule=POWER,
+            checkpoint_retention=dict(POLICY, retain_last_committed=2)))
+        self.assertEqual(options['checkpoint_retention'].iterations(6750), set(range(99, 6750, 100)) | {6749})
+
+    def test_cli_only_mixture_decay_refused_on_launch_and_resume(self):
+        policy = self.options.trunk_options(TRUNK, LAUNCH)['checkpoint_retention']
+        for seed, retention in [(17, policy), (1582026, None), (1582026, replace(policy, retain_every_rounds=200)),
+                                (1582026, replace(policy, pin_completed_rounds=())), (1582026, policy)]:
+            plan = NS(set_source_mixture=NS(block_games=5000), iterations=range(6750), continuous_schedule=None,
+                      checkpoint_retention=retention, row_permutation_seed=seed)
+            argv = ['--declaration', 'file', '--reference-run', 'none', '--out', 'run', '--row-order', 'file',
+                    '--row-permutation-seed', str(seed), '--lr-start', 'sqrt', '--lr-warmup-updates', '24000',
+                    '--campaign-anneal', '--lr-decay', 'power:knee_game=90000000,end_game=135000000,end_fraction=0.5']
+            if retention:
+                argv.extend(retention.argv())
+            for extra in ([], ['--require-resume']):
+                with self.subTest(seed=seed, retention=retention, extra=extra):
+                    args = self.fused.parse_args(argv + extra)
+                    with self.assertRaisesRegex(ValueError, 'continuous_schedule'):
+                        self.state.check_declared_learner_options(plan, lr_trunk=args.lr_trunk, fork_tail_end_lr=None,
+                            lr_decay=args.lr_decay, warmup_updates=args.lr_start.warmup_updates, row_order=args.row_order,
+                            row_permutation_seed=args.row_permutation_seed, checkpoint_retention=args.checkpoint_retention)
+        # Standalone campaigns still support CLI decay.
+        self.state.check_declared_learner_options(NS(), lr_trunk=None, fork_tail_end_lr=None, lr_decay=args.lr_decay)
+
+    def test_shuffled_launch_json_enters_single_rank_worker(self):
+        recipe = dict(trunk=TRUNK, launch=LAUNCH, options=dict(learner_matmul_precision='high'))
+        plan = NS(**self.options.trunk_options(TRUNK, LAUNCH), train=NS(), smoke=False, pool_addressing='packed',
+                  iterations=range(6750), lr_trunk=None, fork_tail_end_lr=None, manifest=dict,
+                  set_source_mixture=NS(block_games=5000, sha256='a'*64))
+        # Stub file bindings and the model recipe only. Write and parse the actual launch command.
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder) / 'plan'
+            recipe['trunk'] = dict(TRUNK, out=str(Path(folder) / 'run'))
+            with patch.multiple(self.builder, v5_run=NS(_json=json.dumps), declaration_identity=lambda d: 'b'*64,
+                                reread=lambda *a: b'{}', runtime_document=lambda *a: {},
+                                mixture_runtime=NS(metadata=lambda *a: None), peak_rate=lambda *a: POWER['peak_lr']):
+                self.builder.write(recipe, {'trunk': (plan, [])}, None, NS(document=dict), out)
+            launch = json.loads((out / 'launch.json').read_bytes())['trunk']
+            target = importlib.import_module(launch['module'])
+            # Stop at the first output write, before the worker imports Torch.
+            with patch.object(target, 'check_token_backward_ranks', wraps=target.check_token_backward_ranks) as check, \
+                    patch.object(Path, 'mkdir', side_effect=StopIteration), self.assertRaises(StopIteration):
+                target.main(launch['argv'])
+            args, distribution = check.call_args.args
+            self.assertEqual((args.row_order, args.row_permutation_seed), ('file', 1582026))
+            self.assertEqual((distribution.rank, distribution.world_size, distribution.process_group), (0, 1, None))
 
     def test_launch_and_resume_match_readback(self):
         options = self.options.trunk_options(TRUNK, LAUNCH)

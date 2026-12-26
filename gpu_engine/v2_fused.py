@@ -771,7 +771,7 @@ def argument_parser():
         help='learner-only loss coefficient override (entropy_coefficient, uniform_kl_coefficient); '
              'recorded in the distributed contract; must match on resume')
     parser.add_argument('--row-permutation-seed', type=int,
-        help='distributed rows: order each round by a seeded hash of (seed, round, stream, frame, owner) '
+        help='use distributed rows (one rank on direct launch): order each round by a seeded hash of (seed, round, stream, frame, owner) '
              'instead of (block, frame, row, owner); must match on resume')
     # 2026-12-02 next-run recipe item 2: turn caps score as ties, loop telemetry.
     parser.add_argument('--cap-as-tie', action='store_true',
@@ -1643,8 +1643,6 @@ def main(argv=None, *, distribution=None):
         v2_fused_state.validate_output(out, branch_root)
         if distribution is None:
             raise ValueError('a branch requires the distributed fused worker')
-    if args.row_permutation_seed is not None and distribution is None:
-        raise ValueError('row permutation requires distributed rows')
     state_path = out / 'state.json'
     segment_job = None
     if args.segment_outcome:
@@ -1656,9 +1654,14 @@ def main(argv=None, *, distribution=None):
         segment_owner = f'{segment_job}:{attempt}'
     if args.require_resume and not state_path.is_file():
         raise ValueError('--require-resume needs a committed state.json in --out')
-    check_token_backward_ranks(args, distribution)
     if args.adopt_2m_prefix_runtime and distribution is None:
         raise ValueError('2M prefix adoption requires distributed resume')
+    coordinated = distribution is not None
+    if args.row_permutation_seed is not None and not coordinated:
+        # Use the same canonical layout, trainer and resume contract as v2_distributed --ranks 1.
+        from gpu_engine.v2_distributed import Distribution
+        distribution = Distribution(rank=0, world_size=1, process_group=None)
+    check_token_backward_ranks(args, distribution)
     (out / 'artifacts').mkdir(parents=True, exist_ok=True);(out / 'audit').mkdir(exist_ok=True)
     wall_start = time.perf_counter()
     if os.environ.get('JAX_COMPILATION_CACHE_DIR'):
@@ -1671,7 +1674,7 @@ def main(argv=None, *, distribution=None):
         restart_cache = RestartCache(args, world_size=1 if distribution is None else distribution.world_size,
                                      rank=0 if distribution is None else distribution.rank)
         # A coordinator has already verified the entry bytes, once, before starting its ranks.
-        log('RESTART_CACHE', **restart_cache.admit(verify_entries=distribution is None))
+        log('RESTART_CACHE', **restart_cache.admit(verify_entries=not coordinated))
     import torch
     from pokezero import v5_run as runs, v2_trainer as v2t
     from gpu_engine import v5_model, v2_collector as v2c
@@ -1780,7 +1783,6 @@ def main(argv=None, *, distribution=None):
     if (args.recipe is not None or args.learner_precision is not None or lr_start is not None
             or args.frozen_opponent):
         context['declared']['effective_plan_sha256'] = declaration_sha256
-    base_campaign = base_campaign_of(args)
     model_sha256 = runs._sha(plan.model.metadata())
     parent_binding = parent = None
     rewarm = None
@@ -1793,6 +1795,7 @@ def main(argv=None, *, distribution=None):
         plan, lr_trunk=args.lr_trunk, fork_tail_end_lr=tail_end_lr, lr_decay=args.lr_decay,
         warmup_updates=lr_start.warmup_updates if lr_start else None, row_permutation_seed=args.row_permutation_seed,
         row_order=args.row_order, checkpoint_retention=args.checkpoint_retention)
+    base_campaign = base_campaign_of(args)
     cooldown_end_game = None
     parent_offset = 0
     origin = (0, 0, 0)

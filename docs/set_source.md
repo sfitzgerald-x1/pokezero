@@ -375,19 +375,26 @@ For the 135M trunk, use `R2x1`, `sqrt`, 24000 warmup updates and `high` learner 
 Add these fields inside `trunk` and omit `lr_trunk` (the legacy default is `"wsd"`).
 
 ```json
-{"games": 135000000, "block_games": 5000, "row_permutation_seed": 1582026,
+{"games": 135000000, "block_games": 5000, "pool_addressing": "packed", "row_permutation_seed": 1582026,
+ "checkpoint_retention": {"retain_every_rounds": 100, "pin_completed_rounds": [4500, 5400, 6000, 6750],
+                          "retain_last_committed": 2},
  "continuous_schedule": {"shape": "power", "knee_game": 90000000, "end_game": 135000000,
                          "end_fraction": 0.5, "warmup_updates": 24000, "peak_lr": 0.000118}}
 ```
 
 Use nine equal weights, a positive stream start divisible by 180000 and packed pools.
-Each format needs 30M teams. Block and power recipes default to shuffle seed 1582026 on both roles.
+Each format needs 30M teams. With `--format-block-games`, `monthly_metas.py` fills in a missing
+shuffle seed with 1582026. Explicit block and power recipes must include the seed. Production
+power trunks require exactly 1582026 and an explicit retention policy, including in drafts.
+Both roles use the trunk seed. Direct shuffled launches use the same row layout as
+`gpu_engine.v2_distributed --ranks 1`.
 Use identical launch arguments on resume and add `--require-resume`. A 60k smoke can use the same
 power schedule with fresh addresses and pools. Its declared games cover only the start of the curve.
 
-Power and 120M/135M trunks default to `checkpoint_retention` with `retain_every_rounds` 100 and
-`pin_completed_rounds` drawn from [4500, 5400, 6000, 6750] within the run. Supply both fields in
-that object to override the policy. The worker also keeps the initializer, the last two committed
+Production power runs must retain every 100th round and pin all milestones shown above within
+the run. A more frequent interval must divide 100. Extra pins and a larger recent window are
+allowed. Only power smokes and non-power 120M/135M recipes get a default policy with pins
+limited to their horizon. The worker also keeps the initializer, at least the last two committed
 rounds and all actor archives. For a previous cut, use the committed checkpoint digest and a
 separate branch output. Same-output resume always follows the durable pointer.
 
