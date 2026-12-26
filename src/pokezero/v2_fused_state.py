@@ -62,6 +62,8 @@ def check_learner_matmul(plan, requested, runtime_policy, active):
 def check_declared_learner_options(plan, *, lr_trunk, fork_tail_end_lr, lr_decay=None, warmup_updates=None,
                                    row_permutation_seed=None, row_order=None, checkpoint_retention=None):
     """Check effective launch options on both fresh starts and restores. Pruning always requires a declaration."""
+    from .multimeta_trunk import check_plan_controls
+    check_plan_controls(plan)
     seed = getattr(plan, 'row_permutation_seed', None)
     if seed is not None and (type(row_permutation_seed) is not int or row_permutation_seed != seed or row_order != 'file'):
         raise ValueError('every launch needs the declared --row-permutation-seed and --row-order file')

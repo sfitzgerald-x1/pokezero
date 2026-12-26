@@ -48,7 +48,7 @@ from pokezero.v2_campaign_schedule import LR_TRUNK, tail_floor  # noqa: E402
 from pokezero.v2_fused_state import (SPECIALIZE_CHOICES, check_runtime_matmul, declaration_identity,  # noqa: E402
                                      verify_disjoint_campaign_addresses)
 from pokezero.v2_lr_start import scaled_peak_rate  # noqa: E402
-from pokezero.multimeta_trunk import trunk_options  # noqa: E402
+from pokezero.multimeta_trunk import check_plan_controls, trunk_options  # noqa: E402
 
 SCHEMA = 'pokezero.multimeta_plan_recipe.v1'
 WEIGHT_TOTAL = 10_000            # trunk weights are parts of 10,000, like the two format-id rates
@@ -298,6 +298,7 @@ def _bind(recipe, run, members, mixture, profile, shared, **schedule):
         iterations=phase.campaign_iterations(run['run_id'], run['games'] // phase.CAMPAIGN_GAMES_PER_ROUND,
                                              smoke=run.get('smoke', False), **run['addresses']),
         smoke=run.get('smoke', False),
+        row_permutation_seed=schedule.get('row_permutation_seed'),
         pool_sha256=mixture_runtime.formats_binding(members),
         selection_seed=run['selection_seed'], mechanics_revision=recipe['mechanics_revision'], set_source_mixture=mixture)
     plan = replace(plan, model=replace(plan.model, **recipe['model']), **recipe['options'],
@@ -401,6 +402,11 @@ def launch_argv(recipe, name, records, *, trunk_identity=None) -> list[str]:
 
 
 def check_argv(argv, plan=None) -> None:
+    if plan is not None:
+        try:
+            check_plan_controls(plan)
+        except ValueError as error:
+            raise PlanError(str(error)) from error
     from gpu_engine.v2_fused import parse_args
     errors = io.StringIO()
     try:
@@ -411,6 +417,7 @@ def check_argv(argv, plan=None) -> None:
     if plan is not None:
         schedule = plan.continuous_schedule
         if (args.row_permutation_seed != plan.row_permutation_seed
+                or (plan.row_permutation_seed is not None and args.row_order != 'file')
                 or args.checkpoint_retention != plan.checkpoint_retention
                 or args.lr_decay != (schedule.decay() if schedule else None)
                 or args.lr_trunk != plan.lr_trunk or args.fork_tail_end_lr != plan.fork_tail_end_lr):

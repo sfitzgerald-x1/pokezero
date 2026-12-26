@@ -528,7 +528,7 @@ class PlanBuilderTests(unittest.TestCase):
         from pokezero.v2_fused_state import check_declared_learner_options
         recipe = self.changed('specialize', value=None)
         recipe['launch']['lr_warmup_updates'] = 24000
-        recipe['trunk'].update(games=60_000, smoke=True, block_games=5000, continuous_schedule=dict(
+        recipe['trunk'].update(games=60_000, smoke=True, block_games=5000, row_permutation_seed=1582026, continuous_schedule=dict(
             shape='power', knee_game=90_000_000, end_game=135_000_000, end_fraction=.5,
             warmup_updates=24000, peak_lr=1.18e-4))
         runs = builder.build(recipe, self.profile, self.shared, pool_of=self.pool_of)

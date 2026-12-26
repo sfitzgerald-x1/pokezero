@@ -461,6 +461,7 @@ class PackedSmokeTests(unittest.TestCase):
         declaration = json.loads(Path(launch['declaration']['path']).read_bytes())
         runtime = json.loads(Path(launch['runtime']['path']).read_bytes())
         self.assertEqual(declaration[mixtures.KEY]['block_games'], 5000)
+        self.assertEqual(declaration['row_permutation_seed'], 1582026)
         self.assertEqual(v5_worker._load_mixture_inputs(declaration, runtime, 'B0', launch['declaration']['sha256'],
                                                        material=None).plan, plan)
         for rank in range(4):
@@ -509,7 +510,7 @@ class PackedSmokeTests(unittest.TestCase):
 
     @unittest.skipIf(jax is None, 'JAX required')
     def test_block_packed_and_global_agree_across_rank_slices_and_resume(self):
-        self.trunk['block_games'] = 5000
+        self.trunk.update(block_games=5000, row_permutation_seed=1582026)
         self.trunk['addresses']['stream_start'] = 10 * MILLION
         for member in self.trunk['formats']:
             member['weight'] = 1

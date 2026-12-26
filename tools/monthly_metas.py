@@ -253,7 +253,9 @@ def draft_options(recipe, *, packed, smoke_games, format_block_games=None, row_p
     if row_permutation_seed is not None:
         trunk['row_permutation_seed'] = row_permutation_seed
     if any(k in trunk for k in ('block_games', 'row_permutation_seed', 'lr_trunk', 'continuous_schedule', 'checkpoint_retention')):
-        from pokezero.multimeta_trunk import trunk_options
+        from pokezero.multimeta_trunk import STAGE_A_SEED, trunk_options
+        if format_block_games is not None:
+            trunk.setdefault('row_permutation_seed', STAGE_A_SEED)
         try:
             controls = trunk_options(trunk, recipe.get('launch', {}))
         except ValueError as error:

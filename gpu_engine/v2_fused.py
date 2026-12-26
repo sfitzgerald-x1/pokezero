@@ -824,6 +824,7 @@ def argument_parser():
         help='bind the supervised segment to its immutable address plan and material manifest')
     parser.add_argument('--lanes', type=int, default=2048)
     parser.add_argument('--retain-every-rounds', type=int, help='declared full checkpoint interval')
+    parser.add_argument('--retain-last-committed', type=int, help='rolling committed checkpoints to keep (minimum 2)')
     parser.add_argument('--pin-completed-round', type=int, action='append', default=[],
                         help='additional one-based full checkpoint pin (repeatable)')
     parser.add_argument('--collector-min-lanes', type=int,
@@ -1003,12 +1004,13 @@ def parse_args(argv=None):
         overrides[name] = number
     args.loss_override = dict(sorted(overrides.items()))
     args.checkpoint_retention = None
-    if args.retain_every_rounds is not None or args.pin_completed_round:
+    if args.retain_every_rounds is not None or args.pin_completed_round or args.retain_last_committed is not None:
         from pokezero.multimeta_trunk import CheckpointRetention
         if not args.declaration or args.retain_every_rounds is None:
             parser.error('checkpoint pins require --declaration and --retain-every-rounds')
         try:
-            args.checkpoint_retention = CheckpointRetention(args.retain_every_rounds, tuple(args.pin_completed_round))
+            args.checkpoint_retention = CheckpointRetention(args.retain_every_rounds, tuple(args.pin_completed_round),
+                2 if args.retain_last_committed is None else args.retain_last_committed)
         except ValueError as error:
             parser.error(str(error))
     if args.row_permutation_seed is not None and not 0 <= args.row_permutation_seed < 2**63:
@@ -1861,6 +1863,7 @@ def main(argv=None, *, distribution=None):
     deferred = plan.evaluation is not None and plan.evaluation.deferred
     dispatch = None
     retention_iterations = set()
+    retain_last = args.checkpoint_retention.retain_last_committed if args.checkpoint_retention is not None else 2
     pruning = deferred or args.checkpoint_retention is not None
     if pruning:
         from pokezero.checkpoint_retention import prune_snapshots
@@ -2299,7 +2302,7 @@ def main(argv=None, *, distribution=None):
         _rank_zero(distribution, 'evaluation recovery', recover_evaluations)
     if pruning and saved is not None:
         _rank_zero(distribution, 'checkpoint retention recovery', lambda: prune_snapshots(
-            out, snapshots, retention_iterations, branch_round, recovery=True))
+            out, snapshots, retention_iterations, branch_round, recovery=True, retain_last_committed=retain_last))
     route_stop = None
     first = len(reports)
     warmup_round = None
@@ -2571,7 +2574,8 @@ def main(argv=None, *, distribution=None):
             if deferred:
                 publish_evaluation(snapshot)
             if pruning:
-                prune_snapshots(out, snapshots, retention_iterations, branch_round, recovery=False)
+                prune_snapshots(out, snapshots, retention_iterations, branch_round, recovery=False,
+                                retain_last_committed=retain_last)
             return end
 
         committed_bytes = _rank_zero(distribution, 'round commit, outbox and retention', commit_round)

@@ -15,7 +15,9 @@ ROOT = Path(__file__).resolve().parents[1]
 POWER = dict(shape='power', knee_game=90_000_000, end_game=135_000_000, end_fraction=.5,
              warmup_updates=24000, peak_lr=1.18e-4)
 LAUNCH = dict(recipe='R2x1', lr_scaling='sqrt', lr_warmup_updates=24000)
-TRUNK = dict(games=135_000_000, continuous_schedule=POWER, block_games=5000, out='run')
+POLICY = dict(retain_every_rounds=100, pin_completed_rounds=[4500, 5400, 6000, 6750])
+TRUNK = dict(games=135_000_000, continuous_schedule=POWER, block_games=5000, out='run',
+             row_permutation_seed=1582026, checkpoint_retention=POLICY)
 
 
 class HostTests(unittest.TestCase):
@@ -38,6 +40,7 @@ class HostTests(unittest.TestCase):
             for name in ('build_multimeta_plan', 'monthly_metas'):
                 sys.modules.pop(name, None)
             cls.phase = importlib.import_module('pokezero.v5_phasec')
+            cls.worker = importlib.import_module('pokezero.v5_worker')
             cls.options = importlib.import_module('pokezero.multimeta_trunk')
             cls.schedule = importlib.import_module('pokezero.v2_campaign_schedule')
             cls.start = importlib.import_module('pokezero.v2_lr_start')
@@ -145,6 +148,66 @@ class HostTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.options.trunk_options(dict(games=135_000_000, lr_trunk='power'), LAUNCH)
 
+    def test_required_controls_at_every_boundary(self):
+        block = dict(games=100_000_000, block_games=5000, out='run', lr_trunk='wsd')
+        missing_seed = dict(TRUNK)
+        del missing_seed['row_permutation_seed']
+        missing_policy = dict(TRUNK)
+        del missing_policy['checkpoint_retention']
+        cases = [(block, 'row_permutation_seed'), (missing_seed, 'row_permutation_seed'),
+                 (dict(TRUNK, row_permutation_seed=17), 'row_permutation_seed'),
+                 (missing_policy, 'checkpoint_retention')]
+        for change in (dict(retain_every_rounds=7000), dict(retain_every_rounds=200),
+                       dict(pin_completed_rounds=[]), dict(pin_completed_rounds=[5400, 6000, 6750]),
+                       dict(retain_last_committed=1)):
+            cases.append((dict(TRUNK, checkpoint_retention=dict(POLICY, **change)), next(iter(change))))
+        for trunk, error in cases:
+            with self.subTest(trunk=trunk):
+                recipe = dict(trunk=trunk, launch=LAUNCH, options=dict(learner_matmul_precision=None))
+                with self.assertRaisesRegex(ValueError, error):
+                    self.options.trunk_options(trunk, LAUNCH)
+                with self.assertRaisesRegex(ValueError, error):
+                    self.builder.launch_argv(recipe, 'trunk', [dict(path='file', sha256='a'*64)]*2)
+                document = dict(trunk, iterations=range(trunk['games'] // 20_000))
+                document['set_source_mixture'] = dict(block_games=document.pop('block_games'))
+                with self.assertRaisesRegex(ValueError, error):
+                    self.worker._declared_plan(document, None, 'B0', None)
+
+                schedule = self.options.PowerSchedule(**POWER) if 'continuous_schedule' in trunk else None
+                policy = None
+                if 'checkpoint_retention' in trunk:
+                    raw = trunk['checkpoint_retention']
+                    policy = self.options.CheckpointRetention(raw['retain_every_rounds'], tuple(raw['pin_completed_rounds']))
+                    # Simulate a corrupt object that bypassed constructor validation.
+                    if 'retain_last_committed' in raw:
+                        object.__setattr__(policy, 'retain_last_committed', raw['retain_last_committed'])
+                plan = NS(continuous_schedule=schedule, row_permutation_seed=trunk.get('row_permutation_seed'),
+                          checkpoint_retention=policy, iterations=document['iterations'], compact=True, smoke=False,
+                          set_source_mixture=NS(block_games=5000), train=NS(learning_rate=POWER['peak_lr']),
+                          game_offsets=[0, trunk['games']], lr_trunk=trunk.get('lr_trunk'), fork_tail_end_lr=None)
+                with self.assertRaisesRegex(ValueError, error):
+                    self.options.check_plan(plan)
+                with patch.dict(sys.modules, {'gpu_engine.v2_fused': None}), self.assertRaisesRegex(ValueError, error):
+                    self.builder.check_argv([], plan)
+                with self.assertRaisesRegex(ValueError, error):
+                    self.state.check_declared_learner_options(plan, lr_trunk=plan.lr_trunk, fork_tail_end_lr=None,
+                        lr_decay=schedule.decay() if schedule else None, warmup_updates=24000, row_order='file',
+                        row_permutation_seed=plan.row_permutation_seed, checkpoint_retention=policy)
+
+    def test_stronger_policy_and_shorter_horizon(self):
+        policy = dict(retain_every_rounds=25, pin_completed_rounds=[42, 4500, 5400, 6000], retain_last_committed=3)
+        trunk = dict(TRUNK, games=120_000_000, continuous_schedule=dict(POWER, end_game=120_000_000),
+                     checkpoint_retention=policy)
+        options = self.options.trunk_options(trunk, LAUNCH)
+        document = self.options.manifest_options(NS(**options))
+        self.assertEqual(document['checkpoint_retention'], policy)
+        self.assertEqual(self.options.read_options(document), options)
+        retention = options['checkpoint_retention']
+        self.assertIn(41, retention.iterations(6000))
+        self.assertIn('--retain-last-committed', retention.argv())
+        rows = [dict(iteration=i, path=str(i)) for i in range(5)]
+        self.assertEqual(self.retention.retained_full_checkpoints(rows, set(), retain_last_committed=3), {'2', '3', '4'})
+
     def test_launch_and_resume_match_readback(self):
         options = self.options.trunk_options(TRUNK, LAUNCH)
         plan = NS(**options, train=NS(learning_rate=POWER['peak_lr']), compact=True, smoke=False, iterations=range(6750),
@@ -183,6 +246,7 @@ class HostTests(unittest.TestCase):
         self.assertEqual(self.options.trunk_options(old, LAUNCH), dict(lr_trunk='wsd'))
         base = NS(continuous_schedule=None, row_permutation_seed=None, checkpoint_retention=None)
         self.assertEqual(self.options.manifest_options(base), {})
+        self.state.check_declared_learner_options(base, lr_trunk='wsd', fork_tail_end_lr=None)
         recipe = dict(trunk=old, launch=LAUNCH, options=dict(learner_matmul_precision=None))
         argv = self.builder.launch_argv(recipe, 'trunk', [dict(path='file', sha256='abc')]*2)
         self.assertEqual(' '.join(argv).encode(), b'--declaration file --declaration-sha256 abc --runtime file '
@@ -193,22 +257,21 @@ class HostTests(unittest.TestCase):
         policy = self.options.trunk_options(TRUNK, LAUNCH)['checkpoint_retention']
         pins = policy.iterations(6750)
         self.assertEqual(pins, set(range(99, 6750, 100)) | {6749})
-        self.assertEqual(replace(policy, retain_every_rounds=7000).iterations(6750), {4499, 5399, 5999, 6749})
         rows = [dict(iteration=i, path=str(i)) for i in range(-1, 6750)]
         keep = self.retention.retained_full_checkpoints(rows, pins)
         self.assertEqual(keep, {str(i) for i in pins | {-1, 6748}})
         self.assertEqual(len(keep), 70)
 
-    def test_block_seed_defaults_and_explicit_override_reach_both_roles(self):
-        trunk = dict(games=100_000_000, out='run', block_games=5000)
+    def test_block_seed_reaches_both_roles(self):
+        trunk = dict(games=100_000_000, out='run', block_games=5000, row_permutation_seed=1582026)
         self.assertEqual(self.options.trunk_options(trunk, LAUNCH), dict(lr_trunk='wsd', row_permutation_seed=1582026))
         child = dict(parent=dict(games=100_000_000, checkpoint_sha256='b'*64), optimizer='carry',
                      out='tail', lr_schedule='carry', tail_end_lr=1e-6)
-        recipe = dict(trunk=dict(trunk, row_permutation_seed=17), launch=LAUNCH, specialize=child,
+        recipe = dict(trunk=trunk, launch=LAUNCH, specialize=child,
                       options=dict(learner_matmul_precision=None))
         for role in ('trunk', 'specialize'):
             argv = self.builder.launch_argv(recipe, role, [dict(path='file', sha256='a'*64)]*2, trunk_identity='c'*64)
-            self.assertEqual(argv[argv.index('--row-permutation-seed')+1], '17')
+            self.assertEqual(argv[argv.index('--row-permutation-seed')+1], '1582026')
             self.assertEqual('--lr-trunk' in argv, role == 'trunk')
             self.assertEqual('--fork-linear-tail' in argv, role == 'specialize')
 
@@ -241,6 +304,9 @@ class HostTests(unittest.TestCase):
                     (root / 'state.json').write_text(json.dumps(pointer))
             snapshots = [NS(**r) for r in self.state.read_state(root)['snapshots']]
             prune = self.retention.prune_snapshots
+            for recovery in (False, True):
+                prune(root, snapshots, {1, 2}, 0, recovery=recovery, retain_last_committed=3)
+                self.assertTrue((artifacts / 'train-3.pt').exists())
             prune(root, snapshots, {1}, 0, recovery=False)
             self.assertFalse((artifacts / 'train-3.pt').exists())
             self.assertTrue((artifacts / 'train-2.pt').exists())

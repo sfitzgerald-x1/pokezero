@@ -194,7 +194,7 @@ def campaign_iterations(run_id, rounds, *, stream_start, team_start, identity_se
 
 def bind_campaign_plan(profile, vocabulary, *, category_vocabulary, run_id, arm, replicate, iterations,
                        pool_sha256, selection_seed, set_source=None, mechanics_revision=None, set_source_mixture=None,
-                       smoke=False):
+                       smoke=False, row_permutation_seed=None):
     """Bind the full V2 horizon using the same certified Phase C recipe."""
     iterations = tuple(tuple(batches) for batches in iterations)
     if smoke and set_source_mixture is None:
@@ -207,11 +207,11 @@ def bind_campaign_plan(profile, vocabulary, *, category_vocabulary, run_id, arm,
         raise ValueError('campaign requires complete 20,000-game rounds at a supported horizon')
     return _bind_plan(profile, vocabulary, category_vocabulary, run_id, arm, replicate, iterations,
                       pool_sha256, selection_seed, set_source=set_source, mechanics_revision=mechanics_revision,
-                      set_source_mixture=set_source_mixture, smoke=smoke)
+                      set_source_mixture=set_source_mixture, smoke=smoke, row_permutation_seed=row_permutation_seed)
 
 
 def _bind_plan(profile, vocabulary, category_vocabulary, run_id, arm, replicate, iterations, pool_sha256, selection_seed,
-               set_source=None, mechanics_revision=None, set_source_mixture=None, smoke=False):
+               set_source=None, mechanics_revision=None, set_source_mixture=None, smoke=False, row_permutation_seed=None):
     mixture={} if set_source_mixture is None else dict(set_source_mixture=set_source_mixture)   # compact plans only
     config=profile.configurations(vocabulary,category_vocabulary=category_vocabulary,arm=arm,replicate=replicate,
                                   set_source=set_source,**mixture)
@@ -220,7 +220,8 @@ def _bind_plan(profile, vocabulary, category_vocabulary, run_id, arm, replicate,
     return runs.Plan(run_id,config['model'],config['loss'],training.TrainConfig(**config['training']),iterations,
         pool_sha256,selection_seed,config['historical_fraction'],config['historical_window'],1024,
         runs.Watchdog(1800,longest_multiplier=5.,backstop_seconds=30*24*3600.),discount=config['discount'],
-        set_source=set_source,mechanics_revision=mechanics_revision,smoke=smoke,**mixture)   # the declarations it was given (absent: unchanged)
+        set_source=set_source,mechanics_revision=mechanics_revision,smoke=smoke,row_permutation_seed=row_permutation_seed,
+        **mixture)
 
 
 def build_backend(plan,prepared,pool,*,public_config=None,actor_contract=None,gender_policy=None,device_rollout=False,device_teacher=False,cache_workers=0,teacher_frame_batch=False,

@@ -6,10 +6,12 @@ import re
 import stat
 
 
-def retained_full_checkpoints(checkpoints, milestones):
+def retained_full_checkpoints(checkpoints, milestones, *, retain_last_committed=2):
+    if type(retain_last_committed) is not int or retain_last_committed < 2:
+        raise ValueError('retain_last_committed must be at least 2')
     # A journal may contain multiple updates per round. Keep its final checkpoint.
     final = {row['iteration']: row['path'] for row in checkpoints}
-    protected = set(milestones) | {-1} | set(sorted(final)[-2:])
+    protected = set(milestones) | {-1} | set(sorted(final)[-retain_last_committed:])
     return {path for iteration, path in final.items() if iteration in protected}
 
 
@@ -31,11 +33,11 @@ def _open_artifacts(root):
         raise
 
 
-def retain_full_checkpoints(root, checkpoints, milestones):
+def retain_full_checkpoints(root, checkpoints, milestones, *, retain_last_committed=2):
     """Called with committed receipts only. Missing files are normal on repeated recovery."""
     if not checkpoints:
         return
-    keep = retained_full_checkpoints(checkpoints, milestones)
+    keep = retained_full_checkpoints(checkpoints, milestones, retain_last_committed=retain_last_committed)
     try:
         directory = _open_artifacts(root)
     except OSError as error:
@@ -71,10 +73,10 @@ def retain_full_checkpoints(root, checkpoints, milestones):
         os.close(directory)
 
 
-def prune_snapshots(root, snapshots, milestones, branch_round, *, recovery):
+def prune_snapshots(root, snapshots, milestones, branch_round, *, recovery, retain_last_committed=2):
     """The branch owns only its suffix. The initializer never enters the candidate set."""
-    candidates = snapshots[1:] if recovery else snapshots[-3:]
+    candidates = snapshots[1:] if recovery else snapshots[-(retain_last_committed + 1):]
     retain_full_checkpoints(root, [
         dict(iteration=item.iteration, path=item.checkpoint, sha256=item.checkpoint_sha256)
         for item in candidates if item.iteration >= max(0, branch_round)
-    ], milestones)
+    ], milestones, retain_last_committed=retain_last_committed)
