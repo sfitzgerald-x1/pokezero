@@ -122,6 +122,7 @@ class Side:
     wise_ft: dict | None = None
     ancestor_identity: dict | None = None
     parent_checkpoint_sha256: str | None = None
+    archive_parent_checkpoint_sha256: str | None = None
 
     def identity(self) -> dict:
         """What the receipt says about it: digests and names, no path."""
@@ -137,6 +138,8 @@ class Side:
             result['ancestor_identity'] = self.ancestor_identity
         if self.parent_checkpoint_sha256 is not None:
             result['parent_checkpoint_sha256'] = self.parent_checkpoint_sha256
+        if self.archive_parent_checkpoint_sha256 is not None:
+            result['archive_parent_checkpoint_sha256'] = self.archive_parent_checkpoint_sha256
         return result
 
 
@@ -187,7 +190,8 @@ def load_side(spec: dict, target: Any, *, role: str) -> Side:
         row = conditioning_row(trunk.plan.set_source_mixture, shared, target, spec['conditioning_id'])
         child = dict(spec['wise_ft']['child'], archive=spec['archive'], conditioning_id=spec['conditioning_id'])
         return Side(child, fork.runtime, fork.plan, shared, params, row, metadata['trained_from'],
-                    (Ancestor(trunk.plan, trunk.runtime),), metadata['wise_ft'])
+                    (Ancestor(trunk.plan, trunk.runtime),), metadata['wise_ft'],
+                    archive_parent_checkpoint_sha256=metadata['parent_checkpoint_sha256'])
     _raw_keys(spec, role)
     declaration, runtime = worker._record(spec['declaration']), worker._record(spec['runtime'])
     if not mixtures._declares(declaration):
@@ -213,12 +217,11 @@ def load_side(spec: dict, target: Any, *, role: str) -> Side:
     if trained_from:
         child = dict(declaration_sha256=spec['declaration']['sha256'], runtime_sha256=spec['runtime']['sha256'],
                      plan_arm=spec['plan_arm'])
-        cut = mixture_actor._fork_cut(plan, trained_from[0], child, spec.get('launch'))
-        if cut is not None and metadata.get('parent_checkpoint_sha256', cut) != cut:
-            raise MixtureEvaluationError('parent checkpoint differs from child archive')
+        cut = mixture_actor._fork_cut(plan, trained_from[0], child, spec.get('launch'), metadata)
     return Side(spec, inputs.runtime, plan, shared, params, row, trained_from,
                 load_ancestors(spec['ancestors'], trained_from, context=context),
-                ancestor_identity=mixture_runtime.ancestor_identity(declaration), parent_checkpoint_sha256=cut)
+                ancestor_identity=mixture_runtime.ancestor_identity(declaration), parent_checkpoint_sha256=cut,
+                archive_parent_checkpoint_sha256=metadata.get('parent_checkpoint_sha256'))
 
 
 def _run_unchecked(run: Any, target: Any, addresses: tuple[int, int]) -> str | None:

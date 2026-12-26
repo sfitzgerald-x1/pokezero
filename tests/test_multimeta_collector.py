@@ -666,10 +666,15 @@ class CollectorTests(unittest.TestCase):
             for stated in ([], [ancestor]):
                 path = root / f'lineage-{len(stated)}.npz'
                 again = mixture_actor.export(root / 'trunk.pt', path, plan=plan, trained_from=stated,
+                                             parent_checkpoint_sha256='a'*64 if stated else None,
                                              expected_checkpoint_sha256=receipt['sha256'])
                 _, _, read = mixture_actor.load(path, plan=plan, expected_archive_sha256=again['weights_archive_sha256'],
                                                 expected_checkpoint_sha256=receipt['sha256'])
                 self.assertEqual(read['trained_from'], stated)
+                if stated:
+                    self.assertEqual(read['parent_checkpoint_sha256'], 'a'*64)
+                else:
+                    self.assertNotIn('parent_checkpoint_sha256', read)
             with self.assertRaisesRegex(ValueError, 'a training lineage is'):
                 mixture_actor.export(root / 'trunk.pt', root / 'refused.npz', plan=plan, trained_from=[dict(run_id='trunk')])
             self.assertFalse((root / 'refused.npz').exists())

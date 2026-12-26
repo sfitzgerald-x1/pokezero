@@ -44,16 +44,22 @@ def _digests(params):
     return {name: hashlib.sha256(value.tobytes()).hexdigest() for name, value in params.items()}
 
 
-def export(checkpoint, out, *, plan, expected_checkpoint_sha256=None, off_provenance=None, trained_from=None):
+def export(checkpoint, out, *, plan, expected_checkpoint_sha256=None, off_provenance=None, trained_from=None,
+           parent_checkpoint_sha256=None):
     """The training archive of one of ``plan``'s own checkpoints. The checkpoint's declarations are compared with the
     admitted plan's, never trusted. ``trained_from``: the run's ancestors (``mixture_runtime.ancestor_identity``), [] for a
-    run that made its own first weights; None is recorded as not stated. Returns the metadata with
+    run that made its own first weights; None is recorded as not stated. A child also pins its immediate parent's
+    checkpoint from the committed fork binding. Returns the metadata with
     ``weights_archive_sha256``."""
     from pokezero import mixture_runtime
     context = 'mixture checkpoint export'
     mixture, revision = _plan_mixture(plan, context)
     identity = mixture_runtime.training_identity(plan)
     mixture_runtime.check_lineage(trained_from, context=context)
+    if trained_from:
+        contract._binding(parent_checkpoint_sha256)
+    elif parent_checkpoint_sha256 is not None:
+        raise ValueError(f'{context}: parent checkpoint requires ancestor lineage')
     v5_model._sources()
     import torch
     from pokezero.checkpoint_self_moves import checked_checkpoint, resolve_self_moves
@@ -88,6 +94,8 @@ def export(checkpoint, out, *, plan, expected_checkpoint_sha256=None, off_proven
                   contract_source_sha256=v5_model.CONTRACT_SOURCE_SHA256, **_FIELDS,
                   training_identity=identity, trained_from=trained_from,
                   parameter_count=sum(value.size for value in params.values()), tensor_sha256=_digests(params))
+    if trained_from:
+        result['parent_checkpoint_sha256'] = parent_checkpoint_sha256
     if self_moves:
         result['self_moves'] = True
     mixtures.write_declaration(result, mixture)
@@ -119,7 +127,7 @@ def load(path, *, plan, expected_archive_sha256, expected_checkpoint_sha256, inh
 
 
 def _load(path, plan, mixture, revision, admitted, expected_archive_sha256, expected_checkpoint_sha256,
-          *, provenance=None, numpy_only=False):
+          *, derived=False, numpy_only=False):
     from pokezero import mixture_runtime
     context = 'mixture actor archive'
     for value in (expected_archive_sha256, expected_checkpoint_sha256):
@@ -133,9 +141,9 @@ def _load(path, plan, mixture, revision, admitted, expected_archive_sha256, expe
             raise ValueError(f'{context}: duplicate entries or missing metadata')
         metadata = json.loads(archive['metadata_json'].tobytes())
         params = {name: archive[name] for name in archive.files if name != 'metadata_json'}
-    schema = ARCHIVE_SCHEMA if provenance is None else WISE_SCHEMA
+    schema = WISE_SCHEMA if derived else ARCHIVE_SCHEMA
     if (type(metadata) is not dict or metadata.get('schema') != schema
-            or ('wise_ft' in metadata) != (provenance is not None) or metadata.get('wise_ft') != provenance
+            or ('wise_ft' in metadata) != derived
             or any(metadata.get(key) != value for key, value in _FIELDS.items())
             or metadata.get('checkpoint_sha256') != expected_checkpoint_sha256
             or metadata.get('torch_source_sha256') != v5_model.TORCH_SOURCE_SHA256
@@ -286,17 +294,23 @@ def _source(spec):
     return inputs, pin, options
 
 
-def _check_cut(plan, parent, child, launch):
+def _check_cut(plan, parent, child, launch, metadata):
     """Require an authenticated cut even for declarations with launch-only fork pins."""
-    cut = _fork_cut(plan, parent['identity'], child, launch)
+    if metadata['trained_from'] != [parent['identity']]:
+        raise ValueError('WiSE-FT lineage differs from the parent declaration')
+    cut = _fork_cut(plan, parent['identity'], child, launch, metadata)
     if cut != parent['checkpoint_sha256']:
         raise ValueError('WiSE-FT parent checkpoint differs from the declared fork cut or cut is missing')
     child['parent_checkpoint_sha256'] = cut
 
 
-def _fork_cut(plan, identity, child, launch):
-    """Resolve a raw or blended child's fork cut from its admitted plan and pinned launch."""
+def _fork_cut(plan, identity, child, launch, metadata):
+    """Check every independent fork pin against the digest in the verified archive."""
     from pokezero import v5_worker as worker
+    bound = metadata.get('parent_checkpoint_sha256')
+    if bound is None:
+        raise ValueError('child archive is missing its parent checkpoint')
+    contract._binding(bound)
     cuts = []
     frozen = getattr(getattr(plan, 'opponent_pool', None), 'frozen_ancestors', None)
     if frozen is not None:
@@ -321,17 +335,16 @@ def _fork_cut(plan, identity, child, launch):
         cuts.append(cut['checkpoint_sha256'])
     if not cuts:
         return None
-    contract._binding(cuts[0])
-    if any(cut != cuts[0] for cut in cuts):
-        raise ValueError('conflicting parent checkpoint cuts')
-    return cuts[0]
+    if any(cut != bound for cut in cuts):
+        raise ValueError('parent checkpoint differs from child archive')
+    return bound
 
 
 def _sources(parent, child, alpha):
     provenance = dict(kind='wise_ft_blend', alpha=_alpha(alpha))
     trunk, provenance['parent'], left = _source(parent)
     child = dict(child)
-    launch = child.pop('launch', None)
+    child.pop('launch', None)
     fork, provenance['child'], right = _source(child)
     parent_formats = {item.format_id: item.set_source for item in left['mixture'].formats}
     if (any(item.format_id in parent_formats and parent_formats[item.format_id] != item.set_source
@@ -341,24 +354,15 @@ def _sources(parent, child, alpha):
             or len(left['mixture'].formats) < 2 or not left['mixture'].condition or not right['mixture'].condition
             or not set(right['mixture'].conditioning_ids) <= set(left['mixture'].conditioning_ids)):
         raise ValueError('incompatible WiSE-FT mechanics, model, self_moves, vocabulary or conditioning')
-    _check_cut(fork.plan, provenance['parent'], provenance['child'], launch)
     return provenance, trunk, fork, left, right
-
-
-def _check_child(metadata, parent):
-    if ('parent_checkpoint_sha256' in metadata
-            and metadata['parent_checkpoint_sha256'] != parent['checkpoint_sha256']):
-        raise ValueError('WiSE-FT parent checkpoint differs from child archive')
-    if metadata['trained_from'] != [parent['identity']]:
-        raise ValueError('WiSE-FT lineage differs from the parent declaration')
 
 
 def export_wise_ft(parent_path, child_path, out, *, parent, child, alpha):
     """Return the external archive digest alongside the embedded, path-free provenance."""
-    provenance, _, _, left, right = _sources(parent, child, alpha)
+    provenance, _, fork, left, right = _sources(parent, child, alpha)
     a, _, base = _load(parent_path, **left, numpy_only=True)
     b, config, metadata = _load(child_path, **right, numpy_only=True)
-    _check_child(metadata, provenance['parent'])
+    _check_cut(fork.plan, provenance['parent'], provenance['child'], child.get('launch'), metadata)
     if base['trained_from'] != []:
         raise ValueError('WiSE-FT requires a root parent and its direct child')
     params = interpolate(a, b, alpha)
@@ -370,6 +374,8 @@ def load_wise_ft(path, *, expected_archive_sha256, parent, child, alpha):
     """Read without either original weight file. Pins and both plans are supplied independently."""
     provenance, trunk, fork, _, right = _sources(parent, child, alpha)
     right['expected_archive_sha256'] = expected_archive_sha256
-    params, _, metadata = _load(path, **right, provenance=provenance)
-    _check_child(metadata, provenance['parent'])
+    params, _, metadata = _load(path, **right, derived=True)
+    _check_cut(fork.plan, provenance['parent'], provenance['child'], child.get('launch'), metadata)
+    if metadata['wise_ft'] != provenance:
+        raise ValueError('WiSE-FT provenance differs from the supplied pins')
     return params, metadata, trunk, fork

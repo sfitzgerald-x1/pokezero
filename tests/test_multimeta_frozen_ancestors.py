@@ -122,6 +122,9 @@ class FrozenTests(unittest.TestCase):
 
     def test_cold_reload_rollback_and_initializer(self):
         first = fused.load_actor(self.child, self.first, self.out)
+        with np.load(self.out / self.first.archive, allow_pickle=False) as archive:
+            metadata = json.loads(archive['metadata_json'].tobytes())
+        self.assertEqual(metadata['parent_checkpoint_sha256'], self.cut.checkpoint_sha256)
         self.assertNotEqual(self.first.archive_sha256, self.cut.archive_sha256)
         rows = {name: i + 1 for i, name in enumerate(self.trunk.set_source_mixture.conditioning_ids)}
         child_rows = np.array([rows[name] for name in self.child.set_source_mixture.conditioning_ids])

@@ -168,6 +168,7 @@ def _identity(side):
                 or any(child[k] != side[k] for k in ('declaration_sha256', 'runtime_sha256', 'plan_arm', 'checkpoint_sha256'))
                 or any(child['identity'][k] != side[k] for k in ('run_id', 'pool_sha256'))
                 or child.get('parent_checkpoint_sha256') != base['checkpoint_sha256']
+                or side.get('archive_parent_checkpoint_sha256') != base['checkpoint_sha256']
                 or child['archive_sha256'] == base['archive_sha256']):
             raise ValueError('inconsistent WiSE-FT lineage')
 
@@ -271,6 +272,9 @@ def evaluate(panel, receipts, direct, *, samples=100_000, seed=0, confirm=True):
                 or child['trained_from'][0] != trunk.get('ancestor_identity')
                 or any(child['trained_from'][0][k] != trunk[k] for k in ('run_id', 'pool_sha256'))):
             raise ValueError('candidate lineage differs from parent comparator')
+        # Earlier raw receipts could derive the cut solely from a replaceable launch.
+        if child.get('archive_parent_checkpoint_sha256') != trunk['checkpoint_sha256']:
+            raise ValueError('archive parent checkpoint differs from comparator or is missing')
         if 'wise_ft' not in child and child.get('parent_checkpoint_sha256') != trunk['checkpoint_sha256']:
             raise ValueError('candidate parent checkpoint differs from comparator')
     if 'wise_ft' in identities[candidate]:

@@ -205,12 +205,27 @@ class PromotionTests(unittest.TestCase):
                 if side['archive_sha256'] == self.panel['parent']:
                     side['ancestor_identity'] = trunk
                 elif side['archive_sha256'] == self.panel['candidate']:
-                    side.update(trained_from=[dict(trunk)], parent_checkpoint_sha256='b'*64)
+                    side.update(trained_from=[dict(trunk)], parent_checkpoint_sha256='b'*64,
+                                archive_parent_checkpoint_sha256='b'*64)
             n = 8000 if row['ruleset'] == 'latest' else 4000
             row.update(max_requests=250, clusters=n, source_commit='a'*40, registration_sha256='a'*64,
                        inference=promotion.INFERENCE, result=dict(games=n*2))
             win = row['candidate']['archive_sha256'] == self.panel['candidate']
             row['games'] = [(i, seat, 1, False, seat if win else 2) for i in range(n) for seat in (0, 1)]
+
+    def test_raw_confirmation_rejects_swapped_launch_and_comparator(self):
+        self.prepare_confirmation()
+        original = self.panel['parent']
+        self.panel['parent'] = '7'*64
+        for row in [*self.rows, self.direct]:
+            for side in (row['candidate'], row['opponent']):
+                if side['archive_sha256'] == original:
+                    side.update(archive_sha256=self.panel['parent'], checkpoint_sha256='9'*64)
+                elif side['archive_sha256'] == self.panel['candidate']:
+                    # The substituted launch agrees with the new comparator, but the archive hasn't changed.
+                    side['parent_checkpoint_sha256'] = '9'*64
+        with self.assertRaisesRegex(ValueError, 'archive parent checkpoint'):
+            promotion.evaluate(self.panel, self.rows, self.direct)
 
     def test_confirmation_requires_exact_parent(self):
         from contextlib import ExitStack
@@ -221,6 +236,7 @@ class PromotionTests(unittest.TestCase):
                 (self.panel['candidate'], dict(trained_from=[]), 'lineage'),
                 (self.panel['candidate'], dict(trained_from=[other]), 'lineage'),
                 (self.panel['candidate'], dict(parent_checkpoint_sha256=None), 'parent checkpoint'),
+                (self.panel['candidate'], dict(archive_parent_checkpoint_sha256=None), 'archive parent checkpoint'),
                 (self.panel['parent'], dict(checkpoint_sha256='9'*64), 'parent checkpoint'),
                 (self.panel['opponents'][0], dict(checkpoint_sha256='c'*64), 'distinct opponent')]:
             with self.subTest(change=change), ExitStack() as stack:
@@ -305,6 +321,8 @@ class ActorTests(unittest.TestCase):
                             contract_source_sha256=actor.v5_model.CONTRACT_SOURCE_SHA256,
                             source_contract_sha256=actor.v5_model._sha(actor.contract.contract_descriptor()), **actor._FIELDS)
             metadata['checkpoint_sha256'] = ('a' if role == 'parent' else 'b') * 64
+            if role == 'child':
+                metadata['parent_checkpoint_sha256'] = cls.pins['parent']['checkpoint_sha256']
             actor.mixtures.write_declaration(metadata, plan.set_source_mixture)
             actor.mechanics.write_declaration(metadata, plan.mechanics_revision)
             result = actor._write(path, metadata, weights)
@@ -363,6 +381,7 @@ class ActorTests(unittest.TestCase):
 
     def test_wrong_cut_same_trunk(self):
         # Same declaration and runtime, different checkpoint of that trunk.
+        import hashlib
         import numpy as np
         alternate = self.root / 'earlier.npz'
         with np.load(self.paths[0], allow_pickle=False) as archive:
@@ -378,6 +397,45 @@ class ActorTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'parent checkpoint'):
             self.actor.load_wise_ft(self.out, expected_archive_sha256=self.side['archive']['sha256'], **pins, alpha=.6)
 
+        launch = json.loads(Path(pins['child']['launch']['path']).read_bytes())
+        record = launch['specialize']
+        record['parent']['checkpoint_sha256'] = wrong['checkpoint_sha256']
+        argv = record['argv']
+        argv[argv.index('--cooldown-parent-sha256') + 1] = wrong['checkpoint_sha256']
+        swapped = self.root / 'alternate.json'
+        swapped.write_text(json.dumps(launch))
+        pins['child'] = dict(pins['child'], launch=dict(path=str(swapped),
+                             sha256=hashlib.sha256(swapped.read_bytes()).hexdigest()))
+        with self.assertRaisesRegex(ValueError, 'parent checkpoint differs from child archive'):
+            self.actor.export_wise_ft(alternate, self.paths[1], self.root / 'refused.npz', **pins, alpha=.6)
+        with self.assertRaisesRegex(ValueError, 'parent checkpoint differs from child archive'):
+            self.actor.load_wise_ft(self.out, expected_archive_sha256=self.side['archive']['sha256'], **pins, alpha=.6)
+        parent, child = self.raw_sides(pins, (alternate, self.paths[1]))
+        trunk = self.evaluation.load_side(parent, self.latest, role='opponent').identity()
+        self.assertEqual(trunk['checkpoint_sha256'], record['parent']['checkpoint_sha256'])
+        with self.assertRaisesRegex(ValueError, 'parent checkpoint differs from child archive'):
+            self.evaluation.load_side(child, self.latest, role='candidate')
+
+    def test_missing_archive_cut(self):
+        import numpy as np
+        for path in (self.paths[1], self.out):
+            with np.load(path, allow_pickle=False) as archive:
+                metadata = json.loads(archive['metadata_json'].tobytes())
+                params = {k: archive[k] for k in archive.files if k != 'metadata_json'}
+            del metadata['parent_checkpoint_sha256']
+            missing = self.root / ('missing-' + path.name)
+            digest = self.actor._write(missing, metadata, params)['weights_archive_sha256']
+            if path == self.out:
+                with self.assertRaisesRegex(ValueError, 'missing its parent checkpoint'):
+                    self.actor.load_wise_ft(missing, expected_archive_sha256=digest, **self.side['wise_ft'])
+                continue
+            pins = dict(self.pins, child=dict(self.pins['child'], archive_sha256=digest))
+            with self.assertRaisesRegex(ValueError, 'missing its parent checkpoint'):
+                self.actor.export_wise_ft(self.paths[0], missing, self.root / 'refused.npz', **pins, alpha=.6)
+            _, child = self.raw_sides(pins, (self.paths[0], missing))
+            with self.assertRaisesRegex(ValueError, 'missing its parent checkpoint'):
+                self.evaluation.load_side(child, self.latest, role='candidate')
+
     def test_missing_or_conflicting_cut(self):
         from types import SimpleNamespace
         child = dict(self.pins['child'])
@@ -390,7 +448,7 @@ class ActorTests(unittest.TestCase):
                                  parent_checkpoint_sha256='9'*64)
         plan = SimpleNamespace(opponent_pool=SimpleNamespace(frozen_ancestors=frozen))
         with self.assertRaisesRegex(ValueError, 'parent checkpoint'):
-            self.actor._check_cut(plan, base, dict(self.meta['wise_ft']['child']), self.pins['child']['launch'])
+            self.actor._check_cut(plan, base, dict(self.meta['wise_ft']['child']), self.pins['child']['launch'], self.meta)
 
     def test_incompatible_sources(self):
         from types import SimpleNamespace
@@ -403,19 +461,25 @@ class ActorTests(unittest.TestCase):
             with patch.object(self.actor, '_source', side_effect=[left, bad]), self.assertRaisesRegex(ValueError, 'incompatible'):
                 self.actor.export_wise_ft(*self.paths, self.out, **self.pins, alpha=.6)
 
-    def test_raw_evaluation_parent_binding(self):
-        ancestor = {k: self.pins['parent'][k] for k in self.evaluation.ANCESTOR_KEYS}
-        parent, child = [dict(pin) for pin in (self.pins['parent'], self.pins['child'])]
-        for side, path in zip((parent, child), self.paths):
+    def raw_sides(self, pins, paths):
+        ancestor = {k: pins['parent'][k] for k in self.evaluation.ANCESTOR_KEYS}
+        parent, child = dict(pins['parent']), dict(pins['child'])
+        for side, path in zip((parent, child), paths):
             side.update(archive=dict(path=str(path), sha256=side.pop('archive_sha256')),
                         conditioning_id='live/latest', ancestors=[] if side is parent else [ancestor])
+        return parent, child
+
+    def test_raw_evaluation_parent_binding(self):
+        parent, child = self.raw_sides(self.pins, self.paths)
         trunk = self.evaluation.load_side(parent, self.latest, role='candidate').identity()
         fork = self.evaluation.load_side(child, self.latest, role='candidate').identity()
         self.assertEqual(fork['trained_from'], [trunk['ancestor_identity']])
         self.assertEqual(fork['parent_checkpoint_sha256'], trunk['checkpoint_sha256'])
+        self.assertEqual(fork['archive_parent_checkpoint_sha256'], trunk['checkpoint_sha256'])
         child.pop('launch')
-        self.assertNotIn('parent_checkpoint_sha256',
-                         self.evaluation.load_side(child, self.latest, role='candidate').identity())
+        unpinned = self.evaluation.load_side(child, self.latest, role='candidate').identity()
+        self.assertNotIn('parent_checkpoint_sha256', unpinned)
+        self.assertEqual(unpinned['archive_parent_checkpoint_sha256'], trunk['checkpoint_sha256'])
 
     def test_evaluation(self):
         actor = self.evaluation.load_side(self.side, self.latest, role='candidate')

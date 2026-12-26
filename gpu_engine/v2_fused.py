@@ -358,13 +358,14 @@ def load_actor(plan, snapshot, root, damage_calc=None, v5_calc=None, provenance=
     return calc_model.with_zero_projection(params, damage_calc[0], plan.model.width)
 
 
-def export_run_actor(plan, checkpoint, archive, *, checkpoint_sha256, off_provenance, lineage=None):
+def export_run_actor(plan, checkpoint, archive, *, checkpoint_sha256, off_provenance, lineage=None, binding=None):
     """The actor archive of one of the run's own checkpoints; a mixture run's is readable by that run only. ``lineage``
     (``training_lineage``) is stated in a mixture run's archive; None is recorded as not stated."""
     from gpu_engine import mixture_actor, v5_model
     if getattr(plan, 'set_source_mixture', None) is not None:
+        cut = binding['snapshot']['checkpoint_sha256'] if binding and 'snapshot' in binding else None
         return mixture_actor.export(checkpoint, archive, plan=plan, expected_checkpoint_sha256=checkpoint_sha256,
-                                    off_provenance=off_provenance, trained_from=lineage)
+                                    off_provenance=off_provenance, trained_from=lineage, parent_checkpoint_sha256=cut)
     return v5_model.export(checkpoint, archive, expected_checkpoint_sha256=checkpoint_sha256, enable_v5=True,
         self_moves=plan.self_moves, **_run_expectations(plan), off_provenance=off_provenance)
 
@@ -1301,6 +1302,7 @@ def publish_specialized_initializer(out, runtime, plan, binding, distribution, *
 
     def export_initializer():
         metadata = export_run_actor(plan, checkpoint, archive, checkpoint_sha256=receipt['sha256'], lineage=lineage,
+            binding=binding,
             off_provenance=None if plan.self_moves else encoding.off_from_receipt(receipt['encoding_receipt']))
         sync_actor(archive)
         record = asdict(Snapshot(iteration=-1, checkpoint=str(checkpoint.relative_to(out)),
@@ -2552,6 +2554,7 @@ def main(argv=None, *, distribution=None):
             encoding_receipt = receipt['encoding_receipt']
             encoding_receipts[checkpoint_sha] = encoding_receipt
             metadata = export_run_actor(plan, checkpoint, archive, checkpoint_sha256=checkpoint_sha, lineage=lineage,
+                binding=parent_binding,
                 off_provenance=encoding.off_from_receipt(encoding_receipt) if not plan.self_moves else None)
             if compact or deferred:
                 sync_actor(archive)
