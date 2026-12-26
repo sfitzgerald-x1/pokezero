@@ -92,6 +92,10 @@ def export(checkpoint, out, *, plan, expected_checkpoint_sha256=None, off_proven
         result['self_moves'] = True
     mixtures.write_declaration(result, mixture)
     mechanics.write_declaration(result, revision)
+    return _write(out, result, params)
+
+
+def _write(out, result, params):
     buffer = io.BytesIO()
     np.savez_compressed(buffer, metadata_json=np.frombuffer(
         json.dumps(result, sort_keys=True, allow_nan=False).encode(), np.uint8), **params)
@@ -114,7 +118,8 @@ def load(path, *, plan, expected_archive_sha256, expected_checkpoint_sha256, inh
     return _load(path, plan, mixture, revision, admitted, expected_archive_sha256, expected_checkpoint_sha256)
 
 
-def _load(path, plan, mixture, revision, admitted, expected_archive_sha256, expected_checkpoint_sha256):
+def _load(path, plan, mixture, revision, admitted, expected_archive_sha256, expected_checkpoint_sha256,
+          *, provenance=None, numpy_only=False):
     from pokezero import mixture_runtime
     context = 'mixture actor archive'
     for value in (expected_archive_sha256, expected_checkpoint_sha256):
@@ -128,7 +133,9 @@ def _load(path, plan, mixture, revision, admitted, expected_archive_sha256, expe
             raise ValueError(f'{context}: duplicate entries or missing metadata')
         metadata = json.loads(archive['metadata_json'].tobytes())
         params = {name: archive[name] for name in archive.files if name != 'metadata_json'}
-    if (type(metadata) is not dict or metadata.get('schema') != ARCHIVE_SCHEMA
+    schema = ARCHIVE_SCHEMA if provenance is None else WISE_SCHEMA
+    if (type(metadata) is not dict or metadata.get('schema') != schema
+            or ('wise_ft' in metadata) != (provenance is not None) or metadata.get('wise_ft') != provenance
             or any(metadata.get(key) != value for key, value in _FIELDS.items())
             or metadata.get('checkpoint_sha256') != expected_checkpoint_sha256
             or metadata.get('torch_source_sha256') != v5_model.TORCH_SOURCE_SHA256
@@ -151,6 +158,8 @@ def _load(path, plan, mixture, revision, admitted, expected_archive_sha256, expe
     if (metadata.get('parameter_count') != sum(value.size for value in params.values())
             or metadata.get('tensor_sha256') != _digests(params)):
         raise ValueError(f'{context}: tensor digest or count differs')
+    if numpy_only:
+        return params, config, metadata
     import jax.numpy as j
     return ({name: j.asarray(value) for name, value in params.items()}, config,
             dict(metadata, weights_archive_sha256=digest))
@@ -220,3 +229,91 @@ def load_frozen_ancestors(plan, parent):
             raise ValueError('frozen parent archive lineage or checkpoint differs')
         result[pin.archive_sha256] = params
     return result
+
+
+WISE_SCHEMA = 'pokezero.gpu_actor.wise_ft_blend.v1'
+SOURCE_KEYS = {'declaration', 'runtime', 'plan_arm', 'archive_sha256', 'checkpoint_sha256'}
+
+
+def _alpha(alpha):
+    if type(alpha) is not float or not 0 < alpha < 1:
+        raise ValueError('WiSE-FT alpha must be strictly between zero and one')
+    return alpha
+
+
+def interpolate(parent, child, alpha):
+    """CPU float32 arithmetic. The v5 value support is a fixed buffer."""
+    _alpha(alpha)
+    if parent.keys() != child.keys():
+        raise ValueError('WiSE-FT parameter keys differ')
+    result = {}
+    for name, left in parent.items():
+        right = child[name]
+        if left.shape != right.shape or left.dtype != right.dtype:
+            raise ValueError(f'WiSE-FT tensor shape or dtype differs for {name}')
+        if name == 'value_centers' or left.dtype.kind not in 'fc':
+            if left.tobytes() != right.tobytes():
+                raise ValueError(f'WiSE-FT buffer differs for {name}')
+            result[name] = left.copy()
+        elif left.dtype == np.float32:
+            result[name] = np.float32(1 - alpha) * left + np.float32(alpha) * right
+        else:
+            raise ValueError(f'WiSE-FT requires float32 parameters for {name}')
+    return result
+
+
+def _source(spec):
+    from pokezero import mixture_runtime, v5_worker as worker
+    if type(spec) is not dict or set(spec) != SOURCE_KEYS:
+        raise ValueError('WiSE-FT requires a pinned declaration, runtime, plan arm, checkpoint and archive')
+    for key in ('archive_sha256', 'checkpoint_sha256'):
+        contract._binding(spec[key])
+    declaration = worker._record(spec['declaration'])
+    inputs = worker._load_mixture_inputs(declaration, worker._record(spec['runtime']), spec['plan_arm'],
+                                         spec['declaration']['sha256'], material=None, verify_pool_files=False)
+    plan = inputs.plan
+    mixture, revision = _plan_mixture(plan, 'WiSE-FT')
+    pin = dict(archive_sha256=spec['archive_sha256'], checkpoint_sha256=spec['checkpoint_sha256'],
+               declaration_sha256=spec['declaration']['sha256'], runtime_sha256=spec['runtime']['sha256'],
+               plan_arm=spec['plan_arm'], identity=mixture_runtime.ancestor_identity(declaration),
+               mixture=mixture.document())
+    options = dict(plan=plan, mixture=mixture, revision=revision, admitted=[mixture_runtime.training_identity(plan)],
+                   expected_archive_sha256=spec['archive_sha256'], expected_checkpoint_sha256=spec['checkpoint_sha256'])
+    return inputs, pin, options
+
+
+def _sources(parent, child, alpha):
+    provenance = dict(kind='wise_ft_blend', alpha=_alpha(alpha))
+    trunk, provenance['parent'], left = _source(parent)
+    fork, provenance['child'], right = _source(child)
+    parent_formats = {item.format_id: item.set_source for item in left['mixture'].formats}
+    if (any(item.format_id in parent_formats and parent_formats[item.format_id] != item.set_source
+            for item in right['mixture'].formats)
+            or left['revision'] != right['revision'] or trunk.plan.model != fork.plan.model
+            or trunk.plan.self_moves != fork.plan.self_moves or trunk.vocabulary != fork.vocabulary
+            or len(left['mixture'].formats) < 2 or not left['mixture'].condition or not right['mixture'].condition
+            or not set(right['mixture'].conditioning_ids) <= set(left['mixture'].conditioning_ids)):
+        raise ValueError('incompatible WiSE-FT mechanics, model, self_moves, vocabulary or conditioning')
+    return provenance, trunk, fork, left, right
+
+
+def export_wise_ft(parent_path, child_path, out, *, parent, child, alpha):
+    """Return the external archive digest alongside the embedded, path-free provenance."""
+    provenance, _, _, left, right = _sources(parent, child, alpha)
+    a, _, base = _load(parent_path, **left, numpy_only=True)
+    b, config, metadata = _load(child_path, **right, numpy_only=True)
+    if base['trained_from'] != [] or metadata['trained_from'] != [provenance['parent']['identity']]:
+        raise ValueError('WiSE-FT requires a root parent and its direct child')
+    params = interpolate(a, b, alpha)
+    v5_model.validate_weights(params, config)
+    return _write(out, dict(metadata, schema=WISE_SCHEMA, wise_ft=provenance, tensor_sha256=_digests(params)), params)
+
+
+def load_wise_ft(path, *, expected_archive_sha256, parent, child, alpha):
+    """Read without either original weight file. Pins and both plans are supplied independently."""
+    provenance, trunk, fork, _, right = _sources(parent, child, alpha)
+    right['expected_archive_sha256'] = expected_archive_sha256
+    params, _, metadata = _load(path, **right, provenance=provenance)
+    if metadata['trained_from'] != [provenance['parent']['identity']]:
+        raise ValueError('WiSE-FT lineage differs from the parent declaration')
+    return params, metadata, trunk, fork
