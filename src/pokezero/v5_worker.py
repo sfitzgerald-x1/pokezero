@@ -134,6 +134,9 @@ def _plan(document,profile,arm,category_vocabulary,set_source=None,mechanics_rev
                                                     row_permutation_seed=row_permutation_seed)))
     if result.compact:
         expected=replace(expected,model=replace(expected.model,layers=model.layers,expert_width=model.expert_width))
+    if getattr(set_source_mixture, 'target_first', False):
+        # Plan validates the child history bounds, slot rule and outsider model digests.
+        extras.update(historical_fraction=result.historical_fraction, historical_window=result.historical_window)
     if extras:expected=replace(expected,**extras)
     # The Phase C builders carry the set source and mechanics revision they were given; the document compared here has
     # them removed (its caller, _declared_plan, restores every declared key and compares the whole manifest).
@@ -239,6 +242,9 @@ def _declared_plan(document,profile,arm,category_vocabulary):
     if 'set_source_mixture' in values:
         from .set_source_mixture import read_declaration as read_mixture
         values['set_source_mixture']=read_mixture(document,context='declaration')
+        if values['set_source_mixture'].target_first and (
+                values.get('pool_addressing')!='packed' or values.get('fork_tail_end_lr') is None):
+            raise ValueError('target/replay routing requires a packed linear-tail child')
     # The recipe is rebuilt with the mixture, whose shared vocabularies are not the champion's.
     mixture={k:values[k] for k in ('set_source_mixture','smoke','row_permutation_seed') if k in values}
     plan=replace(_plan(rest,profile,arm,category_vocabulary,set_source=document.get('set_source'),

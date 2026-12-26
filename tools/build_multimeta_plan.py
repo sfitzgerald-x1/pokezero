@@ -48,7 +48,8 @@ from pokezero.v2_campaign_schedule import LR_TRUNK, tail_floor  # noqa: E402
 from pokezero.v2_fused_state import (SPECIALIZE_CHOICES, check_runtime_matmul, declaration_identity,  # noqa: E402
                                      verify_disjoint_campaign_addresses)
 from pokezero.v2_lr_start import scaled_peak_rate  # noqa: E402
-from pokezero.multimeta_trunk import check_plan_controls, trunk_options  # noqa: E402
+from pokezero.multimeta_trunk import check_plan_controls, check_seed, trunk_options
+from pokezero.opponent_pool import OpponentPool  # noqa: E402  # noqa: E402
 
 SCHEMA = 'pokezero.multimeta_plan_recipe.v1'
 WEIGHT_TOTAL = 10_000            # trunk weights are parts of 10,000, like the two format-id rates
@@ -62,7 +63,9 @@ ADDRESS_KEYS = ('stream_start', 'team_start', 'identity_seed_start', 'constructo
                 'gender_seed', 'gender_domain', 'gender_root_start')
 RUN_KEYS = ('run_id', 'games', 'out', 'selection_seed', 'sampling_seed', 'unknown_per_10000', 'addresses')
 TRUNK_KEYS = (*RUN_KEYS, 'live_per_10000', 'formats')
-SPECIALIZE_KEYS = (*RUN_KEYS, 'format', 'parent', 'optimizer', 'lr_schedule', 'tail_end_lr')
+SPECIALIZE_KEYS = (*RUN_KEYS, 'parent', 'optimizer', 'lr_schedule', 'tail_end_lr')
+HISTORY_KEYS = ('historical_anchor_slots', 'historical_window', 'historical_fraction', 'opponent_pool')
+RATE_KEYS = ('unknown_per_10000', 'live_per_10000')
 MEMBER_KEYS = mixture_runtime.FORMAT_KEYS
 
 
@@ -82,6 +85,42 @@ def _exact(value, keys, what):
         raise PlanError(f'{what} has exactly {sorted(keys)} (missing {sorted(set(keys) - found)}, unexpected '
                         f'{sorted(found - set(keys))})')
     return value
+
+
+def child_members(child):
+    return child['formats'] if 'formats' in child else [child['format']]
+
+
+def check_packed_child(child, trunk):
+    optional = [key for key in (*HISTORY_KEYS, 'frozen_outsiders', 'format_team_counts', 'live_per_10000',
+                                'row_permutation_seed') if key in child]
+    _exact(child, (*SPECIALIZE_KEYS, 'formats', 'pool_addressing', 'block_games',
+                   *optional), 'specialize')
+    if child['pool_addressing'] != 'packed' or type(child['block_games']) is not int or child['block_games'] != 5000:
+        raise PlanError('specialize.formats needs packed addressing and block_games=5000')
+    if child['optimizer'] != 'carry' or child['lr_schedule'] != 'carry':
+        raise PlanError('packed specialize requires carry optimizer and lr_schedule')
+    check_seed(child.get('row_permutation_seed', trunk.get('row_permutation_seed')))
+    if ('opponent_pool' in child) != ('frozen_outsiders' in child):
+        raise PlanError('specialize: opponent_pool and frozen_outsiders are required together')
+    if 'opponent_pool' in child:
+        OpponentPool.from_metadata(child['opponent_pool'])
+        v5_worker._absolute(child['frozen_outsiders'])
+    members = child['formats']
+    if type(members) is not list or len(members) < 2:
+        raise PlanError('specialize.formats needs a target followed by replay formats')
+    parent_ids = {m['format_id'] for m in trunk['formats']}
+    sources = set()
+    for index, member in enumerate(members):
+        rates = RATE_KEYS if type(member) is dict and any(k in member for k in RATE_KEYS) else ()
+        _exact(member, (*mixture_runtime.SEGMENTED_KEYS, 'weight', *rates), 'a specialize format')
+        if rates and any(type(member[k]) is not int for k in rates):
+            raise PlanError('specialize: member rates must be integers')
+        if member['set_source'] in sources:
+            raise PlanError('specialize: repeated set source')
+        sources.add(member['set_source'])
+        if index and member['format_id'] not in parent_ids:
+            raise PlanError('specialize: replay formats must belong to the trunk')
 
 
 def check_recipe(recipe) -> dict:
@@ -118,21 +157,29 @@ def check_recipe(recipe) -> dict:
     runs = [('trunk', trunk)]
     child = recipe['specialize']
     if child is not None:
-        _exact(child, SPECIALIZE_KEYS, 'specialize')
-        _exact(child['format'], member_keys(child['format']), 'the specialize format')
+        if type(child) is dict and 'formats' in child:
+            check_packed_child(child, trunk)
+        else:
+            _exact(child, (*SPECIALIZE_KEYS, 'format'), 'specialize')
+            _exact(child['format'], member_keys(child['format']), 'the specialize format')
         _exact(child['parent'], ('games', 'checkpoint_sha256'), 'specialize parent')
+        if 'formats' in child and child['parent']['checkpoint_sha256'] is not None:
+            v5_worker._digest(child['parent']['checkpoint_sha256'])
         if child['optimizer'] not in SPECIALIZE_CHOICES or child['lr_schedule'] not in SPECIALIZE_CHOICES:
             raise PlanError(f'specialize: optimizer and lr_schedule are each one of {SPECIALIZE_CHOICES}')
         if child['run_id'] == trunk['run_id'] or child['out'] == trunk['out']:
             raise PlanError('specialize: it needs its own run id and output folder')
-        for member in trunk['formats']:
-            if (member['format_id'] == child['format']['format_id']) != (member['set_source'] == child['format']['set_source']):
-                raise PlanError('specialize: a format id names one set source in both runs')
+        for target in child_members(child):
+            for member in trunk['formats']:
+                if (member['format_id'] == target['format_id']) != (member['set_source'] == target['set_source']):
+                    raise PlanError('specialize: a format id names one set source in both runs')
         runs.append(('specialize', child))
     for name, run in runs:
         _exact(run['addresses'], ADDRESS_KEYS, f'{name} addresses')
         if type(run['games']) is not int or run['games'] <= 0 or run['games'] % phase.CAMPAIGN_GAMES_PER_ROUND:
             raise PlanError(f'{name}: games is a whole number of {phase.CAMPAIGN_GAMES_PER_ROUND}-game rounds')
+        if name == 'specialize' and 'formats' in run and run['addresses']['stream_start'] % run['block_games']:
+            raise PlanError('specialize: stream_start must align with block_games')
         v5_worker._absolute(run['out'])
     if smoke:
         if not phase.supported_rounds(trunk['games'] // phase.CAMPAIGN_GAMES_PER_ROUND, True):
@@ -150,7 +197,8 @@ def check_recipe(recipe) -> dict:
 
 def _mixture(run, members, shared, **rates):
     return mixtures.SetSourceMixture(
-        formats=tuple(mixtures.MixtureFormat(member['format_id'], member['set_source'], member['weight']) for member in members),
+        formats=tuple(mixtures.MixtureFormat(member['format_id'], member['set_source'], member['weight'],
+                                             *(member.get(k) for k in RATE_KEYS)) for member in members),
         block_games=run.get('block_games'),
         sampling_seed=run['sampling_seed'], category_vocabulary_binding=shared.binding, category_vocab_size=shared.size,
         label_vocabulary_sha256=shared.labels.sha256, condition=True, **rates)
@@ -169,14 +217,23 @@ def trunk_mixture(trunk, shared) -> mixtures.SetSourceMixture:
 
 
 def specialize_mixture(child, shared, trunk) -> mixtures.SetSourceMixture:
-    """The one-format target: every game is shown as ``live/latest`` or ``unknown``, rows the trunk has trained."""
+    """Only rows trained by the parent may reach the child model."""
     unknown = child['unknown_per_10000']
     if type(unknown) is not int or not 0 <= unknown < 10_000:
         raise PlanError('specialize: unknown_per_10000 is an int in 0..9999')
-    target = _mixture(child, [dict(child['format'], weight=1)], shared, unknown_per_10000=unknown, live_per_10000=10_000 - unknown)
+    if 'formats' in child:
+        target = _mixture(child, child['formats'], shared, unknown_per_10000=unknown,
+                          live_per_10000=child.get('live_per_10000', 0), target_first=True)
+    else:
+        target = _mixture(child, [dict(child['format'], weight=1)], shared,
+                          unknown_per_10000=unknown, live_per_10000=10_000 - unknown)
     untrained = sorted(set(target.conditioning_ids) - set(trunk.conditioning_ids))
     if untrained:
         raise PlanError(f'specialize: the trunk never trains format ids {untrained}')
+    if target.target_first:
+        if set(shared.format_ids) != set(trunk.conditioning_ids):
+            raise PlanError('specialize: the shared format rows must be exactly the parent vocabulary')
+        target.check_conditioning(shared)
     return target
 
 
@@ -272,6 +329,17 @@ def rows_used(plan) -> tuple[int, int]:
     return min(batch.games.team_start for batches in plan.iterations for batch in batches), teams_needed(plan)
 
 
+def check_child_seeds(reserved):
+    # Parent sources can share numeric seeds. Every packed child interval must be fresh globally.
+    frontier = child_stop = 0
+    for start, stop, name, format_id in sorted(reserved):
+        if start < (frontier if name == 'specialize' else child_stop):
+            raise PlanError(f'{name}: overlapping packed child team seeds at {format_id}')
+        frontier = max(frontier, stop)
+        if name == 'specialize':
+            child_stop = stop
+
+
 def check_fresh_seeds(draws) -> None:
     """``draws``: set source -> [(run, its seed ranges)]. A row names a seed only through its own pool, so two pools of one
     set source could hold the same teams at different rows. A plain pool's seeds are linear in its rows, like a segment's."""
@@ -301,7 +369,12 @@ def _bind(recipe, run, members, mixture, profile, shared, **schedule):
         row_permutation_seed=schedule.get('row_permutation_seed'),
         pool_sha256=mixture_runtime.formats_binding(members),
         selection_seed=run['selection_seed'], mechanics_revision=recipe['mechanics_revision'], set_source_mixture=mixture)
-    plan = replace(plan, model=replace(plan.model, **recipe['model']), **recipe['options'],
+    options = dict(recipe['options'])
+    if mixture.target_first:
+        options.update({k: run[k] for k in HISTORY_KEYS if k in run})
+        if 'opponent_pool' in options:
+            options['opponent_pool'] = OpponentPool.from_metadata(options['opponent_pool'])
+    plan = replace(plan, model=replace(plan.model, **recipe['model']), **options,
                    pool_addressing=run.get('pool_addressing', 'global'), **schedule)
     mixture_runtime.check_plan(plan, context=run['run_id'])
     if 'format_team_counts' in run:
@@ -341,8 +414,8 @@ def specialize_plan(recipe, profile, shared, trunk):
         raise PlanError('specialize: tail_end_lr belongs to a carried schedule; a reset one has its own warmup and constant rate')
     else:
         schedule = dict(lr_trunk=LR_TRUNK)
-    plan = _bind(recipe, child, [child['format']], mixture, profile, shared,
-                 row_permutation_seed=trunk.row_permutation_seed, **schedule)
+    plan = _bind(recipe, child, child_members(child), mixture, profile, shared,
+                 row_permutation_seed=child.get('row_permutation_seed', trunk.row_permutation_seed), **schedule)
     # Against the whole declared trunk, not only the rounds before the gate: the trunk may still be running.
     verify_disjoint_campaign_addresses(trunk.manifest()['iterations'], plan.manifest()['iterations'])
     return plan
@@ -379,8 +452,9 @@ def launch_argv(recipe, name, records, *, trunk_identity=None) -> list[str]:
     if options['learner_matmul_precision'] is not None:
         argv += ['--learner-matmul-precision', options['learner_matmul_precision']]
     controls = trunk_options(recipe['trunk'], launch)
-    if 'row_permutation_seed' in controls:
-        argv += ['--row-order', 'file', '--row-permutation-seed', str(controls['row_permutation_seed'])]
+    seed = run.get('row_permutation_seed', controls.get('row_permutation_seed'))
+    if seed is not None:
+        argv += ['--row-order', 'file', '--row-permutation-seed', str(seed)]
     if 'continuous_schedule' in controls:
         argv += ['--learner-precision', 'float32', '--learner-dropout', '0', '--lanes', '2048', '--cap-as-tie']
     if name == 'trunk':
@@ -392,6 +466,8 @@ def launch_argv(recipe, name, records, *, trunk_identity=None) -> list[str]:
         return [*argv, '--reference-run', 'none', *(decay.argv() if decay else ['--lr-trunk', LR_TRUNK])]
     if trunk_identity is None:
         raise PlanError('specialize: its launch names the trunk it starts from by declaration identity')
+    if 'opponent_pool' in run:
+        argv += ['--frozen-outsiders', run['frozen_outsiders']]
     argv += ['--fork-parent-games', str(run['parent']['games']), '--fork-parent-identity', trunk_identity]
     argv += ['--reference-run', recipe['trunk']['out'], '--cooldown-child', recipe['trunk']['out'], '--cooldown-parent-sha256',
              run['parent']['checkpoint_sha256'], '--fork-mode', 'specialize', '--fork-optimizer', run['optimizer'],
@@ -434,12 +510,17 @@ def load_shared(recipe):
     checkout, compared with its lineage and admitted onto that vocabulary."""
     from pokezero.declared_binding import checked_dex, checked_node
     from pokezero.live_protocol_actor import ActorContract
-    members = [*recipe['trunk']['formats'], *([] if recipe['specialize'] is None else [recipe['specialize']['format']])]
+    members = [*recipe['trunk']['formats'], *([] if recipe['specialize'] is None else child_members(recipe['specialize']))]
     contract = ActorContract.for_set_source(members[0]['set_source'], recipe['mechanics_revision'])
     checkout = v5_worker.verify_mechanics_checkout(dict(showdown=recipe['runtime']['showdown']), contract, context='recipe')
     shared = shared_vocab.load_shared_gen3_vocabulary(
         checkout.root, format_ids=[member['format_id'] for member in recipe['trunk']['formats']])
+    checked = set()
     for member in members:
+        key = member['set_source'], member['root']
+        if key in checked and recipe['specialize'] is not None and 'formats' in recipe['specialize']:
+            continue
+        checked.add(key)
         set_source.load(member['set_source'], set_source_root=v5_worker._absolute(member['root']), mechanics_root=checkout.root,
                         dex=checked_dex(checkout, context='recipe'), node=checked_node(checkout, context='recipe'),
                         shared_vocabulary=shared)
@@ -455,13 +536,19 @@ def build(recipe, profile, shared, *, pool_of=read_pool, files_of=None) -> dict[
     trunk = trunk_plan(recipe, profile, shared)
     runs = dict(trunk=(trunk, recipe['trunk']['formats']))
     if recipe['specialize'] is not None:
-        runs['specialize'] = specialize_plan(recipe, profile, shared, trunk), [recipe['specialize']['format']]
+        runs['specialize'] = specialize_plan(recipe, profile, shared, trunk), child_members(recipe['specialize'])
     showdown, draws = recipe['runtime']['showdown'], {}
+    packed_child = 'specialize' in runs and 'formats' in recipe['specialize']
+    reserved = []
     for name, (plan, members) in runs.items():
         first, last = rows_used(plan)
         if mixture_runtime.is_segmented(members):
             manifests = check_segments(members, plan, showdown, name, files_of=files_of or verify_files)
             spans = [training_seeds(m, plan.pool_addressing, first, last) for m in manifests]
+            if packed_child:
+                # Reserve whole segments, including unused rows of a global parent.
+                reserved.extend((s['seed_start'], s['seed_start'] + s['team_rows'], name, member['format_id'])
+                                for member, manifest in zip(members, manifests, strict=True) for s in manifest['segments'])
         else:
             check_genders(members, name)
             pools = [pool_of(member['constructor_pool']['path']) for member in members]
@@ -469,8 +556,13 @@ def build(recipe, profile, shared, *, pool_of=read_pool, files_of=None) -> dict[
             starts = [pool_seeds(pool, f"{name}: format {member['format_id']!r} pool")[0]
                       for member, pool in zip(members, pools, strict=True)]
             spans = [[(start + first, start + last)] for start in starts]
+            if packed_child:
+                reserved.extend((start, start + pool.teams, name, member['format_id'])
+                                for start, pool, member in zip(starts, pools, members, strict=True))
         for member, span in zip(members, spans, strict=True):
             draws.setdefault(member['set_source'], []).append((name, span))
+    if packed_child:
+        check_child_seeds(reserved)
     check_fresh_seeds(draws)
     return runs
 

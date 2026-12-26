@@ -47,10 +47,21 @@ def _cycle(weights):
     return bytes(order)
 
 
-def block_index(weights, stream, block_games):
+@lru_cache(maxsize=8)
+def _target_cycle(weights):
+    """Balance target vs all replay first, then distribute replay slots among sources."""
+    divisor = gcd(*weights)
+    target, *rest = (w // divisor for w in weights)
+    outer = _cycle((target, sum(rest)))
+    replay = _cycle(tuple(rest))
+    slots = iter(replay * (sum(rest) // len(replay)))
+    return bytes(1 + next(slots) if outer[i % len(outer)] else 0 for i in range(target + sum(rest)))
+
+
+def block_index(weights, stream, block_games, target_first=False):
     if type(block_games) is not int or block_games <= 0:
         raise ValueError('block_games must be a positive integer')
-    cycle = _cycle(weights)
+    cycle = _target_cycle(weights) if target_first else _cycle(weights)
     return cycle[(stream // block_games) % len(cycle)]
 
 
@@ -61,20 +72,20 @@ def _check_range(seed, start, count):
         raise ValueError('invalid campaign stream range')
 
 
-def _block_runs(weights, start, count, block_games):
+def _block_runs(weights, start, count, block_games, target_first):
     """Clip absolute blocks at either end of a constructor batch or round."""
     stop = start + count
     while start < stop:
-        index = block_index(weights, start, block_games)
+        index = block_index(weights, start, block_games, target_first)
         size = min(stop - start, block_games - start % block_games)
         yield index, size
         start += size
 
 
-def indices(seed, weights, start, count, block_games=None):
+def indices(seed, weights, start, count, block_games=None, target_first=False):
     _check_range(seed, start, count)
     if block_games is not None:
-        for index, size in _block_runs(weights, start, count, block_games):
+        for index, size in _block_runs(weights, start, count, block_games, target_first):
             yield from repeat(index, size)
         return
     ends = boundaries(weights)
@@ -83,7 +94,7 @@ def indices(seed, weights, start, count, block_games=None):
 
 
 @lru_cache(maxsize=1)
-def prefixes(seed, weights, ranges, block_games=None):
+def prefixes(seed, weights, ranges, block_games=None, target_first=False):
     """Team offsets before each (stream start, game count) range, plus the exclusive totals.
 
     One pass over streams, storing only one vector per range. Ranges can be rounds
@@ -97,16 +108,16 @@ def prefixes(seed, weights, ranges, block_games=None):
                 rows[index] += 2
         else:
             _check_range(seed, start, count)
-            for index, size in _block_runs(weights, start, count, block_games):
+            for index, size in _block_runs(weights, start, count, block_games, target_first):
                 rows[index] += 2 * size
         offsets.append(tuple(rows))
     return tuple(offsets)
 
 
 @lru_cache(maxsize=16)
-def lanes(seed, weights, start, count, block_games=None):
+def lanes(seed, weights, start, count, block_games=None, target_first=False):
     """Share one round of full-batch routes across all backends on this rank."""
     groups = [[] for _ in weights]
-    for lane, index in enumerate(indices(seed, weights, start, count, block_games)):
+    for lane, index in enumerate(indices(seed, weights, start, count, block_games, target_first)):
         groups[index].append(lane)
     return tuple(tuple(group) for group in groups)

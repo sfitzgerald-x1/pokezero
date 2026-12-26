@@ -39,7 +39,7 @@ class FormatBackend(RuntimeBackend):
     segments = None   # the format's segment manifest
     loaded = None     # the index of the segment ``pool`` holds
     progress = None
-    packed = None   # (sampling seed, weights, block games, format index, shared offsets by batch stream start)
+    packed = None   # (sampling seed, weights, block games, target first, format index, shared offsets by batch stream start)
 
     def __init__(self, device: Any, shared: Any):
         super().__init__(device.prepared, device.pool, gender_policy=device.gender_policy)
@@ -108,9 +108,9 @@ class FormatBackend(RuntimeBackend):
     def _construct(self, batch):
         if self.packed is not None:
             from pokezero.mixture_schedule import lanes
-            seed, weights, block_games, index, offsets = self.packed
+            seed, weights, block_games, target_first, index, offsets = self.packed
             stream, count = batch.games.stream_start, len(batch.games)
-            active = lanes(seed, weights, stream, count, block_games)[index]
+            active = lanes(seed, weights, stream, count, block_games, target_first)[index]
             start = offsets[stream][index]
             if active:
                 self._use_segment(start, start + 2 * len(active))
@@ -349,7 +349,8 @@ class MixtureCollector:
             offsets = dict(zip(starts, prefixes[:-1], strict=True))
             weights = tuple(f.weight for f in self.mixture.formats)
             for index, backend in enumerate(self.backends.values()):
-                backend.packed = self.mixture.sampling_seed, weights, self.mixture.block_games, index, offsets
+                backend.packed = (self.mixture.sampling_seed, weights, self.mixture.block_games,
+                                  self.mixture.target_first, index, offsets)
         admitted = {}
         for item in self.mixture.formats:
             name = item.format_id

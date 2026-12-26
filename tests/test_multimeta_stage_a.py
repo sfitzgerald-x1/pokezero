@@ -336,6 +336,23 @@ class HostTests(unittest.TestCase):
             self.assertEqual('--lr-trunk' in argv, role == 'trunk')
             self.assertEqual('--fork-linear-tail' in argv, role == 'specialize')
 
+    def test_power_parent_child_has_its_own_linear_schedule_and_resume_seed(self):
+        import math
+        child = dict(parent=dict(games=135_000_000, checkpoint_sha256='b'*64), optimizer='carry',
+                     out='tail', lr_schedule='carry', tail_end_lr=1e-6, row_permutation_seed=73)
+        recipe = dict(trunk=TRUNK, launch=LAUNCH, specialize=child, options=dict(learner_matmul_precision='high'))
+        argv = self.builder.launch_argv(recipe, 'specialize', [dict(path='file', sha256='a'*64)]*2,
+                                        trunk_identity='c'*64)
+        plan = NS(set_source_mixture=NS(block_games=5000), row_permutation_seed=73, checkpoint_retention=None,
+                  continuous_schedule=None, lr_trunk=None, fork_tail_end_lr=1e-6)
+        with patch.object(self.fused.np, 'isfinite', math.isfinite, create=True):
+            self.builder.check_argv(argv, plan)
+        self.assertFalse({'--lr-trunk', '--lr-decay', '--retain-every-rounds'} & set(argv))
+        for seed in (None, 1582026):
+            with self.assertRaisesRegex(ValueError, 'row-permutation-seed'):
+                self.state.check_declared_learner_options(plan, lr_trunk=None, fork_tail_end_lr=1e-6,
+                                                         row_order='file', row_permutation_seed=seed)
+
     def test_crash_recovery_and_old_cuts(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder).resolve() / 'source'

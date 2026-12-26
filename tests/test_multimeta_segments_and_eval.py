@@ -627,6 +627,99 @@ class SegmentedPlanTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'pool_segments manifest per format'):
             self.inputs('trunk', material='/unit/material')
 
+    def test_monthly_packed_child_launch_and_worker_readback(self):
+        from pokezero import opponent_pool, v5_run
+        from tools import monthly_metas
+        draft = copy.deepcopy(self.recipe)
+        child = draft['specialize']
+        child.pop('format')
+        child['addresses']['stream_start'] = 5000
+        child['parent']['checkpoint_sha256'] = 'a' * 64
+        frozen = tuple(opponent_pool.FrozenOutsider(f'actor-{i}', f'{i:064x}', f'{i+10:064x}',
+                                                   v5_run._sha(self.trunk.model.metadata())) for i in range(8))
+        pool = opponent_pool.OpponentPool(opponent_pool.DIVERSE_32_8R_16A_8F, frozen)
+        child.update(unknown_per_10000=1500, live_per_10000=0, historical_anchor_slots=0, historical_window=32,
+                     historical_fraction=.75, opponent_pool=pool.metadata(), frozen_outsiders='/unit/outsiders',
+                     formats=[dict(format_id=FORMATS[JANUARY], set_source=JANUARY, weight=6,
+                                   unknown_per_10000=1500, live_per_10000=8500),
+                              *[dict(format_id=FORMATS[name], set_source=name, weight=1) for name in (JUNE, SEPTEMBER)]])
+        root = self.root / 'packed-child'
+        root.mkdir()
+        bind(root / 'draft.json', draft)
+        args = [str(root / 'draft.json'), '--specialize', '--checkouts', '/unit', '--pools', str(root / 'pools'),
+                '--row-permutation-seed', '73']
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(monthly_metas.main(['jobs', *args, '--out', str(root / 'jobs')]), 0)
+            cursor = 400 * MILLION
+            for name, count in zip((JANUARY, JUNE, SEPTEMBER), (12, 2, 2)):
+                job = json.loads((root / 'jobs' / f'{name}.json').read_bytes())
+                self.assertEqual((job['seed_start'], job['row_start'], sum(job['segment_teams'])),
+                                 (cursor, 0, count * MILLION))
+                folder = Path(job['out'])
+                folder.mkdir(parents=True)
+                record = month_manifest(folder, name, [(0, count * MILLION)])
+                manifest = v5_worker._record(record)
+                manifest['segments'][0]['seed_start'] = cursor
+                bind(folder / 'manifest.json', manifest)
+                cursor += count * MILLION
+            self.assertEqual(monthly_metas.main(['recipe', *args, '--out', str(root / 'recipe.json')]), 0)
+        recipe = json.loads((root / 'recipe.json').read_bytes())
+        self.assertEqual(recipe['trunk'], self.recipe['trunk'])
+        runs = builder.build(recipe, self.profile, self.shared, files_of=lambda *a, **k: None)
+        self.assertEqual(runs['trunk'][0], self.trunk)
+        plan = runs['specialize'][0]
+        self.assertEqual((plan.model, plan.opponent_pool, plan.historical_fraction), (self.trunk.model, pool, .75))
+        launches = builder.write(recipe, runs, self.profile, self.shared, root / 'plan')
+        launch = json.loads((root / 'plan/launch.json').read_bytes())['specialize']
+        declaration, runtime = (v5_worker._record(launch[k]) for k in ('declaration', 'runtime'))
+        parent_runtime = v5_worker._record(launches['trunk']['runtime'])
+        self.assertEqual(runtime['category_vocabulary'], parent_runtime['category_vocabulary'])
+        self.assertNotIn(FORMATS[JANUARY], self.shared.format_ids)
+        self.assertNotEqual(runtime[mixtures.SHA_KEY], parent_runtime[mixtures.SHA_KEY])
+        with self.assertRaisesRegex(ValueError, 'another set-source mixture'):
+            mixture_runtime.check_document(parent_runtime, plan.set_source_mixture)
+        loaded = v5_worker._load_mixture_inputs(declaration, runtime, 'B0', launch['declaration']['sha256'], material=None)
+        self.assertEqual(loaded.plan, plan)
+        self.assertEqual(builder.declaration_identity(loaded.plan.manifest()), builder.declaration_identity(declaration))
+        identity = builder.declaration_identity(self.trunk.manifest())
+        self.assertEqual(launch['argv'], [
+            '--declaration', launch['declaration']['path'], '--declaration-sha256', launch['declaration']['sha256'],
+            '--runtime', launch['runtime']['path'], '--runtime-sha256', launch['runtime']['sha256'], '--plan-arm', 'B0',
+            '--out', '/unit/january', '--lr-start', 'sqrt', '--lr-warmup-updates', '8000', '--campaign-anneal',
+            '--recipe', 'R2x1', '--learner-matmul-precision', 'high', '--row-order', 'file', '--row-permutation-seed', '73',
+            '--frozen-outsiders', '/unit/outsiders', '--fork-parent-games', '150000000', '--fork-parent-identity', identity,
+            '--reference-run', '/unit/trunk', '--cooldown-child', '/unit/trunk', '--cooldown-parent-sha256', 'a'*64,
+            '--fork-mode', 'specialize', '--fork-optimizer', 'carry', '--fork-lr-schedule', 'carry',
+            '--fork-linear-tail', '--fork-tail-end-lr', '2.5e-05'])
+        packed = recipe['specialize']
+        packed['formats'][0]['live_per_10000'] -= 1
+        with self.assertRaisesRegex(ValueError, 'never trains'):
+            builder.specialize_mixture(packed, self.shared, self.trunk.set_source_mixture)
+        bad = copy.deepcopy(declaration)
+        bad[mixtures.KEY]['formats'][0]['live_per_10000'] -= 1
+        bad[mixtures.SHA_KEY] = mixtures.from_document(bad[mixtures.KEY]).sha256
+        with self.assertRaisesRegex(ValueError, 'no row'):
+            mixture_runtime.metadata(dict(runtime, **{mixtures.SHA_KEY: bad[mixtures.SHA_KEY]}), bad)
+        packed['formats'][0]['live_per_10000'] += 1
+        packed['historical_anchor_slots'] = 8
+        with self.assertRaisesRegex(ValueError, 'exclusive'):
+            builder.specialize_plan(recipe, self.profile, self.shared, self.trunk)
+        packed['historical_anchor_slots'] = 0
+        packed['addresses']['team_start'] = self.recipe['trunk']['addresses']['team_start']
+        with self.assertRaisesRegex(ValueError, 'reuses'):
+            builder.specialize_plan(recipe, self.profile, self.shared, self.trunk)
+        packed['formats'][0]['set_source'] = JUNE
+        with self.assertRaisesRegex(ValueError, 'repeated set source'):
+            builder.check_recipe(recipe)
+
+    def test_child_seed_ranges_are_exclusive_even_across_sources(self):
+        trunk = [(10, 20, 'trunk', 'a'), (10, 30, 'trunk', 'b')]
+        child = [(30, 50, 'specialize', 'c')]
+        builder.check_child_seeds(trunk + child)
+        for start in (9, 29, 49):
+            with self.assertRaisesRegex(ValueError, 'overlapping'):
+                builder.check_child_seeds(trunk + child + [(start, start+2, 'specialize', 'a')])
+
     def test_the_run_plays_every_segment_in_order_and_holds_one_per_format(self):
         manifests = mixture_runtime.segment_manifests(self.recipe['trunk']['formats'], compiled_tree_sha256=TREE)
         self.assertEqual(pool_segments.require_memory(manifests, context='unit'), 2 * 10 * MILLION * 384)
