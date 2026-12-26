@@ -52,6 +52,45 @@ def archive(path, model, *, mixture=None, layer=None, tables=None):
 
 
 class DeviceChecks(unittest.TestCase):
+    def test_split_loop_caps_and_refuses_only_divergent_fold_rows(self):
+        from collections import namedtuple
+        from types import SimpleNamespace
+
+        State = namedtuple('State', 'done winner hp')
+        raw = State(jnp.zeros(2, bool), jnp.full(2, -1), jnp.ones(2, jnp.int32))
+        features = SimpleNamespace(switch_legality=device.request_view.EXECUTION)
+        own = SimpleNamespace(features=features, belief=object())
+        rival = SimpleNamespace(features=features, belief=object())
+        seats = jnp.array([0, 1], jnp.int32)
+        requested = jnp.ones((2, 2), bool)
+
+        def choose(*args):
+            return jnp.zeros_like(seats), ~raw.done, jnp.ones((2, 2), jnp.int32)
+
+        def step(state, actions, engine, public, *, belief_tables, chance_inputs):
+            if belief_tables is rival.belief:
+                state = state._replace(hp=state.hp.at[1].set(0))
+            result = device.transition.StepResult(state, raw.done, raw.done)
+            return device.transition.device_public.PublicStepResult(result, public)
+
+        run = device._batch(None, own, rival, choose, choose, max_requests=2)
+        with jax.disable_jit(), \
+                mock.patch.object(device.transition, 'initialize_with_public', return_value=(raw, seats)), \
+                mock.patch.object(device.sampling, 'request_seats', return_value=requested), \
+                mock.patch.object(device.sampling, 'refused_boundaries', return_value=raw.done), \
+                mock.patch.object(device.transition, 'action_mask', return_value=jnp.ones((2, 2, 9), bool)), \
+                mock.patch.object(device.state_module, 'forced_seats', return_value=~requested), \
+                mock.patch.object(device.transition, 'sample_chance_inputs', side_effect=[object(), object()]) as draw, \
+                mock.patch.object(device.transition, 'step_with_public', side_effect=step) as advance:
+            status, _, requests, totals = run(raw, seats, seats, ~raw.done, None, None, None, own, rival, ())
+        np.testing.assert_array_equal(status, [device.CAPPED, device.REFUSED])
+        np.testing.assert_array_equal(requests, [2, 1])
+        np.testing.assert_array_equal(totals, [[2, 2], [1, 1]])
+        self.assertEqual(draw.call_count, 2)
+        self.assertEqual(advance.call_count, 4)
+        for first, second in zip(advance.call_args_list[::2], advance.call_args_list[1::2]):
+            self.assertIs(first.kwargs['chance_inputs'], second.kwargs['chance_inputs'])
+
     def test_state_mismatch_is_per_lane(self):
         left = dict(active=jnp.zeros((2, 2), jnp.int32), hp=jnp.ones((2, 2, 6)), optional=None)
         right = dict(left, hp=left['hp'].at[1, 0, 5].set(0))
