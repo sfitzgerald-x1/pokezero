@@ -1091,6 +1091,29 @@ def _validated_on_all_ranks(distribution, action):
     return result
 
 
+def _read_resume_manifest(out, args, segment_owner=None):
+    try:
+        pointer_data = (out / 'state.json').read_bytes()
+    except FileNotFoundError:
+        if args.require_resume:
+            raise ValueError('--require-resume needs a committed state.json in --out')
+        pointer_data = None
+    state = None if pointer_data is None else v2_fused_state.read_state(
+        out, include_full_reports=False, pointer_data=pointer_data)
+    if args.segment_start is not None:
+        v2_fused_state.verify_segment_start(state, pointer_data, args.segment_start[:2], segment_owner)
+    return state
+
+
+def _check_resume_bindings(saved, declaration_sha256, lr_start_policy, parent_binding, *, adopting=False):
+    if not adopting and saved.get('declaration_sha256') != declaration_sha256:
+        raise ValueError('original fused run declaration binding required')
+    if saved.get('lr_start') != lr_start_policy:
+        raise ValueError('resume requires the original fused LR-start declaration')
+    if saved.get('cooldown_parent') != parent_binding:
+        raise ValueError('resume requires its original cooldown parent binding')
+
+
 def _load_committed_checkpoint(path, checkpoint_sha256, reports, args, **options):
     """Restore the latest snapshot with the original adoption SHA from the command line."""
     from pokezero import v2_trainer
@@ -1170,6 +1193,8 @@ def specialize_parent(root, checkpoint_sha256, lr_start_policy, *, child_declara
         raise ValueError('cannot specialize a smoke child')
     root = root.resolve()
     state = v2_fused_state.read_state(root, include_full_reports=False)
+    if 'frozen_ancestors' in child_declaration.get('opponent_pool', {}) and 'round_ledger' not in state:
+        raise ValueError('frozen ancestors require the original compact parent round_ledger')
     if state.get('cooldown_parent') is not None:
         raise ValueError('a specialize parent must be an uncooled trunk, not itself a fork')
     if state.get('adopted_prefix') is not None:
@@ -1699,7 +1724,7 @@ def main(argv=None, *, distribution=None):
         if not segment_job or Path(segment_job).name != segment_job:
             raise ValueError('supervised segment outcome requires a Job name')
     if args.segment_start is not None:
-        start_round, start_digest, attempt = args.segment_start
+        attempt = args.segment_start[2]
         segment_owner = f'{segment_job}:{attempt}'
     if args.require_resume and not state_path.is_file():
         raise ValueError('--require-resume needs a committed state.json in --out')
@@ -2021,18 +2046,6 @@ def main(argv=None, *, distribution=None):
         fallback_random=args.fallback_random, lr_start=lr_start, campaign=base_campaign)
     placement = {} if distribution is None else dict(process_group=distribution.process_group)
     declared_mixture = {} if mixture is None else dict(set_source_mixture=mixture)
-    def read_resume_manifest():
-        try:
-            pointer_data = state_path.read_bytes()
-        except FileNotFoundError:
-            if args.require_resume:
-                raise ValueError('--require-resume needs a committed state.json in --out')
-            pointer_data = None
-        state = None if pointer_data is None else v2_fused_state.read_state(
-            out, include_full_reports=False, pointer_data=pointer_data)
-        if args.segment_start is not None:
-            v2_fused_state.verify_segment_start(state, pointer_data, (start_round, start_digest), segment_owner)
-        return state
 
     branch = None
     if branch_root is not None:
@@ -2053,7 +2066,8 @@ def main(argv=None, *, distribution=None):
     else:
         _rank_zero(distribution, 'branch receipt', lambda: v2_fused_state.read_branch(out))
     branch_round = branch['rounds'] if branch is not None else 0
-    saved = _rank_zero(distribution, 'resume manifest', read_resume_manifest)
+    saved = _rank_zero(distribution, 'resume manifest', lambda: _read_resume_manifest(
+        out, args, segment_owner if args.segment_start is not None else None))
     if compact and saved is not None and 'round_ledger' not in saved:
         raise ValueError('compact declaration needs its original fused round ledger')
     adopted_prefix = None if saved is None else saved.get('adopted_prefix')
@@ -2071,10 +2085,7 @@ def main(argv=None, *, distribution=None):
             if material is not None:
                 bounds = material[2]['window']['rounds']
                 v2_fused_state.verify_material_resume(saved, bounds, args.material[-1])
-            if not adopting and saved.get('declaration_sha256') != declaration_sha256:
-                raise ValueError('original fused run declaration binding required')
-            if saved.get('lr_start') != lr_start_policy:
-                raise ValueError('resume requires the original fused LR-start declaration')
+            _check_resume_bindings(saved, declaration_sha256, lr_start_policy, parent_binding, adopting=adopting)
             raw_campaign = saved.get('campaign_schedule')
             if args.campaign_anneal != (raw_campaign is not None):
                 raise ValueError('resume requires the original fused campaign option')
@@ -2084,8 +2095,6 @@ def main(argv=None, *, distribution=None):
                 raise ValueError('resume requires the original continuous LR decay')
             if not carried_clock and is_stable_trunk(campaign) != is_stable_trunk(base_campaign):
                 raise ValueError('a stable LR trunk resumes only with --lr-trunk, and that flag resumes nothing else')
-            if saved.get('cooldown_parent') != parent_binding:
-                raise ValueError('resume requires its original cooldown parent binding')
             cooldown = campaign.cooldown if campaign is not None else None
             if carried_clock == (cooldown is None) or cooldown is not None and (
                 cooldown.parent.sha256 != args.cooldown_parent_sha256

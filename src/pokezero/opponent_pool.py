@@ -120,6 +120,8 @@ class FrozenAncestors:
             raise ValueError('frozen ancestors require distinct positive completed rounds and a positive cut')
 
     def check_launch(self, args):
+        if args.fork_optimizer != 'carry' or args.fork_lr_schedule != 'carry':
+            raise ValueError('frozen ancestors require --fork-optimizer carry and --fork-lr-schedule carry')
         if (args.fork_mode != 'specialize' or args.frozen_outsiders is not None or args.frozen_opponent
                 or args.reference_run == 'none' or Path(args.reference_run).resolve() != Path(args.cooldown_child).resolve()
                 or args.fork_parent_identity != self.parent_identity or args.fork_parent_games != self.parent_games

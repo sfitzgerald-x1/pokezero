@@ -15,12 +15,12 @@ from gpu_engine import mixture_actor, v2_fused as fused, v5_model
 from pokezero import set_source_mixture as mixtures, v2_fused_state as state
 from pokezero import v2_trainer as trainer, v5_run as run, v5_training
 from pokezero.shared_gen3_vocab import apply_format_rows
-from pokezero.v2_campaign_schedule import stable_trunk
+from pokezero.v2_campaign_schedule import campaign_from_dict, stable_trunk
 from tools import build_multimeta_plan as builder
 import test_multimeta_train_foundation as foundation
 import test_multimeta_pool_and_perf as history
 import test_v5_run_token_backward as plans
-from test_v2_lr_start import fixture
+from test_v2_lr_start import POLICY, fixture
 from test_v2_trainer import store_of, varied_batch
 from _torch_state import torch_state_module_setup
 
@@ -66,49 +66,57 @@ class FrozenTests(unittest.TestCase):
             store = store_of(varied_batch(seed=i), model, loss, segments=(5, 4), store_id=f'parent-{i}')
             window = v5_training.DeclaredGameWindow(i * ROUND, (i + 1) * ROUND, 9 * ROUND)
             trainer.Trainer(runtime).train(store, window=window)
-            snapshot, receipt = cls.export(runtime, cls.trunk, i, [])
+            snapshot, receipt = cls.export(cls.root, runtime, cls.trunk, i, [])
             cls.snapshots.append(snapshot)
             report = dict(iteration=i, snapshot=asdict(snapshot), training=dict(steps=runtime.steps, rows=runtime.rows,
                           lr_start=dict(declared_window=asdict(window))))
             end = state.append_round(cls.root, end, report, receipt)
-            cls.pointers[i + 1] = dict(declaration_sha256=run._sha(cls.document), row_order='file',
+            cls.pointers[i + 1] = dict(declaration_sha256=run._sha(cls.document), row_order='file', lr_start=asdict(POLICY),
                 round_ledger=dict(schema=state.SCHEMA, completed_rounds=i + 1, committed_bytes=end,
                                   initializer=asdict(cls.snapshots[0]), latest_snapshot=asdict(snapshot)))
         cls.cut = cls.snapshots[8]
         cls.recipe = dict(parent=dict(games=8 * ROUND, checkpoint_sha256=cls.cut.checkpoint_sha256),
                           frozen_ancestors=list(map(entry, cls.snapshots[1:9])))
         cls.pool = builder.ancestor_pool(cls.recipe, cls.trunk)
-        cls.child = NS(**common, **foundation.training_fields('child', team_start=20 * ROUND),
-                       set_source_mixture=child_mix, opponent_pool=cls.pool)
+        cls.child = history.campaign(**common, **foundation.training_fields('child'), set_source_mixture=child_mix,
+                                     opponent_pool=cls.pool, historical_anchor_slots=0, loss=loss, train=train)
+        cls.child.iterations = tuple((NS(games=foundation.Games(2 * i * ROUND, ROUND)),) for i in (10, 11))
         cls.child_doc = dict(run_id='child', model=model.metadata(), mechanics_revision=foundation.MECHANICS,
-                             self_moves=True, iterations=[batch(10)], opponent_pool=cls.pool.metadata())
+                             self_moves=True, iterations=[batch(10), batch(11)], opponent_pool=cls.pool.metadata())
         mixtures.write_declaration(cls.child_doc, child_mix)
         parent = cls.resolve()
-        specialized = trainer.load_specialized(cls.root / cls.cut.checkpoint, parent_checkpoint_sha256=cls.cut.checkpoint_sha256,
-            parent_declaration=parent['declaration'], optimizer='reset', lr_schedule='reset', model_config=model,
-            loss_config=loss, train_config=train, v2_config=config, device='cpu', self_moves=True, set_source=None,
-            mechanics_revision=foundation.MECHANICS, set_source_mixture=child_mix)
+        cls.config = replace(config, campaign=None)
+        specialized = cls.specialize(parent)
         cls.out = cls.root / 'child'
         (cls.out / 'artifacts').mkdir(parents=True)
-        binding = state.specialize_binding(parent, optimizer='reset', lr_schedule='reset')
+        binding = state.specialize_binding(parent, optimizer='carry', lr_schedule='carry')
+        (cls.out / state.PARENT_RECEIPT).write_text(run._json(binding))
         cls.first = fused.publish_specialized_initializer(cls.out, specialized, cls.child, binding, None,
             model_sha256=cls.cut.model_sha256, run_declaration=(None, foundation.MECHANICS, None, None),
             lineage=[parent['frozen_identity']])
 
     @classmethod
-    def export(cls, runtime, plan, i, lineage):
+    def specialize(cls, parent):
+        return trainer.load_specialized(cls.root / cls.cut.checkpoint, parent_checkpoint_sha256=cls.cut.checkpoint_sha256,
+            parent_declaration=parent['declaration'], optimizer='carry', lr_schedule='carry', model_config=cls.child.model,
+            loss_config=cls.child.loss, train_config=cls.child.train, v2_config=cls.config, device='cpu', self_moves=True,
+            set_source=None, mechanics_revision=foundation.MECHANICS, set_source_mixture=cls.child.set_source_mixture,
+            start_game=parent['origin'][2], end_game=10 * ROUND, linear_tail=1e-6)
+
+    @staticmethod
+    def export(root, runtime, plan, i, lineage):
         suffix = f'-{i:032x}'
         pt, actor = f'artifacts/train-{i}{suffix}.pt', f'artifacts/actor-{i}{suffix}.npz'
-        receipt = trainer.save_checkpoint(cls.root / pt, runtime, run_declaration=(None, foundation.MECHANICS, None, None))
-        meta = mixture_actor.export(cls.root / pt, cls.root / actor,
+        receipt = trainer.save_checkpoint(root / pt, runtime, run_declaration=(None, foundation.MECHANICS, None, None))
+        meta = mixture_actor.export(root / pt, root / actor,
                                     plan=plan, trained_from=lineage, expected_checkpoint_sha256=receipt['sha256'])
         return run.Snapshot(i, pt, receipt['sha256'], actor, meta['weights_archive_sha256'],
                             run._sha(plan.model.metadata())), receipt['encoding_receipt']
 
     @classmethod
-    def resolve(cls, completed=9, **changes):
-        (cls.root / 'state.json').write_text(run._json(cls.pointers[completed]))
-        return fused.specialize_parent(cls.root, cls.cut.checkpoint_sha256, None, carry_schedule=False,
+    def resolve(cls, completed=9, *, pointer=None, **changes):
+        (cls.root / 'state.json').write_text(run._json(cls.pointers[completed] if pointer is None else pointer))
+        return fused.specialize_parent(cls.root, cls.cut.checkpoint_sha256, asdict(POLICY), carry_schedule=True,
             parent_games=8 * ROUND, parent_declaration_identity=state.declaration_identity(cls.document),
             child_declaration=dict(cls.child_doc, **changes))
 
@@ -124,7 +132,7 @@ class FrozenTests(unittest.TestCase):
                       attention_mask=j.ones((n, 1, 29), bool), history_mask=j.ones((n, 1), bool))
         for completed in (9, 8):
             parent = self.resolve(completed)
-            binding = state.specialize_binding(parent, optimizer='reset', lr_schedule='reset')
+            binding = state.specialize_binding(parent, optimizer='carry', lr_schedule='carry')
             self.assertEqual(state.read_specialize_receipt(self.out, binding, committed=True), asdict(self.first))
             binding['frozen_ancestors'].reverse()
             with self.assertRaises(ValueError):
@@ -143,6 +151,97 @@ class FrozenTests(unittest.TestCase):
         for inherited in ((), [parent['frozen_identity']]):
             with self.assertRaisesRegex(ValueError, 'set-source mixture'):
                 fused.load_actor(self.child, self.cut, self.root, inherited=inherited)
+
+    def test_flattened_parent_is_refused(self):
+        self.resolve()
+        flattened = state.read_state(self.root)
+        del flattened['round_ledger']
+        with self.assertRaisesRegex(ValueError, 'round_ledger'):
+            self.resolve(pointer=flattened)
+
+    def test_committed_child_cold_resume(self):
+        pins = self.pool.frozen_ancestors
+        args = fused.parse_args(['--require-resume', '--out', str(self.out), '--declaration', 'child',
+            '--declaration-sha256', run._sha(self.child_doc), '--reference-run', str(self.root),
+            '--cooldown-child', str(self.root), '--cooldown-parent-sha256', self.cut.checkpoint_sha256,
+            '--fork-mode', 'specialize', '--fork-parent-identity', pins.parent_identity,
+            '--fork-parent-games', str(pins.parent_games), '--fork-optimizer', 'carry', '--fork-lr-schedule', 'carry',
+            '--lr-start', POLICY.scaling, '--lr-warmup-updates', str(POLICY.warmup_updates), '--campaign-anneal',
+            '--fork-linear-tail', '--fork-tail-end-lr', '1e-6'])
+        self.assertEqual(fused.admit_frozen_outsiders(self.child, args), self.root)
+        with self.assertRaisesRegex(ValueError, '--fork-lr-schedule carry'):
+            pins.check_launch(NS(**dict(vars(args), fork_lr_schedule='reset')))
+        with self.assertRaisesRegex(ValueError, '--require-resume'):
+            fused._read_resume_manifest(self.out, args)
+
+        def train(runtime, i):
+            store = store_of(varied_batch(seed=10 + i), self.child.model, self.child.loss,
+                             segments=(5, 4), store_id=f'child-{i}')
+            window = v5_training.DeclaredGameWindow((8 + i) * ROUND, (9 + i) * ROUND, 10 * ROUND)
+            return trainer.Trainer(runtime).train(store, window=window)
+
+        parent = self.resolve()
+        bank = mixture_actor.load_frozen_ancestors(self.child, parent)
+        live = self.specialize(parent)
+        result = train(live, 0)
+        snapshot, receipt = self.export(self.out, live, self.child, 0, [parent['frozen_identity']])
+        campaign = asdict(live.v2_config.campaign)
+        training = dict(steps=live.steps, rows=live.rows, updates=len(result['updates']),
+                        lr_start=result['lr_start'], campaign_schedule=campaign)
+        report = dict(iteration=0, games=ROUND, snapshot=asdict(snapshot), training=training)
+        end = state.append_round(self.out, 0, report, receipt)
+        binding = json.loads((self.out / state.PARENT_RECEIPT).read_bytes())
+        pointer = dict(declaration_sha256=run._sha(self.child_doc), row_order='file', lr_start=asdict(POLICY),
+            cooldown_parent=binding, campaign_schedule=campaign, round_ledger=dict(schema=state.SCHEMA,
+                completed_rounds=1, committed_bytes=end, initializer=asdict(self.first), latest_snapshot=asdict(snapshot)))
+        (self.out / 'state.json').write_text(run._json(pointer))
+
+        saved = fused._read_resume_manifest(self.out, args)
+        parent = self.resolve(8)
+        expected = state.specialize_binding(parent, optimizer=args.fork_optimizer, lr_schedule=args.fork_lr_schedule)
+        for changed in (dict(expected, optimizer='reset'), dict(expected, lr_schedule='reset'),
+                        dict(expected, frozen_ancestors=expected['frozen_ancestors'][::-1])):
+            with self.assertRaisesRegex(ValueError, 'parent binding'):
+                fused._check_resume_bindings(saved, args.declaration_sha256, asdict(args.lr_start), changed)
+        fused._check_resume_bindings(saved, args.declaration_sha256, asdict(args.lr_start), expected)
+        self.assertEqual(saved['snapshots'][0], state.read_specialize_receipt(self.out, expected, committed=True))
+        restored = [run.Snapshot(**s) for s in saved['snapshots']]
+        latest = restored[-1]
+        schedule = campaign_from_dict(saved['campaign_schedule'])
+        state.check_linear_tail_resume(schedule.cooldown, args.fork_tail_end_lr)
+        cold = fused._load_committed_checkpoint(self.out / latest.checkpoint, latest.checkpoint_sha256,
+            saved['reports'], args, enable_v5=True, device='cpu', v2_config=replace(self.config, campaign=schedule),
+            expected_model_config=self.child.model, expected_loss_config=self.child.loss,
+            expected_train_config=self.child.train, expected_self_moves=True, mechanics_revision=foundation.MECHANICS,
+            set_source_mixture=self.child.set_source_mixture)
+        fused._validate_lr_start_reports(cold, saved['reports'], self.child, asdict(args.lr_start),
+                                         origin=parent['origin'], initial_campaign=schedule)
+        reloaded = mixture_actor.load_frozen_ancestors(self.child, parent)
+        self.assertEqual(list(reloaded), list(bank))
+        for digest, params in bank.items():
+            self.assertEqual(reloaded[digest].keys(), params.keys())
+            for key, value in params.items():
+                self.assertTrue(j.array_equal(reloaded[digest][key], value))
+
+        def draws(current, past):
+            slots = run.opponent_history(self.child, current, past)
+            start = self.child_doc['iterations'][current.iteration + 1][0]['games']['stream_start']
+            return [run.assignment(self.child, NS(stream_id=start + i), i, current, past, history=slots)
+                    for i in range(1024)]
+
+        actual = draws(latest, restored[:-1])
+        self.assertEqual(actual, draws(snapshot, [self.first]))
+        self.assertTrue(set(self.pool.frozen) <= {d['opponent'] for d in actual})
+        before = cold.steps, cold.rows
+        self.assertEqual(before, (live.steps, live.rows))
+        uninterrupted, resumed = train(live, 1), train(cold, 1)
+        self.assertEqual(resumed['lr_start'], uninterrupted['lr_start'])
+        self.assertEqual((cold.steps, cold.rows, cold.window), (live.steps, live.rows, live.window))
+        self.assertGreater(cold.steps, before[0])
+        self.assertGreater(cold.rows, before[1])
+        self.assertEqual(cold.window.end_game, 10 * ROUND)
+        for key, value in live.model.state_dict().items():
+            self.assertTrue(torch.equal(cold.model.state_dict()[key], value), key)
 
     def test_declaration_drift(self):
         model = json.loads(run._json(self.child_doc['model']))
@@ -279,11 +378,13 @@ class DeclarationTests(unittest.TestCase):
             builder.check_argv([*argv, '--require-resume'], plan)
             for key, value in (('--reference-run', 'other'), ('--fork-parent-games', '150000000'),
                                ('--fork-parent-identity', 'f'*64), ('--cooldown-parent-sha256', 'f'*64),
-                               ('--declaration-sha256', 'f'*64)):
+                               ('--declaration-sha256', 'f'*64), ('--fork-optimizer', 'reset')):
                 changed = argv.copy()
                 changed[changed.index(key) + 1] = value
                 with self.assertRaises(ValueError):
                     builder.check_argv(changed, plan)
+                with self.assertRaises(ValueError):
+                    builder.check_argv([*changed, '--require-resume'], plan)
             document['opponent_pool']['frozen_ancestors']['completed_rounds'][-1] += 1
             with self.assertRaises(ValueError):
                 fixture_plan.read(document)
