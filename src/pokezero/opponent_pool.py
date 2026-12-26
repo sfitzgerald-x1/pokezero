@@ -11,7 +11,8 @@ the 32 historical slots. The historical fraction, the per-game uniform draw and 
   its games are self-play, as in the original compact rule.
 - 8 frozen slots: outsider actors declared by digest. They never change and are present from the first round.
 
-The declaration holds digests only, never a path. The launch supplies a directory holding ``<archive_sha256>.npz`` files.
+Ordinary outsiders use a directory of ``<archive_sha256>.npz`` files. A specialize pool can instead pin completed
+rounds of its verified trunk in slot order. Only the committed parent ledger supplies their artifact paths.
 Every actor in one run shares one compiled forward, so an outsider must have the run's exact model metadata. That is
 checked when the plan is built. The actor loader checks the archive itself (set source, mechanics, law, calculator).
 """
@@ -103,9 +104,34 @@ def _exact_keys(value, names, context):
 
 
 @dataclass(frozen=True)
+class FrozenAncestors:
+    parent_identity: str
+    parent_games: int
+    parent_checkpoint_sha256: str
+    completed_rounds: tuple
+
+    def __post_init__(self):
+        for digest in (self.parent_identity, self.parent_checkpoint_sha256):
+            if type(digest) is not str or not _DIGEST.fullmatch(digest):
+                raise ValueError('frozen ancestors require the parent identity and checkpoint SHA-256')
+        rounds = self.completed_rounds
+        if (not _positive(self.parent_games) or type(rounds) is not tuple or not all(map(_positive, rounds))
+                or len(set(rounds)) != len(rounds)):
+            raise ValueError('frozen ancestors require distinct positive completed rounds and a positive cut')
+
+    def check_launch(self, args):
+        if (args.fork_mode != 'specialize' or args.frozen_outsiders is not None or args.frozen_opponent
+                or args.reference_run == 'none' or Path(args.reference_run).resolve() != Path(args.cooldown_child).resolve()
+                or args.fork_parent_identity != self.parent_identity or args.fork_parent_games != self.parent_games
+                or args.cooldown_parent_sha256 != self.parent_checkpoint_sha256):
+            raise ValueError('frozen ancestors require the declared specialize parent and cut')
+
+
+@dataclass(frozen=True)
 class OpponentPool:
     rule: str
     frozen: tuple
+    frozen_ancestors: FrozenAncestors | None = None
 
     def __post_init__(self):
         if type(self.rule) is not str or self.rule not in RULES:
@@ -117,6 +143,9 @@ class OpponentPool:
         if len(frozen) != self.spec.frozen_slots:
             raise ValueError(f'opponent pool {self.rule}: exactly {self.spec.frozen_slots} frozen outsiders required, '
                              f'got {len(frozen)}')
+        pins = self.frozen_ancestors
+        if pins is not None and (type(pins) is not FrozenAncestors or len(pins.completed_rounds) != len(frozen)):
+            raise ValueError('one completed round required per frozen ancestor')
         for name in ('label', 'archive_sha256', 'checkpoint_sha256'):
             if len({getattr(outsider, name) for outsider in frozen}) != len(frozen):
                 raise ValueError(f'opponent pool {self.rule}: frozen outsiders repeat a {name}')
@@ -127,24 +156,45 @@ class OpponentPool:
 
     def metadata(self):
         spec = self.spec
-        return dict(rule=self.rule, recent_slots=spec.recent_slots, aged_slots=spec.aged_slots,
-                    aged_rounds=list(spec.aged_rounds), quantum_rounds=spec.quantum_rounds,
-                    frozen_slots=spec.frozen_slots, frozen=[asdict(outsider) for outsider in self.frozen])
+        value = dict(rule=self.rule, recent_slots=spec.recent_slots, aged_slots=spec.aged_slots,
+                     aged_rounds=list(spec.aged_rounds), quantum_rounds=spec.quantum_rounds,
+                     frozen_slots=spec.frozen_slots, frozen=[asdict(outsider) for outsider in self.frozen])
+        if self.frozen_ancestors is not None:
+            value['frozen_ancestors'] = dict(asdict(self.frozen_ancestors),
+                                             completed_rounds=list(self.frozen_ancestors.completed_rounds))
+        return value
 
     @classmethod
     def from_metadata(cls, value):
         """The pool of a declaration. Every recorded slot number must be the registered rule's."""
-        _exact_keys(value, ('rule', 'recent_slots', 'aged_slots', 'aged_rounds', 'quantum_rounds', 'frozen_slots',
-                            'frozen'), 'opponent pool')
+        pins = None
+        if type(value) is dict and 'frozen_ancestors' in value:
+            raw = value['frozen_ancestors']
+            _exact_keys(raw, tuple(f.name for f in fields(FrozenAncestors)), 'frozen ancestors')
+            if type(raw['completed_rounds']) is not list:
+                raise ValueError('frozen ancestors require a list of completed rounds')
+            pins = FrozenAncestors(**dict(raw, completed_rounds=tuple(raw['completed_rounds'])))
+        keys = ('rule', 'recent_slots', 'aged_slots', 'aged_rounds', 'quantum_rounds', 'frozen_slots', 'frozen')
+        _exact_keys(value, keys + (('frozen_ancestors',) if pins else ()), 'opponent pool')
         if type(value['frozen']) is not list:
             raise ValueError('opponent pool: frozen outsiders must be a list')
         names = tuple(field.name for field in fields(FrozenOutsider))
         for item in value['frozen']:
             _exact_keys(item, names, 'frozen outsider')
-        pool = cls(value['rule'], tuple(FrozenOutsider(**item) for item in value['frozen']))
+        pool = cls(value['rule'], tuple(FrozenOutsider(**item) for item in value['frozen']), pins)
         if pool.metadata() != value:
             raise ValueError(f'opponent pool: the declared slots differ from the registered rule {pool.rule}')
         return pool
+
+    def check_cut(self, games_per_round):
+        pins = self.frozen_ancestors
+        if pins is None:
+            return
+        for number, actor in zip(pins.completed_rounds, self.frozen, strict=True):
+            games = number * games_per_round
+            if games > pins.parent_games or (games == pins.parent_games) != (
+                    actor.checkpoint_sha256 == pins.parent_checkpoint_sha256):
+                raise ValueError('frozen ancestor exceeds or disagrees with the fork cut')
 
     def check_model(self, model_sha256):
         for outsider in self.frozen:

@@ -85,7 +85,7 @@ CONFIG_UNCARRIED_KEYS = ('set_source_sha256', 'set_posterior_law_sha256', 'v5_ca
 # Likewise the declared learner options and the set-source mixture, which only a compact --declaration run carries.
 CONFIG_UNCARRIED_OPTIONS = ('lr_trunk', 'fork_tail_end_lr', 'learner_matmul_precision', 'set_source_mixture',
                             'set_source_mixture_sha256', 'pool_addressing', 'smoke',
-                            'continuous_schedule', 'row_permutation_seed', 'checkpoint_retention')
+                            'continuous_schedule', 'row_permutation_seed', 'checkpoint_retention', 'frozen_ancestors')
 
 
 def _refuse_declared_calculator_flags(args, plan):
@@ -377,14 +377,17 @@ def history_window(plan, current, past, *, warmup_floor=None):
 
 
 def admit_frozen_outsiders(plan, args):
-    """The directory holding a declared pool's outsider archives, each verified against its declared SHA-256 before
-    anything is loaded; None for a plan without a pool. The flag and the declaration are required together."""
+    """Resolve the pool source. A specialize fork verifies its pins with the parent ledger below."""
     pool = getattr(plan, 'opponent_pool', None)
     directory = getattr(args, 'frozen_outsiders', None)
     if pool is None:
         if directory is not None:
             raise ValueError('--frozen-outsiders requires a declaration with an opponent_pool')
         return None
+    if pool.frozen_ancestors is not None:
+        pool.frozen_ancestors.check_launch(args)
+        pool.check_lanes(args.lanes)
+        return Path(args.reference_run).resolve()
     if directory is None:
         raise ValueError(f'the declared opponent pool {pool.rule} requires --frozen-outsiders on every launch')
     if args.frozen_opponent:
@@ -758,8 +761,7 @@ def argument_parser():
     parser.add_argument('--frozen-opponent', action='store_true',
         help='cooldown child: every game is against the frozen parent actor; only the learner seat trains')
     parser.add_argument('--frozen-outsiders', metavar='DIRECTORY',
-        help="the declared opponent pool's frozen outsider archives, named <archive_sha256>.npz; required on every launch "
-             'of a run whose declaration has an opponent_pool, refused otherwise')
+        help="directory of ordinary outsider archives named <archive_sha256>.npz, excluded for frozen ancestors")
     parser.add_argument('--learner-dropout', type=float,
         help='learner-only dropout override (actors never use dropout); must match on resume')
     # Branches: start from a retained mid-run checkpoint, with learner-only overrides.
@@ -1107,6 +1109,49 @@ def base_campaign_of(args):
     return args.lr_decay or CampaignSchedule()
 
 
+def _frozen_parent_slots(root, state, declaration, child, snapshots, cut, mixture):
+    """Resolve pins in the very same committed prefix as the fork checkpoint, even on cold resume."""
+    from pokezero.mixture_runtime import ancestor_identity
+    from pokezero.opponent_pool import OpponentPool
+    from pokezero.v5_phasec import CAMPAIGN_GAMES_PER_ROUND
+    from pokezero.v5_run import _sha
+    from gpu_engine import mixture_actor
+
+    pool = OpponentPool.from_metadata(child['opponent_pool'])
+    pins = pool.frozen_ancestors
+    pool.check_cut(CAMPAIGN_GAMES_PER_ROUND)
+    identity = ancestor_identity(declaration)
+    if (mixture is None or identity['declaration_identity'] != pins.parent_identity
+            or declaration['run_id'] == child['run_id'] or cut.checkpoint_sha256 != pins.parent_checkpoint_sha256
+            or (cut.iteration + 1) * CAMPAIGN_GAMES_PER_ROUND != pins.parent_games
+            or declaration['mechanics_revision'] != child['mechanics_revision']
+            or declaration.get('self_moves', False) is not child.get('self_moves', False)
+            or _sha(declaration['model']) != _sha(child['model'])):
+        raise ValueError('frozen parent declaration, model or fork cut differs')
+    pool.check_model(_sha(child['model']))
+    if (len(snapshots) != len(state['reports']) + 1 or any(s.iteration != i - 1 for i, s in enumerate(snapshots))
+            or any(sum(b['games']['game_count'] for b in row) != CAMPAIGN_GAMES_PER_ROUND
+                   for row in declaration['iterations'])):
+        raise ValueError('frozen parent requires an ordered committed ledger')
+    frozen = []
+    horizon = len(declaration['iterations']) * CAMPAIGN_GAMES_PER_ROUND
+    for number, pin in zip(pins.completed_rounds, pool.frozen, strict=True):
+        snapshot = snapshots[number]
+        report = state['reports'][number - 1]
+        games = number * CAMPAIGN_GAMES_PER_ROUND
+        window = dict(start_game=games - CAMPAIGN_GAMES_PER_ROUND, end_game=games, total_games=horizon)
+        if (report['iteration'] != number - 1 or report.get('snapshot') != asdict(snapshot)
+                or report['training']['lr_start']['declared_window'] != window
+                or snapshot.archive_sha256 != pin.archive_sha256 or snapshot.checkpoint_sha256 != pin.checkpoint_sha256
+                or snapshot.model_sha256 != pin.model_sha256):
+            raise ValueError('frozen ancestor differs from the committed parent round')
+        checkpoint = mixture_actor.verify_parent_checkpoint(
+            root, snapshot, mixture, declaration['mechanics_revision'],
+            declaration.get('self_moves', False), _parent_proof(root, state, snapshot, snapshot.checkpoint_sha256), window)
+        frozen.append((snapshot, checkpoint))
+    return dict(frozen_identity=identity, frozen=frozen, frozen_root=root)
+
+
 def specialize_parent(root, checkpoint_sha256, lr_start_policy, *, child_declaration, parent_declaration_path=None,
                       carry_schedule, parent_games, parent_declaration_identity):
     """Resolve the committed parent of a specialize fork: its snapshot, counters, writer receipt and own declarations.
@@ -1168,7 +1213,11 @@ def specialize_parent(root, checkpoint_sha256, lr_start_policy, *, child_declara
     declared['set_source_mixture'] = read_mixture(declaration, context='specialize parent declaration')
     token_backward = v2_fused_state.token_backward(training.get('mode', {}))
     check_cooldown_parent_token_backward(dict(learner_token_backward=token_backward))
-    return dict(snapshot=snapshot, snapshot_record=asdict(snapshot), history=(), declaration=declared,
+    extra = {}
+    if 'frozen_ancestors' in child_declaration.get('opponent_pool', {}):
+        extra = _frozen_parent_slots(root, state, declaration, child_declaration, snapshots, snapshot,
+                                     declared['set_source_mixture'])
+    return dict(snapshot=snapshot, snapshot_record=asdict(snapshot), history=(), declaration=declared, **extra,
                 origin=(training['steps'], training['rows'], end_game), row_order=state['row_order'],
                 declaration_sha256=state['declaration_sha256'], declaration_identity=identity, parent_games=parent_games,
                 learner_token_backward=token_backward,
@@ -1819,7 +1868,7 @@ def main(argv=None, *, distribution=None):
             origin = parent['origin']
             cooldown_end_game = origin[2] + cooldown_games
         if specialize:
-            # The child's own snapshots are its whole opponent history: the parent's actors play another set source.
+            # Only child snapshots age. Explicit trunk slots never enter the child's history.
             parent_binding = v2_fused_state.specialize_binding(parent, optimizer=args.fork_optimizer,
                                                                lr_schedule=args.fork_lr_schedule)
         else:
@@ -1921,9 +1970,15 @@ def main(argv=None, *, distribution=None):
     if (args.reference_run == 'none') != (parent is None and mixture is not None):
         raise ValueError("--reference-run none is for a fresh set-source mixture run, which makes its own first snapshot, "
                          "and such a run takes no other value")
-    # Stated in every archive this run exports. Only a cooldown child also plays its ancestors' archives.
-    lineage = [] if mixture is None or parent is None else _rank_zero(distribution, 'training lineage', lambda: (
-        training_lineage(parent_root, ancestor_root, parent_declaration_path=args.cooldown_parent_declaration)))
+    # Only cooldown uses inherited history. Frozen slots use the same verified trunk as the fork.
+    frozen_params = {}
+    if specialize and 'frozen' in parent:
+        from gpu_engine import mixture_actor
+        lineage = [parent['frozen_identity']]
+        frozen_params = _validated_on_all_ranks(distribution, lambda: mixture_actor.load_frozen_ancestors(plan, parent))
+    else:
+        lineage = [] if mixture is None or parent is None else _rank_zero(distribution, 'training lineage', lambda: (
+            training_lineage(parent_root, ancestor_root, parent_declaration_path=args.cooldown_parent_declaration)))
     inherited_actors = dict(inherited=lineage) if lineage and not specialize else {}
     if parent is None and mixture is not None:
         events = ()
@@ -2222,6 +2277,8 @@ def main(argv=None, *, distribution=None):
     calc_device_tables = None
     loaded_roles = {}
     def actor_params(digest):
+        if digest in frozen_params:
+            return frozen_params[digest]
         proof = inherited_actors   # empty but for a mixture run's cooldown child, which has no pre-layer proof
         if provenance is not None:
             # A declared run's pre-layer exception follows EVERY role the digest holds now, and the cache with it: a

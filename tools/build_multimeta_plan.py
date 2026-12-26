@@ -50,7 +50,7 @@ from pokezero.v2_fused_state import (SPECIALIZE_CHOICES, check_runtime_matmul, d
 from pokezero.v2_lr_start import scaled_peak_rate  # noqa: E402
 from pokezero.mixture_schedule import CHILD_STREAM_ALIGNMENT
 from pokezero.multimeta_trunk import check_plan_controls, check_seed, trunk_options
-from pokezero.opponent_pool import OpponentPool  # noqa: E402  # noqa: E402
+from pokezero.opponent_pool import DIVERSE_32_8R_16A_8F, FrozenAncestors, FrozenOutsider, OpponentPool  # noqa: E402
 
 SCHEMA = 'pokezero.multimeta_plan_recipe.v1'
 WEIGHT_TOTAL = 10_000            # trunk weights are parts of 10,000, like the two format-id rates
@@ -93,7 +93,8 @@ def child_members(child):
 
 
 def check_packed_child(child, trunk):
-    optional = [key for key in (*HISTORY_KEYS, 'source_commit', 'frozen_outsiders', 'format_team_counts', 'live_per_10000',
+    optional = [key for key in (*HISTORY_KEYS, 'source_commit', 'frozen_outsiders', 'frozen_ancestors',
+                                'format_team_counts', 'live_per_10000',
                                 'row_permutation_seed') if key in child]
     _exact(child, (*SPECIALIZE_KEYS, 'formats', 'pool_addressing', 'block_games',
                    *optional), 'specialize')
@@ -105,7 +106,8 @@ def check_packed_child(child, trunk):
     if ('opponent_pool' in child) != ('frozen_outsiders' in child):
         raise PlanError('specialize: opponent_pool and frozen_outsiders are required together')
     if 'opponent_pool' in child:
-        OpponentPool.from_metadata(child['opponent_pool'])
+        if 'frozen_ancestors' in child or OpponentPool.from_metadata(child['opponent_pool']).frozen_ancestors:
+            raise PlanError('specialize: frozen_ancestors excludes an outsider directory')
         v5_worker._absolute(child['frozen_outsiders'])
     members = child['formats']
     if type(members) is not list or len(members) < 2:
@@ -400,6 +402,23 @@ def trunk_plan(recipe, profile, shared):
     return plan
 
 
+def ancestor_pool(child, trunk):
+    """specialize.frozen_ancestors lists eight committed trunk snapshots in draw order."""
+    entries = child['frozen_ancestors']
+    if type(entries) is not list:
+        raise PlanError('specialize.frozen_ancestors must be a list')
+    for item in entries:
+        _exact(item, ('completed_round', 'archive_sha256', 'checkpoint_sha256'), 'frozen ancestor')
+    pins = FrozenAncestors(declaration_identity(trunk.manifest()), child['parent']['games'],
+                           child['parent']['checkpoint_sha256'], tuple(item['completed_round'] for item in entries))
+    model = v5_run._sha(trunk.model.metadata())
+    pool = OpponentPool(DIVERSE_32_8R_16A_8F, tuple(
+        FrozenOutsider(f"round-{item['completed_round']}", item['archive_sha256'], item['checkpoint_sha256'], model)
+        for item in entries), pins)
+    pool.check_cut(phase.CAMPAIGN_GAMES_PER_ROUND)
+    return pool
+
+
 def specialize_plan(recipe, profile, shared, trunk):
     child, parent_games = recipe['specialize'], recipe['specialize']['parent']['games']
     mixture = specialize_mixture(child, shared, trunk.set_source_mixture)
@@ -418,6 +437,10 @@ def specialize_plan(recipe, profile, shared, trunk):
         raise PlanError('specialize: tail_end_lr belongs to a carried schedule; a reset one has its own warmup and constant rate')
     else:
         schedule = dict(lr_trunk=LR_TRUNK)
+    if 'frozen_ancestors' in child:
+        child = dict(child, opponent_pool=ancestor_pool(child, trunk).metadata())
+        child.setdefault('historical_anchor_slots', 0)
+        child.setdefault('historical_window', 32)
     plan = _bind(recipe, child, child_members(child), mixture, profile, shared,
                  row_permutation_seed=child.get('row_permutation_seed', trunk.row_permutation_seed), **schedule)
     # Against the whole declared trunk, not only the rounds before the gate: the trunk may still be running.
@@ -497,6 +520,11 @@ def check_argv(argv, plan=None) -> None:
     except SystemExit:
         raise PlanError(f'the launcher refuses its arguments: {errors.getvalue().strip()[-300:]}') from None
     if plan is not None:
+        pool = getattr(plan, 'opponent_pool', None)
+        if pool and pool.frozen_ancestors:
+            pool.frozen_ancestors.check_launch(args)
+            if args.declaration_sha256 != v5_run._sha(plan.manifest()):
+                raise PlanError('frozen ancestor launch differs from the checked declaration')
         schedule = plan.continuous_schedule
         if (args.row_permutation_seed != plan.row_permutation_seed
                 or (plan.row_permutation_seed is not None and args.row_order != 'file')

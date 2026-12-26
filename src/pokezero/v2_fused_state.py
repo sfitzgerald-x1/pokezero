@@ -114,9 +114,12 @@ def specialize_binding(parent, *, optimizer, lr_schedule):
     """The parent binding a specialize fork records in its contract, its committed state and its receipt."""
     if optimizer not in SPECIALIZE_CHOICES or lr_schedule not in SPECIALIZE_CHOICES:
         raise ValueError(f'a specialize fork states {SPECIALIZE_CHOICES} for its optimizer and its LR schedule')
-    return dict(fork_mode='specialize', snapshot=parent['snapshot_record'], origin=list(parent['origin']),
-                parent_declaration_sha256=parent['declaration_sha256'], parent_games=parent['parent_games'],
-                parent_declaration_identity=parent['declaration_identity'], optimizer=optimizer, lr_schedule=lr_schedule)
+    binding = dict(fork_mode='specialize', snapshot=parent['snapshot_record'], origin=list(parent['origin']),
+                   parent_declaration_sha256=parent['declaration_sha256'], parent_games=parent['parent_games'],
+                   parent_declaration_identity=parent['declaration_identity'], optimizer=optimizer, lr_schedule=lr_schedule)
+    if 'frozen' in parent:
+        binding['frozen_ancestors'] = [snapshot.archive_sha256 for snapshot, _ in parent['frozen']]
+    return binding
 
 
 def read_specialize_receipt(out, binding, *, committed):

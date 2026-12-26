@@ -110,7 +110,11 @@ def _plan(document,profile,arm,category_vocabulary,set_source=None,mechanics_rev
         extras['historical_anchor_slots']=document['historical_anchor_slots']
     if 'opponent_pool' in document:   # a present null is refused, as any other malformed pool
         from .opponent_pool import OpponentPool
-        extras['opponent_pool']=OpponentPool.from_metadata(document['opponent_pool'])
+        pool=OpponentPool.from_metadata(document['opponent_pool'])
+        if pool.frozen_ancestors is not None:
+            if not packed_child:raise ValueError('frozen ancestors require a packed specialize child')
+            pool.check_cut(phase.CAMPAIGN_GAMES_PER_ROUND)
+        extras['opponent_pool']=pool
     if 'train_both_seats' in document:
         extras['train_both_seats']=document['train_both_seats']
     if 'evaluation' in document:
