@@ -225,7 +225,7 @@ def segment_sizes(games, formats, *, bytes_per_team, limit) -> dict[str, int]:
     return dict(segments=rounds // each, segment_teams=each * TEAMS_PER_ROUND, shards_per_segment=each // gcd(each, 5))
 
 
-def draft_options(recipe, *, packed, smoke_games, format_block_games=None):
+def draft_options(recipe, *, packed, smoke_games, format_block_games=None, row_permutation_seed=None):
     """Validate before importing the training package or creating job files."""
     trunk = dict(recipe['trunk'])
     if trunk['formats'] != []:
@@ -246,9 +246,22 @@ def draft_options(recipe, *, packed, smoke_games, format_block_games=None):
     smoke, games = trunk.get('smoke', False), trunk['games']
     if type(smoke) is not bool or smoke and recipe.get('specialize') is not None:
         raise MetaError('smoke is a boolean and a smoke run cannot specialize')
-    allowed = (40_000, 60_000, 80_000, 100_000) if smoke else (100_000_000, 150_000_000, 200_000_000)
+    allowed = (40_000, 60_000, 80_000, 100_000) if smoke else (
+        100_000_000, 120_000_000, 135_000_000, 150_000_000, 200_000_000)
     if type(games) is not int or games not in allowed:
         raise MetaError(f'trunk.games must be one of {allowed} (smoke={smoke})')
+    if row_permutation_seed is not None:
+        trunk['row_permutation_seed'] = row_permutation_seed
+    if any(k in trunk for k in ('block_games', 'row_permutation_seed', 'lr_trunk', 'continuous_schedule', 'checkpoint_retention')):
+        from pokezero.multimeta_trunk import STAGE_A_SEED, trunk_options
+        if format_block_games is not None:
+            trunk.setdefault('row_permutation_seed', STAGE_A_SEED)
+        try:
+            controls = trunk_options(trunk, recipe.get('launch', {}))
+        except ValueError as error:
+            raise MetaError(str(error)) from error
+        if 'row_permutation_seed' in controls:
+            trunk['row_permutation_seed'] = controls['row_permutation_seed']
     return dict(recipe, trunk=trunk)
 
 
@@ -378,7 +391,8 @@ def _packed_offsets(trunk, formats):
 
 def write_jobs(args, months) -> None:
     recipe = draft_options(json.loads(args.draft.read_bytes()), packed=args.packed, smoke_games=args.smoke_games,
-                           format_block_games=getattr(args, 'format_block_games', None))
+                           format_block_games=getattr(args, 'format_block_games', None),
+                           row_permutation_seed=getattr(args, 'row_permutation_seed', None))
     import build_pool_segments as builder
     formats, trunk = _formats(args, months, recipe['trunk']), recipe['trunk']
     memory = dict(bytes_per_team=builder.pool_segments.RESIDENT_BYTES_PER_TEAM,
@@ -405,7 +419,8 @@ def write_jobs(args, months) -> None:
 
 def write_recipe(args, months) -> None:
     recipe = draft_options(json.loads(args.draft.read_bytes()), packed=args.packed, smoke_games=args.smoke_games,
-                           format_block_games=getattr(args, 'format_block_games', None))
+                           format_block_games=getattr(args, 'format_block_games', None),
+                           row_permutation_seed=getattr(args, 'row_permutation_seed', None))
     formats = _formats(args, months, recipe['trunk'])
     trunk = recipe['trunk']
     if 'block_games' in trunk and trunk.get('pool_addressing') == 'packed':
@@ -439,6 +454,7 @@ def build_parser():
                           help='assign each absolute block of N streams by smooth weighted round robin')
         step.add_argument('--packed', action='store_true', help='use exact format-local segment rows')
         step.add_argument('--smoke-games', type=int, help='declare a smoke trunk of 2 to 5 whole rounds')
+        step.add_argument('--row-permutation-seed', type=int, help='global learner shuffle (block default 1582026)')
         step.add_argument('--exclude', action='append', default=[], metavar='NAME', help='leave out one month, by name')
         if name == 'jobs':
             step.add_argument('--seed-start', type=int, default=0, help='the first team seed of every format')

@@ -26,6 +26,7 @@ import uuid
 
 from . import v5_contract as c, v5_training as training
 from .v5_model import V5ModelConfig
+from . import multimeta_trunk
 from .v5_loss import V5LossConfig
 from .opponent_pool import OpponentPool
 
@@ -468,6 +469,9 @@ class Plan:
     opponent_pool:OpponentPool|None=None
     pool_addressing:str="global"
     smoke:bool=False
+    continuous_schedule:multimeta_trunk.PowerSchedule|None=None
+    row_permutation_seed:int|None=None
+    checkpoint_retention:multimeta_trunk.CheckpointRetention|None=None
 
     def __post_init__(self):
         # The mixture and learner-option checks are written out here, never in a wrapper around this method: the reviewed
@@ -577,6 +581,7 @@ class Plan:
             if self.fork_tail_end_lr is not None and (type(self.fork_tail_end_lr) is not float
                     or not math.isfinite(self.fork_tail_end_lr) or self.fork_tail_end_lr<=0):
                 raise ValueError('plan: fork_tail_end_lr is a finite float above zero when declared')
+        multimeta_trunk.check_plan(self)
         _check_opponent_pool(self)
 
     def evaluation_milestones(self):
@@ -620,7 +625,8 @@ class Plan:
             write_mechanics(value,self.mechanics_revision)
         if self.v5_calc_sha256 is not None:value['v5_calc_sha256']=self.v5_calc_sha256   # declared runs only
         if self.learner_token_backward is not None:value['learner_token_backward']=self.learner_token_backward   # declared only
-        if self.lr_trunk is not None:value['lr_trunk']=self.lr_trunk   # declared only, like the three below
+        value.update(multimeta_trunk.manifest_options(self))
+        if self.lr_trunk is not None:value['lr_trunk']=self.lr_trunk
         if self.fork_tail_end_lr is not None:value['fork_tail_end_lr']=self.fork_tail_end_lr
         if self.learner_matmul_precision is not None:
             from .run_manifest import write_learner_matmul_precision
@@ -1117,6 +1123,12 @@ def _run(plan,path,*,backend,resume=False,enable_v5=False,evaluation_hook=None,m
     if not snapshots:snapshots=[measured('ACTOR_EXPORT',store.snapshot,checkpoint,iteration=-1)]
     if deferred:
         kept_checkpoints = retained_full_checkpoints(checkpoints, milestones)
+        # Older journals pruned the penultimate non-milestone. Verify it when present,
+        # while still requiring the initializer, latest checkpoint and all milestones.
+        if len(snapshots) >= 3:
+            previous = snapshots[-2]
+            if previous.iteration not in milestones and not os.path.lexists(store.path / previous.checkpoint):
+                kept_checkpoints.discard(previous.checkpoint)
     for snapshot in snapshots:
         if not deferred or snapshot.checkpoint in kept_checkpoints or snapshot.iteration == -1:
             store.resolve(snapshot.checkpoint, snapshot.checkpoint_sha256)
@@ -1257,7 +1269,7 @@ def _run(plan,path,*,backend,resume=False,enable_v5=False,evaluation_hook=None,m
                     and dispatch.request_missing(snapshot)):
                 dispatch.publish_committed(snapshot, report_error=lambda problem: store.emit(
                     'EVALUATION_REQUEST_ERROR', iteration=snapshot.iteration, reason=problem))
-        retain_full_checkpoints(store.path, checkpoints, milestones)
+        retain_full_checkpoints(store.path, [c for c in checkpoints if c['iteration'] in committed], milestones)
     try:
         for iteration,batches in enumerate(plan.iterations):
             timing_iteration=iteration
@@ -1269,7 +1281,8 @@ def _run(plan,path,*,backend,resume=False,enable_v5=False,evaluation_hook=None,m
                             statuses=statuses, steps=runtime.steps, rows=runtime.rows,
                             scientific_qualification=False)
             current,past=actors(iteration)
-            new_checkpoints = [checkpoint] if deferred else []
+            if deferred:
+                new_checkpoints = [c for c in store.matching('CHECKPOINT') if c['iteration'] >= iteration - 2]
             collection=prefetched.pop(iteration,None)
             if collection is None:collection=collect_iteration(iteration,current,past)
             if collection['status']!='COLLECTION_COMPLETE':return collection

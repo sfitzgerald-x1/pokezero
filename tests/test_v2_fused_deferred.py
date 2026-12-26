@@ -423,7 +423,7 @@ class FusedDeferredTests(unittest.TestCase):
             snapshots = state['snapshots'][1:]
             self.assertEqual(json.loads(request.read_bytes())['request']['snapshot'], snapshots[1])
             self.assertEqual(json.loads((out/'report.json').read_bytes())['status'], 'STOPPED')
-            self.assertEqual([(out/s['checkpoint']).is_file() for s in snapshots], [False, True, False, True])
+            self.assertEqual([(out/s['checkpoint']).is_file() for s in snapshots], [False, True, True, True])
             self.assertTrue(all((out/s['archive']).is_file() for s in snapshots))
             self.assertTrue(orphan.exists())
 

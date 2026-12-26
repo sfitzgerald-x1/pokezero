@@ -337,12 +337,12 @@ set `specialize` to null and replace the exclusion in both commands with these a
 Two rounds of 5,000 games per rank require 80,000 teams
 total. Smoke sizes are 40,000, 60,000, 80,000 or 100,000 games. The flag overrides the draft game count
 and sets `trunk.smoke` to true. The declaration and launch record both mark the smoke, and the generated
-fused launch requires `--smoke`. Production trunks remain 100M, 150M or 200M games. `--max-iterations`
+fused launch requires `--smoke`. Production trunks support 100M, 120M, 135M, 150M or 200M games. `--max-iterations`
 only limits execution and leaves the declared pool requirements unchanged.
 
 ## Cross-meta plans
 
-`tools/build_multimeta_plan.py RECIPE.json --out DIR` builds the declarations of a stable-LR trunk over several
+`tools/build_multimeta_plan.py RECIPE.json --out DIR` builds the declarations of a WSD or power-decay trunk over several
 registered formats and, once the newest format is registered, of the `--fork-mode specialize` run onto it. It writes the
 shared vocabulary, a declaration and a runtime document per run, and `launch.json`. It launches nothing. Every digest
 in the recipe is the reviewer's; a wrong one is refused when the file is read.
@@ -371,7 +371,34 @@ in the recipe is the reviewer's; a wrong one is refused when the file is read.
  "specialize": null}
 ```
 
-The numbers above show the shape; they are not a recommended recipe. The rules:
+For the 135M trunk, use `R2x1`, `sqrt`, 24000 warmup updates and `high` learner matmul precision.
+Add these fields inside `trunk` and omit `lr_trunk` (the legacy default is `"wsd"`).
+
+```json
+{"games": 135000000, "block_games": 5000, "pool_addressing": "packed", "row_permutation_seed": 1582026,
+ "checkpoint_retention": {"retain_every_rounds": 100, "pin_completed_rounds": [4500, 5400, 6000, 6750],
+                          "retain_last_committed": 2},
+ "continuous_schedule": {"shape": "power", "knee_game": 90000000, "end_game": 135000000,
+                         "end_fraction": 0.5, "warmup_updates": 24000, "peak_lr": 0.000118}}
+```
+
+Use nine equal weights, a positive stream start divisible by 180000 and packed pools.
+Each format needs 30M teams. With `--format-block-games`, `monthly_metas.py` fills in a missing
+shuffle seed with 1582026. Explicit block and power recipes must include the seed. Production
+power trunks require exactly 1582026 and an explicit retention policy, including in drafts.
+Both roles use the trunk seed. Direct shuffled launches use the same row layout as
+`gpu_engine.v2_distributed --ranks 1`.
+Use identical launch arguments on resume and add `--require-resume`. A 60k smoke can use the same
+power schedule with fresh addresses and pools. Its declared games cover only the start of the curve.
+
+Production power runs must retain every 100th round and pin all milestones shown above within
+the run. A more frequent interval must divide 100. Extra pins and a larger recent window are
+allowed. Only power smokes and non-power 120M/135M recipes get a default policy with pins
+limited to their horizon. The worker also keeps the initializer, at least the last two committed
+rounds and all actor archives. For a previous cut, use the committed checkpoint digest and a
+separate branch output. Same-output resume always follows the durable pointer.
+
+The general recipe rules follow.
 
 - **Formats.** At least two in the trunk. Each is a registered set source with a rule set on the recipe's mechanics
   revision, on that rule set's simulator build. Legacy trunk weights are integers that add up to 10,000.

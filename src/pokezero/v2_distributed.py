@@ -58,8 +58,10 @@ def row_permutation_keys(keys, seed, iteration):
 
     A function of the row's global address only, so every rank (and any world size) derives the same order.
     """
-    if (type(seed) is not int or type(iteration) is not int or not 0 <= seed < 2**63 or not 0 <= iteration < 2**63):
-        raise ValueError('nonnegative integer row permutation seed and round required')
+    from .multimeta_trunk import check_seed
+    check_seed(seed)
+    if type(iteration) is not int or not 0 <= iteration < 2**63:
+        raise ValueError('nonnegative integer row permutation round required')
     keys = np.asarray(keys, dtype=np.int64)
     with np.errstate(over='ignore'):
         hashed = _mix64(np.full(len(keys), seed, dtype=np.uint64) + np.uint64(_MIX_INCREMENT))
