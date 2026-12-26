@@ -16,7 +16,8 @@ names that world, a registered rule set, and what each policy is shown as its fo
   ``bank_checked_against_training_seeds`` is true only if every one of those runs was compared; otherwise
   ``bank_unchecked_reasons`` says what was not.
 
-The registration has exactly ``KEYS``; a policy has exactly ``SIDE_KEYS``, and the opponent is one or ``"max_damage"``.
+The registration has exactly ``KEYS``. A raw policy has ``SIDE_KEYS`` plus an optional pinned ``launch`` for a
+specialization whose plan omits the fork cut. A blend has ``WISE_KEYS``. The opponent may also be ``"max_damage"``.
 ``constructor_metadata`` is the header of any pool written by the engine's mechanics build. ``plan_bank`` and the bank's own
 header are checked by the declared evaluator's reader; the bank's ``root_identity.dist_tree`` is the simulator's build, also
 for a historical month, whose own generator build is ``executed_sha256``. The receipt holds digests and outcomes, no paths.
@@ -38,6 +39,7 @@ RECEIPT_SCHEMA = 'pokezero.mixture_evaluation_receipt.v1'
 KEYS = ('schema', 'ruleset', 'set_source_root', 'constructor_metadata', 'bank', 'plan_bank', 'panel', 'max_requests',
         'candidate', 'opponent')
 SIDE_KEYS = ('declaration', 'runtime', 'plan_arm', 'archive', 'checkpoint_sha256', 'conditioning_id', 'ancestors')
+WISE_KEYS = ('archive', 'conditioning_id', 'wise_ft')
 ANCESTOR_KEYS = ('declaration', 'runtime', 'plan_arm')
 MAX_DAMAGE = 'max_damage'
 
@@ -61,7 +63,11 @@ def check_registration(document: Any) -> dict:
         side = document[what]
         if what == 'opponent' and side == MAX_DAMAGE:
             continue
-        _exact(side, SIDE_KEYS, f'the {what}')
+        if type(side) is dict and 'wise_ft' in side:
+            _exact(side, WISE_KEYS, what)
+            _exact(side['wise_ft'], ('parent', 'child', 'alpha'), 'wise_ft')
+            continue
+        _raw_keys(side, f'the {what}')
         if type(side['ancestors']) is not list:
             raise MixtureEvaluationError(f'the {what}: ancestors is a list, empty when none is supplied')
         for ancestor in side['ancestors']:
@@ -72,6 +78,13 @@ def check_registration(document: Any) -> dict:
     if type(document['max_requests']) is not int or document['max_requests'] <= 0:
         raise MixtureEvaluationError('max_requests is a positive int')
     return document
+
+
+def _raw_keys(side, role):
+    keys = (*SIDE_KEYS, 'launch') if type(side) is dict and 'launch' in side else SIDE_KEYS
+    _exact(side, keys, role)
+    if 'launch' in side:
+        _exact(side['launch'], ('path', 'sha256'), 'specialization launch')
 
 
 def conditioning_row(mixture: Any, shared: Any, target: Any, conditioning_id: Any) -> int | None:
@@ -106,15 +119,28 @@ class Side:
     format_row: int | None
     trained_from: list | None = None    # the archive's lineage; None: the archive does not state one
     ancestors: tuple = ()               # an ``Ancestor`` for each run of it, or none
+    wise_ft: dict | None = None
+    ancestor_identity: dict | None = None
+    parent_checkpoint_sha256: str | None = None
+    archive_parent_checkpoint_sha256: str | None = None
 
     def identity(self) -> dict:
         """What the receipt says about it: digests and names, no path."""
         mixture = self.plan.set_source_mixture
-        return dict(run_id=self.plan.run_id, plan_arm=self.spec['plan_arm'], conditioning_id=self.spec['conditioning_id'],
-                    declaration_sha256=self.spec['declaration']['sha256'], runtime_sha256=self.spec['runtime']['sha256'],
-                    archive_sha256=self.spec['archive']['sha256'], checkpoint_sha256=self.spec['checkpoint_sha256'],
-                    set_source_mixture_sha256=mixture.sha256, trained_formats=[item.format_id for item in mixture.formats],
-                    pool_sha256=self.plan.pool_sha256, trained_from=self.trained_from)
+        result = dict(run_id=self.plan.run_id, plan_arm=self.spec['plan_arm'], conditioning_id=self.spec['conditioning_id'],
+                      declaration_sha256=self.spec['declaration']['sha256'], runtime_sha256=self.spec['runtime']['sha256'],
+                      archive_sha256=self.spec['archive']['sha256'], checkpoint_sha256=self.spec['checkpoint_sha256'],
+                      set_source_mixture_sha256=mixture.sha256, trained_formats=[item.format_id for item in mixture.formats],
+                      pool_sha256=self.plan.pool_sha256, trained_from=self.trained_from)
+        if self.wise_ft is not None:
+            result['wise_ft'] = self.wise_ft
+        if self.ancestor_identity is not None:
+            result['ancestor_identity'] = self.ancestor_identity
+        if self.parent_checkpoint_sha256 is not None:
+            result['parent_checkpoint_sha256'] = self.parent_checkpoint_sha256
+        if self.archive_parent_checkpoint_sha256 is not None:
+            result['archive_parent_checkpoint_sha256'] = self.archive_parent_checkpoint_sha256
+        return result
 
 
 @dataclass(frozen=True, eq=False)
@@ -127,8 +153,7 @@ class Ancestor:
 def load_ancestors(specs: list, trained_from: list | None, *, context: str) -> tuple:
     """The supplied ancestors, each the run the archive names in that place. None supplied is allowed: the bank is then
     recorded as unchecked. No training pool is opened."""
-    from pokezero import v5_worker as worker
-    from pokezero.v2_fused_state import declaration_identity
+    from pokezero import mixture_runtime, v5_worker as worker
     if not specs:
         return ()
     if not trained_from:
@@ -138,7 +163,7 @@ def load_ancestors(specs: list, trained_from: list | None, *, context: str) -> t
     found = []
     for spec, stated in zip(specs, trained_from):
         declaration, runtime = worker._record(spec['declaration']), worker._record(spec['runtime'])
-        if declaration_identity(declaration) != stated['declaration_identity']:
+        if mixture_runtime.ancestor_identity(declaration) != stated:
             raise MixtureEvaluationError(f"{context}: the supplied ancestor is not the run {stated['run_id']!r} the archive "
                                          'descends from')
         inputs = worker._load_mixture_inputs(declaration, runtime, spec['plan_arm'], spec['declaration']['sha256'],
@@ -152,6 +177,22 @@ def load_side(spec: dict, target: Any, *, role: str) -> Side:
     from pokezero import mixture_runtime, set_source_mixture as mixtures, shared_gen3_vocab as shared_vocab, v5_worker as worker
     from . import mixture_actor
     context = f'mixture evaluation {role}'
+    if 'wise_ft' in spec:
+        _exact(spec, WISE_KEYS, role)
+        _exact(spec['archive'], ('path', 'sha256'), 'derived archive')
+        _exact(spec['wise_ft'], ('parent', 'child', 'alpha'), 'wise_ft')
+        params, metadata, trunk, fork = mixture_actor.load_wise_ft(
+            worker._absolute(spec['archive']['path']), expected_archive_sha256=spec['archive']['sha256'],
+            **spec['wise_ft'])
+        if fork.plan.mechanics_revision != target.mechanics_revision:
+            raise MixtureEvaluationError('WiSE-FT target mechanics differ')
+        shared = shared_vocab.from_document(fork.vocabulary)
+        row = conditioning_row(trunk.plan.set_source_mixture, shared, target, spec['conditioning_id'])
+        child = dict(spec['wise_ft']['child'], archive=spec['archive'], conditioning_id=spec['conditioning_id'])
+        return Side(child, fork.runtime, fork.plan, shared, params, row, metadata['trained_from'],
+                    (Ancestor(trunk.plan, trunk.runtime),), metadata['wise_ft'],
+                    archive_parent_checkpoint_sha256=metadata['parent_checkpoint_sha256'])
+    _raw_keys(spec, role)
     declaration, runtime = worker._record(spec['declaration']), worker._record(spec['runtime'])
     if not mixtures._declares(declaration):
         raise MixtureEvaluationError(f'{context}: the run declares no set-source mixture; use the single-source evaluator')
@@ -170,8 +211,17 @@ def load_side(spec: dict, target: Any, *, role: str) -> Side:
     if metadata.get('training_identity') != mixture_runtime.training_identity(plan):
         raise MixtureEvaluationError(f'{context}: training identity including pool addressing differs from the archive')
     trained_from = metadata['trained_from']
+    if 'launch' in spec and not trained_from:
+        raise MixtureEvaluationError('specialization launch requires parent lineage')
+    cut = None
+    if trained_from:
+        child = dict(declaration_sha256=spec['declaration']['sha256'], runtime_sha256=spec['runtime']['sha256'],
+                     plan_arm=spec['plan_arm'])
+        cut = mixture_actor._fork_cut(plan, trained_from[0], child, spec.get('launch'), metadata)
     return Side(spec, inputs.runtime, plan, shared, params, row, trained_from,
-                load_ancestors(spec['ancestors'], trained_from, context=context))
+                load_ancestors(spec['ancestors'], trained_from, context=context),
+                ancestor_identity=mixture_runtime.ancestor_identity(declaration), parent_checkpoint_sha256=cut,
+                archive_parent_checkpoint_sha256=metadata.get('parent_checkpoint_sha256'))
 
 
 def _run_unchecked(run: Any, target: Any, addresses: tuple[int, int]) -> str | None:
@@ -311,17 +361,24 @@ def make_match(world: World, candidate: Side, opponent: Side | None, *, max_requ
     return execute, None if opponent is None else opponent.params
 
 
+def target_ruleset(name):
+    from pokezero import rulesets
+    target = rulesets.get(name)
+    if target.set_source is None or target.mechanics_revision is None:
+        raise MixtureEvaluationError(f"rule set '{target.name}' declares no set source and mechanics for a mixture to play")
+    return target
+
+
 def evaluate(document: Any, *, batch_size: int) -> dict:
     """Play the registered panel, both seats of every cluster, and return the result part of the receipt."""
-    from pokezero import rulesets, v5_worker as worker
+    from pokezero import v5_worker as worker
+    from pokezero.multimeta_promotion import INFERENCE, game_score
     from . import v2_engine_eval_runner as runner
     from .v2_engine_evaluation import score
     check_registration(document)
     if type(batch_size) is not int or batch_size <= 0:
         raise MixtureEvaluationError('the batch size is a positive int')
-    target = rulesets.get(document['ruleset'])
-    if target.set_source is None or target.mechanics_revision is None:
-        raise MixtureEvaluationError(f"rule set '{target.name}' declares no set source and mechanics for a mixture to play")
+    target = target_ruleset(document['ruleset'])
     candidate = load_side(document['candidate'], target, role='candidate')
     opponent = None if document['opponent'] == MAX_DAMAGE else load_side(document['opponent'], target, role='opponent')
     sides = [side for side in (candidate, opponent) if side is not None]
@@ -333,6 +390,8 @@ def evaluate(document: Any, *, batch_size: int) -> dict:
         Path(worker._absolute(bank['path'])).read_bytes(), bank_sha256=bank['sha256'], plan_bank=document['plan_bank'],
         set_source=target.set_source, ruleset_tree=target.simulator_compiled_tree_sha256, panel_start=panel[0], panel_stop=panel[1])
     unchecked = bank_unchecked_reasons(sides, target, addresses)
+    if unchecked and any(side.wise_ft is not None for side in sides):
+        raise MixtureEvaluationError(f'WiSE-FT requires a checked bank: {unchecked}')
     world = build_world(target, candidate.runtime, candidate.shared, set_source_root=document['set_source_root'],
                         metadata=worker._record(document['constructor_metadata']),
                         self_moves=[bool(side.plan.self_moves) for side in sides])
@@ -340,12 +399,15 @@ def evaluate(document: Any, *, batch_size: int) -> dict:
     arrays, genders = runner._declared_decode(rows, metadata=world.metadata, show=world.show)
     execute, rival = make_match(world, candidate, opponent, max_requests=document['max_requests'])
     outcomes = runner._play(cells, arrays, genders, execute, candidate.params, rival, batch_size)
-    return dict(ruleset=target.name, ruleset_sha256=target.sha256, set_source=target.set_source,
+    result = score(cells, outcomes, max_requests=document['max_requests'])
+    if any(side.wise_ft is not None for side in sides):
+        result['score'] = sum(game_score(g.seat, g.capped, g.winner) for g in outcomes) / len(cells)
+    return dict(inference=INFERENCE, ruleset=target.name, ruleset_sha256=target.sha256, set_source=target.set_source,
                 mechanics_revision=target.mechanics_revision, bank_sha256=bank['sha256'], first_cluster=first_cluster,
                 clusters=len(rows), team_addresses=list(addresses), bank_checked_against_training_seeds=not unchecked,
                 bank_unchecked_reasons=unchecked, max_requests=document['max_requests'], candidate=candidate.identity(),
                 opponent=MAX_DAMAGE if opponent is None else opponent.identity(),
-                result=score(cells, outcomes, max_requests=document['max_requests']),
+                result=result,
                 games=[[game.seed, game.seat, game.requests, game.capped, game.winner] for game in outcomes])
 
 

@@ -104,12 +104,13 @@ class FrozenTests(unittest.TestCase):
             start_game=parent['origin'][2], end_game=10 * ROUND, linear_tail=1e-6)
 
     @staticmethod
-    def export(root, runtime, plan, i, lineage):
+    def export(root, runtime, plan, i, lineage, *, parent_checkpoint_sha256=None):
         suffix = f'-{i:032x}'
         pt, actor = f'artifacts/train-{i}{suffix}.pt', f'artifacts/actor-{i}{suffix}.npz'
         receipt = trainer.save_checkpoint(root / pt, runtime, run_declaration=(None, foundation.MECHANICS, None, None))
         meta = mixture_actor.export(root / pt, root / actor,
-                                    plan=plan, trained_from=lineage, expected_checkpoint_sha256=receipt['sha256'])
+                                    plan=plan, trained_from=lineage, expected_checkpoint_sha256=receipt['sha256'],
+                                    parent_checkpoint_sha256=parent_checkpoint_sha256)
         return run.Snapshot(i, pt, receipt['sha256'], actor, meta['weights_archive_sha256'],
                             run._sha(plan.model.metadata())), receipt['encoding_receipt']
 
@@ -122,6 +123,9 @@ class FrozenTests(unittest.TestCase):
 
     def test_cold_reload_rollback_and_initializer(self):
         first = fused.load_actor(self.child, self.first, self.out)
+        with np.load(self.out / self.first.archive, allow_pickle=False) as archive:
+            metadata = json.loads(archive['metadata_json'].tobytes())
+        self.assertEqual(metadata['parent_checkpoint_sha256'], self.cut.checkpoint_sha256)
         self.assertNotEqual(self.first.archive_sha256, self.cut.archive_sha256)
         rows = {name: i + 1 for i, name in enumerate(self.trunk.set_source_mixture.conditioning_ids)}
         child_rows = np.array([rows[name] for name in self.child.set_source_mixture.conditioning_ids])
@@ -184,7 +188,8 @@ class FrozenTests(unittest.TestCase):
         bank = mixture_actor.load_frozen_ancestors(self.child, parent)
         live = self.specialize(parent)
         result = train(live, 0)
-        snapshot, receipt = self.export(self.out, live, self.child, 0, [parent['frozen_identity']])
+        snapshot, receipt = self.export(self.out, live, self.child, 0, [parent['frozen_identity']],
+                                        parent_checkpoint_sha256=self.cut.checkpoint_sha256)
         campaign = asdict(live.v2_config.campaign)
         training = dict(steps=live.steps, rows=live.rows, updates=len(result['updates']),
                         lr_start=result['lr_start'], campaign_schedule=campaign)
