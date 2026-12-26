@@ -9,7 +9,8 @@ import jax.numpy as jnp
 from . import benchmark_device_selfplay as sampling
 from . import engine_device_observation as encoder
 from . import engine_device_trackers as trackers
-from . import request_view, state as state_module, transition, v5_model
+from . import encoder_numeric, request_view, state as state_module, transition, v5_model
+from . import v2_engine_eval_max_damage as baseline
 from .v2_engine_evaluation import disposition
 from .v2_engine_evaluation_device import Batch, _choose, _retry_choices
 from .v5_device_rollout import CAPPED, COMPLETE, REFUSED, RUNNING
@@ -53,24 +54,26 @@ def _observe(state, public, sides, legal, tables, *, known_disabled=None):
     return observation._replace(categorical_ids=ids)
 
 
-def _policy(reader, tables, *, allow_oov=False):
+def _policy(reader, *, allow_oov=False):
     from . import champion, mixture_evaluation
     from pokezero.v5_model import TOKEN_ROLES
 
     config = reader.model
     kind = reader.identity['kind']
+    format_row = reader.identity['format_row']
+    vocabulary = reader.vocabulary
     if allow_oov and kind not in ('v5', 'champion'):
         raise ValueError('only legacy readers may pad unknown categories')
 
-    def choose(params, state, public, sides, legal, seeds, requests, *, known_disabled=None):
+    def choose(tables, params, state, public, sides, legal, seeds, requests, *, known_disabled=None):
         observation = _observe(state, public, sides, legal, tables, known_disabled=known_disabled)
-        observation = mixture_evaluation.shown_as(observation, reader.identity['format_row'])
+        observation = mixture_evaluation.shown_as(observation, format_row)
         # The posterior fold already maps engine IDs through its own source
         # tables (absent species/predicates use row zero). Only categorical
         # embeddings use hashed unknown rows. Never rewrite battle or public IDs.
         if kind == 'champion':
             inputs = encoder.champion_inputs(observation)
-            ids, counts = _categories(inputs['categorical'], reader.vocabulary)
+            ids, counts = _categories(inputs['categorical'], vocabulary)
             inputs['categorical'] = ids
             valid = (jnp.all((ids >= 0) & (ids < config.vocabulary), axis=(1, 2))
                      & jnp.all(jnp.isfinite(inputs['numeric']), axis=(1, 2))
@@ -79,7 +82,7 @@ def _policy(reader, tables, *, allow_oov=False):
             result = champion.forward(params, **inputs, c=config, compute_dtype='float32')
             output = v5_model.Output(result.policy_logits, result.value, None, valid)
         else:
-            ids, counts = _categories(observation.categorical_ids, reader.vocabulary)
+            ids, counts = _categories(observation.categorical_ids, vocabulary)
             inputs = encoder.actor_inputs(observation._replace(categorical_ids=ids))
             output = v5_model.forward(params, inputs, config, compute_dtype='float32')
         action, valid = _choose(output, observation)
@@ -102,7 +105,9 @@ def _batch(engine_tables, candidate_tables, opponent_tables, candidate_policy, o
     move_retry = getattr(engine_tables, 'restrictions', None) is not None
     separate_fold = opponent_tables is not None and opponent_tables.belief is not candidate_tables.belief
 
-    def evaluate(raw, seats, seeds, enabled, candidate_params, opponent_params):
+    # Resolve identity and legality above, before JAX flattens the table pytrees.
+    def evaluate(raw, seats, seeds, enabled, candidate_params, opponent_params,
+                 engine_tables, candidate_tables, opponent_tables, numeric_tables):
         state, public = transition.initialize_with_public(
             raw, engine_tables, belief_tables=candidate_tables.belief)
         opponent_public = None
@@ -145,16 +150,17 @@ def _batch(engine_tables, candidate_tables, opponent_tables, candidate_policy, o
                 return {}
 
             own_dispatch, own_valid, _ = candidate_policy(
-                candidate_params, state, batch.public, seats, own_legal, seeds, batch.requests,
+                candidate_tables, candidate_params, state, batch.public, seats, own_legal, seeds, batch.requests,
                 **disclosed(seats, candidate_legality))
             foe = 1 - seats
             foe_public = batch.opponent_public if separate_fold else batch.public
-            decision = opponent(opponent_params, state, foe_public, foe, foe_legal,
-                                seeds, batch.requests, **disclosed(foe, opponent_legality))
+            foe_args = (state, foe_public, foe, foe_legal, seeds, batch.requests)
+            foe_options = disclosed(foe, opponent_legality)
             if opponent_tables is None:  # max damage has no categorical reader
-                foe_dispatch, foe_valid = decision
+                choose = baseline.opponent(opponent_params, engine_tables.struggle)
+                foe_dispatch, foe_valid = choose(None, *foe_args, **foe_options)
             else:
-                foe_dispatch, foe_valid, counts = decision
+                foe_dispatch, foe_valid, counts = opponent(opponent_tables, opponent_params, *foe_args, **foe_options)
                 totals += jnp.where(active_requested[rows, foe, None], counts, 0)
             assembled = jnp.zeros_like(exec_legal[..., 0], dtype=jnp.int32)
             assembled = assembled.at[rows, seats].set(own_dispatch).at[rows, foe].set(foe_dispatch)
@@ -201,8 +207,9 @@ def _batch(engine_tables, candidate_tables, opponent_tables, candidate_policy, o
             return Batch(after, next_public, next_opponent, requests, status,
                          next_switch_rejected, next_held_valid, next_held_action, next_disabled), totals
 
-        end, counts = jax.lax.while_loop(lambda carry: jnp.any(carry[0].status == RUNNING), tick,
-                                         (start, jnp.zeros((len(seats), 2), jnp.int32)))
+        with encoder_numeric.bind_tables(jax.lax.stop_gradient(numeric_tables)):
+            end, counts = jax.lax.while_loop(lambda carry: jnp.any(carry[0].status == RUNNING), tick,
+                                             (start, jnp.zeros((len(seats), 2), jnp.int32)))
         return end.status, end.state.winner, end.requests, counts
 
     return jax.jit(evaluate)

@@ -55,7 +55,7 @@ class DeviceChecks(unittest.TestCase):
     def test_state_mismatch_is_per_lane(self):
         left = dict(active=jnp.zeros((2, 2), jnp.int32), hp=jnp.ones((2, 2, 6)), optional=None)
         right = dict(left, hp=left['hp'].at[1, 0, 5].set(0))
-        np.testing.assert_array_equal(device._different(left, right), [False, True])
+        np.testing.assert_array_equal(jax.jit(device._different)(left, right), [False, True])
 
     def test_only_public_reveals_replace_source_possibilities(self):
         from types import SimpleNamespace
@@ -79,7 +79,7 @@ class DeviceChecks(unittest.TestCase):
         expected = expected.at[:, (7, 23), showdown.CATEGORY_BELIEF_ABILITY_OFFSET].set(915)
         np.testing.assert_array_equal(result.categorical_ids, expected)
         legacy = SimpleNamespace(tokens=range(899), oov_buckets=16)
-        safe, counts = device._categories(result.categorical_ids, legacy)
+        safe, counts = jax.jit(lambda ids: device._categories(ids, legacy))(result.categorical_ids)
         np.testing.assert_array_equal(safe, ids)
         np.testing.assert_array_equal(counts, [[4, 4]])
 
@@ -96,6 +96,8 @@ class DeviceChecks(unittest.TestCase):
 
 @unittest.skipUnless(APRIL and ENGINE, 'requires both built Showdown checkouts')
 class CrossContractGames(unittest.TestCase):
+    # As in test_gpu_engine_gen3_closure.py, run battles eagerly on CPU to
+    # avoid compiling both real-table engine folds inside the request loop.
     @classmethod
     def setUpClass(cls):
         tmp = tempfile.TemporaryDirectory()
@@ -141,7 +143,7 @@ class CrossContractGames(unittest.TestCase):
             return result._replace(valid=result.valid & correct)
 
         with mock.patch.object(cross, '_world', return_value=self.world), jax.default_device(jax.devices('cpu')[0]), \
-                mock.patch.object(v5_model, 'forward', checked):
+                mock.patch.object(v5_model, 'forward', checked), jax.disable_jit():
             r = cross.evaluate(candidate=self.a, opponent=self.b,
                                batch_size=4, games=4, seed=71)
         self.assertEqual(seen, {1813, 916})
@@ -178,7 +180,7 @@ class CrossContractGames(unittest.TestCase):
         self.assertEqual(r['bank_sha256'], v5_model._sha(cross._bank(self.world, 71, 4)))
 
     def test_december_mirrored_games(self):
-        with jax.default_device(jax.devices('cpu')[0]):
+        with jax.default_device(jax.devices('cpu')[0]), jax.disable_jit():
             r = cross.evaluate(candidate=self.a, opponent=self.b, world='december', seed=13, games=2)
         self.assertEqual((r['world'], r['set_source'], r['team_generator_commit'], r['team_seed_domain']),
                          ('december', 'sets-24c80eef', cross.ENGINE_MECHANICS_REVISION,
@@ -212,7 +214,7 @@ class CrossContractGames(unittest.TestCase):
             return forward(params, inputs, config, **options)
 
         with jax.default_device(jax.devices('cpu')[0]), mock.patch.object(device, '_observe', observed), \
-                mock.patch.object(v5_model, 'forward', checked):
+                mock.patch.object(v5_model, 'forward', checked), jax.disable_jit():
             r = cross.evaluate(candidate=self.a, opponent=self.b, world='december', seed=13,
                                games=2, batch_size=3, max_requests=1)
             jax.effects_barrier()
@@ -235,12 +237,13 @@ class CrossContractGames(unittest.TestCase):
         fields = april[0]['teams']['p2'].split('|')
         fields[4] = 'psybeam,' + fields[4].split(',', 1)[1]
         april[0]['teams']['p2'] = '|'.join(fields)
-        with mock.patch.object(cross, '_world', return_value=self.world), \
+        with jax.disable_jit(), mock.patch.object(cross, '_world', return_value=self.world), \
                 mock.patch.object(cross, '_bank', return_value=april), self.assertRaisesRegex(ValueError, 'OOV'):
             cross.evaluate(candidate=self.a, opponent=self.b, world='april', seed=13)
 
     def test_identical_policies_swap_seats(self):
-        with mock.patch.object(cross, '_world', return_value=self.world), jax.default_device(jax.devices('cpu')[0]):
+        with mock.patch.object(cross, '_world', return_value=self.world), \
+                jax.default_device(jax.devices('cpu')[0]), jax.disable_jit():
             r = cross.evaluate(candidate=self.a, opponent=self.a, candidate_vocabulary=self.vocabulary,
                                opponent_vocabulary=self.vocabulary, seed=71, games=2, batch_size=3)
         left, right = r['terminals']

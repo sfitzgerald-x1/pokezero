@@ -372,7 +372,7 @@ def _check_team_categories(arrays, tables, vocabulary, metadata):
 
 def _play(world, a, b, rows, batch_size, max_requests):
     from . import cross_contract_device as device, device_set_posterior, engine_device_observation
-    from . import mechanics_guard, ported, public_belief, team_pool, transition, v4_encoder
+    from . import encoder_numeric, mechanics_guard, ported, public_belief, team_pool, transition, v4_encoder
     from . import v2_engine_eval_max_damage as baseline, v2_engine_eval_runner as runner
 
     cells = schedule(rows)
@@ -400,10 +400,11 @@ def _play(world, a, b, rows, batch_size, max_requests):
                                                world.metadata, first, context='diagnostic')
     own = engine_device_observation.compile_tables(world.metadata, catalog=first)
     _check_team_categories(arrays, own, a.vocabulary, world.metadata)
-    choose_a = device._policy(a, own)
+    choose_a = device._policy(a)
     rival = None
     if b is None:
-        choose_b = baseline.opponent(baseline.compile_tables(world.metadata['vocabulary'], world.dex), engine.struggle)
+        choose_b = None
+        opponent_params = baseline.compile_tables(world.metadata['vocabulary'], world.dex)
     else:
         second = catalog(b)
         mechanics_guard._require_trace_copy_pairing(engine, world.metadata, second, context='diagnostic')
@@ -411,19 +412,21 @@ def _play(world, a, b, rows, batch_size, max_requests):
         allow_oov = world.name == 'december' and b.identity['kind'] != 'mixture'
         if not allow_oov:
             _check_team_categories(arrays, rival, b.vocabulary, world.metadata)
-        choose_b = device._policy(b, rival, allow_oov=allow_oov)
+        choose_b = device._policy(b, allow_oov=allow_oov)
+        opponent_params = b.params
     run = device._batch(engine, own, rival, choose_a, choose_b, max_requests)
+    numeric = encoder_numeric.numeric_tables()
     totals = [0, 0]
 
     def execute(*args):
         import jax
-        status, winners, requests, counts = run(*args)
+        status, winners, requests, counts = run(*args, engine, own, rival, numeric)
         for missed, checked in jax.device_get(counts):
             totals[0] += int(missed)
             totals[1] += int(checked)
         return status, winners, requests
 
-    outcomes = runner._play(cells, arrays, genders, execute, a.params, None if b is None else b.params, batch_size)
+    outcomes = runner._play(cells, arrays, genders, execute, a.params, opponent_params, batch_size)
     missed, checked = totals
     return cells, outcomes, dict(occurrences=missed, checked=checked, rate=missed / checked if checked else 0.)
 
