@@ -262,6 +262,26 @@ class CrossContractGames(unittest.TestCase):
             mixture_actor._write(wrong, meta, {k: data[k] for k in data.files if k != 'metadata_json'})
         with self.assertRaisesRegex(ValueError, 'namespace'):
             cross._reader(wrong, 'auto', self.world)
+        # Historical April v5 checkpoints use the full April dex move label vocabulary;
+        # admit both verified April vocabularies while refusing any other digest.
+        dex_model = V5ModelConfig(916, category_binding(self.world.legacy), self.world.dex_labels,
+                                  layers=6, width=8, attention_heads=2, expert_width=8, value_hidden=(8, 8), value_bins=5)
+        dex_v5 = self.root / 'b-dex-labels.npz'
+        with np.load(self.b, allow_pickle=False) as orig:
+            dex_meta, _ = cross._metadata(self.b)
+            dex_meta['model'] = dex_model.metadata()
+            dex_tensors = {k: orig[k] for k in orig.files if k != 'metadata_json'}
+            dex_meta['tensor_sha256'] = mixture_actor._digests(dex_tensors)
+            mixture_actor._write(dex_v5, dex_meta, dex_tensors)
+        dex_reader = cross._reader(dex_v5, 'v5', self.world)
+        self.assertEqual(dex_reader.identity['kind'], 'v5')
+        bad_lbl_meta, _ = cross._metadata(dex_v5)
+        bad_lbl_meta['model']['label_vocabulary_sha256'] = '0' * 64
+        bad_lbl = self.root / 'wrong-label.npz'
+        with np.load(dex_v5, allow_pickle=False) as orig:
+            mixture_actor._write(bad_lbl, bad_lbl_meta, {k: orig[k] for k in orig.files if k != 'metadata_json'})
+        with self.assertRaisesRegex(ValueError, 'namespace'):
+            cross._reader(bad_lbl, 'v5', self.world)
         bad = archive(self.root / 'tampered.npz', replace(self.model, category_vocabulary_sha256='0' * 64),
                       mixture=self.mixture)
         with self.assertRaisesRegex(ValueError, 'vocabular'):
