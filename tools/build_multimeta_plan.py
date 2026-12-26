@@ -138,7 +138,7 @@ def check_recipe(recipe) -> dict:
         if not phase.supported_rounds(trunk['games'] // phase.CAMPAIGN_GAMES_PER_ROUND, True):
             raise PlanError('trunk: smoke requires 2 to 5 rounds')
     elif trunk['games'] not in phase.CAMPAIGN_TRUNK_GAMES:
-        raise PlanError(f'trunk: a production trunk is declared to one of {phase.CAMPAIGN_TRUNK_GAMES} games')
+        raise PlanError(f'trunk: a production stable trunk is declared to one of {phase.CAMPAIGN_TRUNK_GAMES} games')
     try:
         trunk_options(trunk, recipe['launch'])
     except ValueError as error:
