@@ -140,8 +140,8 @@ CAMPAIGN_COOLDOWN_GAMES_BY_PARENT = {
     # A chained re-warmed fork: the continuation of a completed re-warmed fork from its final checkpoint.
     110_000_000: 40_000_000,
 }
-# Stable-LR trunks: the same warmup-then-constant recipe declared to 100M, 150M or 200M games.
-CAMPAIGN_TRUNK_GAMES = (100_000_000, 150_000_000, 200_000_000)
+# Production trunk horizons and eligible linear-tail cuts.
+CAMPAIGN_TRUNK_GAMES = (100_000_000, 120_000_000, 135_000_000, 150_000_000, 200_000_000)
 # Linear tails (--fork-linear-tail) branch from a trunk gate and last 6M to 10M games. They are a separate table: the
 # original cooldown durations above stay the only ones a plain or re-warmed cooldown accepts.
 CAMPAIGN_TAIL_GAMES = tuple(1_000_000 * millions for millions in range(6, 11))

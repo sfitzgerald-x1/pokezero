@@ -357,7 +357,7 @@ class PackedTests(unittest.TestCase):
             path = Path(folder) / 'draft.json'
             for formats, games, smoke, message in (([{}], 200_000_000, None, 'empty trunk.formats'),
                                                     ([], 40_000, None, 'trunk.games'),
-                                                    ([], 120_000_000, None, 'trunk.games'),
+                                                    ([], 125_000_000, None, 'trunk.games'),
                                                     ([], 200_000_000, 50_000, 'trunk.games'),
                                                     ([], 200_000_000, 100_000_000, 'trunk.games')):
                 path.write_text(json.dumps(dict(trunk=dict(formats=formats, games=games))))

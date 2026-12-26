@@ -223,12 +223,15 @@ def _declared_plan(document,profile,arm,category_vocabulary):
     must reproduce the whole document, so a present false or non-bool value is refused (no default or discarded field)."""
     from . import v5_run as run
     optional=('self_moves','set_posterior_law','set_source','mechanics_revision','v5_calc_sha256','learner_token_backward',   # set_posterior_law: workstream P's law (2 or 3), recorded only when on
-        'lr_trunk','fork_tail_end_lr','learner_matmul_precision','set_source_mixture','pool_addressing','smoke')
+        'lr_trunk','fork_tail_end_lr','learner_matmul_precision','set_source_mixture','pool_addressing','smoke',
+        'continuous_schedule','row_permutation_seed','checkpoint_retention')
     derived=('set_posterior_law_sha256','set_source_sha256','set_source_mixture_sha256')    # derived by the manifest, so a stale one is refused below
     if not any(k in document for k in optional+derived):
         return _plan(document,profile,arm,category_vocabulary,mechanics_revision=None)
     rest={k:v for k,v in document.items() if k not in optional+derived}
     values={k:document[k] for k in optional if k in document}
+    from .multimeta_trunk import read_options
+    values.update(read_options(values))
     mechanics=document.get('mechanics_revision')
     if 'set_source_mixture' in values:
         from .set_source_mixture import read_declaration as read_mixture

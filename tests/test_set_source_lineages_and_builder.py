@@ -523,6 +523,37 @@ class PlanBuilderTests(unittest.TestCase):
             builder.write(self.recipe, dict(trunk=self.runs['trunk']), self.profile, self.shared, out)
         self.assertFalse(out.exists())
 
+    def test_power_smoke_launch_round_trips_through_worker_and_resume_checks(self):
+        from gpu_engine.v2_fused import parse_args
+        from pokezero.v2_fused_state import check_declared_learner_options
+        recipe = self.changed('specialize', value=None)
+        recipe['launch']['lr_warmup_updates'] = 24000
+        recipe['trunk'].update(games=60_000, smoke=True, block_games=5000, continuous_schedule=dict(
+            shape='power', knee_game=90_000_000, end_game=135_000_000, end_fraction=.5,
+            warmup_updates=24000, peak_lr=1.18e-4))
+        runs = builder.build(recipe, self.profile, self.shared, pool_of=self.pool_of)
+        out = self.root / 'power-smoke'
+        builder.write(recipe, runs, self.profile, self.shared, out)
+        argv = json.loads((out / 'launch.json').read_bytes())['trunk']['argv']
+        document = json.loads((out / 'trunk-declaration.json').read_bytes())
+        self.assertNotIn('lr_trunk', document)
+        self.assertEqual(document['row_permutation_seed'], 1582026)
+        self.assertEqual(document['continuous_schedule'], recipe['trunk']['continuous_schedule'])
+        plan = v5_worker._declared_plan(document, self.profile, 'B0', self.shared.category)
+        effective = replace(plan, train=replace(plan.train, learning_rate=builder.peak_rate(plan.train, recipe['launch'])))
+        for extra in ([], ['--require-resume']):
+            args = parse_args(argv + extra)
+            self.assertEqual(args.checkpoint_retention.retain_every_rounds, 100)
+            check_declared_learner_options(effective, lr_trunk=args.lr_trunk, fork_tail_end_lr=None,
+                row_permutation_seed=args.row_permutation_seed, row_order=args.row_order, lr_decay=args.lr_decay,
+                warmup_updates=args.lr_start.warmup_updates, checkpoint_retention=args.checkpoint_retention)
+        for changed in (dict(lr_trunk='wsd'), dict(row_permutation_seed=None), dict(continuous_schedule={})):
+            with self.assertRaises(ValueError):
+                v5_worker._declared_plan(dict(document, **changed), self.profile, 'B0', self.shared.category)
+        recipe['trunk']['continuous_schedule']['peak_lr'] *= 2
+        with self.assertRaisesRegex(ValueError, 'peak_lr'):
+            builder.trunk_plan(recipe, self.profile, self.shared)
+
     def test_a_trunk_alone_is_a_complete_recipe(self):
         with mock.patch.object(builder, 'trunk_plan', return_value=self.trunk):
             runs = builder.build(self.changed('specialize', value=None), self.profile, self.shared, pool_of=self.pool_of)

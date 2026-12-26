@@ -59,9 +59,18 @@ def check_learner_matmul(plan, requested, runtime_policy, active):
     return requested
 
 
-def check_declared_learner_options(plan, *, lr_trunk, fork_tail_end_lr):
-    """Every launch states the LR trunk and linear-tail floor its plan declares, exactly. An undeclared plan is
-    unchanged."""
+def check_declared_learner_options(plan, *, lr_trunk, fork_tail_end_lr, lr_decay=None, warmup_updates=None,
+                                   row_permutation_seed=None, row_order=None, checkpoint_retention=None):
+    """Check effective launch options on both fresh starts and restores. Pruning always requires a declaration."""
+    seed = getattr(plan, 'row_permutation_seed', None)
+    if seed is not None and (type(row_permutation_seed) is not int or row_permutation_seed != seed or row_order != 'file'):
+        raise ValueError('every launch needs the declared --row-permutation-seed and --row-order file')
+    schedule = getattr(plan, 'continuous_schedule', None)
+    if schedule is not None and (lr_decay != schedule.decay() or warmup_updates != schedule.warmup_updates
+            or plan.train.learning_rate != schedule.peak_lr or lr_trunk is not None or fork_tail_end_lr is not None):
+        raise ValueError('every launch needs the declared continuous LR decay, warmup and peak')
+    if checkpoint_retention != getattr(plan, 'checkpoint_retention', None):
+        raise ValueError('every launch must match declared checkpoint retention')
     declared = getattr(plan, 'lr_trunk', None)
     if declared is not None and lr_trunk != declared:
         raise ValueError(f'the plan declares LR trunk {declared!r}; every launch needs --lr-trunk {declared}')
@@ -438,8 +447,15 @@ def write_branch(out, source, rounds, checkpoint_sha256, *, contract, parent_bin
         declared = dict(source_contract['declared'])
         del declared['learner_token_backward']
         source_contract = dict(source_contract, declared=declared)
+    # A shuffled trunk already has these options. They can be added to a legacy source,
+    # but a branch of a run that used them must reproduce them exactly.
+    expected = _strip_branch_keys(contract)
+    if type(source_contract) is dict and type(source_contract.get('declared')) is dict:
+        for key in ('row_permutation', 'cap_as_tie'):
+            if key in source_contract['declared'] and key in contract['declared']:
+                expected['declared'][key] = contract['declared'][key]
     if type(source_contract) is not dict or {key: value for key, value in source_contract.items()
-                                             if key not in BRANCH_GEOMETRY_KEYS} != _strip_branch_keys(contract):
+                                             if key not in BRANCH_GEOMETRY_KEYS} != expected:
         raise ValueError('branch changes the source training contract beyond its declared overrides')
     if state.get('cooldown_parent') != parent_binding:
         raise ValueError('branch must keep its source cooldown parent binding')

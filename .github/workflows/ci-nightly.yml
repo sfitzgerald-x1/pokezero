@@ -339,6 +339,7 @@ jobs:
           tests.test_set_source_run
           tests.test_multimeta_train_foundation
           tests.test_multimeta_rank_blocks
+          tests.test_multimeta_stage_a
           tests.test_multimeta_collector
           tests.test_set_source_lineages_and_builder
           tests.test_monthly_metas

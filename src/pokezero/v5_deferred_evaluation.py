@@ -17,6 +17,7 @@ import stat
 import time
 
 from pokezero import v5_run as run, v5_evaluation as evaluation
+from pokezero.checkpoint_retention import retain_full_checkpoints, retained_full_checkpoints
 
 SCHEMA='pokezero.v5.cpu_panel_dispatch.v1'
 ATTEMPT='pokezero.v5.cpu_panel_attempt.v1'
@@ -338,15 +339,6 @@ def publish_route_failures(references, verdict_reference, *, key=None):
     return [_publish_equal(path, envelope) for path, envelope in stops]
 
 
-def retained_full_checkpoints(checkpoints, milestones):
-    """One full checkpoint per milestone and the latest one for recovery."""
-    if not checkpoints:
-        return set()
-    by_iteration = {row['iteration']: row['path'] for row in checkpoints}
-    return {checkpoints[-1]['path']} | {
-        path for iteration, path in by_iteration.items() if iteration in milestones or iteration == -1}
-
-
 def sync_directory(path):
     descriptor = os.open(path, os.O_RDONLY)
     try:
@@ -359,24 +351,6 @@ def sync_actor(path):
     with path.open('rb') as stream:
         os.fsync(stream.fileno())
     sync_directory(path.parent)
-
-
-def retain_full_checkpoints(root, checkpoints, milestones):
-    """Apply retention to owned checkpoint receipts after the durable commit."""
-    keep = retained_full_checkpoints(checkpoints, milestones)
-    artifacts = Path(root).resolve() / 'artifacts'
-    if artifacts.is_symlink():
-        raise ValueError('checkpoint retention requires an owned artifact directory')
-    for row in checkpoints:
-        relative = Path(row['path'])
-        base = f"train-{row['iteration']}"
-        if (row['path'] in keep or relative.parent != Path('artifacts') or relative.suffix != '.pt'
-                or not (relative.stem == base or relative.stem.startswith(base + '-'))):
-            continue
-        path = artifacts / relative.name
-        if path.is_symlink():
-            raise ValueError('checkpoint retention requires an owned regular file')
-        path.unlink(missing_ok=True)
 
 
 def _publish_equal(path,value):

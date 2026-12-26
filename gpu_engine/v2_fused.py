@@ -84,7 +84,8 @@ CONFIG_UNCARRIED_KEYS = ('set_source_sha256', 'set_posterior_law_sha256', 'v5_ca
                          'learner_token_backward')
 # Likewise the declared learner options and the set-source mixture, which only a compact --declaration run carries.
 CONFIG_UNCARRIED_OPTIONS = ('lr_trunk', 'fork_tail_end_lr', 'learner_matmul_precision', 'set_source_mixture',
-                            'set_source_mixture_sha256', 'pool_addressing', 'smoke')
+                            'set_source_mixture_sha256', 'pool_addressing', 'smoke',
+                            'continuous_schedule', 'row_permutation_seed', 'checkpoint_retention')
 
 
 def _refuse_declared_calculator_flags(args, plan):
@@ -822,6 +823,9 @@ def argument_parser():
     parser.add_argument('--material', nargs=5, metavar=('PLAN', 'PLAN_SHA', 'INDEX', 'MANIFEST', 'MANIFEST_SHA'),
         help='bind the supervised segment to its immutable address plan and material manifest')
     parser.add_argument('--lanes', type=int, default=2048)
+    parser.add_argument('--retain-every-rounds', type=int, help='declared full checkpoint interval')
+    parser.add_argument('--pin-completed-round', type=int, action='append', default=[],
+                        help='additional one-based full checkpoint pin (repeatable)')
     parser.add_argument('--collector-min-lanes', type=int,
         help='Tail shrink floor, rounded up per actor group (default 128, capped at --lanes when omitted)')
     parser.add_argument('--mode', default='cudagraphs')
@@ -998,6 +1002,15 @@ def parse_args(argv=None):
             parser.error('--loss-override values must be finite and nonnegative')
         overrides[name] = number
     args.loss_override = dict(sorted(overrides.items()))
+    args.checkpoint_retention = None
+    if args.retain_every_rounds is not None or args.pin_completed_round:
+        from pokezero.multimeta_trunk import CheckpointRetention
+        if not args.declaration or args.retain_every_rounds is None:
+            parser.error('checkpoint pins require --declaration and --retain-every-rounds')
+        try:
+            args.checkpoint_retention = CheckpointRetention(args.retain_every_rounds, tuple(args.pin_completed_round))
+        except ValueError as error:
+            parser.error(str(error))
     if args.row_permutation_seed is not None and not 0 <= args.row_permutation_seed < 2**63:
         parser.error('--row-permutation-seed must be a nonnegative 63-bit integer')
     if args.adopt_2m_prefix_runtime and (not args.require_resume or not args.campaign_anneal
@@ -1774,7 +1787,10 @@ def main(argv=None, *, distribution=None):
     carried_clock = parent_root is not None and not (specialize and args.fork_lr_schedule == 'reset')
     tail_end_lr = (tail_floor(plan.train.learning_rate, end_lr=args.fork_tail_end_lr,
                               floor_fraction=args.fork_tail_floor_fraction) if args.fork_linear_tail else None)
-    v2_fused_state.check_declared_learner_options(plan, lr_trunk=args.lr_trunk, fork_tail_end_lr=tail_end_lr)
+    v2_fused_state.check_declared_learner_options(
+        plan, lr_trunk=args.lr_trunk, fork_tail_end_lr=tail_end_lr, lr_decay=args.lr_decay,
+        warmup_updates=lr_start.warmup_updates if lr_start else None, row_permutation_seed=args.row_permutation_seed,
+        row_order=args.row_order, checkpoint_retention=args.checkpoint_retention)
     cooldown_end_game = None
     parent_offset = 0
     origin = (0, 0, 0)
@@ -1845,6 +1861,11 @@ def main(argv=None, *, distribution=None):
     deferred = plan.evaluation is not None and plan.evaluation.deferred
     dispatch = None
     retention_iterations = set()
+    pruning = deferred or args.checkpoint_retention is not None
+    if pruning:
+        from pokezero.checkpoint_retention import prune_snapshots
+    if args.checkpoint_retention is not None:
+        retention_iterations.update(args.checkpoint_retention.iterations(len(plan.iterations)))
     if compact or deferred:
         from pokezero.v5_deferred_evaluation import sync_actor
     from pokezero.v5_deferred_evaluation import evaluation_declaration_path, sync_directory
@@ -1865,7 +1886,7 @@ def main(argv=None, *, distribution=None):
             sync_directory(declaration.parent)
 
     if deferred:
-        from pokezero.v5_deferred_evaluation import MilestoneDispatch, retain_full_checkpoints
+        from pokezero.v5_deferred_evaluation import MilestoneDispatch
 
         def setup_dispatch():
             nonlocal dispatch
@@ -1901,11 +1922,12 @@ def main(argv=None, *, distribution=None):
     if parent is None and mixture is not None:
         events = ()
         scratch_binding = mixture_scratch_binding(plan, declaration_sha256)
+        initializer_root = branch_root or out
         published = _rank_zero(distribution, 'mixture initializer receipt', lambda: v2_fused_state.read_specialize_receipt(
-            out, scratch_binding, committed=state_path.exists()))
+            initializer_root, scratch_binding, committed=branch_root is not None or state_path.exists()))
         first = None if published is None else runs.Snapshot(**published)   # None until the first launch publishes it
         inherited_history = ()
-        roots = {} if first is None else {first.archive_sha256: out}
+        roots = {} if first is None else {first.archive_sha256: initializer_root}
     elif parent is None:
         _, _, events = encoding.verified_run(args.reference_run)
         initial = [e['payload'] for e in events if e['kind'] == 'SNAPSHOT' and e['payload']['iteration'] == -1]
@@ -2032,6 +2054,8 @@ def main(argv=None, *, distribution=None):
                 raise SystemExit(f'run was recorded with --row-order {recorded}; a resume cannot switch to {args.row_order}')
             receipts = saved.get('checkpoint_encoding_receipts', {})
             restored = [runs.Snapshot(**x) for x in saved['snapshots']]
+            if mixture is not None and restored[0] != first:
+                raise ValueError('original mixture initializer snapshot required')
             if parent is not None and restored[0] != first:
                 raise ValueError('original cooldown initializer snapshot required')
             digest = restored[-1].checkpoint_sha256
@@ -2271,12 +2295,11 @@ def main(argv=None, *, distribution=None):
                     continue  # the source run owns (and published) its own milestones
                 if snapshot.iteration in dispatch.milestones and dispatch.request_missing(snapshot):
                     publish_evaluation(snapshot)
-            retain_full_checkpoints(out, [
-                dict(iteration=item.iteration, path=item.checkpoint) for item in snapshots[1:]
-                if item.iteration >= branch_round
-            ], retention_iterations)
 
-        _rank_zero(distribution, 'evaluation recovery and retention', recover_evaluations)
+        _rank_zero(distribution, 'evaluation recovery', recover_evaluations)
+    if pruning and saved is not None:
+        _rank_zero(distribution, 'checkpoint retention recovery', lambda: prune_snapshots(
+            out, snapshots, retention_iterations, branch_round, recovery=True))
     route_stop = None
     first = len(reports)
     warmup_round = None
@@ -2547,10 +2570,8 @@ def main(argv=None, *, distribution=None):
                 write_json(state_path, state, durable=deferred or compact)
             if deferred:
                 publish_evaluation(snapshot)
-                # The reference initializer is outside this run's retention.
-                retain_full_checkpoints(out, [
-                    dict(iteration=item.iteration, path=item.checkpoint) for item in snapshots[-2:]
-                    if item.iteration >= max(0, branch_round)], retention_iterations)
+            if pruning:
+                prune_snapshots(out, snapshots, retention_iterations, branch_round, recovery=False)
             return end
 
         committed_bytes = _rank_zero(distribution, 'round commit, outbox and retention', commit_round)

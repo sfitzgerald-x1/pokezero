@@ -586,13 +586,16 @@ class StolenMoveTests(W27Harness, unittest.TestCase):
 
 
 class CallerBoundaryTests(unittest.TestCase):
-    def test_unwired_callers_remain_outside_admission(self):
+    def test_wave_13_callers_admitted_separately_from_w27(self):
         from gpu_engine import ported
         moves = ported.load().moves
         for name in ('snatch', 'magiccoat'):
             self.assertIn(name, moves)
-        for name in ('metronome', 'assist'):
-            self.assertNotIn(name, moves)
+        callers = json.loads((ROOT / 'gpu_engine' / 'ported' / 'm12.json').read_text())
+        for name in ('metronome', 'assist', 'mirrormove'):
+            self.assertIn(name, moves)
+            self.assertIn(name, {entry['id'] for entry in callers['moves']})
+            self.assertNotIn(name, {entry['id'] for entry in fragment_doc()['moves']})
 
 
 if __name__ == '__main__':

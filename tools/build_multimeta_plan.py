@@ -3,7 +3,7 @@
 
     python tools/build_multimeta_plan.py RECIPE.json --out DIR
 
-One JSON recipe gives the stable-LR (WSD) trunk over several monthly formats and, once its set source is registered, the
+One JSON recipe gives the WSD or continuous power trunk over several monthly formats and, once its set source is registered, the
 ``--fork-mode specialize`` run onto the newest format. ``docs/set_source.md`` ("Cross-meta plans") has an example. The
 command writes a new folder: the shared vocabulary, a declaration and a runtime document per run, and ``launch.json`` with
 the ``gpu_engine.v2_fused`` arguments. Nothing is launched.
@@ -48,6 +48,7 @@ from pokezero.v2_campaign_schedule import LR_TRUNK, tail_floor  # noqa: E402
 from pokezero.v2_fused_state import (SPECIALIZE_CHOICES, check_runtime_matmul, declaration_identity,  # noqa: E402
                                      verify_disjoint_campaign_addresses)
 from pokezero.v2_lr_start import scaled_peak_rate  # noqa: E402
+from pokezero.multimeta_trunk import trunk_options  # noqa: E402
 
 SCHEMA = 'pokezero.multimeta_plan_recipe.v1'
 WEIGHT_TOTAL = 10_000            # trunk weights are parts of 10,000, like the two format-id rates
@@ -93,9 +94,10 @@ def check_recipe(recipe) -> dict:
     _exact(recipe['options'], OPTION_KEYS, 'options')
     _exact(recipe['launch'], LAUNCH_KEYS, 'launch')
     if type(recipe['launch']['lr_warmup_updates']) is not int or recipe['launch']['lr_warmup_updates'] <= 0:
-        raise PlanError('launch: a stable trunk needs a positive number of warmup updates')
+        raise PlanError('launch: a trunk needs a positive number of warmup updates')
     trunk = recipe['trunk']
-    optional = tuple(k for k in ('smoke', 'pool_addressing', 'block_games', 'format_team_counts')
+    optional = tuple(k for k in ('smoke', 'pool_addressing', 'block_games', 'format_team_counts',
+                                 'lr_trunk', 'continuous_schedule', 'row_permutation_seed', 'checkpoint_retention')
                      if type(trunk) is dict and k in trunk)
     _exact(trunk, (*TRUNK_KEYS, *optional), 'trunk')
     if 'block_games' in trunk and (type(trunk['block_games']) is not int or trunk['block_games'] <= 0):
@@ -136,7 +138,11 @@ def check_recipe(recipe) -> dict:
         if not phase.supported_rounds(trunk['games'] // phase.CAMPAIGN_GAMES_PER_ROUND, True):
             raise PlanError('trunk: smoke requires 2 to 5 rounds')
     elif trunk['games'] not in phase.CAMPAIGN_TRUNK_GAMES:
-        raise PlanError(f'trunk: a stable trunk is declared to one of {phase.CAMPAIGN_TRUNK_GAMES} games')
+        raise PlanError(f'trunk: a production trunk is declared to one of {phase.CAMPAIGN_TRUNK_GAMES} games')
+    try:
+        trunk_options(trunk, recipe['launch'])
+    except ValueError as error:
+        raise PlanError(str(error)) from error
     return recipe
 
 
@@ -279,7 +285,7 @@ def check_fresh_seeds(draws) -> None:
 # ---------------------------------------------------------------------------------------------------------- plans
 
 def peak_rate(train, launch) -> float:
-    """The trunk's constant rate, as the launch computes it (v2_fused: the recipe's batch, then its LR scaling)."""
+    """Compute the peak from the recipe batch and launch scaling, as the worker does."""
     if launch['recipe'] is not None:
         from pokezero.v2_distributed import recipe_train
         train = recipe_train(train, launch['recipe'])
@@ -309,7 +315,11 @@ def trunk_plan(recipe, profile, shared):
     trunk = recipe['trunk']
     mixture = trunk_mixture(trunk, shared)
     check_worlds(mixture, recipe['mechanics_revision'], recipe['runtime']['showdown'], 'trunk')
-    return _bind(recipe, trunk, trunk['formats'], mixture, profile, shared, lr_trunk=LR_TRUNK)
+    options = trunk_options(trunk, recipe['launch'])
+    plan = _bind(recipe, trunk, trunk['formats'], mixture, profile, shared, **options)
+    if plan.continuous_schedule and plan.continuous_schedule.peak_lr != peak_rate(plan.train, recipe['launch']):
+        raise PlanError('continuous_schedule peak_lr differs from the scaled recipe rate')
+    return plan
 
 
 def specialize_plan(recipe, profile, shared, trunk):
@@ -322,12 +332,16 @@ def specialize_plan(recipe, profile, shared, trunk):
     if child['lr_schedule'] == 'carry':
         if not phase.fork_duration_supported(parent_games, child['games'], linear_tail=True):
             raise PlanError(f"specialize: a linear tail lasts one of {phase.CAMPAIGN_TAIL_GAMES} games")
-        schedule = dict(fork_tail_end_lr=tail_floor(peak_rate(trunk.train, recipe['launch']), end_lr=child['tail_end_lr']))
+        rate = peak_rate(trunk.train, recipe['launch'])
+        if trunk.continuous_schedule is not None:
+            rate *= trunk.continuous_schedule.decay().fraction_at(parent_games)
+        schedule = dict(fork_tail_end_lr=tail_floor(rate, end_lr=child['tail_end_lr']))
     elif child['tail_end_lr'] is not None:
         raise PlanError('specialize: tail_end_lr belongs to a carried schedule; a reset one has its own warmup and constant rate')
     else:
         schedule = dict(lr_trunk=LR_TRUNK)
-    plan = _bind(recipe, child, [child['format']], mixture, profile, shared, **schedule)
+    plan = _bind(recipe, child, [child['format']], mixture, profile, shared,
+                 row_permutation_seed=trunk.row_permutation_seed, **schedule)
     # Against the whole declared trunk, not only the rounds before the gate: the trunk may still be running.
     verify_disjoint_campaign_addresses(trunk.manifest()['iterations'], plan.manifest()['iterations'])
     return plan
@@ -363,10 +377,18 @@ def launch_argv(recipe, name, records, *, trunk_identity=None) -> list[str]:
         argv += ['--recipe', launch['recipe']]
     if options['learner_matmul_precision'] is not None:
         argv += ['--learner-matmul-precision', options['learner_matmul_precision']]
+    controls = trunk_options(recipe['trunk'], launch)
+    if 'row_permutation_seed' in controls:
+        argv += ['--row-order', 'file', '--row-permutation-seed', str(controls['row_permutation_seed'])]
+    if 'continuous_schedule' in controls:
+        argv += ['--learner-precision', 'float32', '--learner-dropout', '0', '--lanes', '2048', '--cap-as-tie']
     if name == 'trunk':
         if run.get('smoke'):
             argv.append('--smoke')
-        return [*argv, '--reference-run', 'none', '--lr-trunk', LR_TRUNK]
+        if 'checkpoint_retention' in controls:
+            argv += controls['checkpoint_retention'].argv()
+        decay = controls.get('continuous_schedule')
+        return [*argv, '--reference-run', 'none', *(decay.argv() if decay else ['--lr-trunk', LR_TRUNK])]
     if trunk_identity is None:
         raise PlanError('specialize: its launch names the trunk it starts from by declaration identity')
     argv += ['--fork-parent-games', str(run['parent']['games']), '--fork-parent-identity', trunk_identity]
@@ -378,14 +400,24 @@ def launch_argv(recipe, name, records, *, trunk_identity=None) -> list[str]:
     return [*argv, '--lr-trunk', LR_TRUNK]
 
 
-def check_argv(argv) -> None:
+def check_argv(argv, plan=None) -> None:
     from gpu_engine.v2_fused import parse_args
     errors = io.StringIO()
     try:
         with contextlib.redirect_stderr(errors):
-            parse_args(list(argv))
+            args = parse_args(list(argv))
     except SystemExit:
         raise PlanError(f'the launcher refuses its arguments: {errors.getvalue().strip()[-300:]}') from None
+    if plan is not None:
+        schedule = plan.continuous_schedule
+        if (args.row_permutation_seed != plan.row_permutation_seed
+                or args.checkpoint_retention != plan.checkpoint_retention
+                or args.lr_decay != (schedule.decay() if schedule else None)
+                or args.lr_trunk != plan.lr_trunk or args.fork_tail_end_lr != plan.fork_tail_end_lr):
+            raise PlanError('launch options differ from the checked declaration')
+        if schedule and (args.lr_start.warmup_updates != schedule.warmup_updates or
+                peak_rate(plan.train, dict(recipe=args.recipe, lr_scaling=args.lr_start.scaling)) != schedule.peak_lr):
+            raise PlanError('launch warmup or peak differs from the continuous schedule')
 
 
 # ----------------------------------------------------------------------------------------------------------- main
@@ -457,7 +489,7 @@ def write(recipe, runs, profile, shared, out) -> dict:
             argv = None if unresolved else launch_argv(recipe, name, (declaration, runtime),
                                                                trunk_identity=trunk_identity)
             if argv is not None:
-                check_argv(argv)
+                check_argv(argv, plan)
             launches[name] = dict(module='gpu_engine.v2_fused', argv=argv, unresolved=unresolved, declaration=declaration,
                                   runtime=runtime, games=recipe[name]['games'],
                                   set_source_mixture_sha256=plan.set_source_mixture.sha256)
