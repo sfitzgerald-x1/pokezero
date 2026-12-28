@@ -109,10 +109,14 @@ def load_mixture_factory(archive_path, *, conditioning_token='unknown', showdown
         raise ValueError(f'expected {mixture_actor.ARCHIVE_SCHEMA}')
     checkpoint = meta.get('checkpoint_sha256')
     v5_contract._binding(checkpoint)
-    if expected_archive_sha256 is not None and expected_archive_sha256 != digest:
-        raise ValueError('mixture archive SHA256 differs')
-    if expected_checkpoint_sha256 is not None and expected_checkpoint_sha256 != checkpoint:
-        raise ValueError('mixture checkpoint SHA256 differs')
+    if expected_archive_sha256 is not None:
+        v5_contract._binding(expected_archive_sha256)
+        if expected_archive_sha256 != digest:
+            raise ValueError('mixture archive SHA256 differs')
+    if expected_checkpoint_sha256 is not None:
+        v5_contract._binding(expected_checkpoint_sha256)
+        if expected_checkpoint_sha256 != checkpoint:
+            raise ValueError('mixture checkpoint SHA256 differs')
     if (meta.get('self_moves') is not True or posterior_law_flag.read_declaration(meta) != (None, None)
             or any(key in meta for key in mixture_actor.REFUSED_LAYERS)):
         raise ValueError('expected self_moves=True without single-source layers')

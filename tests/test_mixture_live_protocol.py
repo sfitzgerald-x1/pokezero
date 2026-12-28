@@ -155,6 +155,24 @@ class IssuanceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'issuance'):
             v5_foulplay._recipe(self.config, self.factory)
 
+    def test_unissued_wrapper_refused_even_if_binding_cleared(self):
+        wrapped = replace(self.factory)
+        self.assertFalse(wire.is_mixture_factory(wrapped))
+        object.__setattr__(wrapped.contract, 'mixture_training', None)
+        with self.assertRaisesRegex(ValueError, 'issuance'):
+            v5_foulplay._recipe(self.config, wrapped)
+
+    def test_spoofed_pins_refused(self):
+        class Spoof:
+            def __eq__(self, _other):
+                return True
+
+        with patch.object(cross, '_metadata', return_value=(
+                dict(schema=mixture_actor.ARCHIVE_SCHEMA, checkpoint_sha256='1' * 64), '2' * 64)):
+            for kw in (dict(expected_archive_sha256=Spoof()), dict(expected_checkpoint_sha256=Spoof())):
+                with self.subTest(kw=list(kw)), self.assertRaises(ValueError):
+                    wire.load_mixture_factory(Path('ignored.npz'), **kw)
+
     def test_component_and_pin_status_change_resume_namespace(self):
         protocol = dict(foulplay_commit='a' * 40, foulplay_python=dict(
             path=str(self.config.resolved_foulplay_python), sha256='b' * 64),

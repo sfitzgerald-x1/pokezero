@@ -99,9 +99,16 @@ def _recipe(config,factory,*,foulplay_protocol=None):
     if type(config) is not old.ControlledFoulPlayConfig:raise ValueError('original explicit FP configuration required')
     mixture = {}
     contract = getattr(factory, 'contract', None)
+    from gpu_engine.mixture_actor import ARCHIVE_SCHEMA as MIXTURE_ARCHIVE_SCHEMA
     from gpu_engine.mixture_live_protocol import is_mixture_factory, _provenance
     issued = is_mixture_factory(factory)
-    if issued != (getattr(contract, 'mixture_training', None) is not None):
+    raw_meta = getattr(factory, 'metadata', None)
+    try:
+        meta_doc = json.loads(raw_meta) if type(raw_meta) is str else None
+    except ValueError:
+        meta_doc = None
+    is_mix_meta = type(meta_doc) is dict and meta_doc.get('schema') == MIXTURE_ARCHIVE_SCHEMA
+    if issued != (getattr(contract, 'mixture_training', None) is not None) or (is_mix_meta and not issued):
         raise ValueError('mixture factory issuance and contract disagree')
     if issued:
         mixture = _provenance(factory, config.showdown_root)
