@@ -67,7 +67,7 @@ def recipe_config(document):
     return resolved
 
 
-# Declared operation (a set source or a mechanics revision, from either side: the caller's contract or the archive) is
+# Single-source declared operation (a set source or mechanics revision from the caller's contract or the archive) is
 # refused on this route, by name, until part 3 of declared set sources binds it; undeclared operation is unchanged. The
 # DepthN live actor's factory is outside this module and is not refused here.
 DECLARED_REFUSED='v5 Foul Play route: declared operation (a set source or mechanics revision) is refused until part 3 of declared set sources'
@@ -78,12 +78,45 @@ def _refuse_declared(contract):
         raise ValueError(DECLARED_REFUSED)
 
 
-def _recipe(config,factory):
+def _foulplay_component_sha256(config, protocol):
+    if protocol is None:
+        return None
+    from .v5_evaluation import _require_foulplay_source
+    from . import v5_run
+    # Verify and hash the same snapshot of the three FP protocol fields.
+    keys = ('foulplay_source', 'foulplay_commit', 'foulplay_python')
+    component = json.loads(v5_run._json({key: protocol[key] for key in keys}))
+    if str(config.resolved_foulplay_python) != component['foulplay_python']['path']:
+        raise ValueError('FoulPlay interpreter differs from the pinned component')
+    _require_foulplay_source(component, (config.foulplay_root,))
+    return v5_run._sha(component)
+
+
+def _recipe(config,factory,*,foulplay_protocol=None):
     from . import foulplay_bridge as old
     from .live_protocol_bridge import require_actor_factory
     from .live_protocol_runtime import _require_source,_checkpoint_sha
     if type(config) is not old.ControlledFoulPlayConfig:raise ValueError('original explicit FP configuration required')
-    _refuse_declared(getattr(factory,'contract',None))
+    mixture = {}
+    contract = getattr(factory, 'contract', None)
+    from gpu_engine.mixture_actor import ARCHIVE_SCHEMA as MIXTURE_ARCHIVE_SCHEMA
+    from gpu_engine.mixture_live_protocol import is_mixture_factory, _provenance
+    issued = is_mixture_factory(factory)
+    raw_meta = getattr(factory, 'metadata', None)
+    try:
+        meta_doc = json.loads(raw_meta) if type(raw_meta) is str else None
+    except ValueError:
+        meta_doc = None
+    is_mix_meta = type(meta_doc) is dict and meta_doc.get('schema') == MIXTURE_ARCHIVE_SCHEMA
+    if issued != (getattr(contract, 'mixture_training', None) is not None) or (is_mix_meta and not issued):
+        raise ValueError('mixture factory issuance and contract disagree')
+    if issued:
+        mixture = _provenance(factory, config.showdown_root)
+        mixture['foulplay_component_sha256'] = _foulplay_component_sha256(config, foulplay_protocol)
+    else:
+        _refuse_declared(contract)
+        if foulplay_protocol is not None:
+            raise ValueError('FoulPlay component pin requires a mixture factory')
     require_actor_factory(config,factory,actor_version='v5')
     old._validate_external_paths(config);_require_source(config,factory.contract)
     if _checkpoint_sha(config.checkpoint)!=factory.contract.checkpoint_sha256:
@@ -98,7 +131,7 @@ def _recipe(config,factory):
     write_set_source(declared,getattr(factory.contract,'set_source',None))
     from .mechanics_revision import write_declaration as write_mechanics   # likewise a declared mechanics revision
     write_mechanics(declared,getattr(factory.contract,'mechanics_revision',None))
-    return dict(schema=SCHEMA,actor_version='v5',config=resolved,actor_namespace=factory.contract.namespace,**declared,
+    return dict(schema=SCHEMA,actor_version='v5',config=resolved,actor_namespace=factory.contract.namespace,**declared,**mixture,
         archive_sha256=json.loads(factory.metadata)['weights_archive_sha256'],
         checkpoint_sha256=factory.contract.checkpoint_sha256,
         category_vocabulary_sha256=factory.config.category_vocabulary_sha256,
@@ -129,9 +162,29 @@ async def load_and_run(config,archive,*,catalog,contract,expected_archive_sha256
         return await run_panel(config,factory,enable_v5=True,**run_options)
 
 
+async def load_and_run_mixture(config, archive, *, expected_archive_sha256, expected_checkpoint_sha256,
+                               conditioning_token='unknown', world=None, deterministic=True,
+                               compute_dtype='float32', foulplay_protocol=None, **run_options):
+    """Run on the panel checkout. Pass the evaluation protocol to verify its pinned FP component.
+
+    Set owning_allow_maybe_trapped_switches on the panel for guarded switch retries.
+    """
+    import jax
+    from gpu_engine.mixture_live_protocol import load_mixture_factory
+    from .v5_contract import _binding
+    _binding(expected_archive_sha256)
+    _binding(expected_checkpoint_sha256)
+    with jax.default_matmul_precision('highest'), jax.enable_x64(False):
+        factory = load_mixture_factory(archive, showdown_root=config.showdown_root, world=world,
+            conditioning_token=conditioning_token, expected_archive_sha256=expected_archive_sha256,
+            expected_checkpoint_sha256=expected_checkpoint_sha256, deterministic=deterministic,
+            compute_dtype=compute_dtype, allow_maybe_trapped_switches=config.owning_allow_maybe_trapped_switches)
+        return await run_panel(config, factory, enable_v5=True, foulplay_protocol=foulplay_protocol, **run_options)
+
+
 async def run_panel(config,factory,*,previous=None,expected_previous_sha256=None,progress_callback=None,
         trajectory_callback=None,progress_path=None,enable_v5=False,game_offsets=None,packed_starts=None,
-        packed_birth_callback=None,oracle_callback=None):
+        packed_birth_callback=None,oracle_callback=None,foulplay_protocol=None):
     """One original finite declared panel; exceptions remain unknown cells.
 
     The original low-level runner receives explicit offsets of the ORIGINAL
@@ -144,7 +197,8 @@ async def run_panel(config,factory,*,previous=None,expected_previous_sha256=None
     from .observation import ObservationFeatureMasks
     from .showdown import V4_REPLAY_OBSERVATION_SPEC
     check_fp_first_transport(config, factory, oracle_callback)
-    recipe=_recipe(config,factory)
+    recipe = (_recipe(config, factory) if foulplay_protocol is None
+              else _recipe(config, factory, foulplay_protocol=foulplay_protocol))
     if game_offsets is not None:
         if (type(game_offsets) is not tuple or not game_offsets
                 or tuple(sorted(set(game_offsets)))!=game_offsets

@@ -139,6 +139,11 @@ def _actionable(packet):
     return bool(requested_players_from_requests({packet['side']['id']: packet}))
 
 
+# Only the mixture wire loader issues these bindings. Retain scalar identities,
+# never a checkpoint, catalog or compiled function.
+_MIXTURE_BINDINGS = {}
+
+
 @dataclass(frozen=True)
 class ActorContract:
     """Exact declared namespace; champion() is the production9375 contract.
@@ -172,6 +177,7 @@ class ActorContract:
     # so every April contract hash is byte-unchanged) or 'request' (declared December contracts: hidden traps stay legal
     # in the shown mask until a switch attempt is refused).
     switch_legality: str = 'execution'
+    mixture_training: str | None = None
 
     def __post_init__(self):
         ActorContract.require_set_source_fields(self)
@@ -232,7 +238,22 @@ class ActorContract:
             _require(declarable is None,
                      f"actor contract: Showdown revision {get('showdown_revision')} is a declarable mechanics revision "
                      f"and needs its declaration")
-        if name is not None:
+        binding = get('mixture_training')
+        if binding is not None:
+            # Check every remaining type before comparing the issued tuple. In particular
+            # an equality override must never stand in for April's absent declaration.
+            _require((name is None or type(name) is str) and (revision is None or type(revision) is str)
+                     and type(get('switch_legality')) is str and _hex(binding),
+                     'actor contract: exact mixture declarations required')
+            target = ActorContract.for_set_source(name, revision)
+            _require(source == target.belief_set_source_hash and get('showdown_revision') == target.showdown_revision,
+                     'actor contract: mixture target lineage differs')
+            # The shared category digest varies with the trained format rows. Compare
+            # it and the model against the loader's verified snapshot, not a monthly vocabulary.
+            _require(get('categorical_vocab_size') == 1813
+                     and _MIXTURE_BINDINGS.get(binding) == ActorContract._field_values(self),
+                     'actor contract: original mixture training binding required')
+        elif name is not None:
             record = declared_source.lineage(name)   # refuses a name that is not exactly a registered str
             fields = (source, get('category_vocab_sha256'), get('categorical_vocab_size'))
             _require(all(type(value) is kind for value, kind in zip(fields, (str, str, int)))
@@ -312,6 +333,7 @@ class ActorContract:
         undeclared contract's identity is exactly as before."""
         ActorContract.require_set_source_fields(self)
         identity = dict(object.__getattribute__(self, '__dict__'))
+        if identity.get('mixture_training') is None:identity.pop('mixture_training', None)
         if not identity['self_moves']:del identity['self_moves']
         if identity['set_posterior_law'] is None:del identity['set_posterior_law']
         if identity['set_source'] is None:del identity['set_source']

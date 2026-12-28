@@ -99,6 +99,13 @@ def _metadata(path):
 
 
 def _mixture(path, meta, digest, engine_root, token, vocabulary, wise_ft, expected_sha256):
+    params, model, shared, conditioning = _load_mixture_archive(
+        path, meta, digest, engine_root, vocabulary, wise_ft, expected_sha256)
+    value, row = _token(token, conditioning, shared)
+    return params, model, shared, value, row
+
+
+def _load_mixture_archive(path, meta, digest, engine_root, vocabulary, wise_ft, expected_sha256):
     from pokezero import mixture_runtime, set_source_mixture as mixtures, shared_gen3_vocab as vocab
     from . import mixture_actor, v5_model
     from .v2_engine_eval_runner import _strict_json
@@ -147,8 +154,7 @@ def _mixture(path, meta, digest, engine_root, token, vocabulary, wise_ft, expect
             or model.category_vocab_size != shared.size or model.label_vocabulary != shared.labels):
         raise ValueError('expected the verified 1813-entry Gen 3 vocabulary')
     conditioning.check_conditioning(shared)
-    value, row = _token(token, conditioning, shared)
-    return params, model, shared, value, row
+    return params, model, shared, conditioning
 
 
 def _check_calc(world, model, layer):
