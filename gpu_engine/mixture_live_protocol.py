@@ -11,13 +11,14 @@ import weakref
 import jax
 import jax.numpy as jnp
 
-from pokezero import declared_binding, live_protocol_actor as live, posterior_law_flag, rulesets
+from pokezero import declared_binding, live_protocol_actor as live, posterior_law_flag
 from pokezero import set_source, set_source_mixture as mixtures, v5_contract
 from pokezero.live_protocol_runtime import CompiledEncoderFunctions
 from pokezero.local_showdown import require_checkout_simulator_revision
 from pokezero.owning_worker_runtime import register_factory
 from pokezero.shared_gen3_vocab import FORMAT_COLUMN, FORMAT_TOKEN
 from . import cross_contract_evaluation as cross, mixture_actor, public_belief, v4_encoder
+from . import mixture_evaluation
 from . import v5_live_protocol as protocol, v5_model, v5_observation
 
 __all__ = ['load_mixture_factory']
@@ -32,9 +33,7 @@ def _token(token, mixture, shared):
         token = mixtures.UNKNOWN_FORMAT
     elif token in ('live', 'LIVE', 'LIVE_FORMAT'):
         token = mixtures.LIVE_FORMAT
-    if token not in mixtures.RESERVED_FORMATS and token not in {f.format_id for f in mixture.formats}:
-        raise ValueError(f'undeclared conditioning token {token!r}')
-    return token, shared.format_row(token)
+    return cross._token(token, mixture, shared)
 
 
 def _target(showdown_root, world):
@@ -47,7 +46,7 @@ def _target(showdown_root, world):
     root = str(Path(root).resolve(strict=True))
     revision = require_checkout_simulator_revision(root, context='mixture wire')
     actual = 'april' if revision == live.CHAMPION_SHOWDOWN_REVISION else 'december'
-    target = rulesets.get(cross.APRIL if actual == 'april' else 'gen3rb-2026-12')
+    target = mixture_evaluation.wire_ruleset(cross.APRIL if actual == 'april' else 'gen3rb-2026-12')
     base = live.ActorContract.for_set_source(target.set_source, target.mechanics_revision)
     if revision != base.showdown_revision or world not in (None, actual):
         raise ValueError('target checkout differs from requested April or December world')
@@ -82,15 +81,8 @@ def _source(base, checkout, dex, shared):
     return source, labels
 
 
-def _contract(base, checkpoint, model, shared, provenance):
-    # Keep the verified target's source and mechanics while binding the shared rows.
-    values = dict(vars(base), checkpoint_sha256=checkpoint, model_config_sha256=v5_contract._sha(model.metadata()),
-                  category_vocab_sha256=live._vocab_sha(shared.category), categorical_vocab_size=shared.size,
-                  self_moves=True)
-    binding = v5_contract._sha(dict(contract=values, **provenance))
-    values['mixture_training'] = binding
-    live._MIXTURE_BINDINGS[binding] = tuple(values[f.name] for f in fields(base))
-    return live.ActorContract(**values)
+def is_mixture_factory(factory):
+    return type(factory) is protocol.Factory and factory in _ISSUED
 
 
 def _provenance(factory, showdown_root):
@@ -137,7 +129,15 @@ def load_mixture_factory(archive_path, *, conditioning_token='unknown', showdown
         raise ValueError('target belief source differs')
     provenance = dict(archive_schema=mixture_actor.ARCHIVE_SCHEMA, set_source_mixture_sha256=mixture.sha256,
                       conditioning_token=token, format_row=row, category_vocab_size=shared.size)
-    contract = _contract(base, checkpoint, model, shared, provenance)
+    # Issue only from the archive reader's rebuilt shared rows and the admitted target.
+    base.require_set_source_fields()
+    values = dict(vars(base), checkpoint_sha256=checkpoint, model_config_sha256=v5_contract._sha(model.metadata()),
+                  category_vocab_sha256=live._vocab_sha(shared.category), categorical_vocab_size=shared.size,
+                  self_moves=True)
+    binding = v5_contract._sha(dict(contract=values, **provenance))
+    values['mixture_training'] = binding
+    live._MIXTURE_BINDINGS[binding] = tuple(values[f.name] for f in fields(base))
+    contract = live.ActorContract(**values)
     catalog = v4_encoder.compile_encoder(public_belief.compile_source(source), dex, shared.category,
         simulator_revision=contract.showdown_revision, checkpoint_sha256=checkpoint,
         feature_masks=contract.encoder_masks())
@@ -162,5 +162,5 @@ def load_mixture_factory(archive_path, *, conditioning_token='unknown', showdown
                                60., deterministic, compute_dtype, allow_maybe_trapped_switches)
     protocol._FACTORIES[factory] = tuple(getattr(factory, f.name) for f in fields(factory))
     register_factory(factory, lambda: dict(fold=encoder.step, encode=encoder.encode_step, append=append, forward=predict))
-    _ISSUED[factory] = (contract.namespace, Path(checkout.root), provenance)
+    _ISSUED[factory] = (contract.namespace, Path(checkout.root), tuple(provenance.items()))
     return protocol.check_factory(factory)

@@ -17,7 +17,7 @@ import numpy as np
 from gpu_engine import cross_contract_evaluation as cross, mixture_actor, mixture_evaluation
 from gpu_engine import mixture_live_protocol as wire, v5_live_protocol as legacy, v5_model
 from pokezero import foulplay_bridge, set_source, set_source_mixture as mixtures
-from pokezero import shared_gen3_vocab as vocab, v5_foulplay
+from pokezero import shared_gen3_vocab as vocab, v5_foulplay, v5_run
 from pokezero.live_protocol_actor import ActorContract
 from pokezero.local_showdown import LocalShowdownConfig
 from pokezero.showdown import _legal_action_mask
@@ -44,6 +44,24 @@ def synthetic(path, binding, labels):
 
 
 class GuardTests(unittest.TestCase):
+    def test_wire_uses_existing_ruleset_reader(self):
+        from test_rulesets import _importers
+        self.assertNotIn('gpu_engine/mixture_live_protocol.py', _importers()['rulesets'])
+        self.assertIsNone(mixture_evaluation.wire_ruleset(cross.APRIL).set_source)
+        with self.assertRaises(mixture_evaluation.MixtureEvaluationError):
+            mixture_evaluation.target_ruleset(cross.APRIL)
+
+    def test_zero_mass_tokens_refused_before_row_lookup(self):
+        members = formats()
+        mixture = mixtures.SetSourceMixture(members, 17, 'a' * 64, 1813, 'b' * 64, condition=True)
+        shared = SimpleNamespace(format_row=lambda token: self.fail(f'looked up {token}'))
+        for token in ('UNKNOWN_FORMAT', 'live', mixtures.LIVE_FORMAT):
+            with self.subTest(token=token), self.assertRaisesRegex(ValueError, 'untrained'):
+                wire._token(token, mixture, shared)
+        members[0] = replace(members[0], unknown_per_10000=10000, live_per_10000=0)
+        with self.assertRaisesRegex(ValueError, 'untrained'):
+            wire._token(members[0].format_id, replace(mixture, formats=members), shared)
+
     def test_schema_and_layers(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -83,15 +101,79 @@ class GuardTests(unittest.TestCase):
                                  resolved_foulplay_python=Path('python'), foulplay_root=Path('opponent'))
         pins = dict(expected_archive_sha256='1' * 64, expected_checkpoint_sha256='2' * 64)
         protocol = dict(foulplay_python=dict(path='python'))
-        with patch('pokezero.v5_evaluation._require_foulplay_source') as check, \
-                patch.object(wire, 'load_mixture_factory') as load, patch.object(v5_foulplay, 'run_panel') as panel:
+        with patch.object(wire, 'load_mixture_factory') as load, patch.object(v5_foulplay, 'run_panel') as panel:
             asyncio.run(v5_foulplay.load_and_run_mixture(config, 'actor.npz', conditioning_token=OWN,
                         foulplay_protocol=protocol, game_offsets=(0,), **pins))
-            check.assert_called_once_with(protocol, (config.foulplay_root,))
             load.assert_called_once_with('actor.npz', showdown_root=config.showdown_root, world=None,
                 conditioning_token=OWN, deterministic=True, compute_dtype='float32',
                 allow_maybe_trapped_switches=True, **pins)
-            panel.assert_awaited_once_with(config, load.return_value, enable_v5=True, game_offsets=(0,))
+            panel.assert_awaited_once_with(config, load.return_value, enable_v5=True, game_offsets=(0,),
+                                           foulplay_protocol=protocol)
+
+
+class IssuanceTests(unittest.TestCase):
+    def setUp(self):
+        # Exercise actual archive admission and issuance, isolating checkout and device work.
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name).resolve()
+        labels = vocab.shared_label_vocabulary(['tackle'], ['ditto'])
+        path, _, model = synthetic(root / 'actor.npz', 'a' * 64, labels)
+        base = ActorContract.champion()
+        source = SimpleNamespace(metadata=SimpleNamespace(source_hash=base.belief_set_source_hash))
+        shared = SimpleNamespace(size=1813, binding=model.category_vocabulary_sha256, labels=labels,
+                                 category=SimpleNamespace(tokens=('synthetic',)), format_row=lambda token: 1)
+        self.config = foulplay_bridge.ControlledFoulPlayConfig(checkpoint=path, showdown_root=root,
+            foulplay_root=root / 'opponent', foulplay_python=root / 'python')
+        with patch.object(wire, '_target', return_value=(base, SimpleNamespace(root=root))), \
+                patch.object(vocab, 'load_shared_gen3_vocabulary', return_value=shared), \
+                patch.object(wire.declared_binding, 'checked_dex'), \
+                patch.object(wire, '_source', return_value=(source, labels)), \
+                patch.object(wire.public_belief, 'compile_source'), patch.object(wire.v4_encoder, 'compile_encoder'), \
+                patch.object(wire.v5_observation, 'compile_adapter'), patch.object(wire, 'CompiledEncoderFunctions'), \
+                patch.object(wire, 'register_factory'), patch.object(legacy, 'check_factory', side_effect=lambda f: f):
+            self.factory = wire.load_mixture_factory(path)
+
+    def test_only_verified_exact_contract_fields(self):
+        class Spoof:
+            def __eq__(self, other):
+                return True
+
+        self.assertFalse(hasattr(wire, '_contract'))
+        contract = self.factory.contract
+        for field in ('set_source', 'mechanics_revision', 'category_vocab_sha256', 'categorical_vocab_size',
+                      'mixture_training', 'switch_legality'):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                replace(contract, **{field: Spoof()})
+        for field in ('mixture_training', 'category_vocab_sha256', 'model_config_sha256', 'belief_set_source_hash'):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                replace(contract, **{field: '0' * 64})
+
+    def test_clearing_april_binding_cannot_drop_provenance(self):
+        object.__setattr__(self.factory.contract, 'mixture_training', None)
+        self.assertTrue(wire.is_mixture_factory(self.factory))
+        with self.assertRaisesRegex(ValueError, 'issuance'):
+            v5_foulplay._recipe(self.config, self.factory)
+
+    def test_component_and_pin_status_change_resume_namespace(self):
+        protocol = dict(foulplay_commit='a' * 40, foulplay_python=dict(
+            path=str(self.config.resolved_foulplay_python), sha256='b' * 64),
+            foulplay_source=dict(path=str(self.config.foulplay_root / 'receipt'), sha256='c' * 64))
+        changed = dict(protocol, foulplay_source=dict(protocol['foulplay_source'], sha256='d' * 64))
+        with patch.object(legacy, 'check_factory'), patch('pokezero.live_protocol_bridge.require_actor_factory'), \
+                patch.object(foulplay_bridge, '_validate_external_paths'), \
+                patch('pokezero.live_protocol_runtime._require_source'), \
+                patch('pokezero.live_protocol_runtime._checkpoint_sha', return_value='1' * 64), \
+                patch('pokezero.v5_evaluation._require_foulplay_source') as check:
+            plain = v5_foulplay._recipe(self.config, self.factory)
+            check.assert_not_called()
+            pinned = v5_foulplay._recipe(self.config, self.factory, foulplay_protocol=protocol)
+            check.assert_called_once_with(protocol, (self.config.foulplay_root,))
+            other = v5_foulplay._recipe(self.config, self.factory, foulplay_protocol=changed)
+            check.assert_called_with(changed, (self.config.foulplay_root,))
+        self.assertIsNone(plain['foulplay_component_sha256'])
+        self.assertEqual(pinned['foulplay_component_sha256'], v5_run._sha(protocol))
+        self.assertEqual(len({v5_foulplay._sha(recipe) for recipe in (plain, pinned, other)}), 3)
 
 
 @unittest.skipUnless(DECEMBER, 'requires built engine checkout for the training vocabulary')
@@ -111,7 +193,7 @@ class MixtureWireTests(unittest.TestCase):
             for alias in aliases:
                 self.assertEqual(wire._token(alias, self.mixture, self.shared),
                                  cross._token(expected, self.mixture, self.shared))
-        with self.assertRaisesRegex(ValueError, 'undeclared'):
+        with self.assertRaisesRegex(ValueError, 'untrained'):
             wire._token('gen3-2027-01', self.mixture, self.shared)
 
     def test_vocabulary_mismatch(self):

@@ -240,7 +240,18 @@ class ActorContract:
                      f"and needs its declaration")
         binding = get('mixture_training')
         if binding is not None:
-            _require(_hex(binding) and _MIXTURE_BINDINGS.get(binding) == ActorContract._field_values(self),
+            # Check every remaining type before comparing the issued tuple. In particular
+            # an equality override must never stand in for April's absent declaration.
+            _require((name is None or type(name) is str) and (revision is None or type(revision) is str)
+                     and type(get('switch_legality')) is str and _hex(binding),
+                     'actor contract: exact mixture declarations required')
+            target = ActorContract.for_set_source(name, revision)
+            _require(source == target.belief_set_source_hash and get('showdown_revision') == target.showdown_revision,
+                     'actor contract: mixture target lineage differs')
+            # The shared category digest varies with the trained format rows. Compare
+            # it and the model against the loader's verified snapshot, not a monthly vocabulary.
+            _require(get('categorical_vocab_size') == 1813
+                     and _MIXTURE_BINDINGS.get(binding) == ActorContract._field_values(self),
                      'actor contract: original mixture training binding required')
         elif name is not None:
             record = declared_source.lineage(name)   # refuses a name that is not exactly a registered str

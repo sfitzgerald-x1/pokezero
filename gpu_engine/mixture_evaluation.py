@@ -361,9 +361,14 @@ def make_match(world: World, candidate: Side, opponent: Side | None, *, max_requ
     return execute, None if opponent is None else opponent.params
 
 
-def target_ruleset(name):
+def wire_ruleset(name):
+    """Live targets include the undeclared April champion world."""
     from pokezero import rulesets
-    target = rulesets.get(name)
+    return rulesets.get(name)
+
+
+def target_ruleset(name):
+    target = wire_ruleset(name)
     if target.set_source is None or target.mechanics_revision is None:
         raise MixtureEvaluationError(f"rule set '{target.name}' declares no set source and mechanics for a mixture to play")
     return target
