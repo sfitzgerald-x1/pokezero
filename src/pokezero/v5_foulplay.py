@@ -67,7 +67,7 @@ def recipe_config(document):
     return resolved
 
 
-# Declared operation (a set source or a mechanics revision, from either side: the caller's contract or the archive) is
+# Single-source declared operation (a set source or mechanics revision from the caller's contract or the archive) is
 # refused on this route, by name, until part 3 of declared set sources binds it; undeclared operation is unchanged. The
 # DepthN live actor's factory is outside this module and is not refused here.
 DECLARED_REFUSED='v5 Foul Play route: declared operation (a set source or mechanics revision) is refused until part 3 of declared set sources'
@@ -83,7 +83,13 @@ def _recipe(config,factory):
     from .live_protocol_bridge import require_actor_factory
     from .live_protocol_runtime import _require_source,_checkpoint_sha
     if type(config) is not old.ControlledFoulPlayConfig:raise ValueError('original explicit FP configuration required')
-    _refuse_declared(getattr(factory,'contract',None))
+    mixture = {}
+    contract = getattr(factory, 'contract', None)
+    if getattr(contract, 'mixture_training', None) is None:
+        _refuse_declared(contract)
+    else:
+        from gpu_engine.mixture_live_protocol import _provenance
+        mixture = _provenance(factory, config.showdown_root)
     require_actor_factory(config,factory,actor_version='v5')
     old._validate_external_paths(config);_require_source(config,factory.contract)
     if _checkpoint_sha(config.checkpoint)!=factory.contract.checkpoint_sha256:
@@ -98,7 +104,7 @@ def _recipe(config,factory):
     write_set_source(declared,getattr(factory.contract,'set_source',None))
     from .mechanics_revision import write_declaration as write_mechanics   # likewise a declared mechanics revision
     write_mechanics(declared,getattr(factory.contract,'mechanics_revision',None))
-    return dict(schema=SCHEMA,actor_version='v5',config=resolved,actor_namespace=factory.contract.namespace,**declared,
+    return dict(schema=SCHEMA,actor_version='v5',config=resolved,actor_namespace=factory.contract.namespace,**declared,**mixture,
         archive_sha256=json.loads(factory.metadata)['weights_archive_sha256'],
         checkpoint_sha256=factory.contract.checkpoint_sha256,
         category_vocabulary_sha256=factory.config.category_vocabulary_sha256,
@@ -127,6 +133,31 @@ async def load_and_run(config,archive,*,catalog,contract,expected_archive_sha256
             expected_label_vocabulary_sha256=expected_label_vocabulary_sha256,deterministic=deterministic,
             compute_dtype=compute_dtype,enable_v5=True)
         return await run_panel(config,factory,enable_v5=True,**run_options)
+
+
+async def load_and_run_mixture(config, archive, *, expected_archive_sha256, expected_checkpoint_sha256,
+                               conditioning_token='unknown', world=None, deterministic=True,
+                               compute_dtype='float32', foulplay_protocol=None, **run_options):
+    """Run on the panel checkout. Pass the evaluation protocol to verify its pinned FP component.
+
+    Set owning_allow_maybe_trapped_switches on the panel for guarded switch retries.
+    """
+    import jax
+    from gpu_engine.mixture_live_protocol import load_mixture_factory
+    from .v5_contract import _binding
+    _binding(expected_archive_sha256)
+    _binding(expected_checkpoint_sha256)
+    if foulplay_protocol is not None:
+        from .v5_evaluation import _require_foulplay_source
+        if str(config.resolved_foulplay_python) != foulplay_protocol['foulplay_python']['path']:
+            raise ValueError('FoulPlay interpreter differs from the pinned component')
+        _require_foulplay_source(foulplay_protocol, (config.foulplay_root,))
+    with jax.default_matmul_precision('highest'), jax.enable_x64(False):
+        factory = load_mixture_factory(archive, showdown_root=config.showdown_root, world=world,
+            conditioning_token=conditioning_token, expected_archive_sha256=expected_archive_sha256,
+            expected_checkpoint_sha256=expected_checkpoint_sha256, deterministic=deterministic,
+            compute_dtype=compute_dtype, allow_maybe_trapped_switches=config.owning_allow_maybe_trapped_switches)
+        return await run_panel(config, factory, enable_v5=True, **run_options)
 
 
 async def run_panel(config,factory,*,previous=None,expected_previous_sha256=None,progress_callback=None,
