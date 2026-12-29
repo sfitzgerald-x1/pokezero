@@ -370,13 +370,11 @@ class CensusTests(unittest.TestCase):
             expected_declaration_sha256=env['POKEZERO_CENSUS_DECLARATION_SHA256'],
             runtime=env['POKEZERO_CENSUS_RUNTIME'],
             expected_runtime_sha256=env['POKEZERO_CENSUS_RUNTIME_SHA256'], arm=env['POKEZERO_CENSUS_ARM'], enable_v5=True)
-        first_batch = inputs.plan.iterations[0][0]
-        small_games = replace(first_batch.games, game_count=4)
-        small_batch = replace(first_batch, games=small_games)
         plan = replace(inputs.plan, set_posterior_law=3, self_moves=True, max_requests=8,
-                       historical_window=1, historical_anchor_slots=0,
-                       iterations=((small_batch,),), continuous_schedule=None,
-                       checkpoint_retention=None)
+                       historical_window=1, historical_anchor_slots=0)
+        first_batch = plan.iterations[0][0]
+        small_plan = replace(plan, iterations=((replace(first_batch, games=replace(first_batch.games, game_count=4)),),),
+                             continuous_schedule=None, checkpoint_retention=None)
         formats = plan.set_source_mixture.formats
         self.assertEqual({f.set_source for f in formats}, {'sets-'+p for p in PINS})
         contract = ActorContract.for_set_source(formats[0].set_source, plan.mechanics_revision)
@@ -415,7 +413,7 @@ class CensusTests(unittest.TestCase):
             print(name, 'padding and baseline differences',
                   {p: row for p, row in census.items() if row['shape'] != row['original_shape'] or baseline.get(p) != row})
             backend = runner.backends[name]
-            roster, _, _ = fused.construct(dict(plan=plan, prepared=backend.prepared), backend,
+            roster, _, _ = fused.construct(dict(plan=small_plan, prepared=backend.prepared), backend,
                                             0, current, (), None)
             params = (weights,) * len(roster.actor_archives)
             counts = [max(1, int(c)) for c in roster.counts]
