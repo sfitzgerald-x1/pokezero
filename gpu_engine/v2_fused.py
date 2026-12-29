@@ -1263,7 +1263,7 @@ def specialize_parent(root, checkpoint_sha256, lr_start_policy, *, child_declara
         layers.read_layers(child_declaration, child, 'specialize child')
         layers.compatible(producer, child)
         if layers.roots(child) and (report.get('snapshot') != asdict(snapshot)
-                                    or declaration['model'] != child_declaration['model']):
+                                    or runs._sha(declaration['model']) != runs._sha(child_declaration['model'])):
             raise ValueError('mixture parent cut or architecture differs')
     token_backward = v2_fused_state.token_backward(training.get('mode', {}))
     check_cooldown_parent_token_backward(dict(learner_token_backward=token_backward))
@@ -1997,7 +1997,7 @@ def main(argv=None, *, distribution=None):
         if deferred and state_path.exists() and not adopting and branch is None and not declaration.is_file():
             raise ValueError('original fused evaluation declaration is missing')
         if declaration.exists():
-            if runs._sha(json.loads(declaration.read_bytes())) != declaration_sha256:
+            if runs._sha(layers.loads(declaration.read_bytes())) != declaration_sha256:
                 raise ValueError('original fused declaration differs')
         else:
             declaration.parent.mkdir(parents=True, exist_ok=True)
@@ -2281,6 +2281,10 @@ def main(argv=None, *, distribution=None):
         else:   # published by an earlier attempt that committed no round: its exact weights
             published_checkpoint = encoding.checked_checkpoint(out / first.checkpoint,
                                                                expected_checkpoint_sha256=first.checkpoint_sha256)
+            pub_meta = published_checkpoint.metadata
+            if any(pub_meta.get(key) is not None for key in ('v5_calc', 'v5_calc_sha256', 'damage_calc')):
+                raise ValueError('published mixture initializer carries unsupported calculator metadata')
+            layers.read_layers(pub_meta, plan, 'published mixture initializer')
             runtime.model.load_state_dict(published_checkpoint.payload['state_dict'], strict=True)
             del published_checkpoint
         snapshots = [first];reports = [];row_order = args.row_order or 'file'

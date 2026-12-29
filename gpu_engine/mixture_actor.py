@@ -177,6 +177,10 @@ def _load(path, plan, mixture, revision, admitted, expected_archive_sha256, expe
         contract._binding(metadata.get('checkpoint_metadata_sha256'))
         if set(metadata) != required or not layers._same({k: metadata[k] for k in _FIELDS}, _FIELDS):
             raise ValueError('unexpected mixture archive fields')
+        if type(metadata['trained_from']) is not list:
+            raise ValueError(f'{context}: v2 mixture archive requires explicit list lineage')
+        if type(metadata.get('parameter_count')) is not int:
+            raise ValueError(f'{context}: v2 mixture archive requires integer parameter_count')
     if not any(layers._same(metadata.get('training_identity'), item) for item in admitted):
         raise ValueError(f'{context}: the weights were trained by a run with another id, pool identity or team rows than '
                          f'the supplied declaration')

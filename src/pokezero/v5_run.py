@@ -484,12 +484,11 @@ class Plan:
                 raise ValueError('plan: a set-source mixture and a set source are exclusive')
             if self.mechanics_revision is None:
                 raise ValueError('plan: a set-source mixture needs its one declared mechanics revision')
-            if self.v5_calc_sha256 is not None or self.model.arm=='D':
-                raise ValueError('plan: a set-source mixture cannot declare a v5 calculator or arm D')
+            if self.v5_calc_sha256 is not None:
+                raise ValueError('plan: a set-source mixture cannot declare a v5 calculator')
             if self.set_posterior_law is not None and (type(self.set_posterior_law) is not int
                     or self.set_posterior_law!=3 or self.self_moves is not True):
                 raise ValueError('plan: mixture set_posterior_law requires version 3 and self_moves')
-            mixture.check_model(self.model,context='plan')
             set_source=mixture.formats[0].set_source   # every format is a declared source: the first stands for them
         if type(self.self_moves) is not bool:raise ValueError('explicit bool self_moves required')
         from .set_source import check as check_set_source
@@ -519,6 +518,10 @@ class Plan:
                 or self.loss.arm!=self.model.arm or type(self.watchdog) is not Watchdog
                 or not self.iterations or any(not x or any(type(b) not in (Batch, CampaignBatch) for b in x) for x in self.iterations)):
             raise ValueError('explicit same-arm scratch model/loss/trainer and finite declaration required')
+        if self.set_source_mixture is not None:
+            if self.model.arm=='D':
+                raise ValueError('plan: a set-source mixture cannot declare arm D')
+            self.set_source_mixture.check_model(self.model,context='plan')
         if (self.model.value_hidden,self.model.value_bins)!=((512,512),101):
             raise ValueError('declared trunk shape outside RUN_SHAPES or Phase C value head differs')
         declared_run_shape(self.model)
