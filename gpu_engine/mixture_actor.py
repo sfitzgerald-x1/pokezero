@@ -17,12 +17,13 @@ import re
 
 import numpy as np
 
+from pokezero import mixture_layers as layers
 from pokezero import mechanics_revision as mechanics, set_source_mixture as mixtures, v5_contract as contract
 from . import v5_model
 
 ARCHIVE_SCHEMA = 'pokezero.gpu_actor.mixture_training.v1'
-# Layers built on one set source's tables. A mixture plan refuses them (mixture_runtime.check_plan); so do its archives.
-REFUSED_LAYERS = ('damage_calc', 'v5_calc', 'set_posterior_law', 'set_source')
+LAW_SCHEMA = 'pokezero.gpu_actor.mixture_training.v2'
+REFUSED_LAYERS = layers.FORBIDDEN
 _FIELDS = dict(actor='RAW_POLICY', view='PUBLIC', auxiliary_heads=False, evaluation=True)
 
 
@@ -32,12 +33,14 @@ def _plan_mixture(plan, context):
     return check_plan(plan, context=context), require_engine_mechanics_revision(plan.mechanics_revision, context=context)
 
 
-def _check_declaration(metadata, mixture, revision, context):
-    layers = [name for name in REFUSED_LAYERS if metadata.get(name) is not None]
-    if layers:
-        raise ValueError(f'{context}: {", ".join(layers)} is not part of a mixture run')
-    mixtures.require_equal(mixtures.read_declaration(metadata, context=context), mixture, context=context)
-    mechanics.require_equal(mechanics.read_declaration(metadata, context=context), revision, context=context)
+def _schema(plan, derived=False):
+    if getattr(plan, 'set_posterior_law', None) is not None:
+        return WISE_LAW_SCHEMA if derived else LAW_SCHEMA
+    return WISE_SCHEMA if derived else ARCHIVE_SCHEMA
+
+
+def _check_declaration(metadata, producer, context):
+    layers.read_layers(metadata, producer, context)
 
 
 def _digests(params):
@@ -64,6 +67,8 @@ def export(checkpoint, out, *, plan, expected_checkpoint_sha256=None, off_proven
     import torch
     from pokezero.checkpoint_self_moves import checked_checkpoint, resolve_self_moves
     options = {} if expected_checkpoint_sha256 is None else dict(expected_checkpoint_sha256=expected_checkpoint_sha256)
+    if layers.roots(plan):
+        contract._binding(expected_checkpoint_sha256)
     checked = checked_checkpoint(checkpoint, **options)
     self_moves = resolve_self_moves(checked, expected_self_moves=bool(plan.self_moves), off_provenance=off_provenance)
     payload = checked.payload
@@ -74,7 +79,9 @@ def export(checkpoint, out, *, plan, expected_checkpoint_sha256=None, off_proven
             or metadata.get('observation_schema') != contract.OBSERVATION_SCHEMA_VERSION_V5
             or metadata.get('source_contract_sha256') != v5_model._sha(contract.contract_descriptor())):
         raise ValueError(f'{context}: explicit intact same-source v5 checkpoint required')
-    _check_declaration(metadata, mixture, revision, context)
+    _check_declaration(metadata, plan, context)
+    if 'v5_calc_tables' in payload or 'mixture_v5_calc_tables' in payload:
+        raise ValueError('unexpected mixture calculator tables')
     config = v5_model._config(metadata['model'])
     if config != plan.model:
         raise ValueError(f'{context}: the checkpoint model differs from the plan')
@@ -87,7 +94,7 @@ def export(checkpoint, out, *, plan, expected_checkpoint_sha256=None, off_proven
     if not torch.equal(state['value_centers'].cpu(), (edges[:-1] + edges[1:]) / 2):
         raise ValueError(f'{context}: exact original Torch v5 value-bin centers required')
     params = {name: arrays[name] for name in v5_model.shapes(config)}
-    result = dict(schema=ARCHIVE_SCHEMA, model=config.metadata(), checkpoint_sha256=checked.sha256,
+    result = dict(schema=_schema(plan), model=config.metadata(), checkpoint_sha256=checked.sha256,
                   checkpoint_metadata_sha256=payload['metadata_sha256'],
                   source_contract_sha256=metadata['source_contract_sha256'],
                   torch_source_sha256=v5_model.TORCH_SOURCE_SHA256,
@@ -100,6 +107,7 @@ def export(checkpoint, out, *, plan, expected_checkpoint_sha256=None, off_proven
         result['self_moves'] = True
     mixtures.write_declaration(result, mixture)
     mechanics.write_declaration(result, revision)
+    result.update(layers.fields(mixture, revision, getattr(plan, 'set_posterior_law', None)))
     return _write(out, result, params)
 
 
@@ -139,9 +147,12 @@ def _load(path, plan, mixture, revision, admitted, expected_archive_sha256, expe
     with np.load(io.BytesIO(blob), allow_pickle=False) as archive:
         if len(set(archive.files)) != len(archive.files) or 'metadata_json' not in archive.files:
             raise ValueError(f'{context}: duplicate entries or missing metadata')
-        metadata = json.loads(archive['metadata_json'].tobytes())
+        raw = archive['metadata_json'].tobytes()
+        metadata = layers.loads(raw)
         params = {name: archive[name] for name in archive.files if name != 'metadata_json'}
-    schema = WISE_SCHEMA if derived else ARCHIVE_SCHEMA
+    schema = _schema(plan, derived)
+    mixtures.require_equal(plan.set_source_mixture, mixture, context=context)
+    mechanics.require_equal(plan.mechanics_revision, revision, context=context)
     if (type(metadata) is not dict or metadata.get('schema') != schema
             or ('wise_ft' in metadata) != derived
             or any(metadata.get(key) != value for key, value in _FIELDS.items())
@@ -150,8 +161,23 @@ def _load(path, plan, mixture, revision, admitted, expected_archive_sha256, expe
             or metadata.get('contract_source_sha256') != v5_model.CONTRACT_SOURCE_SHA256
             or metadata.get('source_contract_sha256') != v5_model._sha(contract.contract_descriptor())):
         raise ValueError(f'{context}: explicit mixture training archive required')
-    _check_declaration(metadata, mixture, revision, context)
-    if metadata.get('training_identity') not in admitted:
+    _check_declaration(metadata, plan, context)
+    if schema in (LAW_SCHEMA, WISE_LAW_SCHEMA):
+        if raw != json.dumps(metadata, sort_keys=True, allow_nan=False).encode():
+            raise ValueError('noncanonical mixture actor metadata')
+        required = {'schema', 'model', 'checkpoint_sha256', 'checkpoint_metadata_sha256', 'source_contract_sha256',
+                    'torch_source_sha256', 'contract_source_sha256', *_FIELDS, 'training_identity', 'trained_from',
+                    'parameter_count', 'tensor_sha256', 'self_moves', mixtures.KEY, mixtures.SHA_KEY, mechanics.KEY,
+                    *layers.FIELDS}
+        if metadata.get('trained_from'):
+            required.add('parent_checkpoint_sha256')
+            contract._binding(metadata.get('parent_checkpoint_sha256'))
+        if derived:
+            required.add('wise_ft')
+        contract._binding(metadata.get('checkpoint_metadata_sha256'))
+        if set(metadata) != required or not layers._same({k: metadata[k] for k in _FIELDS}, _FIELDS):
+            raise ValueError('unexpected mixture archive fields')
+    if not any(layers._same(metadata.get('training_identity'), item) for item in admitted):
         raise ValueError(f'{context}: the weights were trained by a run with another id, pool identity or team rows than '
                          f'the supplied declaration')
     if 'trained_from' not in metadata:
@@ -185,7 +211,7 @@ def parent_artifacts(root, snapshot):
     return paths
 
 
-def verify_parent_checkpoint(root, snapshot, mixture, revision, self_moves, proof, window):
+def verify_parent_checkpoint(root, snapshot, mixture, revision, self_moves, proof, window, *, version=None):
     """Check once on the coordinator. Bind each exported tensor to the pinned checkpoint."""
     from pokezero.checkpoint_self_moves import checked_checkpoint, off_from_receipt, resolve_self_moves
     from pokezero.v2_trainer import V2_SCHEMA, _v2_digest
@@ -198,7 +224,12 @@ def verify_parent_checkpoint(root, snapshot, mixture, revision, self_moves, proo
         raise ValueError('frozen parent checkpoint progress differs from the committed round')
     resolve_self_moves(checked, expected_self_moves=self_moves,
                        off_provenance=None if self_moves else off_from_receipt(proof))
-    _check_declaration(checked.metadata, mixture, revision, 'frozen parent checkpoint')
+    from types import SimpleNamespace
+    producer = SimpleNamespace(set_source_mixture=mixture, mechanics_revision=revision,
+                               set_posterior_law=version, self_moves=self_moves)
+    _check_declaration(checked.metadata, producer, 'frozen parent checkpoint')
+    if 'v5_calc_tables' in checked.payload or 'mixture_v5_calc_tables' in checked.payload:
+        raise ValueError('unexpected frozen calculator tables')
     config = v5_model._config(checked.metadata['model'])
     if v5_model._sha(config.metadata()) != snapshot.model_sha256:
         raise ValueError('frozen parent checkpoint model differs')
@@ -212,7 +243,13 @@ def load_frozen_ancestors(plan, parent):
     from .mechanics_guard import refuse_regression_fixture_world
     context = 'frozen parent archive'
     child, revision = _plan_mixture(plan, context)
-    mixture = parent['declaration']['set_source_mixture']
+    from types import SimpleNamespace
+    producer = SimpleNamespace(**parent['declaration'], self_moves=parent['frozen_self_moves'],
+                               model=v5_model._config(parent['frozen_model']))
+    if producer.self_moves is not plan.self_moves or producer.model != plan.model:
+        raise ValueError('frozen parent architecture differs')
+    layers.compatible(producer, plan)
+    mixture = producer.set_source_mixture
     mechanics.require_equal(parent['declaration']['mechanics_revision'], revision, context=context)
     mixture.check_model(plan.model, context=context)
     if not set(child.conditioning_ids) <= set(mixture.conditioning_ids):
@@ -231,7 +268,7 @@ def load_frozen_ancestors(plan, parent):
             raise ValueError('frozen parent snapshot differs from the declared slot')
         refuse_regression_fixture_world(plan, snapshot, context=context)
         _, path = parent_artifacts(parent['frozen_root'], snapshot)
-        params, _, meta = _load(path, plan, mixture, revision, [identity],
+        params, _, meta = _load(path, producer, mixture, revision, [identity],
                                 pin.archive_sha256, pin.checkpoint_sha256)
         if meta['trained_from'] != [] or (meta.get('checkpoint_metadata_sha256'), meta['tensor_sha256']) != checkpoint:
             raise ValueError('frozen parent archive lineage or checkpoint differs')
@@ -240,6 +277,7 @@ def load_frozen_ancestors(plan, parent):
 
 
 WISE_SCHEMA = 'pokezero.gpu_actor.wise_ft_blend.v1'
+WISE_LAW_SCHEMA = 'pokezero.gpu_actor.wise_ft_blend.v2'
 SOURCE_KEYS = {'declaration', 'runtime', 'plan_arm', 'archive_sha256', 'checkpoint_sha256'}
 
 
@@ -288,7 +326,7 @@ def _source(spec):
     pin = dict(archive_sha256=spec['archive_sha256'], checkpoint_sha256=spec['checkpoint_sha256'],
                declaration_sha256=spec['declaration']['sha256'], runtime_sha256=spec['runtime']['sha256'],
                plan_arm=spec['plan_arm'], identity=mixture_runtime.ancestor_identity(declaration),
-               mixture=mixture.document())
+               mixture=mixture.document(), **layers.roots(plan))
     options = dict(plan=plan, mixture=mixture, revision=revision, admitted=[mixture_runtime.training_identity(plan)],
                    expected_archive_sha256=spec['archive_sha256'], expected_checkpoint_sha256=spec['checkpoint_sha256'])
     return inputs, pin, options
@@ -346,6 +384,7 @@ def _sources(parent, child, alpha):
     child = dict(child)
     child.pop('launch', None)
     fork, provenance['child'], right = _source(child)
+    layers.compatible(trunk.plan, fork.plan)
     parent_formats = {item.format_id: item.set_source for item in left['mixture'].formats}
     if (any(item.format_id in parent_formats and parent_formats[item.format_id] != item.set_source
             for item in right['mixture'].formats)
@@ -367,7 +406,7 @@ def export_wise_ft(parent_path, child_path, out, *, parent, child, alpha):
         raise ValueError('WiSE-FT requires a root parent and its direct child')
     params = interpolate(a, b, alpha)
     v5_model.validate_weights(params, config)
-    return _write(out, dict(metadata, schema=WISE_SCHEMA, wise_ft=provenance, tensor_sha256=_digests(params)), params)
+    return _write(out, dict(metadata, schema=_schema(fork.plan, derived=True), wise_ft=provenance, tensor_sha256=_digests(params)), params)
 
 
 def load_wise_ft(path, *, expected_archive_sha256, parent, child, alpha):
@@ -376,6 +415,6 @@ def load_wise_ft(path, *, expected_archive_sha256, parent, child, alpha):
     right['expected_archive_sha256'] = expected_archive_sha256
     params, _, metadata = _load(path, **right, derived=True)
     _check_cut(fork.plan, provenance['parent'], provenance['child'], child.get('launch'), metadata)
-    if metadata['wise_ft'] != provenance:
+    if not layers._same(metadata['wise_ft'], provenance):
         raise ValueError('WiSE-FT provenance differs from the supplied pins')
     return params, metadata, trunk, fork

@@ -27,7 +27,7 @@ SHARED_KEYS = ('schema', 'source_commit', 'control_inventory', 'category_vocabul
 POOL_DOMAIN = 'pokezero.mixture_constructor_pools.v1'
 SEGMENT_DOMAIN = 'pokezero.mixture_pool_segments.v1'
 # Plan options whose tables are built for one set source. A mixture refuses them by name.
-SINGLE_SOURCE_OPTIONS = ('v5_calc_sha256', 'set_posterior_law')
+SINGLE_SOURCE_OPTIONS = ('set_source', 'v5_calc_sha256', 'v5_calc', 'damage_calc', 'set_posterior_narrowing')
 
 
 def _refuse(message: str) -> mixtures.MixtureError:
@@ -163,6 +163,12 @@ def check_plan(plan: Any, *, context: str) -> mixtures.SetSourceMixture:
     single = [name for name in SINGLE_SOURCE_OPTIONS if getattr(plan, name, None) is not None]
     if single:
         raise _refuse(f'{context}: {", ".join(single)} binds the tables of one set source; a mixture cannot declare it')
+    version = getattr(plan, 'set_posterior_law', None)
+    if version is not None:
+        from .mixture_layers import fields
+        fields(mixture, getattr(plan, 'mechanics_revision', None), version)
+        if getattr(plan, 'self_moves', None) is not True:
+            raise _refuse(f'{context}: mixture law requires self_moves')
     if plan.model.arm == 'D':
         raise _refuse(f'{context}: the mixture route collects arms A and B; arm D needs one public-world teacher')
     mixture.check_model(plan.model, context=context)
@@ -271,6 +277,31 @@ class FormatDevice:
         return self.prepared.source.metadata.source_hash
 
 
+def check_prepared_law(prepared, contract):
+    """Compare all lane and strike leaves before sharing an executable.
+
+    Subsequent require_admitted_prepared calls rehash these exact tables.
+    """
+    import jax
+    import numpy as np
+    from gpu_engine import engine_device_belief as belief, v4_encoder
+    catalog = v4_encoder.check_catalog(prepared.catalog)
+    if (catalog.masks != v4_encoder.Masks.from_checkpoint(contract.encoder_masks())
+            or catalog.source.source_hash != contract.belief_set_source_hash):
+        raise ValueError('mixture catalog source or masks differ')
+    actual = prepared.observation_tables.belief
+    lanes = belief.law_source_tables(catalog.source, source=prepared.source)
+    strike = belief.compile_law_strike(json.loads(prepared.metadata_json), catalog, source=prepared.source)
+    wanted = (np.int32(3), *lanes, strike)
+    found = (actual.law, actual.law_valid, actual.law_logp, actual.law_p1, actual.law_count, actual.law_strike)
+    if jax.tree.structure(wanted) != jax.tree.structure(found):
+        raise ValueError('mixture law table structure differs')
+    for left, right in zip(jax.tree.leaves(wanted), jax.tree.leaves(found), strict=True):
+        a, b = np.asarray(left), np.asarray(right)
+        if a.dtype != b.dtype or a.shape != b.shape or a.tobytes() != b.tobytes():
+            raise ValueError('mixture law lanes or strike tables differ')
+
+
 def prepare_formats(inputs: Any, *, checkout: Any) -> tuple[Any, mixtures.FormatRouter]:
     """(shared vocabulary, router of ``FormatDevice``): every format's belief source, encoder tables and pool, each
     built and admitted on its own, all on the shared vocabularies."""
@@ -306,15 +337,20 @@ def prepare_formats(inputs: Any, *, checkout: Any) -> tuple[Any, mixtures.Format
         name = f'{context}: format {item.format_id!r}'
         verified = check_association(checkout, member, context=name)
         contract = replace(ActorContract.for_set_source(item.set_source, mechanics),
-                           self_moves=bool(getattr(plan, 'self_moves', False)))
+                           self_moves=bool(getattr(plan, 'self_moves', False)),
+                           set_posterior_law=getattr(plan, 'set_posterior_law', None))
         require_contract_engine_mechanics(contract, context=name)
         if verified.revision != contract.showdown_revision:
             raise _refuse(f'{name}: the verified checkout is not at the run\'s mechanics revision')
         tables = declared_source.load(item.set_source, set_source_root=member['set_source']['root'],
                                       mechanics_root=verified.root, dex=checked_dex(verified, context=name),
-                                      node=checked_node(verified, context=name), shared_vocabulary=shared)
+                                      node=checked_node(verified, context=name), shared_vocabulary=shared,
+                                      k1_tables=contract.set_posterior_law is not None)
         checked_node(verified, context=f'{name}, after the build')
         source = tables.world.source
+        if contract.set_posterior_law is not None:
+            from .mixture_layers import check_source
+            check_source(source, item.set_source, tables.source_label_vocabulary)
         device_set_posterior.register_source(source)
         catalog = v4_encoder.compile_encoder(public_belief.compile_source(source), checked_dex(verified, context=name),
                                              shared.category, simulator_revision=ENGINE_MECHANICS_REVISION,
@@ -332,6 +368,8 @@ def prepare_formats(inputs: Any, *, checkout: Any) -> tuple[Any, mixtures.Format
             teams.add(len(pool.arrays['species']))
         prepared = v5_device_backend.prepare(catalog, source, pool, source_commit=runtime['source_commit'],
                                              mechanics_revision=contract.mechanics_revision)
+        if contract.set_posterior_law is not None:
+            check_prepared_law(prepared, contract)
         devices[item.format_id] = FormatDevice(item.format_id, item.set_source, prepared, pool,
                                                genders[item.format_id] if genders and segments is None else None,
                                                tables.source_label_vocabulary, segments)

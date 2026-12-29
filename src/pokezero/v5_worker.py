@@ -48,7 +48,8 @@ def _record(record,*,json_value=True):
         return None
     blob=Path(record['path']).read_bytes()
     if hashlib.sha256(blob).hexdigest()!=record['sha256']:raise ValueError('bound artifact digest differs')
-    return json.loads(blob)
+    from .mixture_layers import loads
+    return loads(blob)
 
 
 @dataclass(frozen=True)
@@ -235,7 +236,7 @@ def _declared_plan(document,profile,arm,category_vocabulary):
     optional=('self_moves','set_posterior_law','set_source','mechanics_revision','v5_calc_sha256','learner_token_backward',   # set_posterior_law: workstream P's law (2 or 3), recorded only when on
         'lr_trunk','fork_tail_end_lr','learner_matmul_precision','set_source_mixture','pool_addressing','smoke',
         'continuous_schedule','row_permutation_seed','checkpoint_retention')
-    derived=('set_posterior_law_sha256','set_source_sha256','set_source_mixture_sha256')    # derived by the manifest, so a stale one is refused below
+    derived=('mixture_law','set_posterior_law_sha256','set_source_sha256','set_source_mixture_sha256')    # derived by the manifest, so a stale one is refused below
     if not any(k in document for k in optional+derived):
         return _plan(document,profile,arm,category_vocabulary,mechanics_revision=None)
     rest={k:v for k,v in document.items() if k not in optional+derived}
@@ -255,6 +256,9 @@ def _declared_plan(document,profile,arm,category_vocabulary):
     mixture={k:values[k] for k in ('set_source_mixture','smoke','row_permutation_seed') if k in values}
     plan=replace(_plan(rest,profile,arm,category_vocabulary,set_source=document.get('set_source'),
         mechanics_revision=mechanics,packed_child=packed_child,**mixture),**values)
+    if mixture.get('set_source_mixture') is not None:
+        from .mixture_layers import read_layers
+        read_layers(document,plan,'declaration')
     if run._json(plan.manifest())!=run._json(document):raise ValueError('full original plan differs; no default or discarded fields')
     return plan
 

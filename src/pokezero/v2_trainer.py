@@ -842,7 +842,7 @@ def _create_runtime(model_config, loss_config, train_config, v2_config, *, enabl
         require_supported(set_source, mechanics_revision, context='trainer runtime')
     else:
         _check_runtime_mixture(set_source_mixture, model_config, set_source, mechanics_revision, set_posterior_law,
-                               v5_calc, context='trainer runtime')
+                               v5_calc, self_moves=self_moves, context='trainer runtime')
     _refuse_declared_legacy_calculator(damage_calc, set_source, mechanics_revision, v5_calc_sha256,
                                        context='trainer runtime')
     _check_run_calculator(v5_calc, set_source, mechanics_revision, v5_calc_sha256, context='trainer runtime')
@@ -887,7 +887,8 @@ def _create_runtime(model_config, loss_config, train_config, v2_config, *, enabl
         v5_calc=v5_declared, v5_calc_tables=v5_tables, set_source=set_source,
         mechanics_revision=mechanics_revision, v5_calc_sha256=v5_calc_sha256, set_source_mixture=set_source_mixture)
     if set_source is not None or mechanics_revision is not None or v5_calc_sha256 is not None:
-        runtime.declared_origin = (set_source, mechanics_revision, set_posterior_law, v5_calc_sha256)
+        from .mixture_layers import origin
+        runtime.declared_origin = origin(runtime)
         _issue_declared(runtime, runtime.declared_origin)
     return runtime
 
@@ -919,18 +920,21 @@ def _issued_config(runtime):
     return model if runtime.set_source_mixture is None else (model, runtime.set_source_mixture.sha256)
 
 
-def _check_runtime_mixture(mixture, model_config, set_source, mechanics_revision, set_posterior_law, v5_calc, *, context):
-    """A cross-meta run declares its mixture and one mechanics revision, and its model binds the mixture's shared
-    vocabularies. The law and the v5 calculator are each bound to one set source, so a mixture cannot declare them."""
+def _check_runtime_mixture(mixture, model_config, set_source, mechanics_revision, set_posterior_law, v5_calc, *,
+                           self_moves=False, context):
+    """Check the complete producer before creating any weights."""
     from .set_source_mixture import check as check_mixture
     check_mixture(mixture, context=context)
     if set_source is not None:
         raise ValueError(f'{context}: a set-source mixture and a set source are exclusive')
     if mechanics_revision is None:
         raise ValueError(f'{context}: a set-source mixture needs its one declared mechanics revision')
-    if set_posterior_law is not None or v5_calc is not None:
-        raise ValueError(f'{context}: a set-source mixture cannot declare a set-posterior law or v5 calculator yet; both '
-                         f'are bound to one set source')
+    if v5_calc is not None or model_config.arm == 'D':
+        raise ValueError(f'{context}: a set-source mixture cannot declare a v5 calculator or arm D')
+    if set_posterior_law is not None and self_moves is not True:
+        raise ValueError(f'{context}: mixture law requires self_moves')
+    from .mixture_layers import fields
+    fields(mixture, mechanics_revision, set_posterior_law)
     mixture.check_model(model_config, context=context)
 
 
@@ -1428,7 +1432,11 @@ def _v5_metadata(runtime):
         metadata['v5_calc'] = dict(runtime.v5_calc)
     from .posterior_law_flag import run_declaration, write_declaration
     # the version and its law hash, only when declared: law-off metadata is unchanged
-    write_declaration(metadata, *run_declaration(runtime.set_posterior_law, runtime.set_source))
+    if runtime.set_source_mixture is None:
+        write_declaration(metadata, *run_declaration(runtime.set_posterior_law, runtime.set_source))
+    else:
+        from .mixture_layers import fields
+        metadata.update(fields(runtime.set_source_mixture, runtime.mechanics_revision, runtime.set_posterior_law))
     from . import set_source as declared_source
     declared_source.write_declaration(metadata, runtime.set_source)   # only when declared: undeclared metadata is unchanged
     from . import mechanics_revision as declared_mechanics
@@ -1594,6 +1602,15 @@ def _check_saved_declaration(payload, runtime, run_declaration, *, context='chec
     plan's. A plan without a calculator: none written."""
     from . import set_source as declared_source, mechanics_revision as declared_mechanics, v5_calc_model as v5_layer
     from .posterior_law_flag import read_declaration, require_equal_declaration, run_declaration as law_of
+    if runtime.set_source_mixture is not None:
+        from .mixture_layers import origin, read_layers
+        expected = origin(runtime)
+        if (type(run_declaration) is not tuple or tuple(map(type, run_declaration)) != tuple(map(type, expected))
+                or run_declaration != expected or runtime.v5_calc_sha256 is not None
+                or v5_layer.TABLES_KEY in payload or 'mixture_v5_calc_tables' in payload):
+            raise ValueError(f'{context}: mixture run declaration differs')
+        read_layers(payload['metadata'], runtime, context)
+        return
     if type(run_declaration) is not tuple or len(run_declaration) != 4:
         raise ValueError(f'{context}: the run declaration is (set source, mechanics revision, law, v5_calc_sha256)')
     set_source, revision, law, commitment = run_declaration
@@ -1663,7 +1680,7 @@ def _write_checkpoint(path, runtime, rng_by_rank, run_declaration=None):
         if run_declaration is None:
             raise ValueError("checkpoint save: a declared runtime is saved only against its admitted plan's declaration "
                              "(run_declaration); none was given")
-        if type(run_declaration) is not tuple or len(run_declaration) != 4 or any(
+        if type(run_declaration) is not tuple or len(run_declaration) != len(issued) or any(
                 value is not None and type(value) not in (str, int) for value in run_declaration) \
                 or tuple(map(type, run_declaration)) != tuple(map(type, issued)) or run_declaration != issued:
             raise ValueError(f'checkpoint save: the run declaration {run_declaration!r} is not the one this runtime was '
@@ -1761,6 +1778,17 @@ def _restore_checkpoint(path, *, enable_v5, v2_config, expected_model_config, ex
                                        context='checkpoint resume')
     from .checkpoint_self_moves import checked_checkpoint, resolve_self_moves
     checked = checked_checkpoint(path, expected_checkpoint_sha256=expected_checkpoint_sha256)
+    if set_source_mixture is not None:
+        from types import SimpleNamespace
+        from .mixture_layers import read_layers
+        if (calc_warm_start is not False or law_warm_start is not False or pre_layer is not None
+                or 'v5_calc_tables' in checked.payload or 'mixture_v5_calc_tables' in checked.payload):
+            raise ValueError('checkpoint resume: mixture has no warm start or calculator tables')
+        expected = SimpleNamespace(set_source_mixture=set_source_mixture, mechanics_revision=mechanics_revision,
+                                   self_moves=expected_self_moves, set_posterior_law=set_posterior_law)
+        read_layers(checked.metadata, expected, 'checkpoint resume')
+    elif 'mixture_law' in checked.metadata:
+        raise ValueError('checkpoint resume: unexpected mixture law')
     calc_warm_start, law_warm_start = _proven_warm_starts(checked.sha256, calc_warm_start, law_warm_start, pre_layer,
                                                           set_source, mechanics_revision, v5_calc=v5_calc,
                                                           set_posterior_law=set_posterior_law,
@@ -1819,7 +1847,7 @@ def _restore_checkpoint(path, *, enable_v5, v2_config, expected_model_config, ex
     # (law_warm_start) may read a parent saved without it; the branch's own checkpoints then record it.
     from .posterior_law_flag import read_declaration, require_equal_declaration, run_declaration
     saved_law = read_declaration(metadata, context='checkpoint')
-    if not (law_warm_start and saved_law == (None, None)):
+    if set_source_mixture is None and not (law_warm_start and saved_law == (None, None)):
         require_equal_declaration(saved_law, run_declaration(set_posterior_law, set_source), context='checkpoint resume')
     # A declared set source: the checkpoint's must equal the run's exactly (no warm start crosses set sources).
     from . import set_source as declared_source
@@ -2049,6 +2077,13 @@ def load_specialized(path, *, parent_checkpoint_sha256, parent_declaration, opti
     fields_ = {'set_source', 'set_source_mixture', 'mechanics_revision', 'set_posterior_law', 'v5_calc_sha256'}
     if type(parent_declaration) is not dict or set(parent_declaration) != fields_:
         raise ValueError(f'specialize fork: the parent declaration states exactly {sorted(fields_)}')
+    if set_source_mixture is not None and (set_posterior_law is not None or parent_declaration['set_posterior_law'] is not None):
+        from types import SimpleNamespace
+        from .mixture_layers import compatible
+        if parent_declaration['set_source_mixture'] is None:
+            raise ValueError('specialize fork: mixture law requires a mixture parent')
+        compatible(SimpleNamespace(**parent_declaration), SimpleNamespace(set_source_mixture=set_source_mixture,
+                   mechanics_revision=mechanics_revision, set_posterior_law=set_posterior_law))
     if set_source is None and set_source_mixture is None:
         raise ValueError('specialize fork: the target declares its set source')
     if type(v2_config) is not V2Config:

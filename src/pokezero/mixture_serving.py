@@ -47,12 +47,15 @@ def bind(*, ruleset, side, set_source_root, constructor_metadata, expected):
                     format_column=shared_gen3_vocab.FORMAT_COLUMN, format_row=actor.format_row,
                     action_schema=actions.ACTION_SCHEMA_VERSION, action_count=actions.ACTION_COUNT,
                     legal_mask='physical_bool_to_canonical', inference='public_raw_greedy_float32')
+    world = evaluation.build_world(target, actor.runtime, actor.shared, set_source_root=set_source_root,
+                                   metadata=v5_worker._record(constructor_metadata), sides=[actor])
+    if evaluation.table_key(plan)[1] is not None:
+        contract.update(schema='pokezero.mixture_serving.v2', target=world.targets[0])
     if expected is not None and json.dumps(contract, sort_keys=True) != json.dumps(expected, sort_keys=True):
         raise ValueError('serving contract differs')
-    world = evaluation.build_world(target, actor.runtime, actor.shared, set_source_root=set_source_root,
-                                   metadata=v5_worker._record(constructor_metadata), self_moves=[own])
-    mechanics_guard.require_admitted_tables(world.engine, world.tables[own], context='mixture serving')
-    choose = evaluation.policy_opponent(plan.model, world.tables[own], actor.format_row)
+    tables = evaluation.side_tables(world, plan)
+    mechanics_guard.require_admitted_tables(world.engine, tables, context='mixture serving')
+    choose = evaluation.policy_opponent(plan.model, tables, actor.format_row)
     return BoundActor(contract, world.engine, partial(choose, actor.params))
 
 

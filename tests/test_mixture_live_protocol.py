@@ -222,7 +222,7 @@ class MixtureWireTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, '1813-entry'):
                 wire.load_mixture_factory(path, showdown_root=DECEMBER)
 
-    def check_wire(self, root, token, legality):
+    def check_wire(self, root, token, legality, *, version=None, **target):
         env = OwningEnv(LocalShowdownConfig(showdown_root=Path(root), set_belief_source=False))
         try:
             env.reset(seed=51087)
@@ -231,10 +231,10 @@ class MixtureWireTests(unittest.TestCase):
             env.close()
         with jax.default_matmul_precision('highest'), jax.enable_x64(False):
             factory = wire.load_mixture_factory(self.path, showdown_root=root, conditioning_token=token,
-                expected_archive_sha256=digest(self.path), expected_checkpoint_sha256='1' * 64)
+                expected_archive_sha256=digest(self.path), expected_checkpoint_sha256='1' * 64, **target)
             self.assertEqual(factory.config, self.model)
             self.assertTrue(factory.catalog.masks.self_moves)
-            self.assertIsNone(factory.catalog.masks.set_posterior_law)
+            self.assertEqual(factory.catalog.masks.set_posterior_law, version)
             self.assertEqual(factory.contract.switch_legality, legality)
             self.assertEqual(factory.catalog.masks.switch_legality, legality)
             legacy.prime_evaluation(factory, battle_id='prime', seed=51087, owner_lines=opening)
@@ -276,7 +276,8 @@ class MixtureWireTests(unittest.TestCase):
             with patch.object(foulplay_bridge, '_validate_external_paths'), patch(
                     'pokezero.live_protocol_runtime._checkpoint_sha', return_value='1' * 64):
                 recipe = v5_foulplay._recipe(config, factory)
-            for key, item in dict(archive_schema=mixture_actor.ARCHIVE_SCHEMA, conditioning_token=value,
+            schema = mixture_actor.ARCHIVE_SCHEMA if version is None else mixture_actor.LAW_SCHEMA
+            for key, item in dict(archive_schema=schema, conditioning_token=value,
                                   set_source_mixture_sha256=self.mixture.sha256, format_row=row,
                                   category_vocab_size=1813).items():
                 self.assertEqual(recipe[key], item)

@@ -484,9 +484,11 @@ class Plan:
                 raise ValueError('plan: a set-source mixture and a set source are exclusive')
             if self.mechanics_revision is None:
                 raise ValueError('plan: a set-source mixture needs its one declared mechanics revision')
-            if self.set_posterior_law is not None or self.v5_calc_sha256 is not None:
-                raise ValueError('plan: a set-source mixture cannot declare a set-posterior law or v5 calculator yet; both '
-                                 'are bound to one set source')
+            if self.v5_calc_sha256 is not None or self.model.arm=='D':
+                raise ValueError('plan: a set-source mixture cannot declare a v5 calculator or arm D')
+            if self.set_posterior_law is not None and (type(self.set_posterior_law) is not int
+                    or self.set_posterior_law!=3 or self.self_moves is not True):
+                raise ValueError('plan: mixture set_posterior_law requires version 3 and self_moves')
             mixture.check_model(self.model,context='plan')
             set_source=mixture.formats[0].set_source   # every format is a declared source: the first stands for them
         if type(self.self_moves) is not bool:raise ValueError('explicit bool self_moves required')
@@ -614,7 +616,7 @@ class Plan:
             game_seed_scope='TRAJECTORY_IDENTITY_ONLY_BATCH_CONSTRUCTOR_AND_SAMPLING_SEEDS_DRIVE_RNG',scientific_qualification=False)
         if self.evaluation is not None:value['evaluation']=self.evaluation.metadata()
         if self.self_moves:value['self_moves']=True
-        if self.set_posterior_law is not None:   # the version and its law hash (derived; written only when declared)
+        if self.set_source_mixture is None and self.set_posterior_law is not None:   # the version and its law hash (derived; written only when declared)
             from .posterior_law_flag import run_declaration,write_declaration
             write_declaration(value,*run_declaration(self.set_posterior_law,self.set_source))
         if self.set_source is not None:   # the pin and its lineage digest (derived; written only when declared)
@@ -638,7 +640,9 @@ class Plan:
             if self.smoke:value['smoke']=True
         if self.set_source_mixture is not None:   # the whole mixture and its digest
             from .set_source_mixture import write_declaration as write_mixture
+            from .mixture_layers import fields
             write_mixture(value,self.set_source_mixture)
+            value.update(fields(self.set_source_mixture,self.mechanics_revision,self.set_posterior_law))
         if self.train_both_seats:value['train_both_seats']=True
         if self.historical_anchor_slots:
             rule = ('UNIFORM_24_RECENT_8_EXACT_LOG_AGE_SLOTS_ELSE_CURRENT_AFTER_WARMUP'

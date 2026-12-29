@@ -40,25 +40,33 @@ def entry(snapshot):
 
 
 class FrozenTests(unittest.TestCase):
+    version = None
+
     @classmethod
     def setUpClass(cls):
         torch.set_num_threads(1)
         cls.root = Path(cls.enterClassContext(tempfile.TemporaryDirectory())).resolve()
         (cls.root / 'artifacts').mkdir()
         model, loss, train, config, _ = fixture()
-        cls.enterClassContext(foundation.lineages(model))
+        if cls.version is None:
+            cls.enterClassContext(foundation.lineages(model))
         config = replace(config, campaign=stable_trunk())
-        child_mix = foundation.mixture_for(model, condition=True, block_games=5000)
+        formats = (mixtures.MixtureFormat('gen3-older', foundation.HISTORICAL, 3),
+                   mixtures.MixtureFormat('gen3-newer', foundation.TARGET if cls.version is None else 'sets-2079c747', 1))
+        child_mix = foundation.mixture_for(model, formats=formats, condition=True, block_games=5000)
         trunk_mix = replace(child_mix, formats=tuple(replace(f, weight=1) for f in child_mix.formats))
-        common = dict(model=model, self_moves=True, mechanics_revision=foundation.MECHANICS)
+        common = dict(model=model, self_moves=True, set_posterior_law=cls.version, mechanics_revision=foundation.MECHANICS)
         cls.trunk = NS(**common, **foundation.training_fields('trunk', games=9 * ROUND), set_source_mixture=trunk_mix)
         cls.document = dict(model=model.metadata(), self_moves=True, mechanics_revision=foundation.MECHANICS,
                             run_id='trunk', pool_sha256=cls.trunk.pool_sha256, iterations=[batch(i) for i in range(9)])
         mixtures.write_declaration(cls.document, trunk_mix)
+        from pokezero.mixture_layers import fields
+        cls.document.update(fields(trunk_mix, foundation.MECHANICS, cls.version))
         cls.trunk.manifest = lambda: cls.document
         (cls.root / 'declaration.json').write_text(run._json(cls.document))
         runtime = trainer.create(model, loss, train, config, enable_v5=True, self_moves=True, device='cpu',
-                                 mechanics_revision=foundation.MECHANICS, set_source_mixture=trunk_mix)
+                                 mechanics_revision=foundation.MECHANICS, set_source_mixture=trunk_mix,
+                                 set_posterior_law=cls.version)
         cls.snapshots = [run.Snapshot(-1, 'init.pt', '1'*64, 'init.npz', '2'*64, run._sha(model.metadata()))]
         cls.pointers = {}
         end = 0
@@ -84,6 +92,7 @@ class FrozenTests(unittest.TestCase):
         cls.child_doc = dict(run_id='child', model=model.metadata(), mechanics_revision=foundation.MECHANICS,
                              self_moves=True, iterations=[batch(10), batch(11)], opponent_pool=cls.pool.metadata())
         mixtures.write_declaration(cls.child_doc, child_mix)
+        cls.child_doc.update(fields(child_mix, foundation.MECHANICS, cls.version))
         parent = cls.resolve()
         cls.config = replace(config, campaign=None)
         specialized = cls.specialize(parent)
@@ -92,7 +101,7 @@ class FrozenTests(unittest.TestCase):
         binding = state.specialize_binding(parent, optimizer='carry', lr_schedule='carry')
         (cls.out / state.PARENT_RECEIPT).write_text(run._json(binding))
         cls.first = fused.publish_specialized_initializer(cls.out, specialized, cls.child, binding, None,
-            model_sha256=cls.cut.model_sha256, run_declaration=(None, foundation.MECHANICS, None, None),
+            model_sha256=cls.cut.model_sha256, run_declaration=fused._run_declaration(cls.child),
             lineage=[parent['frozen_identity']])
 
     @classmethod
@@ -101,13 +110,13 @@ class FrozenTests(unittest.TestCase):
             parent_declaration=parent['declaration'], optimizer='carry', lr_schedule='carry', model_config=cls.child.model,
             loss_config=cls.child.loss, train_config=cls.child.train, v2_config=cls.config, device='cpu', self_moves=True,
             set_source=None, mechanics_revision=foundation.MECHANICS, set_source_mixture=cls.child.set_source_mixture,
-            start_game=parent['origin'][2], end_game=10 * ROUND, linear_tail=1e-6)
+            set_posterior_law=cls.version, start_game=parent['origin'][2], end_game=10 * ROUND, linear_tail=1e-6)
 
     @staticmethod
     def export(root, runtime, plan, i, lineage, *, parent_checkpoint_sha256=None):
         suffix = f'-{i:032x}'
         pt, actor = f'artifacts/train-{i}{suffix}.pt', f'artifacts/actor-{i}{suffix}.npz'
-        receipt = trainer.save_checkpoint(root / pt, runtime, run_declaration=(None, foundation.MECHANICS, None, None))
+        receipt = trainer.save_checkpoint(root / pt, runtime, run_declaration=fused._run_declaration(plan))
         meta = mixture_actor.export(root / pt, root / actor,
                                     plan=plan, trained_from=lineage, expected_checkpoint_sha256=receipt['sha256'],
                                     parent_checkpoint_sha256=parent_checkpoint_sha256)
@@ -218,7 +227,7 @@ class FrozenTests(unittest.TestCase):
             saved['reports'], args, enable_v5=True, device='cpu', v2_config=replace(self.config, campaign=schedule),
             expected_model_config=self.child.model, expected_loss_config=self.child.loss,
             expected_train_config=self.child.train, expected_self_moves=True, mechanics_revision=foundation.MECHANICS,
-            set_source_mixture=self.child.set_source_mixture)
+            set_source_mixture=self.child.set_source_mixture, set_posterior_law=self.version)
         fused._validate_lr_start_reports(cold, saved['reports'], self.child, asdict(args.lr_start),
                                          origin=parent['origin'], initial_campaign=schedule)
         reloaded = mixture_actor.load_frozen_ancestors(self.child, parent)

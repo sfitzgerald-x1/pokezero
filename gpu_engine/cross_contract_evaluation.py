@@ -98,14 +98,14 @@ def _metadata(path):
         return _strict_json(archive['metadata_json'].tobytes(), context='actor'), digest
 
 
-def _mixture(path, meta, digest, engine_root, token, vocabulary, wise_ft, expected_sha256):
+def _mixture(path, meta, digest, engine_root, token, vocabulary, wise_ft, expected_sha256, checkpoint):
     params, model, shared, conditioning = _load_mixture_archive(
-        path, meta, digest, engine_root, vocabulary, wise_ft, expected_sha256)
+        path, meta, digest, engine_root, vocabulary, wise_ft, expected_sha256, checkpoint)
     value, row = _token(token, conditioning, shared)
-    return params, model, shared, value, row
+    return params, model, shared, value, row, conditioning
 
 
-def _load_mixture_archive(path, meta, digest, engine_root, vocabulary, wise_ft, expected_sha256):
+def _load_mixture_archive(path, meta, digest, engine_root, vocabulary, wise_ft, expected_sha256, checkpoint=None):
     from pokezero import mixture_runtime, set_source_mixture as mixtures, shared_gen3_vocab as vocab
     from . import mixture_actor, v5_model
     from .v2_engine_eval_runner import _strict_json
@@ -113,10 +113,19 @@ def _load_mixture_archive(path, meta, digest, engine_root, vocabulary, wise_ft, 
     def read(file):
         return _strict_json(Path(file).read_bytes(), context='mixture input')
 
+    from pokezero import mixture_layers
+    supplied = meta
     mixture = mixtures.read_declaration(meta)
     if mixture is None or meta.get('self_moves') is not True:
         raise ValueError('a self_moves mixture is required')
-    if meta['schema'] == mixture_actor.WISE_SCHEMA:
+    schema = meta['schema']
+    if schema in (mixture_actor.LAW_SCHEMA, mixture_actor.WISE_LAW_SCHEMA):
+        from pokezero.v5_contract import _binding
+        _binding(expected_sha256)
+        _binding(checkpoint)
+        if digest != expected_sha256 or meta['checkpoint_sha256'] != checkpoint:
+            raise ValueError('mixture archive or checkpoint pin differs')
+    if schema in (mixture_actor.WISE_SCHEMA, mixture_actor.WISE_LAW_SCHEMA):
         if not wise_ft or vocabulary:
             raise ValueError('a blend requires its wise-ft specification and uses its verified parent vocabulary')
         params, meta, trunk, fork = mixture_actor.load_wise_ft(
@@ -140,10 +149,14 @@ def _load_mixture_archive(path, meta, digest, engine_root, vocabulary, wise_ft, 
         recorded = mixture_runtime._identity(identity.get('run_id'), identity.get('pool_sha256'),
                                              [(rows[0], (rows[1] - rows[0]) // 2)],
                                              identity.get('pool_addressing', 'global'))
-        plan = SimpleNamespace(model=model, self_moves=True, set_source_mixture=mixture)
+        plan = SimpleNamespace(model=model, self_moves=True, set_source_mixture=mixture,
+                               mechanics_revision=ENGINE_MECHANICS_REVISION,
+                               set_posterior_law=3 if schema == mixture_actor.LAW_SCHEMA else None)
         mixture_runtime.check_plan(plan, context='diagnostic')
         params, model, meta = mixture_actor._load(path, plan, mixture, ENGINE_MECHANICS_REVISION,
                                                   [recorded], digest, meta['checkpoint_sha256'])
+    if not mixture_layers._same(dict(supplied, weights_archive_sha256=digest), meta):
+        raise ValueError('archive differs from supplied metadata')
     ids = ([i for i in vocab.from_document(document).format_ids if i not in mixtures.RESERVED_FORMATS]
            if document is not None else [item.format_id for item in mixture.formats])
     shared = vocab.load_shared_gen3_vocabulary(engine_root, format_ids=ids)
@@ -175,7 +188,8 @@ def _check_calc(world, model, layer):
         raise ValueError('calculator differs from the April vocabulary, dex or law')
 
 
-def _reader(path, kind, world, *, token='UNKNOWN', vocabulary=None, wise_ft=None, expected_sha256=None):
+def _reader(path, kind, world, *, token='UNKNOWN', vocabulary=None, wise_ft=None, expected_sha256=None,
+            checkpoint=None, vocabulary_root=None):
     from pokezero import declared_binding, mechanics_revision, posterior_law_flag, set_source, set_source_mixture
     from pokezero.checkpoint_self_moves import archive_self_moves
     from pokezero.live_protocol_actor import ActorContract
@@ -183,21 +197,34 @@ def _reader(path, kind, world, *, token='UNKNOWN', vocabulary=None, wise_ft=None
 
     meta, digest = _metadata(path)
     schema = meta['schema']
-    if schema == mixture_actor.WISE_SCHEMA and not expected_sha256:
+    if schema in (mixture_actor.WISE_SCHEMA, mixture_actor.WISE_LAW_SCHEMA) and not expected_sha256:
         raise ValueError('WiSE-FT requires an explicit archive SHA256')
     if expected_sha256 is not None and digest != expected_sha256:
         raise ValueError('actor archive SHA256 differs from the supplied digest')
-    actual = {mixture_actor.ARCHIVE_SCHEMA: 'mixture', mixture_actor.WISE_SCHEMA: 'mixture',
+    if checkpoint is not None and (type(checkpoint) is not str or meta.get('checkpoint_sha256') != checkpoint):
+        raise ValueError('checkpoint SHA256 differs')
+    actual = {mixture_actor.LAW_SCHEMA: 'mixture', mixture_actor.WISE_LAW_SCHEMA: 'mixture',
+              mixture_actor.ARCHIVE_SCHEMA: 'mixture', mixture_actor.WISE_SCHEMA: 'mixture',
               v5_model.ARCHIVE_SCHEMA: 'v5', 'pokezero.gpu_champion_forward.v1': 'champion'}.get(schema)
     if actual is None or kind not in ('auto', actual):
         raise ValueError(f'unexpected {kind} actor schema {schema!r}')
     contract = ActorContract.champion()
     law = value = row = calc = None
     if actual == 'mixture':
-        if posterior_law_flag.read_declaration(meta) != (None, None):
-            raise ValueError('mixture archives cannot declare a single-source law')
-        params, model, shared, value, row = _mixture(
-            path, meta, digest, world.show['root'], token, vocabulary, wise_ft, expected_sha256)
+        from pokezero.mixture_layers import resolve_target
+        law = posterior_law_flag.read_declaration(meta)[0]
+        if law is not None and world.ruleset is None:
+            raise ValueError('mixture law requires an explicit ruleset and set_source_root')
+        params, model, shared, value, row, conditioning = _mixture(
+            path, meta, digest, vocabulary_root or world.show['root'], token, vocabulary, wise_ft, expected_sha256, checkpoint)
+        producer = SimpleNamespace(model=model, self_moves=True, mechanics_revision=ENGINE_MECHANICS_REVISION,
+                                   set_source_mixture=set_source_mixture.read_declaration(meta),
+                                   set_posterior_law=law, conditioning_mixture=conditioning)
+        resolved = resolve_target(producer, world.ruleset or (APRIL if world.name == 'april' else 'gen3rb-2026-12'),
+                                  world.april_checkout if world.name == 'april' else world.engine_checkout,
+                                  world.generator['root'], shared, value)
+        if resolved.source.metadata.source_hash != world.source.metadata.source_hash:
+            raise ValueError('diagnostic source differs from resolved target')
         shared.admit_labels(world.source_labels)
         variants = [v for u in world.source.universes.values() for v in u.variants]
         species = {v.species for v in variants}
@@ -205,7 +232,7 @@ def _reader(path, kind, world, *, token='UNKNOWN', vocabulary=None, wise_ft=None
                             moves={m for v in variants for m in v.moves}, abilities={v.ability for v in variants},
                             items={v.item for v in variants if v.item})
         category = shared.category
-        contract = replace(world.engine_contract, self_moves=True)
+        contract = replace(world.engine_contract, self_moves=True, set_posterior_law=law)
     else:
         if vocabulary or wise_ft or set_source_mixture.read_declaration(meta) is not None or 'damage_calc' in meta:
             raise ValueError('unexpected legacy actor options or layers')
@@ -247,6 +274,8 @@ def _reader(path, kind, world, *, token='UNKNOWN', vocabulary=None, wise_ft=None
                     self_moves=contract.self_moves, law=law, calc=calc and calc['version'],
                     calc_tables_sha256=calc and calc['tables_sha256'], conditioning_token=value, format_row=row,
                     switch_legality=contract.switch_legality, layers=model.layers, width=model.width)
+    if actual == 'mixture' and (law is not None or world.ruleset is not None):
+        identity['target'] = resolved.identity
     return Reader(params, model, category, contract.encoder_masks(), identity)
 
 
@@ -265,22 +294,30 @@ class World:
     april_source: object
     source_labels: object
     name: str
+    engine_checkout: object
+    ruleset: str | None
+    generator_info: dict
 
     @property
     def generator(self):
-        return self.april if self.name == 'april' else self.show
+        return self.generator_info
 
     @property
     def domain(self):
         return f'pokezero-cross-contract-{self.name}-v1'
 
 
-def _world(april_root, engine_root, name='april'):
+def _world(april_root, engine_root, name='april', *, ruleset=None, set_source_root=None):
     from pokezero import declared_binding, search_tables, set_source, v5_evaluation
     from pokezero.live_protocol_actor import ActorContract
     from pokezero.randbat import Gen3RandbatSource
     from . import mechanics_guard, mixture_evaluation, pin_gate, v2_engine_eval_runner
 
+    if ruleset is not None:
+        requested = mixture_evaluation.wire_ruleset(ruleset)
+        if (not set_source_root or (name == 'april') != (requested.name == APRIL)
+                or name == 'april' and Path(april_root).resolve() != Path(set_source_root).resolve()):
+            raise ValueError('target ruleset and generator checkout must agree')
     if not april_root or not engine_root:
         raise ValueError('both the April and engine Showdown checkouts are required')
     node = Path(shutil.which('node') or 'node').resolve(strict=True)
@@ -299,7 +336,7 @@ def _world(april_root, engine_root, name='april'):
     pin = search_tables.verify_root('pinned', april['root'])
     if search_tables.executed_digest(april['root'], node=str(node)) != pin.executed_sha256:
         raise ValueError('April generator build differs')
-    target = mixture_evaluation.target_ruleset('gen3rb-2026-12')
+    target = mixture_evaluation.target_ruleset('gen3rb-2026-12' if name == 'april' else ruleset or 'gen3rb-2026-12')
     contract = ActorContract.for_set_source(target.set_source, target.mechanics_revision)
     mechanics_guard.require_contract_engine_mechanics(contract, context='diagnostic')
     show, current = checkout(engine_root, contract, target.simulator_compiled_tree_sha256)
@@ -319,24 +356,27 @@ def _world(april_root, engine_root, name='april'):
     april_source = source
     source_labels = labels
     dex = declared_binding.checked_dex(current)
-    if name == 'december':
-        if target.set_source != DECEMBER:
-            raise ValueError('unexpected December source')
-        tables = set_source.load(DECEMBER, set_source_root=show['root'], mechanics_root=show['root'],
+    generator = april
+    if name != 'april':
+        root = str(Path(set_source_root or show['root']).resolve(strict=True))
+        tables = set_source.load(target.set_source, set_source_root=root, mechanics_root=show['root'],
                                  dex=dex, node=str(node))
+        generator = dict(root=root, commit=tables.world.pin.showdown_commit,
+                         compiled_tree_sha256=pin_gate._measure_compiled_tree(Path(root)))
         source = tables.world.source
         source_labels = tables.label_vocabulary
         v2_engine_eval_runner._refuse_law_prior_override(source.metadata.source_hash)
     # Only the header supplies mechanics. Actual teams are packed separately to
     # retain explicit gender and happiness, as in the registered V2 decoder.
     stream = subprocess.check_output([node, Path(__file__).with_name('generate_snapshot_teams.cjs'),
-                                      april['root'] if name == 'april' else show['root'],
+                                      generator['root'],
                                       show['root'], '1', '0', ENGINE_MECHANICS_REVISION])
     metadata = json.loads(stream.splitlines()[0])
     mechanics_guard.require_pool_engine_mechanics(metadata, declared=ENGINE_MECHANICS_REVISION, context='diagnostic')
     if metadata['compiled_tree']['sha256'] != show['compiled_tree_sha256']:
         raise ValueError('constructor build differs from engine')
-    return World(april, old, show, contract, dex, source, labels, dex_labels, legacy, metadata, april_source, source_labels, name)
+    return World(april, old, show, contract, dex, source, labels, dex_labels, legacy, metadata, april_source, source_labels, name,
+                 current, ruleset, generator)
 
 
 # Same generator and four little-endian words as regenerate_packed.cjs, with
@@ -429,7 +469,7 @@ def _play(world, a, b, rows, batch_size, max_requests):
         if (world.name == 'april' and first.source is second.source and first.masks == second.masks
                 and a.identity['category_vocabulary_sha256'] == b.identity['category_vocabulary_sha256']):
             rival = rival._replace(belief=own.belief)
-        allow_oov = world.name == 'december' and b.identity['kind'] != 'mixture'
+        allow_oov = world.name != 'april' and b.identity['kind'] != 'mixture'
         if not allow_oov:
             _check_team_categories(arrays, rival, b.vocabulary, world.metadata)
         choose_b = device._policy(b, allow_oov=allow_oov)
@@ -453,14 +493,28 @@ def _play(world, a, b, rows, batch_size, max_requests):
 
 def evaluate(*, candidate, opponent=None, opponent_kind='auto', conditioning_token='UNKNOWN',
              opponent_conditioning_token=None, games=2, seed=0, batch_size=2, max_requests=250,
-             april_root=None, engine_root=None, world='april', set_source=None, candidate_vocabulary=None,
+             april_root=None, engine_root=None, world=None, set_source=None, candidate_vocabulary=None,
              opponent_vocabulary=None, candidate_wise_ft=None, opponent_wise_ft=None,
-             candidate_sha256=None, opponent_sha256=None):
+             candidate_sha256=None, opponent_sha256=None, ruleset=None, set_source_root=None, vocabulary_root=None,
+             candidate_checkpoint_sha256=None, opponent_checkpoint_sha256=None):
     start = time.perf_counter()
     _validate(games, batch_size, seed, max_requests)
-    if world not in SOURCES or set_source not in (None, SOURCES[world]):
-        raise ValueError('invalid world or inconsistent set source')
-    set_source = SOURCES[world]
+    if ruleset is not None:
+        from .mixture_evaluation import wire_ruleset
+        target = wire_ruleset(ruleset)
+        if not set_source_root or world is not None or set_source is not None:
+            raise ValueError('explicit ruleset requires set_source_root and excludes legacy selectors')
+        set_source = target.set_source or APRIL
+        world = {APRIL: 'april', DECEMBER: 'december'}.get(set_source, ruleset)
+        if world == 'april':
+            if april_root and Path(april_root).resolve() != Path(set_source_root).resolve():
+                raise ValueError('April roots differ')
+            april_root = set_source_root
+    else:
+        world = 'april' if world is None else world
+        if set_source_root or world not in SOURCES or set_source not in (None, SOURCES[world]):
+            raise ValueError('invalid world or inconsistent set source')
+        set_source = SOURCES[world]
     baseline = opponent_kind == 'max_damage' or (opponent_kind == 'auto' and opponent == 'max_damage')
     if baseline and (opponent not in (None, 'max_damage') or opponent_wise_ft or opponent_vocabulary
                      or opponent_sha256 is not None):
@@ -469,11 +523,13 @@ def evaluate(*, candidate, opponent=None, opponent_kind='auto', conditioning_tok
         raise ValueError('opponent archive required')
     world = _world(april_root or os.getenv('POKEZERO_SHOWDOWN_ROOT'),
                    engine_root or os.getenv('POKEZERO_ENGINE_SHOWDOWN_ROOT') or os.getenv('POKEZERO_SEARCH_TABLES_ROOT_24C80EEF'),
-                   world)
+                   world, ruleset=ruleset, set_source_root=set_source_root)
     a = _reader(candidate, 'mixture', world, token=conditioning_token,
+                checkpoint=candidate_checkpoint_sha256, vocabulary_root=vocabulary_root,
                 vocabulary=candidate_vocabulary, wise_ft=candidate_wise_ft, expected_sha256=candidate_sha256)
     b = None if baseline else _reader(opponent, opponent_kind, world,
                                       token=conditioning_token if opponent_conditioning_token is None else opponent_conditioning_token,
+                                      checkpoint=opponent_checkpoint_sha256, vocabulary_root=vocabulary_root,
                                       expected_sha256=opponent_sha256,
                                       vocabulary=opponent_vocabulary, wise_ft=opponent_wise_ft)
     if opponent_conditioning_token is not None and (b is None or b.identity['kind'] != 'mixture'):
@@ -508,9 +564,13 @@ def parser():
     p.add_argument('--opponent-conditioning-token', help='defaults to the candidate token for a mixture')
     for role in ('candidate', 'opponent'):
         p.add_argument(f'--{role}-sha256', help='expected archive digest (required for WiSE-FT and alternate 9375 exports)')
+        p.add_argument(f'--{role}-checkpoint-sha256')
         p.add_argument(f'--{role}-vocabulary', type=Path)
         p.add_argument(f'--{role}-wise-ft', type=Path)
-    p.add_argument('--world', choices=SOURCES, default='april')
+    p.add_argument('--world', choices=SOURCES)
+    p.add_argument('--ruleset')
+    p.add_argument('--set-source-root', type=Path)
+    p.add_argument('--vocabulary-root', type=Path)
     p.add_argument('--set-source', choices=SOURCES.values(), help='optional assertion of the selected source')
     p.add_argument('--april-root', type=Path)
     p.add_argument('--engine-root', '--engine-showdown-root', type=Path)

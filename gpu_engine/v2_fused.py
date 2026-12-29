@@ -80,7 +80,7 @@ def journal(run):
 # name). These declaration keys it cannot carry: a config naming one is refused rather than launched without it.
 # learner_token_backward among them: the diagnostic route has no fixed start-up, so it refuses the declaration rather
 # than silently dropping it.
-CONFIG_UNCARRIED_KEYS = ('set_source_sha256', 'set_posterior_law_sha256', 'v5_calc', 'v5_calc_sha256',
+CONFIG_UNCARRIED_KEYS = ('mixture_law', 'set_source_sha256', 'set_posterior_law_sha256', 'v5_calc', 'v5_calc_sha256',
                          'learner_token_backward')
 # Likewise the declared learner options and the set-source mixture, which only a compact --declaration run carries.
 CONFIG_UNCARRIED_OPTIONS = ('lr_trunk', 'fork_tail_end_lr', 'learner_matmul_precision', 'set_source_mixture',
@@ -199,7 +199,11 @@ def prepare(args):
                                                     plan.mechanics_revision), context='training launch')
         options['checkout'] = checkout
     if mixture is not None:
+        from pokezero.mixture_layers import roots
         from pokezero.mixture_runtime import prepare_formats
+        declared.update(roots(plan))
+        if roots(plan) and (getattr(args, 'branch_from', None) or getattr(args, 'adopt_2m_prefix_runtime', None)):
+            raise ValueError('mixture law does not support branch or prefix adoption')
         begin = time.perf_counter();formats = prepare_formats(inputs, checkout=checkout)
         return dict(declared=declared, plan=plan, prepared=None, pool=None, gender=gender, material=None, formats=formats,
             preparation_seconds=time.perf_counter() - begin, checkout=checkout)
@@ -240,13 +244,16 @@ def _plan_declaration(plan):
 def _run_declaration(plan):
     """A declared run's (set source, mechanics revision, law version, calculator commitment), read from the ADMITTED
     PLAN, for the trainer to compare what it saves with; None for an undeclared run (its save is exactly as before)."""
-    return _plan_declaration(plan) if _declared(plan) else None
+    from pokezero.mixture_layers import origin
+    return origin(plan) if _declared(plan) else None
 
 
 def run_provenance(plan, *, reference_run, first, parent_root=None, parent_declaration=None, ancestor_root=None):
     """The proof of pre-layer provenance (gpu_engine.layer_provenance) for a declared run that commits a calculator or
     declares a law: proved from the reference run's declaration (no parent) or the cooldown parent's (and its
     ancestor's), never from the archives it admits. None otherwise: nothing changes for any other run."""
+    if getattr(plan, 'set_source_mixture', None) is not None:
+        return None
     if not _declared(plan) or (getattr(plan, 'v5_calc_sha256', None) is None
                                and getattr(plan, 'set_posterior_law', None) is None):
         return None
@@ -276,6 +283,8 @@ def warm_starts(plan, provenance, snapshot, loads, *, calculator, law):
     holds (a branch restart's source shares this run's declaration, so never). A declared run first narrows the
     requested flags to the layers its declaration actually has (a run without a calculator or without a law adds
     neither, and needs no proof for it). Undeclared runs: unchanged."""
+    if getattr(plan, 'set_source_mixture', None) is not None:
+        return False, False
     if _declared(plan):
         calculator = calculator and getattr(plan, 'v5_calc_sha256', None) is not None
         law = law and getattr(plan, 'set_posterior_law', None) is not None
@@ -1171,9 +1180,11 @@ def _frozen_parent_slots(root, state, declaration, child, snapshots, cut, mixtur
             raise ValueError('frozen ancestor differs from the committed parent round')
         checkpoint = mixture_actor.verify_parent_checkpoint(
             root, snapshot, mixture, declaration['mechanics_revision'],
-            declaration.get('self_moves', False), _parent_proof(root, state, snapshot, snapshot.checkpoint_sha256), window)
+            declaration.get('self_moves', False), _parent_proof(root, state, snapshot, snapshot.checkpoint_sha256), window,
+            version=declaration.get('set_posterior_law'))
         frozen.append((snapshot, checkpoint))
-    return dict(frozen_identity=identity, frozen=frozen, frozen_root=root)
+    return dict(frozen_identity=identity, frozen=frozen, frozen_root=root,
+                frozen_model=declaration['model'], frozen_self_moves=declaration.get('self_moves', False))
 
 
 def specialize_parent(root, checkpoint_sha256, lr_start_policy, *, child_declaration, parent_declaration_path=None,
@@ -1237,12 +1248,31 @@ def specialize_parent(root, checkpoint_sha256, lr_start_policy, *, child_declara
     declared = {name: declaration.get(name) for name in ('set_source', 'mechanics_revision', 'set_posterior_law',
                                                          'v5_calc_sha256')}
     declared['set_source_mixture'] = read_mixture(declaration, context='specialize parent declaration')
+    from types import SimpleNamespace
+    from pokezero import mixture_layers as layers
+    child_mix = read_mixture(child_declaration, context='specialize child')
+    if ('mixture_law' in declaration or 'mixture_law' in child_declaration) and (
+            child_mix is None or declared['set_source_mixture'] is None):
+        raise ValueError('mixture law requires a mixture parent and child')
+    if child_mix is not None and declared['set_source_mixture'] is not None:
+        producer = SimpleNamespace(**declared, self_moves=declaration.get('self_moves', False))
+        child = SimpleNamespace(set_source_mixture=child_mix, mechanics_revision=child_declaration['mechanics_revision'],
+                                set_posterior_law=child_declaration.get('set_posterior_law'),
+                                self_moves=child_declaration.get('self_moves', False))
+        layers.read_layers(declaration, producer, 'specialize parent')
+        layers.read_layers(child_declaration, child, 'specialize child')
+        layers.compatible(producer, child)
+        if layers.roots(child) and (report.get('snapshot') != asdict(snapshot)
+                                    or declaration['model'] != child_declaration['model']):
+            raise ValueError('mixture parent cut or architecture differs')
     token_backward = v2_fused_state.token_backward(training.get('mode', {}))
     check_cooldown_parent_token_backward(dict(learner_token_backward=token_backward))
     extra = {}
+    if child_mix is not None and 'mixture_law' in child_declaration:
+        extra.update(child_layers=layers.roots(child), parent_layers=layers.roots(producer))
     if 'frozen_ancestors' in child_declaration.get('opponent_pool', {}):
-        extra = _frozen_parent_slots(root, state, declaration, child_declaration, snapshots, snapshot,
-                                     declared['set_source_mixture'])
+        extra.update(_frozen_parent_slots(root, state, declaration, child_declaration, snapshots, snapshot,
+                                         declared['set_source_mixture']))
     return dict(snapshot=snapshot, snapshot_record=asdict(snapshot), history=(), declaration=declared, **extra,
                 origin=(training['steps'], training['rows'], end_game), row_order=state['row_order'],
                 declaration_sha256=state['declaration_sha256'], declaration_identity=identity, parent_games=parent_games,
@@ -1266,14 +1296,21 @@ def training_lineage(parent_root, ancestor_root, *, parent_declaration_path=None
 def mixture_scratch_binding(plan, declaration_sha256):
     """What a fresh mixture run's own initializer receipt is bound to. ``weights_seed`` is the seed ``v5_training.create``
     initializes the weights from: the train config's, never the plan's selection seed."""
-    return dict(fork_mode='mixture_scratch', declaration_sha256=declaration_sha256,
-                set_source_mixture_sha256=plan.set_source_mixture.sha256, weights_seed=plan.train.seed)
+    from pokezero.mixture_layers import roots
+    result = dict(fork_mode='mixture_scratch', declaration_sha256=declaration_sha256,
+                  set_source_mixture_sha256=plan.set_source_mixture.sha256, weights_seed=plan.train.seed)
+    result.update(roots(plan))
+    return result
 
 
 def create_mixture_scratch(plan, v2_config, binding, **options):
     """A fresh mixture run's runtime, initialized from the seed its receipt records."""
     from pokezero import v2_trainer as v2t
+    from pokezero.mixture_layers import roots
+    if any(binding.get(key) != value for key, value in roots(plan).items()):
+        raise ValueError('mixture initializer layer roots differ')
     runtime = v2t.create(plan.model, plan.loss, plan.train, v2_config, enable_v5=True, self_moves=plan.self_moves,
+                         set_posterior_law=getattr(plan, 'set_posterior_law', None),
                          mechanics_revision=plan.mechanics_revision, set_source_mixture=plan.set_source_mixture, **options)
     if runtime.train_config.seed != binding['weights_seed']:
         raise ValueError(f"the weights were initialized from seed {runtime.train_config.seed}, but the receipt records "

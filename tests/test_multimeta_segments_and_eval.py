@@ -598,6 +598,9 @@ class SegmentedPlanTests(unittest.TestCase):
         cls.root = Path(directory.name).resolve()
         cls.enterClassContext(lineages.registered(JUNE, SEPTEMBER, JANUARY))
         cls.recipe = lineages.recipe(cls.root)
+        if getattr(cls, 'version', None) == 3:
+            cls.recipe['schema'] = builder.LAW_SCHEMA
+            cls.recipe['options']['set_posterior_law'] = 3
         cls.trunk_spans = spans(20 * MILLION, 10 * MILLION, 40)
         cls.manifests = {name: month_manifest(cls.root, name, cls.trunk_spans) for name in (JUNE, SEPTEMBER)}
         cls.manifests[JANUARY] = month_manifest(cls.root, JANUARY, spans(0, 8 * MILLION, 2))

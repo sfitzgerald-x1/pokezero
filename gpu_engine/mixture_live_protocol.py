@@ -36,9 +36,13 @@ def _token(token, mixture, shared):
     return cross._token(token, mixture, shared)
 
 
-def _target(showdown_root, world):
+def _target(showdown_root, world, ruleset=None):
     if world not in (None, 'april', 'december'):
         raise ValueError('expected april or december')
+    if ruleset is not None:
+        target = mixture_evaluation.wire_ruleset(ruleset)
+        if world is not None or showdown_root is None:
+            raise ValueError('explicit ruleset requires a mechanics checkout and excludes world')
     variable = 'POKEZERO_ENGINE_SHOWDOWN_ROOT' if world == 'december' else 'POKEZERO_SHOWDOWN_ROOT'
     root = showdown_root or os.getenv(variable)
     if not root:
@@ -46,7 +50,8 @@ def _target(showdown_root, world):
     root = str(Path(root).resolve(strict=True))
     revision = require_checkout_simulator_revision(root, context='mixture wire')
     actual = 'april' if revision == live.CHAMPION_SHOWDOWN_REVISION else 'december'
-    target = mixture_evaluation.wire_ruleset(cross.APRIL if actual == 'april' else 'gen3rb-2026-12')
+    if ruleset is None:
+        target = mixture_evaluation.wire_ruleset(cross.APRIL if actual == 'april' else 'gen3rb-2026-12')
     base = live.ActorContract.for_set_source(target.set_source, target.mechanics_revision)
     if revision != base.showdown_revision or world not in (None, actual):
         raise ValueError('target checkout differs from requested April or December world')
@@ -90,11 +95,12 @@ def _provenance(factory, showdown_root):
     issued = _ISSUED.get(factory)
     if issued is None or issued[0] != factory.contract.namespace or issued[1] != Path(showdown_root).resolve():
         raise ValueError('original mixture wire factory and target checkout required')
-    return dict(issued[2])
+    return json.loads(issued[2])
 
 
 def load_mixture_factory(archive_path, *, conditioning_token='unknown', showdown_root=None, world=None,
                          expected_archive_sha256=None, expected_checkpoint_sha256=None,
+                         ruleset=None, set_source_root=None, vocabulary_root=None, vocabulary=None,
                          deterministic=True, compute_dtype='float32', allow_maybe_trapped_switches=False):
     """Infer the world from the target checkout unless explicitly pinned.
 
@@ -105,7 +111,7 @@ def load_mixture_factory(archive_path, *, conditioning_token='unknown', showdown
             or compute_dtype not in ('float32', 'bfloat16')):
         raise ValueError('expected boolean policy flags and float32 or bfloat16')
     meta, digest = cross._metadata(archive_path)
-    if type(meta) is not dict or meta.get('schema') != mixture_actor.ARCHIVE_SCHEMA:
+    if type(meta) is not dict or meta.get('schema') not in (mixture_actor.ARCHIVE_SCHEMA, mixture_actor.LAW_SCHEMA):
         raise ValueError(f'expected {mixture_actor.ARCHIVE_SCHEMA}')
     checkpoint = meta.get('checkpoint_sha256')
     v5_contract._binding(checkpoint)
@@ -117,22 +123,36 @@ def load_mixture_factory(archive_path, *, conditioning_token='unknown', showdown
         v5_contract._binding(expected_checkpoint_sha256)
         if expected_checkpoint_sha256 != checkpoint:
             raise ValueError('mixture checkpoint SHA256 differs')
-    if (meta.get('self_moves') is not True or posterior_law_flag.read_declaration(meta) != (None, None)
-            or any(key in meta for key in mixture_actor.REFUSED_LAYERS)):
-        raise ValueError('expected self_moves=True without single-source layers')
-    base, checkout = _target(showdown_root, world)
-    vocabulary_root = checkout.root
-    if base.set_source is None:
-        vocabulary_root = os.getenv('POKEZERO_ENGINE_SHOWDOWN_ROOT') or vocabulary_root
+    version = posterior_law_flag.read_declaration(meta)[0]
+    if (meta.get('self_moves') is not True or any(key in meta for key in mixture_actor.REFUSED_LAYERS)
+            or (version is not None) != (meta['schema'] == mixture_actor.LAW_SCHEMA)):
+        raise ValueError('expected self_moves=True and a matching raw mixture schema')
+    if version is not None and (version != 3 or not ruleset or not expected_archive_sha256 or not expected_checkpoint_sha256):
+        raise ValueError('mixture law requires an explicit ruleset and archive and checkpoint pins')
+    if (ruleset is None) != (set_source_root is None):
+        raise ValueError('ruleset and set_source_root must be supplied together')
+    base, checkout = _target(showdown_root, world, ruleset)
+    if vocabulary_root is None:
+        vocabulary_root = (os.getenv('POKEZERO_ENGINE_SHOWDOWN_ROOT') if base.set_source is None else None) or checkout.root
     params, model, shared, mixture = cross._load_mixture_archive(
-        archive_path, meta, digest, vocabulary_root, None, None, expected_archive_sha256)
+        archive_path, meta, digest, vocabulary_root, vocabulary, None, expected_archive_sha256, expected_checkpoint_sha256)
     token, row = _token(conditioning_token, mixture, shared)
     dex = declared_binding.checked_dex(checkout)
-    source, labels = _source(base, checkout, dex, shared)
+    if ruleset is None:
+        source, labels = _source(base, checkout, dex, shared)
+    else:
+        from types import SimpleNamespace
+        from pokezero.mixture_layers import resolve_target
+        producer = SimpleNamespace(model=model, self_moves=True, set_source_mixture=mixture,
+                                   mechanics_revision=meta['mechanics_revision'], set_posterior_law=version)
+        target = resolve_target(producer, ruleset, checkout, set_source_root, shared, token)
+        base, source, labels = target.contract, target.source, target.labels
     if source.metadata.source_hash != base.belief_set_source_hash:
         raise ValueError('target belief source differs')
-    provenance = dict(archive_schema=mixture_actor.ARCHIVE_SCHEMA, set_source_mixture_sha256=mixture.sha256,
+    provenance = dict(archive_schema=meta['schema'], set_source_mixture_sha256=mixture.sha256,
                       conditioning_token=token, format_row=row, category_vocab_size=shared.size)
+    if ruleset is not None:
+        provenance.update(target_identity=target.identity, producer_archive_sha256=digest)
     # Issue only from the archive reader's rebuilt shared rows and the admitted target.
     base.require_set_source_fields()
     values = dict(vars(base), checkpoint_sha256=checkpoint, model_config_sha256=v5_contract._sha(model.metadata()),
@@ -149,8 +169,16 @@ def load_mixture_factory(archive_path, *, conditioning_token='unknown', showdown
     # MODEL_INPUTS cross into the shared model, never the adapter's label axis.
     adapter = v5_observation.compile_adapter(catalog, model_config=replace(model, label_vocabulary=labels))
     encoder = CompiledEncoderFunctions(catalog)
-    append = jax.jit(lambda encoded, state, side:
-                     v5_observation.append_device(encoded, state, adapter, observer_sides=side))
+    if version is None:
+        append = jax.jit(lambda encoded, state, side:
+                         v5_observation.append_device(encoded, state, adapter, observer_sides=side))
+        encode = encoder.encode_step
+    else:
+        append = jax.jit(lambda encoded, state, side, post:
+                         v5_observation.append_law_device(encoded, state, adapter, observer_sides=side, law_inputs=post))
+        encode = encoder.law_encode_step
+        if encode is None:
+            raise ValueError('missing law encoder')
     params = MappingProxyType(params)
     predict = jax.jit(lambda inputs: v5_model.forward(params, inputs, model, compute_dtype=compute_dtype))
 
@@ -165,6 +193,6 @@ def load_mixture_factory(archive_path, *, conditioning_token='unknown', showdown
     factory = protocol.Factory(contract, catalog, params, model, adapter, metadata, encoder, append, forward,
                                60., deterministic, compute_dtype, allow_maybe_trapped_switches)
     protocol._FACTORIES[factory] = tuple(getattr(factory, f.name) for f in fields(factory))
-    register_factory(factory, lambda: dict(fold=encoder.step, encode=encoder.encode_step, append=append, forward=predict))
-    _ISSUED[factory] = (contract.namespace, Path(checkout.root), tuple(provenance.items()))
+    register_factory(factory, lambda: dict(fold=encoder.step, encode=encode, append=append, forward=predict))
+    _ISSUED[factory] = (contract.namespace, Path(checkout.root), json.dumps(provenance, sort_keys=True, allow_nan=False))
     return protocol.check_factory(factory)

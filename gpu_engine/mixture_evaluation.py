@@ -272,9 +272,21 @@ class World:
     dex: Any
     engine: Any
     tables: dict
+    targets: tuple = ()
 
 
-def build_world(target: Any, runtime: dict, shared: Any, *, set_source_root: str, metadata: dict, self_moves: Any) -> World:
+def table_key(plan):
+    return bool(plan.self_moves), getattr(plan, 'set_posterior_law', None)
+
+
+def side_tables(world, plan):
+    key = table_key(plan)
+    if key[1] is None and key not in world.tables:
+        return world.tables[key[0]]  # legacy standalone world
+    return world.tables[key]
+
+
+def build_world(target: Any, runtime: dict, shared: Any, *, set_source_root: str, metadata: dict, self_moves: Any = None, sides=()) -> World:
     """As ``mixture_runtime.prepare_formats`` builds one training format, without a team pool."""
     from pokezero import set_source as sources, v5_worker as worker
     from pokezero.declared_binding import checked_dex, checked_node, verify_mechanics_checkout
@@ -291,6 +303,28 @@ def build_world(target: Any, runtime: dict, shared: Any, *, set_source_root: str
         if tree != target.simulator_compiled_tree_sha256:
             raise MixtureEvaluationError(f'{context}: the {what} is another build than the rule set\'s')
     checkout = verify_mechanics_checkout(runtime, contract, context=context)
+    if sides:
+        from types import SimpleNamespace
+        from pokezero.mixture_layers import resolve_target
+        compiled, identities = {}, []
+        for side in sides:
+            plan = side.plan
+            if side.wise_ft is not None:
+                plan = SimpleNamespace(**vars(plan), conditioning_mixture=side.ancestors[0].plan.set_source_mixture)
+            resolved = resolve_target(plan, target.name, checkout, worker._absolute(set_source_root),
+                                      shared, side.spec['conditioning_id'])
+            identities.append(resolved.identity)
+            key = table_key(plan)
+            if key in compiled:
+                continue
+            if not compiled:
+                engine, compiled[key] = compile_admitted_tables(metadata, resolved.catalog, source=resolved.source,
+                                                                declared=mechanics, context=context)
+            else:
+                compiled[key] = compile_admitted_observation_tables(metadata, resolved.catalog, engine_tables=engine,
+                                                                    declared=mechanics, context=context)
+        return World(metadata, show, checked_dex(checkout), engine, compiled, tuple(identities))
+    # Standalone law-off table census, without an actor.
     tables = sources.load(target.set_source, set_source_root=worker._absolute(set_source_root), mechanics_root=checkout.root,
                           dex=checked_dex(checkout, context=context), node=checked_node(checkout, context=context),
                           shared_vocabulary=shared)
@@ -346,13 +380,13 @@ def policy_opponent(model_config: Any, tables: Any, format_row: int | None):
 
 def make_match(world: World, candidate: Side, opponent: Side | None, *, max_requests: int):
     """(compiled batch, opponent parameters). ``opponent`` None is max damage."""
-    own = world.tables[bool(candidate.plan.self_moves)]
+    own = side_tables(world, candidate.plan)
     options = {}
     if opponent is None:
         from . import v2_engine_eval_max_damage as max_damage
         rival = max_damage.opponent(max_damage.compile_tables(world.metadata['vocabulary'], world.dex), world.engine.struggle)
     else:
-        tables = world.tables[bool(opponent.plan.self_moves)]
+        tables = side_tables(world, opponent.plan)
         rival = policy_opponent(opponent.plan.model, tables, opponent.format_row)
         if tables is not own:
             options['opponent_tables'] = tables
@@ -399,7 +433,7 @@ def evaluate(document: Any, *, batch_size: int) -> dict:
         raise MixtureEvaluationError(f'WiSE-FT requires a checked bank: {unchecked}')
     world = build_world(target, candidate.runtime, candidate.shared, set_source_root=document['set_source_root'],
                         metadata=worker._record(document['constructor_metadata']),
-                        self_moves=[bool(side.plan.self_moves) for side in sides])
+                        sides=sides)
     cells = runner._declared_schedule(rows)
     arrays, genders = runner._declared_decode(rows, metadata=world.metadata, show=world.show)
     execute, rival = make_match(world, candidate, opponent, max_requests=document['max_requests'])
@@ -412,7 +446,7 @@ def evaluate(document: Any, *, batch_size: int) -> dict:
                 clusters=len(rows), team_addresses=list(addresses), bank_checked_against_training_seeds=not unchecked,
                 bank_unchecked_reasons=unchecked, max_requests=document['max_requests'], candidate=candidate.identity(),
                 opponent=MAX_DAMAGE if opponent is None else opponent.identity(),
-                result=result,
+                result=result, **(dict(targets=list(world.targets)) if any(table_key(s.plan)[1] for s in sides) else {}),
                 games=[[game.seed, game.seat, game.requests, game.capped, game.winner] for game in outcomes])
 
 
