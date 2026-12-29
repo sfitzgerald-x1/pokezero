@@ -370,7 +370,12 @@ class CensusTests(unittest.TestCase):
             expected_declaration_sha256=env['POKEZERO_CENSUS_DECLARATION_SHA256'],
             runtime=env['POKEZERO_CENSUS_RUNTIME'],
             expected_runtime_sha256=env['POKEZERO_CENSUS_RUNTIME_SHA256'], arm=env['POKEZERO_CENSUS_ARM'], enable_v5=True)
-        plan = replace(inputs.plan, set_posterior_law=3, self_moves=True, max_requests=8)
+        first_batch = inputs.plan.iterations[0][0]
+        small_games = replace(first_batch.games, game_count=4)
+        small_batch = replace(first_batch, games=small_games)
+        plan = replace(inputs.plan, set_posterior_law=3, self_moves=True, max_requests=8,
+                       iterations=((small_batch,),), continuous_schedule=None, row_permutation_seed=None,
+                       checkpoint_retention=None)
         formats = plan.set_source_mixture.formats
         self.assertEqual({f.set_source for f in formats}, {'sets-'+p for p in PINS})
         contract = ActorContract.for_set_source(formats[0].set_source, plan.mechanics_revision)
@@ -410,9 +415,9 @@ class CensusTests(unittest.TestCase):
                   {p: row for p, row in census.items() if row['shape'] != row['original_shape'] or baseline.get(p) != row})
             backend = runner.backends[name]
             roster, _, _ = fused.construct(dict(plan=plan, prepared=backend.prepared), backend,
-                                            0, current, (), None, shard=(0, 4))
+                                            0, current, (), None)
             params = (weights,) * len(roster.actor_archives)
-            counts = [1] * len(roster.groups)
+            counts = roster.counts().tolist()
             collector, _ = runner._collector(name, roster, counts, params)
             signature = mc._signature(collector, params)
             buckets.setdefault(signature, []).append(name)
