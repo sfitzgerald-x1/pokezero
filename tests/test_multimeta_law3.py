@@ -375,7 +375,7 @@ class CensusTests(unittest.TestCase):
         small_batch = replace(first_batch, games=small_games)
         plan = replace(inputs.plan, set_posterior_law=3, self_moves=True, max_requests=8,
                        historical_window=1, historical_anchor_slots=0,
-                       iterations=((small_batch,),), continuous_schedule=None, row_permutation_seed=None,
+                       iterations=((small_batch,),), continuous_schedule=None,
                        checkpoint_retention=None)
         formats = plan.set_source_mixture.formats
         self.assertEqual({f.set_source for f in formats}, {'sets-'+p for p in PINS})
