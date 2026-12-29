@@ -374,6 +374,7 @@ class CensusTests(unittest.TestCase):
         small_games = replace(first_batch.games, game_count=4)
         small_batch = replace(first_batch, games=small_games)
         plan = replace(inputs.plan, set_posterior_law=3, self_moves=True, max_requests=8,
+                       historical_window=1, historical_anchor_slots=0,
                        iterations=((small_batch,),), continuous_schedule=None, row_permutation_seed=None,
                        checkpoint_retention=None)
         formats = plan.set_source_mixture.formats
@@ -417,7 +418,7 @@ class CensusTests(unittest.TestCase):
             roster, _, _ = fused.construct(dict(plan=plan, prepared=backend.prepared), backend,
                                             0, current, (), None)
             params = (weights,) * len(roster.actor_archives)
-            counts = roster.counts.tolist()
+            counts = [max(1, int(c)) for c in roster.counts]
             collector, _ = runner._collector(name, roster, counts, params)
             signature = mc._signature(collector, params)
             buckets.setdefault(signature, []).append(name)
@@ -450,7 +451,7 @@ class CensusTests(unittest.TestCase):
                 for name in (names[0], names[1], names[0]):
                     held = runner.collectors[name][1]
                     params = (weights,) * len(held.roster.actor_archives)
-                    rebound, timings = runner._collector(name, held.roster, held.roster.counts.tolist(), params)
+                    rebound, timings = runner._collector(name, held.roster, [max(1, int(c)) for c in held.roster.counts], params)
                     self.assertIsNone(timings)
                     self.assertIs(rebound._tables, runner._tables[name])
                     compare(run(rebound, params), cold[name])
