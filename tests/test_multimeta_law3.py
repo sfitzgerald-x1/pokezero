@@ -417,7 +417,7 @@ class CensusTests(unittest.TestCase):
             roster, _, _ = fused.construct(dict(plan=plan, prepared=backend.prepared), backend,
                                             0, current, (), None)
             params = (weights,) * len(roster.actor_archives)
-            counts = roster.counts().tolist()
+            counts = roster.counts.tolist()
             collector, _ = runner._collector(name, roster, counts, params)
             signature = mc._signature(collector, params)
             buckets.setdefault(signature, []).append(name)
@@ -450,7 +450,7 @@ class CensusTests(unittest.TestCase):
                 for name in (names[0], names[1], names[0]):
                     held = runner.collectors[name][1]
                     params = (weights,) * len(held.roster.actor_archives)
-                    rebound, timings = runner._collector(name, held.roster, [1]*len(held.roster.groups), params)
+                    rebound, timings = runner._collector(name, held.roster, held.roster.counts.tolist(), params)
                     self.assertIsNone(timings)
                     self.assertIs(rebound._tables, runner._tables[name])
                     compare(run(rebound, params), cold[name])
