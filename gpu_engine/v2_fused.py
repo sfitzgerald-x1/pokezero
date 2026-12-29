@@ -1249,7 +1249,7 @@ def specialize_parent(root, checkpoint_sha256, lr_start_policy, *, child_declara
                                                          'v5_calc_sha256')}
     declared['set_source_mixture'] = read_mixture(declaration, context='specialize parent declaration')
     from types import SimpleNamespace
-    from pokezero import mixture_layers as layers
+    from pokezero import mixture_layers as layers, v5_run as runs
     child_mix = read_mixture(child_declaration, context='specialize child')
     if ('mixture_law' in declaration or 'mixture_law' in child_declaration) and (
             child_mix is None or declared['set_source_mixture'] is None):
@@ -1987,6 +1987,7 @@ def main(argv=None, *, distribution=None):
         retention_iterations.update(args.checkpoint_retention.iterations(len(plan.iterations)))
     if compact or deferred:
         from pokezero.v5_deferred_evaluation import sync_actor
+    from pokezero import mixture_layers as layers
     from pokezero.v5_deferred_evaluation import evaluation_declaration_path, sync_directory
 
     def publish_declaration():
