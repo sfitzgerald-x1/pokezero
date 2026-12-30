@@ -5,6 +5,9 @@ classes repeat the packing and the exchange with the production operations where
 """
 import copy
 from dataclasses import FrozenInstanceError, replace
+from datetime import timedelta
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import functools
 import importlib.util
 from types import SimpleNamespace as NS
@@ -128,6 +131,7 @@ class RouteTests(unittest.TestCase):
         for permutation in PERMUTATIONS:
             _, routes = routes_for(np.array([[stream, 0, 0]]), (0, 1, 0, 0), permutation)
             self.assertEqual(routes[0].source.tolist(), [2, -1])
+            self.assertEqual(len({r.local_keys_sha256 for r in routes}), len(routes))
             for route in routes[1:]:
                 self.assertEqual(route.source.tolist(), [-1, -1])
                 self.assertFalse(route.valid.any())
@@ -193,7 +197,8 @@ class RouteTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'sentinels'):
             replace(route, source=sentinel)
         for change in (dict(template_source=(route.template_source + 1) % 4), dict(calc_sha256='c' * 64),
-                       dict(version='other'), dict(sources=1), dict(template_source=None)):
+                       dict(local_keys_sha256='e' * 64), dict(version='other'), dict(sources=1),
+                       dict(template_source=None)):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 replace(route, **change)
 
@@ -341,6 +346,7 @@ class PackingTests(unittest.TestCase):
         weights[np.flatnonzero(routes[rank].valid)[:2]] = 0      # real rows that train nothing
         c = np.broadcast_to(ids[:, None, None, None], (len(ids), 1, 2, 3)).copy()
         return NS(rows=len(ids), ids=ids, distributed_layout=layout, source_route=routes[rank],
+                  local_keys_sha256=vd._local_keys_digest(rank, keys[mine], layout.slots[mine]),
                   tensors=dict(categorical_ids=self.wrap(c), numeric_features=self.wrap(c.astype(np.float32) * .5),
                                training_weights=self.wrap(weights)))
 
@@ -442,7 +448,7 @@ class PackingTests(unittest.TestCase):
         def foreign(key):      # an intact route of another mixture or bundle, for the same rows
             identity = dict(route.identity, **{key: 'd' * 64})
             return replace(route, **{key: 'd' * 64}, local_sha256=vd._local_route_digest(
-                route.source, route.valid, route.template_source, route.sources, identity))
+                route.source, route.valid, route.template_source, route.sources, identity, route.local_keys_sha256))
         for name, bad, message in (('none', None, 'checked source route'),
                                    ('mixture', foreign('mixture_sha256'), 'another mixture'),
                                    ('calculators', foreign('calc_sha256'), 'another mixture'),
@@ -485,8 +491,45 @@ class TorchPackingTests(PackingTests):
         return torch.as_tensor(value)
 
 
+def _swap_rank_routes(rank, rendezvous):
+    import torch.distributed as dist
+    import test_v2_distributed as distributed
+
+    dist.init_process_group('gloo', init_method=rendezvous, rank=rank, world_size=2, timeout=timedelta(seconds=90))
+    try:
+        model, loss, train, full, keys, batches = distributed.example()
+        selected = np.arange(rank, full.rows, 2)
+        local = vd.v2.row_store({**{k: t[selected] for k, t in full.tensors.items()}, **full.bindings,
+                                 'terminal_status': tuple(full.terminal_status[i] for i in selected)},
+                                model, loss, store_id='fixed')
+        runtime = NS(v2_config=NS(order='ordered', distributed_rows=True), rank=rank, world_size=2,
+                     train_config=train, model_config=model, loss_config=loss, process_group=dist.group.WORLD,
+                     device=local.device, mixture_bundle=bundle_for())
+        store = vd.distribute_store(local, keys[selected], batches, runtime, source_routing=routing_for())
+        routes = vd.gather(store.source_route, runtime)
+        if rank == 1:
+            check = unittest.TestCase()
+            check.assertIs(mc.bind_mixture_calc(store, runtime.mixture_bundle), store.source_route)
+            check.assertEqual(routes[0].rows, store.rows)
+            check.assertEqual(routes[0].identity, routes[1].identity)
+            check.assertNotEqual(routes[0].local_keys_sha256, store.local_keys_sha256)
+            store.source_route = routes[0].check()
+            with check.assertRaisesRegex(mc.MixtureCalcError, 'rank-local'):
+                mc.add_mixture_calc_features(store, runtime.mixture_bundle)
+            with check.assertRaisesRegex(ValueError, 'rank-local'):
+                vd.v2.Trainer._bind(NS(runtime=runtime), store, None)
+    finally:
+        dist.destroy_process_group()
+
+
 @unittest.skipUnless(HAS_TORCH, 'requires torch')
 class DistributeStoreTests(unittest.TestCase):
+    def test_intact_route_from_another_rank_refused_by_features_and_trainer(self):
+        from _bounded_spawn import spawn_bounded
+        with TemporaryDirectory() as directory:
+            spawn_bounded(self, _swap_rank_routes, args=((Path(directory) / 'rendezvous').as_uri(),),
+                          nprocs=2, describe='cross-rank source route swap')
+
     def test_routing_adds_a_route_and_an_identity_but_no_column(self):
         import test_v2_distributed as distributed
         results = []

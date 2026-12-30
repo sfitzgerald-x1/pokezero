@@ -287,7 +287,7 @@ class TorchArrays:
         return cm.pack_store(rows, parts)
 
 
-def _check_route(route: Any, bundle: Any, rows: int, layout_keys_sha256: str) -> None:
+def _check_route(route: Any, bundle: Any, rows: int, layout_keys_sha256: str, local_keys_sha256: str) -> None:
     from .v2_distributed import SourceRoute
     if type(bundle) is not MixtureCalcBundle or type(route) is not SourceRoute:
         raise MixtureCalcError('mixture calculator: an admitted bundle and a checked source route required')
@@ -296,11 +296,25 @@ def _check_route(route: Any, bundle: Any, rows: int, layout_keys_sha256: str) ->
         raise MixtureCalcError('mixture calculator: the source route does not cover exactly the store\'s rows')
     if route.keys_sha256 != layout_keys_sha256:
         raise MixtureCalcError('mixture calculator: source route differs from the store row order')
+    if route.local_keys_sha256 != local_keys_sha256:
+        raise MixtureCalcError('mixture calculator: source route does not match the rank-local row keys for this store')
     if (route.mixture_sha256, route.calc_sha256, route.sources) != (bundle.mixture_sha256, bundle.sha256, len(bundle.members)):
         raise MixtureCalcError('mixture calculator: the source route was built for another mixture or calculator bundle')
 
 
-def build_mixture_calc_features(categorical_ids, numeric_features, route, bundle, *, layout_keys_sha256,
+def bind_mixture_calc(store, bundle, *, distributed=False):
+    """Validate against the store's own row addresses before feature construction or training."""
+    layout = getattr(store, 'distributed_layout', None)
+    if layout is None and distributed:
+        raise MixtureCalcError('mixture calculator: distributed row layout required')
+    keys = layout.digest if layout is not None else getattr(store, 'standalone_keys_sha256', None)
+    local_keys = getattr(store, 'local_keys_sha256', None) if layout is not None else keys
+    route = getattr(store, 'source_route', None)
+    _check_route(route, bundle, store.rows, keys, local_keys)
+    return route
+
+
+def build_mixture_calc_features(store, bundle, *,
                                 window=WINDOW, chunk=CHUNK,
                                 chunk_fn=None, arrays=None, stats=None):
     """Yield (start, stop, {store key: dense tensor [stop - start, ...]}) over contiguous windows of a row store's slots.
@@ -309,12 +323,13 @@ def build_mixture_calc_features(categorical_ids, numeric_features, route, bundle
     returns to its row's slot. Padding slots all copy one template row, so its calculator output, from the template's own
     source, is computed once and repeated. At most one dense window is alive here. ``chunk_fn`` has the signature of
     ``v5_calc_model.jax_feature_chunks`` (the default); a chunk it yields is copied before the next is asked for."""
-    rows = int(categorical_ids.shape[0])
+    route = bind_mixture_calc(store, bundle)
+    categorical_ids, numeric_features = store.tensors['categorical_ids'], store.tensors['numeric_features']
+    rows = store.rows
     if any(type(value) is not int or value <= 0 for value in (window, chunk)):
         raise MixtureCalcError('mixture calculator: positive window and chunk sizes required')
-    if int(numeric_features.shape[0]) != rows:
+    if int(categorical_ids.shape[0]) != rows or int(numeric_features.shape[0]) != rows:
         raise MixtureCalcError('mixture calculator: one categorical and one numeric observation per row required')
-    _check_route(route, bundle, rows, layout_keys_sha256)
     if chunk_fn is None:
         from functools import partial
         chunk_fn = partial(cm.jax_feature_chunks, dynamic_tables=True)
@@ -405,11 +420,7 @@ def add_mixture_calc_features(store, bundle, *, packed=True, window=WINDOW, chun
     if (getattr(store, 'v5_calc_packed', None) is not None
             or any(name.startswith((cm.STORE_PREFIX, cm.PACK_PREFIX)) for name in store.tensors)):
         raise MixtureCalcError('mixture calculator: the store already carries calculator features')
-    layout = getattr(store, 'distributed_layout', None)
-    keys_sha256 = layout.digest if layout is not None else getattr(store, 'standalone_keys_sha256', None)
-    windows = build_mixture_calc_features(store.tensors['categorical_ids'], store.tensors['numeric_features'],
-                                          getattr(store, 'source_route', None), bundle,
-                                          layout_keys_sha256=keys_sha256, window=window, chunk=chunk,
+    windows = build_mixture_calc_features(store, bundle, window=window, chunk=chunk,
                                           chunk_fn=chunk_fn, arrays=ops, stats=stats)
     if packed:
         rows, blobs = pack_mixture_calc_store(windows, store.rows, arrays=ops)

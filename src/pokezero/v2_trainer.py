@@ -1182,9 +1182,8 @@ class Trainer:
         if type(store) is not RowStore or not _same_device(store.device, rt.device):
             raise ValueError('row store on the runtime device required')
         if rt.mixture_bundle is not None:
-            from .mixture_v5_calc import _check_route
-            _check_route(getattr(store, 'source_route', None), rt.mixture_bundle, store.rows,
-                         getattr(getattr(store, 'distributed_layout', None), 'digest', None))
+            from .mixture_v5_calc import bind_mixture_calc
+            bind_mixture_calc(store, rt.mixture_bundle, distributed=True)
             if (rt.learner_token_backward != FIXED_ROLE_FP32 or not rt.v2_config.native_embedding_backward
                     or rt.world_size != 4 or rt.train_config.batch_size != 2048 or rt.train_config.precision != 'float32'
                     or _torch().get_float32_matmul_precision() != 'highest' or getattr(store, 'v5_calc_packed', None) is None):

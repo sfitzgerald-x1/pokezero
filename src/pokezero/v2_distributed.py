@@ -209,6 +209,7 @@ class SourceRoute:
     calc_sha256: str
     keys_sha256: str      # row addresses in the store's canonical order
     global_sha256: str    # global_route_digest: independent of rank count and row order
+    local_keys_sha256: str  # received addresses by rank and slot, outside the shared identity
     local_sha256: str     # this rank's slots
 
     def __post_init__(self):
@@ -230,7 +231,7 @@ class SourceRoute:
 
     def check(self):
         if self.version != SOURCE_ROUTE_VERSION or any(not mixtures._hex64(value) for value in (
-                self.mixture_sha256, self.calc_sha256, self.keys_sha256, self.global_sha256)):
+                self.mixture_sha256, self.calc_sha256, self.keys_sha256, self.global_sha256, self.local_keys_sha256)):
             raise ValueError('source route version or digests are malformed')
         if type(self.sources) is not int or self.sources < 1:
             raise ValueError('source route needs its source count')
@@ -243,14 +244,15 @@ class SourceRoute:
                 raise ValueError('padding slots need the source of their template row')
         elif type(self.template_source) is not int or not 0 <= self.template_source < self.sources:
             raise ValueError('source route names a template source outside the mixture')
-        if self.local_sha256 != _local_route_digest(self.source, self.valid, self.template_source, self.sources, self.identity):
+        if self.local_sha256 != _local_route_digest(self.source, self.valid, self.template_source, self.sources,
+                                                     self.identity, self.local_keys_sha256):
             raise ValueError('source route content differs from its digest')
         return self
 
 
-def _local_route_digest(source, valid, template_source, sources, identity):
+def _local_route_digest(source, valid, template_source, sources, identity, local_keys_sha256):
     digest = hashlib.sha256(v2._sha(dict(identity, rows=len(source), template_source=template_source,
-                                         sources=sources)).encode())
+                                         sources=sources, local_keys_sha256=local_keys_sha256)).encode())
     digest.update(source.astype('<i4').tobytes()); digest.update(valid.astype('u1').tobytes())
     return digest.hexdigest()
 
@@ -276,11 +278,21 @@ def global_route_digest(keys, assignment, routing):
     return digest.hexdigest()
 
 
-def _source_route(source, valid, template_source, routing, *, keys_sha256, global_sha256):
+def _local_keys_digest(rank, keys, slots):
+    """Bind even all-padding ranks distinctly, independent of incoming sender order."""
+    digest = hashlib.sha256(v2._sha(dict(rank=int(rank))).encode())
+    rows = np.column_stack((slots, keys))
+    digest.update(rows[np.argsort(slots)].astype('<i8', copy=False).tobytes())
+    return digest.hexdigest()
+
+
+def _source_route(source, valid, template_source, routing, *, keys_sha256, local_keys_sha256, global_sha256):
     identity = dict(routing.roots(), keys_sha256=keys_sha256, global_sha256=global_sha256)
     sources = len(routing.mixture.formats)
     return SourceRoute(source=source, valid=valid, template_source=template_source, sources=sources, **identity,
-                       local_sha256=_local_route_digest(source, valid, template_source, sources, identity))
+                       local_keys_sha256=local_keys_sha256,
+                       local_sha256=_local_route_digest(source, valid, template_source, sources, identity,
+                                                        local_keys_sha256))
 
 
 def reconstruct_source_route(all_keys, lengths, layout, rank, routing):
@@ -303,6 +315,7 @@ def reconstruct_source_route(all_keys, lengths, layout, rank, routing):
     src = np.full(target_rows, PADDING_SOURCE, np.int32); src[receive_slots] = assignment_index[receive_indices]
     template_rank = next(i for i, n in enumerate(lengths) if n)
     return _source_route(src, valid, int(assignment_index[offsets[template_rank]]), routing, keys_sha256=layout.digest,
+                         local_keys_sha256=_local_keys_digest(rank, all_keys[receive_indices], receive_slots),
                          global_sha256=global_route_digest(all_keys, assignment_index, routing))
 
 
@@ -318,8 +331,9 @@ def standalone_source_route(keys, routing, order=None):
     if not np.array_equal(np.sort(order), np.arange(len(keys))):
         raise ValueError('source route order must be a permutation of the rows')
     keys = keys[order]; assignment = assigned_sources(keys, routing.mixture)
+    keys_sha256 = hashlib.sha256(keys.astype('<i8').tobytes()).hexdigest()
     return _source_route(assignment, np.ones(len(keys), dtype=np.bool_), None, routing,
-                         keys_sha256=hashlib.sha256(keys.astype('<i8').tobytes()).hexdigest(),
+                         keys_sha256=keys_sha256, local_keys_sha256=keys_sha256,
                          global_sha256=global_route_digest(keys, assignment, routing))
 
 
@@ -430,6 +444,7 @@ def distribute_store(store, keys, batches, runtime, *, permutation=None, source_
             global_batch=runtime.train_config.batch_size, world_size=runtime.world_size,
             **({} if route is None else dict(source_route=route.identity)))))
     if route is not None:
+        result.local_keys_sha256 = _local_keys_digest(runtime.rank, all_keys[receive_indices], receive_slots)
         result.source_route = route
         layout_stats.update(source_route=route.identity)
     result.distributed_layout = layout
