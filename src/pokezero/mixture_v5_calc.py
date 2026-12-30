@@ -287,18 +287,21 @@ class TorchArrays:
         return cm.pack_store(rows, parts)
 
 
-def _check_route(route: Any, bundle: Any, rows: int) -> None:
+def _check_route(route: Any, bundle: Any, rows: int, layout_keys_sha256: str) -> None:
     from .v2_distributed import SourceRoute
     if type(bundle) is not MixtureCalcBundle or type(route) is not SourceRoute:
         raise MixtureCalcError('mixture calculator: an admitted bundle and a checked source route required')
     route.check()
     if route.rows != rows or not rows:
         raise MixtureCalcError('mixture calculator: the source route does not cover exactly the store\'s rows')
+    if route.keys_sha256 != layout_keys_sha256:
+        raise MixtureCalcError('mixture calculator: source route differs from the store row order')
     if (route.mixture_sha256, route.calc_sha256, route.sources) != (bundle.mixture_sha256, bundle.sha256, len(bundle.members)):
         raise MixtureCalcError('mixture calculator: the source route was built for another mixture or calculator bundle')
 
 
-def build_mixture_calc_features(categorical_ids, numeric_features, route, bundle, *, window=WINDOW, chunk=CHUNK,
+def build_mixture_calc_features(categorical_ids, numeric_features, route, bundle, *, layout_keys_sha256,
+                                window=WINDOW, chunk=CHUNK,
                                 chunk_fn=None, arrays=None, stats=None):
     """Yield (start, stop, {store key: dense tensor [stop - start, ...]}) over contiguous windows of a row store's slots.
 
@@ -311,7 +314,7 @@ def build_mixture_calc_features(categorical_ids, numeric_features, route, bundle
         raise MixtureCalcError('mixture calculator: positive window and chunk sizes required')
     if int(numeric_features.shape[0]) != rows:
         raise MixtureCalcError('mixture calculator: one categorical and one numeric observation per row required')
-    _check_route(route, bundle, rows)
+    _check_route(route, bundle, rows, layout_keys_sha256)
     if chunk_fn is None:
         from functools import partial
         chunk_fn = partial(cm.jax_feature_chunks, dynamic_tables=True)
@@ -402,8 +405,11 @@ def add_mixture_calc_features(store, bundle, *, packed=True, window=WINDOW, chun
     if (getattr(store, 'v5_calc_packed', None) is not None
             or any(name.startswith((cm.STORE_PREFIX, cm.PACK_PREFIX)) for name in store.tensors)):
         raise MixtureCalcError('mixture calculator: the store already carries calculator features')
+    layout = getattr(store, 'distributed_layout', None)
+    keys_sha256 = layout.digest if layout is not None else getattr(store, 'standalone_keys_sha256', None)
     windows = build_mixture_calc_features(store.tensors['categorical_ids'], store.tensors['numeric_features'],
-                                          getattr(store, 'source_route', None), bundle, window=window, chunk=chunk,
+                                          getattr(store, 'source_route', None), bundle,
+                                          layout_keys_sha256=keys_sha256, window=window, chunk=chunk,
                                           chunk_fn=chunk_fn, arrays=ops, stats=stats)
     if packed:
         rows, blobs = pack_mixture_calc_store(windows, store.rows, arrays=ops)

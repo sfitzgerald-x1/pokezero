@@ -130,6 +130,8 @@ def check_mixture_profile(plan, args):
             raise ValueError('mixture without a calculator refuses --v5-calc and --fixed-token-startup')
         return
     _refuse_declared_calculator_flags(args, plan)
+    if not getattr(args, 'rank_state_digests', False):
+        raise ValueError('fixed mixture calculator requires --rank-state-digests')
     if (args.recipe not in ('R2', 'R2x1') or args.v5_calc != 'v1' or not args.v5_calc_packed or not args.fixed_token_startup
             or request[0] != v2_fused_state.FIXED_ROLE_FP32 or plan.learner_token_backward != request[0]
             or args.learner_precision != 'float32' or args.learner_matmul_precision != 'highest'
@@ -940,6 +942,9 @@ def parse_args(argv=None):
     elif not 1 <= args.collector_min_lanes <= args.lanes:
         parser.error('--collector-min-lanes must be between 1 and --lanes')
     selector = bool(args.learner_token_backward and args.learner_token_backward[1] == MIXTURE_INITIALIZER)
+    # The coordinator parses these same arguments before admitting or spawning ranks.
+    if selector and not args.rank_state_digests:
+        parser.error('mixture-initializer requires --rank-state-digests')
     if selector and (not args.fixed_token_startup or args.v5_calc != 'v1'
                      or (args.cooldown_child and args.fork_mode != 'specialize')):
         parser.error('mixture-initializer requires fixed mixture scratch or specialization')
@@ -1707,7 +1712,7 @@ def verify_mixture_initializer(out, plan, first, binding, lineage, runtime, *, i
     return checked.sha256
 
 
-def check_effective_learner(runtime, startup):
+def check_effective_learner(runtime, startup, mode):
     import torch
     cfg = runtime.v2_config
     modules = list(runtime.model.modules())
@@ -1717,7 +1722,7 @@ def check_effective_learner(runtime, startup):
             or len(dropout) != runtime.model_config.layers or len(attention) != runtime.model_config.layers
             or runtime.world_size != 4 or runtime.train_config.batch_size != 2048
             or runtime.train_config.precision != 'float32' or torch.get_float32_matmul_precision() != 'highest'
-            or not cfg.native_embedding_backward or cfg.mode == 'reference' or cfg.order != 'ordered'
+            or not cfg.native_embedding_backward or cfg.mode != mode or cfg.mode == 'reference' or cfg.order != 'ordered'
             or not cfg.distributed_rows or runtime.learner_token_backward != v2_fused_state.FIXED_ROLE_FP32
             or runtime._token_backward_parent_sha256 != startup):
         raise ValueError('effective mixture learner differs from fixed Arm-2 startup')
@@ -1943,9 +1948,6 @@ def main(argv=None, *, distribution=None):
     if args.learner_dropout is not None:
         context['declared'] = dict(context['declared'], learner_dropout=args.learner_dropout)
     refusal_attempt = None
-    if getattr(plan, 'mixture_calc', None) is not None:
-        from pokezero import v2_rank_state
-        context['declared'] = dict(context['declared'], rank_state_digests=v2_rank_state.SCHEMA)
     if args.rank_state_digests:
         # A gate refusal receipt is bound to the launcher's run name: refuse to start without a valid one.
         from pokezero.v2_gate_refusal import checked_attempt
@@ -2352,8 +2354,6 @@ def main(argv=None, *, distribution=None):
             set_posterior_law=getattr(plan, 'set_posterior_law', None), law_warm_start=law_warm_start,
             set_source=getattr(plan, 'set_source', None), mechanics_revision=getattr(plan, 'mechanics_revision', None),
             v5_calc_sha256=getattr(plan, 'v5_calc_sha256', None), **declared_mixture, **proof, **placement)
-        if fixed_mixture and not args.rank_state_digests:
-            check_restored_rank_state(runtime, reports, own_checkpoint, distribution)
         if args.rank_state_digests:
             check_restored_rank_state(runtime, reports, own_checkpoint, distribution, receipt=dict(
                 out=out, attempt=refusal_attempt, committed_rounds=len(reports),
@@ -2467,7 +2467,7 @@ def main(argv=None, *, distribution=None):
         committed_rank_state(runtime, distribution)
         runtime._token_backward_parent_sha256 = first.checkpoint_sha256
     if fixed_mixture:
-        _validated_on_all_ranks(distribution, lambda: check_effective_learner(runtime, first.checkpoint_sha256))
+        _validated_on_all_ranks(distribution, lambda: check_effective_learner(runtime, first.checkpoint_sha256, args.mode))
     if args.learner_dropout is not None:
         changed = v2t.set_learner_dropout(runtime.model, args.learner_dropout)
         if changed != 2 * plan.model.layers:
@@ -2817,8 +2817,6 @@ def main(argv=None, *, distribution=None):
             report = distribution.reduce_report(report)
         elif args.loop_telemetry:
             report['loops'] = v2c.combine_loops([report['loops']])
-        if fixed_mixture and not args.rank_state_digests:
-            report['rank_state'] = committed_rank_state(runtime, distribution)
         if args.rank_state_digests:
             report['rank_state'] = committed_rank_state(runtime, distribution, receipt=dict(
                 out=out, attempt=refusal_attempt, committed_rounds=iteration, checkpoint_sha256=checkpoint_sha))

@@ -340,7 +340,7 @@ class PackingTests(unittest.TestCase):
         weights = routes[rank].valid.astype(np.float32)
         weights[np.flatnonzero(routes[rank].valid)[:2]] = 0      # real rows that train nothing
         c = np.broadcast_to(ids[:, None, None, None], (len(ids), 1, 2, 3)).copy()
-        return NS(rows=len(ids), ids=ids, source_route=routes[rank],
+        return NS(rows=len(ids), ids=ids, distributed_layout=layout, source_route=routes[rank],
                   tensors=dict(categorical_ids=self.wrap(c), numeric_features=self.wrap(c.astype(np.float32) * .5),
                                training_weights=self.wrap(weights)))
 
@@ -425,6 +425,16 @@ class PackingTests(unittest.TestCase):
             member = bundle_for().members[store.source_route.source[slot]]
             want = calc_of(int(store.ids[slot]), salt_of(member.commitment), False)[S + 'mon']
             self.assertTrue(np.array_equal(np.asarray(store.tensors[S + 'mon'])[slot], want))
+
+    def test_intact_route_from_another_permutation_refuses(self):
+        store = self.store(permutation=(0, 3))
+        other = self.store(permutation=(7, 3))
+        self.assertEqual(store.rows, other.rows)
+        self.assertEqual(store.source_route.global_sha256, other.source_route.global_sha256)
+        self.assertNotEqual(store.distributed_layout.digest, other.source_route.keys_sha256)
+        store.source_route = other.source_route
+        with self.assertRaisesRegex(mc.MixtureCalcError, 'row order'):
+            self.add(store)
 
     def test_wrong_routes_padding_and_chunks_refuse(self):
         route = self.store().source_route

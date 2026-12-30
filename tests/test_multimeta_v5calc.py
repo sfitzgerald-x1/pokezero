@@ -71,12 +71,16 @@ class ContractTests(unittest.TestCase):
         for name in ('trunk', 'specialize'):
             argv = b.launch_argv(recipe, name, [dict(path='unit', sha256='a'*64)]*2, trunk_identity='b'*64)
             args = fused.parse_args(argv)
+            self.assertTrue(args.rank_state_digests)
+            with self.assertRaisesRegex(b.PlanError, 'rank-state-digests'):
+                b.check_argv([arg for arg in argv if arg != '--rank-state-digests'])
             plan = producer(core.mixture_for(), bundle_for(core.mixture_for()),
                             learner_token_backward=state.FIXED_ROLE_FP32, row_permutation_seed=None)
             fused.check_mixture_profile(plan, args)
             self.assertNotIn('--row-permutation-seed', argv)
             for change in (dict(v5_calc_store='torch'), dict(v5_calc_packed=False), dict(learner_dropout=.1),
                            dict(native_embedding_backward=False), dict(fixed_token_startup=False),
+                           dict(rank_state_digests=False),
                            dict(learner_token_backward=(state.FIXED_ROLE_FP32, 'a'*64)), dict(row_permutation_seed=0)):
                 with self.subTest(name=name, change=change), self.assertRaises(ValueError):
                     fused.check_mixture_profile(plan, NS(**{**vars(args), **change}))
@@ -180,6 +184,8 @@ class ArtifactTests(unittest.TestCase):
                        set_posterior_law=3, set_source_mixture=plan.set_source_mixture, **pins, **options)
         cold = trainer.load_checkpoint(pt, **restore)
         self.assertEqual(cold.declared_origin, runtime.declared_origin)
+        with self.assertRaisesRegex(ValueError, 'original execution mode'):
+            trainer.load_checkpoint(pt, v2_config=replace(runtime.v2_config, mode='cudagraphs'), **restore)
         for change in (dict(v5_calc_sha256='f'*64), dict(v5_calc=None), dict(calc_warm_start=True)):
             with self.assertRaises(ValueError):
                 trainer.load_checkpoint(pt, **{**restore, **change})
@@ -246,9 +252,10 @@ class CensusTests(unittest.TestCase):
             results.append({**{cm.STORE_PREFIX + k: np.asarray(v) for k, v in feats.items()},
                             **{cm.STORE_PREFIX + cm.INDEX_PREFIX + k: np.asarray(v) for k, v in index.items()}})
         order = np.random.default_rng(37).permutation(len(keys))
-        store = NS(rows=len(keys), source_route=vd.standalone_source_route(keys, routing, order),
+        store = NS(rows=len(keys), store_id='census',
                    tensors=dict(categorical_ids=torch.from_numpy(np.concatenate(cats)[order]),
                                 numeric_features=torch.from_numpy(np.concatenate(numeric)[order])))
+        vd.attach_source_route(store, vd.standalone_source_route(keys, routing, order))
         mc.add_mixture_calc_features(store, bundle, window=31, chunk=8)
         restored = cm.unpack_batch(store.tensors, store.v5_calc_packed)
         for key in results[0]:
@@ -327,9 +334,9 @@ def _rank_lifecycle(rank, root):
             fused.verify_mixture_initializer(root, plan, first, binding, [], fresh)
         del fresh
         retry._token_backward_parent_sha256 = anchor
-        fused.check_effective_learner(retry, anchor)
+        fused.check_effective_learner(retry, anchor, config.mode)
         with checks.assertRaises(ValueError):
-            fused.check_effective_learner(retry, 'b'*64)
+            fused.check_effective_learner(retry, 'b'*64, config.mode)
         route = vd.SourceRouting(plan.set_source_mixture, plan.v5_calc_sha256)
 
         def update(rt, iteration):
@@ -355,7 +362,7 @@ def _rank_lifecycle(rank, root):
                     expected_self_moves=True, enable_v5=True, **placement, **options)
         resume = fused._load_committed_checkpoint(path, digest, [report], NS(learner_token_backward=mode), **opts)
         fused.check_restored_rank_state(resume, [report], True, distribution)
-        fused.check_effective_learner(resume, anchor)
+        fused.check_effective_learner(resume, anchor, config.mode)
         update(retry, 1)
         update(resume, 1)
         checks.assertEqual(v2_rank_state.rank_state(retry), v2_rank_state.rank_state(resume))

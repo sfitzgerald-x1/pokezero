@@ -329,6 +329,7 @@ def attach_source_route(store, route):
         raise ValueError('a source route for exactly the rows of this store required')
     if getattr(store, 'source_route', None) is not None:
         raise ValueError('the store already has a source route')
+    store.standalone_keys_sha256 = route.keys_sha256
     store.source_route = route
     store.store_id = v2._sha(dict(original=store.store_id, source_route=route.identity))
     return store

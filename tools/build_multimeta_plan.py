@@ -526,7 +526,7 @@ def launch_argv(recipe, name, records, *, trunk_identity=None) -> list[str]:
     calc = recipe.get('schema') == CALC_SCHEMA
     if calc:
         argv += ['--native-embedding-backward', '--learner-token-backward', options['learner_token_backward'],
-                 'mixture-initializer', '--fixed-token-startup', '--v5-calc', 'v1', '--v5-calc-store', 'jax',
+                 'mixture-initializer', '--fixed-token-startup', '--rank-state-digests', '--v5-calc', 'v1', '--v5-calc-store', 'jax',
                  '--v5-calc-packed', '--order', 'ordered']
     if seed is not None or calc:
         argv += ['--row-order', 'file']
@@ -678,7 +678,7 @@ def write(recipe, runs, profile, shared, out, *, timeout_seconds=86400) -> dict:
             if argv is not None:
                 check_argv(argv, plan)
             module = 'gpu_engine.v2_fused'
-            if recipe['schema'] == CALC_SCHEMA:
+            if recipe.get('schema') == CALC_SCHEMA:
                 module = 'gpu_engine.v2_distributed'
                 if argv is not None:
                     argv = ['--ranks', '4', '--timeout-seconds', str(timeout_seconds), *argv]

@@ -1183,7 +1183,8 @@ class Trainer:
             raise ValueError('row store on the runtime device required')
         if rt.mixture_bundle is not None:
             from .mixture_v5_calc import _check_route
-            _check_route(getattr(store, 'source_route', None), rt.mixture_bundle, store.rows)
+            _check_route(getattr(store, 'source_route', None), rt.mixture_bundle, store.rows,
+                         getattr(getattr(store, 'distributed_layout', None), 'digest', None))
             if (rt.learner_token_backward != FIXED_ROLE_FP32 or not rt.v2_config.native_embedding_backward
                     or rt.world_size != 4 or rt.train_config.batch_size != 2048 or rt.train_config.precision != 'float32'
                     or _torch().get_float32_matmul_precision() != 'highest' or getattr(store, 'v5_calc_packed', None) is None):
@@ -1744,7 +1745,8 @@ def load_checkpoint(path, *, enable_v5=False, v2_config=None, expected_model_con
     """Resume a V2 checkpoint exactly: model, optimizer, RNG, cursor and counters.
 
     ``v2_config`` may change execution-only choices (mode, check interval,
-    optimizer kernel). ``order``/``order_seed`` must match an unfinished cursor.
+    optimizer kernel). Fixed calculator mixtures require the saved execution mode.
+    ``order``/``order_seed`` must match an unfinished cursor.
     ``allow_world_size_change`` (2026-12-02, branch forks at a smaller world size): a checkpoint saved at a completed round
     boundary (complete cursor) may load at another world size; the next window binds a new batch order. Counters, optimizer state and
     the global batch are world-size independent; rank r takes the saved rank r % saved_world_size RNG stream.
@@ -1841,6 +1843,9 @@ def _restore_checkpoint(path, *, enable_v5, v2_config, expected_model_config, ex
         if expected is not None and expected != actual:
             raise ValueError('explicit resume configuration differs')
     saved, saved_parent = _read_checkpoint_config(section['config'], metadata)
+    if (set_source_mixture is not None and v5_calc is not None and v2_config is not None
+            and saved.mode != v2_config.mode):
+        raise ValueError('mixture calculator restore requires the original execution mode')
     if set_source_mixture is not None and v5_calc is not None and (
             allow_world_size_change or saved_parent is None and (section['steps'] or learner_token_backward is not None)
             or saved_parent is not None and (not saved.native_embedding_backward or committed_report is None)):
