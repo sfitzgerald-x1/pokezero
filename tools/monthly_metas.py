@@ -398,8 +398,9 @@ def _packed_offsets(trunk, formats):
 
 
 def _draft(args, months):
-    from pokezero.mixture_layers import loads
+    from pokezero.mixture_layers import loads, check_calc_recipe
     recipe = loads(args.draft.read_bytes())
+    check_calc_recipe(recipe)
     if not getattr(args, 'specialize', False):
         recipe = draft_options(recipe, packed=args.packed, smoke_games=args.smoke_games,
                                format_block_games=getattr(args, 'format_block_games', None),

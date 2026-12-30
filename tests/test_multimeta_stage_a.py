@@ -112,8 +112,10 @@ class HostTests(unittest.TestCase):
         keys = [(180000 + rank*5000 + game, 1, 0) for rank in range(4) for game in range(8)]
 
         def order(rows, iteration, salt=seed):
-            return sorted(rows, key=lambda key: (distributed.row_permutation_keys(key, salt, iteration), key))
+            return sorted(rows, key=lambda key: (key[1], distributed.row_permutation_keys(key, salt, iteration), key))
 
+        self.assertEqual(distributed.row_permutation_keys((9, 0, 0), seed, 2),
+                         distributed.row_permutation_keys((9, 7, 1), seed, 2))
         first = order(keys, 2)
         self.assertEqual(first, order(reversed(keys), 2))
         self.assertCountEqual(first, keys)

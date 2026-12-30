@@ -115,9 +115,8 @@ class RouteTests(unittest.TestCase):
                         self.assertEqual(route.keys_sha256, layout.digest)
                         digests.add(route.global_sha256)
                     self.assertEqual(sum(int(route.valid.sum()) for route in routes), len(keys))
-                    if permutation is None:
-                        self.assertEqual(len(layout.segments), 3)
-                        tails = {count for count in layout.counts if count < GLOBAL_BATCH}
+                    self.assertEqual(len(layout.segments), 3)
+                    tails = {count for count in layout.counts if count < GLOBAL_BATCH}
         self.assertGreater(len(tails), 1)
         self.assertEqual(len(digests), 1)
         shuffled = example_keys(seed=5)
@@ -531,10 +530,10 @@ class DeclarationTests(unittest.TestCase):
     def test_document_holds_the_shared_layer_and_every_member(self):
         document = self.document()
         self.assertEqual(self.check(document), document)
-        self.assertEqual(document['schema'], 'pokezero.mixture_v5_calc.v1')
-        self.assertEqual([m['format_id'] for m in document['members']], ['f0', 'f1', 'f2', 'f3'])
+        self.assertEqual(document['schema'], 'pokezero.mixture_calc.v1')
+        self.assertEqual([m['format_id'] for m in document['formats']], ['f0', 'f1', 'f2', 'f3'])
         self.assertEqual(set(document['shared']['calc']), {'version', 'rung', 'normalisation_sha256'})
-        for member in document['members']:
+        for member in document['formats']:
             self.assertEqual(member['commitment'], declared_binding.calculator_commitment(member['layer']))
             layer = edited(member['layer'], ('calc',), document['shared']['calc'])
             self.assertEqual(layer, document['shared'])
@@ -569,15 +568,15 @@ class DeclarationTests(unittest.TestCase):
 
     def test_every_other_document_refuses(self):
         document = self.document()
-        members = document['members']
-        for bad in (dict(document, members=members[::-1]), dict(document, members=members[:3]),
-                    dict(document, members=[members[0], members[0], *members[2:]]), dict(document, members=[*members, members[0]]),
+        members = document['formats']
+        for bad in (dict(document, formats=members[::-1]), dict(document, formats=members[:3]),
+                    dict(document, formats=[members[0], members[0], *members[2:]]), dict(document, formats=[*members, members[0]]),
                     dict(document, schema='pokezero.mixture_v5_calc.v2'), dict(document, extra=1),
                     {k: v for k, v in document.items() if k != 'shared'}, None,
                     edited(document, ('shared', 'width'), WIDTH + 1), edited(document, ('shared', 'calc', 'rung', 'M'), 12),
-                    edited(document, ('members', 1, 'commitment'), members[0]['commitment']),
-                    edited(document, ('members', 1, 'set_source'), PINS[0]), edited(document, ('members', 1, 'extra'), 1),
-                    edited(document, ('members', 1, 'layer', 'calc', 'tables_sha256'), 'c' * 64)):
+                    edited(document, ('formats', 1, 'commitment'), members[0]['commitment']),
+                    edited(document, ('formats', 1, 'set_source'), PINS[0]), edited(document, ('formats', 1, 'extra'), 1),
+                    edited(document, ('formats', 1, 'layer', 'calc', 'tables_sha256'), 'c' * 64)):
             with self.subTest(bad=str(bad)[:60]), self.assertRaises(mc.MixtureCalcError):
                 self.check(bad)
 
@@ -595,7 +594,7 @@ class BundleTests(unittest.TestCase):
         self.assertEqual(list(bundle.by_format), ['f0', 'f1', 'f2', 'f3'])
         member = bundle.by_format['f1']
         found['f1'][0]['rung.M'][0] = 5          # the caller's arrays and every container handed out are copies
-        bundle.declaration['members'].clear()
+        bundle.declaration['formats'].clear()
         member.layer['width'] = 1
         member.tables.clear()
         member.check(context='test')

@@ -2636,7 +2636,8 @@ class FusedCalculatorFlagTests(unittest.TestCase):
     def test_a_config_carrying_an_uncarried_declaration_key_is_refused_by_presence(self):
         from gpu_engine import v2_fused
         from pokezero import v5_run
-        expected = ('set_source_sha256', 'set_posterior_law_sha256', 'v5_calc', 'v5_calc_sha256', 'learner_token_backward')
+        expected = ('mixture_calc', 'mixture_law', 'set_source_sha256', 'set_posterior_law_sha256',
+                    'v5_calc', 'v5_calc_sha256', 'learner_token_backward')
         for key in expected:   # the written list, not the module's tuple: removing a key fails its own refusal below
             values = (None, '', 0, False, 'not-a-digest', 'a' * 64)
             if key == 'learner_token_backward':   # the valid mode itself is refused too, as well as malformed and null

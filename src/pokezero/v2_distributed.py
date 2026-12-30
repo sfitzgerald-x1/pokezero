@@ -59,7 +59,7 @@ def _mix64(values):
 
 
 def row_permutation_keys(keys, seed, iteration):
-    """Seeded hash of (seed, round, stream, frame, owner) for every row: the global shuffle sort key.
+    """Seeded hash of (seed, round, stream) for every row: the global shuffle sort key.
 
     A function of the row's global address only, so every rank (and any world size) derives the same order.
     """
@@ -70,8 +70,7 @@ def row_permutation_keys(keys, seed, iteration):
     keys = np.asarray(keys, dtype=np.int64)
     with np.errstate(over='ignore'):
         hashed = _mix64(np.full(len(keys), seed, dtype=np.uint64) + np.uint64(_MIX_INCREMENT))
-        for index, value in enumerate((np.full(len(keys), iteration, dtype=np.int64), keys[:, 0], keys[:, 1],
-                                       keys[:, 2]), start=1):
+        for index, value in enumerate((np.full(len(keys), iteration, dtype=np.int64), keys[:, 0]), start=1):
             hashed = _mix64((hashed + np.uint64(_MIX_INCREMENT) * np.uint64(index)) ^ value.astype(np.uint64))
     return hashed
 
@@ -94,12 +93,17 @@ def layout_batch_stats(keys, layout):
                 frame_mean_max=float(frames.max()), frame_mean_sd=float(frames.std()))
 
 
+def learner_blocks(batches, mixture, permutation):
+    """A seeded rank-block round mixes across constructor chunks, including the last short chunk."""
+    if permutation is not None and getattr(mixture, 'block_games', None) is not None:
+        return [tuple(stream for batch in batches for stream in batch)]
+    return batches
+
+
 def canonical_layout(keys, batches, global_batch, world_size, permutation=None):
     """Address rows by (block, frame, row-in-block, owner), never collection order.
 
-    ``permutation=(seed, round)`` (opt-in) instead orders ALL of the round's rows by
-    ``row_permutation_keys`` (ties broken by the global address): one segment, one short final batch, and every
-    global batch mixes games and game phases. Identical on every rank because the keys are global.
+    A seed shuffles streams within each frame, preserving block tails and temporal order.
     """
     if (type(global_batch) is not int or type(world_size) is not int or world_size < 1
             or global_batch <= 0 or global_batch % world_size):
@@ -123,12 +127,11 @@ def canonical_layout(keys, batches, global_batch, world_size, permutation=None):
     row = np.asarray([position[int(s)][1] for s in keys[:, 0]], np.int64)
     if permutation is None:
         order = np.lexsort((keys[:, 2], row, keys[:, 1], block))
-        groups = np.bincount(block, minlength=len(batches))
     else:
         seed, iteration = permutation
         hashed = row_permutation_keys(keys, seed, iteration)
-        order = np.lexsort((keys[:, 2], keys[:, 1], keys[:, 0], hashed))
-        groups = (len(keys),)
+        order = np.lexsort((keys[:, 2], keys[:, 0], hashed, keys[:, 1], block))
+    groups = np.bincount(block, minlength=len(batches))
     local = global_batch // world_size
     destinations = np.empty(len(keys), np.int64); slots = np.empty(len(keys), np.int64)
     counts = []; segments = []; offset = 0; step = 0
@@ -350,20 +353,37 @@ def distribute_store(store, keys, batches, runtime, *, permutation=None, source_
     if len(keys) != store.rows:
         raise ValueError('one original address per local training row required')
     status = store.terminal_status or ('UNKNOWN',) * store.rows
-    metadata = dict(keys=keys, complete=np.asarray([s == 'COMPLETE' for s in status], bool), store_id=store.store_id,
+    metadata = dict(keys=keys, permutation=permutation, complete=np.asarray([s == 'COMPLETE' for s in status], bool), store_id=store.store_id,
         fields={k: (tuple(t.shape[1:]), str(t.dtype)) for k, t in store.tensors.items()}, bindings=store.bindings,
         source_routing=None if source_routing is None else source_routing.roots())
     parts = gather(metadata, runtime)
-    if any(p['source_routing'] != metadata['source_routing'] for p in parts):
+    if any(p['source_routing'] != metadata['source_routing'] or p.get('permutation') != permutation for p in parts):
         raise ValueError('ranks disagree on the source routing (version, mixture or calculators)')
     if any(p['fields'] != metadata['fields'] or p['bindings'] != metadata['bindings']
             or p['store_id'] != metadata['store_id'] for p in parts):
         raise ValueError('all ranks must share row columns and namespace')
     lengths = [len(p['keys']) for p in parts]; offsets = np.cumsum([0, *lengths])
     all_keys = np.concatenate([p['keys'] for p in parts])
+    batches = learner_blocks(batches, getattr(runtime, "set_source_mixture", None), permutation)
     layout = canonical_layout(all_keys, batches, runtime.train_config.batch_size, runtime.world_size,
                               permutation=permutation)
     layout_stats = layout_batch_stats(all_keys, layout)
+    mixture = getattr(runtime, 'set_source_mixture', None)
+    if permutation is not None and getattr(mixture, 'block_games', None) is not None:
+        # Count actual contributing sources, regardless of the displayed format token.
+        batch = layout.slots // layout.local_batch
+        count = len(layout.counts)
+        width = len(mixture.formats)
+        cells = np.bincount(batch * width + assigned_sources(all_keys, mixture), minlength=count * width)
+        full = cells.reshape(count, width)[np.asarray(layout.counts) == runtime.train_config.batch_size]
+        sources = np.count_nonzero(full, axis=1)
+        low = np.full(count, np.iinfo(np.int64).max, np.int64)
+        high = np.zeros(count, np.int64)
+        np.minimum.at(low, batch, all_keys[:, 1])
+        np.maximum.at(high, batch, all_keys[:, 1])
+        layout_stats.update(full_batches=len(full), single_format_full_batches=int((sources == 1).sum()),
+                            min_formats_per_full_batch=int(sources.min()) if len(full) else None,
+                            frame_inversions=int((low[1:] < high[:-1]).sum()))
     start, end = offsets[runtime.rank:runtime.rank + 2]
     local_dest = layout.destinations[start:end]
     send_indices = np.argsort(local_dest, kind='stable')
@@ -410,6 +430,7 @@ def distribute_store(store, keys, batches, runtime, *, permutation=None, source_
             **({} if route is None else dict(source_route=route.identity)))))
     if route is not None:
         result.source_route = route
+        layout_stats.update(source_route=route.identity)
     result.distributed_layout = layout
     result.layout_stats = dict(layout_stats, permutation=None if permutation is None else list(permutation))
     return result

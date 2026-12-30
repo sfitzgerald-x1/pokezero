@@ -344,6 +344,8 @@ jobs:
           tests.test_multimeta_frozen_ancestors
           tests.test_multimeta_collector
           tests.test_multimeta_law3
+          tests.test_multimeta_v5calc_core
+          tests.test_multimeta_v5calc
           tests.test_set_source_lineages_and_builder
           tests.test_monthly_metas
           tests.test_multimeta_segments_and_eval

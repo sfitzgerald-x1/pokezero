@@ -24,7 +24,7 @@ import numpy as np
 
 from . import declared_binding, set_source_mixture as mixtures, v5_calc_model as cm
 
-SCHEMA = 'pokezero.mixture_v5_calc.v1'
+SCHEMA = 'pokezero.mixture_calc.v1'
 LAW = 3
 VOCAB_SIZE = 1813
 LAYER_VERSION = 'pokezero.v5_calc_model.1'
@@ -131,16 +131,24 @@ def calc_document(mixture: Any, layers: Mapping[str, Any], *, mechanics_revision
         shared = common
         members.append(dict(format_id=item.format_id, set_source=item.set_source, layer=layer,
                             commitment=declared_binding.calculator_commitment(layer)))
-    return dict(schema=SCHEMA, shared=json.loads(_json(shared)), members=members)
+    from .mixture_layers import fields
+    return dict(schema=SCHEMA, shared=json.loads(_json(shared)), formats=members,
+                set_source_mixture_sha256=mixture.sha256, mechanics_revision=mechanics_revision,
+                set_posterior_law_sha256=fields(mixture, mechanics_revision, LAW)['set_posterior_law_sha256'],
+                category_vocabulary_binding=mixture.category_vocabulary_binding,
+                category_vocab_size=mixture.category_vocab_size, label_vocabulary_sha256=mixture.label_vocabulary_sha256)
 
 
 def check_calc_document(document: Any, mixture: Any, *, mechanics_revision: Any) -> dict:
     """A fresh copy of a recorded C, after rebuilding it from its members' layers and finding exactly the same document."""
     _check_mixture(mixture)
-    document = _keys(json.loads(_json(document)), ('schema', 'shared', 'members'), 'mixture calculator: the declaration')
+    document = _keys(json.loads(_json(document)), (
+        'schema', 'shared', 'formats', 'set_source_mixture_sha256', 'mechanics_revision',
+        'set_posterior_law_sha256', 'category_vocabulary_binding', 'category_vocab_size',
+        'label_vocabulary_sha256'), 'mixture calculator: the declaration')
     if document['schema'] != SCHEMA:
         raise MixtureCalcError(f'mixture calculator: schema {SCHEMA} required')
-    members = document['members']
+    members = document['formats']
     if type(members) is not list:
         raise MixtureCalcError('mixture calculator: members is a list')
     for member in members:
@@ -162,7 +170,9 @@ def _check_table_shapes(tables: Mapping, *, context: str) -> None:
     axes = {'cl_species': (VOCAB_SIZE,), 'var_exists': (None, LANES), 'def_valid': (None, capacity['Cd']),
             'atk_valid': (None, capacity['pool'], capacity['Ca']), 'spe_valid': (None, capacity['Cs'])}
     expected = {cm.CLASS_PREFIX + name: shape for name, shape in axes.items()}
-    expected.update({'rung.M': (RUNG['M'],), 'rung.R': (RUNG['R'],)})
+    from . import v5_calc
+    expected.update({'rung.M': (RUNG['M'],), 'rung.R': (RUNG['R'],),
+                     v5_calc.LAW_HELD_KEY: (v5_calc.HELD_ITEM_COLUMN + 1,)})
     for name, shape in expected.items():
         found = tuple(getattr(tables.get(name), 'shape', ()))
         if len(found) != len(shape) or any(want is not None and want != size for want, size in zip(shape, found)):
@@ -229,7 +239,7 @@ def admit_bundle(mixture: Any, calculators: Mapping[str, tuple], *, mechanics_re
     if expected_sha256 is not None and _sha(document) != expected_sha256:
         raise MixtureCalcError('mixture calculator: the calculators are not the ones the run declares')
     members = []
-    for entry in document['members']:
+    for entry in document['formats']:
         context = f"mixture calculator: format {entry['format_id']!r}"
         tables = calculators[entry['format_id']][0]
         if type(tables) is not dict:
@@ -302,8 +312,11 @@ def build_mixture_calc_features(categorical_ids, numeric_features, route, bundle
     if int(numeric_features.shape[0]) != rows:
         raise MixtureCalcError('mixture calculator: one categorical and one numeric observation per row required')
     _check_route(route, bundle, rows)
+    if chunk_fn is None:
+        from functools import partial
+        chunk_fn = partial(cm.jax_feature_chunks, dynamic_tables=True)
     return _windows(categorical_ids, numeric_features, route, bundle, rows, window, chunk,
-                    cm.jax_feature_chunks if chunk_fn is None else chunk_fn, TorchArrays() if arrays is None else arrays,
+                    chunk_fn, TorchArrays() if arrays is None else arrays,
                     {} if stats is None else stats)
 
 
@@ -441,3 +454,82 @@ def bind_actor(weights: Mapping[str, Any], admitted_target: MixtureCalcMember) -
     admitted_target.check(context=f'mixture actor: format {admitted_target.format_id!r}')
     model, learned = split_unbound_archive(weights, admitted_target.layer['width'])
     return dict(model, **cm.archive_arrays(admitted_target.tables, learned))
+
+
+PAYLOAD_KEY = 'mixture_v5_calc_tables'
+
+
+def admit_member(checkout, shared, model, name, revision, k1, runtime=None):
+    """Compile from the same verified source and shared rows in builder, worker and readers."""
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+    from . import set_source, v5_worker
+    if model.width != 512 or shared.size != VOCAB_SIZE or model.category_vocab_size != shared.size:
+        raise MixtureCalcError('incompatible shared calculator model')
+    k1 = set_source._plain(k1)
+    if not _same(k1['declared'], dict(CLASS_CAPACITY)):
+        raise MixtureCalcError('unexpected K1 class capacities')
+    for name_key, row in k1['species'].items():
+        if (not 0 < len(row['variant_ids']) <= LANES or len(row['pool']) > CLASS_CAPACITY['pool']
+                or len(row['def_class']) > CLASS_CAPACITY['Cd'] or len(row['spe_class']) > CLASS_CAPACITY['Cs']
+                or any(len(group) > CLASS_CAPACITY['Ca'] for group in row['atk_class'])):
+            raise MixtureCalcError(f'{name_key}: K1 calculator capacity exceeded')
+    with TemporaryDirectory() as directory:
+        if runtime is None:
+            path = Path(directory, 'categories.json')
+            blob = _json(shared.document()).encode()
+            path.write_bytes(blob)
+            runtime = dict(category_vocabulary=dict(path=str(path), sha256=hashlib.sha256(blob).hexdigest()),
+                           showdown=dict(root=checkout.root, commit=checkout.revision,
+                                         compiled_tree_sha256=checkout.compiled_tree_sha256,
+                                         node=dict(path=checkout.node_path, sha256=checkout.node_sha256)))
+        if not _same(v5_worker._record(runtime['category_vocabulary']), shared.document()):
+            raise MixtureCalcError('calculator vocabulary differs')
+        tables, layer, _, commitment = declared_binding.admit_calculator(
+            runtime, model, k1, set_source=name, mechanics_revision=revision,
+            set_posterior_law=LAW, checkout=checkout)
+    declared_binding.check_calculator_inputs(layer, set_source=name, mechanics_revision=revision,
+                                             set_posterior_law=LAW, context='mixture calculator')
+    declared_binding.check_calculator(tables, layer, commitment, context='mixture calculator')
+    _check_table_shapes(tables, context='mixture calculator')
+    mapped = np.unique(tables[cm.CLASS_PREFIX + 'cl_species'])
+    valid = tables[cm.CLASS_PREFIX + 'pool_valid']
+    if (not np.array_equal(mapped, np.arange(len(k1['species']) + 1))
+            or np.any(tables[cm.CLASS_PREFIX + 'pool_row'][valid] <= 0)
+            or np.any(tables[cm.CLASS_PREFIX + 'pool_key'][valid] <= 0)):
+        raise MixtureCalcError('calculator dropped a species or a move key')
+    return tables, layer
+
+
+def check_bundle(bundle, mixture, revision, digest):
+    if bundle is None and digest is None:
+        return
+    if (type(bundle) is not MixtureCalcBundle or bundle.mixture_sha256 != mixture.sha256
+            or bundle.sha256 != digest or tuple(bundle.by_format) != tuple(i.format_id for i in mixture.formats)):
+        raise MixtureCalcError('mixture calculator bundle differs from plan')
+    document = check_calc_document(bundle.declaration, mixture, mechanics_revision=revision)
+    if bundle.declaration_json != _json(document) or document['shared']['width'] != 512:
+        raise MixtureCalcError('noncanonical mixture calculator')
+    for item, member in zip(document['formats'], bundle.members, strict=True):
+        if (type(member) is not MixtureCalcMember or member.format_id != item['format_id']
+                or member.set_source != item['set_source'] or member.commitment != item['commitment']
+                or member.layer_json != _json(item['layer'])):
+            raise MixtureCalcError('mixture calculator member differs')
+        member.check(context='mixture calculator')
+        _check_table_shapes(member.arrays, context='mixture calculator')
+
+
+def checkpoint_bundle(payload, producer):
+    from .mixture_layers import calc_fields
+    document = calc_fields(producer).get('mixture_calc')
+    if cm.TABLES_KEY in payload or (PAYLOAD_KEY in payload) != bool(document):
+        raise MixtureCalcError('unexpected or missing mixture calculator tables')
+    if document is None:
+        return None
+    saved = payload[PAYLOAD_KEY]
+    if type(saved) is not dict or set(saved) != {m['format_id'] for m in document['formats']}:
+        raise MixtureCalcError('checkpoint calculator formats differ')
+    pairs = {m['format_id']: (cm.tables_from_payload({cm.TABLES_KEY: saved[m['format_id']]}), m['layer'])
+             for m in document['formats']}
+    return admit_bundle(producer.set_source_mixture, pairs, mechanics_revision=producer.mechanics_revision,
+                        expected_sha256=producer.v5_calc_sha256)

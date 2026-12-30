@@ -761,6 +761,8 @@ class Runtime:
     damage_calc: dict | None = None      # the calculator declaration (None = off)
     calc_tables: dict | None = None      # its static numpy tables
     set_posterior_law: int | None = None  # workstream P's law (pokezero.posterior_law_flag), recorded in checkpoints
+    mixture_calc: str | None = None
+    mixture_bundle: object = None
     v5_calc: dict | None = None           # the v5 calculator layer's declaration (None = off)
     v5_calc_tables: dict | None = None    # its static numpy tables
     set_source: str | None = None         # a declared set source (pokezero.set_source), recorded in checkpoints
@@ -845,9 +847,13 @@ def _create_runtime(model_config, loss_config, train_config, v2_config, *, enabl
                                v5_calc, self_moves=self_moves, context='trainer runtime')
     _refuse_declared_legacy_calculator(damage_calc, set_source, mechanics_revision, v5_calc_sha256,
                                        context='trainer runtime')
-    _check_run_calculator(v5_calc, set_source, mechanics_revision, v5_calc_sha256, context='trainer runtime')
+    if set_source_mixture is not None:
+        from .mixture_v5_calc import check_bundle
+        check_bundle(v5_calc, set_source_mixture, mechanics_revision, v5_calc_sha256)
+    else:
+        _check_run_calculator(v5_calc, set_source, mechanics_revision, v5_calc_sha256, context='trainer runtime')
     _check_model_vocabularies(model_config, set_source, context='trainer runtime')
-    if v5_calc is not None and (set_source is not None or mechanics_revision is not None):
+    if set_source_mixture is None and v5_calc is not None and (set_source is not None or mechanics_revision is not None):
         from .declared_binding import check_calculator_inputs
         check_calculator_inputs(v5_calc[1], set_posterior_law=set_posterior_law, set_source=set_source,
                                 mechanics_revision=mechanics_revision, context='trainer runtime')
@@ -866,8 +872,12 @@ def _create_runtime(model_config, loss_config, train_config, v2_config, *, enabl
         calc_tables, calc_declared = damage_calc
         calc_model.check_declaration(calc_declared, calc_tables)
         calc_model.attach(base.model)   # zero init, no RNG draw: the rest of the model is unchanged
-    v5_tables = v5_declared = None
-    if v5_calc is not None:
+    v5_tables = v5_declared = bundle = None
+    if set_source_mixture is not None and v5_calc is not None:
+        from . import v5_calc_model as v5_layer
+        bundle = v5_calc
+        v5_layer.attach(base.model, bundle.declaration['shared'])
+    elif v5_calc is not None:
         if damage_calc is not None:
             raise ValueError('the v1 and v5 calculator layers are exclusive')
         from . import v5_calc_model as v5_layer
@@ -884,6 +894,7 @@ def _create_runtime(model_config, loss_config, train_config, v2_config, *, enabl
     runtime = Runtime(model_config, loss_config, train_config, v2_config, base.model, optimizer, rng,
         contract.contract_descriptor(), device, world_size, rank, process_group, self_moves=self_moves,
         damage_calc=calc_declared, calc_tables=calc_tables, set_posterior_law=set_posterior_law,
+        mixture_bundle=bundle, mixture_calc=None if bundle is None else bundle.declaration_json,
         v5_calc=v5_declared, v5_calc_tables=v5_tables, set_source=set_source,
         mechanics_revision=mechanics_revision, v5_calc_sha256=v5_calc_sha256, set_source_mixture=set_source_mixture)
     if set_source is not None or mechanics_revision is not None or v5_calc_sha256 is not None:
@@ -929,8 +940,9 @@ def _check_runtime_mixture(mixture, model_config, set_source, mechanics_revision
         raise ValueError(f'{context}: a set-source mixture and a set source are exclusive')
     if mechanics_revision is None:
         raise ValueError(f'{context}: a set-source mixture needs its one declared mechanics revision')
-    if v5_calc is not None or model_config.arm == 'D':
-        raise ValueError(f'{context}: a set-source mixture cannot declare a v5 calculator or arm D')
+    if model_config.arm == 'D' or v5_calc is not None and (
+            set_posterior_law != 3 or model_config.width != 512 or model_config.dropout != 0):
+        raise ValueError(f'{context}: mixture requires a supported arm and the law-3 width-512 zero-dropout calculator profile')
     if set_posterior_law is not None and self_moves is not True:
         raise ValueError(f'{context}: mixture law requires self_moves')
     from .mixture_layers import fields
@@ -1169,6 +1181,13 @@ class Trainer:
         rt = self.runtime; config = rt.train_config
         if type(store) is not RowStore or not _same_device(store.device, rt.device):
             raise ValueError('row store on the runtime device required')
+        if rt.mixture_bundle is not None:
+            from .mixture_v5_calc import _check_route
+            _check_route(getattr(store, 'source_route', None), rt.mixture_bundle, store.rows)
+            if (rt.learner_token_backward != FIXED_ROLE_FP32 or not rt.v2_config.native_embedding_backward
+                    or rt.world_size != 4 or rt.train_config.batch_size != 2048 or rt.train_config.precision != 'float32'
+                    or _torch().get_float32_matmul_precision() != 'highest' or getattr(store, 'v5_calc_packed', None) is None):
+                raise ValueError('mixture calculator requires fixed distributed FP32 and packed features')
         if rt.learner_token_backward is not None:
             # Also covers unchecked stores and zero-weight templates after rank exchange.
             roles = store.tensors.get('token_type_ids')
@@ -1435,7 +1454,8 @@ def _v5_metadata(runtime):
     if runtime.set_source_mixture is None:
         write_declaration(metadata, *run_declaration(runtime.set_posterior_law, runtime.set_source))
     else:
-        from .mixture_layers import fields
+        from .mixture_layers import fields, calc_fields
+        metadata.update(calc_fields(runtime))
         metadata.update(fields(runtime.set_source_mixture, runtime.mechanics_revision, runtime.set_posterior_law))
     from . import set_source as declared_source
     declared_source.write_declaration(metadata, runtime.set_source)   # only when declared: undeclared metadata is unchanged
@@ -1606,10 +1626,11 @@ def _check_saved_declaration(payload, runtime, run_declaration, *, context='chec
         from .mixture_layers import origin, read_layers
         expected = origin(runtime)
         if (type(run_declaration) is not tuple or tuple(map(type, run_declaration)) != tuple(map(type, expected))
-                or run_declaration != expected or runtime.v5_calc_sha256 is not None
-                or v5_layer.TABLES_KEY in payload or 'mixture_v5_calc_tables' in payload):
+                or run_declaration != expected or runtime.v5_calc is not None or runtime.v5_calc_tables is not None):
             raise ValueError(f'{context}: mixture run declaration differs')
         read_layers(payload['metadata'], runtime, context)
+        from .mixture_v5_calc import checkpoint_bundle
+        checkpoint_bundle(payload, runtime)
         return
     if type(run_declaration) is not tuple or len(run_declaration) != 4:
         raise ValueError(f'{context}: the run declaration is (set source, mechanics revision, law, v5_calc_sha256)')
@@ -1654,6 +1675,10 @@ def _write_checkpoint(path, runtime, rng_by_rank, run_declaration=None):
     if runtime.v5_calc is not None:
         from . import v5_calc_model as v5_layer
         payload[v5_layer.TABLES_KEY] = v5_layer.payload_tables(runtime.v5_calc_tables)
+    if runtime.mixture_bundle is not None:
+        from . import mixture_v5_calc as mc
+        mc.check_bundle(runtime.mixture_bundle, runtime.set_source_mixture, runtime.mechanics_revision, runtime.v5_calc_sha256)
+        payload[mc.PAYLOAD_KEY] = {m.format_id: mc.cm.payload_tables(m.tables) for m in runtime.mixture_bundle.members}
     entry = _issued_entry(runtime)
     issued = None if entry is None else entry[0]
     if issued is None:
@@ -1688,7 +1713,8 @@ def _write_checkpoint(path, runtime, rng_by_rank, run_declaration=None):
     if run_declaration is not None:   # first: what is written, against the admitted plan's declarations
         _check_saved_declaration(payload, runtime, run_declaration)
     # A declared run saves only the tables it actually retains, re-hashed against the run's commitment.
-    _check_run_calculator(None if runtime.v5_calc is None else (runtime.v5_calc_tables, runtime.v5_calc),
+    if runtime.set_source_mixture is None:
+        _check_run_calculator(None if runtime.v5_calc is None else (runtime.v5_calc_tables, runtime.v5_calc),
                           runtime.set_source, runtime.mechanics_revision, runtime.v5_calc_sha256, context='checkpoint save')
     _validate_lr_start_checkpoint(section, metadata, payload['optimizer_state'],
         runtime.train_config, runtime.v2_config.lr_start, runtime.v2_config.campaign)
@@ -1781,13 +1807,17 @@ def _restore_checkpoint(path, *, enable_v5, v2_config, expected_model_config, ex
     if set_source_mixture is not None:
         from types import SimpleNamespace
         from .mixture_layers import read_layers
-        if (calc_warm_start is not False or law_warm_start is not False or pre_layer is not None
-                or 'v5_calc_tables' in checked.payload or 'mixture_v5_calc_tables' in checked.payload):
-            raise ValueError('checkpoint resume: mixture has no warm start or calculator tables')
+        from .mixture_v5_calc import check_bundle, checkpoint_bundle
+        check_bundle(v5_calc, set_source_mixture, mechanics_revision, v5_calc_sha256)
+        if calc_warm_start is not False or law_warm_start is not False or pre_layer is not None:
+            raise ValueError('checkpoint resume: mixtures refuse warm starts and pre-layer history')
         expected = SimpleNamespace(set_source_mixture=set_source_mixture, mechanics_revision=mechanics_revision,
+                                   mixture_calc=None if v5_calc is None else v5_calc.declaration_json,
+                                   v5_calc_sha256=v5_calc_sha256,
                                    self_moves=expected_self_moves, set_posterior_law=set_posterior_law)
+        checkpoint_bundle(checked.payload, expected)
         read_layers(checked.metadata, expected, 'checkpoint resume')
-    elif 'mixture_law' in checked.metadata:
+    elif 'mixture_law' in checked.metadata or 'mixture_calc' in checked.metadata or 'mixture_v5_calc_tables' in checked.payload:
         raise ValueError('checkpoint resume: unexpected mixture law')
     calc_warm_start, law_warm_start = _proven_warm_starts(checked.sha256, calc_warm_start, law_warm_start, pre_layer,
                                                           set_source, mechanics_revision, v5_calc=v5_calc,
@@ -1811,6 +1841,10 @@ def _restore_checkpoint(path, *, enable_v5, v2_config, expected_model_config, ex
         if expected is not None and expected != actual:
             raise ValueError('explicit resume configuration differs')
     saved, saved_parent = _read_checkpoint_config(section['config'], metadata)
+    if set_source_mixture is not None and v5_calc is not None and (
+            allow_world_size_change or saved_parent is None and (section['steps'] or learner_token_backward is not None)
+            or saved_parent is not None and (not saved.native_embedding_backward or committed_report is None)):
+        raise ValueError('mixture calculator restore requires its original four-rank fixed startup and committed cut')
     v2_config = saved if v2_config is None else v2_config
     parent = None
     if saved_parent is not None or learner_token_backward is not None or committed_report is not None:
@@ -1874,13 +1908,13 @@ def _restore_checkpoint(path, *, enable_v5, v2_config, expected_model_config, ex
                                     mechanics_revision=mechanics_revision, context='checkpoint resume')
         if v5_calc is None or v5_calc[1] != saved_v5:
             raise ValueError('checkpoint v5 calculator declaration differs from the run')
-    elif v5_calc is not None and not calc_warm_start:
+    elif set_source_mixture is None and v5_calc is not None and not calc_warm_start:
         raise ValueError('run declares the v5 calculator but the checkpoint has none (not a warm-start branch)')
     runtime = _create_runtime(model, loss, training, v2_config, enable_v5=True, device=device,
         process_group=process_group, self_moves=self_moves, damage_calc=damage_calc, set_posterior_law=set_posterior_law,
         v5_calc=v5_calc, set_source=set_source, mechanics_revision=mechanics_revision, v5_calc_sha256=v5_calc_sha256,
         set_source_mixture=set_source_mixture)
-    if v5_calc is not None and saved_v5 is None:
+    if set_source_mixture is None and v5_calc is not None and saved_v5 is None:
         from . import v5_calc_model as v5_layer
         missing, unexpected = runtime.model.load_state_dict(payload['state_dict'], strict=False)
         added = {'v5_calc.blocks.' + k[len(v5_layer.PARAM_PREFIX):] for k in v5_layer.layer_keys(runtime.model_config.width)}
@@ -2049,7 +2083,7 @@ def load_specialized(path, *, parent_checkpoint_sha256, parent_declaration, opti
                      loss_config, train_config, v2_config, device=None, process_group=None, self_moves,
                      off_provenance=None, set_source, mechanics_revision, set_posterior_law=None, v5_calc=None,
                      v5_calc_sha256=None, start_game=None, end_game=None, rewarm=None, linear_tail=None,
-                     set_source_mixture=None):
+                     set_source_mixture=None, parent_startup=None, parent_report=None):
     """Fork a trained checkpoint onto one target set source (post-training on a new meta).
 
     ``set_source_mixture`` replaces ``set_source`` for a target declared on the shared Gen 3 vocabulary (a one-format
@@ -2065,8 +2099,8 @@ def load_specialized(path, *, parent_checkpoint_sha256, parent_declaration, opti
     (``rewarm`` or ``linear_tail``, over ``start_game``..``end_game``); 'reset' starts a new clock at zero under
     ``v2_config``'s own warmup and campaign.
 
-    The dropout stream is the target run's own, from its seed. A legacy damage calculator, a fixed-token-backward parent,
-    and a v5 calculator layer on one side only are refused. On several ranks each rank loads the same verified bytes.
+    The dropout stream is the target run's own, from its seed. A fixed mixture fork verifies the parent's
+    startup and committed cut, then publishes an independent child initializer. On several ranks each rank loads the same verified bytes.
     """
     from . import set_source as declared_source, set_source_mixture as declared_mixture
     from . import mechanics_revision as declared_mechanics
@@ -2075,6 +2109,13 @@ def load_specialized(path, *, parent_checkpoint_sha256, parent_declaration, opti
     if optimizer not in ('carry', 'reset') or lr_schedule not in ('carry', 'reset'):
         raise ValueError("specialize fork: optimizer and lr_schedule are each 'carry' or 'reset'")
     fields_ = {'set_source', 'set_source_mixture', 'mechanics_revision', 'set_posterior_law', 'v5_calc_sha256'}
+    fixed = set_source_mixture is not None and v5_calc is not None
+    if fixed:
+        from .mixture_v5_calc import check_bundle
+        check_bundle(v5_calc, set_source_mixture, mechanics_revision, v5_calc_sha256)
+        fields_.add('mixture_calc')
+        if parent_startup is None or parent_report is None:
+            raise ValueError('specialize requires parent fixed startup and committed cut')
     if type(parent_declaration) is not dict or set(parent_declaration) != fields_:
         raise ValueError(f'specialize fork: the parent declaration states exactly {sorted(fields_)}')
     if set_source_mixture is not None and (set_posterior_law is not None or parent_declaration['set_posterior_law'] is not None):
@@ -2082,7 +2123,9 @@ def load_specialized(path, *, parent_checkpoint_sha256, parent_declaration, opti
         from .mixture_layers import compatible
         if parent_declaration['set_source_mixture'] is None:
             raise ValueError('specialize fork: mixture law requires a mixture parent')
-        compatible(SimpleNamespace(**parent_declaration), SimpleNamespace(set_source_mixture=set_source_mixture,
+        producer = SimpleNamespace(**parent_declaration, self_moves=self_moves)
+        compatible(producer, SimpleNamespace(set_source_mixture=set_source_mixture, self_moves=self_moves,
+                   mixture_calc=v5_calc.declaration_json if fixed else None, v5_calc_sha256=v5_calc_sha256,
                    mechanics_revision=mechanics_revision, set_posterior_law=set_posterior_law))
     if set_source is None and set_source_mixture is None:
         raise ValueError('specialize fork: the target declares its set source')
@@ -2100,6 +2143,9 @@ def load_specialized(path, *, parent_checkpoint_sha256, parent_declaration, opti
     if metadata.get('damage_calc') is not None:
         raise ValueError('specialize fork: a parent with the legacy damage calculator is refused')
     parent_calc = None
+    if fixed:
+        from .mixture_v5_calc import checkpoint_bundle
+        parent_calc = checkpoint_bundle(checked.payload, producer)
     if metadata.get('v5_calc') is not None:
         from . import v5_calc_model as v5_layer
         parent_calc = (v5_layer.tables_from_payload(checked.payload), metadata['v5_calc'])
@@ -2109,7 +2155,14 @@ def load_specialized(path, *, parent_checkpoint_sha256, parent_declaration, opti
         raise ValueError("specialize fork: carrying the LR schedule needs the parent's rank count")
     parent = load_checkpoint(path, enable_v5=True, device=device, expected_self_moves=self_moves,
                              off_provenance=off_provenance, expected_checkpoint_sha256=parent_checkpoint_sha256,
-                             allow_world_size_change=True, v5_calc=parent_calc, **parent_declaration)
+                             allow_world_size_change=not fixed, v5_calc=parent_calc,
+                             **(dict(process_group=process_group, learner_token_backward=(FIXED_ROLE_FP32, parent_startup),
+                                     committed_report=parent_report) if fixed else {}),
+                             **{k: v for k, v in parent_declaration.items() if k != 'mixture_calc'})
+    if fixed:
+        from . import v2_rank_state
+        records = v2_rank_state.check_agreement(parent_report.get('rank_state'), parent.world_size)
+        v2_rank_state.check_restored(v2_rank_state.rank_state(parent), records[parent.rank])
     if parent.cursor is None or not parent.cursor['complete']:
         raise ValueError('specialize fork: the parent must be a trained checkpoint at a completed round')
     check_specialize_models(parent.model_config, model_config)

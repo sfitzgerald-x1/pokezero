@@ -27,7 +27,7 @@ SHARED_KEYS = ('schema', 'source_commit', 'control_inventory', 'category_vocabul
 POOL_DOMAIN = 'pokezero.mixture_constructor_pools.v1'
 SEGMENT_DOMAIN = 'pokezero.mixture_pool_segments.v1'
 # Plan options whose tables are built for one set source. A mixture refuses them by name.
-SINGLE_SOURCE_OPTIONS = ('set_source', 'v5_calc_sha256', 'v5_calc', 'damage_calc', 'set_posterior_narrowing')
+SINGLE_SOURCE_OPTIONS = ('set_source', 'v5_calc', 'damage_calc', 'set_posterior_narrowing')
 
 
 def _refuse(message: str) -> mixtures.MixtureError:
@@ -169,6 +169,9 @@ def check_plan(plan: Any, *, context: str) -> mixtures.SetSourceMixture:
         fields(mixture, getattr(plan, 'mechanics_revision', None), version)
         if getattr(plan, 'self_moves', None) is not True:
             raise _refuse(f'{context}: mixture law requires self_moves')
+    from .mixture_layers import calc_fields
+    if calc_fields(plan) and (plan.model.width != 512 or plan.model.dropout != 0):
+        raise _refuse(f'{context}: incompatible mixture calculator model')
     if plan.model.arm == 'D':
         raise _refuse(f'{context}: the mixture route collects arms A and B; arm D needs one public-world teacher')
     mixture.check_model(plan.model, context=context)
@@ -321,6 +324,12 @@ def prepare_formats(inputs: Any, *, checkout: Any) -> tuple[Any, mixtures.Format
     shared = shared_vocab.from_document(inputs.vocabulary)
     if shared.binding != mixture.category_vocabulary_binding or shared.labels.sha256 != mixture.label_vocabulary_sha256:
         raise _refuse(f'{context}: the shared vocabulary is not the one the mixture declares')
+    if getattr(plan, 'mixture_calc', None) is not None:
+        from .mixture_layers import _same
+        rebuilt = shared_vocab.load_shared_gen3_vocabulary(checkout.root,
+            format_ids=[i for i in shared.format_ids if i not in mixtures.RESERVED_FORMATS])
+        if not _same(rebuilt.document(), inputs.vocabulary):
+            raise _refuse('calculator shared vocabulary differs from verified checkout')
     if mixture.has_overrides:
         mixture.check_conditioning(shared)
     genders = inputs.gender_policy
@@ -331,6 +340,7 @@ def prepare_formats(inputs: Any, *, checkout: Any) -> tuple[Any, mixtures.Format
     elif getattr(plan, 'pool_addressing', 'global') == 'packed':
         raise _refuse('packed addressing requires segment manifests')
     devices = {}
+    calculators = {}
     teams = set()
     for index, item in enumerate(mixture.formats):
         member = member_runtime(runtime, index)
@@ -351,6 +361,10 @@ def prepare_formats(inputs: Any, *, checkout: Any) -> tuple[Any, mixtures.Format
         if contract.set_posterior_law is not None:
             from .mixture_layers import check_source
             check_source(source, item.set_source, tables.source_label_vocabulary)
+        if getattr(plan, 'mixture_calc', None) is not None:
+            from .mixture_v5_calc import admit_member
+            calculators[item.format_id] = admit_member(verified, shared, plan.model, item.set_source,
+                                                       mechanics, tables.k1_tables, member)
         device_set_posterior.register_source(source)
         catalog = v4_encoder.compile_encoder(public_belief.compile_source(source), checked_dex(verified, context=name),
                                              shared.category, simulator_revision=ENGINE_MECHANICS_REVISION,
@@ -376,4 +390,9 @@ def prepare_formats(inputs: Any, *, checkout: Any) -> tuple[Any, mixtures.Format
     if len(teams) > 1:
         # The plan draws team indices once, before a game's format is known to it.
         raise _refuse(f'{context}: every format\'s pool must hold the same number of teams; found {sorted(teams)}')
-    return shared, mixtures.FormatRouter(mixture, devices)
+    router = mixtures.FormatRouter(mixture, devices)
+    if calculators:
+        from .mixture_v5_calc import admit_bundle
+        router.calc_bundle = admit_bundle(mixture, calculators, mechanics_revision=mechanics,
+                                          expected_sha256=plan.v5_calc_sha256)
+    return shared, router

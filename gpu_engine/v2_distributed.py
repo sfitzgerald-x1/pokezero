@@ -104,6 +104,9 @@ class Distribution:
             sharding='contiguous_game_indices_original_block_constructor',
             rows='canonical_block_frame_row_owner', loss='global_weighted_terms_v1',
             rng='independent_rank_dropout_streams_checkpointed', checkpoint='shared_round_boundary')
+        if getattr(args, 'row_permutation_seed', None) is not None:
+            by_rank = getattr(getattr(plan, 'set_source_mixture', None), 'block_games', None) is not None
+            self.contract['rows'] = ('round' if by_rank else 'block') + '_frame_hashed_stream_stream_owner'
         self.contract.update(collector_lane_overrides(args))
         self.games_by_round = [sum(len(b.games) for b in batches) for batches in plan.iterations]
         if any(c != self.contract for c in self.gather(self.contract)):

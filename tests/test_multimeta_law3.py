@@ -359,6 +359,9 @@ class TargetTests(unittest.TestCase):
 @unittest.skipUnless(os.environ.get('POKEZERO_CENSUS_DECLARATION'), 'requires nine registered constructor pools')
 class CensusTests(unittest.TestCase):
     def test_real_shapes_and_cold_replay(self):
+        self.replay()
+
+    def replay(self, calculator=None):
         import jax
         import jax.numpy as j
         import numpy as np
@@ -372,6 +375,8 @@ class CensusTests(unittest.TestCase):
             expected_runtime_sha256=env['POKEZERO_CENSUS_RUNTIME_SHA256'], arm=env['POKEZERO_CENSUS_ARM'], enable_v5=True)
         plan = replace(inputs.plan, set_posterior_law=3, self_moves=True, max_requests=8,
                        historical_window=1, historical_anchor_slots=0)
+        if calculator:
+            plan = calculator.admitted_plan(inputs, plan)
         first_batch = plan.iterations[0][0]
         small_plan = replace(plan, iterations=((replace(first_batch, games=replace(first_batch.games, game_count=4)),),),
                              continuous_schedule=None, checkpoint_retention=None)
@@ -387,6 +392,15 @@ class CensusTests(unittest.TestCase):
         current = v5_run.Snapshot(-1, 'init.pt', '1'*64, 'init.npz', '2'*64, v5_run._sha(plan.model.metadata()))
         weights = {k: j.zeros(shape, j.float32) for k, shape in v5_model.shapes(plan.model).items()}
         buckets, cold = {}, {}
+        if calculator:
+            from tests.test_v5_calc_model import random_params
+            weights.update(jax.device_put(random_params(133, plan.model.width)))
+
+        def actors(name, count):
+            if calculator:
+                from pokezero.mixture_v5_calc import bind_actor
+                return (jax.device_put(bind_actor(weights, router.calc_bundle.by_format[name])),) * count
+            return (weights,) * count
 
         def run(collector, params):
             result = collector.run(params)
@@ -415,13 +429,18 @@ class CensusTests(unittest.TestCase):
             backend = runner.backends[name]
             roster, _, _ = fused.construct(dict(plan=small_plan, prepared=backend.prepared), backend,
                                             0, current, (), None)
-            params = (weights,) * len(roster.actor_archives)
+            params = actors(name, len(roster.actor_archives))
             counts = [max(1, int(c)) for c in roster.counts]
             collector, _ = runner._collector(name, roster, counts, params)
             signature = mc._signature(collector, params)
             buckets.setdefault(signature, []).append(name)
             independent = v2.RefillCollector(before.engine, before.observation, plan.model, before.labels, roster,
                 lanes=4, max_requests=plan.max_requests, layout_counts=counts, **options)
+            if calculator:
+                independent._tables = before
+                if cold:
+                    with self.assertRaises(ValueError):
+                        collector.bind_calc(actors(next(iter(cold)), len(params)))
             cold[name] = run(independent, params)
             compare(run(collector, params), cold[name])
             if item == formats[0]:
@@ -442,13 +461,15 @@ class CensusTests(unittest.TestCase):
                 with patch.object(backend, 'prepared', runner.backends[formats[1].format_id].prepared):
                     with self.assertRaises(ValueError):
                         runner._collector(name, roster, counts, params)
+        if calculator:
+            calculator.parity(plan, shared, router.calc_bundle, cold, actors)
         print('exact executable buckets', list(buckets.values()), 'chunk compilations', runner.executables.chunk_compilations)
         self.assertEqual(len(runner.executables._programs), len(buckets))
         for names in buckets.values():
             if len(names) > 1:
                 for name in (names[0], names[1], names[0]):
                     held = runner.collectors[name][1]
-                    params = (weights,) * len(held.roster.actor_archives)
+                    params = actors(name, len(held.roster.actor_archives))
                     rebound, timings = runner._collector(name, held.roster, [max(1, int(c)) for c in held.roster.counts], params)
                     self.assertIsNone(timings)
                     self.assertIs(rebound._tables, runner._tables[name])

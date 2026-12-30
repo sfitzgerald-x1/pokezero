@@ -314,17 +314,22 @@ class ActorTests(unittest.TestCase):
             cls.paths.append(path)
             edges = np.linspace(-1, 1, plan.model.value_bins + 1, dtype=np.float32)
             weights = dict(weight=np.full(3, value, np.float32), value_centers=(edges[:-1] + edges[1:]) / 2)
+            if plan.mixture_calc:
+                from pokezero import v5_calc_model
+                weights.update({k: np.full(shape, value, np.float32)
+                                for k, shape in v5_calc_model.parameter_shapes(plan.model.width).items()})
             metadata = dict(schema=actor.ARCHIVE_SCHEMA, model=plan.model.metadata(),
                             training_identity=mixture_runtime.training_identity(plan), trained_from=lineage,
                             self_moves=bool(plan.self_moves), tensor_sha256=actor._digests(weights),
-                            parameter_count=3 + plan.model.value_bins, torch_source_sha256=actor.v5_model.TORCH_SOURCE_SHA256,
+                            parameter_count=sum(x.size for x in weights.values()), torch_source_sha256=actor.v5_model.TORCH_SOURCE_SHA256,
                             contract_source_sha256=actor.v5_model.CONTRACT_SOURCE_SHA256,
                             source_contract_sha256=actor.v5_model._sha(actor.contract.contract_descriptor()), **actor._FIELDS)
             metadata['checkpoint_sha256'] = ('a' if role == 'parent' else 'b') * 64
             if role == 'child':
                 metadata['parent_checkpoint_sha256'] = cls.pins['parent']['checkpoint_sha256']
             if plan.set_posterior_law is not None:
-                from pokezero.mixture_layers import fields
+                from pokezero.mixture_layers import fields, calc_fields
+                metadata.update(calc_fields(plan))
                 metadata.update(fields(plan.set_source_mixture, plan.mechanics_revision, plan.set_posterior_law),
                                 schema=actor.LAW_SCHEMA, checkpoint_metadata_sha256='c' * 64)
             actor.mixtures.write_declaration(metadata, plan.set_source_mixture)

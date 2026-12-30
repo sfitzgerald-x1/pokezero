@@ -56,7 +56,7 @@ def bind(*, ruleset, side, set_source_root, constructor_metadata, expected):
     tables = evaluation.side_tables(world, plan)
     mechanics_guard.require_admitted_tables(world.engine, tables, context='mixture serving')
     choose = evaluation.policy_opponent(plan.model, tables, actor.format_row)
-    return BoundActor(contract, world.engine, partial(choose, actor.params))
+    return BoundActor(contract, world.engine, partial(choose, evaluation.side_params(world, actor)))
 
 
 def export(out, **binding):

@@ -116,6 +116,12 @@ class ChampionProfile:
             games=GAMES_PER_ARM,historical_fraction=0. if arm=='A' else .5,historical_window=32)
 
 
+def compact_model(base, *, layers, expert_width, calc_profile=False):
+    """The compact recipe varies depth and expert width. Only the fixed calculator profile overrides dropout."""
+    from dataclasses import replace
+    return replace(base, layers=layers, expert_width=expert_width, dropout=0.0 if calc_profile else base.dropout)
+
+
 def bind_plan(profile,vocabulary,*,category_vocabulary,run_id,arm,replicate,iterations,pool_sha256,selection_seed,set_source=None,
               mechanics_revision=None):
     """Bind only an already declared full bank, never create/redraw its cells."""
