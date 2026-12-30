@@ -6,7 +6,8 @@
 One JSON recipe gives the WSD or continuous power trunk over several monthly formats and, once its set source is registered, the
 ``--fork-mode specialize`` run onto the newest format. ``docs/set_source.md`` ("Cross-meta plans") has an example. The
 command writes a new folder: the shared vocabulary, a declaration and a runtime document per run, and ``launch.json`` with
-the ``gpu_engine.v2_fused`` arguments. Nothing is launched.
+the launcher arguments. Recipe v3 runs the fused learner through gpu_engine.v2_distributed on four ranks.
+The worker deadline defaults to one day and can be set with --timeout-seconds. Nothing is launched.
 
 Everything is refused before a file is written, or the new folder is removed again, unless:
 
@@ -53,6 +54,7 @@ from pokezero.multimeta_trunk import check_plan_controls, check_seed, trunk_opti
 from pokezero.opponent_pool import DIVERSE_32_8R_16A_8F, FrozenAncestors, FrozenOutsider, OpponentPool  # noqa: E402
 
 SCHEMA = 'pokezero.multimeta_plan_recipe.v1'
+CALC_SCHEMA = 'pokezero.multimeta_plan_recipe.v3'
 LAW_SCHEMA = 'pokezero.multimeta_plan_recipe.v2'
 WEIGHT_TOTAL = 10_000            # trunk weights are parts of 10,000, like the two format-id rates
 ARM, REPLICATE = 'B', 0
@@ -130,15 +132,23 @@ def check_packed_child(child, trunk):
 def check_recipe(recipe) -> dict:
     """The recipe's exact keys and choices. Values with an owner elsewhere are checked by that owner's code below."""
     _exact(recipe, RECIPE_KEYS, 'the recipe')
-    if recipe['schema'] not in (SCHEMA, LAW_SCHEMA):
+    if recipe['schema'] not in (SCHEMA, LAW_SCHEMA, CALC_SCHEMA):
         raise PlanError(f'the recipe schema is {SCHEMA!r}')
     _exact(recipe['runtime'], RUNTIME_KEYS, 'runtime')
-    _exact(recipe['model'], ('layers', 'expert_width'), 'model')
-    if recipe['schema'] == LAW_SCHEMA:
-        options = _exact(recipe['options'], (*OPTION_KEYS, 'set_posterior_law'), 'options')
+    calc = recipe['schema'] == CALC_SCHEMA
+    _exact(recipe['model'], ('layers', 'expert_width', 'dropout') if calc else ('layers', 'expert_width'), 'model')
+    if recipe['schema'] in (LAW_SCHEMA, CALC_SCHEMA):
+        extra = ('v5_calc', 'native_embedding_backward', 'learner_token_backward') if calc else ()
+        options = _exact(recipe['options'], (*OPTION_KEYS, 'set_posterior_law', *extra), 'options')
+        if calc:
+            from pokezero.mixture_layers import check_calc_recipe
+            try:
+                check_calc_recipe(recipe)
+            except ValueError as error:
+                raise PlanError(str(error)) from error
         if (type(options['set_posterior_law']) is not int or options['set_posterior_law'] != 3
                 or options['self_moves'] is not True):
-            raise PlanError('recipe v2 requires set_posterior_law=3 and self_moves=true')
+            raise PlanError('mixture law requires set_posterior_law=3 and self_moves=true')
     else:
         _exact(recipe['options'], OPTION_KEYS, 'options')
     _exact(recipe['launch'], LAUNCH_KEYS, 'launch')
@@ -373,6 +383,23 @@ def peak_rate(train, launch) -> float:
     return scaled_peak_rate(train.batch_size, launch['lr_scaling'])
 
 
+def build_calculators(recipe, members, mixture, model, shared):
+    from pokezero import mixture_v5_calc as mc
+    from pokezero.live_protocol_actor import ActorContract
+    revision = recipe['mechanics_revision']
+    checkout = v5_worker.verify_mechanics_checkout(dict(showdown=recipe['runtime']['showdown']),
+        ActorContract.for_set_source(mixture.formats[0].set_source, revision), context='recipe calculator')
+    calculators = {}
+    for item in members:
+        name = item['set_source']
+        tables = set_source.load(name, set_source_root=item['root'], mechanics_root=checkout.root,
+            node=mc.declared_binding.checked_node(checkout), dex=mc.declared_binding.checked_dex(checkout),
+            shared_vocabulary=shared, k1_tables=True)
+        calculators[item['format_id']] = mc.admit_member(checkout, shared, model, name, revision, tables.k1_tables)
+    bundle = mc.admit_bundle(mixture, calculators, mechanics_revision=revision)
+    return bundle
+
+
 def _bind(recipe, run, members, mixture, profile, shared, **schedule):
     plan = phase.bind_campaign_plan(
         profile, shared.labels, category_vocabulary=shared.category, run_id=run['run_id'], arm=ARM, replicate=REPLICATE,
@@ -383,11 +410,18 @@ def _bind(recipe, run, members, mixture, profile, shared, **schedule):
         pool_sha256=mixture_runtime.formats_binding(members),
         selection_seed=run['selection_seed'], mechanics_revision=recipe['mechanics_revision'], set_source_mixture=mixture)
     options = dict(recipe['options'])
+    if recipe.get('schema') == CALC_SCHEMA:
+        options.pop('native_embedding_backward')
+        options.pop('v5_calc')
+        bundle = build_calculators(recipe, members, mixture, plan.model, shared)
+        options.update(mixture_calc=bundle.declaration_json, v5_calc_sha256=bundle.sha256)
     if 'parent' in run and 'formats' in run:
         options.update({k: run[k] for k in HISTORY_KEYS if k in run})
         if 'opponent_pool' in options:
             options['opponent_pool'] = OpponentPool.from_metadata(options['opponent_pool'])
-    plan = replace(plan, model=replace(plan.model, **recipe['model']), **options,
+    model = phase.compact_model(plan.model, layers=recipe['model']['layers'], expert_width=recipe['model']['expert_width'],
+                                calc_profile=recipe['schema'] == CALC_SCHEMA)
+    plan = replace(plan, model=model, **options,
                    pool_addressing=run.get('pool_addressing', 'global'), **schedule)
     mixture_runtime.check_plan(plan, context=run['run_id'])
     if 'format_team_counts' in run:
@@ -489,10 +523,19 @@ def launch_argv(recipe, name, records, *, trunk_identity=None) -> list[str]:
         argv += ['--learner-matmul-precision', options['learner_matmul_precision']]
     controls = trunk_options(recipe['trunk'], launch)
     seed = run.get('row_permutation_seed', controls.get('row_permutation_seed'))
+    calc = recipe.get('schema') == CALC_SCHEMA
+    if calc:
+        argv += ['--native-embedding-backward', '--learner-token-backward', options['learner_token_backward'],
+                 'mixture-initializer', '--fixed-token-startup', '--rank-state-digests', '--v5-calc', 'v1', '--v5-calc-store', 'jax',
+                 '--v5-calc-packed', '--order', 'ordered']
+    if seed is not None or calc:
+        argv += ['--row-order', 'file']
     if seed is not None:
-        argv += ['--row-order', 'file', '--row-permutation-seed', str(seed)]
+        argv += ['--row-permutation-seed', str(seed)]
+    if calc or 'continuous_schedule' in controls:
+        argv += ['--learner-precision', 'float32', '--learner-dropout', '0']
     if 'continuous_schedule' in controls:
-        argv += ['--learner-precision', 'float32', '--learner-dropout', '0', '--lanes', '2048', '--cap-as-tie']
+        argv += ['--lanes', '2048', '--cap-as-tie']
     if name == 'trunk':
         if run.get('smoke'):
             argv.append('--smoke')
@@ -527,6 +570,8 @@ def check_argv(argv, plan=None) -> None:
     except SystemExit:
         raise PlanError(f'the launcher refuses its arguments: {errors.getvalue().strip()[-300:]}') from None
     if plan is not None:
+        from gpu_engine.v2_fused import check_mixture_profile
+        check_mixture_profile(plan, args)
         pool = getattr(plan, 'opponent_pool', None)
         if pool and pool.frozen_ancestors:
             pool.frozen_ancestors.check_launch(args)
@@ -608,8 +653,10 @@ def build(recipe, profile, shared, *, pool_of=read_pool, files_of=None) -> dict[
     return runs
 
 
-def write(recipe, runs, profile, shared, out) -> dict:
+def write(recipe, runs, profile, shared, out, *, timeout_seconds=86400) -> dict:
     """Write the folder and read every document back through the worker's readers. Removes the folder if one refuses."""
+    if type(timeout_seconds) is not int or timeout_seconds <= 0:
+        raise PlanError('positive worker deadline required')
     out = Path(out).resolve()
     out.mkdir(parents=True)
 
@@ -630,7 +677,12 @@ def write(recipe, runs, profile, shared, out) -> dict:
                                                                trunk_identity=trunk_identity)
             if argv is not None:
                 check_argv(argv, plan)
-            launches[name] = dict(module='gpu_engine.v2_fused', argv=argv, unresolved=unresolved, declaration=declaration,
+            module = 'gpu_engine.v2_fused'
+            if recipe.get('schema') == CALC_SCHEMA:
+                module = 'gpu_engine.v2_distributed'
+                if argv is not None:
+                    argv = ['--ranks', '4', '--timeout-seconds', str(timeout_seconds), *argv]
+            launches[name] = dict(module=module, argv=argv, unresolved=unresolved, declaration=declaration,
                                   runtime=runtime, games=recipe[name]['games'],
                                   set_source_mixture_sha256=plan.set_source_mixture.sha256)
             if plan.smoke:
@@ -650,6 +702,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('recipe', type=Path)
     parser.add_argument('--out', required=True, type=Path, help='a new folder')
+    parser.add_argument('--timeout-seconds', type=int, default=86400, help='v3 distributed worker deadline')
     args = parser.parse_args(argv)
     try:
         if args.out.exists():
@@ -660,7 +713,7 @@ def main(argv=None) -> int:
         v5_worker._record(inventory)
         profile = phase.ChampionProfile.read(inventory['path'], expected_sha256=inventory['sha256'])
         shared = load_shared(recipe)
-        launches = write(recipe, build(recipe, profile, shared), profile, shared, args.out)
+        launches = write(recipe, build(recipe, profile, shared), profile, shared, args.out, timeout_seconds=args.timeout_seconds)
     except (ValueError, KeyError, TypeError, OSError) as error:
         print(f'REFUSED: {type(error).__name__}: {error}', file=sys.stderr)
         return 2

@@ -44,7 +44,7 @@ from gpu_engine.v2_collector_options import DEFAULT_MIN_LANES
 
 S0_RESERVED_ROUNDS = 120
 LOSS_OVERRIDE_FIELDS = frozenset({'entropy_coefficient', 'uniform_kl_coefficient'})
-ROW_PERMUTATION_SCHEME = 'splitmix64(seed,round,stream,frame,owner)-one-segment'
+ROW_PERMUTATION_SCHEME = 'block-frame-splitmix64(seed,round,stream)-stream-owner'
 BEHAVIOR_THRESHOLDS = (0.01, 0.02, 0.05)
 
 
@@ -80,7 +80,7 @@ def journal(run):
 # name). These declaration keys it cannot carry: a config naming one is refused rather than launched without it.
 # learner_token_backward among them: the diagnostic route has no fixed start-up, so it refuses the declaration rather
 # than silently dropping it.
-CONFIG_UNCARRIED_KEYS = ('mixture_law', 'set_source_sha256', 'set_posterior_law_sha256', 'v5_calc', 'v5_calc_sha256',
+CONFIG_UNCARRIED_KEYS = ('mixture_calc', 'mixture_law', 'set_source_sha256', 'set_posterior_law_sha256', 'v5_calc', 'v5_calc_sha256',
                          'learner_token_backward')
 # Likewise the declared learner options and the set-source mixture, which only a compact --declaration run carries.
 CONFIG_UNCARRIED_OPTIONS = ('lr_trunk', 'fork_tail_end_lr', 'learner_matmul_precision', 'set_source_mixture',
@@ -110,6 +110,37 @@ def _refuse_declared_calculator_flags(args, plan):
         raise ValueError(f"training launch: --v5-calc-store {store!r} is refused for a plan declaring "
                          f"{', '.join(declared)}; a declared run's store features come from the JAX calculator "
                          f"(--v5-calc-store jax)")
+
+
+MIXTURE_INITIALIZER = 'mixture-initializer'
+
+
+def check_mixture_profile(plan, args):
+    request = getattr(args, 'learner_token_backward', None)
+    selector = bool(request and request[1] == MIXTURE_INITIALIZER)
+    calc = getattr(plan, 'mixture_calc', None) is not None
+    if selector != calc:
+        raise ValueError('mixture-initializer requires the declared fixed mixture calculator profile')
+    if getattr(plan, 'set_source_mixture', None) is None:
+        return
+    if getattr(args, 'v5_calc_k1', None) is not None or getattr(args, 'v5_calc_k1_sha256', None) is not None:
+        raise ValueError('mixtures refuse --v5-calc-k1 and --v5-calc-k1-sha256')
+    if not calc:
+        if getattr(args, 'v5_calc', None) or getattr(args, 'fixed_token_startup', False) or request:
+            raise ValueError('mixture without a calculator refuses --v5-calc and --fixed-token-startup')
+        return
+    _refuse_declared_calculator_flags(args, plan)
+    if not getattr(args, 'rank_state_digests', False):
+        raise ValueError('fixed mixture calculator requires --rank-state-digests')
+    if (args.recipe not in ('R2', 'R2x1') or args.v5_calc != 'v1' or not args.v5_calc_packed or not args.fixed_token_startup
+            or request[0] != v2_fused_state.FIXED_ROLE_FP32 or plan.learner_token_backward != request[0]
+            or args.learner_precision != 'float32' or args.learner_matmul_precision != 'highest'
+            or not args.native_embedding_backward or args.learner_dropout != 0 or args.mode == 'reference'
+            or args.order != 'ordered' or args.row_order != 'file' or args.loss_override or args.frozen_opponent
+            or args.branch_from or args.adopt_2m_prefix_runtime or args.row_permutation_seed != plan.row_permutation_seed
+            or (args.cooldown_child and (args.fork_mode != 'specialize' or args.reference_run != args.cooldown_child))
+            or (args.reference_run == 'none') != (args.cooldown_child is None)):
+        raise ValueError('mixture calculator requires the complete fixed Arm-2 launch')
 
 
 def prepare(args):
@@ -165,8 +196,8 @@ def prepare(args):
     _refuse_declared_calculator_flags(args, plan)
     mixture = getattr(plan, 'set_source_mixture', None)
     if mixture is not None:
-        refused = [flag for flag, value in (('--v5-calc', getattr(args, 'v5_calc', None)), ('--material', material),
-            ('--fixed-token-startup', getattr(args, 'fixed_token_startup', False) or None),
+        check_mixture_profile(plan, args)
+        refused = [flag for flag, value in (('--material', material),
             # A rank may never need a specialization used by another rank.
             ('--compile-rank0-first', getattr(args, 'compile_rank0_first', False) or None),
             # The shared mixture cache has no restart_cache observe/commit wiring.
@@ -307,7 +338,7 @@ def load_actor(plan, snapshot, root, damage_calc=None, v5_calc=None, provenance=
                                                   context='v2_fused.load_actor')
     if getattr(plan, 'set_source_mixture', None) is not None:
         if damage_calc is not None or v5_calc is not None or provenance is not None:
-            raise ValueError('a set-source mixture actor has no calculator layer and no pre-layer history')
+            raise ValueError('mixture actors reject single-source calculator arguments and pre-layer history')
         from gpu_engine import mixture_actor
         return mixture_actor.load(Path(root, snapshot.archive), plan=plan, expected_archive_sha256=snapshot.archive_sha256,
                                   expected_checkpoint_sha256=snapshot.checkpoint_sha256, inherited=inherited)[0]
@@ -783,8 +814,8 @@ def argument_parser():
         help='learner-only loss coefficient override (entropy_coefficient, uniform_kl_coefficient); '
              'recorded in the distributed contract; must match on resume')
     parser.add_argument('--row-permutation-seed', type=int,
-        help='use distributed rows (one rank on direct launch): order each round by a seeded hash of (seed, round, stream, frame, owner) '
-             'instead of (block, frame, row, owner); must match on resume')
+        help='use distributed rows (one rank on direct launch): shuffle streams within each block and frame '
+             'using (seed, round, stream); must match on resume')
     # 2026-12-02 next-run recipe item 2: turn caps score as ties, loop telemetry.
     parser.add_argument('--cap-as-tie', action='store_true',
         help='a turn-capped game ends in a tie (outcome 0) and its rows train advantages and values; must match on resume')
@@ -801,7 +832,7 @@ def argument_parser():
              'one chunk of working memory for the run)')
     # V5 inputs (workstream M/I): the calculator over the shared posterior's K1 classes (pokezero.v5_calc_model).
     parser.add_argument('--v5-calc', choices=('v1',),
-        help='add the v5 calculator layer (21 blocks, zero output maps); needs --v5-calc-k1; exclusive with '
+        help='add the v5 calculator layer (21 blocks, zero output maps); uses per-format tables on mixtures or --v5-calc-k1 on single sources; exclusive with '
              '--damage-calc; recorded in the contract, checkpoints and archives; must match on resume')
     parser.add_argument('--v5-calc-k1', default=None, help="workstream P's frozen K1 class-table payload (tables.json)")
     parser.add_argument('--v5-calc-k1-sha256', default=None, help='its file sha256 (binding)')
@@ -910,11 +941,19 @@ def parse_args(argv=None):
         args.collector_min_lanes = DEFAULT_MIN_LANES
     elif not 1 <= args.collector_min_lanes <= args.lanes:
         parser.error('--collector-min-lanes must be between 1 and --lanes')
-    if args.fixed_token_startup and (not args.learner_token_backward or args.branch_from or args.cooldown_child):
+    selector = bool(args.learner_token_backward and args.learner_token_backward[1] == MIXTURE_INITIALIZER)
+    # The coordinator parses these same arguments before admitting or spawning ranks.
+    if selector and not args.rank_state_digests:
+        parser.error('mixture-initializer requires --rank-state-digests')
+    if selector and (not args.fixed_token_startup or args.v5_calc != 'v1'
+                     or (args.cooldown_child and args.fork_mode != 'specialize')):
+        parser.error('mixture-initializer requires fixed mixture scratch or specialization')
+    if args.fixed_token_startup and (not args.learner_token_backward or args.branch_from
+                                     or args.cooldown_child and not selector):
         parser.error('--fixed-token-startup requires a fixed scratch initializer')
     if args.learner_token_backward:
         mode, parent_digest = args.learner_token_backward
-        if mode != v2_fused_state.FIXED_ROLE_FP32 or not re.fullmatch('[a-f0-9]{64}', parent_digest):
+        if mode != v2_fused_state.FIXED_ROLE_FP32 or not (selector or re.fullmatch('[a-f0-9]{64}', parent_digest)):
             parser.error('--learner-token-backward requires fixed-role-fp32-v1 and its parent checkpoint SHA-256')
         if not args.declaration or not (args.require_resume or args.fixed_token_startup) or args.adopt_2m_prefix_runtime:
             parser.error('--learner-token-backward requires a native --declaration --require-resume')
@@ -980,7 +1019,7 @@ def parse_args(argv=None):
                 or not re.fullmatch('[a-f0-9]{64}', args.fork_parent_identity or '')):
             parser.error('--fork-mode specialize needs its parent gate and trunk: a positive --fork-parent-games and the '
                          '--fork-parent-identity SHA-256')
-        if (args.fork_ancestor or args.frozen_opponent or args.branch_from or args.learner_token_backward
+        if (args.fork_ancestor or args.frozen_opponent or args.branch_from or (args.learner_token_backward and not selector)
                 or args.damage_calc or not args.declaration):
             parser.error('--fork-mode specialize needs a --declaration run and excludes --fork-ancestor, '
                          '--frozen-opponent, --branch-from, --learner-token-backward and --damage-calc')
@@ -1181,7 +1220,8 @@ def _frozen_parent_slots(root, state, declaration, child, snapshots, cut, mixtur
         checkpoint = mixture_actor.verify_parent_checkpoint(
             root, snapshot, mixture, declaration['mechanics_revision'],
             declaration.get('self_moves', False), _parent_proof(root, state, snapshot, snapshot.checkpoint_sha256), window,
-            version=declaration.get('set_posterior_law'))
+            version=declaration.get('set_posterior_law'),
+            **(dict(declaration=declaration, startup=snapshots[0].checkpoint_sha256) if 'mixture_calc' in declaration else {}))
         frozen.append((snapshot, checkpoint))
     return dict(frozen_identity=identity, frozen=frozen, frozen_root=root,
                 frozen_model=declaration['model'], frozen_self_moves=declaration.get('self_moves', False))
@@ -1255,10 +1295,11 @@ def specialize_parent(root, checkpoint_sha256, lr_start_policy, *, child_declara
             child_mix is None or declared['set_source_mixture'] is None):
         raise ValueError('mixture law requires a mixture parent and child')
     if child_mix is not None and declared['set_source_mixture'] is not None:
+        declared.update(layers.calc_options(declaration))
         producer = SimpleNamespace(**declared, self_moves=declaration.get('self_moves', False))
         child = SimpleNamespace(set_source_mixture=child_mix, mechanics_revision=child_declaration['mechanics_revision'],
                                 set_posterior_law=child_declaration.get('set_posterior_law'),
-                                self_moves=child_declaration.get('self_moves', False))
+                                self_moves=child_declaration.get('self_moves', False), **layers.calc_options(child_declaration))
         layers.read_layers(declaration, producer, 'specialize parent')
         layers.read_layers(child_declaration, child, 'specialize child')
         layers.compatible(producer, child)
@@ -1266,8 +1307,37 @@ def specialize_parent(root, checkpoint_sha256, lr_start_policy, *, child_declara
                                     or runs._sha(declaration['model']) != runs._sha(child_declaration['model'])):
             raise ValueError('mixture parent cut or architecture differs')
     token_backward = v2_fused_state.token_backward(training.get('mode', {}))
-    check_cooldown_parent_token_backward(dict(learner_token_backward=token_backward))
     extra = {}
+    if 'mixture_calc' in declared:
+        startup = snapshots[0].checkpoint_sha256
+        contract = v2_fused_state.token_backward_resume_contract(state, token_backward, startup, startup=True)
+        if (contract['declared'].get('native_embedding_backward') is not True
+                or contract['declared'].get('v5_calc_packed') is not True
+                or contract['declared'].get('v5_calc_store') != 'jax'
+                or contract['world_size'] != 4 or contract['global_batch_size'] != 2048
+                or declaration.get('learner_token_backward') != token_backward
+                or declaration.get('learner_matmul_precision') != 'highest'
+                or any(contract['declared'].get(k) != v for k, v in layers.roots(producer).items())):
+            raise ValueError('specialize parent fixed learner differs')
+        from gpu_engine import mixture_actor
+        from pokezero import mixture_runtime, v2_rank_state
+        v2_rank_state.check_agreement(report.get('rank_state'), 4)
+        pair = mixture_actor.verify_parent_checkpoint(
+            root, snapshot, producer.set_source_mixture, producer.mechanics_revision, True, None,
+            training['lr_start']['declared_window'], version=3, declaration=declaration, startup=startup)
+        producer.model = mixture_actor.v5_model._config(declaration['model'])
+        admission = mixture_runtime.ancestor_identity(declaration)
+        admission.pop('declaration_identity')
+        producer.train = SimpleNamespace(seed=declaration['train']['seed'])
+        initial_binding = mixture_scratch_binding(producer, state['declaration_sha256'])
+        verify_mixture_initializer(root, producer, snapshots[0], initial_binding, [], None, identity=admission)
+        _, _, meta = mixture_actor._load(root / snapshot.archive, producer, producer.set_source_mixture,
+            producer.mechanics_revision, [admission], snapshot.archive_sha256, checkpoint_sha256, numpy_only=True)
+        if meta['trained_from'] != [] or (meta['checkpoint_metadata_sha256'], meta['tensor_sha256']) != pair:
+            raise ValueError('parent cut archive differs from checkpoint')
+        extra.update(parent_startup=startup, parent_report=report)
+    else:
+        check_cooldown_parent_token_backward(dict(learner_token_backward=token_backward))
     if child_mix is not None and 'mixture_law' in child_declaration:
         extra.update(child_layers=layers.roots(child), parent_layers=layers.roots(producer))
     if 'frozen_ancestors' in child_declaration.get('opponent_pool', {}):
@@ -1597,6 +1667,67 @@ def check_declared_token_backward(plan, args):
                          'on every launch: fixed from update one')
 
 
+def verify_mixture_initializer(out, plan, first, binding, lineage, runtime, *, identity=None):
+    """Verify the local -1 pair before admitting its SHA as the fixed-backward parent."""
+    from gpu_engine import mixture_actor
+    from pokezero import mixture_layers, mixture_v5_calc, v2_trainer, v5_run
+    from pokezero.checkpoint_self_moves import checked_checkpoint
+    if (first is None or first.iteration != -1 or first.model_sha256 != v5_run._sha(plan.model.metadata())
+            or v2_fused_state.read_specialize_receipt(out, binding, committed=True) != asdict(first)):
+        raise ValueError('mixture initializer receipt or model differs')
+    path, archive = mixture_actor.parent_artifacts(out, first)
+    checked = checked_checkpoint(path, expected_checkpoint_sha256=first.checkpoint_sha256)
+    mixture_layers.read_layers(checked.metadata, plan, 'mixture initializer')
+    mixture_v5_calc.checkpoint_bundle(checked.payload, plan)
+    section = checked.payload['v2']
+    cfg, anchor = v2_trainer._read_checkpoint_config(section['config'], checked.metadata)
+    if (checked.payload['metadata_sha256'] != v5_run._sha(checked.metadata)
+            or section['schema'] != v2_trainer.V2_SCHEMA or checked.payload['v2_sha256'] != v2_trainer._v2_digest(section)
+            or section['world_size'] != 4 or len(section['rng_by_rank']) != 4
+            or any(type(rng) is not dict or set(rng) != {'torch_cpu', 'torch_cuda', 'python', 'numpy'}
+                   for rng in section['rng_by_rank'])
+            or anchor is not None or cfg.mode == 'reference' or not cfg.distributed_rows
+            or not cfg.native_embedding_backward or cfg.order != 'ordered'
+            or checked.metadata['training']['precision'] != 'float32' or checked.metadata['training']['batch_size'] != 2048):
+        raise ValueError('mixture initializer must precede fixed backward on all four ranks')
+    from pokezero.mixture_runtime import training_identity
+    _, _, metadata = mixture_actor._load(archive, plan, plan.set_source_mixture, plan.mechanics_revision,
+        [training_identity(plan) if identity is None else identity], first.archive_sha256, first.checkpoint_sha256, numpy_only=True)
+    state = checked.payload['state_dict']
+    arrays = {name: value.detach().cpu().numpy() for name, value in state.items()}
+    weights = mixture_actor._validate(arrays, plan.model, plan, checkpoint=True)
+    if (metadata['checkpoint_metadata_sha256'] != checked.payload['metadata_sha256']
+            or metadata['trained_from'] != lineage or metadata['tensor_sha256'] != mixture_actor._digests(weights)
+            or metadata.get('parent_checkpoint_sha256') != binding.get('snapshot', {}).get('checkpoint_sha256')):
+        raise ValueError('mixture initializer archive differs from checkpoint or parent')
+    if runtime is not None:
+        from pokezero.v2_rank_state import digest
+        if (cfg != runtime.v2_config or digest(section['rng_by_rank'][runtime.rank]) != digest(runtime.rng)
+                or digest(checked.payload['optimizer_state']) != digest(v2_trainer._canonical_optimizer_state(runtime.optimizer))):
+            raise ValueError('published mixture initializer optimizer, rank RNG or learner settings differ')
+        current = runtime.model.state_dict()
+        if (state.keys() != current.keys() or any(
+                arrays[k].tobytes() != value.detach().cpu().numpy().tobytes() for k, value in current.items())):
+            raise ValueError('published mixture initializer differs from the reconstructed seed or parent cut')
+    return checked.sha256
+
+
+def check_effective_learner(runtime, startup, mode):
+    import torch
+    cfg = runtime.v2_config
+    modules = list(runtime.model.modules())
+    dropout = [m.p for m in modules if isinstance(m, torch.nn.Dropout)]
+    attention = [m.dropout for m in modules if isinstance(m, torch.nn.MultiheadAttention)]
+    if (runtime.model_config.dropout != 0 or any(dropout + attention)
+            or len(dropout) != runtime.model_config.layers or len(attention) != runtime.model_config.layers
+            or runtime.world_size != 4 or runtime.train_config.batch_size != 2048
+            or runtime.train_config.precision != 'float32' or torch.get_float32_matmul_precision() != 'highest'
+            or not cfg.native_embedding_backward or cfg.mode != mode or cfg.mode == 'reference' or cfg.order != 'ordered'
+            or not cfg.distributed_rows or runtime.learner_token_backward != v2_fused_state.FIXED_ROLE_FP32
+            or runtime._token_backward_parent_sha256 != startup):
+        raise ValueError('effective mixture learner differs from fixed Arm-2 startup')
+
+
 def check_fixed_startup_anchor(args, first):
     if args.fixed_token_startup and first.checkpoint_sha256 != args.learner_token_backward[1]:
         raise ValueError('fixed startup requires the original reference checkpoint SHA-256')
@@ -1794,6 +1925,7 @@ def main(argv=None, *, distribution=None):
     from pokezero import checkpoint_self_moves as encoding
     from gpu_engine.v5_device_backend import RuntimeBackend
     context = prepare(args);plan = context['plan']
+    check_mixture_profile(plan, args)
     check_declared_token_backward(plan, args)
     select_learner_matmul(context, args, torch)
     outsider_root = admit_frozen_outsiders(plan, args)
@@ -1848,8 +1980,15 @@ def main(argv=None, *, distribution=None):
         damage_calc = (calc_tables, calc_declared)
         context['declared'] = dict(context['declared'], damage_calc=calc_declared)
         log('DAMAGE_CALC', **calc_declared, **calc_meta)
-    v5_calc = None
-    if args.v5_calc:
+    v5_calc = routing = None
+    fixed_mixture = getattr(plan, 'mixture_calc', None) is not None
+    if fixed_mixture:
+        from pokezero.v2_distributed import SourceRouting
+        v5_calc = context['formats'][1].calc_bundle
+        routing = SourceRouting(plan.set_source_mixture, plan.v5_calc_sha256)
+        context['declared'].update(source_route=routing.roots(), native_embedding_backward=True,
+                                   v5_calc_packed=True, v5_calc_store='jax')
+    elif args.v5_calc:
         if args.damage_calc:
             raise SystemExit('--v5-calc and --damage-calc are exclusive')
         if not args.declaration or not args.v5_calc_k1 or not args.v5_calc_k1_sha256:
@@ -1891,7 +2030,7 @@ def main(argv=None, *, distribution=None):
     if args.learner_token_backward:
         check_token_backward_plan(plan, distribution, torch.get_float32_matmul_precision())
         context['declared']['learner_token_backward'] = args.learner_token_backward[0]
-        if args.fixed_token_startup:
+        if args.fixed_token_startup and not fixed_mixture:
             context['declared']['fixed_token_startup_sha256'] = args.learner_token_backward[1]
     if (args.recipe is not None or args.learner_precision is not None or lr_start is not None
             or args.frozen_opponent):
@@ -2074,7 +2213,19 @@ def main(argv=None, *, distribution=None):
         first = replace(parent['snapshot'], iteration=-1)
         inherited_history = tuple(parent['history'])
         roots = dict(parent['roots'], **{first.archive_sha256: parent_root})
-    check_fixed_startup_anchor(args, first)
+    if fixed_mixture:
+        initializer_binding = parent_binding if specialize else scratch_binding
+
+        def resolve_initializer():
+            digest = _validated_on_all_ranks(distribution, lambda: verify_mixture_initializer(
+                out, plan, first, initializer_binding, lineage, None if saved is not None else runtime))
+            if any(other != digest for other in distribution.gather(digest)):
+                raise ValueError('ranks disagree on mixture initializer')
+            args.learner_token_backward = (v2_fused_state.FIXED_ROLE_FP32, digest)
+            context['declared'] = dict(context['declared'], fixed_token_startup_sha256=digest)
+            distribution.bind(context, args)
+    else:
+        check_fixed_startup_anchor(args, first)
     # A declared run's pre-layer exceptions, proved from run declarations (None for every other run).
     # A specialize fork admits no pre-layer archive: its first snapshot is exported under its own declaration.
     provenance = None if specialize else run_provenance(
@@ -2108,6 +2259,8 @@ def main(argv=None, *, distribution=None):
     branch_round = branch['rounds'] if branch is not None else 0
     saved = _rank_zero(distribution, 'resume manifest', lambda: _read_resume_manifest(
         out, args, segment_owner if args.segment_start is not None else None))
+    if fixed_mixture and saved is not None:
+        resolve_initializer()
     if compact and saved is not None and 'round_ledger' not in saved:
         raise ValueError('compact declaration needs its original fused round ledger')
     adopted_prefix = None if saved is None else saved.get('adopted_prefix')
@@ -2223,6 +2376,7 @@ def main(argv=None, *, distribution=None):
                                                     linear_tail=tail_end_lr)
         runtime = v2t.load_specialized(parent_root / source.checkpoint,
             parent_checkpoint_sha256=source.checkpoint_sha256, parent_declaration=parent['declaration'],
+            **(dict(parent_startup=parent['parent_startup'], parent_report=parent['parent_report']) if fixed_mixture else {}),
             optimizer=args.fork_optimizer, lr_schedule=args.fork_lr_schedule, model_config=plan.model,
             loss_config=plan.loss, train_config=plan.train, v2_config=replace(
                 v2_config, campaign=None if carried_clock else base_campaign),
@@ -2274,12 +2428,13 @@ def main(argv=None, *, distribution=None):
         if args.advance_campaign_step_at is not None:
             raise ValueError('campaign advance requires resuming a committed checkpoint')
         # The train config's seed fixes the first weights, so a launch that stopped before publishing them starts the same.
-        runtime = create_mixture_scratch(plan, v2_config, scratch_binding, device='cuda', **placement)
+        runtime = create_mixture_scratch(plan, v2_config, scratch_binding, device='cuda',
+            **(dict(v5_calc=v5_calc, v5_calc_sha256=plan.v5_calc_sha256) if fixed_mixture else {}), **placement)
         if first is None:
             first = publish_specialized_initializer(out, runtime, plan, scratch_binding, distribution, lineage=lineage,
                                                     model_sha256=model_sha256, run_declaration=run_declaration)
             roots[first.archive_sha256] = out
-        else:   # published by an earlier attempt that committed no round: its exact weights
+        elif not fixed_mixture:   # published by an earlier attempt that committed no round: its exact weights
             published_checkpoint = encoding.checked_checkpoint(out / first.checkpoint,
                                                                expected_checkpoint_sha256=first.checkpoint_sha256)
             pub_meta = published_checkpoint.metadata
@@ -2307,6 +2462,12 @@ def main(argv=None, *, distribution=None):
                              checkpoint_sha256=first.checkpoint_sha256,
                              fixed_request=args.learner_token_backward if args.fixed_token_startup else None,
                              run_declaration=_plan_declaration(plan), provenance=provenance)
+    if fixed_mixture and saved is None:
+        resolve_initializer()
+        committed_rank_state(runtime, distribution)
+        runtime._token_backward_parent_sha256 = first.checkpoint_sha256
+    if fixed_mixture:
+        _validated_on_all_ranks(distribution, lambda: check_effective_learner(runtime, first.checkpoint_sha256, args.mode))
     if args.learner_dropout is not None:
         changed = v2t.set_learner_dropout(runtime.model, args.learner_dropout)
         if changed != 2 * plan.model.layers:
@@ -2345,7 +2506,7 @@ def main(argv=None, *, distribution=None):
         if digest not in params:
             snapshot = next(s for s in (*inherited_history, *snapshots, *outsiders) if s.archive_sha256 == digest)
             # Flag off: the original call (test fixtures replace load_actor with the three-argument form).
-            if v5_calc is not None:
+            if v5_calc is not None and mixture is None:
                 params[digest] = load_actor(plan, snapshot, roots[digest], v5_calc=v5_calc, **proof)
             else:
                 params[digest] = (load_actor(plan, snapshot, roots[digest], **proof) if damage_calc is None else
@@ -2464,6 +2625,8 @@ def main(argv=None, *, distribution=None):
             format_report = {name: {key: row[key] for key in ('games', 'rows', 'hidden_unknown', 'hidden_live')}
                              for name, row in collected.formats.items()}
             result = tree = None
+            if routing is not None:
+                source_index = collected.source_index
             del collected
         else:
             roster, kinds, history = construct(context, backend, iteration, current, past, ordinal, **shard);mark('construct')
@@ -2526,7 +2689,11 @@ def main(argv=None, *, distribution=None):
                 if ref['status'] == status and ref['terminal_frame'] == int(records['terminal_frame'][i]) and (
                         status != 'COMPLETE' or ref['terminal_winner'] == int(records['winner'][i])):same['equal'] += 1
         segments = None
-        row_keys = rows.keys() if distribution is not None else None
+        row_keys = rows.keys() if distribution is not None or routing is not None else None
+        if routing is not None:
+            from pokezero.v2_distributed import assigned_sources
+            if not np.array_equal(assigned_sources(row_keys, mixture), source_index):
+                raise ValueError('collector route differs from row addresses')
         if row_order == 'file' and distribution is None:
             # Permute in JAX memory, one field at a time, before the zero-copy hand-off.
             import jax.numpy as jnp
@@ -2547,7 +2714,8 @@ def main(argv=None, *, distribution=None):
             rows.arrays.clear()  # DLPack tensors own the buffers through exchange.
             batches = [tuple(g.stream_id for g in b.games) for b in plan.iterations[iteration]]
             permutation = None if args.row_permutation_seed is None else (args.row_permutation_seed, iteration)
-            store = distribute_store(store, row_keys, batches, runtime, permutation=permutation)
+            store = distribute_store(store, row_keys, batches, runtime, permutation=permutation,
+                                     **(dict(source_routing=routing) if routing is not None else {}))
             layout_stats = getattr(store, 'layout_stats', None)
         if damage_calc is not None:
             if calc_device_tables is None:
@@ -2556,7 +2724,15 @@ def main(argv=None, *, distribution=None):
             calc_model.add_store_features(store, calc_device_tables, chunk=args.damage_calc_chunk,
                                           graphed=args.damage_calc_cudagraph)
             mark('calc_features')
-        if v5_calc is not None:
+        if routing is not None:
+            from pokezero.mixture_v5_calc import add_mixture_calc_features
+            if distribution is None:
+                from pokezero.v2_distributed import attach_source_route, standalone_source_route
+                attach_source_route(store, standalone_source_route(row_keys, routing, order))
+            mark('handoff')
+            add_mixture_calc_features(store, v5_calc, packed=args.v5_calc_packed, chunk=args.v5_calc_chunk)
+            mark('v5_calc_features')
+        elif v5_calc is not None:
             from pokezero import v5_calc_model as v5_layer
             binding = None if getattr(plan, 'v5_calc_sha256', None) is None else (plan.v5_calc_sha256, v5_calc[1])
             if calc_device_tables is None:

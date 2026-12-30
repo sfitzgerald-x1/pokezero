@@ -76,7 +76,7 @@ _MODEL_KEYS=('category_vocab_size','category_vocabulary_sha256','arm','replicate
 
 
 def _plan(document,profile,arm,category_vocabulary,set_source=None,mechanics_revision=None,set_source_mixture=None,
-          smoke=False,row_permutation_seed=None,packed_child=False):
+          smoke=False,row_permutation_seed=None,packed_child=False,calc_profile=False):
     from . import v5_run as run,v5_training as training,v5_phasec as phase
     from .v5_model import V5ModelConfig
     from .v5_loss import V5LossConfig
@@ -138,7 +138,8 @@ def _plan(document,profile,arm,category_vocabulary,set_source=None,mechanics_rev
         **({} if set_source_mixture is None else dict(set_source_mixture=set_source_mixture,smoke=smoke,
                                                     row_permutation_seed=row_permutation_seed)))
     if result.compact:
-        expected=replace(expected,model=replace(expected.model,layers=model.layers,expert_width=model.expert_width))
+        expected=replace(expected,model=phase.compact_model(expected.model,layers=model.layers,
+            expert_width=model.expert_width,calc_profile=calc_profile))
     if packed_child:
         # Plan validates the child history bounds, slot rule and outsider model digests.
         extras.update(historical_fraction=result.historical_fraction, historical_window=result.historical_window)
@@ -236,7 +237,7 @@ def _declared_plan(document,profile,arm,category_vocabulary):
     optional=('self_moves','set_posterior_law','set_source','mechanics_revision','v5_calc_sha256','learner_token_backward',   # set_posterior_law: workstream P's law (2 or 3), recorded only when on
         'lr_trunk','fork_tail_end_lr','learner_matmul_precision','set_source_mixture','pool_addressing','smoke',
         'continuous_schedule','row_permutation_seed','checkpoint_retention')
-    derived=('mixture_law','set_posterior_law_sha256','set_source_sha256','set_source_mixture_sha256')    # derived by the manifest, so a stale one is refused below
+    derived=('mixture_calc','mixture_law','set_posterior_law_sha256','set_source_sha256','set_source_mixture_sha256')    # derived by the manifest, so a stale one is refused below
     if not any(k in document for k in optional+derived):
         return _plan(document,profile,arm,category_vocabulary,mechanics_revision=None)
     rest={k:v for k,v in document.items() if k not in optional+derived}
@@ -247,6 +248,8 @@ def _declared_plan(document,profile,arm,category_vocabulary):
     packed_child = False
     if 'set_source_mixture' in values:
         from .set_source_mixture import read_declaration as read_mixture
+        from .mixture_layers import calc_options
+        values.update(calc_options(document))
         values['set_source_mixture']=read_mixture(document,context='declaration')
         packed_child = (len(values['set_source_mixture'].formats) > 1 and values.get('pool_addressing') == 'packed'
                         and values.get('fork_tail_end_lr') is not None)
@@ -255,7 +258,7 @@ def _declared_plan(document,profile,arm,category_vocabulary):
     # The recipe is rebuilt with the mixture, whose shared vocabularies are not the champion's.
     mixture={k:values[k] for k in ('set_source_mixture','smoke','row_permutation_seed') if k in values}
     plan=replace(_plan(rest,profile,arm,category_vocabulary,set_source=document.get('set_source'),
-        mechanics_revision=mechanics,packed_child=packed_child,**mixture),**values)
+        mechanics_revision=mechanics,packed_child=packed_child,calc_profile="mixture_calc" in values,**mixture),**values)
     if mixture.get('set_source_mixture') is not None:
         from .mixture_layers import read_layers
         read_layers(document,plan,'declaration')

@@ -243,8 +243,12 @@ class ContractTests(unittest.TestCase):
         self.assertIs(type(ActorContract.for_set_source(None)), ActorContract)
         self.assertEqual(ActorContract.for_set_source(None), champion)
         self.assertNotIn('set_source', champion.identity())
+        self.assertNotIn('mixture_training', champion.identity())
+        self.assertEqual(champion.namespace, '7fa8eb235ed3a44363a40e7765af9505f4a0fadb71ca420c71f17767d61f42b4')
         self.assertEqual(champion.switch_legality, 'execution')   # the April convention, omitted from the identity
-        legacy = {k: v for k, v in champion.__dict__.items() if k not in ('self_moves', 'set_posterior_law', 'set_source', 'mechanics_revision', 'switch_legality')}
+        legacy = {k: v for k, v in champion.__dict__.items()
+                  if k not in ('self_moves', 'set_posterior_law', 'set_source', 'mechanics_revision',
+                               'switch_legality', 'mixture_training')}
         self.assertEqual(champion.namespace, _sha(_canonical(legacy)))
 
     def test_declared_contract_takes_its_lineage_and_keeps_mechanics(self):
@@ -1383,7 +1387,8 @@ class MechanicsContractTests(unittest.TestCase):
         self.assertEqual(ActorContract.for_set_source(None, None), champion)
         self.assertEqual(champion.switch_legality, 'execution')
         legacy = {k: v for k, v in champion.__dict__.items()
-                  if k not in ('self_moves', 'set_posterior_law', 'set_source', 'mechanics_revision', 'switch_legality')}
+                  if k not in ('self_moves', 'set_posterior_law', 'set_source', 'mechanics_revision',
+                               'switch_legality', 'mixture_training')}
         self.assertEqual(champion.namespace, _sha(_canonical(legacy)))
         with _registered(REV):
             declared = ActorContract.for_set_source(DEC, REV)
@@ -2636,7 +2641,8 @@ class FusedCalculatorFlagTests(unittest.TestCase):
     def test_a_config_carrying_an_uncarried_declaration_key_is_refused_by_presence(self):
         from gpu_engine import v2_fused
         from pokezero import v5_run
-        expected = ('set_source_sha256', 'set_posterior_law_sha256', 'v5_calc', 'v5_calc_sha256', 'learner_token_backward')
+        expected = ('mixture_calc', 'mixture_law', 'set_source_sha256', 'set_posterior_law_sha256',
+                    'v5_calc', 'v5_calc_sha256', 'learner_token_backward')
         for key in expected:   # the written list, not the module's tuple: removing a key fails its own refusal below
             values = (None, '', 0, False, 'not-a-digest', 'a' * 64)
             if key == 'learner_token_backward':   # the valid mode itself is refused too, as well as malformed and null

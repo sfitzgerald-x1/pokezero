@@ -273,6 +273,16 @@ class World:
     engine: Any
     tables: dict
     targets: tuple = ()
+    bound: tuple = ()
+
+
+def side_params(world, side):
+    if getattr(side.plan, 'mixture_calc', None) is None:
+        return side.params
+    for owner, params in world.bound:
+        if owner is side:
+            return params
+    raise MixtureEvaluationError('no calculator admitted for this side')
 
 
 def table_key(plan):
@@ -306,7 +316,7 @@ def build_world(target: Any, runtime: dict, shared: Any, *, set_source_root: str
     if sides:
         from types import SimpleNamespace
         from pokezero.mixture_layers import resolve_target
-        compiled, identities = {}, []
+        compiled, identities, bound = {}, [], []
         for side in sides:
             plan = side.plan
             if side.wise_ft is not None:
@@ -314,6 +324,8 @@ def build_world(target: Any, runtime: dict, shared: Any, *, set_source_root: str
             resolved = resolve_target(plan, target.name, checkout, worker._absolute(set_source_root),
                                       shared, side.spec['conditioning_id'])
             identities.append(resolved.identity)
+            if getattr(plan, 'mixture_calc', None) is not None:
+                bound.append((side, resolved.bind(side.params)))
             key = table_key(plan)
             if key in compiled:
                 continue
@@ -323,7 +335,7 @@ def build_world(target: Any, runtime: dict, shared: Any, *, set_source_root: str
             else:
                 compiled[key] = compile_admitted_observation_tables(metadata, resolved.catalog, engine_tables=engine,
                                                                     declared=mechanics, context=context)
-        return World(metadata, show, checked_dex(checkout), engine, compiled, tuple(identities))
+        return World(metadata, show, checked_dex(checkout), engine, compiled, tuple(identities), tuple(bound))
     # Standalone law-off table census, without an actor.
     tables = sources.load(target.set_source, set_source_root=worker._absolute(set_source_root), mechanics_root=checkout.root,
                           dex=checked_dex(checkout, context=context), node=checked_node(checkout, context=context),
@@ -392,7 +404,7 @@ def make_match(world: World, candidate: Side, opponent: Side | None, *, max_requ
             options['opponent_tables'] = tables
     execute = batch_factory(candidate.format_row)(world.engine, own, candidate.plan.model, rival, max_requests=max_requests,
                                                   **options)
-    return execute, None if opponent is None else opponent.params
+    return execute, None if opponent is None else side_params(world, opponent)
 
 
 def wire_ruleset(name):
@@ -437,7 +449,7 @@ def evaluate(document: Any, *, batch_size: int) -> dict:
     cells = runner._declared_schedule(rows)
     arrays, genders = runner._declared_decode(rows, metadata=world.metadata, show=world.show)
     execute, rival = make_match(world, candidate, opponent, max_requests=document['max_requests'])
-    outcomes = runner._play(cells, arrays, genders, execute, candidate.params, rival, batch_size)
+    outcomes = runner._play(cells, arrays, genders, execute, side_params(world, candidate), rival, batch_size)
     result = score(cells, outcomes, max_requests=document['max_requests'])
     if any(side.wise_ft is not None for side in sides):
         result['score'] = sum(game_score(g.seat, g.capped, g.winner) for g in outcomes) / len(cells)

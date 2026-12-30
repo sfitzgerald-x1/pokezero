@@ -117,6 +117,8 @@ def specialize_binding(parent, *, optimizer, lr_schedule):
     binding = dict(fork_mode='specialize', snapshot=parent['snapshot_record'], origin=list(parent['origin']),
                    parent_declaration_sha256=parent['declaration_sha256'], parent_games=parent['parent_games'],
                    parent_declaration_identity=parent['declaration_identity'], optimizer=optimizer, lr_schedule=lr_schedule)
+    if 'parent_startup' in parent:
+        binding['parent_fixed_token_startup_sha256'] = parent['parent_startup']
     if 'child_layers' in parent:
         binding.update(parent['child_layers'], parent_layers=parent['parent_layers'])
     if 'frozen' in parent:
@@ -132,8 +134,9 @@ def read_specialize_receipt(out, binding, *, committed):
         if committed:
             raise ValueError('a committed specialize fork needs its original initializer receipt')
         return None
-    receipt = json.loads(path.read_bytes())
-    if type(receipt) is not dict or receipt.get('binding') != binding:
+    from .mixture_layers import loads, _same
+    receipt = loads(path.read_bytes())
+    if type(receipt) is not dict or set(receipt) != {'binding', 'snapshot'} or not _same(receipt['binding'], binding):
         raise ValueError('this output was specialized from a different parent or with different carry/reset choices')
     return receipt['snapshot']
 
@@ -161,7 +164,8 @@ def token_backward_resume_contract(state, mode, parent_sha256, *, startup=False)
     old = state['distribution']
     if startup:
         initial = state['round_ledger']['initializer']
-        if (first != 0 or initial['iteration'] != -1 or initial['checkpoint_sha256'] != parent_sha256
+        if (first != 0 or any(token_backward(r['training'].get('mode', {})) != mode for r in reports)
+                or initial['iteration'] != -1 or initial['checkpoint_sha256'] != parent_sha256
                 or declared_token_backward(state) != mode
                 or old['declared'].get('fixed_token_startup_sha256') != parent_sha256):
             raise ValueError('fixed startup requires the original initializer and a fixed first committed round')

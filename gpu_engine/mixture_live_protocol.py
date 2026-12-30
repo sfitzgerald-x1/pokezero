@@ -142,10 +142,12 @@ def load_mixture_factory(archive_path, *, conditioning_token='unknown', showdown
         source, labels = _source(base, checkout, dex, shared)
     else:
         from types import SimpleNamespace
-        from pokezero.mixture_layers import resolve_target
+        from pokezero.mixture_layers import resolve_target, calc_options
         producer = SimpleNamespace(model=model, self_moves=True, set_source_mixture=mixture,
-                                   mechanics_revision=meta['mechanics_revision'], set_posterior_law=version)
+                                   mechanics_revision=meta['mechanics_revision'], set_posterior_law=version, **calc_options(meta))
         target = resolve_target(producer, ruleset, checkout, set_source_root, shared, token)
+        if "mixture_calc" in meta:
+            params = target.bind(params)
         base, source, labels = target.contract, target.source, target.labels
     if source.metadata.source_hash != base.belief_set_source_hash:
         raise ValueError('target belief source differs')

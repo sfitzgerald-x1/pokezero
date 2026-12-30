@@ -151,7 +151,8 @@ def _load_mixture_archive(path, meta, digest, engine_root, vocabulary, wise_ft, 
                                              identity.get('pool_addressing', 'global'))
         plan = SimpleNamespace(model=model, self_moves=True, set_source_mixture=mixture,
                                mechanics_revision=ENGINE_MECHANICS_REVISION,
-                               set_posterior_law=3 if schema == mixture_actor.LAW_SCHEMA else None)
+                               set_posterior_law=3 if schema == mixture_actor.LAW_SCHEMA else None,
+                               **mixture_layers.calc_options(meta))
         mixture_runtime.check_plan(plan, context='diagnostic')
         params, model, meta = mixture_actor._load(path, plan, mixture, ENGINE_MECHANICS_REVISION,
                                                   [recorded], digest, meta['checkpoint_sha256'])
@@ -211,7 +212,7 @@ def _reader(path, kind, world, *, token='UNKNOWN', vocabulary=None, wise_ft=None
     contract = ActorContract.champion()
     law = value = row = calc = None
     if actual == 'mixture':
-        from pokezero.mixture_layers import resolve_target
+        from pokezero.mixture_layers import resolve_target, calc_options
         law = posterior_law_flag.read_declaration(meta)[0]
         if law is not None and world.ruleset is None:
             raise ValueError('mixture law requires an explicit ruleset and set_source_root')
@@ -219,10 +220,13 @@ def _reader(path, kind, world, *, token='UNKNOWN', vocabulary=None, wise_ft=None
             path, meta, digest, vocabulary_root or world.show['root'], token, vocabulary, wise_ft, expected_sha256, checkpoint)
         producer = SimpleNamespace(model=model, self_moves=True, mechanics_revision=ENGINE_MECHANICS_REVISION,
                                    set_source_mixture=set_source_mixture.read_declaration(meta),
-                                   set_posterior_law=law, conditioning_mixture=conditioning)
+                                   set_posterior_law=law, conditioning_mixture=conditioning, **calc_options(meta))
         resolved = resolve_target(producer, world.ruleset or (APRIL if world.name == 'april' else 'gen3rb-2026-12'),
                                   world.april_checkout if world.name == 'april' else world.engine_checkout,
                                   world.generator['root'], shared, value)
+        if 'mixture_calc' in meta:
+            params = resolved.bind(params)
+            calc = resolved.calculator.layer['calc']
         if resolved.source.metadata.source_hash != world.source.metadata.source_hash:
             raise ValueError('diagnostic source differs from resolved target')
         shared.admit_labels(world.source_labels)

@@ -469,7 +469,7 @@ def layer_keys(width):
 
 def payload_tables(tables):
     import torch
-    return {name: torch.as_tensor(np.ascontiguousarray(value)).clone() for name, value in sorted(tables.items())}
+    return {name: torch.from_numpy(np.array(value, copy=True, order='C')) for name, value in sorted(tables.items())}
 
 
 def tables_from_payload(payload):
@@ -569,7 +569,8 @@ def feature_chunks(categorical_ids, numeric_features, torch_tables, rung, *, chu
 _JAX = {}
 
 
-def jax_feature_chunks(categorical_ids, numeric_features, tables, rung, *, chunk=4096, stats=None, binding=None):
+def jax_feature_chunks(categorical_ids, numeric_features, tables, rung, *, chunk=4096, stats=None, binding=None,
+                       dynamic_tables=False):
     """feature_chunks() computed by the JAX calculator the actor runs (jitted ``features_of``, one program per chunk
     size): each chunk of the Torch store's rows goes to JAX through DLPack (the last chunk padded with earlier rows) and
     its outputs come back the same way. ``tables`` are the run's numpy tables (cached on the device per process)."""
@@ -577,6 +578,8 @@ def jax_feature_chunks(categorical_ids, numeric_features, tables, rung, *, chunk
     import jax.numpy as jnp
     import torch
     from . import damage_calc as dc
+    if dynamic_tables and binding is None:
+        raise ValueError('dynamic calculator tables require an admitted binding')
     if binding is None:   # undeclared: exactly as before
         key = (id(tables), chunk, json.dumps(rung, sort_keys=True))
     else:
@@ -586,21 +589,29 @@ def jax_feature_chunks(categorical_ids, numeric_features, tables, rung, *, chunk
         commitment, layer = binding
         if rung is not None:
             raise ValueError('v5 calculator: a declared run takes its rung from its committed declaration only')
-        key = ('declared', commitment, chunk)
+        key = ('mixture' if dynamic_tables else 'declared', commitment, chunk)
         from .declared_binding import check_calculator
         check_calculator(tables, layer, commitment, context='v5 calculator device tables')
     if key not in _JAX:
         device_tables = {k: jnp.asarray(np.ascontiguousarray(v)) for k, v in tables.items()}
         ops = dc.JaxOps()
 
-        def flat(c, x):
-            feats = features_of(c, x, device_tables, ops, rung)
+        def flat(c, x, fixed):
+            if dynamic_tables:
+                c = jnp.clip(c, 0, fixed[CLASS_PREFIX + 'cl_species'].shape[0] - 1)
+                x = jnp.where(jnp.isfinite(x), x, 0)
+            feats = features_of(c, x, fixed, ops, rung)
             index = feats.pop('index')
             out = {STORE_PREFIX + k: v for k, v in feats.items()}
             out.update({STORE_PREFIX + INDEX_PREFIX + k: v for k, v in index.items()})
             return out
-        _JAX[key] = (jax.jit(flat), device_tables)
-    fn = _JAX[key][0]
+        # Share a dynamic executable across equal-shaped declared sources. Tables remain commitment-keyed.
+        if dynamic_tables:
+            fn = _JAX.setdefault(('dynamic', chunk), (jax.jit(flat), None))[0]
+        else:
+            fn = jax.jit(lambda c, x: flat(c, x, device_tables))
+        _JAX[key] = (fn, device_tables)
+    fn, device_tables = _JAX[key]
     n = categorical_ids.shape[0]
     stats = {} if stats is None else stats
     stats.setdefault('chunks', 0)
@@ -612,7 +623,7 @@ def jax_feature_chunks(categorical_ids, numeric_features, tables, rung, *, chunk
             x = numeric_features[start:stop, 0] if index is None else numeric_features[index, 0]
             c = jax.dlpack.from_dlpack(c.to(torch.int32).contiguous())
             x = jax.dlpack.from_dlpack(x.to(torch.float32).contiguous())
-            out = fn(c, x)
+            out = fn(c, x, device_tables) if dynamic_tables else fn(c, x)
             stats['chunks'] += 1
             yield start, stop, {k: torch.from_dlpack(v)[:stop - start] for k, v in out.items()}
 

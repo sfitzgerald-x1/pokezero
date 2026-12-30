@@ -8,7 +8,7 @@ from . import mechanics_revision, posterior_law_flag as law, set_source, set_sou
 
 KEY = 'mixture_law'
 FIELDS = (law.KEY, KEY, law.SHA_KEY)
-FORBIDDEN = ('set_source', 'set_source_sha256', 'damage_calc', 'v5_calc', 'v5_calc_sha256',
+FORBIDDEN = ('set_source', 'set_source_sha256', 'damage_calc', 'v5_calc',
              'mixture_v5_calc', 'set_posterior_narrowing')
 
 
@@ -77,12 +77,56 @@ def fields(mixture, revision, version):
     return {law.KEY: version, KEY: document, law.SHA_KEY: hashlib.sha256(blob).hexdigest()}
 
 
+CALC_RECIPE = 'pokezero.multimeta_plan_recipe.v3'
+
+
+def check_calc_recipe(recipe):
+    """Validate the fixed learner before monthly pool planning or plan construction."""
+    options, model, launch = (recipe.get(k) for k in ('options', 'model', 'launch'))
+    if recipe.get('schema') != CALC_RECIPE:
+        if type(options) is dict and 'v5_calc' in options:
+            raise ValueError('mixture calculator requires recipe v3')
+        return
+    required = dict(self_moves=True, set_posterior_law=3, v5_calc='pokezero.v5_calc.2',
+                    learner_token_backward='fixed-role-fp32-v1', native_embedding_backward=True,
+                    learner_matmul_precision='highest')
+    if (not all(type(v) is dict for v in (options, model, launch))
+            or not _same({k: options.get(k) for k in required}, required)
+            or launch.get('recipe') not in ('R2', 'R2x1') or not _same(model.get('dropout'), 0.0)
+            or recipe.get('runtime', {}).get('precision_policy', {}).get('torch_matmul') != 'highest'):
+        raise ValueError('recipe v3 requires the complete Arm-2 calculator profile')
+
+
+def calc_fields(plan):
+    """Keep only canonical, immutable JSON on a plan or runtime."""
+    blob = getattr(plan, 'mixture_calc', None)
+    digest = getattr(plan, 'v5_calc_sha256', None)
+    if blob is None and digest is None:
+        return {}
+    from . import mixture_v5_calc as mc
+    if (type(blob) is not str or type(digest) is not str or getattr(plan, law.KEY, None) != 3
+            or getattr(plan, 'self_moves', False) is not True):
+        raise ValueError('mixture calculator requires law 3, self_moves and a complete declaration')
+    checked = mc.check_calc_document(loads(blob), plan.set_source_mixture, mechanics_revision=plan.mechanics_revision)
+    if blob != mc._json(checked) or digest != mc._sha(checked) or checked['shared']['width'] != 512:
+        raise ValueError('mixture calculator declaration, width or commitment differs')
+    return dict(mixture_calc=checked, v5_calc_sha256=digest)
+
+
+def calc_options(document):
+    if 'mixture_calc' not in document:
+        return {}
+    from .mixture_v5_calc import _json
+    return dict(mixture_calc=_json(document['mixture_calc']), v5_calc_sha256=document.get('v5_calc_sha256'))
+
+
 def roots(plan):
     version = getattr(plan, law.KEY, None)
     if version is None or getattr(plan, mixtures.KEY, None) is None:
         return {}
     values = fields(plan.set_source_mixture, plan.mechanics_revision, version)
-    return {mixtures.SHA_KEY: plan.set_source_mixture.sha256, law.SHA_KEY: values[law.SHA_KEY]}
+    return {mixtures.SHA_KEY: plan.set_source_mixture.sha256, law.SHA_KEY: values[law.SHA_KEY],
+            **({'v5_calc_sha256': plan.v5_calc_sha256} if calc_fields(plan) else {})}
 
 
 def origin(plan):
@@ -105,6 +149,8 @@ def read_layers(document, expected, context):
             or type(document[mixtures.SHA_KEY]) is not str
             or 'self_moves' in document and type(document['self_moves']) is not bool):
         raise ValueError(f'{context}: noncanonical mixture declaration')
+    if not _same({k: document[k] for k in ('mixture_calc', 'v5_calc_sha256') if k in document}, calc_fields(expected)):
+        raise ValueError(f'{context}: mixture calculator differs from producer')
     wanted = fields(mixture, revision, version)
     if (not _same({k: document[k] for k in FIELDS if k in document}, wanted)
             or (wanted and (document.get('self_moves') is not True or expected.self_moves is not True))):
@@ -117,6 +163,13 @@ def compatible(parent, child):
     if (not _same(getattr(parent, law.KEY, None), getattr(child, law.KEY, None))
             or parent.mechanics_revision != child.mechanics_revision):
         raise ValueError('incompatible mixture law or mechanics')
+    a, b = (calc_fields(p).get('mixture_calc') for p in (parent, child))
+    if bool(a) != bool(b) or a and not _same(a['shared'], b['shared']):
+        raise ValueError('incompatible mixture calculators')
+    if a:
+        known = {m['set_source']: m['commitment'] for m in a['formats']}
+        if any(known.get(m['set_source'], m['commitment']) != m['commitment'] for m in b['formats']):
+            raise ValueError('incompatible overlapping calculators')
     left, right = parent.set_source_mixture, child.set_source_mixture
     if (left.category_vocabulary_binding, left.category_vocab_size, left.label_vocabulary_sha256) != (
             right.category_vocabulary_binding, right.category_vocab_size, right.label_vocabulary_sha256):
@@ -153,6 +206,14 @@ class Target:
     contract: object
     catalog: object
     identity: dict
+    calculator: object = None
+
+    def bind(self, weights):
+        if self.calculator is None:
+            return weights
+        from .mixture_v5_calc import bind_actor
+        import jax
+        return jax.device_put(bind_actor(weights, self.calculator))
 
 
 def resolve_target(producer, ruleset, verified_mechanics, source_root, shared, conditioning_id):
@@ -194,11 +255,12 @@ def resolve_target(producer, ruleset, verified_mechanics, source_root, shared, c
                             moves={m for v in variants for m in v.moves},
                             abilities={v.ability for v in variants}, items={v.item for v in variants if v.item})
         if version is not None:
-            binding._verified_default_k1(set_posterior_tables.build(source, dex, check_source(source, name, labels)))
+            k1 = binding._verified_default_k1(set_posterior_tables.build(source, dex, check_source(source, name, labels)))
     else:
         tables = set_source.load(name, set_source_root=source_root, mechanics_root=checkout.root,
                                  dex=dex, node=node, shared_vocabulary=shared, k1_tables=version is not None)
         source, labels = tables.world.source, tables.source_label_vocabulary
+        k1 = getattr(tables, "k1_tables", None)
         if version is not None:
             check_source(source, name, labels)
     binding.checked_node(checkout)
@@ -221,4 +283,16 @@ def resolve_target(producer, ruleset, verified_mechanics, source_root, shared, c
                 if any(identity[k] != getattr(registered, k)
                        for k in ('source_hash', 'source_rows_sha256', 'k1_prior_sha256', 'law_sha256')):
                     raise ValueError('target differs from trained member')
-    return Target(source, labels, contract, catalog, identity)
+    calculator = None
+    declaration = calc_fields(producer).get('mixture_calc')
+    if declaration:
+        from . import mixture_v5_calc as mc
+        arrays, layer = mc.admit_member(checkout, shared, producer.model, name, target.mechanics_revision, k1)
+        commitment = binding.calculator_commitment(layer)
+        if not _same(mc.shared_declaration(layer), declaration['shared']) or any(
+                entry['commitment'] != commitment for entry in declaration['formats'] if entry['set_source'] == name):
+            raise ValueError('target calculator differs from producer')
+        calculator = mc.MixtureCalcMember(target.name, name, commitment, mc._json(layer),
+                                         MappingProxyType({k: mc._read_only(v) for k, v in arrays.items()}))
+        identity.update(target_calc_sha256=commitment, calculator_mechanics=checkout.revision)
+    return Target(source, labels, contract, catalog, identity, calculator)

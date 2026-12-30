@@ -23,7 +23,7 @@ from . import v5_model
 
 ARCHIVE_SCHEMA = 'pokezero.gpu_actor.mixture_training.v1'
 LAW_SCHEMA = 'pokezero.gpu_actor.mixture_training.v2'
-REFUSED_LAYERS = layers.FORBIDDEN
+REFUSED_LAYERS = tuple(k for k in layers.FORBIDDEN if k != 'v5_calc')
 _FIELDS = dict(actor='RAW_POLICY', view='PUBLIC', auxiliary_heads=False, evaluation=True)
 
 
@@ -41,6 +41,18 @@ def _schema(plan, derived=False):
 
 def _check_declaration(metadata, producer, context):
     layers.read_layers(metadata, producer, context)
+
+
+def _validate(params, config, producer, *, checkpoint=False):
+    learned = {}
+    if layers.calc_fields(producer):
+        from pokezero.mixture_v5_calc import split_unbound_archive
+        params, learned = split_unbound_archive(params, config.width)
+    if checkpoint:
+        v5_model.validate_weights(params, config, include_auxiliary=True)
+    else:
+        v5_model.validate_weights(params, config)
+    return {**{name: params[name] for name in v5_model.shapes(config)}, **learned}
 
 
 def _digests(params):
@@ -80,8 +92,8 @@ def export(checkpoint, out, *, plan, expected_checkpoint_sha256=None, off_proven
             or metadata.get('source_contract_sha256') != v5_model._sha(contract.contract_descriptor())):
         raise ValueError(f'{context}: explicit intact same-source v5 checkpoint required')
     _check_declaration(metadata, plan, context)
-    if 'v5_calc_tables' in payload or 'mixture_v5_calc_tables' in payload:
-        raise ValueError('unexpected mixture calculator tables')
+    from pokezero.mixture_v5_calc import checkpoint_bundle
+    checkpoint_bundle(payload, plan)
     config = v5_model._config(metadata['model'])
     if config != plan.model:
         raise ValueError(f'{context}: the checkpoint model differs from the plan')
@@ -89,11 +101,10 @@ def export(checkpoint, out, *, plan, expected_checkpoint_sha256=None, off_proven
     if any(not torch.is_tensor(value) or value.dtype != torch.float32 for value in state.values()):
         raise ValueError(f'{context}: original float32 v5 state_dict required')
     arrays = {name: value.detach().cpu().numpy() for name, value in state.items()}
-    v5_model.validate_weights(arrays, config, include_auxiliary=True)
+    params = _validate(arrays, config, plan, checkpoint=True)
     edges = torch.linspace(-1, 1, config.value_bins + 1)
     if not torch.equal(state['value_centers'].cpu(), (edges[:-1] + edges[1:]) / 2):
         raise ValueError(f'{context}: exact original Torch v5 value-bin centers required')
-    params = {name: arrays[name] for name in v5_model.shapes(config)}
     result = dict(schema=_schema(plan), model=config.metadata(), checkpoint_sha256=checked.sha256,
                   checkpoint_metadata_sha256=payload['metadata_sha256'],
                   source_contract_sha256=metadata['source_contract_sha256'],
@@ -108,6 +119,7 @@ def export(checkpoint, out, *, plan, expected_checkpoint_sha256=None, off_proven
     mixtures.write_declaration(result, mixture)
     mechanics.write_declaration(result, revision)
     result.update(layers.fields(mixture, revision, getattr(plan, 'set_posterior_law', None)))
+    result.update(layers.calc_fields(plan))
     return _write(out, result, params)
 
 
@@ -168,7 +180,7 @@ def _load(path, plan, mixture, revision, admitted, expected_archive_sha256, expe
         required = {'schema', 'model', 'checkpoint_sha256', 'checkpoint_metadata_sha256', 'source_contract_sha256',
                     'torch_source_sha256', 'contract_source_sha256', *_FIELDS, 'training_identity', 'trained_from',
                     'parameter_count', 'tensor_sha256', 'self_moves', mixtures.KEY, mixtures.SHA_KEY, mechanics.KEY,
-                    *layers.FIELDS}
+                    *layers.FIELDS, *layers.calc_fields(plan)}
         if metadata.get('trained_from'):
             required.add('parent_checkpoint_sha256')
             contract._binding(metadata.get('parent_checkpoint_sha256'))
@@ -192,7 +204,7 @@ def _load(path, plan, mixture, revision, admitted, expected_archive_sha256, expe
     config = v5_model._config(metadata['model'])
     if config != plan.model:
         raise ValueError(f'{context}: the archive model differs from the plan')
-    v5_model.validate_weights(params, config)
+    _validate(params, config, plan)
     if (metadata.get('parameter_count') != sum(value.size for value in params.values())
             or metadata.get('tensor_sha256') != _digests(params)):
         raise ValueError(f'{context}: tensor digest or count differs')
@@ -206,7 +218,12 @@ def _load(path, plan, mixture, revision, admitted, expected_archive_sha256, expe
 def parent_artifacts(root, snapshot):
     """The writer's paired paths, with no aliases through the directory, symlinks or hard links."""
     match = re.fullmatch(rf'artifacts/actor-{snapshot.iteration}(-[0-9a-f]{{32}})?\.npz', snapshot.archive)
-    if not match or snapshot.checkpoint != f"artifacts/train-{snapshot.iteration}{match[1] or ''}.pt":
+    if snapshot.iteration == -1:
+        match = re.fullmatch(r'artifacts/specialized-[0-9a-f]{32}\.npz', snapshot.archive)
+        paired = snapshot.archive[:-4] + '.pt'
+    else:
+        paired = f"artifacts/train-{snapshot.iteration}{match[1] or ''}.pt" if match else None
+    if not match or snapshot.checkpoint != paired:
         raise ValueError('frozen ancestor requires the original paired artifact paths')
     paths = root / snapshot.checkpoint, root / snapshot.archive
     for path in paths:
@@ -215,7 +232,7 @@ def parent_artifacts(root, snapshot):
     return paths
 
 
-def verify_parent_checkpoint(root, snapshot, mixture, revision, self_moves, proof, window, *, version=None):
+def verify_parent_checkpoint(root, snapshot, mixture, revision, self_moves, proof, window, *, version=None, declaration=None, startup=None):
     """Check once on the coordinator. Bind each exported tensor to the pinned checkpoint."""
     from pokezero.checkpoint_self_moves import checked_checkpoint, off_from_receipt, resolve_self_moves
     from pokezero.v2_trainer import V2_SCHEMA, _v2_digest
@@ -230,16 +247,23 @@ def verify_parent_checkpoint(root, snapshot, mixture, revision, self_moves, proo
                        off_provenance=None if self_moves else off_from_receipt(proof))
     from types import SimpleNamespace
     producer = SimpleNamespace(set_source_mixture=mixture, mechanics_revision=revision,
-                               set_posterior_law=version, self_moves=self_moves)
+                               set_posterior_law=version, self_moves=self_moves, **layers.calc_options(declaration or {}))
     _check_declaration(checked.metadata, producer, 'frozen parent checkpoint')
-    if 'v5_calc_tables' in checked.payload or 'mixture_v5_calc_tables' in checked.payload:
-        raise ValueError('unexpected frozen calculator tables')
+    from pokezero.mixture_v5_calc import checkpoint_bundle
+    checkpoint_bundle(checked.payload, producer)
+    if layers.calc_fields(producer):
+        from pokezero.v2_trainer import _read_checkpoint_config
+        config, anchor = _read_checkpoint_config(section['config'], checked.metadata)
+        if (not startup or anchor != startup or section['world_size'] != 4 or len(section['rng_by_rank']) != 4
+                or not config.native_embedding_backward or not config.distributed_rows or config.mode == 'reference'
+                or config.order != 'ordered' or checked.metadata['training']['precision'] != 'float32'):
+            raise ValueError('parent fixed startup differs')
     config = v5_model._config(checked.metadata['model'])
     if v5_model._sha(config.metadata()) != snapshot.model_sha256:
         raise ValueError('frozen parent checkpoint model differs')
     arrays = {key: tensor.cpu().numpy() for key, tensor in checked.payload['state_dict'].items()}
-    v5_model.validate_weights(arrays, config, include_auxiliary=True)
-    return checked.payload['metadata_sha256'], _digests({key: arrays[key] for key in v5_model.shapes(config)})
+    params = _validate(arrays, config, producer, checkpoint=True)
+    return checked.payload['metadata_sha256'], _digests(params)
 
 
 def load_frozen_ancestors(plan, parent):
@@ -295,6 +319,8 @@ def interpolate(parent, child, alpha):
     """CPU float32 arithmetic. The v5 value support is a fixed buffer."""
     if type(alpha) is not float or not 0 <= alpha <= 1:
         raise ValueError('interpolation alpha must be in [0, 1]')
+    if any(key.startswith('v5_calc_table.') for key in parent):
+        raise ValueError('WiSE-FT refuses fixed calculator tables')
     if parent.keys() != child.keys():
         raise ValueError('WiSE-FT parameter keys differ')
     result = {}
@@ -409,7 +435,7 @@ def export_wise_ft(parent_path, child_path, out, *, parent, child, alpha):
     if base['trained_from'] != []:
         raise ValueError('WiSE-FT requires a root parent and its direct child')
     params = interpolate(a, b, alpha)
-    v5_model.validate_weights(params, config)
+    _validate(params, config, fork.plan)
     return _write(out, dict(metadata, schema=_schema(fork.plan, derived=True), wise_ft=provenance, tensor_sha256=_digests(params)), params)
 
 

@@ -363,6 +363,10 @@ class MixtureCollector:
             for index, backend in enumerate(self.backends.values()):
                 backend.packed = (self.mixture.sampling_seed, weights, self.mixture.block_games, index, offsets)
         admitted = {}
+        self.bundle = getattr(router, 'calc_bundle', None)
+        if getattr(plan, 'mixture_calc', None) is not None or self.bundle is not None:
+            from pokezero.mixture_v5_calc import check_bundle
+            check_bundle(self.bundle, self.mixture, plan.mechanics_revision, plan.v5_calc_sha256)
         for item in self.mixture.formats:
             name = item.format_id
             device = router.for_format(name)
@@ -372,7 +376,12 @@ class MixtureCollector:
             backend.check_plan(plan)
             backend.progress = progress
             admitted[name] = v2.FormatTables(device.prepared.engine_tables, device.prepared.observation_tables,
-                                             backend.labels)
+                                             backend.labels, None if self.bundle is None else
+                                             jax.device_put(self.bundle.by_format[name].tables))
+        # Retain an independent reference to the immutable device leaves. Compare by identity
+        # on the hot path without transferring every host table again each round.
+        self._fixed = {name: MappingProxyType(dict(tables.calculator)) for name, tables in admitted.items()
+                       if tables.calculator is not None}
         widths = _lexical_widths(admitted.values())
         self._admitted = MappingProxyType(admitted)
         self._tables = MappingProxyType({name: _pad_lexical(tables, widths) for name, tables in admitted.items()})
@@ -449,6 +458,7 @@ class MixtureCollector:
         streams = np.asarray(streams)
         assignments = round_formats(self.mixture, streams)
         active_formats = {a.index for a in assignments}
+        source_indices = []
         if not active_formats:
             raise ValueError('mixture round needs at least one stream')
         rows = format_rows(self.mixture, self.shared, assignments)
@@ -468,6 +478,21 @@ class MixtureCollector:
                 hidden_unknown=sum(a.index == index and a.conditioning_id == mixtures.UNKNOWN_FORMAT for a in assignments),
                 hidden_live=sum(a.index == index and a.conditioning_id == mixtures.LIVE_FORMAT for a in assignments))
             params = params_for(roster)
+            if self.bundle is not None:
+                from pokezero.v5_calc_model import TABLE_PREFIX, PARAM_PREFIX, parameter_shapes
+                member = self.bundle.members[index]
+                tables = self._tables[item.format_id].calculator
+                if (member.format_id != item.format_id or member.set_source != item.set_source
+                        or not v2.tables_identical(tables, self._fixed[item.format_id])):
+                    raise ValueError('active calculator tables changed')
+                shapes = parameter_shapes(self.plan.model.width)
+                for actor in params:
+                    if (any(k.startswith(TABLE_PREFIX) for k in actor)
+                            or {k: v.shape for k, v in actor.items() if k.startswith(PARAM_PREFIX)} != shapes
+                            or any(actor[k].dtype != j.float32 for k in shapes)):
+                        raise ValueError('expected unbound learned calculator blocks')
+                fixed = {TABLE_PREFIX + k: v for k, v in tables.items()}
+                params = tuple({**actor, **fixed} for actor in params)
             # Without a planner's expectation, spread the lanes by group count alone: a layout that follows one round's
             # draws would recompile the next round.
             counts = [1] * len(roster.groups) if layout_counts is None else layout_counts(roster, *extra)
@@ -481,6 +506,10 @@ class MixtureCollector:
             result = collector.run(params)
             mark('collect')
             store = v2.finalize(result, loss_config=self.plan.loss, discount=self.plan.discount, cap_as_tie=cap_as_tie)
+            if self.bundle is not None:
+                if not np.isin(_host_rows(store, 'streams'), streams[active]).all():
+                    raise ValueError('collector emitted a stream outside the active source')
+                source_indices.append(np.full(store.n, index, np.int32))
             records.append(v2.game_records(result))
             stats.append(result.stats)
             loops.append(v2.loop_summary(result))
@@ -500,6 +529,11 @@ class MixtureCollector:
                                  stats=merge_run_stats(stats), loops=v2.combine_loops(loops), formats=report,
                                  assignments=assignments, roster=roster, rest=rest, compile_timings=compiled or None,
                                  row_capacity=capacity, phase_seconds=phase)
+        if self.bundle is not None:
+            # merge_stores concatenates the active collectors in this order. The learner
+            # independently checks these labels against the global stream assignments.
+            merged.source_index = np.concatenate(source_indices)
+            merged.source_index.setflags(write=False)
         mark('finalize')
         return merged
 

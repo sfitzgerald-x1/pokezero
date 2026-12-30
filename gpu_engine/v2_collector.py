@@ -556,7 +556,7 @@ def _make_tick(model_config, bindings, level, *, use_request_view, move_retry,
     G = len(level.layout)
 
     def advance(lanes, params, tables, format_rows=None):
-        engine_tables, observation_tables, labels = tables
+        engine_tables, observation_tables, labels = tables[:3]
         # Mirrors v5_device_rollout.make_collector.advance (actor-bank path):
         # per-lane seed replaces the batch sampling seed and per-lane static
         # actor/learner assignments replace the per-row bank declaration.
@@ -880,6 +880,7 @@ class FormatTables(NamedTuple):
     engine: object
     observation: object
     labels: object
+    calculator: object = None
 
 
 class _BoundKernel:
@@ -968,6 +969,12 @@ class RefillCollector:
         """Per level, whether its actors may share one calculator feature set (shared_calc: identical layers and tables), decided
         from the parameter trees before any kernel is built (the decision is static in the traced tick). A later call whose
         decision differs from the kernels' refuses: their sharing is compiled in. Returns the per-level decision."""
+        expected = getattr(getattr(self, '_tables', None), 'calculator', None)
+        if expected is not None:
+            for actor in params:
+                actual = calc_tables(actor)
+                if set(actual) != {'v5_calc'} or not tables_identical(actual['v5_calc'], expected):
+                    raise ValueError('actor calculator differs from the active format')
         seen = {}   # levels often repeat one actor set: decide each set once
         for level in self.levels:
             actors = tuple(actor for actor, _ in level.forward)
