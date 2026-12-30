@@ -1,7 +1,7 @@
 """Canonical global batches over disjoint V2 collector shards.
 
-Rows are exchanged once per round, not once per optimizer step. Every original
-construction block remains a segment. Each global batch is split contiguously
+Rows are exchanged once per round, not once per optimizer step. Each learner segment retains the size
+of its original construction block. Each global batch is split contiguously
 across ranks, including zero-weight tails. Masked-loss denominators and PPO
 advantage moments are global; gradients are summed before clipping/AdamW.
 This is different from averaging independently normalized rank-local losses.
@@ -94,10 +94,42 @@ def layout_batch_stats(keys, layout):
 
 
 def learner_blocks(batches, mixture, permutation):
-    """A seeded rank-block round mixes across constructor chunks, including the last short chunk."""
-    if permutation is not None and getattr(mixture, 'block_games', None) is not None:
-        return [tuple(stream for batch in batches for stream in batch)]
-    return batches
+    """Interleave seeded source rosters proportionally, then cut at constructor boundaries."""
+    if permutation is None or getattr(mixture, 'block_games', None) is None or len(batches) <= 1:
+        return batches
+
+    streams = np.asarray([stream for batch in batches for stream in batch], dtype=np.int64)
+    keys = streams[:, None]
+    sources = assigned_sources(keys, mixture)
+    order = np.lexsort((streams, row_permutation_keys(keys, *permutation), sources))
+    # Space each source's sorted streams evenly on [0, 1). Stable ties alternate
+    # equal-sized sources exactly, even across a short final segment.
+    _, starts, counts = np.unique(sources[order], return_index=True, return_counts=True)
+    position = (np.arange(len(order)) - np.repeat(starts, counts) + 0.5) / np.repeat(counts, counts)
+    mixed = streams[order[np.argsort(position, kind='stable')]]
+    cuts = np.cumsum([len(batch) for batch in batches])[:-1]
+    return [tuple(block.tolist()) for block in np.split(mixed, cuts)]
+
+
+def _rank_block_stats(all_keys, layout, mixture, global_batch):
+    # Count actual contributing sources, regardless of the displayed format token.
+    batch = layout.slots // layout.local_batch
+    count = len(layout.counts)
+    width = len(mixture.formats)
+    cells = np.bincount(batch * width + assigned_sources(all_keys, mixture), minlength=count * width)
+    full = cells.reshape(count, width)[np.asarray(layout.counts) == global_batch]
+    sources = np.count_nonzero(full, axis=1)
+    low = np.full(count, np.iinfo(np.int64).max, np.int64)
+    high = np.zeros(count, np.int64)
+    np.minimum.at(low, batch, all_keys[:, 1])
+    np.maximum.at(high, batch, all_keys[:, 1])
+    inversions = low[1:] < high[:-1]
+    # Segment lengths are padded local slots. Frames restart at each segment boundary.
+    ends = np.cumsum(layout.segments)[:-1] // layout.local_batch
+    inversions[ends - 1] = False
+    return dict(full_batches=len(full), single_format_full_batches=int((sources == 1).sum()),
+                min_formats_per_full_batch=int(sources.min()) if len(full) else None,
+                frame_inversions=int(inversions.sum()))
 
 
 def canonical_layout(keys, batches, global_batch, world_size, permutation=None):
@@ -385,20 +417,7 @@ def distribute_store(store, keys, batches, runtime, *, permutation=None, source_
     layout_stats = layout_batch_stats(all_keys, layout)
     mixture = getattr(runtime, 'set_source_mixture', None)
     if permutation is not None and getattr(mixture, 'block_games', None) is not None:
-        # Count actual contributing sources, regardless of the displayed format token.
-        batch = layout.slots // layout.local_batch
-        count = len(layout.counts)
-        width = len(mixture.formats)
-        cells = np.bincount(batch * width + assigned_sources(all_keys, mixture), minlength=count * width)
-        full = cells.reshape(count, width)[np.asarray(layout.counts) == runtime.train_config.batch_size]
-        sources = np.count_nonzero(full, axis=1)
-        low = np.full(count, np.iinfo(np.int64).max, np.int64)
-        high = np.zeros(count, np.int64)
-        np.minimum.at(low, batch, all_keys[:, 1])
-        np.maximum.at(high, batch, all_keys[:, 1])
-        layout_stats.update(full_batches=len(full), single_format_full_batches=int((sources == 1).sum()),
-                            min_formats_per_full_batch=int(sources.min()) if len(full) else None,
-                            frame_inversions=int((low[1:] < high[:-1]).sum()))
+        layout_stats.update(_rank_block_stats(all_keys, layout, mixture, runtime.train_config.batch_size))
     start, end = offsets[runtime.rank:runtime.rank + 2]
     local_dest = layout.destinations[start:end]
     send_indices = np.argsort(local_dest, kind='stable')

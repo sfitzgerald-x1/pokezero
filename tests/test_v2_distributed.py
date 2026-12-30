@@ -297,19 +297,64 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(first[0], vd.row_permutation_keys([[5, 99, 1]], 1, 2)[0])
 
     def test_seeded_rank_blocks_mix_each_full_batch_without_frame_inversions(self):
+        mixture = SimpleNamespace(block_games=5000, formats=range(4),
+                                  assign=lambda s: SimpleNamespace(index=s // 5000))
         keys = np.array([(s, f, o) for s in range(20000) for f in range(3) for o in (0, 1)])
-        for seed in (0, 1582026):
-            from types import SimpleNamespace
-            chunks = [range(i, min(i+2048, 20000)) for i in range(0, 20000, 2048)]
-            blocks = vd.learner_blocks(chunks, SimpleNamespace(block_games=5000), (seed, 2))
-            layout = vd.canonical_layout(keys, blocks, 2048, 4, (seed, 2))
+        for size, seed in ((2000, 1582026), (2048, 0)):
+            chunks = [range(i, min(i + size, 20000)) for i in range(0, 20000, size)]
+            permutation = (seed, 2)
+            blocks = vd.learner_blocks(chunks, mixture, permutation)
+            self.assertEqual(list(map(len, blocks)), list(map(len, chunks)))
+            self.assertEqual(sorted(s for block in blocks for s in block), list(range(20000)))
+            for block in blocks:
+                self.assertEqual(np.bincount(np.asarray(block) // 5000).tolist(), [len(block) // 4] * 4)
+
+            layout = vd.canonical_layout(keys, blocks, 2048, 4, permutation)
+            self.assertEqual(len(layout.segments), 10)
+            again = vd.learner_blocks(chunks, mixture, permutation)
+            self.assertEqual(vd.canonical_layout(keys[::-1], again, 2048, 1, permutation).digest, layout.digest)
+            stats = vd._rank_block_stats(keys, layout, mixture, 2048)
+            self.assertEqual(stats, dict(full_batches=sum(len(b) * 6 // 2048 for b in blocks),
+                                         single_format_full_batches=0, min_formats_per_full_batch=4,
+                                         frame_inversions=0))
             step, offset = divmod(layout.slots, 512)
             ordered = keys[np.argsort(step * 2048 + layout.destinations * 512 + offset)]
-            self.assertTrue((np.diff(ordered[:, 1]) >= 0).all())
-            for i, count in enumerate(layout.counts):
-                if count == 2048:
-                    formats = ordered[i*2048:(i+1)*2048, 0] // 5000
-                    self.assertTrue((abs(np.bincount(formats, minlength=4) / count - .25) < .08).all())
+            cuts = np.cumsum([len(b) * 6 for b in blocks])[:-1]
+            for rows in np.split(ordered, cuts):
+                self.assertTrue((np.diff(rows[:, 1]) >= 0).all())
+                for start in range(0, len(rows) - 2048 + 1, 2048):
+                    formats = rows[start:start + 2048, 0] // 5000
+                    self.assertTrue((abs(np.bincount(formats, minlength=4) / 2048 - .25) < .08).all())
+
+    def test_rank_block_guards_and_true_source_balance(self):
+        chunks = [range(8), range(8, 16), range(16, 19)]
+        mixture = SimpleNamespace(block_games=2, assign=lambda s: SimpleNamespace(index=(s // 2) % 2))
+        self.assertIs(vd.learner_blocks(chunks, mixture, None), chunks)
+        self.assertIs(vd.learner_blocks(chunks, None, (1, 2)), chunks)
+        single = chunks[:1]
+        self.assertIs(vd.learner_blocks(single, mixture, (1, 2)), single)
+        blocks = vd.learner_blocks(chunks, mixture, (1, 2))
+        self.assertEqual(list(map(len, blocks)), [8, 8, 3])
+        self.assertEqual(sorted(s for block in blocks for s in block), list(range(19)))
+        for block in blocks:
+            counts = np.bincount([mixture.assign(s).index for s in block], minlength=2)
+            self.assertLessEqual(abs(counts[0] - counts[1]), 1)
+
+    def test_resume_rejects_previous_row_permutation_scheme(self):
+        from gpu_engine import v2_distributed, v2_fused
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+
+        dist = v2_distributed.Distribution(0, 1, None)
+        plan = SimpleNamespace(mechanics_revision=ENGINE_MECHANICS_REVISION, iterations=[],
+                               train=SimpleNamespace(batch_size=2048), set_source_mixture=SimpleNamespace(block_games=5000))
+        args = v2_fused.parse_args(['--reference-run', 'ref', '--out', 'out', '--lanes', '512',
+                                    '--row-permutation-seed', '7'])
+        current = dict(scheme=v2_fused.ROW_PERMUTATION_SCHEME, seed=7)
+        dist.bind(dict(plan=plan, declared=dict(row_permutation=current)), args)
+        dist.check_resume(dict(distribution=dist.contract))
+        old = dict(current, scheme='block-frame-splitmix64(seed,round,stream)-stream-owner')
+        with self.assertRaisesRegex(ValueError, 'resume'):
+            dist.check_resume(dict(distribution=dict(dist.contract, declared=dict(row_permutation=old))))
 
     def test_duplicate_foreign_and_invalid_rows_fail_closed(self):
         for keys in ([[[1, 0, 0], [1, 0, 0]]], [[[2, 0, 0]]], [[[1, -1, 0]]], [[[1, 0, 2]]]):

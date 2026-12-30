@@ -44,7 +44,7 @@ from gpu_engine.v2_collector_options import DEFAULT_MIN_LANES
 
 S0_RESERVED_ROUNDS = 120
 LOSS_OVERRIDE_FIELDS = frozenset({'entropy_coefficient', 'uniform_kl_coefficient'})
-ROW_PERMUTATION_SCHEME = 'block-frame-splitmix64(seed,round,stream)-stream-owner'
+ROW_PERMUTATION_SCHEME = 'segmented-frame-splitmix64(seed,round,stream)-stream-owner'
 BEHAVIOR_THRESHOLDS = (0.01, 0.02, 0.05)
 
 
