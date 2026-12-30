@@ -1878,7 +1878,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason="the test's sentinel stands immediately after the configuration check (the control reaches it with a plain configuration); with the guard accepting the v6 declaration, execution reaches the sentinel, so the guard did not refuse first",
     ),
     evidence.Approval(
-        commitment='d3a45547eb8da640b7fea86aede8b738c5d480672528685b03c6031a3716d92e',
+        commitment='5b9cadb52f589d222fe85f667571351d43aeaf2db7f5d43cbd1725fe0f19d3a0',
         site='gpu_engine/v2_collector.py:RefillCollector.__init__',
         guard='if type(model_config) is not V5ModelConfig or type(bindings) is not rollout.Bindings:',
         test='tests.test_v6_contract.JaxConsumerRefusalTests.test_refill_collector',
@@ -1896,7 +1896,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason='the guard must refuse the v6 value with its own refusal before the code after it reads the address of the v6 observation; with the guard accepting, that read raises AttributeError',
     ),
     evidence.Approval(
-        commitment='beca5fbb28631fdc4279a2430f08a14d60ba4e73ab5362062e0b813a122a2d42',
+        commitment='ad0ffe5ab919208f2de438b4918f864418ee7c04f8cf4aaac41a02b9a0ce3873',
         site='gpu_engine/v5_device_rollout.py:make_collector',
         guard="if type(model_config)is not V5ModelConfig or type(bindings)is not Bindings:raise ValueError('explicit model/config bindings required')",
         test='tests.test_v6_contract.JaxConsumerRefusalTests.test_device_collector',
@@ -2487,7 +2487,7 @@ class JaxConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
             return {}
 
         def run(model_config, format_row):
-            with patch.object(device, '_observe', lambda *_: observation), \
+            with patch.object(device, '_observe', lambda *_, **__: observation), \
                     patch.object(encoder, 'actor_inputs', actor_inputs):
                 return mixture_evaluation.policy_opponent(model_config, None, format_row)(*[None] * 7)
 
