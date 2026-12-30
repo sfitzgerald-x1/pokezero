@@ -60,13 +60,25 @@ class FormatBackend(RuntimeBackend):
             raise ValueError(f'{context}: prepared tables differ from the declared set source')
         mixture = check_plan(plan, context=context)
         require_engine_mechanics_revision(plan.mechanics_revision, context=context)
+        version = getattr(plan, 'set_posterior_law', None)
+        masks = getattr(self.prepared.catalog, 'masks', None)
+        if getattr(masks, 'set_posterior_law', None) != version or getattr(masks, 'set_posterior_narrowing', False):
+            raise ValueError(f'{context}: prepared encoder law differs')
+        if version is not None:
+            from gpu_engine.v2_engine_eval_runner import _refuse_law_prior_override
+            _refuse_law_prior_override(self.prepared.source.metadata.source_hash)
+            if self.declaration_sha256 is None:
+                from dataclasses import replace
+                from pokezero.live_protocol_actor import ActorContract
+                from pokezero.mixture_runtime import check_prepared_law
+                base = ActorContract.for_set_source(self.device.set_source, plan.mechanics_revision)
+                check_prepared_law(self.prepared, replace(base, self_moves=True, set_posterior_law=version))
         if self.declaration_sha256 is not None:
             if runs._sha(plan.manifest()) != self.declaration_sha256:
                 raise ValueError(f'{context}: one worker plan required')
             return
         if (self.device.format_id, self.device.set_source) not in {(x.format_id, x.set_source) for x in mixture.formats}:
             raise ValueError(f'{context}: not a format of the plan\'s mixture')
-        masks = getattr(self.prepared.catalog, 'masks', None)
         if bool(getattr(masks, 'self_moves', False)) != bool(getattr(plan, 'self_moves', False)):
             raise ValueError(f'{context}: prepared encoder self_moves differs from the plan declaration')
         if (self.prepared.category_sha256, self.prepared.category_size) != (
@@ -395,10 +407,12 @@ class MixtureCollector:
         key = (roster.groups, roster.games, len(roster.actor_archives), tuple(layout_counts),
                self.options.get('min_lanes', 128))
         held = self.collectors.get(format_id)
+        backend.check_plan(self.plan)
+        if getattr(self.plan, 'set_posterior_law', None) is not None and backend.device.prepared is not device:
+            raise ValueError('mixture prepared handle changed')
         if held is not None and held[0] == key:
             collector = held[1].rebind(roster)
         else:
-            backend.check_plan(self.plan)
             collector = v2.RefillCollector(device.engine_tables, device.observation_tables, self.plan.model,
                                            backend.labels, roster, lanes=self.lanes,
                                            max_requests=self.plan.max_requests, layout_counts=layout_counts, **self.options)

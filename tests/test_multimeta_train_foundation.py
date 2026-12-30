@@ -52,11 +52,13 @@ def lineages(target_model=None):
 
 
 def mixture_for(model=None, **changes):
-    fields = dict(formats=(mixtures.MixtureFormat('gen3-older', HISTORICAL, 3),
-                           mixtures.MixtureFormat('gen3-newer', TARGET, 1)), sampling_seed=7,
+    fields = dict(sampling_seed=7,
                   category_vocabulary_binding='b' * 64 if model is None else model.category_vocabulary_sha256,
                   category_vocab_size=128 if model is None else model.category_vocab_size,
                   label_vocabulary_sha256='c' * 64 if model is None else model.label_vocabulary.sha256)
+    if 'formats' not in changes:
+        fields['formats'] = (mixtures.MixtureFormat('gen3-older', HISTORICAL, 3),
+                             mixtures.MixtureFormat('gen3-newer', TARGET, 1))
     return mixtures.SetSourceMixture(**dict(fields, **changes))
 
 

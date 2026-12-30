@@ -77,6 +77,7 @@ jobs:
               tests.test_v2_trainer.V2TrainerTests.test_v2_checkpoint_exports_and_loads_as_jax_actor
               tests.test_v2_trainer.V2TrainerTests.test_static_eager_update_matches_original_update_loss_and_parameters
               tests.test_v2_head_to_head_self_moves
+              tests.test_multimeta_law3.CodecTests
               tests.test_v2_distributed.LayoutTests
               tests.test_v2_fused_options
               tests.test_gpu_engine_faint_boost_reset.FaintBoostResetTests.test_default_delta_is_exact_boundary_calls_only_and_mutants_remain_visible

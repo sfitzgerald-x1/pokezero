@@ -474,7 +474,8 @@ def read_evaluation_declaration(root, digest, *, fallback=None):
             if fallback is None:
                 raise
             blob = Path(fallback).read_bytes()
-    declaration = json.loads(blob)
+    from .mixture_layers import loads
+    declaration = loads(blob)
     if run._sha(declaration) != digest:
         raise ValueError('original accepted run declaration differs')
     return declaration

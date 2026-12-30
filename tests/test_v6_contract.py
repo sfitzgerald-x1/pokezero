@@ -1842,7 +1842,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason='the guard must refuse the v6 value with its own refusal before the code after it reads the vocabulary size (building the embedding) of the v6 declaration given as the configuration; with the guard accepting, that read raises AttributeError',
     ),
     evidence.Approval(
-        commitment='8beca072acf1442681697e218def11824ee993b91e1020256409094df0b8d9f7',
+        commitment='df3acaf08b7ba22a50e51fcd59a8dde36f37ec69ab85a1f0e0c337ffb764beaa',
         site='src/pokezero/v5_run.py:Plan.__post_init__',
         guard='if (type(self.run_id) is not str or not self.run_id or type(self.model) is not V5ModelConfig',
         test='tests.test_v6_contract.ConsumerRefusalTests.test_run_plan',
@@ -1878,7 +1878,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason="the test's sentinel stands immediately after the configuration check (the control reaches it with a plain configuration); with the guard accepting the v6 declaration, execution reaches the sentinel, so the guard did not refuse first",
     ),
     evidence.Approval(
-        commitment='d3a45547eb8da640b7fea86aede8b738c5d480672528685b03c6031a3716d92e',
+        commitment='5b9cadb52f589d222fe85f667571351d43aeaf2db7f5d43cbd1725fe0f19d3a0',
         site='gpu_engine/v2_collector.py:RefillCollector.__init__',
         guard='if type(model_config) is not V5ModelConfig or type(bindings) is not rollout.Bindings:',
         test='tests.test_v6_contract.JaxConsumerRefusalTests.test_refill_collector',
@@ -1896,7 +1896,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason='the guard must refuse the v6 value with its own refusal before the code after it reads the address of the v6 observation; with the guard accepting, that read raises AttributeError',
     ),
     evidence.Approval(
-        commitment='beca5fbb28631fdc4279a2430f08a14d60ba4e73ab5362062e0b813a122a2d42',
+        commitment='ad0ffe5ab919208f2de438b4918f864418ee7c04f8cf4aaac41a02b9a0ce3873',
         site='gpu_engine/v5_device_rollout.py:make_collector',
         guard="if type(model_config)is not V5ModelConfig or type(bindings)is not Bindings:raise ValueError('explicit model/config bindings required')",
         test='tests.test_v6_contract.JaxConsumerRefusalTests.test_device_collector',
@@ -1977,7 +1977,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason='the guard must refuse the v6 value with its own refusal before the code after it reads the categorical ids of the v6 observation; with the guard accepting, that read raises AttributeError',
     ),
     evidence.Approval(
-        commitment='ac1e31345a00c373fb3b77e872e853be1155760f65804fb2b2a5fa9bbdefaadd',
+        commitment='a5f056ce15997258d287d6096e46bd8f3627b8de6dc086580d097817e2e87569',
         site='gpu_engine/v2_engine_evaluation_device.py:make_batch',
         guard='',
         test='tests.test_v6_contract.JaxConsumerRefusalTests.test_evaluation_batch_factory',
@@ -1986,7 +1986,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason="the batch factory's first call must refuse the v6 declaration before the actor runs; with the refusal accepting, execution reaches the actor's input read with the test's empty stub inputs (KeyError), the point the plain control reaches",
     ),
     evidence.Approval(
-        commitment='0cb55047f7b7d205b1fe3bdc57786c79e90b7bd477632b81794aa7fe7d91df0b',
+        commitment='ae6e93bd7905724e0bfbf9cbe50c54710747579921667ceb1ffba8df14040b0c',
         site='gpu_engine/mixture_evaluation_device.py:make_conditioned_batch',
         guard='',
         test='tests.test_v6_contract.JaxConsumerRefusalTests.test_conditioned_evaluation_batch_factory',
@@ -2487,7 +2487,7 @@ class JaxConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
             return {}
 
         def run(model_config, format_row):
-            with patch.object(device, '_observe', lambda *_: observation), \
+            with patch.object(device, '_observe', lambda *_, **__: observation), \
                     patch.object(encoder, 'actor_inputs', actor_inputs):
                 return mixture_evaluation.policy_opponent(model_config, None, format_row)(*[None] * 7)
 

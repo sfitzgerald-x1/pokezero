@@ -99,7 +99,7 @@ def _recipe(config,factory,*,foulplay_protocol=None):
     if type(config) is not old.ControlledFoulPlayConfig:raise ValueError('original explicit FP configuration required')
     mixture = {}
     contract = getattr(factory, 'contract', None)
-    from gpu_engine.mixture_actor import ARCHIVE_SCHEMA as MIXTURE_ARCHIVE_SCHEMA
+    from gpu_engine.mixture_actor import ARCHIVE_SCHEMA as MIXTURE_ARCHIVE_SCHEMA, LAW_SCHEMA
     from gpu_engine.mixture_live_protocol import is_mixture_factory, _provenance
     issued = is_mixture_factory(factory)
     raw_meta = getattr(factory, 'metadata', None)
@@ -107,7 +107,7 @@ def _recipe(config,factory,*,foulplay_protocol=None):
         meta_doc = json.loads(raw_meta) if type(raw_meta) is str else None
     except ValueError:
         meta_doc = None
-    is_mix_meta = type(meta_doc) is dict and meta_doc.get('schema') == MIXTURE_ARCHIVE_SCHEMA
+    is_mix_meta = type(meta_doc) is dict and meta_doc.get('schema') in (MIXTURE_ARCHIVE_SCHEMA, LAW_SCHEMA)
     if issued != (getattr(contract, 'mixture_training', None) is not None) or (is_mix_meta and not issued):
         raise ValueError('mixture factory issuance and contract disagree')
     if issued:
@@ -164,6 +164,7 @@ async def load_and_run(config,archive,*,catalog,contract,expected_archive_sha256
 
 async def load_and_run_mixture(config, archive, *, expected_archive_sha256, expected_checkpoint_sha256,
                                conditioning_token='unknown', world=None, deterministic=True,
+                               ruleset=None, set_source_root=None, vocabulary_root=None, vocabulary=None,
                                compute_dtype='float32', foulplay_protocol=None, **run_options):
     """Run on the panel checkout. Pass the evaluation protocol to verify its pinned FP component.
 
@@ -175,7 +176,10 @@ async def load_and_run_mixture(config, archive, *, expected_archive_sha256, expe
     _binding(expected_archive_sha256)
     _binding(expected_checkpoint_sha256)
     with jax.default_matmul_precision('highest'), jax.enable_x64(False):
+        target = dict(ruleset=ruleset, set_source_root=set_source_root, vocabulary_root=vocabulary_root,
+                      vocabulary=vocabulary)
         factory = load_mixture_factory(archive, showdown_root=config.showdown_root, world=world,
+            **{key: value for key, value in target.items() if value is not None},
             conditioning_token=conditioning_token, expected_archive_sha256=expected_archive_sha256,
             expected_checkpoint_sha256=expected_checkpoint_sha256, deterministic=deterministic,
             compute_dtype=compute_dtype, allow_maybe_trapped_switches=config.owning_allow_maybe_trapped_switches)

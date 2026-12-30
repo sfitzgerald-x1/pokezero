@@ -53,6 +53,7 @@ from pokezero.multimeta_trunk import check_plan_controls, check_seed, trunk_opti
 from pokezero.opponent_pool import DIVERSE_32_8R_16A_8F, FrozenAncestors, FrozenOutsider, OpponentPool  # noqa: E402
 
 SCHEMA = 'pokezero.multimeta_plan_recipe.v1'
+LAW_SCHEMA = 'pokezero.multimeta_plan_recipe.v2'
 WEIGHT_TOTAL = 10_000            # trunk weights are parts of 10,000, like the two format-id rates
 ARM, REPLICATE = 'B', 0
 RECIPE_KEYS = ('schema', 'mechanics_revision', 'control_inventory', 'runtime', 'model', 'options', 'launch', 'trunk',
@@ -129,11 +130,17 @@ def check_packed_child(child, trunk):
 def check_recipe(recipe) -> dict:
     """The recipe's exact keys and choices. Values with an owner elsewhere are checked by that owner's code below."""
     _exact(recipe, RECIPE_KEYS, 'the recipe')
-    if recipe['schema'] != SCHEMA:
+    if recipe['schema'] not in (SCHEMA, LAW_SCHEMA):
         raise PlanError(f'the recipe schema is {SCHEMA!r}')
     _exact(recipe['runtime'], RUNTIME_KEYS, 'runtime')
     _exact(recipe['model'], ('layers', 'expert_width'), 'model')
-    _exact(recipe['options'], OPTION_KEYS, 'options')
+    if recipe['schema'] == LAW_SCHEMA:
+        options = _exact(recipe['options'], (*OPTION_KEYS, 'set_posterior_law'), 'options')
+        if (type(options['set_posterior_law']) is not int or options['set_posterior_law'] != 3
+                or options['self_moves'] is not True):
+            raise PlanError('recipe v2 requires set_posterior_law=3 and self_moves=true')
+    else:
+        _exact(recipe['options'], OPTION_KEYS, 'options')
     _exact(recipe['launch'], LAUNCH_KEYS, 'launch')
     if type(recipe['launch']['lr_warmup_updates']) is not int or recipe['launch']['lr_warmup_updates'] <= 0:
         raise PlanError('launch: a trunk needs a positive number of warmup updates')
@@ -647,7 +654,8 @@ def main(argv=None) -> int:
     try:
         if args.out.exists():
             raise PlanError('--out already exists')
-        recipe = check_recipe(json.loads(args.recipe.read_bytes()))
+        from pokezero.mixture_layers import loads
+        recipe = check_recipe(loads(args.recipe.read_bytes()))
         inventory = recipe['control_inventory']
         v5_worker._record(inventory)
         profile = phase.ChampionProfile.read(inventory['path'], expected_sha256=inventory['sha256'])

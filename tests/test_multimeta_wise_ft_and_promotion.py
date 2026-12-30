@@ -323,6 +323,10 @@ class ActorTests(unittest.TestCase):
             metadata['checkpoint_sha256'] = ('a' if role == 'parent' else 'b') * 64
             if role == 'child':
                 metadata['parent_checkpoint_sha256'] = cls.pins['parent']['checkpoint_sha256']
+            if plan.set_posterior_law is not None:
+                from pokezero.mixture_layers import fields
+                metadata.update(fields(plan.set_source_mixture, plan.mechanics_revision, plan.set_posterior_law),
+                                schema=actor.LAW_SCHEMA, checkpoint_metadata_sha256='c' * 64)
             actor.mixtures.write_declaration(metadata, plan.set_source_mixture)
             actor.mechanics.write_declaration(metadata, plan.mechanics_revision)
             result = actor._write(path, metadata, weights)

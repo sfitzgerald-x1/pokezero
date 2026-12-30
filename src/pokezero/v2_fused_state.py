@@ -117,6 +117,8 @@ def specialize_binding(parent, *, optimizer, lr_schedule):
     binding = dict(fork_mode='specialize', snapshot=parent['snapshot_record'], origin=list(parent['origin']),
                    parent_declaration_sha256=parent['declaration_sha256'], parent_games=parent['parent_games'],
                    parent_declaration_identity=parent['declaration_identity'], optimizer=optimizer, lr_schedule=lr_schedule)
+    if 'child_layers' in parent:
+        binding.update(parent['child_layers'], parent_layers=parent['parent_layers'])
     if 'frozen' in parent:
         binding['frozen_ancestors'] = [snapshot.archive_sha256 for snapshot, _ in parent['frozen']]
     return binding
