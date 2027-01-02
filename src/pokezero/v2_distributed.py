@@ -539,19 +539,24 @@ class DistributedTrainer(v2.Trainer):
         torch = v2._torch(); w = batch['training_weights'].detach(); active = w > 0
         ppo = batch['ppo_advantage_mask'] & active
         zeros = torch.zeros_like(active)
-        masks = dict(entropy=active, uniform_kl=active, policy_loss=ppo,
+        masks = dict(entropy=active,
             search_policy_loss=batch.get('search_policy_target_mask', zeros) & active,
             value_loss=(batch['ppo_value_target_mask'] | batch.get('search_value_target_mask', zeros)) & active)
         if self.runtime.model_config.treatment:
             masks.update(opponent_action_loss=batch['opponent_semantic_action_target_mask'] & active,
                 hidden_species_loss=batch['hidden_set_target_mask'] & active[:, None],
-                hidden_variant_loss=batch['hidden_set_target_mask'] & active[:, None],
-                survival_loss=batch['pokemon_end_target_mask'] & active[:, None],
-                final_hp_loss=batch['pokemon_end_target_mask'] & active[:, None])
+                survival_loss=batch['pokemon_end_target_mask'] & active[:, None])
         names = v2.metric_names(self.runtime.model_config, self.runtime.loss_config)[:-1:2]
-        denominators = torch.stack([torch.where(masks[n], w if masks[n].ndim == 1 else w[:, None], 0).sum() for n in names])
-        advantage = torch.where(ppo, batch['ppo_advantages'].detach(), 0.)
         pw = torch.where(ppo, w, 0.)
+        # Identical masks use the same FP32 reduction. Keep every original
+        # position in the collective, including the repeated denominators.
+        sums = {name: torch.where(mask, w if mask.ndim == 1 else w[:, None], 0).sum()
+                for name, mask in masks.items()}
+        sums.update(policy_loss=pw.sum(), uniform_kl=sums['entropy'])
+        if self.runtime.model_config.treatment:
+            sums.update(hidden_variant_loss=sums['hidden_species_loss'], final_hp_loss=sums['survival_loss'])
+        denominators = torch.stack([sums[n] for n in names])
+        advantage = torch.where(ppo, batch['ppo_advantages'].detach(), 0.)
         combined = self._sum(torch.cat([denominators, torch.stack([ppo.sum(), (advantage * pw).sum()])]))
         denominators = combined[:len(names)]; count, numerator = combined[-2:]
         total = denominators[names.index('policy_loss')].clamp(min=torch.finfo(w.dtype).tiny)

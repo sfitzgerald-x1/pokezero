@@ -126,6 +126,26 @@ class StoreTests(unittest.TestCase):
 
 @unittest.skipUnless(HAS_TORCH, 'requires torch')
 class PackedTrainerTests(unittest.TestCase):
+    def test_shared_coordinates_preserve_sparse_and_empty_unit_bytes(self):
+        import torch
+        from pokezero import v5_calc_model as cm
+        from test_v5_calc_layer import store_inputs
+        inputs = store_inputs(4, 5)
+        for value in inputs.values():
+            value.zero_()
+        for sparse in (False, True):
+            if sparse:
+                inputs[cm.STORE_PREFIX + 'theirs'][2, 1, 0] = -0.0
+                inputs[cm.STORE_PREFIX + 'cell_theirs'][0, 4, 2] = True
+                inputs[cm.STORE_PREFIX + 'mine'][1, :, :, 3] = 1
+                inputs[cm.STORE_PREFIX + 'cell_mine'][3, :, :, 2] = True
+            rows, parts = cm.pack_chunk(inputs)
+            rows, blobs = cm.pack_store(rows, {k: [v] for k, v in parts.items()})
+            actual = cm.unpack_batch(rows, blobs)
+            self.assertEqual(actual.keys(), inputs.keys())
+            for name, value in inputs.items():
+                self.assertTrue(torch.equal(bits(actual[name]), bits(value)), name)
+
     def test_training_on_a_packed_store_is_training_on_the_dense_store(self):
         import torch
         import test_v2_trainer as tt

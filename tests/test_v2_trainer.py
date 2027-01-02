@@ -374,6 +374,9 @@ class V2TrainerTests(unittest.TestCase):
         batch = varied_batch(rows=8, seed=2)
         model, loss, train = configurations(epochs=2, batch_size=2)
         tensors = v5._training_tensors(batch, model, 'cpu')
+        contaminated = dict(tensors, search_value_target_mask=torch.ones(8, dtype=torch.bool))
+        with self.assertRaisesRegex(ValueError, 'D labels cannot contaminate'):
+            v2.row_store(contaminated, model, loss)
         for name, change, message in (
                 ('numeric_features', lambda t: t.__setitem__((0, 0, 0, 0), float('nan')), 'finite original public'),
                 ('categorical_ids', lambda t: t.__setitem__((0, 0, 0, 0), 128), 'finite original public'),

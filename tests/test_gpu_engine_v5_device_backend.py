@@ -214,6 +214,15 @@ class DeviceBackendTests(unittest.TestCase):
   pool=NS(arrays=arrays,metadata=lambda:metadata)
   truth=d.constructor_truth(state,pool,np.array([[0,1]],np.int32),source=source,compiled_source=compiled,vocabulary=vocabulary)
   self.assertTrue(truth.known.all());np.testing.assert_array_equal(truth.probabilities[...,:2],np.full((1,2,6,2),.5,np.float32))
+  from gpu_engine import v5_collection_data as data
+  with patch.object(data,'matching_hidden_set',wraps=data.matching_hidden_set) as match:
+   repeated=d.constructor_truth(state,pool,np.array([[0,0]],np.int32),source=source,compiled_source=compiled,vocabulary=vocabulary)
+  self.assertEqual(match.call_count,6)
+  for actual,expected in zip(repeated,truth):
+   self.assertEqual(np.asarray(actual).tobytes(),np.asarray(expected).tobytes())
+  with self.assertRaisesRegex(ValueError,'constructor differs'):
+   d.constructor_truth(state._replace(level=state.level.at[0,1,0].set(81)),pool,np.array([[0,0]],np.int32),
+    source=source,compiled_source=compiled,vocabulary=vocabulary)
   with self.assertRaisesRegex(ValueError,'compiled constructor-label'):
    d.constructor_truth(state,pool,np.array([[0,1]],np.int32),source=source,compiled_source=replace(compiled,source_hash='d'*64),vocabulary=vocabulary)
 

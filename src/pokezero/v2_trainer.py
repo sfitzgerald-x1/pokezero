@@ -278,7 +278,9 @@ def validate_store(store, model_config, loss_config):
         require(~sm.any(), 'search policy targets missing')
     vm = (t['ppo_value_target_mask'] | svm) & active
     value_target = torch.where(vm & ~svm, t['ppo_value_targets'], 0.)
-    if (svm & active).any().item():
+    # Other arms already reject every active search label in the batched
+    # checks above. Only D needs a host decision about optional columns.
+    if lc.arm == 'D' and (svm & active).any().item():
         outcome_mask = column('outcome_target_mask', (), torch.bool)
         require(~(svm & active & ~outcome_mask).any(), 'D outcome/root value target needs a known literal terminal outcome')
         value_target = torch.where(svm & active, column('search_value_targets', (), torch.float32), value_target)

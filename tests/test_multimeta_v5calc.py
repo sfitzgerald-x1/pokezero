@@ -69,7 +69,7 @@ class ContractTests(unittest.TestCase):
                 '--learner-precision', 'float32', '--learner-matmul-precision', 'highest', '--learner-dropout', '0',
                 '--native-embedding-backward', '--learner-token-backward', mode, 'mixture-initializer',
                 '--fixed-token-startup', '--recipe', 'R2', '--v5-calc', 'v1', '--v5-calc-packed']
-        for options in ([], ['--collector-skip-dead-actors']):
+        for options in ([], ['--collector-skip-dead-actors'], ['--v5-calc-tail-rows', '32']):
             args = fused.parse_args(argv + options)
             fused.check_mixture_profile(plan, args)
             saved = fused._read_resume_manifest(root, args)
@@ -293,6 +293,13 @@ class CensusTests(unittest.TestCase):
         def features(params, inputs):
             return v5_model.calc_features(params, inputs, plan.model)
 
+        @jax.jit
+        def tail(params, inputs, wanted):
+            from gpu_engine import v2_collector as collector
+            gate = collector.TailCalcGate(4)
+            return collector.gated_calc_features(params, inputs, plan.model, wanted,
+                collector.calc_rows_cap(8, gate), full_above=collector.calc_full_above(8, gate))
+
         # Each independent collector replayed the same addresses against its own pool.
         # Give those observations distinct addresses routed to that pool for the mixed-store comparison.
         for i, item in enumerate(mix.formats):
@@ -308,7 +315,14 @@ class CensusTests(unittest.TestCase):
             keys.extend((stream, j // 2, j % 2) for j in range(8))
             cats.append(c)
             numeric.append(x)
-            feats = features(actors(name, 1)[0], dict(categorical_ids=c, numeric_features=x))
+            params = actors(name, 1)[0]
+            inputs = dict(categorical_ids=c, numeric_features=x)
+            feats = features(params, inputs)
+            wanted = np.repeat([True, False, True, True], 2)
+            gated = tail(params, inputs, wanted)
+            self.assertEqual(jax.tree.structure(feats), jax.tree.structure(gated))
+            for full, small in zip(jax.tree.leaves(feats), jax.tree.leaves(gated)):
+                self.assertEqual(np.asarray(full)[wanted].tobytes(), np.asarray(small)[wanted].tobytes(), name)
             index = feats.pop('index')
             results.append({**{cm.STORE_PREFIX + k: np.asarray(v) for k, v in feats.items()},
                             **{cm.STORE_PREFIX + cm.INDEX_PREFIX + k: np.asarray(v) for k, v in index.items()}})
