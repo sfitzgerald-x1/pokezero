@@ -324,7 +324,10 @@ class FusedDeferredTests(unittest.TestCase):
                                        fused_options=(*profile, '--no-freeze-gc-after-warmup'))
             self.assertEqual([initial['exit'], resumed['exit'], disabled['exit']], [0, 0, 0])
             self.assertEqual(freezes, [0, 2])
-            self.assertEqual(len(collections), 14)
+            self.assertEqual(len(collections), 6)  # one sweep per committed round, including warmup
+            reports = json.loads((out / 'state.json').read_bytes())['reports']
+            self.assertEqual([r['iteration'] for r in reports], list(range(4)))
+            self.assertTrue(all(r['checkpoint_seconds']['release'] >= 0 for r in reports))
 
     def test_four_rank_campaign_advances_once_and_restores_the_sealed_schedule(self):
         from pokezero.v2_campaign_schedule import BACKSTOP_STEPS, FINAL_COOLDOWN

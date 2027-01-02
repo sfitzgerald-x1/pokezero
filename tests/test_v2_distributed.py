@@ -404,6 +404,28 @@ class DistributedTests(unittest.TestCase):
     def setUp(self):
         torch.set_num_threads(1)
 
+    def test_shared_denominators_preserve_collective_bytes(self):
+        model, loss, train, store, _, _ = example()
+        config = v2.V2Config(mode='eager', optimizer='single', distributed_rows=True)
+        runtime = v2.create(model, loss, train, config, enable_v5=True, device='cpu')
+        trainer = vd.DistributedTrainer(runtime)
+        batch = store.tensors
+        w = batch['training_weights']
+        active = w > 0
+        ppo = batch['ppo_advantage_mask'] & active
+        zeros = torch.zeros_like(active)
+        hidden = batch['hidden_set_target_mask'] & active[:, None]
+        end = batch['pokemon_end_target_mask'] & active[:, None]
+        masks = (active, active, ppo, batch.get('search_policy_target_mask', zeros) & active,
+                 (batch['ppo_value_target_mask'] | batch.get('search_value_target_mask', zeros)) & active,
+                 batch['opponent_semantic_action_target_mask'] & active, hidden, hidden, end, end)
+        expected = torch.stack([torch.where(mask, w if mask.ndim == 1 else w[:, None], 0).sum() for mask in masks])
+        with patch.object(trainer, '_sum', side_effect=lambda x: x) as reduce, patch.object(v2.Trainer, '_step'):
+            trainer._step(batch, store, None)
+        self.assertEqual(reduce.call_count, 2)
+        actual = reduce.call_args_list[0].args[0][:-2]
+        self.assertEqual(actual.numpy().tobytes(), expected.numpy().tobytes())
+
     def run_ranks(self, world, dropout=0., lr_start=None):
         import torch.multiprocessing as mp
         with tempfile.TemporaryDirectory() as directory:

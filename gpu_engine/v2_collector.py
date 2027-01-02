@@ -426,10 +426,25 @@ SKIP_STATS = ('skipped_forwards', 'skipped_live_rows', 'skipped_requested_rows',
               'greedy_agree', 'forwards', 'max_ulp')
 
 
+@dataclass(frozen=True)
+class TailCalcGate:
+    """One looped calculator width on the final tail, preserving the earlier levels' gate."""
+    rows: int
+    earlier: int | None = None
+
+    def __post_init__(self):
+        if type(self.rows) is not int or self.rows <= 0:
+            raise ValueError('positive tail calculator row budget required')
+        if self.earlier is not None and (type(self.earlier) is not int or self.earlier < 1):
+            raise ValueError('positive live-lane calculator divisor required')
+
+
 def calc_rows_cap(rows, gate):
     """Rows per calculator call of a level with ``rows`` tick rows under live-lane gate ``gate`` (None: ungated)."""
     if gate is None:
         return None
+    if isinstance(gate, TailCalcGate):
+        return min(rows, gate.rows)
     if type(gate) is not int or gate < 1:
         raise ValueError('live-lane calculator gate: a positive integer divisor of the tick rows, or None')
     return None if gate == 1 else -(-rows // gate)
@@ -438,6 +453,8 @@ def calc_rows_cap(rows, gate):
 def calc_full_above(rows, gate):
     """The live-row count above which the gated tick makes one full call instead of ``gate`` calls of rows / gate
     (a ladder of two static budgets per level: the full tick, or up to gate - 1 calls of rows / gate)."""
+    if isinstance(gate, TailCalcGate):
+        return None  # trace only the small loop body, no second full-width calculator
     cap = calc_rows_cap(rows, gate)
     return None if cap is None else cap * (gate - 1)
 
@@ -1014,10 +1031,13 @@ class RefillCollector:
         from .mechanics_guard import require_admitted_tables
         require_admitted_tables(self.engine_tables, self.observation_tables, context='v2_collector.RefillCollector._tick')
         request = request_view.switch_legality_of(self.observation_tables, context='v2_collector._make_tick') == request_view.REQUEST
+        gate = self.calc_gate
+        if isinstance(gate, TailCalcGate) and (self.levels[level].refill or level != len(self.levels) - 1):
+            gate = gate.earlier
         return _make_tick(self.model_config, self.roster.bindings, self.levels[level], use_request_view=request,
             move_retry=request and getattr(self.engine_tables, 'restrictions', None) is not None,
             max_requests=self.max_requests, emit_frames=self.emit_frames,
-            telemetry=self.telemetry, calc_gate=self.calc_gate, calc_shared=shared,
+            telemetry=self.telemetry, calc_gate=gate, calc_shared=shared,
             skip_dead_actors=self.skip_dead_actors and not self.levels[level].refill,
             skip_diagnostics=self.skip_diagnostics and not self.levels[level].refill)
 
@@ -1144,10 +1164,14 @@ class RefillCollector:
         lanes, book = self.start()(roster.device)
         jax.block_until_ready((rows, lanes, book))
         stats = dict(levels=[dict(lanes=x.lanes, layout=list(x.layout), chunks=0, ticks=0, seconds=0.,
-                                  tail_actor_forwards=0, dead_actor_forwards_min=0) for x in self.levels],
+                                  tail_actor_forwards=0, dead_actor_forwards_min=0, dead_actor_rows_min=0)
+                             for x in self.levels],
             skip_dead_actors=self.skip_dead_actors, skip_diagnostics=self.skip_diagnostics,
             compactions=[], chunk_steps=self.chunk_steps, row_capacity=capacity, row_segments=1)
         frames = [];begin = time.perf_counter();queue_end = None;count = 0
+        # Snapshot existing cumulative counters only at level boundaries.
+        # No new scan outputs or additional per-chunk synchronization.
+        boundaries = [(0, 0, 0)]
         while True:
             need = self.chunk_steps * 2 * self.levels[level].lanes
             if capacity - count < need:
@@ -1167,6 +1191,7 @@ class RefillCollector:
             if observe_book is not None and observe_book(book):break
             if exhausted and not live.any():break
             while exhausted and level + 1 < len(self.levels) and np.all(live <= np.asarray(self.levels[level + 1].layout)):
+                boundaries.append(tuple(map(int, jax.device_get((book.live, book.calc_calls, book.calc_overflow)))))
                 clock = time.perf_counter();lanes = jax.block_until_ready(self.compactor(level)(lanes))
                 stats['compactions'].append(dict(lanes_from=self.levels[level].lanes, lanes_to=self.levels[level + 1].lanes,
                     live=int(live.sum()), seconds=time.perf_counter() - clock, at_seconds=time.perf_counter() - begin))
@@ -1179,6 +1204,10 @@ class RefillCollector:
                 actors = len(self.levels[level].forward)
                 stats['levels'][level]['tail_actor_forwards'] += self.chunk_steps * actors
                 stats['levels'][level]['dead_actor_forwards_min'] += self.chunk_steps * (actors - len(active))
+                # The current actor can own most of the rows even when
+                # nearly every historical actor is idle.
+                dead_rows = sum(len(at) for actor, at in self.levels[level].forward if actor not in active)
+                stats['levels'][level]['dead_actor_rows_min'] += self.chunk_steps * dead_rows
         total = time.perf_counter() - begin
         segments.append((rows, count))
         book = jax.block_until_ready(book)
@@ -1197,7 +1226,12 @@ class RefillCollector:
         # Compactions are sequential, including levels crossed without a tick.
         # Charge each outgoing compaction to the level that initiated it.
         start = total if queue_end is None else queue_end['seconds']
+        boundaries.append((int(host.live), int(host.calc_calls), int(host.calc_overflow)))
         for index, entry in enumerate(stats['levels']):
+            before = boundaries[min(index, level + 1)]
+            after = boundaries[min(index + 1, level + 1)]
+            for name, a, b in zip(('live_lane_steps', 'calc_calls', 'calc_overflow'), before, after):
+                entry[name] = b - a
             end = stats['compactions'][index]['at_seconds'] if index < level else total
             entry['tail_seconds'] = end - start
             start = end

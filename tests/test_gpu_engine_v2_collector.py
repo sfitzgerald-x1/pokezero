@@ -282,6 +282,15 @@ class SharedKernelTests(unittest.TestCase):
             self.assertNotEqual(key, mc._signature(collector, changed))
         other = v2.RefillCollector(engine, observation, config, labels, roster, lanes=2048, telemetry=True)
         self.assertNotEqual(key, mc._signature(other, params))
+        gate = v2.TailCalcGate(32, earlier=4)
+        gated = v2.RefillCollector(engine, observation, config, labels, roster, lanes=2048, calc_gate=gate)
+        self.assertNotEqual(key, mc._signature(gated, params))
+        with patch.object(v2, '_make_tick') as tick:
+            for i in range(3):
+                gated._tick(i)
+            self.assertEqual([call.kwargs['calc_gate'] for call in tick.call_args_list], [4, 4, gate])
+        self.assertEqual(v2.calc_rows_cap(256, gate), 32)
+        self.assertIsNone(v2.calc_full_above(256, gate))
 
     def test_padding_keeps_lexical_buckets_and_original_bounds(self):
         from gpu_engine import engine_device_belief as belief, mixture_collection as mc, public_belief_features as features
@@ -307,6 +316,9 @@ class RefillCollectorTests(unittest.TestCase):
         from gpu_engine import v2_fused
         argv = ['--reference-run', 'ref', '--out', 'out', '--lanes', '512']
         default = v2_fused.parse_args(argv)
+        self.assertIsNone(default.v5_calc_tail_rows)
+        with self.assertRaises(SystemExit):
+            v2_fused.parse_args([*argv, '--v5-calc-tail-rows', '0'])
         self.assertEqual(default.collector_min_lanes, 128)
         self.assertEqual(v2_fused.parse_args([*argv, '--lanes', '4']).collector_min_lanes, 128)
         for invalid in ('0', '-1', '513', '1.5'):
@@ -344,6 +356,12 @@ class RefillCollectorTests(unittest.TestCase):
         self.assertEqual((first['compactions'], tail['compactions']), (1, 0))
         self.assertGreater(tail['ticks'], 0)
         self.assertGreater(tail['seconds'], 0)
+        for name in ('live_lane_steps', 'calc_calls', 'calc_overflow'):
+            self.assertEqual(first[name] + tail[name], result.stats[name])
+        for entry in (first, tail):
+            self.assertGreater(entry['occupancy'], 0)
+            self.assertLessEqual(entry['occupancy'], 1)
+            self.assertEqual(entry['occupancy'], entry['live_lane_steps'] / (entry['ticks'] * entry['lanes']))
         self.assertEqual(summary['compaction_seconds'], result.stats['compactions'][0]['seconds'])
         self.assertAlmostEqual(first['tail_seconds'] + tail['tail_seconds'], summary['tail_seconds'])
         self.assertAlmostEqual(summary['queue_exhausted_seconds'] + summary['tail_seconds'],
@@ -616,6 +634,9 @@ class SkipDiagnosticsTests(unittest.TestCase):
             self.assertEqual(sum(level['tail_actor_forwards'] for level in run.stats['levels']), stats['forwards'])
             self.assertLessEqual(sum(level['dead_actor_forwards_min'] for level in run.stats['levels']),
                                  stats['skipped_forwards'])
+            for level in run.stats['levels']:
+                self.assertLessEqual(level['dead_actor_forwards_min'], level['dead_actor_rows_min'])
+                self.assertLessEqual(level['dead_actor_rows_min'], 2 * level['ticks'] * level['lanes'])
         self.assertFalse(plain.stats['skip_dead_actors'])
         self.assertTrue(result.stats['skip_dead_actors'])
         self.assertEqual((stats['skipped_live_rows'], stats['skipped_requested_rows']), (0, 0))
@@ -650,6 +671,25 @@ class LiveLaneCalcGateTests(unittest.TestCase):
         self.assertEqual([v2.calc_full_above(4096, g) for g in (None, 1, 4, 2)], [None, None, 3072, 2048])
         with self.assertRaises(ValueError):
             v2.calc_rows_cap(8, 0)
+
+    def test_final_tail_loop_preserves_row_bytes_and_terminals(self):
+        blocks, labels, config, _ = declaration()
+        with seams(), patch.object(v5_model, 'calc_features', calc_stub), patch.object(v5_model, 'forward', forward_calc):
+            # One game needs all six requests. Others end before the first chunk boundary.
+            runs = [run_v2(blocks, labels, config, lanes=9, min_lanes=8, calc_gate=gate)
+                    for gate in (None, v2.TailCalcGate(1))]
+        (_, _, base, expected), (_, _, result, store) = runs
+        first, tail = result.stats['levels']
+        self.assertEqual(first['calc_calls'], first['ticks'])
+        self.assertGreater(tail['live_lane_steps'], 0)
+        self.assertEqual(tail['calc_calls'], 2 * tail['live_lane_steps'])
+        self.assertEqual(store.n, expected.n)
+        for name in expected.arrays:
+            self.assertEqual(np.asarray(store.arrays[name])[:store.n].tobytes(),
+                             np.asarray(expected.arrays[name])[:expected.n].tobytes(), name)
+        records = v2.game_records(result)
+        for name, value in v2.game_records(base).items():
+            np.testing.assert_array_equal(records[name], value)
 
     def test_gated_collection_rows_and_live_frames_are_the_ungated_run(self):
         blocks, labels, config, bindings = declaration()

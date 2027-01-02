@@ -416,9 +416,18 @@ def constructor_truth(raw_state,pool,team_indices,*,source,vocabulary,compiled_s
         from .declared_device_source import require_compiled
         require_compiled(compiled_source,declared,context='constructor labels')
     targets=np.zeros((b,2,6,64),np.float32);species=np.full((b,2,6),-1,np.int32);known=np.zeros((b,2,6),bool)
+    # Packed blocks repeat filler teams. All matcher inputs come from the
+    # validated pool row, and neither cache survives this constructor call.
+    teams={};probabilities={}
+    species_rows={name:i for i,name in enumerate(vocabulary.species)}
     for row in range(b):
         for side in (0,1):
             idx=indices[row,side]
+            if idx in teams:
+                for field in (targets,species,known):
+                    field[row,side]=field[teams[idx]]
+                continue
+            teams[idx]=(row,side)
             for p in range(6):
                 get=lambda key:int(pool.arrays[key][idx,p])
                 label=original.matching_hidden_set(v['species'][get('species')],level=get('level'),
@@ -426,8 +435,10 @@ def constructor_truth(raw_state,pool,team_indices,*,source,vocabulary,compiled_s
                     ability=v['abilities'][get('ability')],item=v['items'][get('item')],
                     hidden_power_type=v['types'][get('hidden_power_type')],source=compiled_source)
                 if label is not None:
-                    targets[row,side,p]=label.probabilities(vocabulary)
-                    species[row,side,p]=vocabulary.species.index(label.species);known[row,side,p]=True
+                    if label not in probabilities:
+                        probabilities[label]=np.asarray(label.probabilities(vocabulary),np.float32)
+                    targets[row,side,p]=probabilities[label]
+                    species[row,side,p]=species_rows[label.species];known[row,side,p]=True
     # A declared set source's teams are drawn by its own generator, every set of which is a source variant: a member that
     # matches none would train with no hidden-set target, so it is refused (undeclared runs are unchanged).
     if declared is not None and not known.all():

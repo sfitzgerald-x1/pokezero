@@ -683,8 +683,11 @@ def pack_chunk(flat):
         rank = torch.cumsum(live.flatten(1).to(torch.int32), 1).reshape(live.shape) - 1
         rows[PACK_PREFIX + unit + '.rank'] = torch.where(live, rank, -1).to(torch.int8)
         rows[PACK_PREFIX + unit + '.count'] = live.flatten(1).sum(1).to(torch.int64)
+        # Boolean indexing runs a synchronizing nonzero for each leaf on
+        # CUDA. All leaves share the same row-major unit coordinates.
+        coordinates = live.nonzero(as_tuple=True)
         for k, v in moved.items():
-            blobs[f'{unit}.{k}'] = v[live]
+            blobs[f'{unit}.{k}'] = v[coordinates]
     return rows, blobs
 
 

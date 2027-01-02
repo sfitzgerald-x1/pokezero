@@ -618,8 +618,12 @@ def collector_levels(stats):
                                             compactions=0, compaction_seconds=0.))
         for name in ('ticks', 'seconds', 'tail_seconds'):
             row[name] += entry[name]
-        for name in ('tail_actor_forwards', 'dead_actor_forwards_min'):
+        for name in ('tail_actor_forwards', 'dead_actor_forwards_min', 'dead_actor_rows_min',
+                     'live_lane_steps', 'calc_calls', 'calc_overflow'):
             row[name] = row.get(name, 0) + entry.get(name, 0)
+    for row in levels.values():
+        capacity = row['lanes'] * row['ticks']
+        row['occupancy'] = row['live_lane_steps'] / capacity if capacity else None
     for move in stats['compactions']:
         row = levels[move['lanes_from']]
         row['compactions'] += 1
@@ -861,6 +865,9 @@ def argument_parser():
     parser.add_argument('--v5-calc-live-gate', type=int, default=None,
         help="collector: compute the v5 layer's features only for live lanes' rows, in calls of (tick rows / N) rows per "
              'level (one calculator program per level, looped); rows are bitwise the ungated collector (speed only)')
+    parser.add_argument('--v5-calc-tail-rows', type=int, default=None,
+        help='experimental mixture calculator row budget per call on the final non-refilling level only. '
+             'Overrides the live gate there and omits the full-width fallback.')
     parser.add_argument('--collector-skip-dead-actors', action='store_true',
         help="collector tail layouts: skip the forward of an actor whose lanes have all finished (rows bitwise; speed "
              'only)')
@@ -951,6 +958,8 @@ def argument_parser():
 def parse_args(argv=None):
     parser = argument_parser()
     args = parser.parse_args(argv)
+    if args.v5_calc_tail_rows is not None and (args.v5_calc_tail_rows < 1 or args.restart_cache):
+        parser.error('--v5-calc-tail-rows requires a positive row count and no restart receipt mode')
     if args.collector_min_lanes is None:
         args.collector_min_lanes = DEFAULT_MIN_LANES
     elif not 1 <= args.collector_min_lanes <= args.lanes:
@@ -1996,6 +2005,8 @@ def main(argv=None, *, distribution=None):
         log('DAMAGE_CALC', **calc_declared, **calc_meta)
     v5_calc = routing = None
     fixed_mixture = getattr(plan, 'mixture_calc', None) is not None
+    if args.v5_calc_tail_rows is not None and not fixed_mixture:
+        raise ValueError('--v5-calc-tail-rows requires the fixed mixture calculator')
     if fixed_mixture:
         from pokezero.v2_distributed import SourceRouting
         v5_calc = context['formats'][1].calc_bundle
@@ -2562,12 +2573,16 @@ def main(argv=None, *, distribution=None):
                               args.compile_slots, rank0_first=args.compile_rank0_first, key=repr(key))
     if mixture is not None:
         from gpu_engine.mixture_collection import MixtureCollector
+        gate = args.v5_calc_live_gate
+        if args.v5_calc_tail_rows is not None:
+            gate = v2c.TailCalcGate(args.v5_calc_tail_rows, gate)
+            log('TAIL_CALC', rows=gate.rows, earlier_gate=gate.earlier)
         # Only a cache miss enters the guard. Use the shared signature without
         # rank-local placement so all ranks wait on the same compilation.
         mixture_collector = MixtureCollector(plan, *context['formats'], lanes=args.lanes, progress=log,
             compile_threads=args.compile_threads, compile_guard=lambda key: compile_guard(key.stagger_key()), collector_options=dict(
                 min_lanes=args.collector_min_lanes,
-                rows_per_game=v2c.DEFAULT_ROWS_PER_GAME * (2 if both_seats else 1), calc_gate=args.v5_calc_live_gate,
+                rows_per_game=v2c.DEFAULT_ROWS_PER_GAME * (2 if both_seats else 1), calc_gate=gate,
                 skip_dead_actors=args.collector_skip_dead_actors, **item2_collector))
     reference_ends = {e['payload']['stream_id']: e['payload'] for e in events if e['kind'] == 'GAME_END'}
     last = len(plan.iterations) if args.max_iterations is None else min(len(plan.iterations), args.max_iterations)
@@ -2774,7 +2789,9 @@ def main(argv=None, *, distribution=None):
             window = type(window)(window.start_game + origin[2], window.end_game + origin[2], window.total_games + origin[2])
         train_report = trainer.train(store, window=window)
         torch.cuda.synchronize();mark('train')
-        del store;gc.collect()
+        # Drop the synchronized store now. Sweep cycles once after commit,
+        # when the remaining round buffers and evicted actors are gone too.
+        del store
         released = time.perf_counter()
         # An attempt interrupted before the state commit owns its artifacts.
         suffix = _rank_zero(distribution, 'checkpoint attempt', lambda: f'-{uuid.uuid4().hex}') if deferred or compact else ''
@@ -2895,7 +2912,7 @@ def main(argv=None, *, distribution=None):
             return end
 
         committed_bytes = _rank_zero(distribution, 'round commit, outbox and retention', commit_round)
-        del rows, result, roster, tree;gc.collect()
+        del rows, result, roster, tree
         if getattr(plan, 'historical_anchor_slots', 0) or outsiders:
             history_snapshot = replace(snapshot, iteration=snapshot.iteration + parent_offset) if parent is not None else snapshot
             bank = history_window(plan, history_snapshot, (*past, current), warmup_floor=context.get('historical_warmup_floor'))
@@ -2906,12 +2923,14 @@ def main(argv=None, *, distribution=None):
             keep.add(context['frozen_opponent'].archive_sha256)
         for digest in list(params):
             if digest not in keep:del params[digest]
+        sweep_start = time.perf_counter()
+        collected = gc.collect()
         if args.freeze_gc_after_warmup and iteration == first:
-            freeze_start = time.perf_counter()
-            collected = gc.collect()
             gc.freeze()
             log('GC_FREEZE', iteration=iteration, collected=collected, frozen_objects=gc.get_freeze_count(),
-                seconds=time.perf_counter() - freeze_start)
+                seconds=time.perf_counter() - sweep_start)
+        else:
+            log('ROUND_GC', iteration=iteration, collected=collected, seconds=time.perf_counter() - sweep_start)
     if deferred and route_stop is None:
         route_stop = _rank_zero(distribution, 'evaluation stop', lambda: dispatch.stop_at_boundary(len(reports)))
     total = time.perf_counter() - wall_start
