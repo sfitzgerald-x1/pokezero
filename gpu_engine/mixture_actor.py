@@ -56,7 +56,7 @@ def _validate(params, config, producer, *, checkpoint=False):
 
 
 def _digests(params):
-    return {name: hashlib.sha256(value.tobytes()).hexdigest() for name, value in params.items()}
+    return {name: hashlib.sha256(np.ascontiguousarray(value)).hexdigest() for name, value in params.items()}
 
 
 def export(checkpoint, out, *, plan, expected_checkpoint_sha256=None, off_provenance=None, trained_from=None,
@@ -125,7 +125,10 @@ def export(checkpoint, out, *, plan, expected_checkpoint_sha256=None, off_proven
 
 def _write(out, result, params):
     buffer = io.BytesIO()
-    np.savez_compressed(buffer, metadata_json=np.frombuffer(
+    # Training actors are immediately verified and loaded by every rank.
+    # Store their float32 arrays directly. Keep derived exports compressed.
+    save = np.savez if result['schema'] == LAW_SCHEMA and 'mixture_calc' in result else np.savez_compressed
+    save(buffer, metadata_json=np.frombuffer(
         json.dumps(result, sort_keys=True, allow_nan=False).encode(), np.uint8), **params)
     blob = buffer.getvalue()
     with Path(out).open('xb') as stream:

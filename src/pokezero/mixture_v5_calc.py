@@ -369,8 +369,7 @@ def _windows(c, x, route, bundle, rows, window, chunk, chunk_fn, ops, stats):
         stop = min(rows, start + window)
         local, flat = src[start:stop], {}
 
-        def scatter(positions, part):
-            index = ops.index(positions, c)
+        def scatter(index, part):
             for name, value in part.items():
                 if name not in flat:
                     flat[name] = ops.empty(stop - start, value)
@@ -379,14 +378,18 @@ def _windows(c, x, route, bundle, rows, window, chunk, chunk_fn, ops, stats):
         for i, member in enumerate(bundle.members):
             idx = np.flatnonzero(local == i)
             if len(idx):
-                for a, b, part in parts(member, ops.index(start + idx, c), len(idx)):
-                    scatter(idx[a:b], part)
+                # Transfer the local indices once. Reuse their device slices for
+                # every chunk instead of synchronizing on each host index copy.
+                positions = ops.index(idx, c)
+                for a, b, part in parts(member, positions + start, len(idx)):
+                    scatter(positions[a:b], part)
         idx = np.flatnonzero(local < 0)
         if len(idx):
-            index = ops.index(start + idx, c)
+            positions = ops.index(idx, c)
+            index = positions + start
             if not ops.equal(ops.take(c, index), template_c) or not ops.equal(ops.take(x, index), template_x):
                 raise MixtureCalcError('mixture calculator: a padding slot does not hold the template row')
-            scatter(idx, {name: ops.repeat(value, len(idx)) for name, value in template.items()})
+            scatter(positions, {name: ops.repeat(value, len(idx)) for name, value in template.items()})
         yield start, stop, flat
 
 

@@ -1143,7 +1143,9 @@ class RefillCollector:
         rows = allocate_rows(capacity);level = 0
         lanes, book = self.start()(roster.device)
         jax.block_until_ready((rows, lanes, book))
-        stats = dict(levels=[dict(lanes=x.lanes, layout=list(x.layout), chunks=0, ticks=0, seconds=0.) for x in self.levels],
+        stats = dict(levels=[dict(lanes=x.lanes, layout=list(x.layout), chunks=0, ticks=0, seconds=0.,
+                                  tail_actor_forwards=0, dead_actor_forwards_min=0) for x in self.levels],
+            skip_dead_actors=self.skip_dead_actors, skip_diagnostics=self.skip_diagnostics,
             compactions=[], chunk_steps=self.chunk_steps, row_capacity=capacity, row_segments=1)
         frames = [];begin = time.perf_counter();queue_end = None;count = 0
         while True:
@@ -1169,6 +1171,14 @@ class RefillCollector:
                 stats['compactions'].append(dict(lanes_from=self.levels[level].lanes, lanes_to=self.levels[level + 1].lanes,
                     live=int(live.sum()), seconds=time.perf_counter() - clock, at_seconds=time.perf_counter() - begin))
                 level += 1
+            # The next tail chunk cannot refill. Count only actors already
+            # dead at its start, using the group counts already on the host.
+            # Actors that finish mid-chunk can save additional forwards.
+            if level and len(self.levels[level].forward) > 1:
+                active = {actor for n, pair in zip(live, roster.groups) if n for actor in pair}
+                actors = len(self.levels[level].forward)
+                stats['levels'][level]['tail_actor_forwards'] += self.chunk_steps * actors
+                stats['levels'][level]['dead_actor_forwards_min'] += self.chunk_steps * (actors - len(active))
         total = time.perf_counter() - begin
         segments.append((rows, count))
         book = jax.block_until_ready(book)

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 import hashlib
+import time
 
 import numpy as np
 
@@ -82,8 +83,12 @@ def layout_batch_stats(keys, layout):
     if len(keys) != len(batch):
         raise ValueError('one layout slot per input row required')
     count = len(layout.counts)
-    pairs = np.unique(np.stack([batch, keys[:, 0]], 1), axis=0)
-    games = np.bincount(pairs[:, 0], minlength=count)
+    # Count runs of equal (batch, stream) without a structured-array unique sort.
+    order = np.lexsort((keys[:, 0], batch))
+    batches, streams = batch[order], keys[order, 0]
+    first = np.ones(len(order), dtype=bool)
+    first[1:] = (batches[1:] != batches[:-1]) | (streams[1:] != streams[:-1])
+    games = np.bincount(batches[first], minlength=count)
     frames = np.bincount(batch, weights=keys[:, 1].astype(np.float64), minlength=count) / np.maximum(
         np.bincount(batch, minlength=count), 1)
     return dict(batches=count, rows_min=int(min(layout.counts)), rows_last=int(layout.counts[-1]),
@@ -149,20 +154,28 @@ def canonical_layout(keys, batches, global_batch, world_size, permutation=None):
             if stream in position:
                 raise ValueError('duplicate declared game stream')
             position[int(stream)] = (block, row)
-    if any(int(s) not in position for s in keys[:, 0]):
+    # Search the small roster once per row, including sparse/nonmonotonic stream IDs.
+    streams = np.asarray(sorted(position), dtype=np.int64)
+    indices = np.searchsorted(streams, keys[:, 0])
+    if np.any(indices == len(streams)) or not np.array_equal(streams[indices], keys[:, 0]):
         raise ValueError('row outside the declared global roster')
     if (keys[:, 1] < 0).any() or not np.isin(keys[:, 2], [0, 1]).all():
         raise ValueError('nonnegative frame and original owner required')
-    if len(np.unique(keys, axis=0)) != len(keys):
-        raise ValueError('duplicate global training row')
-    block = np.asarray([position[int(s)][0] for s in keys[:, 0]], np.int64)
-    row = np.asarray([position[int(s)][1] for s in keys[:, 0]], np.int64)
+    blocks, rows = np.asarray([position[int(s)] for s in streams], np.int64).T
+    block = blocks[indices]
     if permutation is None:
-        order = np.lexsort((keys[:, 2], row, keys[:, 1], block))
+        order = np.lexsort((keys[:, 2], rows[indices], keys[:, 1], block))
     else:
         seed, iteration = permutation
-        hashed = row_permutation_keys(keys, seed, iteration)
+        hashed = row_permutation_keys(streams[:, None], seed, iteration)[indices]
         order = np.lexsort((keys[:, 2], keys[:, 0], hashed, keys[:, 1], block))
+    # Both total orders include owner, frame and a unique stream identifier
+    # (even on hash collisions). Equal addresses are therefore adjacent.
+    ordered = keys[order].astype('<i8', copy=False)
+    if np.any(np.all(ordered[1:] == ordered[:-1], axis=1)):
+        raise ValueError('duplicate global training row')
+    digest = hashlib.sha256(ordered).hexdigest()
+    del ordered
     groups = np.bincount(block, minlength=len(batches))
     local = global_batch // world_size
     destinations = np.empty(len(keys), np.int64); slots = np.empty(len(keys), np.int64)
@@ -179,7 +192,6 @@ def canonical_layout(keys, batches, global_batch, world_size, permutation=None):
         counts.extend(min(global_batch, n - i * global_batch) for i in range(batches_in_segment))
         segments.append(batches_in_segment * local)
         offset += n; step += batches_in_segment
-    digest = hashlib.sha256(keys[order].astype('<i8').tobytes()).hexdigest()
     return Layout(destinations, slots, tuple(counts), tuple(segments), digest, local)
 
 
@@ -306,7 +318,8 @@ def global_route_digest(keys, assignment, routing):
         raise ValueError('one source per (stream, frame, owner) row required')
     order = np.lexsort((keys[:, 2], keys[:, 1], keys[:, 0]))
     digest = hashlib.sha256(v2._sha(dict(routing.roots(), rows=len(keys))).encode())
-    digest.update(np.column_stack((keys, assignment.astype(np.int64)))[order].astype('<i8').tobytes())
+    rows = np.column_stack((keys, assignment.astype(np.int64, copy=False)))
+    digest.update(np.ascontiguousarray(rows[order], dtype='<i8'))
     return digest.hexdigest()
 
 
@@ -314,7 +327,7 @@ def _local_keys_digest(rank, keys, slots):
     """Bind even all-padding ranks distinctly, independent of incoming sender order."""
     digest = hashlib.sha256(v2._sha(dict(rank=int(rank))).encode())
     rows = np.column_stack((slots, keys))
-    digest.update(rows[np.argsort(slots)].astype('<i8', copy=False).tobytes())
+    digest.update(np.ascontiguousarray(rows[np.argsort(slots)], dtype='<i8'))
     return digest.hexdigest()
 
 
@@ -403,7 +416,9 @@ def distribute_store(store, keys, batches, runtime, *, permutation=None, source_
     metadata = dict(keys=keys, permutation=permutation, complete=np.asarray([s == 'COMPLETE' for s in status], bool), store_id=store.store_id,
         fields={k: (tuple(t.shape[1:]), str(t.dtype)) for k, t in store.tensors.items()}, bindings=store.bindings,
         source_routing=None if source_routing is None else source_routing.roots())
+    gather_start = time.perf_counter()
     parts = gather(metadata, runtime)
+    gathered = time.perf_counter()
     if any(p['source_routing'] != metadata['source_routing'] or p.get('permutation') != permutation for p in parts):
         raise ValueError('ranks disagree on the source routing (version, mixture or calculators)')
     if any(p['fields'] != metadata['fields'] or p['bindings'] != metadata['bindings']
@@ -429,6 +444,7 @@ def distribute_store(store, keys, batches, runtime, *, permutation=None, source_
     # Empty tails on a rank still need a valid dummy input. Exchange one valid
     # row per field as a padding template; its training weight will be zero.
     template_rank = next(i for i, n in enumerate(lengths) if n)
+    routed = time.perf_counter()
     sends = torch.as_tensor(send_indices, device=store.device)
     slots = torch.as_tensor(receive_slots, device=store.device)
     output = {}
@@ -467,6 +483,9 @@ def distribute_store(store, keys, batches, runtime, *, permutation=None, source_
         result.source_route = route
         layout_stats.update(source_route=route.identity)
     result.distributed_layout = layout
+    # Local wall times must stay out of layout_stats (compared across ranks).
+    result.exchange_seconds = dict(metadata_gather=gathered - gather_start, layout_and_route=routed - gathered,
+                                   exchange_and_validate=time.perf_counter() - routed)
     result.layout_stats = dict(layout_stats, permutation=None if permutation is None else list(permutation))
     return result
 

@@ -612,6 +612,12 @@ class SkipDiagnosticsTests(unittest.TestCase):
         self.assertEqual(plain.stats['not_ended'], 0)
         self.assertGreater(stats['forwards'], stats['skipped_forwards'])
         self.assertGreater(stats['skipped_forwards'], 0, 'the tail skipped some finished actors')
+        for run in (plain, result):
+            self.assertEqual(sum(level['tail_actor_forwards'] for level in run.stats['levels']), stats['forwards'])
+            self.assertLessEqual(sum(level['dead_actor_forwards_min'] for level in run.stats['levels']),
+                                 stats['skipped_forwards'])
+        self.assertFalse(plain.stats['skip_dead_actors'])
+        self.assertTrue(result.stats['skip_dead_actors'])
         self.assertEqual((stats['skipped_live_rows'], stats['skipped_requested_rows']), (0, 0))
         self.assertGreater(stats['greedy_total'], 0)
         self.assertEqual(stats['greedy_agree'], stats['greedy_total'])

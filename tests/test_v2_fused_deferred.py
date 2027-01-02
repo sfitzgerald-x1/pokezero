@@ -10,6 +10,7 @@ import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+import zipfile
 
 import numpy as np
 
@@ -277,7 +278,7 @@ class CollectorAuditTests(unittest.TestCase):
 
         arrays = dict(streams=j.array([3, 7, 5, 7], dtype=j.int32),
                       mask=j.array([True, False, True, True]),
-                      values=j.array([[1., 2.], [3., 4.], [5., 6.], [7., 8.]], dtype=j.float32))
+                      values=j.array([[1., 2.], [-0., 4.], [5., 6.], [7., 8.]], dtype=j.float32))
         with (tempfile.TemporaryDirectory() as directory,
               patch.object(j, 'take', side_effect=AssertionError),
               patch.object(v2_fused, '_AUDIT_GATHER_ROWS', 2),
@@ -288,11 +289,15 @@ class CollectorAuditTests(unittest.TestCase):
                 self.assertEqual(sampled['rows'], len(indices))
                 self.assertEqual(empty['rows'], 0)
                 for report, expected in ((sampled, indices), (empty, [])):
+                    with zipfile.ZipFile(report['path']) as archive:
+                        self.assertIsNone(archive.testzip())
+                        self.assertTrue(all(m.compress_type == zipfile.ZIP_DEFLATED for m in archive.infolist()))
                     with np.load(Path(report['path']), allow_pickle=False) as written:
                         self.assertEqual(set(written.files), set(arrays))
                         for name, field in arrays.items():
                             self.assertEqual(written[name].dtype, field.dtype)
                             np.testing.assert_array_equal(written[name], np.asarray(field)[expected])
+                            self.assertEqual(written[name].tobytes(), np.asarray(field)[expected].tobytes())
             self.assertEqual([call.args[0].shape for call in take.call_args_list], [(2,)] * 4)
 
 

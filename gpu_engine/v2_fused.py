@@ -31,6 +31,7 @@ import re
 import resource
 import time
 import uuid
+import zipfile
 
 import numpy as np
 from pokezero.v2_lr_start import LRStart, SCALING_RULES, scaled_peak_rate
@@ -501,6 +502,9 @@ def construct(context, backend, iteration, current, past, ordinal, *, shard=None
     if outsiders:
         kinds['FROZEN_OUTSIDER'] = 0   # counted within HISTORICAL
     historical = [candidate.archive_sha256 for candidate in window if candidate is not None]
+    # The planner returns the same frozen snapshot for many games. Expand it
+    # once, leaving the canonical JSON hash to actor_bank_from_assignments.
+    opponents = {s: asdict(s) for s in (current, *window) if type(s) is runs.Snapshot}
     for batch, begin, end in _round_slices(plan, iteration, shard):
         games = batch.games
         assignments = tuple(
@@ -508,7 +512,10 @@ def construct(context, backend, iteration, current, past, ordinal, *, shard=None
                             current, past, history=window)
             for index, game in enumerate(games[begin:end], start=begin)
         )
-        recorded = json.loads(runs._json(assignments))
+        if all(type(a['opponent']) is runs.Snapshot for a in assignments):
+            recorded = [dict(a, opponent=opponents[a['opponent']]) for a in assignments]
+        else:
+            recorded = json.loads(runs._json(assignments))
         for a in recorded:kinds[a['opponent_kind']] += 1
         if frozen is not None:
             if {a['opponent']['archive_sha256'] for a in recorded} != {frozen.archive_sha256}:
@@ -592,7 +599,12 @@ def audit(store, blocks, out, *, host_workers=None):
             # Use fixed-size device gathers and omit padded rows from the archive.
             for name, column in columns.items():
                 arrays[name][begin:begin + valid] = column.index_select(0, take)[:valid].cpu().numpy()
-        path = Path(out, f'audit-block-{index:06d}.npz');np.savez_compressed(path, **arrays)
+        path = Path(out, f'audit-block-{index:06d}.npz')
+        # Same NPY members and CRCs as savez_compressed, with fast DEFLATE.
+        with zipfile.ZipFile(path, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
+            for name, array in arrays.items():
+                with archive.open(name + '.npy', 'w', force_zip64=True) as member:
+                    np.lib.format.write_array(member, array, allow_pickle=False)
         written.append(dict(block=index, streams=[int(lo), int(hi)], rows=int(len(rows)), path=str(path), bytes=path.stat().st_size))
     return written
 
@@ -606,6 +618,8 @@ def collector_levels(stats):
                                             compactions=0, compaction_seconds=0.))
         for name in ('ticks', 'seconds', 'tail_seconds'):
             row[name] += entry[name]
+        for name in ('tail_actor_forwards', 'dead_actor_forwards_min'):
+            row[name] = row.get(name, 0) + entry.get(name, 0)
     for move in stats['compactions']:
         row = levels[move['lanes_from']]
         row['compactions'] += 1
@@ -2709,6 +2723,7 @@ def main(argv=None, *, distribution=None):
         del tensors
         behavior = behavior_counts(store.tensors)
         layout_stats = None
+        exchange_seconds = None
         if distribution is not None:
             from pokezero.v2_distributed import distribute_store
             rows.arrays.clear()  # DLPack tensors own the buffers through exchange.
@@ -2717,6 +2732,7 @@ def main(argv=None, *, distribution=None):
             store = distribute_store(store, row_keys, batches, runtime, permutation=permutation,
                                      **(dict(source_routing=routing) if routing is not None else {}))
             layout_stats = getattr(store, 'layout_stats', None)
+            exchange_seconds = getattr(store, 'exchange_seconds', None)
         if damage_calc is not None:
             if calc_device_tables is None:
                 calc_device_tables = calc_model.tables_to_torch(damage_calc[0], 'cuda')
@@ -2759,12 +2775,14 @@ def main(argv=None, *, distribution=None):
         train_report = trainer.train(store, window=window)
         torch.cuda.synchronize();mark('train')
         del store;gc.collect()
+        released = time.perf_counter()
         # An attempt interrupted before the state commit owns its artifacts.
         suffix = _rank_zero(distribution, 'checkpoint attempt', lambda: f'-{uuid.uuid4().hex}') if deferred or compact else ''
         checkpoint = out / 'artifacts' / f'train-{iteration}{suffix}.pt'
         # A declared run's save compares what it writes with the ADMITTED PLAN's declarations, never the runtime's.
         receipt = v2t.save_checkpoint(checkpoint, runtime, **({} if run_declaration is None else
                                                                dict(run_declaration=run_declaration)))
+        saved_at = time.perf_counter()
         archive = out / 'artifacts' / f'actor-{iteration}{suffix}.npz'
 
         def export_checkpoint():
@@ -2779,11 +2797,15 @@ def main(argv=None, *, distribution=None):
             return checkpoint_sha, metadata
 
         checkpoint_sha, metadata = _rank_zero(distribution, 'checkpoint export', export_checkpoint)
+        exported_at = time.perf_counter()
         check_exported_actor(metadata['weights_archive_sha256'], outsiders, iteration)   # the same digest on every rank
         snapshot = runs.Snapshot(iteration=iteration, checkpoint=str(checkpoint.relative_to(out)), checkpoint_sha256=checkpoint_sha,
             archive=str(archive.relative_to(out)), archive_sha256=metadata['weights_archive_sha256'],
             model_sha256=model_sha256)
         roots[snapshot.archive_sha256] = out;snapshots.append(snapshot);actor_params(snapshot.archive_sha256)
+        checkpoint_seconds = dict(release=released - clock, save_and_sync=saved_at - released,
+                                  export_and_broadcast=exported_at - saved_at,
+                                  actor_reload=time.perf_counter() - exported_at)
         mark('checkpoint_export_reload')
         games = roster.games;total = time.perf_counter() - start;steady = total - phase['collector_compile'] - phase['audit']
         stats = collection_stats;updates = train_report['updates']
@@ -2800,8 +2822,12 @@ def main(argv=None, *, distribution=None):
                                                        uniform_kl=runtime.loss_config.uniform_kl_coefficient)
         if mixture is not None:
             report['formats'] = format_report
+            report['collector']['calc_shared_all_levels'] = all(stats['calc_shared'])
         if layout_stats is not None:
             report['layout'] = layout_stats
+        report['checkpoint_seconds'] = checkpoint_seconds
+        if exchange_seconds is not None:
+            report['exchange_seconds'] = exchange_seconds
         if args.loop_telemetry:
             report['loops'] = loops
         if args.cap_as_tie:
