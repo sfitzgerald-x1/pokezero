@@ -44,7 +44,9 @@ def _encode(value, sink):
         tensor = value.detach().to('cpu').contiguous()
         sink(b'T' + str(tensor.dtype).encode() + b'|' + repr(tuple(tensor.shape)).encode() + b'|')
         if tensor.numel():
-            sink(tensor.reshape(-1).view(torch.uint8).numpy().tobytes())
+            # hashlib consumes the contiguous bytes synchronously. Avoid a
+            # second host copy of every parameter and optimizer tensor.
+            sink(memoryview(tensor.reshape(-1).view(torch.uint8).numpy()))
         sink(b';')
     elif value is None:
         sink(b'N;')

@@ -9,6 +9,7 @@ from datetime import timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import functools
+import hashlib
 import importlib.util
 from types import SimpleNamespace as NS
 import unittest
@@ -92,6 +93,19 @@ def routes_for(keys, lengths, permutation, batches=BATCHES):
 
 
 class RouteTests(unittest.TestCase):
+    def test_route_hashes_match_original_little_endian_bytes(self):
+        keys, routing = example_keys()[::-1], routing_for()
+        assignment = vd.assigned_sources(keys, routing.mixture)
+        rows = np.array(sorted((*key, source) for key, source in zip(keys, assignment)), dtype='<i8')
+        header = vd.v2._sha(dict(routing.roots(), rows=len(keys))).encode()
+        self.assertEqual(vd.global_route_digest(keys, assignment, routing),
+                         hashlib.sha256(header + rows.tobytes()).hexdigest())
+        for part in (keys, keys[:0]):
+            slots = np.arange(len(part))[::-1]
+            raw = np.column_stack((slots, part))[::-1].astype('<i8').tobytes()
+            self.assertEqual(vd._local_keys_digest(2, part, slots),
+                             hashlib.sha256(vd.v2._sha(dict(rank=2)).encode() + raw).hexdigest())
+
     def test_every_rank_rebuilds_the_true_source_in_both_orders(self):
         mixture, keys = mixture_for(), example_keys()
         draws = {int(s): mixture.assign(int(s)) for s in keys[:, 0]}

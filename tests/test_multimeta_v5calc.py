@@ -4,9 +4,12 @@ from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import patch
+import hashlib
+import json
 import os
 import tempfile
 import unittest
+import zipfile
 
 import numpy as np
 
@@ -36,6 +39,48 @@ def enable_calc(recipe, b):
 
 
 class ContractTests(unittest.TestCase):
+    def test_c4c563df5_compact_resume_with_existing_collector_options(self):
+        from gpu_engine import v2_distributed, v2_fused as fused
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        mode, anchor = 'fixed-role-fp32-v1', 'a'*64
+        declared = dict(learner_token_backward=mode, fixed_token_startup_sha256=anchor,
+                        rank_state_digests='v2-rank-state.v1', learner_dropout=0.,
+                        row_permutation=dict(scheme='segmented-frame-splitmix64(seed,round,stream)-stream-owner', seed=7))
+        # Literal pre-change pointer and ledger shapes, independent of the current writer.
+        contract = dict(schema='v2-fused-distributed.v1', world_size=4, global_batch_size=2048, local_batch_size=512,
+                        lanes_per_rank=2048, declared=declared, mode='cudagraphs',
+                        sharding='contiguous_game_indices_original_block_constructor',
+                        rows='segmented_frame_hashed_stream_stream_owner', loss='global_weighted_terms_v1',
+                        rng='independent_rank_dropout_streams_checkpointed', checkpoint='shared_round_boundary')
+        latest = dict(iteration=0, checkpoint_sha256='b'*64, archive_sha256='c'*64)
+        report = dict(iteration=0, snapshot=latest, training=dict(mode=dict(learner_token_backward=mode)))
+        line = (json.dumps(dict(report=report, encoding_receipt={})) + '\n').encode()
+        (root / 'reports.jsonl').write_bytes(line)
+        ledger = dict(schema='pokezero.v2-fused-state.v1', committed_bytes=len(line), completed_rounds=1,
+                      initializer=dict(iteration=-1, checkpoint_sha256=anchor), latest_snapshot=latest)
+        (root / 'state.json').write_text(json.dumps(dict(distribution=contract, round_ledger=ledger, row_order='file')))
+        plan = NS(mechanics_revision=ENGINE_MECHANICS_REVISION, train=NS(batch_size=2048), iterations=[],
+                  set_source_mixture=NS(block_games=5000), mixture_calc='fixture', learner_token_backward=mode,
+                  row_permutation_seed=7)
+        argv = ['--reference-run', 'none', '--out', str(root), '--declaration', 'fixture', '--require-resume',
+                '--rank-state-digests', '--lanes', '2048', '--row-permutation-seed', '7', '--row-order', 'file',
+                '--learner-precision', 'float32', '--learner-matmul-precision', 'highest', '--learner-dropout', '0',
+                '--native-embedding-backward', '--learner-token-backward', mode, 'mixture-initializer',
+                '--fixed-token-startup', '--recipe', 'R2', '--v5-calc', 'v1', '--v5-calc-packed']
+        for options in ([], ['--collector-skip-dead-actors']):
+            args = fused.parse_args(argv + options)
+            fused.check_mixture_profile(plan, args)
+            saved = fused._read_resume_manifest(root, args)
+            dist = v2_distributed.Distribution(0, 4, None)
+            with patch.object(dist, 'gather', lambda value: [value]*4):
+                dist.bind(dict(plan=plan, declared=deepcopy(declared)), args)
+            dist.check_resume(saved)
+            self.assertEqual(state.token_backward_resume_contract(saved, mode, anchor, startup=True), dist.contract)
+            with self.assertRaisesRegex(ValueError, 'resume'):
+                dist.check_resume(dict(saved, distribution=dict(contract, lanes_per_rank=512)))
+
     def test_manifest_rejects_partial_reordered_or_single_source_layers(self):
         mix = core.mixture_for()
         plan = producer(mix, bundle_for(mix))
@@ -168,7 +213,23 @@ class ArtifactTests(unittest.TestCase):
         pins = dict(expected_checkpoint_sha256=receipt['sha256'])
         metadata = actor.export(pt, npz, plan=plan, trained_from=[], **pins)
         self.assertEqual(metadata['v5_calc_sha256'], options['v5_calc'].sha256)
-        params, _, _ = actor.load(npz, plan=plan, expected_archive_sha256=metadata['weights_archive_sha256'], **pins)
+        params, _, loaded = actor.load(npz, plan=plan, expected_archive_sha256=metadata['weights_archive_sha256'], **pins)
+        with zipfile.ZipFile(npz) as archive:
+            self.assertTrue(all(m.compress_type == zipfile.ZIP_STORED for m in archive.infolist()))
+        legacy = root / 'compressed.npz'
+        with np.load(npz, allow_pickle=False) as archive:
+            np.savez_compressed(legacy, **archive)
+        old_digest = hashlib.sha256(legacy.read_bytes()).hexdigest()
+        old, _, old_meta = actor.load(legacy, plan=plan, expected_archive_sha256=old_digest, **pins)
+        self.assertEqual(old_meta, dict(loaded, weights_archive_sha256=old_digest))
+        self.assertEqual(old.keys(), params.keys())
+        for name, tensor in params.items():
+            raw = np.asarray(tensor).tobytes()
+            self.assertEqual(raw, np.asarray(old[name]).tobytes())
+            self.assertEqual(hashlib.sha256(raw).hexdigest(), metadata['tensor_sha256'][name])
+        del old
+        with self.assertRaisesRegex(ValueError, 'archive SHA256'):
+            actor.load(npz, plan=plan, expected_archive_sha256=old_digest, **pins)
         base, learned = mc.split_unbound_archive(params, 512)
         key = next(iter(learned))
         child = dict(params)

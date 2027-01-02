@@ -8,6 +8,7 @@ from dataclasses import replace
 import atexit
 import datetime
 import faulthandler
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -215,6 +216,9 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(captured[1][0]['original_position'].tolist(), [0,1,2])
         self.assertEqual(captured[0][1].streams, (5,))
         self.assertEqual(captured[1][1].streams, (6,7,8))
+        for (_, bank, _), indices in zip(captured, (range(4, 5), range(5, 8))):
+            assignments = tuple(runs.assignment(plan, games[i], i, snapshot, ()) for i in indices)
+            self.assertEqual(bank.assignment_sha256, hashlib.sha256(runs._json(assignments).encode()).hexdigest())
 
     def test_recipe_packages_preserve_other_controls(self):
         _, _, reference = fixture.configurations(batch_size=512, epochs=5)
@@ -355,6 +359,37 @@ class LayoutTests(unittest.TestCase):
         old = dict(current, scheme='block-frame-splitmix64(seed,round,stream)-stream-owner')
         with self.assertRaisesRegex(ValueError, 'resume'):
             dist.check_resume(dict(distribution=dict(dist.contract, declared=dict(row_permutation=old))))
+
+    def test_sparse_layout_matches_per_row_reference_and_rejects_duplicates(self):
+        batches = [[2**50, 17, 9], [], [3, 2**40], [22]]
+        position = {s: (b, i) for b, group in enumerate(batches) for i, s in enumerate(group)}
+        keys = np.array([(s, f, o) for s in position if s != 17 for f in (5, 0, 2) for o in (1, 0)],
+                        dtype=np.int64)[::-1]
+        for permutation in (None, (123, 957)):
+            hashes = None if permutation is None else vd.row_permutation_keys(keys, *permutation)
+
+            def address(i):
+                s, f, o = keys[i]
+                block, row = position[s]
+                return (block, f, row, o) if hashes is None else (block, f, hashes[i], s, o)
+
+            order = sorted(range(len(keys)), key=address)
+            layout = vd.canonical_layout(keys, batches, 8, 4, permutation)
+            self.assertEqual(layout.digest, hashlib.sha256(keys[order].astype('<i8').tobytes()).hexdigest())
+            self.assertEqual(layout.counts, (8, 4, 8, 4, 6))
+            self.assertEqual(layout.segments, (4, 4, 2))
+            step, offset = divmod(layout.slots, 2)
+            np.testing.assert_array_equal(np.argsort(step * 8 + layout.destinations * 2 + offset), order)
+            pairs = np.unique(np.column_stack((step, keys[:, 0])), axis=0)
+            games = np.bincount(pairs[:, 0])
+            stats = vd.layout_batch_stats(keys, layout)
+            self.assertEqual(stats['games_mean'], games.mean())
+            self.assertEqual(stats['games_p10'], np.percentile(games, 10))
+            with self.assertRaisesRegex(ValueError, 'duplicate global'):
+                vd.canonical_layout(np.concatenate([keys, keys[:1]]), batches, 8, 4, permutation)
+            for foreign in (0, 18, 2**51):
+                with self.assertRaisesRegex(ValueError, 'outside'):
+                    vd.canonical_layout([[foreign, 0, 0]], batches, 8, 4, permutation)
 
     def test_duplicate_foreign_and_invalid_rows_fail_closed(self):
         for keys in ([[[1, 0, 0], [1, 0, 0]]], [[[2, 0, 0]]], [[[1, -1, 0]]], [[[1, 0, 2]]]):

@@ -1428,8 +1428,8 @@ def _canonical_optimizer_state(optimizer):
         groups.append(dict(group, **_V5_GROUP_FLAGS))
     values = {}
     for key, entry in state['state'].items():
-        values[key] = {name: (value.detach().to('cpu', torch.float32).clone() if name == 'step'
-            else value.detach().cpu().clone()) for name, value in entry.items()}
+        values[key] = {name: value.detach().to('cpu', torch.float32 if name == 'step' else value.dtype, copy=True)
+                       for name, value in entry.items()}
     return dict(state=values, param_groups=groups)
 
 
@@ -1666,7 +1666,7 @@ def _write_checkpoint(path, runtime, rng_by_rank, run_declaration=None):
     metadata = _v5_metadata(runtime)
     section = _v2_section(runtime, rng_by_rank)
     payload = dict(metadata=metadata, metadata_sha256=_sha(metadata),
-        state_dict={name: value.detach().cpu().clone() for name, value in runtime.model.state_dict().items()},
+        state_dict={name: value.detach().to('cpu', copy=True) for name, value in runtime.model.state_dict().items()},
         optimizer_state=_canonical_optimizer_state(runtime.optimizer), rng=rng_by_rank[0],
         v2=section, v2_sha256=_v2_digest(section))
     if runtime.damage_calc is not None:
@@ -1718,7 +1718,8 @@ def _write_checkpoint(path, runtime, rng_by_rank, run_declaration=None):
                           runtime.set_source, runtime.mechanics_revision, runtime.v5_calc_sha256, context='checkpoint save')
     _validate_lr_start_checkpoint(section, metadata, payload['optimizer_state'],
         runtime.train_config, runtime.v2_config.lr_start, runtime.v2_config.campaign)
-    with tempfile.NamedTemporaryFile(dir=path.parent, prefix='.' + path.name + '.', suffix='.tmp', delete=False) as stream:
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix='.' + path.name + '.', suffix='.tmp',
+                                     buffering=1024 * 1024, delete=False) as stream:
         temporary = Path(stream.name)
         try:
             torch.save(payload, stream)

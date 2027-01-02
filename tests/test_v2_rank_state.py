@@ -2,6 +2,7 @@
 restore check before the first resumed update."""
 import ast
 from datetime import timedelta
+import hashlib
 import inspect
 from pathlib import Path
 import tempfile
@@ -98,6 +99,13 @@ class RecordValidatorTests(unittest.TestCase):
 class DigestCoverageTests(unittest.TestCase):
     """What the digest covers (dtype, shape, bytes, names, value types). That it does not cover the device needs a GPU:
     tests/test_v2_rank_state_cuda.py."""
+    def test_tensor_digest_matches_original_bytes_encoding(self):
+        for tensor in (torch.tensor(7), torch.empty(0), torch.tensor([0., -0.]),
+                       torch.arange(12).reshape(3, 4).t(), torch.ones(4, dtype=torch.bfloat16)):
+            raw = tensor.contiguous().reshape(-1).view(torch.uint8).numpy().tobytes()
+            header = f'v2-rank-state.v1\nT{tensor.dtype}|{tuple(tensor.shape)!r}|'.encode()
+            self.assertEqual(rs.digest(tensor), hashlib.sha256(header + raw + b';').hexdigest())
+
     def test_dtype_shape_bytes_and_names_each_change_the_digest(self):
         base = dict(w=torch.arange(6, dtype=torch.float32).reshape(2, 3))
         reference = rs.digest(base)

@@ -292,7 +292,19 @@ class V2TrainerTests(unittest.TestCase):
                 partial = v2.create(model, loss, train, config, enable_v5=True,self_moves=True)
                 first = v2.Trainer(partial).train(store, window=window, max_updates=split)
                 checkpoint = Path(directory) / 'v2.pt'
-                v2.save_checkpoint(checkpoint, partial)
+                receipt = v2.save_checkpoint(checkpoint, partial)
+                self.assertEqual(receipt['sha256'], v5_data._file_sha(checkpoint))
+                live = partial.optimizer.state_dict()['state']
+                frozen = v2._canonical_optimizer_state(partial.optimizer)['state']
+                self.assertTrue(live)
+                for key, entry in live.items():
+                    for name, value in entry.items():
+                        saved = frozen[key][name]
+                        if value.numel():
+                            self.assertNotEqual(saved.data_ptr(), value.data_ptr())
+                        expected_value = value.detach().to('cpu', torch.float32) if name == 'step' else value.detach().cpu()
+                        self.assertEqual(saved.dtype, expected_value.dtype)
+                        self.assertTrue(torch.equal(saved, expected_value))
                 torch.rand(7); np.random.random(3)
                 resumed = v2.load_checkpoint(checkpoint, enable_v5=True, expected_train_config=train)
                 self.assertEqual(resumed.cursor, partial.cursor)
