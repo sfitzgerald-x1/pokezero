@@ -1890,6 +1890,22 @@ def load_scratch_weights(runtime, path, initializer, proof, initial_train, *, ch
         runtime._token_backward_parent_sha256 = checkpoint_sha256
 
 
+def _gc_cache_state(mixture_collector, collectors):
+    """Monotonic count of long-lived collector and executable cache entries."""
+    if mixture_collector is not None:
+        return (len(mixture_collector.collectors), int(mixture_collector.executables.chunk_compilations))
+    return (len(collectors), 0)
+
+
+def _should_freeze_gc(enabled, iteration, first, cache_state, frozen_cache):
+    """Freeze long-lived warmup objects after the first round and whenever a new collector/bucket caches."""
+    if not enabled:
+        return False
+    if iteration == first or frozen_cache is None:
+        return True
+    return cache_state[0] > frozen_cache[0] or cache_state[1] > frozen_cache[1]
+
+
 def main(argv=None, *, distribution=None):
     args = parse_args(argv)
     lr_start = args.lr_start
@@ -2608,6 +2624,7 @@ def main(argv=None, *, distribution=None):
             out, snapshots, retention_iterations, branch_round, recovery=True, retain_last_committed=retain_last))
     route_stop = None
     first = len(reports)
+    frozen_cache = None
     warmup_round = None
     if getattr(plan, 'compact', False) and lr_start is not None:
         warmup_round = next((report['iteration'] for report in reports
@@ -2923,12 +2940,14 @@ def main(argv=None, *, distribution=None):
             keep.add(context['frozen_opponent'].archive_sha256)
         for digest in list(params):
             if digest not in keep:del params[digest]
+        cache_state = _gc_cache_state(mixture_collector if mixture is not None else None, collectors)
         sweep_start = time.perf_counter()
         collected = gc.collect()
-        if args.freeze_gc_after_warmup and iteration == first:
+        if _should_freeze_gc(args.freeze_gc_after_warmup, iteration, first, cache_state, frozen_cache):
             gc.freeze()
+            frozen_cache = cache_state
             log('GC_FREEZE', iteration=iteration, collected=collected, frozen_objects=gc.get_freeze_count(),
-                seconds=time.perf_counter() - sweep_start)
+                cache_state=list(cache_state), seconds=time.perf_counter() - sweep_start)
         else:
             log('ROUND_GC', iteration=iteration, collected=collected, seconds=time.perf_counter() - sweep_start)
     if deferred and route_stop is None:

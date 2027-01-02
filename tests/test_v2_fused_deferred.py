@@ -436,5 +436,25 @@ class FusedDeferredTests(unittest.TestCase):
             self.assertTrue(orphan.exists())
 
 
+class GcFreezePolicyTests(unittest.TestCase):
+    def test_freeze_triggers_on_first_round_and_multi_bucket_growth_only(self):
+        self.assertFalse(v2_fused._should_freeze_gc(False, 0, 0, (1, 3), None))
+        # First round always freezes when enabled.
+        self.assertTrue(v2_fused._should_freeze_gc(True, 100, 100, (1, 3), None))
+        # Steady round with unchanged cache does not re-freeze.
+        self.assertFalse(v2_fused._should_freeze_gc(True, 101, 100, (1, 3), (1, 3)))
+        # New format collector or new compiled bucket freezes once.
+        self.assertTrue(v2_fused._should_freeze_gc(True, 101, 100, (2, 3), (1, 3)))
+        self.assertTrue(v2_fused._should_freeze_gc(True, 102, 100, (2, 6), (2, 3)))
+        # No re-freeze after all formats/buckets are warm, nor if counts do not grow.
+        self.assertFalse(v2_fused._should_freeze_gc(True, 103, 100, (2, 6), (2, 6)))
+        self.assertFalse(v2_fused._should_freeze_gc(True, 104, 100, (1, 6), (2, 6)))
+
+    def test_gc_cache_state_reads_single_and_mixture_collectors(self):
+        self.assertEqual(v2_fused._gc_cache_state(None, {'a': 1}), (1, 0))
+        mix = SimpleNamespace(collectors={'f1': 1, 'f2': 2}, executables=SimpleNamespace(chunk_compilations=6))
+        self.assertEqual(v2_fused._gc_cache_state(mix, {}), (2, 6))
+
+
 if __name__ == '__main__':
     unittest.main()
